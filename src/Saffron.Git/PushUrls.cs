@@ -24,6 +24,13 @@ internal static partial class PushUrls
     private const string FileScheme = "file";
     private const string ExtTransport = "ext";
     private const string SshScheme = "ssh";
+    private static readonly string[] GitsOwnHelpers = ["http", "https", "ftp", "ftps"];
+
+    /// <summary>
+    /// The schemes git takes to the host in the address, compared as written, as git does. Any other, <c>HTTPS</c> among them, goes to the program
+    /// <c>git-remote-&lt;scheme&gt;</c>, as <c>&lt;scheme&gt;::</c> does, which sends it where it likes: no host is named for it.
+    /// </summary>
+    private static readonly string[] GitsOwnSchemes = [.. GitsOwnHelpers, SshScheme, "git", "git+ssh", "ssh+git"];
     private const int MostHostCharacters = 253;
     private const int MostPort = 65535;
 
@@ -37,7 +44,8 @@ internal static partial class PushUrls
 
         if (Helper(url) is (string transport, string address))
         {
-            return transport.Equals(ExtTransport, StringComparison.OrdinalIgnoreCase) ? new PushWhere(null, false) : Where(address);
+            // Only git's own helpers are known to go to the address: any other is a program of that name.
+            return GitsOwnHelpers.Contains(transport) ? Where(address) : new PushWhere(null, false);
         }
 
         if (LocalPath(url) is not null)
@@ -48,6 +56,11 @@ internal static partial class PushUrls
         int scheme = SchemeEnd(url);
         if (scheme >= 0)
         {
+            if (!GitsOwnSchemes.Contains(url[..scheme]))
+            {
+                return new PushWhere(null, false);
+            }
+
             string rest = url[(scheme + SchemeMark.Length)..];
             int end = rest.IndexOfAny(['/', '?', '#']);
             return new PushWhere(HostOf(WithoutUser(end < 0 ? rest : rest[..end])), false);
@@ -59,7 +72,7 @@ internal static partial class PushUrls
 
     /// <summary>
     /// The scheme, host, port and path of a push URL (feature 0036, AC-1), for a host adapter to read the repository from; any user name and
-    /// password dropped. Null for a folder on this computer, a remote helper's URL (<c>ext::</c> among them), a URL with a query or a
+    /// password dropped. Null for a folder on this computer, a remote helper's URL (<c>ext::</c> and a scheme git does not know among them), a URL with a query or a
     /// fragment, one whose host is not plainly a host name or an address, whose authority holds more than one <c>@</c>, or whose port is
     /// not a port.
     /// </summary>
@@ -74,11 +87,16 @@ internal static partial class PushUrls
         int scheme = SchemeEnd(url);
         if (scheme >= 0)
         {
+            if (!GitsOwnSchemes.Contains(url[..scheme]))
+            {
+                return null;
+            }
+
             string rest = url[(scheme + SchemeMark.Length)..];
             int slash = rest.IndexOf('/', StringComparison.Ordinal);
             string? authority = WithoutUser(slash < 0 ? rest : rest[..slash]);
             string path = slash < 0 ? string.Empty : rest[(slash + 1)..];
-            return authority is null ? null : Address(url[..scheme].ToLowerInvariant(), authority, path);
+            return authority is null ? null : Address(url[..scheme], authority, path);
         }
 
         // git's scp-like form, [user@]host:path, which is ssh.

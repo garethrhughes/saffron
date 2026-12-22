@@ -509,6 +509,12 @@ public sealed partial class CommandRunner
             return Refused(SandboxReasons.UnsupportedPlatform);
         }
 
+        if (policy.Refusal is string refusal)
+        {
+            CommandFailedToStart(_logger, refusal, milliseconds: 0);
+            return Refused(refusal);
+        }
+
         // One command at a time in a folder (infosec F-3): no other command can change a protected path between the
         // sandbox's check of it and bwrap's mount, because only a command in an overlapping folder can write there.
         // The wait has no limit of its own (a held turn's Stop or Pause cancels it); the command's timeout starts after it.

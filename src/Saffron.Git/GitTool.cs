@@ -39,6 +39,9 @@ public sealed partial class GitTool : IGitTool
     private const string RemotePrefix = "refs/remotes/";
 
     private readonly GitOptions _options;
+
+    /// <summary>Set on the tool Saffron uses, null on the canary's own.</summary>
+    private readonly GitTool? _canary;
     private readonly GitRunner _runner;
     private readonly GitRuntime _runtime;
     private readonly ILogger<GitTool> _logger;
@@ -53,6 +56,17 @@ public sealed partial class GitTool : IGitTool
         _logger = logger;
         _runner = new GitRunner(options, logger);
         _runtime = new GitRuntime(options, files, _runner, logger);
+        _canary = new GitTool(this);
+    }
+
+    /// <summary>The same git and pin, for the preflight canary's repository: it reads neither the user's configuration nor the system's.</summary>
+    private GitTool(GitTool user)
+    {
+        _options = user._options;
+        _files = user._files;
+        _logger = user._logger;
+        _runner = new GitRunner(user._options, user._logger, userConfiguration: false);
+        _runtime = user._runtime;
     }
 
     public GitAvailability Availability => _runtime.Availability;
@@ -72,7 +86,18 @@ public sealed partial class GitTool : IGitTool
         string[] lines = probe.Text.Split('\n');
         if (!probe.Succeeded)
         {
-            return Unusable(ProbeFailure(probe, lines));
+            NotUsable failure = ProbeFailure(probe, lines);
+            if (failure.Reason == WorktreeUnavailable.NoCommits)
+            {
+                // Commands may run there all the same, so what refuses them is said first (ADR 0081, point 11).
+                GitRun settings = await _runner.RunAsync(git, "config_scan", GitCommands.ConfigScan(lines[0]), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+                if (settings.Succeeded && GitConfigScan.Parse(settings.Output).ReferencesElsewhere)
+                {
+                    failure = new NotUsable(WorktreeUnavailable.RepositoryUnsupported, ReferenceStorage.ElsewhereCode);
+                }
+            }
+
+            return Unusable(failure);
         }
 
         if (lines.Length < ProbeLines || lines[3] != "false")
@@ -88,7 +113,8 @@ public sealed partial class GitTool : IGitTool
         }
 
         ConfigFacts config = GitConfigScan.Parse(scan.Output);
-        string? unsupported = config.HasIncludes ? IncludesCode
+        string? unsupported = config.ReferencesElsewhere ? ReferenceStorage.ElsewhereCode
+            : config.HasIncludes ? IncludesCode
             : config.CoreWorktreeSet ? CoreWorktreeCode
             : config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers ? TooManyFiltersCode
             : null;
@@ -164,6 +190,11 @@ public sealed partial class GitTool : IGitTool
         ArgumentException.ThrowIfNullOrEmpty(threadId);
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentException.ThrowIfNullOrEmpty(baseRef);
+        if (threadId == CanaryRepository.WorktreeOwner && _canary is not null)
+        {
+            return await _canary.AddWorktreeAsync(repository, threadId, path, branch, baseRef, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!WorktreeBranches.IsValid(branch) || !Path.IsPathFullyQualified(path))
         {
             throw Fail("add", FailedCode);
@@ -182,9 +213,13 @@ public sealed partial class GitTool : IGitTool
 
         string git = Git();
 
-        // Issue #48: before anything is made. The preflight canary's repository holds only what Saffron planted: no agent has written there.
+        // Issue #48: before anything is made. Read for the common folder, as the removal reads it, so what is made can be removed; and for the
+        // checkout's own git folder, which a conditional include may match and the common folder not (ADR 0075, amendment 7). The call below is given
+        // that same folder, never left to find it: through a link git would match the path it found as well. The preflight canary's repository holds only what Saffron planted: no agent has written there.
         AgentTrees? trees = threadId == CanaryRepository.WorktreeOwner ? null : TreesOf(new WorktreeRecord(threadId, repository.CommonDirectory, path, branch, string.Empty) { Checkout = repository.TopLevel });
-        IReadOnlyList<string> drivers = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.CommonDirectory), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> common = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.CommonDirectory), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> own = await ScanAsync(git, GitCommands.ConfigScanWithOriginsAt(repository.GitDirectory, repository.TopLevel), cancellationToken, trees, CheckoutFilters).ConfigureAwait(false);
+        IReadOnlyList<string> drivers = [.. common.Union(own, StringComparer.Ordinal)];
         GitRun resolved = await _runner.RunAsync(git, "base_commit", GitCommands.BaseCommit(repository.CommonDirectory, baseRef), readOnly: true, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         string sha = resolved.Text.Trim();
         if (!resolved.Succeeded || !IsObjectId(sha))
@@ -192,7 +227,7 @@ public sealed partial class GitTool : IGitTool
             throw Fail("base_commit", resolved.TimedOut ? TimedOutCode : "base_gone");
         }
 
-        GitRun made = await _runner.RunAsync(git, "worktree_add", GitCommands.AddWorktree(repository.TopLevel, branch, path, sha), readOnly: false, drivers, _options.WorktreeTimeout, cancellationToken, new GitCall(Trees: trees)).ConfigureAwait(false);
+        GitRun made = await _runner.RunAsync(git, "worktree_add", GitCommands.AddWorktree(repository.GitDirectory, repository.TopLevel, branch, path, sha), readOnly: false, drivers, _options.WorktreeTimeout, cancellationToken, new GitCall(Trees: trees)).ConfigureAwait(false);
         if (!made.Succeeded)
         {
             string code = made.TimedOut ? TimedOutCode
@@ -245,6 +280,11 @@ public sealed partial class GitTool : IGitTool
     public async Task<RepositoryFacts> MakeCanaryRepositoryAsync(string folder, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(folder);
+        if (_canary is not null)
+        {
+            return await _canary.MakeCanaryRepositoryAsync(folder, cancellationToken).ConfigureAwait(false);
+        }
+
         if (!Path.IsPathFullyQualified(folder) || !Directory.Exists(folder) || Directory.Exists(Path.Combine(folder, ".git")))
         {
             throw Fail("canary", FailedCode);
@@ -549,12 +589,16 @@ public sealed partial class GitTool : IGitTool
     {
         string error = probe.ErrorText;
         return probe.TimedOut ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, TimedOutCode)
+            : StopsAtReferences(probe) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, ReferenceStorage.ElsewhereCode)
             : error.Contains("dubious ownership", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, DubiousOwnershipCode)
             : error.Contains("must be run in a work tree", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, BareCode)
             : error.Contains("ambiguous argument 'HEAD'", StringComparison.Ordinal) && lines.Length >= ProbeLines - 1 ? new NotUsable(WorktreeUnavailable.NoCommits, NoCommitsCode)
             : error.Contains("not a git repository", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.NotARepository, NotARepositoryCode)
             : new NotUsable(WorktreeUnavailable.RepositoryUnsupported, FailedCode);
     }
+
+    /// <summary>A git before 2.54 stops at a <c>refStorage</c> that is not a format's name, saying so.</summary>
+    private static bool StopsAtReferences(GitRun run) => run.ErrorText.Contains("extensions.refstorage", StringComparison.OrdinalIgnoreCase);
 
     private static string Code(GitRun run) => run.TimedOut ? TimedOutCode : FailedCode;
 
@@ -589,11 +633,15 @@ public sealed partial class GitTool : IGitTool
     }
 
     /// <summary>
-    /// Whether a hook of the configuration, whatever its event, names something in one of <paramref name="trees"/>: the commit's and the push's
-    /// own look. Making and removing a worktree run hooks from the worktree or the checkout, so a relative path is taken from both.
+    /// Whether a hook of the configuration, whatever its event, refuses making or removing a worktree: one the repository's own configuration
+    /// sets, as its hooks and filters are switched off there and git has no such switch for this one; one set by a file in one of
+    /// <paramref name="trees"/>; or one that names something there, the commit's and the push's own look. Those calls run hooks from the
+    /// worktree or the checkout, so a relative path is taken from both.
     /// </summary>
     private static bool HooksReach(ConfigFacts config, AgentTrees trees) =>
-        trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
+        config.RepositoryHasConfigHooks
+        || config.HookOrigins.Any(origin => InTree(FileOf(origin), trees))
+        || trees.Checkouts.Prepend(trees.RunsIn).Any(folder => ConfigHooksRefused(config, runHooks: true, trees.At(folder)));
 
     /// <summary>What a checkout runs over the files it writes.</summary>
     private static readonly string[] CheckoutFilters = ["smudge", "process"];
@@ -631,11 +679,11 @@ public sealed partial class GitTool : IGitTool
         GitRun scanned = await _runner.RunAsync(git, "config_scan", scan, readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
         {
-            throw Fail("config_scan", scanned.TimedOut ? TimedOutCode : FailedCode);
+            throw Fail("config_scan", scanned.TimedOut ? TimedOutCode : StopsAtReferences(scanned) ? UnsupportedCode : FailedCode);
         }
 
         ConfigFacts config = GitConfigScan.Parse(GitConfigScan.Entries(scanned.Output, withOrigins: true));
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
+        if (config.HasIncludes || config.CoreWorktreeSet || config.ReferencesElsewhere || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
             throw Fail("config_scan", UnsupportedCode);
         }

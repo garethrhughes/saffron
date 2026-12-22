@@ -4,7 +4,7 @@
 **Status:** Accepted by the owner (Gareth Hughes), 2026-12-23, point 10 included, as a security exception: "yes to all". It is stricter than
 before at each point, and changes what an agent can do in a thread: a repository an earlier command left in the folder cannot be changed or
 removed by a later one ([Consequences](#consequences)). **Point 10** takes most of this away for threads in a worktree or the Scratchpad. The
-wording in points 6 and 10 is provisional.
+wording in points 6, 10 and 11 is provisional. Point 11 came later the same day and is accepted on record, not by the owner.
 **Amends:** [0030](0030-git-guard-refuses-commit-and-publish.md) points 1(3), 1(4) and 8, corrected;
 [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) point 3 and its amendment of 2026-12-03 (R-054 option (b), from worktrees to
 every thread). **Related:** [0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md) (the walk),
@@ -48,7 +48,7 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    that is laid over, starts the sandbox again from a new look, as a closed socket does and only while nothing has run (0080). bwrap older than 0.10.0
    has no such option and mounts by path, with the gap R-065 already records for every other bind.
 4. **It fails closed.** The command is refused when a `.git` is a link, when a `.git` file cannot be read or leads through a link in the
-   working folder, when a path is not plain text, and past 500 git folders or 1,800 mounts for git in all.
+   working folder, when a path is not plain text, when a repository's `config` is larger than 1 MiB, and past 500 git folders or 1,800 mounts for git in all.
    Repositories each in a folder of their own are four mounts each, and meet the second limit first, at 450.
 5. **A repository's settings are shown only as git needs them, in every kind of thread**: its own, in a My checkout and in a subfolder
    project as in a worktree; those of every repository in the folders the walk covers, submodules' included; and those kept in the thread's
@@ -115,6 +115,23 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
       remove it." The others': "Only the working folder can be written, and no git folder in it but one that this thread's own commands made
       and nothing else has changed since", and "If a repository this thread made has become read-only, use another folder or ask the user to
       remove it."
+11. **A repository that keeps its references outside its git folder is not worked in** (2026-12-23, from the security review; a refusal, so accepted on
+    record, [0042](0042-what-comes-to-the-owner.md)). Git 2.54 and later can keep branches, tags and reflogs in any folder:
+    `extensions.refStorage` with an address (`files:///path`, `reftable://../path`). Saffron protects the git folder, not that one, which a command could
+    write if it is in the working folder, and whose reflogs it would read whole. Until Saffron supports it:
+    - **No command runs** where the thread's own repository, or one in a folder the walk covers, is so (`references_elsewhere`), in a subfolder of such a
+      repository too, where Saffron has a git it can ask. Looked for in the text of `config`, not as git reads it: any `refStorage` in any case whose value is not plainly `files` or
+      `reftable`, so a value quoted, continued or relative, and one Saffron does not know. A `config` that is a link is read through for this, and
+      one that leads to what Saffron cannot read, or to more than 1 MiB, refuses the command as `git_folder_unsafe`.
+    - **Saffron's own git does nothing there** (`repository_unsupported`): no worktree is made, and no snapshot, commit or push. The user's own removal of
+      a worktree deletes its folder without git and leaves the branch, as for every configuration Saffron refuses.
+    - **The file tools refuse such a folder as a git folder**: one with `HEAD` and `refs`, `objects` or not, and one with `reftable/tables.list`.
+      Point 7 is so widened. Kept at the project's own top, beside its `.git`, they are refused by name there: `HEAD`, `refs`, `logs`, `packed-refs`,
+      `reftable` and `worktrees`.
+    - Words (provisional): "Saffron didn't run this command: a git repository here keeps its branches outside its git folder
+      (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work." The user's row goes on "It is at: " and the
+      path of the `config`, for one that is not the thread's own.
+    - Files and reftables in the git folder, linked worktrees and submodules work as before (git 2.53.0 and 2.56.1).
 
 ## Cost
 
@@ -184,6 +201,7 @@ protected ones, having no mounts: 20 take 25 ms, not 43 ms; 100 take 75 ms, not 
   - Checked with git 2.53.0 and an address holding a token: `clone`, `fetch`, `pull` (merge, rebase, squash; done, or stopped at a conflict),
     `push`, `gc`, `pack-refs`, and a remote added, renamed and removed. Only `config` and the reflogs kept the token: not `FETCH_HEAD`, `ORIG_HEAD`,
     `MERGE_MSG`, `SQUASH_MSG`, `packed-refs` or the files of a rebase. Git writes no `remotes/`, `branches/` or backup of `config` today.
+    With git 2.56.1 the same three files kept it (clone, fetch, pull, push, stash, worktree, gc, `pack-refs`, a remote added and renamed).
     `git submodule add <address>` writes it to `.gitmodules`, which is the project's file.
 
 ## Related Decisions

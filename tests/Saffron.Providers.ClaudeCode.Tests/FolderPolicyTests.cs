@@ -261,6 +261,66 @@ public sealed class FolderPolicyTests
     }
 
     [Theory]
+    [InlineData("HEAD", "refs/", "logs/HEAD")]
+    [InlineData("HEAD", "refs/", "refs/heads/main")]
+    [InlineData("HEAD", "refs/", "HEAD")]
+    [InlineData("HEAD", "refs/", "packed-refs")]
+    [InlineData("HEAD", "refs/", "worktrees/wt/logs/HEAD")]
+    [InlineData("reftable/", "reftable/tables.list", "reftable/new.ref")]
+    [InlineData("reftable/", "reftable/tables.list", "worktrees/wt/reftable/x.ref")]
+    public void References_kept_at_the_projects_own_top_are_refused_and_the_projects_files_are_not(string first, string second, string path)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".", ".git/", first, second);
+        FolderPolicy folder = new(root.Path, FolderKind.Checkout, []);
+
+        foreach (string tool in (string[])["Read", "Edit", "Write"])
+        {
+            Verdict(folder, tool, FilePath(path)).ShouldBe(ToolVerdict.Repository, tool);
+            Verdict(folder, tool, FilePath("src/a.cs")).ShouldBe(ToolVerdict.Allowed, tool);
+            Verdict(folder, tool, FilePath("HEADER")).ShouldBe(ToolVerdict.Allowed, tool);
+        }
+
+        Verdict(folder, "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Theory]
+    [InlineData("HEAD")]
+    [InlineData("logs/")]
+    public void A_project_with_one_such_name_at_its_top_is_no_reference_folder(string entry)
+    {
+        using TempRoot root = new();
+        GitFolder(root.Path, ".", ".git/", entry);
+
+        Verdict(new FolderPolicy(root.Path, FolderKind.Checkout, []), "Read", FilePath(entry + "x")).ShouldBe(ToolVerdict.Allowed);
+    }
+
+    [Fact]
+    public void A_folder_a_repositorys_references_are_kept_in_is_refused_as_repository()
+    {
+        // ADR 0081, point 11, as git 2.56.1 makes one with files:// and with reftable://: no objects, no config.
+        using TempRoot root = new();
+        GitFolder(root.Path, "kept/files", "HEAD", "refs/heads/", "logs/refs/heads/");
+        GitFolder(root.Path, "kept/table", "reftable/", "worktrees/wt/reftable/");
+        File.WriteAllText(Path.Combine(root.Path, "kept/table/reftable/tables.list"), "x");
+        File.WriteAllText(Path.Combine(root.Path, "kept/files/logs/HEAD"), "a b c <d> 1 +0\tclone: from https://t@h/r.git");
+        FolderPolicy folder = new(root.Path, FolderKind.Checkout, []);
+        foreach (string tool in (string[])["Read", "Edit", "Write"])
+        {
+            foreach (string path in (string[])["kept/files/logs/HEAD", "kept/files/refs/heads/new", "kept/files/HEAD", "kept/table/reftable/tables.list", "kept/table/reftable/new.ref", "kept/table/worktrees/wt/HEAD"])
+            {
+                Verdict(folder, tool, FilePath(path)).ShouldBe(ToolVerdict.Repository, $"{tool} {path}");
+            }
+
+            Verdict(folder, tool, FilePath("kept/file")).ShouldBe(ToolVerdict.Allowed);
+        }
+
+        Verdict(folder, "Grep", """{"pattern":"x","path":"kept/files/logs"}""").ShouldBe(ToolVerdict.Repository);
+        Asked(folder, "Grep", """{"pattern":"x"}""").ShouldBe(ToolVerdict.Repository);
+        Asked(folder, "Grep", """{"pattern":"x","path":"kept/table"}""").ShouldBe(ToolVerdict.Repository);
+    }
+
+    [Theory]
     [InlineData("*")]
     [InlineData("**/*")]
     [InlineData("src/**")]

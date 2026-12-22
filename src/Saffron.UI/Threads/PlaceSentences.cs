@@ -284,7 +284,7 @@ public static class PlaceSentences
         if (prompt.RemovalRefused)
         {
             // Issue #48. Provisional: no frame draws it. The worktree stays, so nothing in it can be lost and no other row is needed.
-            return [[new DialogRun("Saffron can't remove this worktree: a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree, where an agent could change it. To remove the worktree too, cancel and change that hook first.")]];
+            return [[new DialogRun("Saffron can't remove this worktree: a git hook (hook.<name>.command) is set in the project's folder or its repository's own settings, or runs something in the project's folder or the worktree. To remove the worktree too, cancel and change that hook first.")]];
         }
 
         List<IReadOnlyList<DialogRun>> rows = [];

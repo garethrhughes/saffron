@@ -21,6 +21,9 @@ public sealed class SandboxMessagesTests
     [InlineData(
         SandboxReasons.TooManyGitFolders,
         "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.")]
+    [InlineData(
+        SandboxReasons.ReferencesElsewhere,
+        "Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.")]
     public void A_git_folder_that_cannot_be_protected_is_said_plainly(string reason, string message)
     {
         // ADR 0081: about this folder, never "commands can't run on this machine".
@@ -90,11 +93,12 @@ public sealed class SandboxMessagesTests
         SandboxMessages.For(SandboxReasons.SelfTestNeverEnds).ShouldNotContain("other commands");
     }
 
-    [Fact]
-    public void A_git_folder_refusal_says_where_it_is_to_the_user()
+    [Theory]
+    [InlineData(SandboxReasons.GitFolderUnsafe)]
+    [InlineData(SandboxReasons.ReferencesElsewhere)]
+    public void A_git_folder_refusal_says_where_it_is_to_the_user(string reason)
     {
-        SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
-            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + " It is at: deep/sub/.git");
+        SandboxMessages.For(reason, heldBy: "deep/sub/.git").ShouldBe(SandboxMessages.For(reason) + " It is at: deep/sub/.git");
     }
 
     [Fact]

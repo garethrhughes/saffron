@@ -75,6 +75,9 @@ public sealed partial class FakeGitTool : IGitTool
         }
     }
 
+    /// <summary>What the probe says of a folder that is no usable repository, when not that it is none.</summary>
+    public Dictionary<string, NotUsable> NotUsable { get; } = new(StringComparer.Ordinal);
+
     /// <summary>What <see cref="InspectAsync"/> says about the worktree at <paramref name="path"/> while it exists.</summary>
     public void SetFacts(string path, WorktreeFacts facts)
     {
@@ -142,7 +145,7 @@ public sealed partial class FakeGitTool : IGitTool
                 ? new NotUsable(WorktreeUnavailable.GitMissing, MissingCode)
                 : _repositories.TryGetValue(folder, out (RepositoryFacts Facts, IReadOnlyList<BaseBranch> Bases) repository)
                     ? new Repository(repository.Facts)
-                    : new NotUsable(WorktreeUnavailable.NotARepository, "not_a_repository");
+                    : NotUsable.GetValueOrDefault(folder) ?? new NotUsable(WorktreeUnavailable.NotARepository, "not_a_repository");
             return Task.FromResult(result);
         }
     }

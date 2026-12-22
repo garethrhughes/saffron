@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
@@ -11,7 +12,8 @@ namespace Saffron.Git.Tests;
 
 /// <summary>
 /// Throwaway repositories in a temporary folder, made with plain git (the test's own, not Saffron's), and a
-/// <see cref="GitTool"/> whose home is an empty folder there, so the user's own git configuration plays no part.
+/// <see cref="GitTool"/> whose home and system configuration are empty and there, so neither the user's own git configuration nor the
+/// machine's (a git-lfs installed for everyone sets a filter in it) plays a part.
 /// </summary>
 public sealed class GitSandbox : IDisposable
 {
@@ -28,6 +30,8 @@ public sealed class GitSandbox : IDisposable
         Directory.CreateDirectory(Home);
         Markers = Combine("markers");
         Directory.CreateDirectory(Markers);
+        SystemConfiguration = Combine("system.gitconfig");
+        File.WriteAllText(SystemConfiguration, string.Empty);
         PathValue = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
     }
 
@@ -39,6 +43,9 @@ public sealed class GitSandbox : IDisposable
     public string Markers { get; }
 
     public string PathValue { get; }
+
+    /// <summary>What Saffron's git reads as the system's configuration, where it reads one: empty until a test writes it.</summary>
+    public string SystemConfiguration { get; }
 
     public CapturingLogger<GitTool> Logger { get; } = new();
 
@@ -52,7 +59,7 @@ public sealed class GitSandbox : IDisposable
         GitOptions options = new()
         {
             PassThroughEnvironment = new Dictionary<string, string> { ["PATH"] = PathValue, ["HOME"] = Home },
-            TestVariables = testVariables,
+            TestVariables = new Dictionary<string, string>(testVariables ?? new Dictionary<string, string>()) { ["GIT_CONFIG_SYSTEM"] = SystemConfiguration },
         };
         GitTool tool = new(change?.Invoke(options) ?? options, new StatxFileIdentityReader(), Logger);
         await tool.ResolveAsync(consent, Token);
@@ -68,6 +75,19 @@ public sealed class GitSandbox : IDisposable
         File.WriteAllText(Path.Combine(folder, "README.md"), "hello\n");
         Commit(folder, "first");
         return folder;
+    }
+
+    /// <summary>
+    /// Skips the test on a git older than <paramref name="major"/>.<paramref name="minor"/>, which lacks <paramref name="what"/>. Never on
+    /// CI, whose git has it: there an old one fails the test.
+    /// </summary>
+    public void NeedsGit(int major, int minor, string what)
+    {
+        string said = Git(Root, "--version").Trim();
+        string[] parts = said.Split(' ')[2].Split('.');
+        Version have = new(int.Parse(parts[0], CultureInfo.InvariantCulture), int.Parse(parts[1], CultureInfo.InvariantCulture));
+        bool onCi = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+        Assert.SkipUnless(onCi || have >= new Version(major, minor), $"Needs git {major}.{minor} or later ({what}); this is {said}.");
     }
 
     public void Commit(string folder, string message)

@@ -25,7 +25,7 @@ public enum WorkspaceRemoval { Keep, Remove }
 /// <param name="BaseBranch">The base the branch was made from, for "not on main". Null for other threads.</param>
 /// <param name="ChangesUnknown">Saffron did not run git in the worktree (its link changed, or its configuration is refused): whether it has uncommitted changes is not known (review F3, X2c-I10).</param>
 /// <param name="RemovalRefused">
-/// Saffron won't remove the worktree now: a hook of the user's git configuration reaches into the project's folder or the worktree (issue
+/// Saffron won't remove the worktree now: a hook in git's configuration is set in, or reaches into, the project's folder or the worktree (issue
 /// #48). The prompt says so and offers only to keep it.
 /// </param>
 public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int UncommittedChanges, int CommitsAhead, bool RepositoryReachable, string? BaseBranch, bool ChangesUnknown = false, bool RemovalRefused = false);

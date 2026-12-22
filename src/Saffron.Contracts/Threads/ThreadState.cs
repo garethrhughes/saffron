@@ -104,7 +104,7 @@ public enum SendBlock
     PausedSinceReopened,
 
     /// <summary>
-    /// Issue #48: no worktree was made, as a hook of the user's git configuration reaches into the project's folder, where an agent could
+    /// Issue #48: no worktree was made, as a hook in git's configuration is set in, or reaches into, the project's folder, where an agent could
     /// change what it runs. Nothing is left behind and the draft is kept.
     /// </summary>
     WorktreeHooks,

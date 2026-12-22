@@ -183,9 +183,14 @@ public static class GitEnvironment
     /// </param>
     /// <param name="staging">With <paramref name="userHooks"/>, a call that stages: <see cref="PythonSafePathVariable"/> is set even so.</param>
     /// <param name="trees">The folders an agent can write, when the call may run a program of the user's: none is searched for one (<see cref="SearchPath"/>).</param>
+    /// <param name="userConfiguration">
+    /// False for the preflight canary's repository (ADR 0075, amendment 7): neither the user's global configuration nor the system's is read,
+    /// so no hook, filter or template they define runs there. <c>core.hooksPath</c> does not turn off a hook defined in configuration.
+    /// </param>
     internal static Dictionary<string, string> Build(
         IReadOnlyDictionary<string, string> passThrough, bool readOnly, IReadOnlyList<string> localFilterDrivers, StoreCall? store = null, string? isolatedHome = null,
-        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null)
+        bool userHooks = false, bool network = false, bool credential = false, bool quiet = false, bool staging = false, AgentTrees? trees = null,
+        bool userConfiguration = true)
     {
         ArgumentNullException.ThrowIfNull(passThrough);
         ArgumentNullException.ThrowIfNull(localFilterDrivers);
@@ -266,6 +271,12 @@ public static class GitEnvironment
             .. FixedPairs.Where(pair => (!userHooks || pair.Key != HooksPathKey) && (!network || !NetworkWallKeys.Contains(pair.Key))
                 && (!credential || pair.Key != CredentialHelperKey) && (isolatedHome is null || pair.Key != CloneProtocolKey)),
         ];
+        if (!userConfiguration)
+        {
+            environment[GlobalConfigVariable] = NoFile;
+            environment[NoSystemConfigVariable] = "1";
+        }
+
         if (isolatedHome is not null)
         {
             // Infosec 3e step 2, M-1: neither git nor curl finds the user's files through the home folder: no ~/.netrc,

@@ -70,7 +70,8 @@ internal sealed record GitCall(StoreCall? Store = null, byte[]? Input = null, in
 /// timeout after which the process is killed. A command that reads or writes an index is not started without the
 /// thread's private index (feature 0005, D-29): were the variable missing, git would use the index of its git folder.
 /// </summary>
-internal sealed partial class GitRunner(GitOptions options, ILogger logger)
+/// <param name="userConfiguration">False for a repository of Saffron's own that is no thread's (the preflight canary): neither the user's configuration nor the system's is read.</param>
+internal sealed partial class GitRunner(GitOptions options, ILogger logger, bool userConfiguration = true)
 {
     public const string IndexNotNamed = "index_not_named";
 
@@ -114,7 +115,7 @@ internal sealed partial class GitRunner(GitOptions options, ILogger logger)
 
         // From nothing: the inherited environment is dropped before the fixed one is set.
         start.Environment.Clear();
-        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false, call?.Trees))
+        foreach ((string name, string value) in GitEnvironment.Build(options.PassThroughEnvironment, readOnly, localFilterDrivers, call?.Store, call?.IsolatedHome, call?.UserHooks ?? false, network, call?.Credential ?? false, call?.Quiet ?? false, call?.Staging ?? false, call?.Trees, userConfiguration))
         {
             start.Environment[name] = value;
         }

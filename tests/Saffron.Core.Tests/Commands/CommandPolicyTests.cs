@@ -82,6 +82,18 @@ public sealed class CommandPolicyTests : IDisposable
         policy.Files.ShouldBe([new SandboxFile(Path.Combine(common, "config"), "[core]\n\trepositoryformatversion = 0\n")]);
     }
 
+    [Theory]
+    [InlineData("[extensions]\n\trefStorage = files:///elsewhere\n", SandboxReasons.ReferencesElsewhere)]
+    [InlineData("[extensions]\n\trefStorage = reftable\n", null)]
+    public void A_config_that_puts_the_references_elsewhere_refuses_every_command(string config, string? refusal)
+    {
+        string common = Path.Combine(_root, "main", ".git");
+        Directory.CreateDirectory(common);
+        File.WriteAllText(Path.Combine(common, "config"), config);
+
+        CommandPolicy.HidingRepositoryConfig(Policy(), common).Refusal.ShouldBe(refusal);
+    }
+
     [Fact]
     public void A_config_that_cannot_be_read_is_still_covered()
     {

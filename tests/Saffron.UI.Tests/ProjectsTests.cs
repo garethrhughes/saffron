@@ -324,7 +324,7 @@ public sealed class PlacementChipTests : IDisposable
     [InlineData(SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.")]
     [InlineData(SendBlock.WorktreeFilters, "A filter in your git configuration (filter.<name>.smudge), or the core.sshCommand or core.askPass it may use, is somewhere an agent could change it, or takes its code from there, so Saffron made no worktree. Use a script outside the project instead (for python -m, add -P or -I), or choose My checkout. Your text is kept.")]
     [InlineData(SendBlock.WorktreeProgramLeftOut, "Git couldn't find a program a filter runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. No worktree was made. Install it outside the project, or give the full path of one that is. Your text is kept.")]
-    [InlineData(SendBlock.WorktreeHooks, "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.")]
+    [InlineData(SendBlock.WorktreeHooks, "A git hook (hook.<name>.command) is set in this project's folder or its repository's own settings, or runs something in that folder, so Saffron made no worktree. Set it in a git settings file of yours outside the project, and keep what it runs outside too, or choose My checkout. Your text is kept.")]
     [InlineData(SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.")]
     public async Task A_worktree_that_could_not_be_made_gives_the_text_back_with_the_reason_in_danger_under_the_chips(SendBlock reason, string sentence)
     {
@@ -509,7 +509,7 @@ public sealed class PlacementChipTests : IDisposable
         { SendBlock.WorktreeFailed, "Saffron couldn't make a worktree for this thread. Your text is kept: send it again, or choose My checkout.", false },
         { SendBlock.WorktreeFilters, "A filter in your git configuration (filter.<name>.smudge), or the core.sshCommand or core.askPass it may use, is somewhere an agent could change it, or takes its code from there, so Saffron made no worktree. Use a script outside the project instead (for python -m, add -P or -I), or choose My checkout. Your text is kept.", false },
         { SendBlock.WorktreeProgramLeftOut, "Git couldn't find a program a filter runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. No worktree was made. Install it outside the project, or give the full path of one that is. Your text is kept.", false },
-        { SendBlock.WorktreeHooks, "A hook in your git configuration (hook.<name>.command) runs something in this project's folder, where an agent could change it, so Saffron made no worktree. Move what it runs out of the project, or choose My checkout. Your text is kept.", false },
+        { SendBlock.WorktreeHooks, "A git hook (hook.<name>.command) is set in this project's folder or its repository's own settings, or runs something in that folder, so Saffron made no worktree. Set it in a git settings file of yours outside the project, and keep what it runs outside too, or choose My checkout. Your text is kept.", false },
         { SendBlock.BaseBranchGone, "That base branch no longer exists. Choose another one.", false },
         { SendBlock.IsolationNotChecked, "Saffron hasn't yet checked that Claude Code ignores a project's own settings. See Providers in Settings.", true },
     };
@@ -704,7 +704,7 @@ public sealed class ThreadPlaceTests
         DialogRequest dialog = PlaceSentences.DeleteDialog("Notes", prompt);
 
         dialog.Buttons.Select(button => button.Text).ShouldBe(["Cancel", "Delete thread, keep worktree"]);
-        dialog.Warnings.Select(Words).ShouldBe(["Saffron can't remove this worktree: a hook in your git configuration (hook.<name>.command) runs something in the project's folder or the worktree, where an agent could change it. To remove the worktree too, cancel and change that hook first."]);
+        dialog.Warnings.Select(Words).ShouldBe(["Saffron can't remove this worktree: a git hook (hook.<name>.command) is set in the project's folder or its repository's own settings, or runs something in the project's folder or the worktree. To remove the worktree too, cancel and change that hook first."]);
         (ThreadDeletion.RemovalFor(prompt, 0), ThreadDeletion.RemovalFor(prompt, 1), ThreadDeletion.RemovalFor(prompt, 2)).ShouldBe((null, WorkspaceRemoval.Keep, null));
     }
 

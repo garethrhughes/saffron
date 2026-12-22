@@ -65,6 +65,9 @@ public sealed record SandboxPolicy(
     /// worktree; null for any other, whose every repository there when a command starts is read-only.
     /// </summary>
     public ThreadRepositories? Repositories { get; init; }
+
+    /// <summary>One of <see cref="SandboxReasons"/> when no command of the thread may run, for what its repository is; null otherwise.</summary>
+    public string? Refusal { get; init; }
 }
 
 /// <summary>
@@ -312,6 +315,9 @@ public static class SandboxReasons
     /// <summary>ADR 0081: the thread's folder holds more git repositories than one command's sandbox protects. The command is refused.</summary>
     public const string TooManyGitFolders = "too_many_git_folders";
 
+    /// <summary>ADR 0081, point 11: a repository the command would see keeps its branches and reflogs outside its git folder. The command is refused.</summary>
+    public const string ReferencesElsewhere = Git.ReferenceStorage.ElsewhereCode;
+
     /// <summary>
     /// ADR 0068, point 10 (infosec R2-1): the kernel can keep a network run from abstract sockets, but Saffron could not start
     /// it scoped (no scoped mode, or the mode refused). The network run is refused, never run unscoped; ordinary runs go on.
@@ -347,6 +353,10 @@ public static class SandboxMessages
     /// <summary>PLACEHOLDER wording (ADR 0081). The row and the agent read the same sentence.</summary>
     private const string TooManyGitFoldersText =
         "Saffron didn't run this command: this thread's folder holds more git repositories than Saffron can protect (about 500). The file tools still work.";
+
+    /// <summary>PLACEHOLDER wording (ADR 0081, point 11). The row's alone goes on with <see cref="GitFolderAtText"/> and the place, when it is another repository than the thread's.</summary>
+    private const string ReferencesElsewhereText =
+        "Saffron didn't run this command: a git repository here keeps its branches outside its git folder (extensions.refStorage with a path), where Saffron can't protect them. The file tools still work.";
 
     /// <summary>PLACEHOLDER wording (issue #63). The row and the agent read the same sentence.</summary>
     private const string HostSocketsClosingText =
@@ -392,11 +402,11 @@ public static class SandboxMessages
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
-        if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
+        if (reason is SandboxReasons.GitFolderUnsafe or SandboxReasons.ReferencesElsewhere && !string.IsNullOrEmpty(heldBy))
         {
             // Cut first: half a character left by the cut is cleaned with the rest.
             string place = heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy;
-            return GitFolderUnsafeText + GitFolderAtText + Text.HiddenCharacters.Replace(place);
+            return For(reason) + GitFolderAtText + Text.HiddenCharacters.Replace(place);
         }
 
         if (reason != SandboxReasons.HostSocketUnsafe || string.IsNullOrEmpty(heldBy))
@@ -416,6 +426,7 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.ScopeUnavailable =>
             "Saffron didn't run this command with the network: it couldn't keep the run from this computer's desktop sockets. Run it without the network; other commands and the file tools still work.",
         SandboxReasons.HostSocketUnsafe => HostSocketUnsafeText,
@@ -443,6 +454,7 @@ public static class SandboxMessages
         SandboxReasons.FolderTooLarge => FolderTooLargeText,
         SandboxReasons.GitFolderUnsafe => GitFolderUnsafeText,
         SandboxReasons.TooManyGitFolders => TooManyGitFoldersText,
+        SandboxReasons.ReferencesElsewhere => ReferencesElsewhereText,
         SandboxReasons.HostSocketsClosing => HostSocketsClosingText,
         SandboxReasons.SelfTestTimedOut => SelfTestTimedOutText,
         SandboxReasons.SelfTestNeverEnds => SelfTestNeverEndsText,

@@ -44,6 +44,11 @@ public sealed partial class GitTool
         try
         {
             ConfigFacts source = await ScanFactsAsync(git, GitCommands.ConfigScanAt(place.SourceGitDirectory), cancellationToken).ConfigureAwait(false);
+            if (source.ReferencesElsewhere)
+            {
+                throw Fail("capture", SnapshotCodes.RepositoryUnsupported);
+            }
+
             await EnsureStoreAsync(git, place, source.ObjectFormat, cancellationToken).ConfigureAwait(false);
 
             // New until a snapshot is written into it, not only in the capture that made it (X2d-I4).
@@ -251,7 +256,7 @@ public sealed partial class GitTool
     private async Task<ConfigFacts> ScanFactsAsync(string git, IReadOnlyList<string> scan, CancellationToken cancellationToken)
     {
         GitRun scanned = await _runner.RunAsync(git, "config_scan", scan, readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-        return scanned.Succeeded ? GitConfigScan.Parse(scanned.Output) : throw Fail("config_scan", Code(scanned));
+        return scanned.Succeeded ? GitConfigScan.Parse(scanned.Output) : throw Fail("config_scan", StopsAtReferences(scanned) ? SnapshotCodes.RepositoryUnsupported : Code(scanned));
     }
 
     /// <summary>Section 3.4, step 2, first half: the store made from nothing when its marker is not there.</summary>
@@ -313,7 +318,7 @@ public sealed partial class GitTool
 
         ConfigFacts config = await ScanFactsAsync(git, GitCommands.ConfigScanAt(place.StoreDirectory), cancellationToken).ConfigureAwait(false);
         // Issue #48: a store call reads neither the user's configuration nor the system's, so a hook could fire at its ref update only from here.
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > 0 || config.RepositoryHasConfigHooks)
+        if (config.HasIncludes || config.CoreWorktreeSet || config.ReferencesElsewhere || config.LocalFilterDrivers.Count > 0 || config.RepositoryHasConfigHooks)
         {
             throw Fail("store_check", SnapshotCodes.StoreChanged);
         }
