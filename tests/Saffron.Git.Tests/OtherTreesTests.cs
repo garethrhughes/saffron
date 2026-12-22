@@ -88,6 +88,26 @@ public sealed class OtherTreesTests : IDisposable
         outcome.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.ConfigurationInTree);
     }
 
+    /// <summary>What the refusal of the home folder suggests instead.</summary>
+    [Fact]
+    public async Task A_repository_of_its_own_inside_a_home_folder_that_is_one_too_can_commit()
+    {
+        string home = _sandbox.Home;
+        _sandbox.Git(home, "config", "--global", "user.name", "Ada Example");
+        _sandbox.Git(home, "config", "--global", "user.email", "ada@example.invalid");
+        _sandbox.Git(home, "init", "-q", "-b", "main");
+        string inside = Path.Combine(home, "work");
+        _sandbox.Git(home, "init", "-q", "-b", "main", inside);
+        _sandbox.Git(inside, "commit", "-q", "--allow-empty", "-m", "first");
+        string git = Path.Combine(inside, ".git");
+        File.WriteAllText(Path.Combine(inside, "a.txt"), "one\n");
+        GitTool tool = await _sandbox.ToolAsync();
+
+        GitCommitOutcome outcome = await tool.CommitAsync(new CommitPlace(inside, git, git, "main"), [Encoding.UTF8.GetBytes("a.txt")], "Change", new CommitOptions(RunHooks: false), Token);
+
+        outcome.ShouldBeOfType<GitCommitMade>();
+    }
+
     [Fact]
     public async Task A_program_in_the_checkout_of_a_repository_whose_git_folder_is_elsewhere_refuses_them_too()
     {

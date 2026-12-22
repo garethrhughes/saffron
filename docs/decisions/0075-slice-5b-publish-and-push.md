@@ -219,5 +219,22 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    back with the press. A difference refuses with `destination_changed` before anything is sent.
 9. **For the owner: a project that is the home folder** cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
    the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
-   commit there, point 1 would have to be loosened for that one file.
+   commit there, point 1 would have to be loosened for that one file. Refusing stays until the owner says otherwise; the sentence
+   suggests a folder inside it that has its own repository (a plain folder inside is still the same repository), or a terminal.
 10. **Not covered** is listed in R-086.
+
+## Amendment 5 (accepted on record, 2026-12-23): a filter's file name, lists of paths, and where git-lfs sends files
+
+1. **`%f` is a file name an agent chooses.** Git writes it in its own single quotes and hands the line to a shell, so a filter with `%f`
+   inside quotes, after a backslash, or as a shell's script (`sh -c %f`, `eval`) is refused, and so is a `sed` script that holds it. A plain `%f`, as in
+   `git-lfs clean -- %f`, is fine.
+2. **A list of paths in one value** is judged as a whole and part by part, at `:`, `,` and `;`. The variables that decide what is loaded
+   now include `HOME`, `XDG_CONFIG_HOME`, `GNUPGHOME`, `ENV`, `GIT_CONFIG_SYSTEM`, `LUA_PATH`, `DOTNET_STARTUP_HOOKS`, `JDK_JAVA_OPTIONS`, and `GIT_SSH` and
+   `GIT_SSH_COMMAND`, which are read as commands: a bare `ssh` stays allowed.
+3. **Where git-lfs sends large files is compared before a push with hooks on.** Git-lfs reads `.lfsconfig` from the folder, else the index,
+   else `HEAD`, and for each key the user's own configuration wins (its documentation and source; not run here). It uploads to `lfs.pushurl`, else
+   `lfs.url`, else the remote's `lfspushurl` (never from this file), else its `lfsurl`. When the project's file decides, its settings must be
+   those of the thread's base commit, or of a My checkout thread's first snapshot; else the push is refused with `lfs_address_changed`,
+   naming the host alone. Comments and line ends do not count.
+4. **Refused, changed or not:** a file with an `include`, which git-lfs follows and Saffron does not; a link; one git cannot read. With no
+   base to compare with, an address refuses too. A file unchanged since the base is used as in a terminal.

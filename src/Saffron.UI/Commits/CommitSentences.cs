@@ -238,7 +238,7 @@ public static class CommitSentences
             Contracts.Commits.PushRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't push with.",
             Contracts.Commits.PushRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't push. {ProgramWayOut}",
             Contracts.Commits.PushRefusal.ProgramLeftOut => ProgramNotFound + " Nothing was pushed.",
-            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push.",
+            Contracts.Commits.PushRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't push. If the project is your home folder, open a folder inside it that has its own repository instead, or push from a terminal.",
             Contracts.Commits.PushRefusal.LfsAddressChanged when refused.LfsHost is string host =>
                 $"This project's .lfsconfig, changed in this thread, sends large files to {Visible(host)}, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.",
             Contracts.Commits.PushRefusal.LfsAddressChanged =>
@@ -624,7 +624,7 @@ public static class CommitSentences
             CommitRefusal.RepositoryUnsupported => "This repository's git settings are ones Saffron won't commit with.",
             CommitRefusal.ProgramInTree => $"{ProgramIn(refused.Setting)}, so Saffron won't commit. {ProgramWayOut}",
             CommitRefusal.ProgramLeftOut => WithGit(ProgramNotFound + " Nothing was committed.", refused.GitReason),
-            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit.",
+            CommitRefusal.ConfigurationInTree => "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, so Saffron won't commit. If the project is your home folder, open a folder inside it that has its own repository instead, or commit from a terminal.",
             CommitRefusal.GitUnavailable => "Saffron can't run git, so nothing was committed.",
             CommitRefusal.TimedOut => "Git took too long, so Saffron stopped it. Nothing was committed.",
             _ => refused.GitReason is { Length: > 0 } reason ? "Git didn't commit: " + reason : "Git didn't commit.",

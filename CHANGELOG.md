@@ -80,6 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Large files go where you expect.** With your git hooks on, Saffron won't push when the thread changed where the project's .lfsconfig sends git-lfs files; it names the host. If your home folder is the project, the refusal to commit or push now says what to do instead.
 - **Git's checks reach every folder of a project.** Filters, signing programs and helpers are checked across a project's checkout and worktrees; a refusal names the setting. `sed` filters work again. A push or pull request goes only where the panel said. A merged worktree it can't check is kept.
 - **Git can't run what an agent could change.** Saffron won't commit, push, or make or remove a worktree when your git configuration names something in the project's folder, and says so. An agent's text in a pull request can't hide behind blank space. The shipped developer builds missing test tools.
 - **Stop pressed right after Allow no longer freezes a thread.** If Saffron was still saving your answer, the thread, and then closing Saffron, could hang for good. The same goes for an answer that failed to save in an unexpected way: the command is now refused, and you can go on.
