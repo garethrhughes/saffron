@@ -728,14 +728,23 @@ public sealed class HostSocketTests : IDisposable
         refused.HeldBy.ShouldBe("MSBuild");
     }
 
+    [Theory]
+    [InlineData("/w/tree/a/s.sock", "a/s.sock")]
+    [InlineData("/w/tree/s.sock", "s.sock")]
+    [InlineData("/w/main/.git/modules/m/s.sock", "/w/main/.git/modules/m/s.sock")]
+    [InlineData("/w/tree2/s.sock", "/w/tree2/s.sock")]
+    public void A_walked_files_path_is_the_projects_own_and_whole_outside_it(string path, string shown) =>
+        LinuxCommandSandbox.InProject(path, ["/w/main/.git/modules", "/w/tree"], "/w/tree/sub").ShouldBe(shown);
+
     [Fact]
     public void A_refusal_whose_sockets_holder_is_only_in_another_mount_namespace_names_it_too()
     {
-        // A command run with the network that binds a relative name (R-077): what to wait for, or stop.
-        FakeProcesses processes = new FakeProcesses().Holds(SocketInodeOf, inOurs: false, "node");
+        // A command run with the network that binds a relative name (R-077): what to wait for, or stop. What such a process says
+        // it is counts for nothing.
+        FakeProcesses processes = new FakeProcesses { BuildServer = 100 }.Holds(SocketInodeOf, inOurs: false, "node");
 
         RefusalOf(new FakeFiles(), processes, Socket("s.sock", 11, Root)).Socket
-            .ShouldBe(new HostSocketAtFault("s.sock") { Holder = new SocketHolder("node", 100, SocketHolderKind.Program) });
+            .ShouldBe(new HostSocketAtFault("s.sock") { Holder = new SocketHolder("node", 100, SocketHolderKind.Program, Elsewhere: true) });
     }
 
     [Theory]

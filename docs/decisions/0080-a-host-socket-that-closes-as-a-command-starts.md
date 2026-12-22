@@ -67,15 +67,26 @@ Two self-tests at once share a folder and could. A self-test that met the first 
    sure of keeping this command from other programs' sockets, that others may still run and that it can be tried again. It does not
    say that a socket *is* in the way, as the reason also stands for a list that could not be read. The program is named only
    in the user's row (point 7).
-7. **The user's row names the socket and says what to do** (issue #31). When one socket refuses the command, the row gives the name the
-   socket was made with, and the program holding it with its process id, whichever mount namespace it is in (which one still decides
-   whether the socket refuses; the name decides nothing). It then says what is true of that case: close the program; for a .NET build
-   server (known by its command line, of which nothing is kept) `dotnet build-server shutdown` from the same SDK, once it is idle; for
-   part of a .NET test run, wait for the run or stop it, as .NET has no command that ends one; with no holder seen, that. A socket file
-   in the project whose name Saffron cannot use is named, to be deleted. More sockets than can be covered are counted, with one of them.
-   As for a `.git` at fault (ADR 0081, point 6), the name comes last, is cut in the middle to 120 characters, and each hidden character is
-   drawn as U+FFFD; the program's is cut to 32. The agent is told the reason alone. When no one socket is at fault (a list or folder that
-   could not be read), the row says what the agent is told.
+7. **The user's row names the socket and says what to do** (issue #31; as changed by infosec's review the same day). When one socket
+   refuses the command, the row is told the name the socket was made with, and the program holding it with its process id, whichever mount
+   namespace it is in (which one still decides whether the socket refuses; the name decides nothing).
+   - *What is seen.* The row draws a command's last two lines, each cut at its end, so those two are who is in the way and what to do, and fit
+     the minimum window. Opened, the row shows every line, the socket's name among them. A refused command's row opens only when it has more
+     than two lines to show; the opened row shows them in place of the kept output, which is what the agent was told.
+   - *What to do*, as is true of the case: close the process; for a .NET build server (by its command line, of which nothing is kept), once it is
+     idle; for part of a .NET test run, let it end or close it; with no holder seen, that; delete a socket file in the project whose name Saffron cannot use.
+     More sockets than can be covered are counted, with one of them. No line says to run `dotnet build-server shutdown`: `dotnet` takes its
+     SDK from a `global.json` in or above the folder, whose `sdk.paths` can name a folder in the project, so an agent could have its own code
+     run as the user.
+   - *Names are somebody else's words.* A program chooses its own name and its socket's, and a name can hold a sentence, so where it stands protects nothing by
+     itself. Each is quoted, with every quote mark and hidden character in it, a line break too, drawn as U+FFFD, and is said to be what the program or its
+     maker gave; the user is pointed to the process id, which is the kernel's. A holder in another mount namespace is said to be in a
+     sandbox or container, and what its command line says it is counts for nothing. A program's name is cut to 15 characters, the most the
+     kernel keeps. The `.git` at fault (ADR 0081, point 6) is quoted too.
+   - *A file to delete* is given by its path in the project, or whole when it lies outside, and is never cut in the middle, which could read
+     as another file's: past 1,024 characters it is cut at the end and said to be.
+
+   The agent is told the reason alone. When no one socket is at fault (a list or folder that could not be read), the row says what the agent is told.
 8. **A socket file nothing listens on is still covered, and counted** (issue #31 asked whether it need be). Outside the working folder and
    its work tree a left-over file already costs nothing: the kernel's list has no socket for it, so it is neither covered nor counted, and the
    2,400 in `/tmp` could not refuse a command. In the folders that are walked each is one cover of 1,024. Leaving those out would loosen

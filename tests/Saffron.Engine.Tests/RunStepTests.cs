@@ -263,7 +263,7 @@ public sealed class RunStepTests : IAsyncDisposable
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
         await view.WaitForStateAsync(ThreadState.Failed);
 
-        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith(HeldSocket.Name);
+        view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
         view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
     }
@@ -284,7 +284,7 @@ public sealed class RunStepTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Failed);
 
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.output'), '') FROM event WHERE kind = 'tool_result'").ShouldBe([SandboxMessages.For(SandboxReasons.HostSocketUnsafe)]);
-        view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith(HeldSocket.Name);
+        view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
         view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
     }
 

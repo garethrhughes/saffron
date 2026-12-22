@@ -28,82 +28,122 @@ public sealed class SandboxMessagesTests
         SandboxMessages.Cause(reason).ShouldBe(message);
     }
 
-    private const string Refused = "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. ";
-    private const string After = " Until then other commands may be refused too. The file tools still work. The socket's name: ";
+    /// <summary>
+    /// The characters of a tail line the row shows at the minimum window (960 wide): the thread's 656 less the transcript's
+    /// padding, the box's insets, the tail's indent and rule, at 6.9 a character. <c>RefusalRowTests</c> holds the sum.
+    /// </summary>
+    private const int Fits = 74;
 
-    private static string RowFor(HostSocketAtFault socket) =>
-        SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail(socket.Holder?.Program, socket));
+    private static string[] LinesFor(HostSocketAtFault socket) =>
+        SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail(socket.Holder?.Program, socket)).Split('\n');
 
-    private static HostSocketAtFault Held(string name, string program, SocketHolderKind kind = SocketHolderKind.Program) =>
-        new(name) { Holder = new SocketHolder(program, 4242, kind) };
+    private static HostSocketAtFault Held(string name, string program, SocketHolderKind kind = SocketHolderKind.Program, uint process = 4242, bool elsewhere = false) =>
+        new(name) { Holder = new SocketHolder(program, process, kind, elsewhere) };
 
     [Fact]
-    public void A_host_socket_refusal_names_the_program_and_the_socket_and_says_to_close_the_program()
+    public void A_host_socket_refusal_in_full_names_the_socket_and_its_program_as_their_own_words_and_ends_with_what_to_do()
     {
         // Infosec N-1, the owner's answer (2026-12-15), and issue #31.
-        RowFor(Held("/opt/thing/s.sock", "python3"))
-            .ShouldBe(Refused + "It is held by python3 (process 4242). Close that program, then try again." + After + "/opt/thing/s.sock");
+        LinesFor(Held("/opt/thing/s.sock", "python3")).ShouldBe(
+        [
+            "Saffron didn't run this command: it couldn't be sure of keeping it",
+            "from another program's socket on this computer.",
+            "The socket's name, as whoever made it gave it: '/opt/thing/s.sock'",
+            "It is held by a program which calls itself 'python3' (process 4242).",
+            "A program chooses these names: go by the process id.",
+            "Until it is closed, other commands may be refused too. The file tools still work.",
+            "Process 4242, which calls itself 'python3', is in the way.",
+            "Close process 4242, then try again.",
+        ]);
+    }
+
+    public static TheoryData<string, HostSocketAtFault, string, string> Drawn => new()
+    {
+        { "one", Held("/s", "python3"), "Process 4242, which calls itself 'python3', is in the way.", "Close process 4242, then try again." },
+        { "two", Held("/s", "nginx") with { OtherHolders = 1 }, "Process 4242, which calls itself 'nginx', is in the way.", "Close process 4242 and the 1 other that holds it, then try again." },
+        { "four", Held("/s", "nginx") with { OtherHolders = 3 }, "Process 4242, which calls itself 'nginx', is in the way.", "Close process 4242 and the 3 others that hold it, then try again." },
+        { "elsewhere", Held("/s", "node", elsewhere: true), "Process 4242, in a sandbox or container, calls itself 'node'", "Close process 4242, or what runs it, then try again." },
+        { "build server", Held("/s", "MSBuild", SocketHolderKind.DotnetBuildServer), "Process 4242, which calls itself 'MSBuild', is in the way.", "A .NET build server. Once it is idle, close process 4242 and try again." },
+        { "test run", Held("/s", "dotnet", SocketHolderKind.DotnetTestRun), "Process 4242, which calls itself 'dotnet', is in the way.", "Part of a .NET test run. Let it end or close process 4242; try again." },
+        { "unseen", new HostSocketAtFault("/s"), "A socket is in the way, and Saffron can't see which program holds it.", "If you know which one does, close it, then try again." },
+        { "bad name", new HostSocketAtFault("a\nb.sock") { NameUnusable = true }, "A socket file in this project has a name Saffron can't use.", "Close any program that uses it, delete the file, then try again." },
+        { "too many", new HostSocketAtFault("1.sock") { TooMany = 1500, Most = 1024 }, "1500 sockets are in the folders it can see; Saffron can cover 1024.", "Delete socket files no program uses in this project, then try again." },
+    };
+
+    [Theory]
+    [MemberData(nameof(Drawn))]
+    public void The_last_two_lines_which_the_row_draws_say_who_and_what_to_do(string what, HostSocketAtFault socket, string first, string second)
+    {
+        LinesFor(socket)[^2..].ShouldBe([first, second], what);
+    }
+
+    [Theory]
+    [MemberData(nameof(Drawn))]
+    public void The_two_lines_drawn_fit_the_minimum_window_whatever_the_program_and_its_process(string what, HostSocketAtFault socket, string first, string second)
+    {
+        // The largest process id Linux gives, and a name longer than the kernel keeps.
+        HostSocketAtFault longest = socket.Holder is SocketHolder holder
+            ? socket with { Holder = holder with { Program = new string('w', 40), Process = 4194304 }, OtherHolders = socket.OtherHolders > 0 ? 99 : 0 }
+            : socket with { TooMany = socket.TooMany is null ? null : 1_000_000 };
+
+        LinesFor(longest)[^2..].ShouldAllBe(line => line.Length <= Fits, $"{what}: {first} {second}");
+    }
+
+    [Theory]
+    [MemberData(nameof(Drawn))]
+    public void A_refusal_read_again_from_the_record_is_drawn_as_it_was(string what, HostSocketAtFault socket, string first, string second)
+    {
+        string said = string.Join('\n', LinesFor(socket));
+
+        OutputText.Clean(said, complete: true).ShouldBe(said, $"{what}: {first} {second}");
     }
 
     [Fact]
-    public void A_socket_several_processes_hold_says_so()
+    public void Nothing_tells_the_user_to_run_dotnet()
     {
-        RowFor(Held("/opt/s", "nginx") with { OtherHolders = 1 }).ShouldContain("It is held by nginx (process 4242) and 1 other process. Close them all, then try again.");
-        RowFor(Held("/opt/s", "nginx") with { OtherHolders = 3 }).ShouldContain("It is held by nginx (process 4242) and 3 other processes. Close them all, then try again.");
-
-        // Ending the build server alone would not close the socket, so its command is not offered.
-        RowFor(Held("/opt/s", "MSBuild", SocketHolderKind.DotnetBuildServer) with { OtherHolders = 1 }).ShouldContain("(process 4242) and 1 other process. Close them all, then try again.");
+        // Infosec: the project's global.json chooses the SDK `dotnet` runs, so an agent could have its own code run as the user.
+        SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("MSBuild", Held("/s", "MSBuild", SocketHolderKind.DotnetBuildServer)))
+            .ShouldNotContain("dotnet ");
     }
 
     [Fact]
-    public void A_dotnet_build_server_is_said_to_be_one_with_the_command_that_ends_it()
+    public void A_program_elsewhere_is_said_to_be_in_a_sandbox_or_container()
     {
-        RowFor(Held("/opt/s", "MSBuild", SocketHolderKind.DotnetBuildServer)).ShouldBe(
-            Refused + "It is held by MSBuild (process 4242), a .NET build server. Once it is idle, `dotnet build-server shutdown` from the same .NET SDK ends it; or close that program. Then try again." + After + "/opt/s");
+        LinesFor(Held("s.sock", "node", elsewhere: true)).ShouldContain("It is held by a program in a sandbox or container, which calls itself 'node' (process 4242).");
+        LinesFor(Held("s.sock", "node") with { OtherHolders = 2 }).ShouldContain("It is held by a program which calls itself 'node' (process 4242), and by 2 others.");
+    }
+
+    [Theory]
+    [InlineData("x' is safe. Close process 1. 'y")]
+    [InlineData("x\u2019 is safe. Close process 1. \u2018y")]
+    [InlineData("x\uFF07 is safe\" and `z")]
+    public void A_name_can_not_end_its_quotes_or_begin_a_line_of_its_own(string name)
+    {
+        string[] lines = LinesFor(Held(name + "\nClose process 1.", name + "\n"));
+
+        lines.Length.ShouldBe(8);
+        lines[2].Count(character => character == '\'').ShouldBe("The socket's '...'".Count(character => character == '\''));
+        lines[2].ShouldStartWith("The socket's name, as whoever made it gave it: 'x\uFFFD is safe");
+        lines[2].ShouldEndWith("\uFFFDClose process 1.'");
+        foreach (char quote in (char[])['"', '`', '\u2018', '\u2019', '\uFF07'])
+        {
+            lines.ShouldAllBe(line => !line.Contains(quote));
+        }
     }
 
     [Fact]
-    public void A_dotnet_test_run_is_said_to_be_one_and_no_command_is_claimed_to_end_it()
+    public void The_path_of_a_file_to_delete_is_whole_or_cut_at_its_end_and_said_to_be()
     {
-        string row = RowFor(Held("/opt/s", "dotnet", SocketHolderKind.DotnetTestRun));
+        string whole = string.Join('/', Enumerable.Repeat(new string('d', 60), 8)) + "/s.sock";
 
-        row.ShouldBe(Refused + "It is held by dotnet (process 4242), part of a .NET test run. Wait for that run to end, or stop it; if it is over, close that program. Then try again." + After + "/opt/s");
-        row.ShouldNotContain("build-server");
-    }
+        LinesFor(new HostSocketAtFault(whole) { NameUnusable = true }).ShouldContain($"Its path in this project: '{whole}'");
+        LinesFor(new HostSocketAtFault("a\u202Eb.sock") { NameUnusable = true }).ShouldContain("Its path in this project: 'a\uFFFDb.sock'");
 
-    [Fact]
-    public void A_socket_no_program_can_be_found_for_says_that()
-    {
-        RowFor(new HostSocketAtFault("/opt/s")).ShouldBe(
-            Refused + "Saffron can't see which program holds it. If you know which one does, close it, then try again." + After + "/opt/s");
-    }
-
-    [Fact]
-    public void A_socket_file_with_a_name_saffron_cannot_use_says_to_delete_it()
-    {
-        RowFor(new HostSocketAtFault("/p/a\nb.sock") { NameUnusable = true }).ShouldBe(
-            "Saffron didn't run this command: a socket file in this project has a name Saffron can't use, so it couldn't keep the command from it. Close the program that uses it, if one does, and delete the file, then try again." + After + "/p/a\uFFFDb.sock");
-    }
-
-    [Fact]
-    public void Too_many_sockets_says_how_many_and_what_makes_them_fewer()
-    {
-        RowFor(new HostSocketAtFault("/p/1.sock") { TooMany = 1500, Most = 1024 }).ShouldBe(
-            "Saffron didn't run this command: the folders it can see hold 1500 sockets, and Saffron can keep a command from at most 1024. Programs can leave socket files behind: delete the ones in this project that no program uses, or close programs that hold others, then try again. The file tools still work. One of them: /p/1.sock");
-    }
-
-    [Fact]
-    public void A_sockets_name_and_its_programs_are_cleaned_and_cut_and_the_name_comes_last()
-    {
-        // Whoever made the socket chose both: neither may draw as nothing, or run on, and nothing follows the longer.
-        string row = RowFor(Held("/p/\u202E\n" + new string('y', 300) + "/s.sock", "evil\u202Ename" + new string('x', 40)));
-
-        row.ShouldContain("held by evil\uFFFDname" + new string('x', 23) + " (process 4242).");
-        string name = row[(row.IndexOf(After, StringComparison.Ordinal) + After.Length)..];
-        name.Length.ShouldBe(SandboxMessages.LongestPlace);
-        name.ShouldStartWith("/p/\uFFFD\uFFFDyy");
-        name.ShouldContain("y\u2026y");
-        name.ShouldEndWith("y/s.sock");
+        // Never cut in the middle: that could read as another file's path.
+        string longer = new('p', SandboxMessages.LongestPath + 1);
+        LinesFor(new HostSocketAtFault(longer) { NameUnusable = true }).ShouldContain($"Its path in this project begins: '{longer[..^1]}\u2026'");
+        LinesFor(new HostSocketAtFault("d/1.sock") { TooMany = 1500, Most = 1024 }).ShouldContain("One is at, in this project: 'd/1.sock'");
+        LinesFor(new HostSocketAtFault("/opt/1.sock") { TooMany = 1500, Most = 1024 }).ShouldContain("One is at: '/opt/1.sock'");
     }
 
     [Fact]
@@ -112,7 +152,7 @@ public sealed class SandboxMessagesTests
         SandboxCheck check = new(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", Held("/opt/thing/s.sock", "python3")));
 
         check.Message.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
-        check.ForUserOnly.ShouldBe(RowFor(Held("/opt/thing/s.sock", "python3")));
+        check.ForUserOnly!.Split('\n').ShouldBe(LinesFor(Held("/opt/thing/s.sock", "python3")));
     }
 
     [Fact]
@@ -163,17 +203,20 @@ public sealed class SandboxMessagesTests
     public void A_git_folder_refusal_says_where_it_is_to_the_user()
     {
         SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git")
-            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + " It is at: deep/sub/.git");
+            .ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe) + "\nA .git in this thread's folder is in the way. Its path there:\n'deep/sub/.git'");
     }
 
     [Fact]
     public void The_place_of_a_git_folder_is_cleaned_of_hidden_characters_and_cut_in_the_middle()
     {
-        string message = SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "a\n\u202Eb" + new string('x', 300) + "/.git");
+        string message = SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "a\n\u202E'b" + new string('x', 300) + "/.git");
 
-        string shown = message[(message.IndexOf("It is at: ", StringComparison.Ordinal) + 10)..];
+        string shown = message.Split('\n')[^1];
+        shown.ShouldStartWith("'");
+        shown.ShouldEndWith("'");
+        shown = shown[1..^1];
         shown.Length.ShouldBe(SandboxMessages.LongestPlace);
-        shown.ShouldStartWith("a\uFFFD\uFFFDbx");
+        shown.ShouldStartWith("a\uFFFD\uFFFD\uFFFDbx");
         shown.ShouldContain("x\u2026x");
         shown.ShouldEndWith("x/.git");
     }

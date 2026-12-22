@@ -395,9 +395,15 @@ internal static class HostSockets
             return fault;
         }
 
-        return owners.Count == 0
-            ? fault
-            : fault with { Holder = new SocketHolder(owners[0].Command, owners[0].Process, processes!.KindOf(owners[0].Process)), OtherHolders = owners.Count - 1 };
+        if (owners.Count == 0)
+        {
+            return fault;
+        }
+
+        // What a process in a sandbox or container, a command's own among them, says it is counts for nothing.
+        SocketOwner first = owners[0];
+        SocketHolderKind kind = first.InOurMountNamespace ? processes!.KindOf(first.Process) : SocketHolderKind.Program;
+        return fault with { Holder = new SocketHolder(first.Command, first.Process, kind, Elsewhere: !first.InOurMountNamespace), OtherHolders = owners.Count - 1 };
     }
 
     /// <summary>

@@ -174,7 +174,7 @@ public sealed class UnixSocketProbeTests : IDisposable
 
             // Issue #31: the row says which socket, by the name it was made with, and which process.
             result.Detail!.Socket.ShouldBe(new HostSocketAtFault(Path.Combine(staging, "bound.sock")) { Holder = new SocketHolder("python3", (uint)_helpers.Single().Id, SocketHolderKind.Program) });
-            result.ForUserOnly!.ShouldEndWith("/bound.sock");
+            result.ForUserOnly!.ShouldContain("/bound.sock'\n");
         }
         finally
         {
@@ -400,7 +400,7 @@ public sealed class UnixSocketProbeTests : IDisposable
 
         result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
         HostSocketAtFault socket = result.Detail!.Socket!;
-        socket.Name.ShouldBe(Path.Combine(_rig.Work, "0000.sock"));
+        socket.Name.ShouldBe("0000.sock", "the path is the project's, for a file to delete");
         socket.TooMany!.Value.ShouldBeGreaterThan(HostSockets.MostCovers);
         socket.Most.ShouldBe(HostSockets.MostCovers);
         string said = log.Entries.Single(entry => entry.Id.Id == 7007).Message;
@@ -415,9 +415,9 @@ public sealed class UnixSocketProbeTests : IDisposable
 
         CommandResult result = await _rig.ShAsync("echo ran");
 
-        result.Detail!.Socket.ShouldBe(new HostSocketAtFault(path) { NameUnusable = true });
+        result.Detail!.Socket.ShouldBe(new HostSocketAtFault("a\nb.sock") { NameUnusable = true });
         result.ForModel.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
-        result.ForUserOnly!.ShouldEndWith("/a\uFFFDb.sock");
+        result.ForUserOnly!.ShouldContain("'a\uFFFDb.sock'");
     }
 
     [Fact]

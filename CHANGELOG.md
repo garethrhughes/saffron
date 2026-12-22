@@ -80,7 +80,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A command refused for a socket says which one.** Its row names the socket, the program holding it and what to do: close it, run `dotnet build-server shutdown` for a .NET build server, or delete left-over socket files. The agent isn't told the name or program. The log counts refusals.
+- **A command refused for a socket says which one.** Its row says which process is in the way and what to do; opened, it names the socket. Names are quoted as the program's own words. The agent isn't told the name or program. The log counts refusals.
 - **Fewer ordinary git settings are refused.** ssh options such as `-o IdentityFile=~/.ssh/work`, `pass show` helpers and paths with an escaped space are allowed, and a commit no longer checks what only a push runs. A refusal says what works instead: for Python, a missing program or changed hooks.
 - **Large files go where you expect.** With your git hooks on, Saffron won't push when the thread changed where the project's .lfsconfig sends git-lfs files; it names the host. If your home folder is the project, the refusal to commit or push now says what to do instead.
 - **Git's checks reach every folder of a project.** Filters, signing programs and helpers are checked across a project's checkout and worktrees; a refusal names the setting. `sed` filters work again. A push or pull request goes only where the panel said. A merged worktree it can't check is kept.

@@ -240,7 +240,7 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
             reply.Text.ShouldNotContain("python3");
             reply.Text.ShouldNotContain(HeldSocket.Name);
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         }
     }
@@ -282,7 +282,7 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe));
             reply.Text.ShouldNotContain("python3");
             reply.Text.ShouldNotContain(HeldSocket.Name);
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith(HeldSocket.Name);
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldContain(HeldSocket.Name);
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.HostSocketUnsafe, new RefusalDetail("python3", HeldSocket)));
         }
     }
@@ -304,7 +304,7 @@ public sealed class CommandTests : IAsyncDisposable
             reply.Text.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe));
             reply.Text.ShouldNotContain("deep/sub/.git");
             view.Items.OfType<ToolCallItem>().Single().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.GitFolderUnsafe, heldBy: "deep/sub/.git"));
-            view.Items.OfType<ToolCallItem>().Single().Tail.ShouldEndWith("deep/sub/.git");
+            view.Items.OfType<ToolCallItem>().Single().Tail!.ShouldEndWith("'deep/sub/.git'");
         }
     }
 

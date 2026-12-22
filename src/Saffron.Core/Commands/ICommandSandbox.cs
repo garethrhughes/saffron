@@ -346,8 +346,8 @@ public static class SandboxMessages
     private const string GitFolderUnsafeText =
         "Saffron didn't run this command: it couldn't protect every git repository inside this thread's folder. A .git in it is a link, can't be read, or has a name Saffron can't use. The file tools still work.";
 
-    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before the place.</summary>
-    private const string GitFolderAtText = " It is at: ";
+    /// <summary>PLACEHOLDER wording (ADR 0081): the row's, before the place, which is quoted (<see cref="Quoted"/>). The row draws these last two lines.</summary>
+    private const string GitFolderAtText = "\nA .git in this thread's folder is in the way. Its path there:\n";
 
     private const char Elided = '\u2026';
 
@@ -378,76 +378,120 @@ public static class SandboxMessages
     private const string HostSocketUnsafeText =
         "Saffron didn't run this command: it couldn't be sure of keeping it from other programs' sockets on this computer. Other commands may still run, and this one can be tried again. If it is refused again, don't keep trying in this turn; the file tools still work.";
 
-    /// <summary>PLACEHOLDER wording (issues #31 and #66): the row's, before what is known of the socket at fault.</summary>
+    /// <summary>PLACEHOLDER wording (issues #31 and #66): the first lines of a refusal for one socket.</summary>
     private const string HostSocketAtFaultText =
-        "Saffron didn't run this command: it couldn't be sure of keeping it from another program's socket on this computer. ";
+        "Saffron didn't run this command: it couldn't be sure of keeping it\nfrom another program's socket on this computer.";
 
-    /// <summary>PLACEHOLDER wording (issue #31): the row's, before the socket's name, which ends it.</summary>
-    private const string HostSocketNameText = " Until then other commands may be refused too. The file tools still work. The socket's name: ";
+    /// <summary>The most characters of a program's name a refusal shows: the most the kernel keeps, and what the row's line has room for.</summary>
+    public const int LongestProgramName = 15;
 
-    /// <summary>The most characters of a program's name a refusal shows.</summary>
-    public const int LongestProgramName = 32;
+    /// <summary>The most characters of a socket's path a refusal shows, cut at the end and said to be.</summary>
+    public const int LongestPath = 1024;
 
     /// <summary>The most characters of a git folder's place a refusal shows, cut in the middle: where it starts and what it is both help.</summary>
     public const int LongestPlace = 120;
 
+    /// <summary>Marks that draw as a quote mark or could be taken for one: one inside a name would seem to end it.</summary>
+    private const string QuoteMarks =
+        "'\"`\u00AB\u00B4\u00BB\u02B9\u02BA\u02BB\u02BC\u02BD\u02C8\u02CA\u02CB\u05F3\u05F4\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u2032\u2033\u2035\u2036\u2039\u203A\u275B\u275C\u275D\u275E\u300C\u300D\uA78B\uA78C\uFF02\uFF07\uFF40";
+
     /// <summary>
     /// As <see cref="For(string)"/>; for a git folder that could not be protected (ADR 0081), with its path,
-    /// <paramref name="heldBy"/>: last, so nothing in it can pass for Saffron's own words.
+    /// <paramref name="heldBy"/>, on a line of its own (<see cref="Quoted"/>).
     /// </summary>
     public static string For(string reason, string? heldBy)
     {
         if (reason == SandboxReasons.GitFolderUnsafe && !string.IsNullOrEmpty(heldBy))
         {
-            return GitFolderUnsafeText + GitFolderAtText + Place(heldBy);
+            // Cut first: half a character left by the cut is cleaned with the rest.
+            return GitFolderUnsafeText + GitFolderAtText
+                + Quoted(heldBy.Length > LongestPlace ? heldBy[..(LongestPlace / 2)] + Elided + heldBy[^((LongestPlace / 2) - 1)..] : heldBy);
         }
 
         return For(reason);
     }
 
-    /// <summary>A path or a socket's name, cut in the middle to <see cref="LongestPlace"/>, each hidden character drawn as a mark.</summary>
-    private static string Place(string path) =>
-        // Cut first: half a character left by the cut is cleaned with the rest.
-        Text.HiddenCharacters.Replace(path.Length > LongestPlace ? path[..(LongestPlace / 2)] + Elided + path[^((LongestPlace / 2) - 1)..] : path);
+    /// <summary>
+    /// Somebody else's words (a path, a socket's name, a program's) between quote marks: each quote mark and hidden character
+    /// in them, a line break among them, is drawn as U+FFFD, so they can neither end the quotes nor begin a line. Where they
+    /// stand protects nothing by itself: a name can hold a sentence (infosec, issue #31).
+    /// </summary>
+    private static string Quoted(string theirs) =>
+        "'" + string.Concat(Text.HiddenCharacters.Replace(theirs).Select(character => QuoteMarks.Contains(character, StringComparison.Ordinal) ? Text.HiddenCharacters.Replacement : character)) + "'";
+
+    /// <summary><paramref name="what"/> and a path, whole; or cut at its end and said to be, never in the middle, which could read as another file's.</summary>
+    private static string PathLine(string what, string path) => path.Length > LongestPath
+        ? $"{what} begins: {Quoted(path[..LongestPath] + Elided)}"
+        : $"{what}: {Quoted(path)}";
 
     /// <summary>
-    /// Issue #31: the row's words for a socket at fault: who holds it, what the user can do in that case, and last its name, so
-    /// nothing in it can pass for Saffron's own words. The program's is cleaned and cut to <see cref="LongestProgramName"/>.
-    /// PLACEHOLDER wording throughout.
+    /// Issue #31: the row's words for a socket at fault. The row draws the last two lines, one line each, so they are who is in
+    /// the way and what to do, and fit the minimum window; opened, it shows them all. Other people's names are quoted and said
+    /// to be theirs, and the process id is what the user is pointed to. No line asks for <c>dotnet</c> to be run
+    /// (<see cref="SocketHolderKind.DotnetBuildServer"/>). PLACEHOLDER wording throughout.
     /// </summary>
     private static string ForSocket(HostSocketAtFault socket)
     {
+        // A path in the project is relative to it.
+        bool inProject = !socket.Name.StartsWith('/');
         if (socket.TooMany is int count)
         {
-            return string.Create(
-                CultureInfo.InvariantCulture,
-                $"Saffron didn't run this command: the folders it can see hold {count} sockets, and Saffron can keep a command from at most {socket.Most}. Programs can leave socket files behind: delete the ones in this project that no program uses, or close programs that hold others, then try again. The file tools still work. One of them: {Place(socket.Name)}");
+            return Lines(
+                "Saffron didn't run this command: it can't keep it from this many sockets.",
+                "Programs can leave socket files behind. The file tools still work.",
+                PathLine(inProject ? "One is at, in this project" : "One is at", socket.Name),
+                string.Create(CultureInfo.InvariantCulture, $"{count} sockets are in the folders it can see; Saffron can cover {socket.Most}."),
+                inProject
+                    ? "Delete socket files no program uses in this project, then try again."
+                    : "Close programs that hold some, or delete files none uses; try again.");
         }
 
         if (socket.NameUnusable)
         {
-            return "Saffron didn't run this command: a socket file in this project has a name Saffron can't use, so it couldn't keep the command from it. Close the program that uses it, if one does, and delete the file, then try again."
-                + HostSocketNameText + Place(socket.Name);
+            return Lines(
+                "Saffron didn't run this command: it couldn't keep it from a socket file.",
+                PathLine(inProject ? "Its path in this project" : "Its path", socket.Name),
+                "Until it is gone, other commands may be refused too. The file tools still work.",
+                "A socket file in this project has a name Saffron can't use.",
+                "Close any program that uses it, delete the file, then try again.");
         }
 
+        string named = PathLine("The socket's name, as whoever made it gave it", socket.Name);
+        const string Until = "Until it is closed, other commands may be refused too. The file tools still work.";
         if (socket.Holder is not SocketHolder holder)
         {
-            return HostSocketAtFaultText + "Saffron can't see which program holds it. If you know which one does, close it, then try again." + HostSocketNameText + Place(socket.Name);
+            return Lines(
+                HostSocketAtFaultText,
+                named,
+                Until,
+                "A socket is in the way, and Saffron can't see which program holds it.",
+                "If you know which one does, close it, then try again.");
         }
 
-        string program = Text.HiddenCharacters.Replace(holder.Program);
-        program = program.Length > LongestProgramName ? program[..LongestProgramName] : program;
-        string held = string.Create(CultureInfo.InvariantCulture, $"It is held by {program} (process {holder.Process})");
-        string rest = (holder.Kind, socket.OtherHolders) switch
-        {
-            (SocketHolderKind.DotnetBuildServer, 0) => ", a .NET build server. Once it is idle, `dotnet build-server shutdown` from the same .NET SDK ends it; or close that program. Then try again.",
-            (SocketHolderKind.DotnetTestRun, 0) => ", part of a .NET test run. Wait for that run to end, or stop it; if it is over, close that program. Then try again.",
-            (_, 0) => ". Close that program, then try again.",
-            (_, 1) => " and 1 other process. Close them all, then try again.",
-            (_, int others) => string.Create(CultureInfo.InvariantCulture, $" and {others} other processes. Close them all, then try again."),
-        };
-        return HostSocketAtFaultText + held + rest + HostSocketNameText + Place(socket.Name);
+        string program = Quoted(holder.Program.Length > LongestProgramName ? holder.Program[..LongestProgramName] : holder.Program);
+        string process = holder.Process.ToString(CultureInfo.InvariantCulture);
+        string others = socket.OtherHolders.ToString(CultureInfo.InvariantCulture);
+        return Lines(
+            HostSocketAtFaultText,
+            named,
+            $"It is held by a program{(holder.Elsewhere ? " in a sandbox or container," : string.Empty)} which calls itself {program} (process {process}){(socket.OtherHolders switch { 0 => ".", 1 => ", and by 1 other.", _ => $", and by {others} others." })}",
+            "A program chooses these names: go by the process id.",
+            Until,
+            holder.Elsewhere
+                ? $"Process {process}, in a sandbox or container, calls itself {program}"
+                : $"Process {process}, which calls itself {program}, is in the way.",
+            (holder.Kind, socket.OtherHolders, holder.Elsewhere) switch
+            {
+                (_, 1, _) => $"Close process {process} and the 1 other that holds it, then try again.",
+                (_, > 1, _) => $"Close process {process} and the {others} others that hold it, then try again.",
+                (_, _, true) => $"Close process {process}, or what runs it, then try again.",
+                (SocketHolderKind.DotnetBuildServer, _, _) => $"A .NET build server. Once it is idle, close process {process} and try again.",
+                (SocketHolderKind.DotnetTestRun, _, _) => $"Part of a .NET test run. Let it end or close process {process}; try again.",
+                _ => $"Close process {process}, then try again.",
+            });
     }
+
+    private static string Lines(params string[] lines) => string.Join('\n', lines);
 
     /// <summary>What the user's row says of a refusal: as <see cref="For(string)"/>, with the detail only the user is told.</summary>
     public static string For(string reason, RefusalDetail? detail) =>

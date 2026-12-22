@@ -612,7 +612,18 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         long started = Stopwatch.GetTimestamp();
-        (IReadOnlyList<string> inShared, int entries) = SocketWalk.Walk(WalkRoots(mounts, [.. resolved.ReadOnlyAround, .. git?.Shown ?? []]), mounts: table, git: git, cancellationToken: cancellationToken);
+        IReadOnlyList<string> roots = WalkRoots(mounts, [.. resolved.ReadOnlyAround, .. git?.Shown ?? []]);
+        IReadOnlyList<string> inShared;
+        int entries;
+        try
+        {
+            (inShared, entries) = SocketWalk.Walk(roots, mounts: table, git: git, cancellationToken: cancellationToken);
+        }
+        catch (SandboxStartException refused) when (refused.Socket is { NameUnusable: true } file)
+        {
+            throw new SandboxStartException(refused.Reason, refused) { Socket = file with { Name = InProject(file.Name, roots, resolved.WorkingDirectory) } };
+        }
+
         long milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         SharedFoldersWalked(logger, entries, milliseconds);
         IReadOnlyList<string> walked = HostSockets.CoversOf(mounts, inShared);
@@ -621,7 +632,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         if (covers.Count > HostSockets.MostCovers)
         {
             // Issue #31: socket files in the project are the ones the user can delete, so one of those is the example.
-            HostSocketAtFault fault = new(walked.Count > 0 ? walked[0] : covers[0]) { TooMany = covers.Count, Most = HostSockets.MostCovers };
+            string example = inShared.Where(path => HostSockets.SeenAt(mounts, path).Count > 0)
+                .Select(path => InProject(path, roots, resolved.WorkingDirectory))
+                .OrderBy(path => path.StartsWith('/')).ThenBy(path => path, StringComparer.Ordinal)
+                .FirstOrDefault(covers[0]);
+            HostSocketAtFault fault = new(example) { TooMany = covers.Count, Most = HostSockets.MostCovers };
             throw new SandboxStartException(SandboxReasons.HostSocketUnsafe) { Socket = fault };
         }
 
@@ -689,6 +704,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             .Where(root => !roots.Any(other => !string.Equals(other, root, StringComparison.Ordinal) && BwrapArguments.IsInside(root, other)))
             .Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>
+    /// A walked file's path as the user is told it (issue #31): from the walked folder that holds the working folder, which is
+    /// the project's; whole for a file anywhere else (a main repository's own <c>modules</c>), so it cannot pass for one there.
+    /// </summary>
+    internal static string InProject(string path, IReadOnlyList<string> roots, string working) =>
+        roots.FirstOrDefault(root => BwrapArguments.IsInside(working, root)) is string project && BwrapArguments.IsInside(path, project)
+            ? path[project.TrimEnd('/').Length..].TrimStart('/')
+            : path;
 
     /// <summary>The folder, as the host reaches it, has an entry.</summary>
     private static bool HoldsEntries(string folder)

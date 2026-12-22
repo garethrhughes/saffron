@@ -160,9 +160,19 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>
     /// A command row opens to show its output; a file call's does not (AC-6), nor a command that never ran, refused or denied
-    /// (review of c90393f): its tail already says why.
+    /// (review of c90393f): its tail already says why, unless it says more than the row draws (issue #31).
     /// </summary>
-    public bool CanOpen => Kind == ToolKind.Command && Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied);
+    public bool CanOpen => Kind == ToolKind.Command && (Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied) || Reason is not null);
+
+    /// <summary>
+    /// Issue #31: a refusal's lines when it has more than the row draws, null otherwise. The opened row shows these: its kept
+    /// output is only what the agent was told. A command that ran has at most two lines of tail.
+    /// </summary>
+    private OutputLine[]? Reason =>
+        Kind == ToolKind.Command && Status is ToolCallStatus.Failed or ToolCallStatus.Refused or ToolCallStatus.Denied
+        && Tail?.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > MaxCommandTailLines } lines
+            ? [.. lines.Select(line => new OutputLine(line))]
+            : null;
 
     /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
     public IRelayCommand ToggleCommand { get; }
@@ -365,6 +375,12 @@ public sealed partial class ToolCallRow : TranscriptRow
         if (FollowsOutputEnd)
         {
             ShowLiveLines();
+            return;
+        }
+
+        if (Reason is OutputLine[] reason)
+        {
+            ShowWhole(reason);
             return;
         }
 
