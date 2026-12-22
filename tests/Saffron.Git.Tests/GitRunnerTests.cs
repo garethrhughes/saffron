@@ -141,7 +141,10 @@ public sealed class GitRunnerTests
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A shell stands in for git.");
 
-        GitRun run = await Runner().RunAsync(Shell, "test", ["-c", "kill -" + signal + " $$"], readOnly: true, [], Patience, Token);
+        // Issue #63: whatever this test run was started with. A shell's background job ignores INT, so would every child, and the
+        // signal would end nothing (as HUP under nohup, issue #58). KILL cannot be ignored.
+        string[] arguments = ["--default-signal=INT,TERM", Shell, "-c", "kill -" + signal + " $$"];
+        GitRun run = await Runner().RunAsync("/usr/bin/env", "test", arguments, readOnly: true, [], Patience, Token);
 
         run.ExitCode.ShouldBe(expected);
         run.ExitCode.ShouldBeGreaterThanOrEqualTo(GitTool.FirstSignalExitCode);
