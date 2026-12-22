@@ -124,7 +124,11 @@ internal sealed class AllThreadsLine : Layout
             double height = bounds.Height - Metrics.AllThreads.RowRule;
             line[0].Arrange(new Rect(x, bounds.Y, width, Metrics.AllThreads.RowRule));
             line[1].Arrange(new Rect(x, top, width, height));
-            line[2].Arrange(new Rect(x + width - Metrics.AllThreads.RowPaddingHorizontal - action.Width, top + ((height - action.Height) / 2), action.Width, action.Height));
+
+            // On a whole pixel, and never above the row's middle: Tab goes by each button's middle, and a focus ring on a part of a
+            // pixel leaves a line behind.
+            double inset = Math.Ceiling((height - action.Height) / 2);
+            line[2].Arrange(new Rect(x + width - Metrics.AllThreads.RowPaddingHorizontal - action.Width, top + inset, action.Width, action.Height));
             return bounds.Size;
         }
 

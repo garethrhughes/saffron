@@ -209,6 +209,24 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
         _list.IsVisible.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task A_rows_button_stands_on_a_whole_pixel_and_not_above_its_rows_middle()
+    {
+        await ShowAsync();
+        LaidOut.Attach(_view);
+        ThreadRowView row = RowOf(Second);
+
+        ((IView)row).Measure(1064, 48);
+        ((IView)row).Arrange(new Rect(0, 0, 1064, 48));
+
+        // GTK takes Tab by each button's middle, from the top: the row comes before its own button. A half pixel also leaves
+        // a line of the focus ring behind when the focus goes.
+        Rect button = ((IView)row.ActionButton).Frame;
+        button.Height.ShouldBeGreaterThan(0);
+        button.Y.ShouldBe(Math.Round(button.Y));
+        button.Center.Y.ShouldBeGreaterThanOrEqualTo(((IView)row.OpenButton).Frame.Center.Y);
+    }
+
     private ContentButton[] Filters() =>
         [.. ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => button.BindingContext is AllThreadsFilterItem)];
 
