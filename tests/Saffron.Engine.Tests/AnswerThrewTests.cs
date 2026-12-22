@@ -161,7 +161,7 @@ public sealed class AnswerThrewTests : IAsyncDisposable
         RoundsCard card = view.Rounds!;
         (card.Reason, card.RoundRan, card.Met).ShouldBe((LoopEndReason.Blocked, true, true));
         long asked = card.RequestSeq;
-        Task<SendBlock> AnswerAsync() => Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.OneMoreRound, Token);
+        Task<SendBlock> AnswerAsync() => Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.OneMoreRound, note: null, Token);
 
         await NotSavedAsync(thread, when, AnswerAsync, ThreadStateReason.RoundsExhausted);
         await using (ThreadView reopened = Fixture.Observe(thread))

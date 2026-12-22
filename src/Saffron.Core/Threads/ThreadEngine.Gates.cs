@@ -142,10 +142,14 @@ internal sealed partial class ThreadEngine
                     ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
 
                     // Feature 0023, AC-9: after Carry on the next step may be a run or report step, which is sent nothing.
-                    sent = workflow.Running is null ? string.Empty : workflow.Compose();
+                    sent = workflow.ToSend();
                     (stepExecutionId, runId, _) = BeginTurn(entry, text: null, from, ops, given: workflow.Running is null ? null : sent.Length, walked: walk);
                     ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
-                    shown.Add(workflow.Header!);
+                    if (workflow.Running is not null)
+                    {
+                        // A run or report step has no header; the last agent step's is shown already.
+                        shown.Add(workflow.Header!);
+                    }
                 }
                 else
                 {

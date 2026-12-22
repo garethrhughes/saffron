@@ -737,6 +737,49 @@ public sealed class PublishTests : IAsyncDisposable
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task A_rounds_note_waits_across_the_stop_for_the_agent_after_it()
+    {
+        // Issue #36: the loop runs a command alone, so the note is for the first agent after the publish step.
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Published
+            steps:
+              - agent: developer
+              - loop:
+                  until: check.exit_code == 0
+                  max_rounds: 1
+                  steps:
+                    - id: check
+                      run: "exit 1"
+              - id: publish
+                publish: {}
+              - agent: reviewer
+            """);
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await RunCheckAsync(1);
+        (await Fixture.Engine.Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, "Mind the tests.", Token)).ShouldBe(SendBlock.None);
+        await RunCheckAsync(2);
+        (await Fixture.Engine.Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        Fixture.Provider.Requests[1].UserMessage.ShouldEndWith("\n\nMind the tests.");
+
+        async Task RunCheckAsync(int round)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await Fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForAsync(seen => seen.Rounds?.Rounds == round);
+        }
+    }
+
     // AC-3.
 
     [Fact]

@@ -158,6 +158,42 @@ public sealed class ThreadDiffFailureTests : IAsyncDisposable
         sent.ShouldContain("(50 more files changed.)");
     }
 
+    [Fact]
+    public async Task One_more_rounds_note_comes_after_the_task_of_a_step_given_the_diff_and_the_diff_stays_whole()
+    {
+        // Issue #36: the diff is put into the step's composed text once its snapshot is taken; the note after it is kept.
+        const string note = "Leave b.txt alone.";
+        WorkflowFiles.Agent(HomeRoot, "fixer", "  verdict: { type: one_of, values: [approved, changes_requested] }\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), """
+            name: Diffed
+            steps:
+              - loop:
+                  until: fixer.verdict == "approved"
+                  max_rounds: 1
+                  steps:
+                    - agent: fixer
+                      with:
+                        changes: thread.diff
+            """);
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => SnapshotWorld.Write(folder, "a.txt", "changed\n"))
+            .Emit(new OutputReturned("""{"verdict":"changes_requested"}""")).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning("""{"verdict":"approved"}"""));
+        StartThreadResult result = await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:flow", Token);
+        ThreadId thread = result.ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        (await _world.Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        string sent = Fixture.Provider.Requests[1].UserMessage;
+        sent.ShouldContain("diff --git a/a.txt b/a.txt\n--- /dev/null\n+++ b/a.txt\n");
+        sent.ShouldEndWith("\n\nChange it\n\n" + note);
+        sent.Split(note).Length.ShouldBe(2);
+        sent.ShouldNotContain("(none)");
+    }
+
     private FakeTurn Developing(Action<string> act) => _world.Acting(act).Emit(new OutputReturned(Built)).Emit(new TurnCompleted());
 
     private async Task<string> ReviewerIsSentAsync() => (await ReviewerIsSentWithThreadAsync()).Sent;

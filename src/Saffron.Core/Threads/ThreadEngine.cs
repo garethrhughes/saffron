@@ -876,7 +876,7 @@ internal sealed partial class ThreadEngine(
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
         RoundsRanOut(entry, retry: false)
-            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, note: null, cancellationToken)
+            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken)
             : ContinueAsync(
                 entry,
                 (current, block) => OwnStepBlock(current) is var own && own != SendBlock.None
@@ -901,10 +901,12 @@ internal sealed partial class ThreadEngine(
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, noted ? note : string.Empty, cancellationToken).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken).ConfigureAwait(false);
         }
 
-        string? typed = entry.Session is null ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : null;
+        // Issue #36: while notes wait, the session has not had the message that was to take them either.
+        long lastNote = entry.Workflow is { NotesWaitForMessage: true } noting ? noting.Notes[^1].Seq : 0;
+        (long typedSeq, string? typed) = entry.Session is null || lastNote > 0 ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
         IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         bool hasNote = !string.IsNullOrWhiteSpace(note);
         return await ContinueAsync(
@@ -924,6 +926,19 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : string.Empty, null);
                 }
 
+                if (current.Workflow is { NotesWaitForMessage: true } waiting)
+                {
+                    // Issue #36: the message sent after the notes, if there was one, and then this Retry's own note.
+                    string words = string.Join("\n\n", new[] { typedSeq > waiting.Notes[^1].Seq ? typed : null, hasNote ? note : null }.Where(part => part is not null));
+                    return (block, hasNote ? note! : string.Empty, StepText(current, words));
+                }
+
+                if (StepText(current, hasNote ? note : null) is string step)
+                {
+                    // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
+                    return (block, hasNote ? note! : string.Empty, step);
+                }
+
                 if (current.Session is not null && current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null)
                 {
                     // Feature 0008, AC-4: the agent is sent the fixed message again, as a new step.
@@ -936,12 +951,6 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : RetryText, null);
                 }
 
-                if (StepText(current, hasNote ? note : null) is string step)
-                {
-                    // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
-                    return (block, hasNote ? note! : string.Empty, step);
-                }
-
                 return typed is null ? (SendBlock.ThreadBusy, string.Empty, null) : (block, hasNote ? typed + "\n\n" + note : typed, null);
             },
             MessageOrigins.Retry,
@@ -949,8 +958,8 @@ internal sealed partial class ThreadEngine(
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The text of the newest user message that was typed, not sent by a Retry.</summary>
-    private async Task<string?> LastTypedMessageAsync(string threadId, CancellationToken cancellationToken)
+    /// <summary>The seq and the text of the newest user message that was typed, not sent by a Retry; 0 and null for none.</summary>
+    private async Task<(long Seq, string? Text)> LastTypedMessageAsync(string threadId, CancellationToken cancellationToken)
     {
         long before = long.MaxValue;
         while (true)
@@ -961,13 +970,13 @@ internal sealed partial class ThreadEngine(
                 MessagePayload? message = ReadPayload(page[index].PayloadJson, EventJson.Default.MessagePayload);
                 if (message is { Role: MessageRoles.User, Origin: null })
                 {
-                    return message.Text;
+                    return (page[index].Seq, message.Text);
                 }
             }
 
             if (page.Count < UserMessagePage)
             {
-                return null;
+                return default;
             }
 
             before = page[0].Seq;
@@ -1623,20 +1632,49 @@ internal sealed partial class ThreadEngine(
     private async Task NoteSessionAsync(ThreadEntry entry, string? handle)
     {
         ValueTask written;
+        IReadOnlyList<RoundNote>? given = null;
         using (entry.Enter())
         {
-            if (string.Equals(entry.Session, handle, StringComparison.Ordinal))
+            List<WriteOp> ops = [];
+            if (!string.Equals(entry.Session, handle, StringComparison.Ordinal))
+            {
+                entry.Session = handle;
+
+                // Feature 0013, section 4.1: a workflow thread keeps a session per step.
+                ops.Add(SessionOp(entry, handle));
+            }
+
+            if (handle is not null && entry.Workflow is { SendsNotes: true } workflow)
+            {
+                // Issue #36: the session has the round's notes now. In the session's own command, so that a restart sends them if and
+                // only if it did not.
+                given = workflow.Notes;
+                workflow.GaveNotes();
+                ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+            }
+
+            if (ops.Count == 0)
             {
                 return;
             }
 
-            entry.Session = handle;
-
-            // Feature 0013, section 4.1: a workflow thread keeps a session per step.
-            written = Queue(new WriteCommand([SessionOp(entry, handle)], Flush: true, entry.Id));
+            written = QueueOrFail(new WriteCommand(ops, Flush: true, entry.Id));
         }
 
-        await written.ConfigureAwait(false);
+        try
+        {
+            await written.ConfigureAwait(false);
+        }
+        catch when (given is not null)
+        {
+            // The store still says the notes wait, so memory does too: the turn fails here, and a Retry sends them with the rest.
+            using (entry.Enter())
+            {
+                (entry.Workflow!.Notes, entry.Workflow.NotesGiven) = (given, false);
+            }
+
+            throw;
+        }
     }
 
     private async Task OpenMessageAsync(ThreadEntry entry, RunId runId, string stepExecutionId)
