@@ -222,14 +222,23 @@ every network call was git's (the push, the skill clone) or the provider's. Saff
       runs changes nothing, and the next check tries again.
     - At a step whose `pull_request:` asks for one, the PR switch and the push switch are on for that stop, unsaved. A user who
       turns the PR switch off and pushes leaves the step held: "Finish without publishing" ends it.
-    - A quiet checks wait (one resumed at start) with no token reads again at the next interval, until its 60 minutes are up. A
-      wait the user started ends, and asks for a token; saving one begins it again.
+    - A quiet checks wait (one resumed at start) with no token reads again at the next interval, until its 60 minutes are up.
+      After its second miss in a row it reads at the merge watch's 10 minutes instead of every 30 seconds (re-review of stream B);
+      a read that succeeds starts the count again. A wait the user started ends, and asks for a token; saving one begins it again.
+      The wait stops being the thread's before that line is shown, so a token saved on seeing it begins a new one (tested through
+      the test-only `EngineSignals.ChecksAskedForToken`).
     - The Actions warning (point 16) also reads the names the commits waiting to be pushed change, from the remote's copy of the
       destination branch, else the worktree's base, to the tip (`IGitTool.ReadNamesChangedAsync`, `git diff-tree`). Names that
       cannot be read warn.
     - A push that goes to several URLs on one host offers no PR switch (`PushDestination.SeveralPushUrls`).
     - A merge check or a checks wait that throws is logged by its type (1290, 1291); the round, the watch and the engine's stop go
-      on. Core's ids are 1271 to 1291; `Saffron.Git`'s new one is 6022.
+      on. Core's ids are 1271 to 1291; `Saffron.Git`'s new one is 6022. The per-thread catch (1290) and the wait's catch (1291) are
+      tested. The watch's round-level catch and the stop's tolerance of a faulted task are untested on purpose: every task they
+      guard already catches its own failures, so neither can be reached without a seam whose only job is to throw. They are a
+      second guard, kept so a fault in a later change still cannot end the watch or the engine's stop.
+    - A removal after a merge looks for a deletion under the thread's lock, then releases the lock before `git worktree remove`. A
+      deletion that begins in that gap is not looked for again. Accepted on record: nothing can be lost, because the removal has
+      already found the branch at the pushed commit and the tree clean, and the deletion then finds the worktree gone.
 
 ## Consequences
 

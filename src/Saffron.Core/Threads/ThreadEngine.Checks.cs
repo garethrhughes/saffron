@@ -21,6 +21,9 @@ internal sealed partial class ThreadEngine
     /// <summary>How often the checks are read (AC-10).</summary>
     internal static readonly TimeSpan ChecksInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>The misses in a row, with no token, after which a quiet wait reads at <see cref="MergeInterval"/> instead.</summary>
+    private const int QuietMissesBeforeBackOff = 2;
+
     /// <summary>The longest one wait lasts (AC-10); "Wait again" starts another.</summary>
     internal static readonly TimeSpan ChecksWaitLength = TimeSpan.FromMinutes(60);
 
@@ -137,6 +140,7 @@ internal sealed partial class ThreadEngine
 
         // AC-3: one token for the whole wait, dropped when it ends; a quiet wait that found none begins another chain at its next read.
         TokenChain chain = Tokens.Begin(HelperPlaceOf(entry), repository, quiet);
+        int missedInARow = 0;
         try
         {
             while (true)
@@ -149,6 +153,7 @@ internal sealed partial class ThreadEngine
                 DateTimeOffset next = now + ChecksInterval;
                 if (read is HostSucceeded<ChecksReport> { Value: ChecksReport report })
                 {
+                    missedInARow = 0;
                     CheckTally tally = CheckTally.Of(report);
                     ChecksReadLog(logger, record.Number, tally.Total, tally.Passed, tally.Failed, tally.Running);
                     if (tally.Finished)
@@ -183,15 +188,26 @@ internal sealed partial class ThreadEngine
                         }
 
                         ShowChecks(entry, CouldNotCheck(entry, failed.Code));
+                        if (Signals.ChecksAskedForToken is { } window)
+                        {
+                            await window().ConfigureAwait(false);
+                        }
+
                         return;
                     }
 
                     ShowChecks(entry, CouldNotCheck(entry, failed.Code));
                     if (noToken)
                     {
-                        // A quiet wait cannot ask: it reads again at the next interval, with a new chain, until its time is up.
+                        // A quiet wait cannot ask: it reads again with a new chain until its time is up; after its second miss in a row,
+                        // at the merge watch's interval rather than every 30 seconds (decided on record, ADR 0076 point 18).
                         chain.Dispose();
                         chain = Tokens.Begin(HelperPlaceOf(entry), repository, quiet);
+                        missedInARow++;
+                        if (missedInARow >= QuietMissesBeforeBackOff)
+                        {
+                            next = now + MergeInterval;
+                        }
                     }
 
                     if (failed.RetryAt is DateTimeOffset reset && reset > next)

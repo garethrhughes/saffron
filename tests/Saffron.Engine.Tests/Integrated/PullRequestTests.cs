@@ -434,6 +434,45 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_token_saved_as_soon_as_the_wait_asks_for_one_begins_it_again()
+    {
+        // Re-review of stream B: the wait stops being the thread's before its line is shown, so a token saved on seeing it finds none running.
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync();
+        await Fixture.Secrets.DeleteAsync(HostTokens.KeyFor("github.com"), SecretPrompt.Never, Token);
+        int calls = Host.Calls.Count;
+        TokenSaveResult saved = TokenSaveResult.BadShape;
+        Fixture.Signals.ChecksAskedForToken = async () =>
+        {
+            Fixture.Signals.ChecksAskedForToken = null;
+            saved = await PullRequests.SaveTokenAsync(thread, new SecretText(SavedToken), Token);
+        };
+
+        (await PullRequests.WaitForChecksAgainAsync(thread, Token)).ShouldBeTrue();
+        await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);
+
+        (saved, string.Join(",", Host.Calls.Skip(calls).Select(call => call.Method))).ShouldBe((TokenSaveResult.Saved, "repository,checks"));
+    }
+
+    [Fact]
+    public async Task A_quiet_wait_with_no_token_reads_again_at_the_merge_interval_after_its_second_miss()
+    {
+        // Decided on record (re-review of stream B): after two misses in a row, every ten minutes rather than every 30 seconds.
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
+        (ThreadId thread, _) = await OpenedAsync();
+        await Fixture.Secrets.DeleteAsync(HostTokens.KeyFor("github.com"), SecretPrompt.Never, Token);
+        await Fixture.RestartAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Checks is { Status: ChecksStatus.CouldNotCheck, Problem: PullRequestCodes.NoToken });
+
+        await NextReadAsync(ThreadEngine.ChecksInterval);
+        // The second read's wait (30 seconds or ten minutes) and the merge watch's ten minutes, both armed: a definite signal.
+        await _time.ArmedAsync(wait => IsAbout(wait, ThreadEngine.ChecksInterval) || IsAbout(wait, ThreadEngine.MergeInterval), 2, Token).WaitAsync(Patience.Limit, Token);
+
+        _time.ArmedCount(wait => IsAbout(wait, ThreadEngine.MergeInterval)).ShouldBe(2);
+    }
+
+    [Fact]
     public async Task A_wait_the_user_started_with_no_token_ends_and_a_saved_token_begins_it_again()
     {
         Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
@@ -756,6 +795,30 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_opening_while_another_thread_works_in_the_same_folder_is_refused_as_working_and_sends_nothing()
+    {
+        // Re-review of stream B: on My checkout, the other thread's turn is looked for under the folder's hold.
+        _world.MakeRepository();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId thread = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", new Placement(WorkspaceKind.Checkout, null), "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await WaitForStateAsync(thread, ThreadState.Done);
+        Fixture.Secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+        TurnGate hold = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Session().Wait(hold).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        ThreadId other = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Another", new Placement(WorkspaceKind.Checkout, null), "developer", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await hold.Reached.WaitAsync(Patience.Limit, Token);
+
+        PullRequestResult result = await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token);
+        hold.Release();
+
+        (result.ShouldBeOfType<PullRequestRefused>().Reason, Host.Calls.Count).ShouldBe((PullRequestRefusal.ThreadWorking, 0));
+        await WaitForStateAsync(other, ThreadState.Done);
+    }
+
+    [Fact]
     public async Task A_deletion_that_begins_during_a_removal_keeps_the_worktree_as_the_user_chose()
     {
         Host.DefaultState = PullRequestState.Merged;
@@ -823,6 +886,21 @@ public sealed class PullRequestTests : IAsyncDisposable
         CommitState after = await Commits.ReadStateAsync(thread, Token);
 
         (after.Files.Count, after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((0, true, true));
+    }
+
+    [Fact]
+    public async Task Commits_waiting_to_be_pushed_whose_names_cannot_be_read_show_the_actions_warning()
+    {
+        // Re-review of stream B: names git cannot read warn, as a touch would. A base commit the repository lacks cannot be compared from.
+        ThreadId thread = await DoneAsync(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTWO\n"));
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, state.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+        Fixture.Execute($"UPDATE thread_workspace SET base_commit = '{new string('b', 40)}'");
+        await Fixture.RestartAsync();
+
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+
+        (after.Push.SomethingToPush, after.PullRequest.TouchesActions).ShouldBe((true, true));
     }
 
     [Fact]
@@ -1040,9 +1118,12 @@ public sealed class PullRequestTests : IAsyncDisposable
     /// <summary>Waits until the engine has armed its next wait <paramref name="interval"/> from now, then moves the clock to it.</summary>
     private async Task NextReadAsync(TimeSpan interval)
     {
-        await _time.ArmedAsync(wait => wait <= interval && wait > interval - TimeSpan.FromSeconds(5), Token).WaitAsync(Patience.Limit, Token);
+        await _time.ArmedAsync(wait => IsAbout(wait, interval), Token).WaitAsync(Patience.Limit, Token);
         _time.Advance(interval);
     }
+
+    /// <summary>Whether a timer's <paramref name="wait"/> is <paramref name="interval"/>, less the moments a read took.</summary>
+    private static bool IsAbout(TimeSpan wait, TimeSpan interval) => wait <= interval && wait > interval - TimeSpan.FromSeconds(5);
 
     /// <summary>A one-agent New worktree thread that made its change with <paramref name="act"/>; the repository has its bare remote.</summary>
     private async Task<ThreadId> DoneAsync(Action<string> act, string? workflow = null)

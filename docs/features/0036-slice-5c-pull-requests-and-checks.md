@@ -309,8 +309,9 @@ A1 and A2 run side by side. C can start on B's contracts with a fake engine, as 
 "couldn't check", are held in memory only (a restart loses them); the merge check on opening a thread is quiet;
 `thread_pull_request.already_open` and the payload's `host` were added, and the state `merged` was dropped; at a step asking for a
 pull request the push switch is on too, unsaved, and a step whose PR switch the user turned off stays held after the push until
-"Finish without publishing"; a quiet checks wait with no token tries again each interval; AC-17 also reads the commits waiting to
-be pushed; several push URLs on one host give `several_push_urls`.
+"Finish without publishing"; a quiet checks wait with no token tries again each interval, and every 10 minutes after its second miss in a row; AC-17 also reads the commits waiting to
+be pushed; several push URLs on one host give `several_push_urls`; a deletion that begins between a removal's last look and `git worktree remove`
+is accepted (nothing is lost); the merge watch's round-level catch and the stop's tolerance are untested on purpose.
 
 *As built (stream C, after its review; accepted on record):*
 - `src/Saffron.App` (Windows and macOS) is not wired: its lockfiles restore only on Windows and macOS, so its head has no pull
