@@ -9,7 +9,7 @@ using Xunit;
 namespace Saffron.Sandbox.Tests;
 
 /// <summary>
-/// ADR 0081, the proposed rule, against the real bwrap: a repository a thread's own command made in its folder, that nothing else
+/// ADR 0081, point 10, against the real bwrap: a repository a thread's own command made in its folder, that nothing else
 /// has changed since, stays that thread's to change, move and remove; every other is read-only. Throwaway repositories, no remote.
 /// </summary>
 [HostOnly(HostNeed.BwrapAndNetwork)]

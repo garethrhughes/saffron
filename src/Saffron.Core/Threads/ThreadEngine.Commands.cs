@@ -234,7 +234,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// ADR 0081, the proposed rule: whether a repository a command of the thread makes in its folder stays the thread's to change. Only
+    /// ADR 0081, point 10: whether a repository a command of the thread makes in its folder stays the thread's to change. Only
     /// where the folder is Saffron's own and the thread's alone: the Scratchpad's, and a whole worktree. Not in My checkout, the user's
     /// folder, nor for a project in a subfolder of its repository.
     /// </summary>

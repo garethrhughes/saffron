@@ -15,7 +15,7 @@ public sealed record PreambleStep(int Number, int Count, bool ShownAtGate);
 /// </summary>
 public sealed record PreambleContext(IReadOnlyList<KeyValuePair<string, string>> ProjectCommands, string? CheckFailedBefore)
 {
-    /// <summary>ADR 0081, the proposed rule: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
+    /// <summary>ADR 0081, point 10: a repository one of the thread's commands makes stays the thread's to change; not so in My checkout or a subfolder.</summary>
     public bool KeepsRepositories { get; init; }
 }
 
@@ -63,7 +63,7 @@ public static class SaffronPreamble
     public const string Sandbox = SandboxLead + "and no git folder already in it" + SandboxHides + SandboxOutput;
 
     /// <summary>
-    /// <see cref="Sandbox"/> for a thread that keeps the repositories its commands make (ADR 0081, the proposed rule; provisional words).
+    /// <see cref="Sandbox"/> for a thread that keeps the repositories its commands make (ADR 0081, point 10; provisional words).
     /// </summary>
     public const string SandboxOwnRepositories =
         SandboxLead + "and no git folder in it but one that this thread's own commands made and nothing else has changed since" + SandboxHides

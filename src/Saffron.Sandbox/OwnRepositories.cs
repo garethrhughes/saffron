@@ -7,7 +7,7 @@ using Saffron.Core.Commands;
 namespace Saffron.Sandbox;
 
 /// <summary>
-/// ADR 0081, the proposed rule: the git folders, <c>.git</c> files and bare repositories (places) one thread's commands made in its
+/// ADR 0081, point 10: the git folders, <c>.git</c> files and bare repositories (places) one thread's commands made in its
 /// folder. The next command of the thread may write them; every other is read-only to it. A place is the thread's own when a
 /// command of it ended by itself, the place itself (device, inode, time of birth) was not there when that command started, and it
 /// was born after that; and as long as nothing but the thread's commands changes anything in it. No program can set a time of

@@ -63,7 +63,7 @@ agent-made `.git` where there is no repository (30).
    No writes to any git folder from a command, in any spelling
    ([0029](0029-slice-2c-spawn-contract-and-isolation-canary.md) point 3): the thread's own repository's, and since
    [0081](0081-git-folders-in-the-working-folder-are-read-only.md) every one that is below the working folder when the command starts,
-   except one an earlier command of the same thread made, in a worktree or the Scratchpad (0081 point 10, proposed); not one
+   except one an earlier command of the same thread made, in a worktree or the Scratchpad (0081 point 10); not one
    the command makes itself. (4) No network for commands (O-11), but for two ways out the owner accepted in
    [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md): the package registries on the user's list, and a
    run the user approves with the network. Such a run can reach a forge, and Saffron does not limit the hosts it reaches: what stops a

@@ -212,7 +212,7 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     public string? ProjectId { get; init; }
 
     /// <summary>
-    /// ADR 0081, the proposed rule: the repositories this thread's commands made, for a thread that keeps them
+    /// ADR 0081, point 10: the repositories this thread's commands made, for a thread that keeps them
     /// (<see cref="ThreadEngine.KeepsRepositories"/>), made on first use. In memory only: a thread opened again knows none.
     /// </summary>
     public Commands.ThreadRepositories? Repositories { get; set; }

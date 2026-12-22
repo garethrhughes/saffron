@@ -23,7 +23,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     private const string OldGitParagraph = "> **Inside Saffron.** You run as one step of a Saffron workflow. Saffron owns git: never create a branch, commit,\n"
         + "> push or open a pull request, and ignore any line below that says to.\n\n";
 
-    /// <summary>What a Scratchpad thread's turn is told with: it keeps the repositories its commands make (ADR 0081, the proposed rule).</summary>
+    /// <summary>What a Scratchpad thread's turn is told with: it keeps the repositories its commands make (ADR 0081, point 10).</summary>
     private static readonly PreambleContext Scratchpad = new([], null) { KeepsRepositories = true };
 
     private readonly EngineFixture _fixture = new();
@@ -199,7 +199,7 @@ public sealed class SaffronPreambleTests : IAsyncDisposable
     [Fact]
     public void Only_a_thread_that_keeps_no_repository_is_told_that_one_left_cannot_be_changed()
     {
-        // ADR 0081, the proposed rule: each line only where it is true.
+        // ADR 0081, point 10: each line only where it is true.
         string keeps = SaffronPreamble.For(null, new PreambleContext([], null) { KeepsRepositories = true });
         string strict = SaffronPreamble.For(null, new PreambleContext([], null));
 

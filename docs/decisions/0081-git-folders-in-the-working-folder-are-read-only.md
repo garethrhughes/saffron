@@ -1,17 +1,17 @@
 # 0081. Every git folder in the working folder is read-only to a command, and no command reads its repository's settings whole
 
 **Date:** 2026-12-23
-**Status:** Waiting for the owner. Built, and stricter than before at each point, but it changes what an agent can do in a thread: a repository
-an earlier command left in the folder cannot be changed or removed by a later one ([Consequences](#consequences)). **Point 10 is the proposed
-rule** that takes most of this away for threads in a worktree or the Scratchpad. It is built, in a commit of its own that can be left out, and
-waits for the owner with the rest. The wording in points 6 and 10 is provisional.
+**Status:** Accepted by the owner (Gareth Hughes), 2026-12-23, point 10 included, as a security exception: "yes to all". It is stricter than
+before at each point, and changes what an agent can do in a thread: a repository an earlier command left in the folder cannot be changed or
+removed by a later one ([Consequences](#consequences)). **Point 10** takes most of this away for threads in a worktree or the Scratchpad. The
+wording in points 6 and 10 is provisional.
 **Amends:** [0030](0030-git-guard-refuses-commit-and-publish.md) points 1(3), 1(4) and 8, corrected;
 [0040](0040-the-run-tool-the-sandbox-policy-and-the-self-test.md) point 3 and its amendment of 2026-12-03 (R-054 option (b), from worktrees to
 every thread). **Related:** [0067](0067-the-sandbox-allows-unix-sockets-and-agents-are-told-about-it.md) (the walk),
 [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) (network runs).
 **Privacy:** screening all No: no new data is read into Saffron's store, shown, logged or sent; a command sees less than before. Logs hold
-counts only; the path of a `.git` at fault goes to the user's row alone. **Risks:** R-003 rewritten and waiting for the owner, who has not
-accepted it as it now reads; R-034 and R-054 narrowed.
+counts only; the path of a `.git` at fault goes to the user's row alone. **Risks:** R-003 rewritten, and accepted by the owner
+as it now reads (2026-12-23); R-034 and R-054 narrowed, with point 10's part accepted the same day.
 
 ## Context
 
@@ -94,7 +94,7 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
    reflogs hold a user name, a password or an `extraHeader`; one without is a project's own to search. A `glob` of file types (`**/*.cs`)
    reaches neither file and is not looked at. The agent is told (provisional): "This search would reach a git folder, which is out of an
    agent's reach in Saffron. Name file types in it, as in **/*.cs, or search a folder that holds no git folder."
-10. **Proposed: a thread's own repositories stay its own.** In a thread in the Scratchpad or in its whole worktree, later commands may change,
+10. **A thread's own repositories stay its own.** In a thread in the Scratchpad or in its whole worktree, later commands may change,
     move and remove a git folder, a `.git` file or a bare repository that one of the thread's commands made (`OwnRepositories`):
     - It is the thread's own if its identity (device, inode, time of birth) was not there when the command started, it was born after that,
       and the command ended by itself with a known status. After a timeout, a Stop, a refusal or a lost status
@@ -153,8 +153,8 @@ protected ones, having no mounts: 20 take 25 ms, not 43 ms; 100 take 75 ms, not 
   command of the thread runs is taken for the thread's own, and a change they make meanwhile to one that is. **The thread's next command can
   then change or delete that repository, with every commit in it**, not only read its settings and reflogs whole, a token in an address
   included. The same holds of a change made in the moment between Saffron's look and the command's start. The other way round, anything that
-  writes to such a repository between commands, such as an editor or a prompt that refreshes git's index, makes it read-only again until the
-  user removes it.
+  writes to such a repository between commands, such as an editor or a prompt that refreshes git's index, or a local `git clone` of it, which
+  links its objects, makes it read-only again until the user removes it.
 - **A command can itself leave a `.git` link**, by mistake or on purpose. Every later command of the thread is then refused, and only the user can
   remove the link: the file tools remove nothing.
 - A folder above a nested repository cannot be renamed, and a rename or hard link across its edge fails with "Invalid cross-device link";

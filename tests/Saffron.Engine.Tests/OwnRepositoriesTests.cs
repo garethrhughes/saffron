@@ -13,7 +13,7 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// ADR 0081, the proposed rule: which threads keep the repositories their commands make, and when what is known of them is asked for
+/// ADR 0081, point 10: which threads keep the repositories their commands make, and when what is known of them is asked for
 /// and forgotten. What the sandbox does with it is tested in <c>Saffron.Sandbox.Tests</c>.
 /// </summary>
 public sealed class OwnRepositoriesTests : IAsyncDisposable

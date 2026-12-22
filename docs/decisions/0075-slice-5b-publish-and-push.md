@@ -175,7 +175,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
    with one substitution is known since amendment 4.
 3. **A configuration file inside the tree has its own code,** `configuration_in_tree`, and its own sentence, for the commit and the push. It
    is what a user's include of a project file meets, and a project that is the home folder: that one could commit until now and no longer
-   can, from My checkout nor, since amendment 4, from a worktree. **For the owner.**
+   can, from My checkout nor, since amendment 4, from a worktree. Accepted by the owner, 2026-12-23.
 4. **The address is compared again before git pushes:** another host, repository or number of push URLs than the destination just read
    refuses with `destination_changed`. A folder on this computer is compared as "a folder" only: its path is not kept.
 
@@ -196,7 +196,7 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 6. **Not proven against real git:** git 2.53, on the machine this was built on, has no hooks in configuration. The tests prove Saffron's
    reading and refusal only. A repository whose git folder is not named `.git` in its checkout has only its worktree looked at on removal.
 
-## Amendment 4 (accepted on record, 2026-12-23; point 9 for the owner): what a git call runs is looked for wherever an agent can write
+## Amendment 4 (accepted on record, 2026-12-23; point 9 accepted by the owner, 2026-12-23): what a git call runs is looked for wherever an agent can write
 
 1. **Every folder of the repository counts,** not the thread's own alone: the project's checkout and each worktree git lists, since another
    thread may write there. This holds for the commit, the push, the credential fill, and making, checking and removing a worktree. A hooks
@@ -217,9 +217,9 @@ could still beat `protocol.allow=never`, though no non-push call fetches today. 
 7. **A worktree that could be neither finished nor removed** keeps its pending record, so a later start removes it.
 8. **What the panel showed is what is done:** the remote, branches, host and "a folder", and the pull request's host and repository, come
    back with the press. A difference refuses with `destination_changed` before anything is sent.
-9. **For the owner: a project that is the home folder** cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
+9. **A project that is the home folder** (accepted by the owner, 2026-12-23: "yes to all") cannot commit or push from a worktree either, as `~/.gitconfig` is then a file of
    the checkout, which a My checkout thread can write. Nor does it get a worktree while that file names a filter. To let a worktree
-   commit there, point 1 would have to be loosened for that one file. Refusing stays until the owner says otherwise; the sentence
+   commit there, point 1 would have to be loosened for that one file. Refusing stays; the sentence
    suggests a folder inside it that has its own repository (a plain folder inside is still the same repository), or a terminal.
    **A dotfiles project whose `gitconfig` is what `~/.gitconfig` links to** is refused in the same way, for the same reason. Its way out,
    which the sentence gives: make `~/.gitconfig` a real file outside the project.

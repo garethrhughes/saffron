@@ -61,14 +61,14 @@ public sealed record SandboxPolicy(
     public string? RegistrySocket { get; init; }
 
     /// <summary>
-    /// ADR 0081, the proposed rule: which repositories the thread's own commands made, for a thread in the Scratchpad or in its whole
+    /// ADR 0081, point 10: which repositories the thread's own commands made, for a thread in the Scratchpad or in its whole
     /// worktree; null for any other, whose every repository there when a command starts is read-only.
     /// </summary>
     public ThreadRepositories? Repositories { get; init; }
 }
 
 /// <summary>
-/// ADR 0081, the proposed rule: what one thread's sandbox remembers of the repositories its commands made, so that a later command
+/// ADR 0081, point 10: what one thread's sandbox remembers of the repositories its commands made, so that a later command
 /// may change, move and remove them. Kept in memory with the thread: another thread, or the app started again, knows none.
 /// Used only while the thread's folder is held.
 /// </summary>
