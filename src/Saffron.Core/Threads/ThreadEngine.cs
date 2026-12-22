@@ -1446,6 +1446,7 @@ internal sealed partial class ThreadEngine(
                     request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage, context) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
+                    turn.WorkingFolder = (folder.WorkingDirectory, folder.Kind);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                     (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
                     for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
@@ -1846,8 +1847,10 @@ internal sealed partial class ThreadEngine(
         string? sandboxTail;
         ToolCallDecision decision;
         bool network;
+        FileCheckResult check;
         lock (entry.Gate)
         {
+            entry.FileChecks.Remove(result.CallId, out check);
             entry.DeniedTails.Remove(result.CallId, out denied);
             entry.SandboxTails.Remove(result.CallId, out sandboxTail);
             entry.Decisions.Remove(result.CallId, out decision);
@@ -1873,14 +1876,17 @@ internal sealed partial class ThreadEngine(
             result.CallId, outcome, length, blob is null ? result.Text : null, truncated, result.OmittedBlocks, tail, result.ExitCode, ToolDecisions.Of(decision), network ? true : null,
             registries is null ? null : [.. registries.Reached], registries?.ReachedMore is > 0 ? registries.ReachedMore : null,
             registries is null ? null : [.. registries.Refused], registries?.RefusedMore is > 0 ? registries.RefusedMore : null,
-            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
+            open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
+        {
+            Check = EventProjection.CheckName(check),
+        };
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin }));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin, FileCheck = check }));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
         }
 
@@ -1911,6 +1917,7 @@ internal sealed partial class ThreadEngine(
         entry.Decisions.Clear();
         entry.Networked.Clear();
         entry.Refused.Clear();
+        entry.FileChecks.Clear();
     }
 
     private static string InterruptedResult(StoredEvent call)

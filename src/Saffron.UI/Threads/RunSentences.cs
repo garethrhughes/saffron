@@ -405,6 +405,16 @@ public static class RunSentences
         _ => ToolStatus(status),
     };
 
+    /// <summary>
+    /// Feature 0038, AC-10 (PLACEHOLDER words): a finished check of one of Saffron's own files says what it found in place of "done".
+    /// </summary>
+    public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision, FileCheckResult check) => (status, check) switch
+    {
+        (ToolCallStatus.Succeeded, FileCheckResult.Loads) => "loads",
+        (ToolCallStatus.Succeeded, FileCheckResult.DoesNotLoad) => "doesn't load",
+        _ => ToolStatus(status, decision),
+    };
+
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
     public const string ApprovalTitle = "The agent wants to run a command";
 
@@ -571,8 +581,9 @@ public static class RunSentences
         count <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{count} more waiting");
 
     /// <summary>A tool row's accessible name, "{tool} {target}, {status}", with the status word as drawn.</summary>
-    public static string ToolRowName(string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None) =>
-        $"{tool} {target}, {ToolStatus(status, decision)}";
+    public static string ToolRowName(
+        string tool, string target, ToolCallStatus status, ToolCallDecision decision = ToolCallDecision.None, FileCheckResult check = FileCheckResult.None) =>
+        $"{tool} {target}, {ToolStatus(status, decision, check)}";
 
     /// <summary>Feature 0022, AC-4: what an open command row's name ends with.</summary>
     public const string OutputShown = "output shown";

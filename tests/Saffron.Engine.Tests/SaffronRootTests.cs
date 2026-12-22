@@ -795,7 +795,7 @@ public sealed class SaffronRootTests : IAsyncDisposable
         await WaitForAsync(started.ShouldBeOfType<ThreadStarted>().Id, ThreadState.Done);
 
         _fixture.Column("SELECT kind || ':' || name || ':' || root FROM thread_definition ORDER BY position").ShouldBe(["agent:workflow-author:saffron", "skill:saffron-workflows:saffron"]);
-        _fixture.Provider.Requests[0].GrantedTools.ShouldBe(["Read", "Grep", "Glob", "Write", "Edit"], ignoreOrder: true);
+        _fixture.Provider.Requests[0].GrantedTools.ShouldBe(["Read", "Grep", "Glob", "Write", "Edit", "Check"], ignoreOrder: true);
     }
 
     [Fact]

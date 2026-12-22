@@ -1,7 +1,7 @@
 # 0038 — The assistant and Saffron's own files
 
 **Date:** 2026-12-23
-**Status:** Planned
+**Status:** Built, not yet reviewed (2026-12-23). See [As built](#as-built)
 **Source:** Issue #40 and its scope comment (2026-12-22). Issue #41, the test of the skills' snippets, is built.
 **Decision:** [ADR 0082](../decisions/0082-the-assistant-knows-saffrons-own-files.md)
 **Builds on:** features 0007 (agents and skills), 0019 (the workflow skill), 0034 (project commands), 0006 (the `run` tool and the bridge)
@@ -33,11 +33,47 @@ connections, which come with later slices.
 - **AC-8** No text from a file outside the working folder is in an answer, also when a workflow names an agent whose file in `~/.saffron` is
   broken. A test puts a mark in such a file and looks for it in the answer, the event log, the row and the log.
 - **AC-9** It writes nothing: the working folder, the store's definitions, and what the user has accepted are the same before and after.
-- **AC-10** The transcript shows a row: "Checked .saffron/workflows/release.yml", and "loads" or "doesn't load". Provisional words.
+- **AC-10** The transcript shows a row: "Check .saffron/workflows/release.yml", and "loads" or "doesn't load". Provisional words.
 - **AC-11** An answer is at most 2,000 characters; one check at a time per thread; 10 seconds; Stop ends it.
 - **AC-12** The log holds the kind of file, the result's code and the time taken. No path, name or problem text.
 - **AC-13** The size of an assistant's first message before and after is measured and written here.
 - **AC-14** The CLI lists exactly the tools the contract names, with and without the new one, or the turn fails closed as today.
+
+## As built
+
+What the plan left open, or got wrong:
+
+- **The row says "Check", not "Checked".** The row's name column is as wide as the other tools' names (Read, Write). No view changed.
+- **A skill that cannot be read never stops the assistant.** When Saffron's own copy of one is missing, broken or in a folder other users can
+  write, a new thread starts without it and the log says how many. When a thread's stored copy is lost or altered, that skill is left out.
+  A development build under the home folder may be refused in this way and then gives none.
+- **A thread that already exists has neither the skills nor the tool.** The tool goes with the skills a thread carries. An agent given a skill of
+  the user's own named `saffron-files` or `saffron-workflows` has the tool too: it says what any such agent could find out.
+- **`tools:` in an agent file cannot name the check.** Listing one of the two skills is the way to it.
+- **Where the text comes from is kept beside each problem** (`Told` in `DefinitionStore`), and is empty unless the store knows that all of it is
+  from the checked file or the thread's folder. The check says only that; the screen's words are unchanged.
+- **What an answer still tells of a file outside the project:** whether an agent or skill of a name is there and loads; and, by a workflow's
+  `headline` or `body_from`, whether an agent there returns a field of a name the workflow already gives.
+- **A worktree's own files are checked**, not the project folder's. In the Scratchpad the answer adds that a `.saffron` folder is not used there.
+- **A commands file has no row on the Agents and skills screen.** AC-5 compares it with the reason a workflow that runs one of its commands gives.
+- **A check stuck past 10 seconds keeps the thread's one place** until it has really ended, so checks cannot pile up. Later ones are told so.
+- **A draft cannot be checked**: `.saffron/drafts/` is outside ADR 0082 point 6. `workflow-author` says so in its summary.
+
+**The size of a first message (AC-13).** What the installed CLI (2.1.355) sent a stand-in model for "Hello" with no project, in characters:
+
+| | System | Tools | Messages | Together |
+|---|---|---|---|---|
+| Before: no skill, no check | 7,903 | 10,506 | 1,285 | 19,694 |
+| After: both skills, the check | 8,845 | 11,073 | 1,388 | 21,306 |
+
+1,612 characters more (8%): 942 for the two skills' names and descriptions, 567 for the tool, 103 for the folder the skills are in.
+
+**The CLI's tools (AC-14).** `InstalledCliToolsTests` ran 2.1.332, 2.1.334, 2.1.335 (the npm registry's packages, their published SHA-512
+checked, nothing installed) and 2.1.355 with fresh folders, a made-up token and a stand-in model. With and without the check, `init` and the request
+listed exactly the contract's tools, and the check was called through the real bridge and hub. 2.1.355 also sends the model a
+`DeferredToolPlaceholder` entry, with or without this feature: "never call this tool", with no input, and not in `init`.
+
+**Not proven:** a real model choosing the skill or the tool; the row on a screen; the Windows and macOS builds.
 
 ## Streams
 

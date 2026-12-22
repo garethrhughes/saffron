@@ -174,4 +174,10 @@ public sealed class DefinitionFormatException : Exception
     }
 
     public int? Line { get; }
+
+    /// <summary>
+    /// The message with nothing in it from a file outside the project, when the message itself quotes one (feature 0038, AC-8): what an
+    /// agent may be told in its place.
+    /// </summary>
+    public string? Told { get; init; }
 }

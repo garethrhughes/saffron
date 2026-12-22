@@ -666,6 +666,9 @@ public static class FolderToolPolicy
     public static ToolEffect Effect(string name) => name switch
     {
         "Read" or "Grep" or "Glob" => ToolEffect.Reads,
+
+        // Feature 0038: Core alone says which paths a check takes, so that a path outside the folder is not even looked up here.
+        SpawnContract.CoreCheckTool => ToolEffect.Reads,
         "Edit" or "Write" => ToolEffect.Writes,
         "Bash" => ToolEffect.Runs,
         "WebFetch" or "WebSearch" => ToolEffect.Network,

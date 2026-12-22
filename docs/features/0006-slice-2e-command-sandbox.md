@@ -171,6 +171,9 @@ connected; `sandbox_enabled` is no longer checked. The stream maps `mcp__saffron
 `Bash` becomes `Bash (CLI)`, never granted, so an ask for it is refused and a success is a breach. The CLI-sandbox failure
 paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 
+Amended 2026-12-23 (spawn contract 13, [feature 0038](0038-the-assistant-and-saffrons-own-files.md)): the bridge has a third tool,
+`check_saffron_file`, allowed for the threads that are given it and denied by name for the rest.
+
 ### 3.7 Amended 2026-12-10: the rest of the work tree, and the deny list everywhere
 
 Hardening built 2026-12-09 and 2026-12-10 (commits 1d28f99, 7204efc, ad7617c, ece1b98, 2388c7e), accepted on record

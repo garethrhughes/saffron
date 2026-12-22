@@ -79,6 +79,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Tool = item.Tool;
         Kind = item.Kind;
         Target = item.Target;
+        FileCheck = item.FileCheck;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
@@ -153,6 +154,11 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AccessibleName))]
     public partial ToolCallDecision Decision { get; private set; }
 
+    /// <summary>Feature 0038, AC-10: what a finished check of one of Saffron's own files found; none for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(AccessibleName))]
+    public partial FileCheckResult FileCheck { get; private set; }
+
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName))]
@@ -199,11 +205,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
     /// "refused", "waiting for you".
     /// </summary>
-    public string StatusText => RunSentences.ToolStatus(Status, Decision);
+    public string StatusText => RunSentences.ToolStatus(Status, Decision, FileCheck);
 
-    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn.</summary>
+    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, PLACEHOLDER).</summary>
     public string StatusColourRole => Status switch
     {
+        ToolCallStatus.Succeeded when FileCheck == FileCheckResult.DoesNotLoad => "Color.Warn",
         ToolCallStatus.Succeeded => "Color.Ok",
         ToolCallStatus.Failed => "Color.Danger",
         ToolCallStatus.Interrupted => "Color.TextSecondary",
@@ -274,7 +281,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision)
+    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision, FileCheck)
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
@@ -286,6 +293,9 @@ public sealed partial class ToolCallRow : TranscriptRow
         ArgumentNullException.ThrowIfNull(item);
         double before = Height;
         bool wasRunning = FollowsOutputEnd;
+
+        // Before the status, whose change is what redraws the row.
+        FileCheck = item.FileCheck;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;

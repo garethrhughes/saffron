@@ -88,6 +88,33 @@ public sealed class FakeTurn
         return this;
     }
 
+    /// <summary>
+    /// Calls the check of one of Saffron's own files as the adapter does (feature 0038): the call on the stream, the host's check,
+    /// its reply as the call's result.
+    /// </summary>
+    public FakeTurn Check(string callId, string path, List<CommandReply> replies, ToolVerdict verdict = ToolVerdict.Allowed)
+    {
+        string input = "{\"path\":" + "\"" + System.Text.Json.JsonEncodedText.Encode(path) + "\"}";
+        Emit(new ToolCallStarted(callId, ScratchpadPolicy.CheckTool, ToolEffect.Reads, path, input, verdict));
+        Host(async (host, cancellationToken) =>
+        {
+            CommandReply reply = await host.CheckFileAsync(
+                new PermissionRequest(callId, ScratchpadPolicy.CheckTool, ToolEffect.Reads, path, input, verdict, null, null, PermissionFlags.None), path, cancellationToken).ConfigureAwait(false);
+            lock (replies)
+            {
+                replies.Add(reply);
+            }
+        });
+        _steps.Add(new FromReply(callId, replies, _steps.OfType<FromReply>().Count()));
+        return this;
+    }
+
+    /// <summary>The result of a check, from the reply it was given.</summary>
+    internal sealed record FromReply(string CallId, List<CommandReply> Replies, int Index)
+    {
+        public ToolResult Result => new(CallId, !Replies[Index].IsError ? ToolOutcome.Succeeded : Replies[Index].Allowed ? ToolOutcome.Failed : ToolOutcome.Denied, Replies[Index].Text, 0);
+    }
+
     /// <summary>Does something with the host at this point of the turn (records its process, forgets it).</summary>
     public FakeTurn Host(Func<ITurnHost, CancellationToken, Task> act)
     {
@@ -216,8 +243,8 @@ public sealed class FakeProvider : IProvider
 
     public string AccountName => "Fake Account";
 
-    /// <summary>The tool names it knows; by default the Scratchpad's five.</summary>
-    public IReadOnlyCollection<string> KnownToolNames { get; set; } = ScratchpadPolicy.Tools;
+    /// <summary>The tool names it knows; by default all Core may grant.</summary>
+    public IReadOnlyCollection<string> KnownToolNames { get; set; } = [.. ScratchpadPolicy.Tools, ScratchpadPolicy.CheckTool];
 
     /// <summary>What the next "Check again" (or the first start) finds. Defaults to a tested pin.</summary>
     public RuntimeResolution Resolution { get; set; } = Resolved(Pin());
@@ -445,12 +472,24 @@ public sealed class FakeProvider : IProvider
 
     private int _modelsReads;
 
-    public Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Set to make a read of the model list wait there: an agent that names a model is held as it is loaded. It answers a
+    /// cancelled read only once released, as a read stuck on a disk would.
+    /// </summary>
+    public TurnGate? ModelsGate { get; set; }
+
+    public async Task<IReadOnlyList<ModelInfo>> ModelsAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _modelsReads);
+        if (ModelsGate is TurnGate gate)
+        {
+            await gate.EnterAsync(CancellationToken.None).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         return ModelsFailure is Exception failure
-            ? Task.FromException<IReadOnlyList<ModelInfo>>(failure)
-            : Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)]);
+            ? throw failure
+            : [new ModelInfo("fake-large", IsDefault: false), new ModelInfo("fake-default", IsDefault: true)];
     }
 
     /// <summary>A pin as a resolution would make it; <paramref name="inode"/> tells two pins apart.</summary>
@@ -496,7 +535,7 @@ public sealed class FakeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        if (!request.GrantedTools.All(tool => ScratchpadPolicy.Tools.Contains(tool, StringComparer.Ordinal)) || request.GrantedTools.Distinct(StringComparer.Ordinal).Count() != request.GrantedTools.Count)
+        if (!request.GrantedTools.All(tool => tool == ScratchpadPolicy.CheckTool || ScratchpadPolicy.Tools.Contains(tool, StringComparer.Ordinal)) || request.GrantedTools.Distinct(StringComparer.Ordinal).Count() != request.GrantedTools.Count)
         {
             // As the adapter does from spawn contract 10 (feature 0007, section 4): any subset of Core's tools, each once.
             throw new NotSupportedException("The fake provider accepts only a subset of Core's tools.");
@@ -613,6 +652,9 @@ public sealed class FakeProvider : IProvider
                         break;
                     case FakeTurn.EvenIfStopped late:
                         yield return late.Event;
+                        break;
+                    case FakeTurn.FromReply answered:
+                        yield return answered.Result;
                         break;
                     case FakeTurn.SessionMarker:
                         yield return new SessionStarted(request.Session is ResumeSession resumed ? resumed.Handle : ((NewSession)request.Session).Id.ToString(), request.Runtime?.Version ?? string.Empty);

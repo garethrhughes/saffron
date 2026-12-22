@@ -17,7 +17,8 @@ namespace Saffron.Providers.ClaudeCode.Bridge;
 ///
 /// Slice 2e (feature 0006, section 3.6): it also serves the bridge's <c>run</c>, Saffron's command tool. The CLI calls
 /// it with the command's own fields and its tool-use id in <c>_meta</c>; Core decides it and runs it in Saffron's sandbox
-/// (<see cref="ITurnHost.RunCommandAsync"/>), and what it allowed is remembered for the tripwire as for any call.
+/// (<see cref="ITurnHost.RunCommandAsync"/>), and what it allowed is remembered for the tripwire as for any call. Feature 0038's
+/// <c>check_saffron_file</c> is served the same way (<see cref="ITurnHost.CheckFileAsync"/>).
 /// </summary>
 public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, TurnClock clock, ILogger logger, CancellationToken turn) : IBridgeHandler
 {
@@ -29,6 +30,9 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     /// <summary>What the agent is told when a command call cannot be read: nothing ran.</summary>
     public const string UnreadableCommandMessage = "Saffron could not read this command request, so nothing ran.";
+
+    /// <summary>What the agent is told when a file check cannot be read: nothing was checked (feature 0038).</summary>
+    public const string UnreadableCheckMessage = "Saffron could not read this request. It takes one path, as text. Nothing was checked.";
 
     /// <summary>Feature 0024 (review round 1, suggestion): a <c>run</c> call whose <c>network</c> is there but not a JSON boolean.</summary>
     public const string NetworkNotBooleanMessage = "network must be true or false. Nothing ran.";
@@ -70,7 +74,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
     }
 
-    /// <summary>A call of one of the bridge's tools: <c>approve</c> as in slice 2b, <c>run</c> from 2e; any other is refused.</summary>
+    /// <summary>A call of one of the bridge's tools: <c>approve</c> as in slice 2b, <c>run</c> from 2e, <c>check_saffron_file</c> from feature 0038; any other is refused.</summary>
     public ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(forwarded);
@@ -78,6 +82,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         {
             Saffron.Bridge.Protocol.Mcp.McpResults.ApproveTool => HandleAsync(forwarded.Arguments, cancellationToken),
             Saffron.Bridge.Protocol.Mcp.McpResults.RunTool => RunAsync(forwarded, cancellationToken),
+            Saffron.Bridge.Protocol.Mcp.McpResults.CheckTool => CheckAsync(forwarded, cancellationToken),
             _ => ValueTask.FromResult(BridgeReply.Error(BridgeHub.UnknownToolCode)),
         };
     }
@@ -141,13 +146,32 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
 
         (PermissionRequest asked, double? timeout) = parsed;
-        PermissionToolCall(logger, SpawnContract.CoreCommandTool, asked.Effect, asked.Verdict, asked.Flags);
+        return await ServedAsync(asked, token => host.RunCommandAsync(asked, timeout, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Feature 0038: the arguments are read or refused as a command's are; Core decides, checks the path and words the answer.</summary>
+    private async ValueTask<BridgeReply> CheckAsync(BridgeCall forwarded, CancellationToken cancellationToken)
+    {
+        if (ParseCheck(forwarded, FolderPolicy.For(request), request.GrantedTools) is not { } parsed)
+        {
+            PermissionToolCall(logger, "unreadable", ToolEffect.Reads, ToolVerdict.NotGranted, PermissionFlags.None);
+            return BridgeReply.Failure(UnreadableCheckMessage);
+        }
+
+        return await ServedAsync(parsed.Request, token => host.CheckFileAsync(parsed.Request, parsed.Path, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A call Core decides and carries out inside the bridge's own call, its answer remembered for the tripwire.</summary>
+    private async ValueTask<BridgeReply> ServedAsync(PermissionRequest asked, Func<CancellationToken, ValueTask<CommandReply>> serve, CancellationToken cancellationToken)
+    {
+        string loggedName = ToolNames.ForLog(asked.Tool, SpawnContract.KnownTools);
+        PermissionToolCall(logger, loggedName, asked.Effect, asked.Verdict, asked.Flags);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn);
         clock.RequestStarted();
         bool allowed = false;
         try
         {
-            CommandReply reply = await host.RunCommandAsync(asked, timeout, either.Token).ConfigureAwait(false);
+            CommandReply reply = await serve(either.Token).ConfigureAwait(false);
             allowed = reply.Allowed;
             Remember(asked.CallId, allowed);
             return reply.IsError ? BridgeReply.Failure(reply.Text) : BridgeReply.Answer(reply.Text);
@@ -179,8 +203,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         ArgumentNullException.ThrowIfNull(forwarded);
         ArgumentNullException.ThrowIfNull(folder);
         JsonElement input = forwarded.Arguments;
-        if (!JsonText.IsReadable(input) || forwarded.Meta is not JsonElement meta || meta.ValueKind != JsonValueKind.Object || !JsonText.IsReadable(meta)
-            || !meta.TryGetProperty(ToolUseIdKey, out JsonElement id) || id.ValueKind != JsonValueKind.String || id.GetString() is not { Length: > 0 } callId
+        if (!JsonText.IsReadable(input) || CallIdOf(forwarded) is not string callId
             || input.ValueKind != JsonValueKind.Object || StringField(input, "command") is not { Length: > 0 } command)
         {
             return null;
@@ -217,6 +240,35 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             command, StringField(input, "description"), flags);
         return (parsed, timeout);
     }
+
+    /// <summary>
+    /// A <c>check_saffron_file</c> call as a read for Core, and the path it names; null when its arguments are not an object with a
+    /// non-empty string <c>path</c>, hold a key twice or half a surrogate pair, or its <c>_meta</c> has no tool-use id.
+    /// </summary>
+    public static (PermissionRequest Request, string Path)? ParseCheck(BridgeCall forwarded, FolderPolicy folder, IReadOnlyCollection<string> granted)
+    {
+        ArgumentNullException.ThrowIfNull(forwarded);
+        ArgumentNullException.ThrowIfNull(folder);
+        JsonElement input = forwarded.Arguments;
+        if (!JsonText.IsReadable(input) || HasRepeatedKey(input) || CallIdOf(forwarded) is not string callId
+            || input.ValueKind != JsonValueKind.Object || StringField(input, "path") is not { Length: > 0 } path)
+        {
+            return null;
+        }
+
+        string inputJson = input.GetRawText();
+        const string Tool = SpawnContract.CoreCheckTool;
+        return (new PermissionRequest(
+            callId, Tool, ToolEffect.Reads, FolderToolPolicy.Target(inputJson, folder.WorkingDirectory), inputJson, FolderToolPolicy.Verdict(Tool, inputJson, folder, granted),
+            Command: null, Reason: null, PermissionFlags.None), path);
+    }
+
+    /// <summary>The tool-use id in a forwarded call's <c>_meta</c>; null when there is none that can be read.</summary>
+    private static string? CallIdOf(BridgeCall forwarded) =>
+        forwarded.Meta is JsonElement meta && meta.ValueKind == JsonValueKind.Object && JsonText.IsReadable(meta)
+        && meta.TryGetProperty(ToolUseIdKey, out JsonElement id) && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } callId
+            ? callId
+            : null;
 
     /// <summary>The arguments have a <c>network</c> field that is neither JSON <c>true</c> nor <c>false</c>.</summary>
     /// <summary>Whether an object anywhere in <paramref name="value"/> holds a key twice (see <see cref="RepeatedKeyMessage"/>).</summary>

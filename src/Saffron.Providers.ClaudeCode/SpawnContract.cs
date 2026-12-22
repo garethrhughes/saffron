@@ -41,8 +41,10 @@ public static class SpawnContract
     /// 11: slice 3b (feature 0008, section 4): with a schema, <c>--json-schema</c> on every turn, the CLI's own
     /// <see cref="StructuredOutputTool"/> allowed by name and expected in <c>init</c>.
     /// 12: issue #38 (ADR 0078): <c>init</c> may list only the CLI's own plugins, and the isolation canary plants two.
+    /// 13: feature 0038 (ADR 0082): the bridge's <see cref="CheckTool"/>, allowed by name for a turn granted it and denied by name
+    /// for any other.
     /// </summary>
-    public const int Version = 12;
+    public const int Version = 13;
 
     /// <summary>
     /// The tool the CLI adds of its own when given <c>--json-schema</c>, also under <c>--tools ""</c> (V3b-1). The model
@@ -80,6 +82,15 @@ public static class SpawnContract
 
     /// <summary>Core's name for the command tool (<c>ScratchpadPolicy.CommandTool</c>), which the adapter maps <see cref="RunTool"/> to and from.</summary>
     public const string CoreCommandTool = "Bash";
+
+    /// <summary>
+    /// The bridge's check of one of Saffron's own files, as the CLI names it (feature 0038). As <see cref="RunTool"/>, the policy
+    /// allows it and the hub decides inside the call.
+    /// </summary>
+    public const string CheckTool = "mcp__saffron-bridge__check_saffron_file";
+
+    /// <summary>Core's name for the check (<c>ScratchpadPolicy.CheckTool</c>), which the adapter maps <see cref="CheckTool"/> to and from.</summary>
+    public const string CoreCheckTool = ScratchpadPolicy.CheckTool;
 
     /// <summary>How often the bridge tells the CLI a call is still waiting (section 5.4).</summary>
     public const int ProgressSeconds = 60;
@@ -223,16 +234,19 @@ public static class SpawnContract
     }
 
     /// <summary>
-    /// The tools Core grants a thread with tools (<c>ScratchpadPolicy.Tools</c>): the five file tools and the command tool,
-    /// which the CLI reaches as <see cref="RunTool"/>. An adapter given any other set refuses the turn.
+    /// The tools Core may grant a thread: the five file tools and the command tool (<c>ScratchpadPolicy.Tools</c>), which the CLI
+    /// reaches as <see cref="RunTool"/>, and the file check, as <see cref="CheckTool"/>. A turn given any other is refused.
     /// </summary>
-    public static IReadOnlyList<string> GrantedTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", CoreCommandTool];
+    public static IReadOnlyList<string> GrantedTools { get; } = ["Read", "Grep", "Glob", "Edit", "Write", CoreCommandTool, CoreCheckTool];
 
     /// <summary>The CLI's built-in tools from slice 2e, in the order <c>--tools</c> passes them: the five file tools. Bash is not one (feature 0006, section 3.6).</summary>
     public static IReadOnlyList<string> Tools { get; } = ["Read", "Grep", "Glob", "Edit", "Write"];
 
-    /// <summary>What the CLI's <c>init</c> must list with tools, and what its calls are checked against: the file tools and the bridge's <see cref="RunTool"/>.</summary>
-    public static IReadOnlyList<string> CliTools { get; } = [.. Tools, RunTool];
+    /// <summary>What the CLI's <c>init</c> must list with tools, and what its calls are checked against: the file tools and the bridge's <see cref="RunTool"/> and <see cref="CheckTool"/>.</summary>
+    public static IReadOnlyList<string> CliTools { get; } = [.. Tools, RunTool, CheckTool];
+
+    /// <summary>The bridge's tools a turn may be granted, in the order the CLI lists them: the hub decides each inside its call.</summary>
+    private static readonly string[] BridgeTools = [RunTool, CheckTool];
 
     /// <summary>The built-in tools the 2b policy denies by name, which removes them from the model's context (section 3.3).</summary>
     public static IReadOnlyList<string> DeniedTools { get; } = ["WebFetch", "WebSearch", "NotebookEdit", "Agent", "Task", "Skill"];
@@ -241,7 +255,7 @@ public static class SpawnContract
     public static IReadOnlyList<string> TextOnlyDeniedTools { get; } = ["Bash", .. DeniedTools];
 
     /// <summary>The tool names the adapter knows; it and Core (through <c>IProvider.KnownToolNames</c>) log them as they are, any other as <c>other</c> (infosec F6).</summary>
-    public static IReadOnlyList<string> KnownTools { get; } = [.. GrantedTools, RunTool, CliBash, .. DeniedTools];
+    public static IReadOnlyList<string> KnownTools { get; } = [.. GrantedTools, RunTool, CheckTool, CliBash, .. DeniedTools];
 
     /// <summary>
     /// What the CLI's own Bash is called on Core's side, should it ever be used: a name Core never grants, so the call is
@@ -249,10 +263,11 @@ public static class SpawnContract
     /// </summary>
     public const string CliBash = "Bash (CLI)";
 
-    /// <summary>The name Core knows a CLI tool by: <see cref="RunTool"/> is Core's command tool, the CLI's own Bash is <see cref="CliBash"/>; every other name is the CLI's own.</summary>
+    /// <summary>The name Core knows a CLI tool by: <see cref="RunTool"/> is Core's command tool, <see cref="CheckTool"/> its file check, the CLI's own Bash is <see cref="CliBash"/>; every other name is the CLI's own.</summary>
     public static string CoreName(string cliName) => cliName switch
     {
         RunTool => CoreCommandTool,
+        CheckTool => CoreCheckTool,
         CoreCommandTool => CliBash,
         _ => cliName,
     };
@@ -283,14 +298,14 @@ public static class SpawnContract
 
     /// <summary>
     /// What the CLI's <c>init</c> must list for Core's granted set: none for a text-only turn, else the granted file tools
-    /// and, when the command tool is granted, the bridge's <see cref="RunTool"/>. A tool the policy denies by name is not
+    /// and, each when it is granted, the bridge's <see cref="RunTool"/> and <see cref="CheckTool"/>. A tool the policy denies by name is not
     /// listed (checked on 2.1.337, feature 0007, section 9).
     /// </summary>
     /// <param name="structuredOutput">The turn has a schema: the CLI's <see cref="StructuredOutputTool"/> is listed too (V3b-1).</param>
     public static IReadOnlyList<string> CliToolsFor(IReadOnlyCollection<string> granted, bool structuredOutput = false)
     {
         ArgumentNullException.ThrowIfNull(granted);
-        IReadOnlyList<string> tools = granted.Count == 0 ? [] : [.. FileToolsFor(granted), .. granted.Contains(CoreCommandTool) ? (string[])[RunTool] : []];
+        IReadOnlyList<string> tools = granted.Count == 0 ? [] : [.. FileToolsFor(granted), .. BridgeTools.Where(tool => granted.Contains(CoreName(tool)))];
         return structuredOutput ? [.. tools, StructuredOutputTool] : tools;
     }
 
@@ -315,7 +330,7 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(tools);
         if (!IsSupportedToolSet(tools))
         {
-            throw new NotSupportedException("This adapter runs with a subset of the five file tools and the command tool.");
+            throw new NotSupportedException("This adapter runs with a subset of the five file tools, the command tool and the file check.");
         }
 
         if (tools.Count > 0 && bridge is null)
@@ -471,7 +486,6 @@ public static class SpawnContract
     {
         ArgumentNullException.ThrowIfNull(paths);
         granted ??= GrantedTools;
-        bool commands = granted.Contains(CoreCommandTool);
         using MemoryStream buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
         {
@@ -485,9 +499,9 @@ public static class SpawnContract
 
             writer.WriteEndArray();
             writer.WriteStartArray("allow");
-            if (commands)
+            foreach (string tool in BridgeTools.Where(tool => granted.Contains(CoreName(tool))))
             {
-                writer.WriteStringValue(RunTool);
+                writer.WriteStringValue(tool);
             }
 
             if (structuredOutput)
@@ -507,9 +521,9 @@ public static class SpawnContract
                 writer.WriteStringValue(tool);
             }
 
-            if (!commands)
+            foreach (string tool in BridgeTools.Where(tool => !granted.Contains(CoreName(tool))))
             {
-                writer.WriteStringValue(RunTool);
+                writer.WriteStringValue(tool);
             }
 
             // Feature 0007 (V3a-3): the skills are read, never written. An absolute path is written with a leading "//".

@@ -37,6 +37,13 @@ Saffron also ships a few of its own, which are read-only.
 
 A `<name>` is lower-case letters, digits and hyphens, at most 64. A file or folder that is a symlink is refused.
 
+## Check what you write
+
+When you have the `check_saffron_file` tool, call it with the file's path after you write or change one of the project's
+files above, as `.saffron/agents/doc-checker.md`. It says whether Saffron loads the file, or the line and the reason it does
+not. Fix that and check again: it gives one problem at a time. It changes nothing, and it does not say that the user has
+accepted a `commands.yml`. It takes no other file, a draft among them.
+
 ## Agents
 
 A Markdown file that starts with front matter:

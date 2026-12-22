@@ -50,7 +50,7 @@ public sealed partial class VendorWordsTests
     {
         string adapter = string.Concat(SourceFiles(RepositoryRoot.Combine("src", AdapterProject)).Select(File.ReadAllText));
 
-        foreach (string word in (string[])["--permission-prompts", "--settings", "--tools", "blockReadsOutsideWorkingDirectories", "disableAllHooks", "Edit(*)", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "denyWrite", "mcp__saffron-bridge__run", "scrub-mode stubs"])
+        foreach (string word in (string[])["--permission-prompts", "--settings", "--tools", "blockReadsOutsideWorkingDirectories", "disableAllHooks", "Edit(*)", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", "denyWrite", "mcp__saffron-bridge__run", "mcp__saffron-bridge__check_saffron_file", "scrub-mode stubs"])
         {
             ToolContractWord().IsMatch(word).ShouldBeTrue(word);
             adapter.ShouldContain(word, Case.Sensitive);

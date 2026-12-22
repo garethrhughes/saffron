@@ -103,6 +103,9 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     /// <summary>The sandbox policy of the turn's commands (feature 0006, section 3.3), set once its folder is known; null before, and for a turn that never started.</summary>
     public Commands.SandboxPolicy? CommandPolicy { get; set; }
 
+    /// <summary>The folder the turn's runtime works in and its kind, set with <see cref="CommandPolicy"/>: what a file check looks in (feature 0038).</summary>
+    public (string Path, FolderKind Kind)? WorkingFolder { get; set; }
+
     /// <summary>The empty stubs the adapter said its runtime made this turn (issue #2); read and written under the thread's lock.</summary>
     public IReadOnlyList<string> RuntimeStubs { get; set; } = [];
 
@@ -318,6 +321,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// 0023, round 5). Shown to the user, kept in the row's event, never sent to the provider.
     /// </summary>
     public Dictionary<string, string> SandboxTails { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>A check of one of Saffron's own files is running (feature 0038, AC-11): one at a time in a thread.</summary>
+    public bool CheckingFile { get; set; }
+
+    /// <summary>What open calls that checked a file found, by call id (feature 0038, AC-10): their row and result say so.</summary>
+    public Dictionary<string, FileCheckResult> FileChecks { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Who decided an open call, by call id, when the user was asked or a rule they made allowed it (DQ-41).</summary>
     public Dictionary<string, ToolCallDecision> Decisions { get; } = new(StringComparer.Ordinal);

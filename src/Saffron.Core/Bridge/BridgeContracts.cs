@@ -30,7 +30,7 @@ public interface IBridgeHandler
     ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken);
 
     /// <summary>
-    /// A call of one of the bridge's tools by name (slice 2e: <c>approve</c> or <c>run</c>), with the request's <c>_meta</c>.
+    /// A call of one of the bridge's tools by name (<c>approve</c>, <c>run</c> or, from feature 0038, <c>check_saffron_file</c>), with the request's <c>_meta</c>.
     /// A handler that knows only the permission tool answers the arguments alone, and refuses any other tool.
     /// </summary>
     ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken) =>

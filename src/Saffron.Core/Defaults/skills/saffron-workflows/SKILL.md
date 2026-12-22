@@ -28,6 +28,10 @@ Rules for every task:
 - Never write a project workflow with the file name of one of Saffron's own or a home workflow unless the task names
   it; say so when you do.
 
+When you have the `check_saffron_file` tool, call it with a file's path in the project after you write or change that file,
+and first of all when you review one. It says whether Saffron loads the file, or the line and the reason it does not. Fix that
+and check again. It does not take a draft, and a workflow that loads can still be wrong: `review.md` is for that.
+
 ## Create a workflow
 
 1. Say what the workflow is for in one sentence. That sentence is its `description:`.
@@ -49,7 +53,7 @@ Rules for every task:
      command line: a line in the file takes the place of the one Saffron found.
    - Any other name must be there: add it, and say that you did.
    - Make the step `optional: true` when the workflow should work without the command.
-8. Go through `review.md`, and fix what it finds.
+8. Check that it loads, then go through `review.md`, and fix what they find.
 
 ## Update a workflow
 
@@ -60,7 +64,7 @@ Rules for every task:
    returns; each command a `run` step names must still be in `commands.yml`, or be one Saffron may find
    itself (step 7 above). When you rename an id, rename every
    `<id>.<field>`, every `<id> is skipped` and every `show:` entry that uses it.
-4. Go through `review.md`, and fix what it finds.
+4. Check that it loads, then go through `review.md`, and fix what they find.
 
 ## Review a workflow
 

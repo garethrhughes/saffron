@@ -239,17 +239,22 @@ internal sealed partial class ThreadEngine
             roots.Add(new DefinitionRoot(DefinitionRootKind.Project, Path.Combine(record.Path, AppIdentity.ProjectFolderName)) { StoredCommands = projects.StoredCommands(record.Id) });
         }
 
+        roots.AddRange(OutsideRoots());
+        return roots;
+    }
+
+    /// <summary>The roots outside every project: the home one, then Saffron's own.</summary>
+    private IEnumerable<DefinitionRoot> OutsideRoots()
+    {
         if (homeDirectory is not null)
         {
-            roots.Add(new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName)));
+            yield return new DefinitionRoot(DefinitionRootKind.Home, Path.Combine(homeDirectory, AppIdentity.GlobalFolderName));
         }
 
         if (ShippedRoot() is DefinitionRoot shipped)
         {
-            roots.Add(shipped);
+            yield return shipped;
         }
-
-        return roots;
     }
 
     /// <summary>Saffron's own root, when there is one and it can be trusted.</summary>
@@ -444,14 +449,21 @@ internal sealed partial class ThreadEngine
     /// The tools a turn is given: the agent's, in Core's order, or every tool for the built-in assistant (AC-4, AC-10).
     /// A thread whose copy cannot be read is not the assistant: none (review 0001, 3a M-1).
     /// </summary>
+    /// <remarks>
+    /// Feature 0038, AC-6: with one of the two shipped skills' names among the skills it carries, the check of Saffron's own files
+    /// too. The assistant of a thread from before them carries none, and stays as it was (AC-2).
+    /// </remarks>
     /// <remarks>A workflow thread is never the assistant (feature 0013, section 3): with its copy unreadable, or no step's agent, it gets none.</remarks>
     internal static IReadOnlyList<string> GrantedFor(ThreadEntry entry) => entry switch
     {
         { UnreadableWorkflow: not null } => [],
-        { Agent: ThreadAgent agent } => [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))],
+        { Agent: ThreadAgent agent } => WithCheck(entry, [.. ScratchpadPolicy.Tools.Where(tool => agent.Tools.Contains(tool, StringComparer.Ordinal))]),
         { UnreadableCopy: not null } or { Workflow: not null } => [],
-        _ => ScratchpadPolicy.Tools,
+        _ => WithCheck(entry, ScratchpadPolicy.Tools),
     };
+
+    private static IReadOnlyList<string> WithCheck(ThreadEntry entry, IReadOnlyList<string> tools) =>
+        CarriedBy(entry).Any(carried => AssistantSkillNames.Contains(carried.Skill.Name, StringComparer.Ordinal)) ? [.. tools, ScratchpadPolicy.CheckTool] : tools;
 
     /// <summary>The name the thread's header and step events show: its agent's, even when its copy cannot be read; a workflow's when its copy cannot be.</summary>
     private static string AgentNameOf(ThreadEntry entry) => entry.Agent?.Name ?? entry.UnreadableCopy?.AgentName ?? entry.UnreadableWorkflow?.Name ?? AgentName;

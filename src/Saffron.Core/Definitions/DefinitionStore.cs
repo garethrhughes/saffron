@@ -88,7 +88,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         if (!FrontMatter.NamePattern().IsMatch(name))
         {
             // Infosec review of 3a, L-2: the name becomes part of a path.
-            return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
+            return AgentLoad.NotFound(name);
         }
 
         foreach (DefinitionRoot root in roots.Where(root => from is null || root.Kind == from))
@@ -107,7 +107,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             }
         }
 
-        return new AgentLoad(null, null, new DefinitionProblem(name, null, "No agent of this name."));
+        return AgentLoad.NotFound(name);
     }
 
     /// <inheritdoc/>
@@ -264,7 +264,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             workflow = WorkflowParser.Parse(yaml, Path.GetFileName(file), Decode(bytes));
             if (WorkflowSupport.FirstNotRun(workflow) is { } notRun)
             {
-                return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true);
+                return new WorkflowLoad(null, workflow.Name, workflow.Description, new DefinitionProblem(shown, notRun.Line, WorkflowSupport.Reason(notRun)), NotYet: true)
+                {
+                    Told = ToldOf(root, shown, new DefinitionFormatException(notRun.Line, WorkflowSupport.Reason(notRun))),
+                };
             }
 
             IReadOnlyList<DefinitionRoot> agentRoots = AgentRootsFor(root, roots);
@@ -275,7 +278,10 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
                 if (agent.Agent is null)
                 {
                     int line = workflow.AllBlocks().OfType<AgentBlock>().First(step => step.Agent == name).Line;
-                    throw new DefinitionFormatException(line, $"The agent {name} cannot be used: {agent.Problem}");
+                    throw new DefinitionFormatException(line, $"The agent {name} cannot be used: {agent.Problem}")
+                    {
+                        Told = agent.Told is string told ? $"The agent {name} cannot be used: {told}" : OutsideTold("agent", name),
+                    };
                 }
 
                 agents.Add(agent.Agent);
@@ -299,17 +305,25 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
         catch (DefinitionFormatException exception)
         {
-            return new WorkflowLoad(null, workflow?.Name, workflow?.Description, new DefinitionProblem(shown, exception.Line, exception.Message));
+            return new WorkflowLoad(null, workflow?.Name, workflow?.Description, new DefinitionProblem(shown, exception.Line, exception.Message)) { Told = ToldOf(root, shown, exception) };
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return WorkflowLoad.Refused(new DefinitionProblem(shown, null, "The file could not be read."));
+            DefinitionFormatException unread = new(null, "The file could not be read.");
+            return new WorkflowLoad(null, null, null, new DefinitionProblem(shown, null, unread.Message)) { Told = ToldOf(root, shown, unread) };
         }
     }
+
+    /// <summary>
+    /// The problem of a definition in <paramref name="root"/> as an agent may be told it (feature 0038, AC-8): nothing for one outside the
+    /// project; for one in it, the exception's own words for an agent, or its message, which then quotes the project's files alone.
+    /// </summary>
+    private static string? ToldOf(DefinitionRoot root, string shown, DefinitionFormatException exception) =>
+        root.Kind == DefinitionRootKind.Project ? new DefinitionProblem(shown, exception.Line, exception.Told ?? exception.Message).ToString() : null;
+
+    /// <summary>What an agent is told of a definition outside the project that does not load (ADR 0082, point 7): its name, which the project's own file gives.</summary>
+    private static string OutsideTold(string kind, string name) =>
+        $"The {kind} {name}, outside this project, does not load; the user can see why on the Agents and skills screen.";
 
     /// <summary>
     /// The project's commands file when <paramref name="workflow"/> names a project command (feature 0016, section 6; AC-7), from
@@ -388,6 +402,21 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
     }
 
+    /// <summary>Why the commands file in <paramref name="project"/> cannot be used, or null when it can (feature 0038, AC-5).</summary>
+    public async Task<DefinitionProblem?> CommandsProblemAsync(DefinitionRoot project, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        string shown = Shown(project, Path.Combine(project.Path, CommandsFile.FileName));
+        try
+        {
+            return await ReadCommandsAsync(project, cancellationToken).ConfigureAwait(false) is null ? new DefinitionProblem(shown, null, "The file could not be read.") : null;
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return new DefinitionProblem(shown, exception.Line, exception.Message);
+        }
+    }
+
     /// <summary>The optional commands a ready workflow names that the project lacks, each once, in file order (ADR 0064); null for none.</summary>
     private static List<string>? MissingCommands(LoadedWorkflow workflow)
     {
@@ -441,7 +470,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
     }
 
     /// <summary>Whether <paramref name="folder"/> has an entry named <paramref name="name"/>, of any kind; a folder that cannot be read is a problem.</summary>
-    private static bool HasEntry(string folder, string name)
+    internal static bool HasEntry(string folder, string name)
     {
         try
         {
@@ -508,8 +537,19 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             for (int index = 0; index < agent.Skills.Count; index++)
             {
                 string skill = agent.Skills[index];
-                LoadedSkill? loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
                 int? line = index < agent.SkillLines.Count ? agent.SkillLines[index] : agent.SkillsLine;
+                LoadedSkill? loaded;
+                try
+                {
+                    loaded = await LoadSkillAsync(skillRoots, skill, cancellationToken).ConfigureAwait(false);
+                }
+                catch (DefinitionFormatException exception) when (exception.Data["root"] is not DefinitionRootKind.Project)
+                {
+                    // Feature 0038, AC-8: the skill's own file and line are the app's to show; an agent is told the line that lists it.
+                    exception.Data["told"] = new DefinitionProblem(shown, line, OutsideTold("skill", skill)).ToString();
+                    throw;
+                }
+
                 skills.Add(loaded ?? throw new DefinitionFormatException(line, $"The skill {skill} is not in this project's or every project's skills."));
             }
 
@@ -517,15 +557,16 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
         catch (DefinitionFormatException exception)
         {
-            return new AgentLoad(null, description, new DefinitionProblem(exception.Data["file"] as string ?? shown, exception.Line, exception.Message));
+            string named = exception.Data["file"] as string ?? shown;
+            return new AgentLoad(null, description, new DefinitionProblem(named, exception.Line, exception.Message))
+            {
+                Told = root.Kind != DefinitionRootKind.Project ? null : exception.Data["told"] as string ?? ToldOf(root, named, exception),
+            };
         }
-        catch (IOException)
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return new AgentLoad(null, description, new DefinitionProblem(shown, null, "The file could not be read."));
+            DefinitionFormatException unread = new(null, "The file could not be read.");
+            return new AgentLoad(null, description, new DefinitionProblem(shown, null, unread.Message)) { Told = ToldOf(root, shown, unread) };
         }
     }
 
@@ -606,6 +647,28 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
         }
     }
 
+    /// <summary>
+    /// Why the skill <paramref name="name"/> in <paramref name="root"/> cannot be used, or null when it can (feature 0038, AC-5): as a
+    /// thread that lists it would load it, its whole folder.
+    /// </summary>
+    public async Task<DefinitionProblem?> SkillProblemAsync(DefinitionRoot root, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        string shown = Shown(root, Path.Combine(root.Path, SkillsFolder, name, SkillParser.FileName));
+        try
+        {
+            return await LoadSkillAsync([root], name, cancellationToken).ConfigureAwait(false) is null ? new DefinitionProblem(shown, null, "No skill of this name.") : null;
+        }
+        catch (DefinitionFormatException exception)
+        {
+            return new DefinitionProblem(shown, exception.Line, exception.Message);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new DefinitionProblem(shown, null, "The file could not be read.");
+        }
+    }
+
     private async Task<LoadedSkill?> LoadSkillAsync(IReadOnlyList<DefinitionRoot> roots, string name, CancellationToken cancellationToken)
     {
         foreach (DefinitionRoot root in roots)
@@ -634,6 +697,7 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, bool>? isRegu
             catch (DefinitionFormatException exception)
             {
                 exception.Data["file"] = shown;
+                exception.Data["root"] = root.Kind;
                 throw;
             }
         }
@@ -874,11 +938,28 @@ public interface IDefinitionStore
 }
 
 /// <summary>An agent loaded, or why it could not be. <see cref="Description"/> is set when the file was read that far.</summary>
-public sealed record AgentLoad(LoadedAgent? Agent, string? Description, DefinitionProblem? Problem);
+public sealed record AgentLoad(LoadedAgent? Agent, string? Description, DefinitionProblem? Problem)
+{
+    /// <summary>
+    /// The problem as an agent may be told it (feature 0038, AC-8): with nothing from a file outside the project, for an agent of the
+    /// user's own or Saffron's own root that is nothing at all. Null unless the loader says otherwise.
+    /// </summary>
+    public string? Told { get; init; }
+
+    /// <summary>No such agent: the problem quotes only the name it was asked for.</summary>
+    internal static AgentLoad NotFound(string name)
+    {
+        DefinitionProblem problem = new(name, null, "No agent of this name.");
+        return new AgentLoad(null, null, problem) { Told = problem.ToString() };
+    }
+}
 
 /// <summary>A workflow loaded, or why it could not be. <see cref="Title"/> and <see cref="Description"/> are set when the file parsed.</summary>
 /// <param name="NotYet">The file is valid and uses a block this build does not run yet (feature 0013, AC-3).</param>
 public sealed record WorkflowLoad(LoadedWorkflow? Workflow, string? Title, string? Description, DefinitionProblem? Problem, bool NotYet = false)
 {
+    /// <summary>The problem as an agent may be told it (feature 0038, AC-8), as <see cref="AgentLoad.Told"/>. Null unless the loader says otherwise.</summary>
+    public string? Told { get; init; }
+
     public static WorkflowLoad Refused(DefinitionProblem problem) => new(null, null, null, problem);
 }

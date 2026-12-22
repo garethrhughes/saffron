@@ -2,7 +2,8 @@
 
 **Status:** Accepted, by the owner (Gareth Hughes), 2026-12-15: "Drop the included agents back to just developer,
 reviewier, workflow-author and the saffron-workflows skills, drop the rest". Amends
-[0061](0061-slice-4cs-decisions.md) point 6.
+[0061](0061-slice-4cs-decisions.md) point 6. Amended by
+[0082](0082-the-assistant-knows-saffrons-own-files.md): a second skill, `saffron-files`.
 
 ## Context
 

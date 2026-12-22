@@ -350,6 +350,56 @@ public sealed class BridgedTurnTests : IDisposable
         (reply.Text, reply.IsError, _fixture.Host.Commands.Count).ShouldBe((PermissionTool.RepeatedKeyMessage, true, 0));
     }
 
+    /// <summary>Feature 0038, AC-6: the CLI's call reaches Core as its own check, never as an ask; its answer is what the agent is told.</summary>
+    [Fact]
+    public async Task A_check_call_goes_to_Core_as_a_read_of_the_path_and_is_no_breach()
+    {
+        _fixture.EnqueueBridged(CallAndResult(SpawnContract.CheckTool, """{"path":".saffron/commands.yml"}""", isError: false));
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.ToolRequest());
+
+        (PermissionRequest asked, string path) = _fixture.Host.Checks.ShouldHaveSingleItem();
+        (asked.Tool, asked.Effect, asked.Verdict, asked.Target, path).ShouldBe(("Check", ToolEffect.Reads, ToolVerdict.Allowed, ".saffron/commands.yml", ".saffron/commands.yml"));
+        _fixture.Host.Requests.ShouldBeEmpty();
+        ToolCallStarted started = events.OfType<ToolCallStarted>().ShouldHaveSingleItem();
+        (started.Name, started.Effect, started.Target).ShouldBe(("Check", ToolEffect.Reads, ".saffron/commands.yml"));
+        events.OfType<ToolResult>().ShouldHaveSingleItem().Outcome.ShouldBe(ToolOutcome.Succeeded);
+        events[^1].ShouldBe(new TurnCompleted());
+        _fixture.Log.Lines.ShouldNotContain(line => line.Contains("commands.yml", StringComparison.Ordinal));
+    }
+
+    /// <summary>AC-6: a turn not granted the tool: the call is not granted, and a success of it is a breach as any ungranted tool's is.</summary>
+    [Fact]
+    public async Task A_check_call_in_a_turn_not_granted_it_is_not_granted_and_its_success_is_a_breach()
+    {
+        string[] lines = CallAndResult(SpawnContract.CheckTool, """{"path":".saffron/commands.yml"}""", isError: false);
+        lines[0] = AdapterFixture.WithBridge(lines[0]).Replace(",\"" + SpawnContract.CheckTool + "\"]", "]", StringComparison.Ordinal);
+        _fixture.EnqueueBridged(lines, asBridged: false);
+
+        List<ProviderEvent> events = await _fixture.RunAsync(_fixture.Request(tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"]));
+
+        _fixture.Host.Checks.ShouldHaveSingleItem().Request.Verdict.ShouldBe(ToolVerdict.NotGranted);
+        events[^1].ShouldBe(new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "policy_breach"));
+    }
+
+    [Theory]
+    [InlineData("""{}""", """{"claudecode/toolUseId":"t1"}""")]
+    [InlineData("""{"path":""}""", """{"claudecode/toolUseId":"t1"}""")]
+    [InlineData("""{"path":7}""", """{"claudecode/toolUseId":"t1"}""")]
+    [InlineData("""{"path":".saffron/commands.yml","path":"/etc/passwd"}""", """{"claudecode/toolUseId":"t1"}""")]
+    [InlineData("""{"path":".saffron/\ud83d"}""", """{"claudecode/toolUseId":"t1"}""")]
+    [InlineData("""{"path":".saffron/commands.yml"}""", """{}""")]
+    [InlineData("""[]""", """{"claudecode/toolUseId":"t1"}""")]
+    public async Task A_check_call_that_cannot_be_read_is_refused_and_nothing_is_checked(string arguments, string meta)
+    {
+        PermissionTool tool = new(_fixture.Host, _fixture.ToolRequest(), new TurnClock(_fixture.Time), _fixture.Log, Token);
+
+        BridgeReply reply = await tool.HandleAsync(new BridgeCall("check_saffron_file", JsonElement.Parse(arguments), JsonElement.Parse(meta)), Token);
+
+        reply.ShouldBe(BridgeReply.Failure(PermissionTool.UnreadableCheckMessage));
+        _fixture.Host.Checks.ShouldBeEmpty();
+    }
+
     /// <summary>Issue #59: a call holding half a surrogate pair is refused as arguments that cannot be read, by an answer and not an exception.</summary>
     [Theory]
     [InlineData("approve", """{"tool_name":"Read","input":{"file_path":"\ud83d"},"tool_use_id":"t1"}""")]
