@@ -664,6 +664,59 @@ public sealed class PullRequestTests : IAsyncDisposable
         log.ShouldContain("1274");
     }
 
+    // AC-18: agents never.
+
+    [Fact]
+    public async Task Neither_the_helpers_token_nor_the_saved_one_reaches_an_agent_a_command_an_event_the_store_or_the_log()
+    {
+        // ADR 0076: a token is never logged, written to a file, put on a command line or in an event or the store, or given to an agent
+        // or a command. Two canaries, the helper's and the saved one, go through an opening, a checks wait and a merge round; then a
+        // workflow step runs a command in the project.
+        const string HelperCanary = "helper-canary-7d1f0b";
+        File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[credential]\n\thelper = \"!f() {{ echo username=x-access-token; echo password={HelperCanary}; }}; f\"\n");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "canary.yml"), """
+            name: Canary
+            steps:
+              - agent: developer
+              - id: env
+                run: "env"
+            """);
+        Host.QueueOpen(new HostFailed<OpenedPullRequest>(PullRequestCodes.TokenRefused));
+        Host.QueueChecks(new HostSucceeded<ChecksReport>(new ChecksReport([new CheckResult("lint", CheckState.Passed)], false)));
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId first, _) = await OpenedAsync(removeWhenMerged: true);
+        await RemovedAsync(first);
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId second = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:canary", AgentOrigin.EveryProject, Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using (ThreadView view = Fixture.Observe(second))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await _world.Threads.AnswerAsync(second, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        await Fixture.Engine.StopAsync(Token);
+
+        // The tokens went where they should: the helper's first, the saved one after the host refused it, then the helper's again.
+        string.Join(",", Host.Calls.Select(call => call.Method + ":" + (call.Token == HelperCanary ? "helper" : call.Token == SavedToken ? "saved" : "other")))
+            .ShouldBe("open:helper,open:saved,checks:helper,pull_request:helper");
+        Fixture.Column("SELECT json_extract(payload_json, '$.output.exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'env'").ShouldBe(["0"]);
+        string sent = string.Join("\n", Fixture.Provider.Requests.SelectMany(request => (string?[])[
+            request.UserMessage, request.InstructionsFile is string file && File.Exists(file) ? File.ReadAllText(file) : null]));
+        string commands = string.Join("\n", Fixture.CommandSandbox.Started.SelectMany(policy => policy.Environment.Select(pair => pair.Key + "=" + pair.Value)));
+        string events = string.Join("\n", Fixture.Column("SELECT payload_json FROM event"));
+        string files = string.Join("\n", Directory.EnumerateFiles(_world.Root, "*", SearchOption.AllDirectories)
+            .Where(path => path != Path.Combine(_world.Home, ".gitconfig"))
+            .Select(path => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path))));
+        (Fixture.CommandSandbox.Started.Count > 1, sent.Contains(SaffronPreamble.Heading, StringComparison.Ordinal)).ShouldBe((true, true));
+        foreach (string canary in new[] { HelperCanary, SavedToken })
+        {
+            (sent.Contains(canary, StringComparison.Ordinal), commands.Contains(canary, StringComparison.Ordinal), events.Contains(canary, StringComparison.Ordinal),
+                files.Contains(canary, StringComparison.Ordinal)).ShouldBe((false, false, false, false), canary);
+        }
+    }
+
     // Helpers.
 
     /// <summary>A one-agent New worktree thread's change committed without review; the repository has its bare remote.</summary>
