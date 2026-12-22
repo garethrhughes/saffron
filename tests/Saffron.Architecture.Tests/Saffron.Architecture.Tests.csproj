@@ -12,5 +12,6 @@
     <!-- Built first so their assemblies can be read; not referenced, so this project does not compile against them. -->
     <ProjectReference Include="..\..\src\Saffron.UI\Saffron.UI.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Saffron.Hosts.GitHub\Saffron.Hosts.GitHub.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

@@ -22,6 +22,7 @@ public sealed class ReferenceGraphTests
         ["Saffron.Providers.ClaudeCode"] = ["Saffron.Core"],
         ["Saffron.Sandbox"] = ["Saffron.Core"],
         ["Saffron.Git"] = ["Saffron.Core"],
+        ["Saffron.Hosts.GitHub"] = ["Saffron.Core"],
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
@@ -86,6 +87,14 @@ public sealed class ReferenceGraphTests
     public void The_yaml_reader_uses_the_yamldotnet_package_and_nothing_else()
     {
         ProjectFile.Named("Saffron.Yaml").PackageReferences.ShouldBe(["YamlDotNet"]);
+    }
+
+    /// <summary>Feature 0036, AC-4 and AC-16: the GitHub adapter's one package is its HTTP client factory, and Core never reaches it.</summary>
+    [Fact]
+    public void The_github_host_uses_the_http_client_factory_and_nothing_else()
+    {
+        ProjectFile.Named("Saffron.Hosts.GitHub").PackageReferences.ShouldBe(["Microsoft.Extensions.Http"]);
+        Reachable("Saffron.Core").ShouldNotContain("Saffron.Hosts.GitHub");
     }
 
     [Fact]

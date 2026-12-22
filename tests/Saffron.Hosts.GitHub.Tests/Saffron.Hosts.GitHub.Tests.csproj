@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Saffron.Hosts.GitHub against a recording fake HttpMessageHandler that answers from fixtures (feature 0036, AC-4). No test
+       reaches GitHub. The clock is Saffron.Engine.Testing's ManualTimeProvider, so a timeout is a definite signal (ADR 0056). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Hosts.GitHub.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Hosts.GitHub\Saffron.Hosts.GitHub.csproj" />
+  </ItemGroup>
+</Project>

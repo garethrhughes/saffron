@@ -34,6 +34,12 @@
     <PackageVersion Include="YamlDotNet" Version="18.1.1" />
   </ItemGroup>
 
+  <ItemGroup Label="Hosts">
+    <!-- Saffron.Hosts.GitHub only: its one typed HTTP client through IHttpClientFactory (the dotnet overlay; feature 0036, AC-4;
+         ADR 0076, point 4). Microsoft, MIT. Same release as Microsoft.Extensions.Logging. -->
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="11.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Analyzers">
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
   </ItemGroup>
