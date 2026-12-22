@@ -55,5 +55,8 @@ public sealed record ChangesRecordingChanged(bool NotRecorded) : ThreadDelta;
 /// <summary>The thread was deleted; the subscription then completes.</summary>
 public sealed record ThreadRemoved : ThreadDelta;
 
+/// <summary>The thread's pull request changed (feature 0036): opened, its checks line, its merge watch's line, or its worktree removed.</summary>
+public sealed record PullRequestChanged(Commits.PullRequestView PullRequest) : ThreadDelta;
+
 /// <summary>Everything to apply in one dispatcher post. The service sends at most 30 a second per subscription.</summary>
 public sealed record ThreadDeltaBatch(IReadOnlyList<ThreadDelta> Deltas);

@@ -93,6 +93,12 @@ public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
     /// </summary>
     public bool Push { get; init; }
 
+    /// <summary>
+    /// "Commit, push and open PR" (feature 0036, AC-7): once the commit is made and pushed, the pull request is opened from exactly this
+    /// text, as <see cref="IPullRequestService.OpenAsync"/> opens it. Only with <see cref="Push"/>; never after Commit without review.
+    /// </summary>
+    public PullRequestEdit? PullRequest { get; init; }
+
     /// <summary>The longest message Saffron commits: 64 KiB of text.</summary>
     public const int MostMessageCharacters = 64 * 1024;
 }
@@ -180,6 +186,9 @@ public sealed record CommitState(
     /// </summary>
     public string? PublishStep { get; init; }
 
+    /// <summary>The pull request part (feature 0036): the PR switch, its reason when not offered, and the thread's pull request.</summary>
+    public PullRequestFacts PullRequest { get; init; } = PullRequestFacts.None;
+
     /// <summary>The most files the state lists; the rest are counted in <see cref="MoreFiles"/>.</summary>
     public const int MostListed = 500;
 
@@ -259,6 +268,9 @@ public sealed record Committed(CommitMade Commit) : CommitResult
     /// push was asked for. A <see cref="PushRefused"/> here leaves the commit made.
     /// </summary>
     public PushResult? Push { get; init; }
+
+    /// <summary>For "Commit, push and open PR": what the opening came to after the push; null when none was asked for or the push failed.</summary>
+    public PullRequestResult? PullRequest { get; init; }
 }
 
 /// <summary>Nothing was committed and nothing in the thread changed.</summary>
@@ -361,7 +373,11 @@ public enum StepRanStatus
 /// The commit the panel showed as the branch's (<see cref="PushFacts.Commit"/>): the push is refused with
 /// <see cref="PushRefusal.BranchMoved"/> when the branch is no longer there, so what is sent is what the user saw.
 /// </param>
-public sealed record PushRequest(ThreadId Thread, string Commit);
+public sealed record PushRequest(ThreadId Thread, string Commit)
+{
+    /// <summary>"Push and open PR" (feature 0036, AC-7): once pushed, the pull request is opened from exactly this text.</summary>
+    public PullRequestEdit? PullRequest { get; init; }
+}
 
 /// <summary>Why a thread's branch has no push destination (feature 0035, AC-5; DQ-244 gives each its sentence).</summary>
 public enum PushUnavailable
@@ -445,7 +461,11 @@ public sealed record PushFacts(
 public abstract record PushResult;
 
 /// <summary>The branch was pushed, and the thread recorded <c>branch_pushed</c>.</summary>
-public sealed record BranchPushed(PushMade Push) : PushResult;
+public sealed record BranchPushed(PushMade Push) : PushResult
+{
+    /// <summary>For "Push and open PR": what the opening came to; null when none was asked for.</summary>
+    public PullRequestResult? PullRequest { get; init; }
+}
 
 /// <summary>Nothing was pushed, or the remote refused it. Nothing in the thread changed.</summary>
 /// <param name="GitReason">

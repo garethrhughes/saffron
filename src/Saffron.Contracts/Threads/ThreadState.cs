@@ -87,4 +87,7 @@ public enum SendBlock
 {
     None, ThreadBusy, CredentialMissing, CredentialRejected, SecretStoreUnavailable, SecretStoreLocked, RuntimeMissing, RuntimeNotTrusted, AwaitingApproval,
     ProjectMissing, WorktreeFailed, BaseBranchGone, IsolationNotChecked, NotSaved, RetryOwnStep, RunOwnStepAgain,
+
+    /// <summary>Feature 0036, AC-12: the thread's worktree was removed after its pull request merged; it can be read, not sent to (DQ-257).</summary>
+    WorktreeRemoved,
 }

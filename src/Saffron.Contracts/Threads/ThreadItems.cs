@@ -103,6 +103,21 @@ public sealed record CommitItem(long Seq, string ShortCommit, string FirstLine, 
 public sealed record PushItem(long Seq, string Remote, string Branch, string Destination, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At) : ThreadItem(Seq);
 
 /// <summary>
+/// A pull request the thread opened, or took as its own because it was already open (feature 0036, AC-8; DQ-255: "Opened pull request
+/// #12"). Never its title, body, repository or address: the link is the engine's to open (<see cref="Commits.IPullRequestService.OpenLinkAsync"/>).
+/// </summary>
+/// <param name="Host">The host's name, such as <c>github.com</c>.</param>
+/// <param name="AlreadyOpen">It was open before Saffron asked: Saffron opened nothing.</param>
+public sealed record PullRequestItem(long Seq, int Number, string Host, bool Draft, bool AlreadyOpen, DateTimeOffset At) : ThreadItem(Seq);
+
+/// <summary>
+/// What the merge watch did once it ended (feature 0036, AC-12; DQ-257): the worktree removed after the merge
+/// (<see cref="Commits.MergeWatchStatus.Removed"/>), or kept with its reason.
+/// </summary>
+/// <param name="BranchDeleted">With <see cref="Commits.MergeWatchStatus.Removed"/>: the local branch went too. Never the remote's.</param>
+public sealed record MergeOutcomeItem(long Seq, Commits.MergeWatchStatus Outcome, bool BranchDeleted, DateTimeOffset At) : ThreadItem(Seq);
+
+/// <summary>
 /// How a workflow step ended, for its header row (feature 0013, section 6). <see cref="None"/> while it has not ended: the
 /// row then shows "Working" if it is the thread's running step (<c>StepHeaderRow.ShowsWorking</c>), and nothing otherwise.
 /// </summary>
@@ -424,6 +439,7 @@ public enum AnswerResult { Accepted, NotPending }
 /// <param name="Gate">The sign-off card while a gate waits (feature 0016, section 5); null otherwise.</param>
 public sealed record ThreadSnapshot(
     ThreadHeader Header, IReadOnlyList<ThreadItem> Items, long OldestLoadedSeq, bool HasOlder, ComposerState Composer, FailureCard? Failure = null,
-    ApprovalCard? Approval = null, bool ChangesNotRecorded = false, RoundsCard? Rounds = null, GateCard? Gate = null);
+    ApprovalCard? Approval = null, bool ChangesNotRecorded = false, RoundsCard? Rounds = null, GateCard? Gate = null,
+    Commits.PullRequestView? PullRequest = null);
 
 public sealed record ThreadPage(IReadOnlyList<ThreadItem> Items, bool HasOlder);
