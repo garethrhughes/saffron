@@ -32,7 +32,7 @@ internal sealed partial class SnapshotRecorder(IGitTool git, TimeProvider time, 
     private static readonly HashSet<string> EventCodes = new(StringComparer.Ordinal)
     {
         SnapshotCodes.GitMissing, SnapshotCodes.GitChanged, SnapshotCodes.TimedOut, SnapshotCodes.StoreFailed, SnapshotCodes.StoreChanged,
-        SnapshotCodes.RepositoryUnreachable, SnapshotCodes.WorkspaceMissing, SnapshotCodes.TooManyFiles, SnapshotCodes.TooMuchData,
+        SnapshotCodes.RepositoryUnreachable, SnapshotCodes.RepositoryUnsupported, SnapshotCodes.WorkspaceMissing, SnapshotCodes.TooManyFiles, SnapshotCodes.TooMuchData,
         SnapshotCodes.TooManyFilters, SnapshotCodes.TreeChanging, SnapshotCodes.GitFailed, SnapshotCodes.StoreWriteFailed,
     };
 

@@ -1436,7 +1436,7 @@ internal sealed partial class ThreadEngine(
                     PreambleContext context = PreambleContextOf(entry);
                     request = request with { UserMessage = SaffronPreamble.Before(place, request.UserMessage, context) };
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
-                    turn.CommandPolicy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory);
+                    turn.CommandPolicy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
                     TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
                     (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
                     for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)

@@ -1,6 +1,7 @@
 using System.Text;
 using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
+using Saffron.Core.Git;
 
 namespace Saffron.Sandbox;
 
@@ -44,7 +45,8 @@ internal sealed record GitFolderLimits
 /// inside its parent's git folder included, to be shown as <see cref="CommandPolicy.RepositoryConfigKept"/> keeps them.
 /// No link is followed. A <c>.git</c> that is a link, a <c>.git</c> file that cannot be read or leads through a link in the
 /// working folder, and a path that is not plain text cannot be protected: the command is refused
-/// (<see cref="SandboxReasons.GitFolderUnsafe"/>, naming the place to the user), as it is past the limits (<see cref="SandboxReasons.TooManyGitFolders"/>).
+/// (<see cref="SandboxReasons.GitFolderUnsafe"/>, naming the place to the user), as is one whose repository keeps its references
+/// outside its git folder (<see cref="SandboxReasons.ReferencesElsewhere"/>), and as it is past the limits (<see cref="SandboxReasons.TooManyGitFolders"/>).
 /// </summary>
 /// <param name="work">The working folder, resolved.</param>
 /// <param name="passedOver">Folders whose git needs nothing here: read-only already, or hidden from the command.</param>
@@ -270,10 +272,27 @@ internal sealed class GitFolderSearch(
 
     private void Setting(int folder, string place)
     {
-        if (IsHidden(place) || covered.Contains(place, StringComparer.Ordinal)
-            || Posix.LstatAt(folder, "config"u8.ToArray()) is not { IsRegular: true })
+        if (IsHidden(place) || covered.Contains(place, StringComparer.Ordinal) || Posix.StateAt(folder, "config"u8.ToArray()) is not EntryState state)
         {
             return;
+        }
+
+        if (state.Stat.IsLink)
+        {
+            // Nothing is laid over a link, but git reads through it.
+            RefuseElsewhere(place, FolderPaths.Resolved(place) is string real ? Posix.ReadRegularFile(real, LargestFile) : null);
+            return;
+        }
+
+        if (!state.Stat.IsRegular)
+        {
+            return;
+        }
+
+        if (state.Size > LargestFile)
+        {
+            // Git reads one of any size, and Saffron could not say what is in it.
+            throw Unsafe(place, _work);
         }
 
         if (_settings.Count == _limits.MostMounts)
@@ -283,7 +302,17 @@ internal sealed class GitFolderSearch(
 
         // One that cannot be read is covered all the same.
         byte[] content = Posix.ReadRegularFileAt(folder, "config"u8.ToArray(), LargestFile) ?? [];
+        RefuseElsewhere(place, content);
         _settings.Add(new SandboxFile(place, CommandPolicy.RepositoryConfigKept(Encoding.UTF8.GetString(content))));
+    }
+
+    /// <summary>ADR 0081, point 11: a repository whose settings, the file at <paramref name="place"/>, put its references outside its git folder refuses the command.</summary>
+    private void RefuseElsewhere(string place, byte[]? settings)
+    {
+        if (settings is not null && ReferenceStorage.IsElsewhere(Encoding.UTF8.GetString(settings)))
+        {
+            throw new SandboxStartException(SandboxReasons.ReferencesElsewhere) { HeldBy = FromWork(place, _work) };
+        }
     }
 
     /// <summary>The <c>logs</c> folder of a repository that <paramref name="path"/> is or is in, each byte one character; null for any other folder.</summary>
@@ -389,5 +418,7 @@ internal sealed class GitFolderSearch(
 
     /// <summary>The refusal for the git folder at <paramref name="place"/>, which it names from the working folder <paramref name="work"/> for the user alone.</summary>
     internal static SandboxStartException Unsafe(string place, string work) =>
-        new(SandboxReasons.GitFolderUnsafe) { HeldBy = place.StartsWith(work + "/", StringComparison.Ordinal) ? place[(work.Length + 1)..] : place };
+        new(SandboxReasons.GitFolderUnsafe) { HeldBy = FromWork(place, work) };
+
+    private static string FromWork(string place, string work) => place.StartsWith(work + "/", StringComparison.Ordinal) ? place[(work.Length + 1)..] : place;
 }

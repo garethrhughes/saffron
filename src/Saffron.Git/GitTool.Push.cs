@@ -295,7 +295,7 @@ public sealed partial class GitTool
 
     /// <summary>
     /// The scan before a call that runs the user's own programs (the commit, the push, the credential fill): the worktree's link is git's, and the
-    /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, not too many
+    /// configuration, read with each entry's origin, has no include in the repository's own scopes, no <c>core.worktree</c>, no references elsewhere, not too many
     /// filter drivers, and nothing that reaches where an agent can write (<see cref="FindReach"/>, <see cref="AgentTrees"/>). A refusal is one of
     /// <see cref="PushUnavailableCodes"/>, with no entries.
     /// </summary>
@@ -317,7 +317,7 @@ public sealed partial class GitTool
 
         IReadOnlyList<ConfigEntry> entries = GitConfigScan.Entries(scanned.Output, withOrigins: true);
         ConfigFacts config = GitConfigScan.Parse(entries);
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
+        if (config.HasIncludes || config.CoreWorktreeSet || config.ReferencesElsewhere || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
             return (PushUnavailableCodes.RepositoryUnsupported, [], null, null, null);
         }

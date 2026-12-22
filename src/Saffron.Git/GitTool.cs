@@ -86,7 +86,18 @@ public sealed partial class GitTool : IGitTool
         string[] lines = probe.Text.Split('\n');
         if (!probe.Succeeded)
         {
-            return Unusable(ProbeFailure(probe, lines));
+            NotUsable failure = ProbeFailure(probe, lines);
+            if (failure.Reason == WorktreeUnavailable.NoCommits)
+            {
+                // Commands may run there all the same, so what refuses them is said first (ADR 0081, point 11).
+                GitRun settings = await _runner.RunAsync(git, "config_scan", GitCommands.ConfigScan(lines[0]), readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+                if (settings.Succeeded && GitConfigScan.Parse(settings.Output).ReferencesElsewhere)
+                {
+                    failure = new NotUsable(WorktreeUnavailable.RepositoryUnsupported, ReferenceStorage.ElsewhereCode);
+                }
+            }
+
+            return Unusable(failure);
         }
 
         if (lines.Length < ProbeLines || lines[3] != "false")
@@ -102,7 +113,8 @@ public sealed partial class GitTool : IGitTool
         }
 
         ConfigFacts config = GitConfigScan.Parse(scan.Output);
-        string? unsupported = config.HasIncludes ? IncludesCode
+        string? unsupported = config.ReferencesElsewhere ? ReferenceStorage.ElsewhereCode
+            : config.HasIncludes ? IncludesCode
             : config.CoreWorktreeSet ? CoreWorktreeCode
             : config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers ? TooManyFiltersCode
             : null;
@@ -577,12 +589,16 @@ public sealed partial class GitTool : IGitTool
     {
         string error = probe.ErrorText;
         return probe.TimedOut ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, TimedOutCode)
+            : StopsAtReferences(probe) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, ReferenceStorage.ElsewhereCode)
             : error.Contains("dubious ownership", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, DubiousOwnershipCode)
             : error.Contains("must be run in a work tree", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.RepositoryUnsupported, BareCode)
             : error.Contains("ambiguous argument 'HEAD'", StringComparison.Ordinal) && lines.Length >= ProbeLines - 1 ? new NotUsable(WorktreeUnavailable.NoCommits, NoCommitsCode)
             : error.Contains("not a git repository", StringComparison.Ordinal) ? new NotUsable(WorktreeUnavailable.NotARepository, NotARepositoryCode)
             : new NotUsable(WorktreeUnavailable.RepositoryUnsupported, FailedCode);
     }
+
+    /// <summary>A git before 2.54 stops at a <c>refStorage</c> that is not a format's name, saying so.</summary>
+    private static bool StopsAtReferences(GitRun run) => run.ErrorText.Contains("extensions.refstorage", StringComparison.OrdinalIgnoreCase);
 
     private static string Code(GitRun run) => run.TimedOut ? TimedOutCode : FailedCode;
 
@@ -663,11 +679,11 @@ public sealed partial class GitTool : IGitTool
         GitRun scanned = await _runner.RunAsync(git, "config_scan", scan, readOnly: true, [], _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
         if (!scanned.Succeeded)
         {
-            throw Fail("config_scan", scanned.TimedOut ? TimedOutCode : FailedCode);
+            throw Fail("config_scan", scanned.TimedOut ? TimedOutCode : StopsAtReferences(scanned) ? UnsupportedCode : FailedCode);
         }
 
         ConfigFacts config = GitConfigScan.Parse(GitConfigScan.Entries(scanned.Output, withOrigins: true));
-        if (config.HasIncludes || config.CoreWorktreeSet || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
+        if (config.HasIncludes || config.CoreWorktreeSet || config.ReferencesElsewhere || config.LocalFilterDrivers.Count > GitConfigScan.MostFilterDrivers)
         {
             throw Fail("config_scan", UnsupportedCode);
         }

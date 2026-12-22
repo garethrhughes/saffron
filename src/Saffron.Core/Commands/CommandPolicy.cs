@@ -171,6 +171,7 @@ public static class CommandPolicy
     /// R-054 option (b), ADR 0081: the config of a thread's repository (in <paramref name="commonDirectory"/>) is shown
     /// to commands as only what <see cref="RepositoryConfigKept"/> keeps, so a token in a remote URL, a header or a helper
     /// cannot be read; git status, log and diff still work. A config that cannot be read is covered all the same.
+    /// One that keeps the repository's references elsewhere refuses every command (point 11).
     /// </summary>
     public static SandboxPolicy HidingRepositoryConfig(SandboxPolicy policy, string commonDirectory)
     {
@@ -187,7 +188,11 @@ public static class CommandPolicy
             text = string.Empty;
         }
 
-        return policy with { Files = [.. policy.Files, new SandboxFile(path, RepositoryConfigKept(text))] };
+        return policy with
+        {
+            Files = [.. policy.Files, new SandboxFile(path, RepositoryConfigKept(text))],
+            Refusal = Git.ReferenceStorage.IsElsewhere(text) ? SandboxReasons.ReferencesElsewhere : policy.Refusal,
+        };
     }
 
     /// <summary>

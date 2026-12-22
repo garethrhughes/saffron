@@ -562,6 +562,75 @@ public sealed class NestedRepositoryProbeTests : IDisposable
         result.Kept.ShouldNotContain("SET");
     }
 
+    // --- Point 11: a repository whose references are kept outside its git folder
+
+    public enum Placed
+    {
+        Plain,
+        Bare,
+        ThroughALinkedConfig,
+        AsASubmodule,
+        TheWorkingFoldersOwn,
+    }
+
+    [Theory]
+    [InlineData(Placed.Plain, "sub/.git/config")]
+    [InlineData(Placed.Bare, "sub.git/config")]
+    [InlineData(Placed.ThroughALinkedConfig, "sub/.git/config")]
+    [InlineData(Placed.AsASubmodule, "kept/sub-git/config")]
+    [InlineData(Placed.TheWorkingFoldersOwn, null)]
+    public async Task A_repository_that_keeps_its_references_elsewhere_refuses_the_command_and_is_named(Placed placed, string? named)
+    {
+        string kept = Path.Combine(_rig.Work, "kept");
+        Directory.CreateDirectory(kept);
+        string config = Path.Combine(_rig.Work, named ?? ".git/config");
+        switch (placed)
+        {
+            case Placed.Bare:
+                SandboxRig.Git(_rig.Work, "init", "-q", "--bare", "sub.git");
+                break;
+            case Placed.AsASubmodule:
+                SandboxRig.Git(_rig.Work, "init", "-q", "--separate-git-dir", Path.Combine(kept, "sub-git"), Path.Combine(_rig.Work, "sub"));
+                break;
+            case Placed.TheWorkingFoldersOwn:
+                break;
+            default:
+                Repository("sub");
+                break;
+        }
+
+        if (placed == Placed.ThroughALinkedConfig)
+        {
+            File.Move(config, Path.Combine(kept, "settings"));
+            File.CreateSymbolicLink(config, Path.Combine(kept, "settings"));
+        }
+
+        // Written by hand, as an older git makes no such repository. Relative, and so in the working folder, where a command could write.
+        await File.AppendAllTextAsync(config, "[extensions]\n\trefStorage = files://../kept\n", TestContext.Current.CancellationToken);
+
+        CommandResult result = await RunAsync(placed == Placed.TheWorkingFoldersOwn ? Checkout(_rig.Work) : _rig.Policy, "echo RAN > ran");
+
+        result.SandboxFailure.ShouldBe(SandboxReasons.ReferencesElsewhere);
+        result.HeldBy.ShouldBe(named);
+        File.Exists(Path.Combine(_rig.Work, "ran")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Reftables_in_their_repositorys_own_folder_refuse_nothing_and_are_read_only()
+    {
+        string sub = Repository("sub", "--ref-format=reftable");
+        SandboxRig.Git(sub, "worktree", "add", "-q", Path.Combine(_rig.Work, "linked"), "-b", "probe");
+
+        CommandResult result = await _rig.ShAsync(
+            OwnGit + "for r in sub linked; do cd $r; git log --format=%s; git branch gone && echo BRANCHED; cd ..; done; touch sub/.git/reftable/x && echo WROTE; echo end");
+
+        result.Kept.ShouldStartWith("first\n");
+        result.Kept.Split('\n').Count(line => line == "first").ShouldBe(2);
+        result.Kept.ShouldEndWith("end\n");
+        result.Kept.ShouldNotContain("BRANCHED");
+        result.Kept.ShouldNotContain("WROTE");
+    }
+
     // --- M-1: the repository's own settings, in a My checkout and in a subfolder of a repository
 
     [Fact]

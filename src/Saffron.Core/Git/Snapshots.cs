@@ -106,6 +106,9 @@ public static class SnapshotCodes
     public const string StoreFailed = "store_failed";
     public const string StoreChanged = "store_changed";
     public const string RepositoryUnreachable = "repository_unreachable";
+
+    /// <summary>The repository keeps its references outside its git folder (<see cref="ReferenceStorage"/>).</summary>
+    public const string RepositoryUnsupported = "repository_unsupported";
     public const string WorkspaceMissing = "workspace_missing";
     public const string TooManyFiles = "too_many_files";
     public const string TooMuchData = "too_much_data";

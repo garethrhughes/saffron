@@ -3,6 +3,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
+using Saffron.Core.Git;
 using Saffron.Core.Hosting;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -76,6 +77,27 @@ public sealed class OwnRepositoriesTests : IAsyncDisposable
 
         Commands().Count.ShouldBe(2);
         Commands().ShouldAllBe(policy => policy.Repositories == null);
+    }
+
+    [Fact]
+    public async Task No_command_runs_where_the_checkouts_repository_keeps_its_references_elsewhere()
+    {
+        // Point 11: the thread has no repository of its own then, and the project may be a subfolder of it, where no look at the folder finds the settings.
+        await _fixture.StartAsync();
+        string project = Directory.CreateDirectory(Path.Combine(_fixture.Root, "projects", "own")).FullName;
+        _fixture.Git.NotUsable[project] = new NotUsable(WorktreeUnavailable.RepositoryUnsupported, ReferenceStorage.ElsewhereCode);
+        string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(project, Token)).ProjectId;
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Made it."}"""));
+
+        ThreadId thread = (await _fixture.Engine.Threads.StartAsync(new ProjectSource(projectId), "Make the tests pass", new Placement(WorkspaceKind.Checkout, null), "workflow:flow", Token))
+            .ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, note: null, Token);
+        await view.WaitForStateAsync(ThreadState.Failed);
+
+        Commands().ShouldBeEmpty();
+        view.Items.OfType<ToolCallItem>().Last().Tail.ShouldBe(SandboxMessages.For(SandboxReasons.ReferencesElsewhere));
     }
 
     [Theory]
