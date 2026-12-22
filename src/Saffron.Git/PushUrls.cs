@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Saffron.Core.Git;
 
@@ -188,6 +189,12 @@ internal static partial class PushUrls
         string host = hostAndPort.StartsWith('[')
             ? hostAndPort[..(hostAndPort.IndexOf(']', StringComparison.Ordinal) + 1)]
             : hostAndPort.Split(':')[0];
+        // Infosec over feature 0036 (nit): ASCII before lower case, which would turn a Kelvin sign (U+212A) into "k".
+        if (!Ascii.IsValid(host))
+        {
+            return null;
+        }
+
         host = host.ToLowerInvariant();
         return host.Length is > 0 and <= MostHostCharacters && (HostName().IsMatch(host) || Address6().IsMatch(host)) ? host : null;
     }

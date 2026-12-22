@@ -114,6 +114,14 @@ public interface IGitTool
     Task<GitOutcome> RemoveAsync(WorktreeRecord worktree, bool deleteBranch, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The removal after a pull request's merge (feature 0036, AC-12; infosec M-1): never forced and never a direct deletion. Git removes
+    /// the worktree only if it finds it clean itself (ignored files go with it); a worktree with changes, untracked files or a submodule,
+    /// a configuration Saffron refuses, a rewritten link or a repository that cannot be reached keeps everything, its lock put back. Once
+    /// removed, the branch is deleted only at <see cref="WorktreeRecord.BranchTip"/>.
+    /// </summary>
+    Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Brings the thread's private index up to the working folder and writes its tree into the thread's store, making the
     /// store first when it is not there (feature 0005, section 3.4, steps 1 to 8). Writes no commit and no ref, and nothing
     /// in the user's repository or work tree. One thread's calls never overlap: the engine holds the thread's gate.

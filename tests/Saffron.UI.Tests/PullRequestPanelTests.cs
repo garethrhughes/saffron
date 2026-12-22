@@ -34,7 +34,7 @@ public sealed class PullRequestPanelTests : IDisposable
 
     private static readonly PushFacts ToOrigin = new(PushUnavailable.None, "origin", Branch, Branch, Head, SomethingToPush: true, UpstreamSet: false) { Host = "github.com" };
 
-    private static readonly PullRequestFacts OnGitHub = new(PullRequestUnavailable.None) { Host = "github.com", RemoveWhenMergedOffered = true };
+    private static readonly PullRequestFacts OnGitHub = new(PullRequestUnavailable.None) { Host = "github.com", Repository = "octo-org/hello.world", RemoveWhenMergedOffered = true };
 
     private static readonly PullRequestView Open12 = new(12, "github.com", Draft: false, AlreadyOpen: false, ChecksLine.Waiting, MergeWatchLine.Off);
 
@@ -102,7 +102,15 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub));
 
         _harness.Ui.Run(() => (_panel.ShowsPullRequestToggle, _panel.PullRequestOn, _panel.PullRequestCaption))
-            .ShouldBe((true, false, "On github.com: you check the title and body first"));
+            .ShouldBe((true, false, "In octo-org/hello.world on github.com: you check the title and body first"));
+    }
+
+    [Fact]
+    public async Task The_pr_switch_caption_shows_hidden_characters_in_the_repository_name()
+    {
+        await ShowAsync(WithChanges(OnGitHub with { Repository = "octo-org/hello\u202E.world" }));
+
+        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("In octo-org/hello\uFFFD.world on github.com: you check the title and body first");
     }
 
     [Fact]
@@ -168,7 +176,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
-        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. On github.com: you check the title and body first");
+        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. In octo-org/hello.world on github.com: you check the title and body first");
     }
 
     // AC-7 (DQ-252): the primary button's words.
@@ -260,14 +268,56 @@ public sealed class PullRequestPanelTests : IDisposable
     }
 
     [Fact]
-    public async Task Typing_a_commit_message_drafts_the_title_and_body_again_from_it()
+    public async Task Leaving_the_commit_message_box_drafts_the_title_and_body_again_from_what_was_typed()
     {
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
-        _harness.Ui.Post(() => _panel.Message = "Own subject\n\nOwn body.");
-        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest);
+        _harness.Ui.Post(() =>
+        {
+            _panel.Message = "Own subject\n\nOwn body.";
+            _panel.MessageBoxLeft();
+        });
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest && _panel.PullRequestTitle == "Own subject");
 
         _harness.Ui.Run(() => (_panel.PullRequestTitle, _panel.PullRequestBody)).ShouldBe(("Own subject", "Own body."));
+    }
+
+    [Fact]
+    public async Task Going_to_the_pull_request_editor_drafts_the_title_and_body_again_from_what_was_typed()
+    {
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+
+        _harness.Ui.Post(() =>
+        {
+            _panel.Message = "Own subject\n\nOwn body.";
+            _panel.PullRequestEditorEntered();
+        });
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest && _panel.PullRequestTitle == "Own subject");
+
+        _harness.Ui.Run(() => (_panel.PullRequestTitle, _panel.PullRequestBody)).ShouldBe(("Own subject", "Own body."));
+    }
+
+    [Fact]
+    public async Task Typing_in_the_commit_message_box_asks_for_no_draft_and_leaves_the_button_as_it_was()
+    {
+        // Stream C's reviewer: a draft per keystroke flickered the primary button disabled while the user typed.
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+        await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
+        (int asked, bool could) = _harness.Ui.Run(() => (_harness.World.PullRequests.Drafts.Count, _panel.CanCommit));
+
+        List<bool> seen = _harness.Ui.Run(() =>
+        {
+            List<bool> states = [];
+            foreach (string typed in (string[])["O", "Ow", "Own", "Own s", "Own subject"])
+            {
+                _panel.Message = typed;
+                states.Add(_panel.CanCommit && !_panel.IsDraftingPullRequest);
+            }
+
+            return states;
+        });
+
+        (_harness.World.PullRequests.Drafts.Count - asked, could, seen.Distinct().Single()).ShouldBe((0, true, true));
     }
 
     [Fact]
@@ -277,10 +327,32 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         int before = _harness.World.PullRequests.Drafts.Count;
 
-        _harness.Ui.Post(() => _panel.Message = "Own subject\n\nOwn body.");
-        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest);
+        _harness.Ui.Post(() =>
+        {
+            _panel.Message = "Own subject\n\nOwn body.";
+            _panel.MessageBoxLeft();
+        });
+        await _harness.Ui.Until(() => !_panel.IsDraftingPullRequest && _panel.PullRequestTitle.Length > 0);
 
         (before, Listed(_harness.World.PullRequests.Drafts.Select(draft => draft.Message ?? "(none)"))).ShouldBe((0, "Own subject\n\nOwn body."));
+    }
+
+    [Fact]
+    public async Task A_title_typed_before_leaving_the_commit_message_box_is_kept()
+    {
+        await ShowAsync(WithChanges(OnGitHub with { On = true }));
+        await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
+        int asked = _harness.Ui.Run(() => _harness.World.PullRequests.Drafts.Count);
+
+        _harness.Ui.Run(() =>
+        {
+            _panel.PullRequestTitle = "Typed title";
+            _panel.Message = "Own subject\n\nOwn body.";
+            _panel.MessageBoxLeft();
+            return true;
+        });
+
+        (_harness.Ui.Run(() => _panel.PullRequestTitle), _harness.World.PullRequests.Drafts.Count - asked).ShouldBe(("Typed title", 0));
     }
 
     // Review of stream C, Major 3: a draft that arrives after the user typed never replaces what they typed.
@@ -328,11 +400,11 @@ public sealed class PullRequestPanelTests : IDisposable
     [Fact]
     public async Task The_hint_names_the_step_output_the_body_takes()
     {
-        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft");
+        _harness.World.PullRequests.Draft = new PullRequestText("Title", "Body", "developer.pr_draft") { BodyFromLines = 42 };
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message and from developer.pr_draft. Nothing is sent until you press the button.");
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines from developer.pr_draft. Nothing is sent until you press the button.");
     }
 
     [Fact]

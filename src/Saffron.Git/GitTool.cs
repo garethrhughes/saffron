@@ -27,6 +27,12 @@ public sealed partial class GitTool : IGitTool
     public const string UnsupportedCode = "repository_unsupported";
     public const string BranchMovedCode = "branch_moved";
 
+    /// <summary>The worktree's link is not the one git made (review F3): a clean removal is not tried.</summary>
+    public const string LinkChangedCode = "link_changed";
+
+    /// <summary>The worktree has a submodule's repository: a clean removal is not tried (infosec over feature 0036, M-1).</summary>
+    public const string SubmodulesCode = "submodules";
+
     private const int ProbeLines = 6;
     private const string RemoteHead = "/HEAD";
     private const string LocalPrefix = "refs/heads/";
@@ -437,25 +443,87 @@ public sealed partial class GitTool : IGitTool
             }
         }
 
-        bool branchDeleted = false;
-        if (deleteBranch && worktree.BranchTip is string chosen && await BranchTipAsync(worktree, cancellationToken).ConfigureAwait(false) is string now && now != chosen)
+        if (!deleteBranch)
+        {
+            return new GitOutcome(worktreeGone, BranchDeleted: false, code);
+        }
+
+        (bool branchDeleted, string? branchCode) = await DeleteBranchAtTipAsync(git, worktree, drivers, cancellationToken).ConfigureAwait(false);
+        return new GitOutcome(worktreeGone, branchDeleted, code ?? branchCode);
+    }
+
+    public async Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(worktree);
+        (string? git, _) = _runtime.Current();
+        if (git is null || !Directory.Exists(worktree.CommonDirectory))
+        {
+            return Refused(UnreachableCode);
+        }
+
+        // Infosec over feature 0036, M-1: nothing here deletes a file itself. Every check that fails keeps everything.
+        string admin = AdministrativeFolder(worktree);
+        IReadOnlyList<string> drivers;
+        try
+        {
+            drivers = await ScanAsync(git, GitCommands.ConfigScanAt(worktree.CommonDirectory), cancellationToken).ConfigureAwait(false);
+            if (!LinkIntact(worktree))
+            {
+                return Refused(LinkChangedCode);
+            }
+
+            IReadOnlyList<string> inside = await ScanAsync(git, GitCommands.ConfigScanAt(admin, worktree.Path), cancellationToken).ConfigureAwait(false);
+            drivers = [.. drivers.Union(inside, StringComparer.Ordinal)];
+        }
+        catch (GitOperationException failure)
+        {
+            return Refused(failure.Code);
+        }
+
+        // A submodule's own repository: git refuses it without --force too, but it is not asked to look into one Saffron did not make.
+        if (Directory.Exists(Path.Combine(admin, "modules")))
+        {
+            return Refused(SubmodulesCode);
+        }
+
+        GitOutcome unlocked = await UnlockAsync(worktree, cancellationToken).ConfigureAwait(false);
+        if (unlocked.Code is string notUnlocked)
+        {
+            return Refused(notUnlocked);
+        }
+
+        GitRun removed = await _runner.RunAsync(git, "worktree_remove_clean", GitCommands.RemoveIfClean(worktree.CommonDirectory, worktree.Path), readOnly: false, drivers, _options.WorktreeTimeout, cancellationToken).ConfigureAwait(false);
+        if (!removed.Succeeded)
+        {
+            // Git refused (changes, untracked files, a submodule) or failed: the worktree keeps its lock, as Saffron made it.
+            GitRun locked = await _runner.RunAsync(git, "worktree_lock", GitCommands.Lock(worktree.CommonDirectory, worktree.Path), readOnly: false, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+            string code = Code(removed);
+            CleanRemovalRefused(_logger, code, locked.Succeeded);
+            return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, code);
+        }
+
+        (bool branchDeleted, string? branchCode) = await DeleteBranchAtTipAsync(git, worktree, drivers, cancellationToken).ConfigureAwait(false);
+        return new GitOutcome(WorktreeRemoved: true, branchDeleted, branchCode);
+
+        GitOutcome Refused(string code)
+        {
+            CleanRemovalRefused(_logger, code, true);
+            return new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, code);
+        }
+    }
+
+    /// <summary>The worktree's branch deleted, only while it is at <see cref="WorktreeRecord.BranchTip"/> when one is given (review E).</summary>
+    private async Task<(bool Deleted, string? Code)> DeleteBranchAtTipAsync(string git, WorktreeRecord worktree, IReadOnlyList<string> drivers, CancellationToken cancellationToken)
+    {
+        if (worktree.BranchTip is string chosen && await BranchTipAsync(worktree, cancellationToken).ConfigureAwait(false) is string now && now != chosen)
         {
             // Review E: the branch moved after the user chose Remove (a cut-short removal finished later): it stays.
             BranchKept(_logger, BranchMovedCode);
-            return new GitOutcome(worktreeGone, BranchDeleted: false, code ?? BranchMovedCode);
+            return (false, BranchMovedCode);
         }
 
-        if (deleteBranch)
-        {
-            GitRun deleted = await _runner.RunAsync(git, "branch_delete", GitCommands.DeleteBranch(worktree.CommonDirectory, worktree.Branch), readOnly: false, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
-            branchDeleted = deleted.Succeeded;
-            if (!deleted.Succeeded && !deleted.ErrorText.Contains("not found", StringComparison.Ordinal))
-            {
-                code ??= Code(deleted);
-            }
-        }
-
-        return new GitOutcome(worktreeGone, branchDeleted, code);
+        GitRun deleted = await _runner.RunAsync(git, "branch_delete", GitCommands.DeleteBranch(worktree.CommonDirectory, worktree.Branch), readOnly: false, drivers, _options.CommandTimeout, cancellationToken).ConfigureAwait(false);
+        return (deleted.Succeeded, deleted.Succeeded || deleted.ErrorText.Contains("not found", StringComparison.Ordinal) ? null : Code(deleted));
     }
 
     private static NotUsable ProbeFailure(GitRun probe, string[] lines)
@@ -592,6 +660,9 @@ public sealed partial class GitTool : IGitTool
         GitRunner.Failed(_logger, verb, code);
         return new GitOperationException(code);
     }
+
+    [LoggerMessage(EventId = 6023, Level = LogLevel.Information, Message = "Git worktree kept after a merge: {Reason}, lock kept {Locked}")]
+    private static partial void CleanRemovalRefused(ILogger logger, string reason, bool locked);
 
     [LoggerMessage(EventId = 6005, Level = LogLevel.Warning, Message = "Git branch kept on removal: {Reason}")]
     private static partial void BranchKept(ILogger logger, string reason);

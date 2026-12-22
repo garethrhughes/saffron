@@ -20,7 +20,7 @@ public sealed class PullRequestTextsTests
     public void A_body_from_value_goes_under_the_commit_body_after_a_blank_line()
     {
         PullRequestTexts.Draft("Title\n\nCommit body.", "From the developer.", "developer.pr_draft")
-            .ShouldBe(new PullRequestText("Title", "Commit body.\n\nFrom the developer.", "developer.pr_draft"));
+            .ShouldBe(new PullRequestText("Title", "Commit body.\n\nFrom the developer.", "developer.pr_draft") { BodyFromLines = 1 });
     }
 
     [Fact]
@@ -39,7 +39,59 @@ public sealed class PullRequestTextsTests
     public void Control_and_format_characters_are_removed_from_the_draft_but_tabs_and_line_breaks_are_kept()
     {
         PullRequestTexts.Draft("Ti\u202Etle\u0007\n\nA\tB\u200B\nC", "D\u2066E", "x.y")
-            .ShouldBe(new PullRequestText("Title", "A\tB\nC\n\nDE", "x.y"));
+            .ShouldBe(new PullRequestText("Title", "A\tB\nC\n\nDE", "x.y") { BodyFromLines = 1 });
+    }
+
+    // Infosec over feature 0036, M-2: an agent's text cannot hide anything in blank space below what the editor shows.
+
+    [Fact]
+    public void A_body_from_value_has_no_run_of_more_than_one_blank_line_and_no_trailing_spaces()
+    {
+        string hidden = "Summary.   \n" + string.Concat(Enumerable.Repeat("\n", 200)) + "   \t\n" + new string(' ', 500) + "\nHidden below." + new string(' ', 300);
+
+        string body = PullRequestTexts.Draft("Title", hidden, "developer.pr_draft").Body;
+
+        (body.Contains("\n\n\n", StringComparison.Ordinal), body.Split('\n').Any(line => line.Length > 0 && char.IsWhiteSpace(line[^1])), body)
+            .ShouldBe((false, false, "Summary.\n\nHidden below."));
+    }
+
+    [Fact]
+    public void The_draft_says_how_many_lines_the_agent_part_adds()
+    {
+        PullRequestTexts.Draft("Title\n\nMine.", "One\n\n\n\nTwo\nThree", "developer.pr_draft").BodyFromLines.ShouldBe(4);
+    }
+
+    [Fact]
+    public void A_body_from_value_over_8_KiB_is_cut_and_the_draft_says_so()
+    {
+        string body = PullRequestTexts.Draft("Title", new string('x', 20_000), "developer.pr_draft").Body;
+
+        (body.Length, body.EndsWith("\n\n" + PullRequestTexts.CutNote, StringComparison.Ordinal), body.StartsWith(new string('x', PullRequestTexts.MostBodyFromBytes), StringComparison.Ordinal))
+            .ShouldBe((PullRequestTexts.MostBodyFromBytes + 2 + PullRequestTexts.CutNote.Length, true, true));
+    }
+
+    [Fact]
+    public void The_cut_counts_bytes_and_never_splits_a_character()
+    {
+        // Three bytes each in UTF-8: 8 KiB holds 2,730 of them and a third of one more.
+        string body = PullRequestTexts.Draft("Title", new string('\u20AC', 5_000), "developer.pr_draft").Body;
+
+        body.ShouldBe(new string('\u20AC', PullRequestTexts.MostBodyFromBytes / 3) + "\n\n" + PullRequestTexts.CutNote);
+    }
+
+    [Fact]
+    public void A_body_from_value_within_8_KiB_is_not_cut()
+    {
+        PullRequestTexts.Draft("Title", new string('x', PullRequestTexts.MostBodyFromBytes), "developer.pr_draft").Body.ShouldBe(new string('x', PullRequestTexts.MostBodyFromBytes));
+    }
+
+    [Fact]
+    public void The_text_never_shows_in_its_own_description()
+    {
+        PullRequestText text = new("Secret title", "Secret body", "developer.pr_draft") { BodyFromLines = 3 };
+
+        (text.ToString().Contains("Secret", StringComparison.Ordinal), new PullRequestEdit("Secret title", "Secret body", false).ToString().Contains("Secret", StringComparison.Ordinal))
+            .ShouldBe((false, false));
     }
 
     [Fact]

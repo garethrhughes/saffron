@@ -82,7 +82,8 @@ public sealed class PullRequestTests : IAsyncDisposable
         await PullRequests.SetDraftSwitchAsync(thread, draft: true, Token);
         PullRequestFacts then = (await Commits.ReadStateAsync(thread, Token)).PullRequest;
 
-        (first.Unavailable, first.Host, first.On, first.Draft, first.RemoveWhenMergedOffered).ShouldBe((PullRequestUnavailable.None, "github.com", false, false, true));
+        (first.Unavailable, first.Host, first.Repository, first.On, first.Draft, first.RemoveWhenMergedOffered)
+            .ShouldBe((PullRequestUnavailable.None, "github.com", $"{Owner}/{Name}", false, false, true));
         (then.On, then.Draft).ShouldBe((true, true));
         Fixture.Column("SELECT key FROM setting WHERE key LIKE 'commit.pull_request.%' OR key LIKE 'commit.draft.%' ORDER BY key").Count.ShouldBe(2);
     }
@@ -97,7 +98,7 @@ public sealed class PullRequestTests : IAsyncDisposable
 
         PullRequestFacts facts = (await Commits.ReadStateAsync(thread, Token)).PullRequest;
 
-        (facts.Unavailable, facts.On, facts.Host).ShouldBe((why, false, (string?)null));
+        (facts.Unavailable, facts.On, facts.Host, facts.Repository).ShouldBe((why, false, (string?)null, (string?)null));
     }
 
     [Fact]
@@ -306,7 +307,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         await WaitForStateAsync(thread, ThreadState.Done);
 
         (state.PullRequest.StepAsks, state.PullRequest.On, finishedBefore).ShouldBe((true, true, 0));
-        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft"));
+        draft.ShouldBe(new PullRequestText("Change a", "Why it changed.\n\nPR-draft-text.", "developer.pr_draft") { BodyFromLines = 1 });
         Fixture.Column("SELECT json_extract(payload_json, '$.output.opened') || ' ' || json_extract(payload_json, '$.output.pull_request.number') || ' ' || json_extract(payload_json, '$.output.pushed') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'")
             .ShouldBe(["1 12 1"]);
     }
@@ -554,6 +555,20 @@ public sealed class PullRequestTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pull_request_merged_at_another_head_than_the_push_keeps_everything()
+    {
+        // Infosec over feature 0036, L-3: a commit added to the pull request on GitHub, or a merge of another head.
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        Host.SetHead(Host.NextNumber, new string('b', 40));
+        Host.DefaultState = PullRequestState.Merged;
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await KeptAsync(thread, MergeWatchStatus.KeptBranchMoved);
+
+        (Directory.Exists(_world.WorkingDirectory(thread)), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    [Fact]
     public async Task An_untracked_file_in_the_work_tree_keeps_everything()
     {
         Host.DefaultState = PullRequestState.Merged;
@@ -769,6 +784,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         (bool keptWhilePushing, int outcomes) = (Directory.Exists(folder), OutcomeEvents());
         await Task.Run(() => File.WriteAllText(release, "go\n"), Token).WaitAsync(Patience.Limit, Token);
         (await pushing.WaitAsync(Patience.Limit, Token)).ShouldBeOfType<BranchPushed>();
+        Host.SetHead(Host.NextNumber, second);
         int calls = Host.Calls.Count;
         await NextReadAsync(ThreadEngine.ChecksInterval);
         await Host.CalledAsync(calls + 1).WaitAsync(Patience.Limit, Token);
@@ -836,6 +852,71 @@ public sealed class PullRequestTests : IAsyncDisposable
         (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
 
         (Directory.Exists(folder), LocalTip(pushed.Branch)).ShouldBe((true, pushed.Commit));
+    }
+
+    // Infosec over feature 0036, M-1: the removal after the merge never forces, and never deletes directly.
+
+    [Fact]
+    public async Task An_untracked_file_written_after_the_checks_survives_and_the_worktree_is_kept_as_removal_failed()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string notes = Path.Combine(_world.WorkingDirectory(thread), "notes.txt");
+        Fixture.Signals.BeforeMergeRemovalGit = () =>
+        {
+            Fixture.Signals.BeforeMergeRemovalGit = null;
+            File.WriteAllText(notes, "written after the checks\n");
+            return Task.CompletedTask;
+        };
+
+        await KeptAsync(thread, MergeWatchStatus.KeptRemovalFailed);
+
+        (File.ReadAllText(notes), LocalTip(pushed.Branch)).ShouldBe(("written after the checks\n", pushed.Commit));
+    }
+
+    [Fact]
+    public async Task A_configuration_refused_after_the_checks_deletes_nothing()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, PushMade pushed) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        string config = Path.Combine(_world.Repository, ".git", "config");
+        string was = File.ReadAllText(config);
+        Fixture.Signals.BeforeMergeRemovalGit = () =>
+        {
+            Fixture.Signals.BeforeMergeRemovalGit = null;
+            File.AppendAllText(config, "[include]\n\tpath = elsewhere\n");
+            return Task.CompletedTask;
+        };
+
+        await KeptAsync(thread, MergeWatchStatus.KeptRemovalFailed);
+        File.WriteAllText(config, was);
+
+        (Directory.Exists(folder), File.Exists(Path.Combine(folder, "src", "a.txt")), LocalTip(pushed.Branch)).ShouldBe((true, true, pushed.Commit));
+    }
+
+    [Fact]
+    public async Task A_nested_repository_with_uncommitted_work_keeps_the_worktree()
+    {
+        Host.DefaultState = PullRequestState.Merged;
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        string work = Path.Combine(folder, "nested", "a.txt");
+        Fixture.Signals.BeforeMergeRemovalHold = () =>
+        {
+            Fixture.Signals.BeforeMergeRemovalHold = null;
+            Directory.CreateDirectory(Path.GetDirectoryName(work)!);
+            _world.PlainGit(Path.GetDirectoryName(work)!, "init", "-q", "-b", "main");
+            File.WriteAllText(work, "one\n");
+            _world.PlainGit(Path.GetDirectoryName(work)!, "add", "-A");
+            _world.PlainGit(Path.GetDirectoryName(work)!, "-c", RealGitWorld.Identity, "-c", RealGitWorld.Email, "commit", "-q", "-m", "nested");
+            File.WriteAllText(work, "uncommitted\n");
+            return Task.CompletedTask;
+        };
+
+        await KeptAsync(thread, MergeWatchStatus.KeptWorkTreeChanged);
+
+        File.ReadAllText(work).ShouldBe("uncommitted\n");
     }
 
     [Fact]
@@ -993,8 +1074,10 @@ public sealed class PullRequestTests : IAsyncDisposable
     public async Task Neither_the_helpers_token_nor_the_saved_one_reaches_an_agent_a_command_an_event_the_store_or_the_log()
     {
         // ADR 0076: a token is never logged, written to a file, put on a command line or in an event or the store, or given to an agent
-        // or a command. Two canaries, the helper's and the saved one, go through an opening, a checks wait and a merge round; then a
-        // workflow step runs a command in the project.
+        // or a command. Two canaries, the helper's and the saved one, go through an opening, a checks wait (with an agent turn in the
+        // same thread while the wait holds the helper's token: infosec over feature 0036, L-4) and a merge round; then a workflow step
+        // runs a command in the project. The log folder is searched too. Core gives the provider no environment (TurnRequest has none),
+        // so the CLI child's environment is the adapter's fixed list (SpawnContractTests).
         const string HelperCanary = "helper-canary-7d1f0b";
         File.AppendAllText(Path.Combine(_world.Home, ".gitconfig"), $"[credential]\n\thelper = \"!f() {{ echo username=x-access-token; echo password={HelperCanary}; }}; f\"\n");
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "canary.yml"), """
@@ -1005,9 +1088,19 @@ public sealed class PullRequestTests : IAsyncDisposable
                 run: "env"
             """);
         Host.QueueOpen(new HostFailed<OpenedPullRequest>(PullRequestCodes.TokenRefused));
-        Host.QueueChecks(new HostSucceeded<ChecksReport>(new ChecksReport([new CheckResult("lint", CheckState.Passed)], false)));
-        Host.DefaultState = PullRequestState.Merged;
+        Host.DefaultChecks = new ChecksReport([new CheckResult("slow", CheckState.Running)], false);
         (ThreadId first, _) = await OpenedAsync(removeWhenMerged: true);
+
+        // The checks wait is running with the helper's token in hand: an agent turn in the same thread now.
+        int turns = Fixture.Provider.Requests.Count;
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "later.txt"), "later\n")).Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        (await _world.Threads.SendAsync(first, "One more thing", Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(first, ThreadState.Done);
+        (Fixture.Provider.Requests.Count - turns, Host.Calls.Any(call => call.Method == "checks")).ShouldBe((1, true));
+        File.Delete(Path.Combine(_world.WorkingDirectory(first), "src", "later.txt"));
+        Host.DefaultChecks = new ChecksReport([new CheckResult("lint", CheckState.Passed)], false);
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
         await RemovedAsync(first);
         Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
         ThreadId second = (await _world.Threads.StartAsync(new ProjectSource(_world.ProjectId), "Change it", SnapshotWorld.Worktree, "workflow:canary", AgentOrigin.EveryProject, Token))
@@ -1021,9 +1114,11 @@ public sealed class PullRequestTests : IAsyncDisposable
 
         await Fixture.Engine.StopAsync(Token);
 
-        // The tokens went where they should: the helper's first, the saved one after the host refused it, then the helper's again.
-        string.Join(",", Host.Calls.Select(call => call.Method + ":" + (call.Token == HelperCanary ? "helper" : call.Token == SavedToken ? "saved" : "other")))
-            .ShouldBe("open:helper,open:saved,checks:helper,pull_request:helper");
+        // The tokens went where they should: the opening the helper's then the saved one after the host refused it; every checks read
+        // (the user's wait) the helper's; the quiet merge check the saved one, with no helper asked (L-1).
+        static string Of(FakeHostCall call) => call.Token == HelperCanary ? "helper" : call.Token == SavedToken ? "saved" : "other";
+        string.Join(";", Host.Calls.GroupBy(call => call.Method).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => group.Key + ":" + string.Join(",", group.Select(Of).Distinct())))
+            .ShouldBe("checks:helper;open:helper,saved;pull_request:saved");
         Fixture.Column("SELECT json_extract(payload_json, '$.output.exit_code') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'env'").ShouldBe(["0"]);
         string sent = string.Join("\n", Fixture.Provider.Requests.SelectMany(request => (string?[])[
             request.UserMessage, request.InstructionsFile is string file && File.Exists(file) ? File.ReadAllText(file) : null]));
@@ -1032,11 +1127,13 @@ public sealed class PullRequestTests : IAsyncDisposable
         string files = string.Join("\n", Directory.EnumerateFiles(_world.Root, "*", SearchOption.AllDirectories)
             .Where(path => path != Path.Combine(_world.Home, ".gitconfig"))
             .Select(path => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path))));
-        (Fixture.CommandSandbox.Started.Count > 1, sent.Contains(SaffronPreamble.Heading, StringComparison.Ordinal)).ShouldBe((true, true));
+        string logs = string.Join("\n", Directory.EnumerateFiles(Fixture.LogDirectory, "*", SearchOption.AllDirectories).Select(path => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(path))));
+        (Fixture.CommandSandbox.Started.Count > 1, sent.Contains(SaffronPreamble.Heading, StringComparison.Ordinal), sent.Contains("One more thing", StringComparison.Ordinal), logs.Contains("1271", StringComparison.Ordinal))
+            .ShouldBe((true, true, true, true));
         foreach (string canary in new[] { HelperCanary, SavedToken })
         {
             (sent.Contains(canary, StringComparison.Ordinal), commands.Contains(canary, StringComparison.Ordinal), events.Contains(canary, StringComparison.Ordinal),
-                files.Contains(canary, StringComparison.Ordinal)).ShouldBe((false, false, false, false), canary);
+                files.Contains(canary, StringComparison.Ordinal), logs.Contains(canary, StringComparison.Ordinal)).ShouldBe((false, false, false, false, false), canary);
         }
     }
 
@@ -1084,6 +1181,7 @@ public sealed class PullRequestTests : IAsyncDisposable
 
         int calls = Host.Calls.Count;
         Host.HeadCommit = null;
+        Host.SetHead(Host.NextNumber, pushed.Commit);
         await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token);
         await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);
         return (thread, pushed);
@@ -1164,6 +1262,7 @@ public sealed class PullRequestTests : IAsyncDisposable
         _world.PlainGit(_world.Repository, "remote", "set-url", "--push", "origin", $"https://github.com/{Owner}/{Name}.git");
         (await PullRequests.SetRemoveWhenMergedAsync(thread, removeOn: true, Token)).ShouldBeTrue();
         Host.NextNumber = number;
+        Host.SetHead(number, commit);
         int calls = Host.Calls.Count;
         (await PullRequests.OpenAsync(new OpenPullRequestRequest(thread, Edit()), Token)).ShouldBeOfType<PullRequestOpened>().PullRequest.Number.ShouldBe(number);
         await Host.CalledAsync(calls + 2).WaitAsync(Patience.Limit, Token);

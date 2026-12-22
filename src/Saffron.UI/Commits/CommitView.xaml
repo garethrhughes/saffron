@@ -87,7 +87,7 @@
                                 <Border.StrokeShape>
                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.MessageRadius}" />
                                 </Border.StrokeShape>
-                                <Editor x:Name="MessageEditor" Text="{Binding Message, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}"
+                                <Editor x:Name="MessageEditor" Text="{Binding Message, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" Unfocused="OnMessageUnfocused"
                                         TextColor="{DynamicResource Color.TitleInk}" AutoSize="Disabled"
                                         IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
@@ -142,7 +142,7 @@
                                    TextColor="{DynamicResource Color.TitleInk}" />
                             <!-- The height is on a layout: the backend's entry reports its natural size whatever is asked of it. -->
                             <Grid d:DesignId.Id="input:pull request title" HeightRequest="{x:Static d:Metrics+CommitPanel.PullRequestTitleHeight}">
-                                <Entry x:Name="PullRequestTitleEntry" Text="{Binding PullRequestTitle, Mode=TwoWay}" Style="{StaticResource Control.Field}"
+                                <Entry x:Name="PullRequestTitleEntry" Text="{Binding PullRequestTitle, Mode=TwoWay}" Style="{StaticResource Control.Field}" Focused="OnPullRequestEditorFocused"
                                        TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                        c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
                                        SemanticProperties.Description="{x:Static m:CommitSentences.PullRequestTitleLabel}" />
@@ -156,7 +156,7 @@
                                 <Border.StrokeShape>
                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+CommitPanel.MessageRadius}" />
                                 </Border.StrokeShape>
-                                <Editor x:Name="PullRequestBodyEditor" Text="{Binding PullRequestBody, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}"
+                                <Editor x:Name="PullRequestBodyEditor" Text="{Binding PullRequestBody, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" Focused="OnPullRequestEditorFocused"
                                         TextColor="{DynamicResource Color.TitleInk}" AutoSize="Disabled"
                                         IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"

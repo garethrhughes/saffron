@@ -83,7 +83,8 @@ internal sealed partial class HostTokens(IGitTool git, ISecretStore secrets, ILo
 }
 
 /// <summary>
-/// One action's tokens, in order (feature 0036, AC-3): the helper's, then, when the host refuses it, the saved one. The token in hand
+/// One action's tokens, in order (feature 0036, AC-3): the helper's, then, when the host refuses it, the saved one. A quiet action
+/// (a check the user did not start) takes the saved one first and, with one, never asks the helper (infosec L-1). The token in hand
 /// is kept for the action's further calls. Disposed when the action ends: it then holds no token.
 /// </summary>
 internal sealed class TokenChain : IDisposable
@@ -93,7 +94,7 @@ internal sealed class TokenChain : IDisposable
     private readonly PullRequestRepository _repository;
     private readonly bool _quiet;
     private SecretText? _current;
-    private TokenSource? _next = TokenSource.Helper;
+    private TokenSource? _next;
     private string? _lastRefusal;
 
     internal TokenChain(HostTokens tokens, CommitPlace? place, PullRequestRepository repository, bool quiet)
@@ -102,6 +103,10 @@ internal sealed class TokenChain : IDisposable
         _place = place;
         _repository = repository;
         _quiet = quiet;
+
+        // Infosec over feature 0036, L-1: a check the user did not start takes the saved token first, and with one never asks the helper,
+        // which is the user's program and may prompt (a gpg-agent-backed one can raise pinentry).
+        _next = quiet ? TokenSource.Saved : TokenSource.Helper;
     }
 
     /// <summary>Where the token in hand came from; null when there is none.</summary>
@@ -150,7 +155,12 @@ internal sealed class TokenChain : IDisposable
     {
         while (_current is null && _next is TokenSource next)
         {
-            _next = next == TokenSource.Helper ? TokenSource.Saved : null;
+            _next = (next, _quiet) switch
+            {
+                (TokenSource.Helper, false) => TokenSource.Saved,
+                (TokenSource.Saved, true) => TokenSource.Helper,
+                _ => null,
+            };
             _current = next switch
             {
                 TokenSource.Helper when _place is not null => await _tokens.FromHelperAsync(_place, _repository, _quiet, cancellationToken).ConfigureAwait(false),
@@ -158,6 +168,10 @@ internal sealed class TokenChain : IDisposable
                 _ => null,
             };
             Source = _current is null ? null : next;
+            if (_quiet && Source == TokenSource.Saved)
+            {
+                _next = null;
+            }
         }
 
         return _current;

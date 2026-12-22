@@ -11,8 +11,9 @@ namespace Saffron.Core.Threads;
 /// <summary>
 /// Feature 0036, AC-11 and AC-12: the merge watch and the removal after the merge. Only threads with "Remove the worktree once merged"
 /// on are watched: every 10 minutes while Saffron runs, once soon after start, and when the user opens the thread; for 14 days from the
-/// opening. Every check is quiet. A merged pull request's worktree is removed, with its local branch, only when the branch is at the
-/// commit Saffron last pushed and the work tree is clean; never anything on the remote. Each kept reason is recorded.
+/// opening. Every check is quiet. A merged pull request's worktree is removed, with its local branch, only when the pull request's head
+/// and the branch are at the commit Saffron last pushed and git finds the work tree clean (never forced: infosec M-1); never anything on
+/// the remote. Each kept reason is recorded.
 /// </summary>
 internal sealed partial class ThreadEngine
 {
@@ -195,6 +196,11 @@ internal sealed partial class ThreadEngine
         MergeChecked(logger, record.Number, outcome);
         switch (status.State)
         {
+            case PullRequestState.Merged when !string.Equals(status.HeadCommit, record.PushedCommit, StringComparison.Ordinal):
+                // Infosec over feature 0036, L-3: the pull request's head is not the commit Saffron pushed (a commit added on GitHub, or
+                // another head merged): what was merged is not what this worktree holds.
+                await KeepAsync(entry, WorktreeKeptReasons.BranchMoved, PullRequestStates.Kept).ConfigureAwait(false);
+                break;
             case PullRequestState.Merged:
                 await RemoveAfterMergeAsync(entry, stop).ConfigureAwait(false);
                 break;
@@ -217,7 +223,8 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The removal (AC-12): with the push gate and the commit folder held and no turn running (else nothing, and the next check tries
-    /// again); the branch at the commit Saffron last pushed; the work tree clean; then the deletion's own removal, branch and all.
+    /// again); the branch at the commit Saffron last pushed; the work tree clean; then git's own clean removal, never forced, branch and
+    /// all (infosec over feature 0036, M-1).
     /// </summary>
     private async Task RemoveAfterMergeAsync(ThreadEntry entry, CancellationToken stop)
     {
@@ -280,10 +287,18 @@ internal sealed partial class ThreadEngine
                 }
             }
 
-            // Never a push, a push --delete or any call on the remote: the deletion code's own removal, its moved-branch check included.
-            GitOutcome removed = await git.RemoveAsync(worktree with { BranchTip = record.PushedCommit }, deleteBranch: true, stop).ConfigureAwait(false);
+            if (Signals.BeforeMergeRemovalGit is { } before)
+            {
+                await before().ConfigureAwait(false);
+            }
+
+            // Never a push, a push --delete or any call on the remote. Infosec over feature 0036, M-1: never forced and never a direct
+            // deletion either. Git removes the worktree only when it finds it clean itself, whatever changed since the checks above;
+            // every refusal keeps everything. The branch goes only at the commit last pushed.
+            GitOutcome removed = await git.RemoveCleanAsync(worktree with { BranchTip = record.PushedCommit }, stop).ConfigureAwait(false);
             if (!removed.WorktreeRemoved)
             {
+                MergeChecked(logger, record.Number, removed.Code ?? WorktreeKeptReasons.RemovalFailed);
                 await KeepAsync(entry, WorktreeKeptReasons.RemovalFailed, PullRequestStates.Kept).ConfigureAwait(false);
                 return;
             }

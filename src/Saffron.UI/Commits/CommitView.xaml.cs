@@ -31,6 +31,12 @@ public sealed partial class CommitView : ContentView
 
     private void FocusCancelPush() => CancelPushButton.Focus();
 
+    /// <summary>The message box lost the keyboard: the pull request's title and body are drafted from what was typed (review of stream C).</summary>
+    private void OnMessageUnfocused(object? sender, FocusEventArgs e) => _panel?.MessageBoxLeft();
+
+    /// <summary>The pull request's title or body took the keyboard: drafted from the typed message first, if it has not been.</summary>
+    private void OnPullRequestEditorFocused(object? sender, FocusEventArgs e) => _panel?.PullRequestEditorEntered();
+
     /// <summary>
     /// One of the panel's text boxes has the keyboard: the message, the rule or the report's folder. A text box is not a keyboard stop,
     /// so the thread asks here too when it decides whether focus was inside the panel (reviewer of stream B, accessibility).

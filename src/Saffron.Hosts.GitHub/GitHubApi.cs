@@ -39,6 +39,9 @@ internal static class GitHubApi
 
     public const int StatusesPerPage = 100;
 
+    /// <summary>The least wait after a secondary rate limit (GitHub: "wait at least one minute"; infosec over feature 0036, L-2).</summary>
+    public static readonly TimeSpan LeastSecondaryWait = TimeSpan.FromSeconds(60);
+
     public const string RateLimitRemaining = "x-ratelimit-remaining";
 
     public const string RateLimitReset = "x-ratelimit-reset";

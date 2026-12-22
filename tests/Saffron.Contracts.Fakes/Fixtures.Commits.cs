@@ -130,10 +130,13 @@ public static partial class Fixtures
 
             // Feature 0036 (WsDone lines 133 and 134): the push destination is a repository on GitHub, the PR switch as the project
             // left it (off), and Remove the worktree once merged offered, as for any worktree thread.
-            PullRequest = new PullRequestFacts(PullRequestUnavailable.None) { Host = GitHubHost, RemoveWhenMergedOffered = true },
+            PullRequest = new PullRequestFacts(PullRequestUnavailable.None) { Host = GitHubHost, Repository = GitHubRepository, RemoveWhenMergedOffered = true },
         };
 
     private const string GitHubHost = "github.com";
+
+    /// <summary>The repository the PR switch's caption names (infosec over feature 0036, H-1).</summary>
+    private const string GitHubRepository = "octo-org/saffron";
 
     private static readonly CommitMade WsDoneCommit =
         new(WsDoneHead, WsDoneHead[..7], WorktreeBranch, "Put model calls behind a Provider interface", WithoutReview: false, [], DateTimeOffset.UnixEpoch);

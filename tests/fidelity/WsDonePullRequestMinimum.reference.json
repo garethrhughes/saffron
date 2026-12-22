@@ -1,6 +1,6 @@
 {
  "frame": "WsDone with the pull request editor at the minimum window (no frame)",
- "title": "The same at 960 by 640: the body scrolls, the warning and the footer stay whole.",
+ "title": "The same at 960 by 640: the body scrolls, the warning and the footer stay whole. The PR switch's caption names the repository and wraps to two lines (infosec over feature 0036, H-1).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -35,7 +35,7 @@
    "tag": "input",
    "label": "pull request title",
    "x": 557,
-   "y": 646.3,
+   "y": 663.3,
    "w": 387,
    "h": 34
   },
@@ -43,7 +43,7 @@
    "tag": "textarea",
    "label": "pull request body",
    "x": 557,
-   "y": 709.7,
+   "y": 726.7,
    "w": 387,
    "h": 98
   },
@@ -51,7 +51,7 @@
    "tag": "span",
    "label": "pull request hint",
    "x": 557,
-   "y": 813.7,
+   "y": 830.7,
    "w": 387,
    "h": 35
   },
@@ -59,7 +59,7 @@
    "tag": "button",
    "label": "draft switch",
    "x": 910,
-   "y": 862.7,
+   "y": 879.7,
    "w": 34,
    "h": 20
   },
@@ -67,7 +67,7 @@
    "tag": "button",
    "label": "switch 3",
    "x": 910,
-   "y": 914.55,
+   "y": 931.55,
    "w": 34,
    "h": 20
   },

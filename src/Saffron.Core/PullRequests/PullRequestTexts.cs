@@ -14,9 +14,17 @@ internal static class PullRequestTexts
 {
     private const string BlankLine = "\n\n";
 
+    /// <summary>The most a <c>body_from</c> value adds to the body, in UTF-8 bytes (infosec over feature 0036, M-2).</summary>
+    public const int MostBodyFromBytes = 8 * 1024;
+
+    /// <summary>Provisional (DQ-250): the line that ends a <c>body_from</c> value cut at <see cref="MostBodyFromBytes"/>.</summary>
+    public const string CutNote = "(cut at 8 KiB)";
+
     /// <summary>
     /// The title from the message's first line, the body from the rest, trimmed, and <paramref name="bodyFromText"/> (a <c>publish</c>
-    /// step's <c>body_from</c> value) under it after a blank line. Line ends as LF; hidden characters other than LF and tab removed.
+    /// step's <c>body_from</c> value) under it after a blank line. Line ends as LF; hidden characters other than LF and tab removed. The
+    /// <c>body_from</c> value is an agent's text: no line keeps trailing white space, no run of blank lines is longer than one, and it adds
+    /// at most 8 KiB, the draft saying where it was cut (infosec over feature 0036, M-2), so nothing hides below what the editor shows.
     /// </summary>
     public static PullRequestText Draft(string message, string? bodyFromText, string? bodyFrom)
     {
@@ -24,12 +32,16 @@ internal static class PullRequestTexts
         string[] parts = Lines(message).Split('\n', 2);
         string title = Strip(parts[0]).Trim();
         string body = parts.Length > 1 ? Strip(parts[1]).Trim() : string.Empty;
-        if (bodyFromText is not null && Strip(Lines(bodyFromText)).Trim() is { Length: > 0 } added)
+        int added = 0;
+        if (bodyFromText is not null && Tidy(Strip(Lines(bodyFromText))) is { Length: > 0 } tidied)
         {
-            body = body.Length == 0 ? added : body + BlankLine + added;
+            (string kept, bool cut) = Cut(tidied);
+            added = kept.Split('\n').Length;
+            string part = cut ? kept + BlankLine + CutNote : kept;
+            body = body.Length == 0 ? part : body + BlankLine + part;
         }
 
-        return new PullRequestText(title, body, bodyFrom);
+        return new PullRequestText(title, body, bodyFrom) { BodyFromLines = added };
     }
 
     /// <summary>
@@ -64,6 +76,58 @@ internal static class PullRequestTexts
         JsonValueKind.String => value.GetString(),
         _ => JsonSerializer.Serialize(value, PullRequestTextJson.Default.JsonElement),
     };
+
+    /// <summary>Each line without trailing white space, runs of blank lines as one, and the whole trimmed.</summary>
+    private static string Tidy(string text)
+    {
+        StringBuilder tidied = new(text.Length);
+        bool blank = false;
+        foreach (string line in text.Split('\n'))
+        {
+            string kept = line.TrimEnd();
+            if (kept.Length == 0)
+            {
+                blank = tidied.Length > 0;
+                continue;
+            }
+
+            if (tidied.Length > 0)
+            {
+                tidied.Append(blank ? BlankLine : "\n");
+            }
+
+            tidied.Append(kept);
+            blank = false;
+        }
+
+        return tidied.ToString();
+    }
+
+    /// <summary><paramref name="text"/> up to <see cref="MostBodyFromBytes"/> UTF-8 bytes, never splitting a character; and whether it was cut.</summary>
+    private static (string Kept, bool Cut) Cut(string text)
+    {
+        if (Encoding.UTF8.GetByteCount(text) <= MostBodyFromBytes)
+        {
+            return (text, false);
+        }
+
+        int bytes = 0;
+        int end = 0;
+        while (end < text.Length)
+        {
+            int width = char.IsSurrogatePair(text, end) ? 2 : 1;
+            int size = Encoding.UTF8.GetByteCount(text.AsSpan(end, width));
+            if (bytes + size > MostBodyFromBytes)
+            {
+                break;
+            }
+
+            bytes += size;
+            end += width;
+        }
+
+        return (text[..end].TrimEnd(), true);
+    }
 
     private static string Lines(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 

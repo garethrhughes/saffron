@@ -96,6 +96,18 @@ public sealed partial class GitArgumentsTests
             git.ShouldContain(written);
         }
 
+        // Infosec over feature 0036, M-1: the removal after a merge and the lock put back, as GitCommands writes them; the after-merge
+        // removal never forces.
+        foreach (string written in (string[])["\"worktree\", \"lock\""])
+        {
+            GitArgument().IsMatch(written).ShouldBeTrue(written);
+            git.ShouldContain(written);
+        }
+
+        string clean = File.ReadAllLines(RepositoryRoot.Combine("src", GitProject, "GitCommands.cs")).Single(line => line.Contains("RemoveIfClean(string", StringComparison.Ordinal));
+        string cleanBody = File.ReadAllText(RepositoryRoot.Combine("src", GitProject, "GitCommands.cs")).Split(clean)[1].Split(';')[0];
+        (cleanBody.Contains("\"worktree\", \"remove\"", StringComparison.Ordinal), cleanBody.Contains("--force", StringComparison.Ordinal)).ShouldBe((true, false));
+
         // Feature 0020: the user's commit takes its paths and message on standard input.
         foreach (string written in (string[])["\"--pathspec-from-file=-\"", "\"--pathspec-file-nul\"", "\"--cleanup=verbatim\"", "\"--no-verify\""])
         {

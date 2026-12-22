@@ -89,6 +89,13 @@ public sealed class EngineSignals
     public Func<Task>? BeforeMergeRemovalHold { get; set; }
 
     /// <summary>
+    /// A removal after a pull request's merge (feature 0036, AC-12) has made every check of its own (the branch's tip, the work tree's
+    /// changes, a deletion) and is about to ask git to remove the worktree: the engine waits for the task first. Only a test sets it, to
+    /// change the worktree or its configuration in that window (infosec over feature 0036, M-1).
+    /// </summary>
+    public Func<Task>? BeforeMergeRemovalGit { get; set; }
+
+    /// <summary>
     /// A checks wait the user started (feature 0036, AC-10) found no token and has shown the line that asks for one, and is about to end:
     /// the engine waits for the task first. Only a test sets it, to save a token in that window (re-review of stream B).
     /// </summary>

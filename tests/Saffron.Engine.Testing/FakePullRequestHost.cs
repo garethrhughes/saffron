@@ -29,6 +29,11 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
     /// <summary>The head commit a new pull request reports; null: the commit the test says the branch was pushed at is not known, so 40 <c>a</c>s.</summary>
     public string? HeadCommit { get; set; }
 
+    private readonly Dictionary<int, string> _heads = [];
+
+    /// <summary>The head a merge read of pull request <paramref name="number"/> reports when nothing is queued (infosec over feature 0036, L-3).</summary>
+    public void SetHead(int number, string commit) => Locked(() => _heads[number] = commit);
+
     /// <summary>What a check or merge read answers when nothing is queued: no checks, and an open pull request.</summary>
     public ChecksReport DefaultChecks { get; set; } = new([], MoreThanRead: false);
 
@@ -135,7 +140,7 @@ public sealed partial class FakePullRequestHost : IPullRequestHost
 
         return Locked(() => _pullRequests.Count > 0
             ? _pullRequests.Dequeue()
-            : new HostSucceeded<PullRequestStatus>(new PullRequestStatus(number, DefaultState, HeadCommit ?? new string('a', 40))));
+            : new HostSucceeded<PullRequestStatus>(new PullRequestStatus(number, DefaultState, _heads.TryGetValue(number, out string? head) ? head : HeadCommit ?? new string('a', 40))));
     }
 
     /// <summary>The token's value as a new string, so the fake never holds the engine's <see cref="SecretText"/> or its string.</summary>

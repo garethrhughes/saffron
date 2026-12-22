@@ -1,6 +1,6 @@
 {
  "frame": "WsDone with the pull request editor (no frame)",
- "title": "The Commit panel with the PR switch on at 1440 by 900: the title and body editor, Open as a draft, Remove the worktree once merged, and the GitHub Actions warning over the footer.",
+ "title": "The Commit panel with the PR switch on at 1440 by 900: the title and body editor, Open as a draft, Remove the worktree once merged, and the GitHub Actions warning over the footer. The PR switch's caption names the repository and wraps to two lines (infosec over feature 0036, H-1).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -35,7 +35,7 @@
    "tag": "input",
    "label": "pull request title",
    "x": 1037,
-   "y": 639.8,
+   "y": 656.8,
    "w": 387,
    "h": 34
   },
@@ -43,7 +43,7 @@
    "tag": "textarea",
    "label": "pull request body",
    "x": 1037,
-   "y": 703.2,
+   "y": 720.2,
    "w": 387,
    "h": 98
   },
@@ -51,7 +51,7 @@
    "tag": "span",
    "label": "pull request hint",
    "x": 1037,
-   "y": 807.2,
+   "y": 824.2,
    "w": 387,
    "h": 35
   },
@@ -59,7 +59,7 @@
    "tag": "button",
    "label": "draft switch",
    "x": 1390,
-   "y": 856.2,
+   "y": 873.2,
    "w": 34,
    "h": 20
   },
@@ -67,7 +67,7 @@
    "tag": "button",
    "label": "switch 3",
    "x": 1390,
-   "y": 908.05,
+   "y": 925.05,
    "w": 34,
    "h": 20
   },

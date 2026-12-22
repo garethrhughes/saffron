@@ -81,6 +81,8 @@ public sealed class GitCommandsTests
         { "commits ahead", [.. GitCommands.CommitsAhead(Common, Sha, "saffron/x-000000")], ["--no-pager", "--git-dir=" + Common, "rev-list", "--count", "--end-of-options", Sha + "..saffron/x-000000"] },
         { "unlock", [.. GitCommands.Unlock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "unlock", Worktree] },
         { "remove", [.. GitCommands.Remove(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", "--force", Worktree] },
+        { "remove if clean", [.. GitCommands.RemoveIfClean(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "remove", Worktree] },
+        { "lock", [.. GitCommands.Lock(Common, Worktree)], ["--no-pager", "--git-dir=" + Common, "worktree", "lock", "--reason", GitCommands.LockReason, Worktree] },
         { "init", [.. GitCommands.Init(Top)], ["--no-pager", "-C", Top, "init", "-q", "-b", "main"] },
         { "add all", [.. GitCommands.AddAll(Top)], ["--no-pager", "-C", Top, "add", "-A"] },
         {

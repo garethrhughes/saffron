@@ -100,7 +100,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
     public partial bool PullRequestOn { get; private set; }
 
-    /// <summary>"On github.com: you check the title and body first", or why there is no PR switch (DQ-249).</summary>
+    /// <summary>"In owner/repo on github.com: you check the title and body first", or why there is no PR switch (DQ-249).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PullRequestSwitchName))]
     public partial string PullRequestCaption { get; private set; } = string.Empty;
@@ -366,6 +366,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             {
                 DraftLine = CommitSentences.OwnMessage;
             }
+
+            // Review of stream C (UI): a keystroke asks for no new draft, which would turn the primary button off and on as the user
+            // types. What was typed is drafted from when the box loses the keyboard or the editor takes it (MessageBoxLeft,
+            // PullRequestEditorEntered). What is sent is always the editor's text as shown.
+            return;
         }
 
         // Review of stream C, Major 2 (AC-5): the pull request's draft follows the message in the box, drafted or typed, until the
@@ -1187,7 +1192,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ShowsPullRequestRow = reachable && (HasChanges || CanOfferPush) && opened is null;
         ShowsPullRequestToggle = ShowsPullRequestRow && available;
         ShowsPullRequestOffToggle = ShowsPullRequestRow && !available;
-        PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty) : reason;
+        PullRequestCaption = !reachable ? string.Empty : available ? CommitSentences.PullRequestCaption(facts.Host ?? string.Empty, facts.Repository) : reason;
         WantsPullRequest = available && opened is null
             && ((PullRequestOn && ((HasChanges && PushOn && ShowsPushSwitch) || CanOfferPush)) || CanOfferOpen);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
@@ -1227,6 +1232,15 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsOffered));
         StartPullRequestDraftIfWanted();
     }
+
+    /// <summary>
+    /// The commit message box lost the keyboard (review of stream C, UI): the title and body are drafted again from what was typed, unless
+    /// the user has edited them. No timer: the view calls this from the box's Unfocused.
+    /// </summary>
+    public void MessageBoxLeft() => StartPullRequestDraftIfWanted();
+
+    /// <summary>The pull request's title or body took the keyboard: as <see cref="MessageBoxLeft"/>, so the editor shows the typed message's draft.</summary>
+    public void PullRequestEditorEntered() => StartPullRequestDraftIfWanted();
 
     /// <summary>The editor's text exactly as it is, with the draft switch (AC-5, AC-6).</summary>
     private PullRequestEdit EditorText() => new(PullRequestTitle, PullRequestBody, DraftOn);
@@ -1321,7 +1335,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _settingPullRequestText = false;
         }
 
-        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom);
+        PullRequestHint = CommitSentences.PullRequestDrafted(drafted?.BodyFrom, drafted?.BodyFromLines ?? 0);
         PullRequestProblem = WantsPullRequest ? ProblemOfEditor() : string.Empty;
     }
 

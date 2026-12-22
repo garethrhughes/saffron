@@ -72,6 +72,17 @@ public static class GitCommands
     public static IReadOnlyList<string> Remove(string commonDirectory, string path) =>
         [NoPager, GitDir + commonDirectory, "worktree", "remove", "--force", path];
 
+    /// <summary>
+    /// The removal after a merge (infosec over feature 0036, M-1): never <c>--force</c>, so git itself refuses a worktree with changes,
+    /// untracked files or submodules; ignored files go with it. Thread deletion's own removal is <see cref="Remove"/>.
+    /// </summary>
+    public static IReadOnlyList<string> RemoveIfClean(string commonDirectory, string path) =>
+        [NoPager, GitDir + commonDirectory, "worktree", "remove", path];
+
+    /// <summary>The lock put back on a worktree a clean removal refused, with Saffron's reason, as <see cref="AddWorktree"/> made it.</summary>
+    public static IReadOnlyList<string> Lock(string commonDirectory, string path) =>
+        [NoPager, GitDir + commonDirectory, "worktree", "lock", "--reason", LockReason, path];
+
     public static IReadOnlyList<string> DeleteBranch(string commonDirectory, string branch) =>
         [NoPager, GitDir + commonDirectory, "branch", "-D", EndOfOptions, branch];
 

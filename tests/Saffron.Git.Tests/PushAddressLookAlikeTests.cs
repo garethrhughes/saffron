@@ -37,6 +37,8 @@ public sealed class PushAddressLookAlikeTests
     [InlineData("https://github%2Ecom/octo-org/hello.world")]
     [InlineData("https://%67ithub.com/octo-org/hello.world")]
     [InlineData("https://github.com /octo-org/hello.world")]
+    [InlineData("https://G\u0130THUB.COM/octo-org/hello.world")]
+    [InlineData("https://\u212Aey.example/octo-org/hello.world")]
     public void A_host_that_is_not_plain_ascii_or_is_percent_encoded_gives_no_address(string url)
     {
         PushUrls.Address(url).ShouldBeNull();

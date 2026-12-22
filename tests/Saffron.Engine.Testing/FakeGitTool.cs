@@ -305,6 +305,22 @@ public sealed partial class FakeGitTool : IGitTool
         }
     }
 
+    /// <summary>When set, the next <see cref="RemoveCleanAsync"/> refuses with this code and removes nothing; then it is cleared.</summary>
+    public string? RemoveCleanRefuses { get; set; }
+
+    public Task<GitOutcome> RemoveCleanAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
+    {
+        Record("remove_clean");
+        string? refusal;
+        lock (_gate)
+        {
+            refusal = RemoveCleanRefuses;
+            RemoveCleanRefuses = null;
+        }
+
+        return refusal is null ? RemoveAsync(worktree, deleteBranch: true, cancellationToken) : Task.FromResult(new GitOutcome(WorktreeRemoved: false, BranchDeleted: false, refusal));
+    }
+
     private IReadOnlyList<BaseBranch> BasesOf(RepositoryFacts repository) =>
         _repositories.Values.FirstOrDefault(listed => listed.Facts == repository).Bases ?? [];
 

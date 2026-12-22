@@ -207,11 +207,13 @@ internal sealed partial class ThreadEngine : IPullRequestService
 
         PullRequestUnavailable unavailable = PullRequestUnavailable.NoPushDestination;
         string? host = null;
+        string? repository = null;
         if (looked is { Unavailable: CommitUnavailable.None, Workspace: not null, Place: not null })
         {
             PushDestinationRead read = destination ?? await git.ReadPushDestinationAsync(CommitPlaceOf(looked.Workspace, looked.Place), cancellationToken).ConfigureAwait(false);
-            (unavailable, IPullRequestHost? found, _) = Recognise(read);
+            (unavailable, IPullRequestHost? found, PullRequestRepository? named) = Recognise(read);
             host = unavailable == PullRequestUnavailable.None ? found?.Host : null;
+            repository = unavailable == PullRequestUnavailable.None ? named?.FullName : null;
         }
 
         bool asks = step is { PullRequest: true };
@@ -225,6 +227,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
             Draft = draft,
             StepAsks = asks,
             Host = host is null ? null : HiddenCharacters.Replace(host),
+            Repository = repository is null ? null : HiddenCharacters.Replace(repository),
             RemoveWhenMergedOffered = removeOffered,
             RemoveWhenMerged = removeOn,
             Opened = opened,

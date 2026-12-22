@@ -76,8 +76,14 @@ public sealed record PullRequestText(string Title, string Body, string? BodyFrom
     /// <summary>The longest body Saffron sends: 64 KiB of text (AC-5).</summary>
     public const int MostBodyCharacters = 64 * 1024;
 
+    /// <summary>
+    /// How many lines the <c>body_from</c> value added to the body (0 when none), for the hint (infosec over feature 0036, M-2; DQ-250):
+    /// "+ 42 lines from developer.pr_draft". At most 8 KiB of it is taken, cut with a line that says so.
+    /// </summary>
+    public int BodyFromLines { get; init; }
+
     /// <summary>The lengths only: never the text.</summary>
-    public override string ToString() => $"PullRequestText {{ Title = {Title.Length} chars, Body = {Body.Length} chars }}";
+    public override string ToString() => $"PullRequestText {{ Title = {Title.Length} chars, Body = {Body.Length} chars, BodyFromLines = {BodyFromLines} }}";
 }
 
 /// <summary>What the user asks to open: the editor's exact text, and whether it opens as a draft.</summary>
@@ -129,6 +135,12 @@ public sealed record PullRequestFacts(PullRequestUnavailable Unavailable)
 
     /// <summary>The host's name (for example <c>github.com</c>) when the switch is offered; null otherwise. Shown only.</summary>
     public string? Host { get; init; }
+
+    /// <summary>
+    /// The repository the pull request would open in, <c>owner/name</c>, when the switch is offered; null otherwise. Shown only, in the
+    /// switch's caption, so the user sees where the title and body go before pressing (infosec over feature 0036, H-1; DQ-249).
+    /// </summary>
+    public string? Repository { get; init; }
 
     /// <summary>A New worktree thread: "Remove the worktree once merged" is offered (AC-11). A My checkout thread has no worktree to remove.</summary>
     public bool RemoveWhenMergedOffered { get; init; }

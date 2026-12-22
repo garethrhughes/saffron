@@ -82,6 +82,29 @@ public sealed class StatusMappingTests
     }
 
     [Fact]
+    public async Task A_secondary_rate_limit_named_only_in_the_body_waits_at_least_a_minute()
+    {
+        // Infosec over feature 0036, L-2: GitHub can send a secondary limit as a 403 with neither header.
+        using HostFixture fixture = new();
+        fixture.Handler.Answer(HttpStatusCode.Forbidden, """{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}""");
+
+        HostResult<PullRequestStatus> result = await fixture.Host.ReadPullRequestAsync(HostFixture.Repository, 3, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<PullRequestStatus>(PullRequestCodes.RateLimited, fixture.Time.GetUtcNow().AddSeconds(60)));
+    }
+
+    [Fact]
+    public async Task A_secondary_rate_limit_that_names_a_shorter_wait_still_waits_a_minute()
+    {
+        using HostFixture fixture = new();
+        fixture.Handler.Answer(HttpStatusCode.Forbidden, """{"message":"You have exceeded a secondary rate limit"}""", response => response.Headers.Add("retry-after", "5"));
+
+        HostResult<PullRequestStatus> result = await fixture.Host.ReadPullRequestAsync(HostFixture.Repository, 3, HostFixture.Token, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new HostFailed<PullRequestStatus>(PullRequestCodes.RateLimited, fixture.Time.GetUtcNow().AddSeconds(60)));
+    }
+
+    [Fact]
     public async Task A_forbidden_with_requests_left_is_no_access()
     {
         using HostFixture fixture = new();

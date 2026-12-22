@@ -112,13 +112,38 @@ public sealed class HostTokensTests
     }
 
     [Fact]
-    public async Task A_quiet_action_asks_the_helper_quietly_and_never_lets_the_keychain_prompt()
+    public async Task A_quiet_action_with_no_saved_token_asks_the_helper_quietly_and_never_lets_the_keychain_prompt()
     {
+        _git.Credential = new CredentialFound(new SecretText(HelperToken));
+
+        HostResult<int> result = await RunAsync(quiet: true, Answer("ok"));
+
+        (result, _git.CredentialAsks.Single().Quiet, string.Join(",", _secrets.Prompts), string.Join(",", _used))
+            .ShouldBe((new HostSucceeded<int>(1), true, nameof(SecretPrompt.Never), HelperToken));
+    }
+
+    [Fact]
+    public async Task A_quiet_action_with_a_saved_token_never_asks_the_helper()
+    {
+        // Infosec over feature 0036, L-1: a gpg-agent-backed helper could raise pinentry on a check the user did not start.
+        _git.Credential = new CredentialFound(new SecretText(HelperToken));
         _secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
 
         HostResult<int> result = await RunAsync(quiet: true, Answer("ok"));
 
-        (result, _git.CredentialAsks.Single().Quiet, string.Join(",", _secrets.Prompts)).ShouldBe((new HostSucceeded<int>(1), true, nameof(SecretPrompt.Never)));
+        (result, _git.CredentialAsks.Count, string.Join(",", _used), string.Join(",", _secrets.Prompts))
+            .ShouldBe((new HostSucceeded<int>(1), 0, SavedToken, nameof(SecretPrompt.Never)));
+    }
+
+    [Fact]
+    public async Task A_quiet_action_whose_saved_token_is_refused_still_never_asks_the_helper()
+    {
+        _git.Credential = new CredentialFound(new SecretText(HelperToken));
+        _secrets.Put(HostTokens.KeyFor("github.com"), SavedToken);
+
+        HostResult<int> result = await RunAsync(quiet: true, Answer(PullRequestCodes.TokenRefused, "ok"));
+
+        (result, _git.CredentialAsks.Count).ShouldBe((new HostFailed<int>(PullRequestCodes.TokenRefused), 0));
     }
 
     [Fact]

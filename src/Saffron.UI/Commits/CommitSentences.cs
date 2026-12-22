@@ -237,9 +237,12 @@ public static class CommitSentences
 
     /// <summary>
     /// Provisional (DQ-249): the PR switch's caption, in place of WsDone's "Title and body come from the plan and the reviewer's
-    /// summary": where it opens, and that the text is seen first.
+    /// summary": where it opens, the repository named so the user sees where the text goes before pressing (infosec over feature 0036,
+    /// H-1), and that the text is seen first.
     /// </summary>
-    public static string PullRequestCaption(string host) => $"On {Visible(host)}: you check the title and body first";
+    public static string PullRequestCaption(string host, string? repository) => repository is { Length: > 0 } named
+        ? $"In {Visible(named)} on {Visible(host)}: you check the title and body first"
+        : $"On {Visible(host)}: you check the title and body first";
 
     /// <summary>Provisional (DQ-249; AC-1): why the PR switch is not offered. With no push destination, the push switch's reason.</summary>
     public static string NoPullRequest(PullRequestUnavailable why, PushUnavailable push) => why switch
@@ -274,9 +277,12 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-250): while the title and body are drafted.</summary>
     public const string DraftingPullRequest = "Drafting the title and body…";
 
-    /// <summary>Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any (AC-5).</summary>
-    public static string PullRequestDrafted(string? bodyFrom) => bodyFrom is { Length: > 0 } from
-        ? $"Drafted from the commit message and from {Visible(from)}. Nothing is sent until you press the button."
+    /// <summary>
+    /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines it added
+    /// (AC-5; infosec over feature 0036, M-2): "+ 42 lines from developer.pr_draft".
+    /// </summary>
+    public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
+        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} from {Visible(from)}. Nothing is sent until you press the button.")
         : "Drafted from the commit message. Nothing is sent until you press the button.";
 
     /// <summary>Provisional (DQ-252): while the pull request is opened.</summary>

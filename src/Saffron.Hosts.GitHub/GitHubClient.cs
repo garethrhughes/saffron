@@ -26,6 +26,9 @@ public sealed class GitHubClient(HttpClient http, ILogger<GitHubClient> logger, 
 {
     private const int ReadChunkBytes = 16 * 1024;
 
+    /// <summary>The words GitHub's message uses for a secondary rate limit (its documentation, "Rate limits for the REST API").</summary>
+    private const string SecondaryRateLimit = "secondary rate limit";
+
     private static readonly long MostUnixSeconds = DateTimeOffset.MaxValue.ToUnixTimeSeconds();
 
     internal Task<Reply<T>> GetAsync<T>(string operation, string path, JsonTypeInfo<T> type, SecretText token, CancellationToken cancellationToken)
@@ -129,6 +132,13 @@ public sealed class GitHubClient(HttpClient http, ILogger<GitHubClient> logger, 
                 return Reply<T>.Failed(PullRequestCodes.TokenRefused);
             case HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests:
                 (bool limited, DateTimeOffset? retryAt) = RateLimit(response);
+                if ((await ErrorTextAsync(response, cancellationToken)).Contains(SecondaryRateLimit, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Infosec over feature 0036, L-2: a secondary limit can come as a 403 with neither header; it waits a minute at least.
+                    DateTimeOffset least = time.GetUtcNow() + GitHubApi.LeastSecondaryWait;
+                    return Reply<T>.Failed(PullRequestCodes.RateLimited, retryAt: retryAt is { } named && named > least ? named : least);
+                }
+
                 return limited ? Reply<T>.Failed(PullRequestCodes.RateLimited, retryAt: retryAt) : Reply<T>.Failed(PullRequestCodes.NoAccess);
             case HttpStatusCode.NotFound:
                 return Reply<T>.Failed(PullRequestCodes.NoAccess);
