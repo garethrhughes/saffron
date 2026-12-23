@@ -646,7 +646,7 @@ per kind in `Saffron.Core`). The thread view and the event log panel are both pr
 |---|---|---|
 | `message` | `role` (`user` or `agent`), `text`, and for an agent `interrupted` | User: at send. Agent: when the message closes |
 | `step_started` | `agent` (`assistant`), `model` (the alias), `run_id` | Before the provider is called |
-| `step_finished` | `outcome` (`completed`, `failed`, `interrupted`) | After the turn ends |
+| `step_finished` | `outcome` (`completed`, `failed`, `interrupted`); `session_began` (`false` when the turn ended before its session began, else absent; ADR 0069, amendment 7) | After the turn ends |
 | `usage` | The `TurnUsage` counts | With `UsageReported` |
 | `state_changed` | `from`, `to`, `reason` | On every state change |
 | `error` | `kind`, `retryable`, `retry_after`, `code` | With `TurnFailed`, a refused start after the record exists, or recovery |

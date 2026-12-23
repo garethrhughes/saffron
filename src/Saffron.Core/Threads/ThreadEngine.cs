@@ -911,11 +911,16 @@ internal sealed partial class ThreadEngine(
     private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
     {
         bool noted = !string.IsNullOrWhiteSpace(note);
-        QuestionPlace at = FailedAt(entry);
+        QuestionPlace at;
+        FailureCard? failure;
+        lock (entry.Gate)
+        {
+            (at, failure) = (FailedPlace(entry), entry.Failure);
+        }
 
         // ADR 0069, amendment 6: Retry repeats what failed: the user's messages that wait at the question, or the question itself.
-        IReadOnlyList<WaitingWords> waiting = at == QuestionPlace.None ? [] : await WaitingWordsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
-        if (at is QuestionPlace.Gate or QuestionPlace.Rounds && waiting.Count == 0)
+        Waiting waiting = await WaitingAsync(entry.Id, at, entry.Workflow is not null, cancellationToken).ConfigureAwait(false);
+        if (at is QuestionPlace.Gate or QuestionPlace.Rounds && !waiting.Words.Any(words => words.Typed))
         {
             return await AskAgainAsync(entry, noted ? note! : string.Empty, cancellationToken).ConfigureAwait(false);
         }
@@ -924,7 +929,7 @@ internal sealed partial class ThreadEngine(
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken, waiting).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken, waiting.Words).ConfigureAwait(false);
         }
 
         // Issue #36: while notes wait, the session has not had the message that was to take them either.
@@ -936,7 +941,7 @@ internal sealed partial class ThreadEngine(
             entry,
             (current, block) =>
             {
-                if (FailedPlace(current) != at)
+                if (FailedPlace(current) != at || !ReferenceEquals(current.Failure, failure))
                 {
                     // The thread moved, or its push ended, since the look above: what was read there no longer says what to repeat.
                     return (SendBlock.ThreadBusy, string.Empty, null);
@@ -955,42 +960,60 @@ internal sealed partial class ThreadEngine(
                     return (block, hasNote ? note! : string.Empty, null);
                 }
 
+                // Issue #80: what no session has had is sent again, oldest first. The workflow's own notes go with what a step is sent.
+                bool begun = current.Session is not null;
+                List<(long Seq, string Text)> unsent = [.. waiting.Words
+                    .Where(words => words.NeverHad || (at == QuestionPlace.Gate && !begun && words.Typed))
+                    .Where(words => current.Workflow?.Notes.Any(noted => noted.Seq == words.Seq) != true)
+                    .Select(words => (words.Seq, words.Text))];
+                string? own = hasNote ? note : null;
                 if (current.Workflow is { NotesWaitForMessage: true })
                 {
                     // Issue #36: what was sent after the notes, if anything was, and then this Retry's own note.
-                    IReadOnlyList<string> after = at != QuestionPlace.None ? [.. waiting.Where(message => message.Seq > lastNote).Select(message => message.Text)]
-                        : typed is not null && typedSeq > lastNote ? [typed]
-                        : [];
-                    return (block, hasNote ? note! : string.Empty, StepText(current, Paragraphs([.. after, hasNote ? note : null])));
+                    AddTyped(after: lastNote);
+                    return (block, own ?? string.Empty, StepText(current, Paragraphs([.. unsent.Select(words => words.Text), own])));
                 }
 
-                if (StepText(current, hasNote ? note : null) is string step)
+                if (StepText(current, Paragraphs([.. unsent.Select(words => words.Text), own]), waiting.GivenNeverHad) is string step)
                 {
                     // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
-                    return (block, hasNote ? note! : string.Empty, step);
+                    return (block, own ?? string.Empty, step);
                 }
 
-                bool begun = current.Session is not null;
-                IReadOnlyList<string> unsent = at != QuestionPlace.None ? [.. waiting.Where(message => !begun || message.NeverHad).Select(message => message.Text)]
-                    : begun || typed is null ? []
-                    : [typed];
-                if (!begun && unsent.Count == 0)
+                if (!begun)
                 {
-                    return (SendBlock.ThreadBusy, string.Empty, null);
+                    AddTyped(after: 0);
+                    if (unsent.Count == 0)
+                    {
+                        return (SendBlock.ThreadBusy, string.Empty, null);
+                    }
                 }
 
-                // The session is told to go on from what it had last, unless what failed is a message it never had.
-                bool goesOn = begun && !(waiting.Count > 0 && waiting[^1].NeverHad);
+                // The session is told to go on from what it had last, unless what failed is words it never had.
+                bool goesOn = begun && (unsent.Count == 0 || !waiting.Words[^1].NeverHad);
                 string? fixedText = !goesOn ? null
                     : current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null ? AskAgainText(problems) // Feature 0008, AC-4: as a new step.
                     : hasNote ? null
                     : RetryText;
-                return (block, Paragraphs([.. unsent, fixedText, hasNote ? note : null]), null);
+                return (block, Paragraphs([.. unsent.Select(words => words.Text), fixedText, own]), null);
+
+                // The newest message goes too when it is not known whether it was had: there is no session that could have it.
+                void AddTyped(long after)
+                {
+                    if (typed is not null && typedSeq > after && !unsent.Any(words => words.Seq == typedSeq))
+                    {
+                        unsent.Add((typedSeq, typed));
+                        unsent.Sort((one, other) => one.Seq.CompareTo(other.Seq));
+                    }
+                }
             },
             MessageOrigins.Retry,
             hasNote ? note : string.Empty,
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>What a <c>step_finished</c> records of the session (issue #80): false when it never began, else nothing.</summary>
+    private static bool? NeverBegan(ActiveTurn turn) => turn.SessionBegan is false ? false : null;
 
     private static string Paragraphs(IReadOnlyList<string?> parts) => string.Join("\n\n", parts.Where(part => part is not null));
 
@@ -1196,7 +1219,11 @@ internal sealed partial class ThreadEngine(
                 catch (Exception failure)
 #pragma warning restore CA1031
                 {
-                    if (failure is not StoreWriteException)
+                    if (failure is StoreWriteException)
+                    {
+                        turn.RefusedStart = ops;
+                    }
+                    else
                     {
                         // The store tells the engine of its own refusals; nothing else has logged this one.
                         HeldStepThrew(logger, failure.GetType().Name);
@@ -1397,6 +1424,11 @@ internal sealed partial class ThreadEngine(
         // The step that is running: a reply asked for again is a new step of the same turn (feature 0008, section 3).
         string step = stepExecutionId;
         IDisposable? attemptScope = null;
+        lock (entry.Gate)
+        {
+            turn.SessionBegan = entry.Workflow is { Current: not null, Running: null } ? null : false;
+        }
+
         try
         {
             turn.Token.ThrowIfCancellationRequested();
@@ -1582,6 +1614,12 @@ internal sealed partial class ThreadEngine(
                 if (!more)
                 {
                     return (new Failed(RunErrorKind.ProcessExited, Retryable: true, RetryAfter: null, "stream_ended"), characters);
+                }
+
+                if (events.Current is not (SessionLost or LimitStatus or TurnFailed))
+                {
+                    // Issue #80: SessionStarted comes first; anything the agent does says as much.
+                    turn.SessionBegan = true;
                 }
 
                 switch (events.Current)
@@ -2062,7 +2100,7 @@ internal sealed partial class ThreadEngine(
         ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null,
         bool asksCard = false)
     {
-        List<WriteOp> ops = [.. carried ?? []];
+        List<WriteOp> ops = [.. turn.RefusedStart, .. carried ?? []];
         ValueTask written;
         bool asks;
         OwedNotification owed;
@@ -2139,6 +2177,9 @@ internal sealed partial class ThreadEngine(
                 Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
                 _ => new StepFinishedPayload(outcome),
             };
+
+            // A runtime that failed its start-up check may have taken the message before it did.
+            ending = ending with { SessionBegan = end is Failed { Kind: RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted } ? null : NeverBegan(turn) };
 
             // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
             StepFinishedPayload finished = WithStep(entry, ending.WithDiff(turn.TakeGivenDiff()));

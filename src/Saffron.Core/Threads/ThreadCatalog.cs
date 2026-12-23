@@ -124,6 +124,18 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
         return given;
     }
 
+    /// <summary>
+    /// Whether the session of the agent's reply that runs has begun (issue #80); null for a step Saffron runs itself. Read and
+    /// written by the turn's own flow.
+    /// </summary>
+    public bool? SessionBegan { get; set; }
+
+    /// <summary>
+    /// The writes of the turn's start when the store refused them, for the turn's end to make first: the user's message is one of
+    /// them, and is shown (issue #80). Set and read by the turn's own flow.
+    /// </summary>
+    public IReadOnlyList<WriteOp> RefusedStart { get; set; } = [];
+
     /// <summary>Completes when the turn has ended and everything it wrote is committed.</summary>
     public Task Completion => _done.Task;
 

@@ -385,9 +385,13 @@ public sealed record StepStartedPayload(
 /// Feature 0035, AC-3: a step Saffron began and then passed over, with the reason as a code (<c>nothing_to_publish</c>); its
 /// output is what it returns when it does nothing. Stages draws it as a skip. Null for a step that ran.
 /// </param>
+/// <param name="SessionBegan">
+/// Issue #80: false when the agent's turn ended before its session began, so the agent never had what it was sent. Null when it
+/// began, when that is not known (a kill, a refused start-up check, a log written before this), and on a step of Saffron's own.
+/// </param>
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
-    int? Diff = null, bool? DiffNone = null, string? Skipped = null)
+    int? Diff = null, bool? DiffNone = null, string? Skipped = null, bool? SessionBegan = null)
 {
     /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
     internal StepFinishedPayload WithDiff(GivenDiff? given) =>

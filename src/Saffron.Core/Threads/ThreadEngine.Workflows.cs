@@ -986,14 +986,15 @@ internal sealed partial class ThreadEngine
     /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; past the
     /// workflow's end, notes that still wait go ahead of the words to the step that ran last.
     /// </remarks>
-    private static string? StepText(ThreadEntry entry, string? text)
+    /// <param name="givenNeverHad">Issue #80: the session is there, and never had what the running step is given.</param>
+    private static string? StepText(ThreadEntry entry, string? text, bool givenNeverHad = false)
     {
         if (entry.Workflow is { NotesWaitForMessage: true } waiting)
         {
             return waiting.AheadOfMessage(text);
         }
 
-        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
+        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && !givenNeverHad && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
         {
             return null;
         }

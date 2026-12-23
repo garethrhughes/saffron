@@ -536,6 +536,26 @@ public sealed class RoundNoteTests : IAsyncDisposable
         UserMessages().ShouldBe([Task, Note, "FOLLOW"]);
     }
 
+    /// <summary>The store holds neither the message nor its turn's end, so the newest message it has is the note itself.</summary>
+    [Fact]
+    public async Task A_note_that_is_the_newest_message_stored_goes_once_with_Retry()
+    {
+        ThreadId thread = await EndedWithNoteAsync();
+        _store!.HoldWrite = command =>
+            command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind is EventKinds.StepStarted or EventKinds.StepFinished)
+                ? System.Threading.Tasks.Task.FromException(new StoreWriteException("The test refused this write."))
+                : null;
+        (await Threads.SendAsync(thread, "FOLLOW", Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Failed);
+        _store.HoldWrite = null;
+
+        Enqueue(Built);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+
+        Sent()[^1].ShouldBe(Note);
+    }
+
     [Fact]
     public async Task A_session_the_store_refuses_to_record_leaves_the_note_waiting_in_memory_as_in_the_store()
     {

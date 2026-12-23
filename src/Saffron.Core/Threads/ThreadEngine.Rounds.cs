@@ -142,7 +142,7 @@ internal sealed partial class ThreadEngine
                 else
                 {
                     workflow.Apply(walk, returned: null);
-                    foreach (WaitingWords words in waiting ?? [])
+                    foreach (WaitingWords words in (waiting ?? []).Where(words => words.Typed))
                     {
                         // ADR 0069, amendment 6: a message that failed here is in the thread already; its round takes its words now.
                         if (!workflow.Notes.Any(note => note.Seq == words.Seq))
@@ -292,66 +292,106 @@ internal sealed partial class ThreadEngine
             : QuestionPlace.Rounds;
     }
 
-    /// <summary>A message the user typed since the workflow last stopped at its question, on a thread that then failed. Confidential: never logged.</summary>
-    /// <param name="NeverHad">Its turn, and each Retry's after it, was refused because the copy could not be read: no agent's session can have it.</param>
-    private sealed record WaitingWords(long Seq, string Text, bool NeverHad);
+    /// <summary>Words of the user's that a turn of the thread was to send. Confidential: never logged.</summary>
+    /// <param name="Typed">A message; false for the note typed with a Retry.</param>
+    /// <param name="NeverHad">Its turn, and each Retry's after it, ended before the agent's session began: no session can have it.</param>
+    private sealed record WaitingWords(long Seq, string Text, bool Typed, bool NeverHad);
+
+    /// <summary>What a failed thread's turns were to send since it last got somewhere.</summary>
+    /// <param name="Words">The user's words, oldest first.</param>
+    /// <param name="GivenNeverHad">The running workflow step's agent never had what the step is given (as for <see cref="WaitingWords.NeverHad"/>).</param>
+    private readonly record struct Waiting(IReadOnlyList<WaitingWords> Words, bool GivenNeverHad);
 
     /// <summary>
-    /// The user's messages that wait at the workflow's question, oldest first: those typed after the question's <c>request</c>, or after
-    /// the <c>error</c> of a loop that fails.
+    /// The user's words that may have to be sent again (issue #80). At a question: those after its <c>request</c>, or after the
+    /// <c>error</c> of a loop that fails. Elsewhere: those after the last step that completed, if no question came later.
     /// </summary>
-    private async Task<IReadOnlyList<WaitingWords>> WaitingWordsAsync(string threadId, CancellationToken cancellationToken)
+    /// <param name="workflow">The thread is a workflow's: its first message is the task, which a step is given and is not such words.</param>
+    private async Task<Waiting> WaitingAsync(string threadId, QuestionPlace at, bool workflow, CancellationToken cancellationToken)
     {
+        // The turn that just failed is in memory before its end is in the store.
+        await store.FlushAsync(cancellationToken).ConfigureAwait(false);
         long before = long.MaxValue;
-        List<WaitingWords> waiting = [];
+        List<WaitingWords> words = [];
+        bool? givenNeverHad = null;
 
-        // Read newest first: what the turns after the event in hand came to.
+        // Read newest first: what is known of the turn whose events are being read, and whether a Retry after it may have been had.
+        bool ended = false;
+        bool mayHaveBegun = false;
         bool refused = false;
-        bool retryRan = false;
+        bool retryHad = false;
         while (true)
         {
             IReadOnlyList<StoredEvent> page = await store.ReadEventsAsync(
-                threadId, before, UserMessagePage, [EventKinds.Message, EventKinds.Request, EventKinds.Error], cancellationToken).ConfigureAwait(false);
+                threadId, before, UserMessagePage, [EventKinds.Message, EventKinds.Request, EventKinds.Error, EventKinds.StepStarted, EventKinds.StepFinished], cancellationToken).ConfigureAwait(false);
             foreach (StoredEvent stored in page.Reverse())
             {
-                if (stored.Kind == EventKinds.Message)
+                // A copy an earlier build could not read started nothing, though that build recorded no more than the error.
+                bool neverBegan = refused || (ended && !mayHaveBegun);
+                switch (stored.Kind)
                 {
-                    if (ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } message)
-                    {
-                        // Each message of the user's, typed or a Retry's, began a turn; one that left no refusal may have run.
-                        if (message.Origin is null)
+                    case EventKinds.Message when ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } message && message.Origin != MessageOrigins.AskedAgain:
+                        bool typed = message.Origin is null;
+                        if (typed || !string.IsNullOrWhiteSpace(message.Note))
                         {
-                            waiting.Add(new WaitingWords(stored.Seq, message.Text, NeverHad: refused && !retryRan));
-                        }
-                        else
-                        {
-                            retryRan |= !refused;
+                            words.Add(new WaitingWords(stored.Seq, typed ? message.Text : message.Note!, typed, neverBegan && !retryHad));
                         }
 
-                        refused = false;
-                    }
+                        // A Retry sent again whatever was never had before it.
+                        retryHad |= !typed && !neverBegan;
+                        (ended, mayHaveBegun, refused) = (false, false, false);
+                        break;
+                    case EventKinds.StepStarted when ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true }:
+                        givenNeverHad ??= neverBegan && !retryHad;
+                        break;
+                    case EventKinds.StepFinished:
+                        StepFinishedPayload? end = ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload);
+                        if (at == QuestionPlace.None && end?.Outcome == StepOutcomes.Completed)
+                        {
+                            return Found();
+                        }
 
-                    continue;
+                        ended = true;
+                        mayHaveBegun |= end?.SessionBegan != false;
+                        break;
+                    case EventKinds.Error when ReadPayload(stored.PayloadJson, EventJson.Default.ErrorPayload) is ErrorPayload error:
+                        RunErrorKind? kind = RunErrorNames.Parse(error.Kind);
+                        if (kind == RunErrorKind.RoundsExhausted)
+                        {
+                            return Found();
+                        }
+
+                        refused |= kind == RunErrorKind.WorkflowCopyUnreadable;
+                        break;
+                    case EventKinds.Request when ReadPayload(stored.PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.Gate or WorkflowDecisions.RoundsExhausted }:
+                        return Found();
+                    default:
+                        break;
                 }
-
-                RunErrorKind? error = stored.Kind == EventKinds.Error && ReadPayload(stored.PayloadJson, EventJson.Default.ErrorPayload) is ErrorPayload failed ? RunErrorNames.Parse(failed.Kind) : null;
-                bool asked = stored.Kind == EventKinds.Request
-                    && ReadPayload(stored.PayloadJson, EventJson.Default.RequestPayload) is { Kind: WorkflowDecisions.Gate or WorkflowDecisions.RoundsExhausted };
-                if (asked || error == RunErrorKind.RoundsExhausted)
-                {
-                    waiting.Reverse();
-                    return waiting;
-                }
-
-                refused |= error == RunErrorKind.WorkflowCopyUnreadable;
             }
 
             if (page.Count < UserMessagePage)
             {
-                return [];
+                if (at != QuestionPlace.None)
+                {
+                    return new Waiting([], GivenNeverHad: false);
+                }
+
+                if (workflow && words.Count > 0)
+                {
+                    words.RemoveAt(words.Count - 1);
+                }
+
+                return Found();
             }
 
             before = page[0].Seq;
+        }
+
+        Waiting Found()
+        {
+            words.Reverse();
+            return new Waiting(words, givenNeverHad == true);
         }
     }
 

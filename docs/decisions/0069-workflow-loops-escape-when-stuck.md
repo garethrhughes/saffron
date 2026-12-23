@@ -174,9 +174,8 @@ newest error:
 
 1. As elsewhere, an agent whose session has begun is sent the fixed text and not the message. A message the unreadable copy refused never
    reached a session: every such message is sent, oldest first, until a Retry that carried them has run. An agent with no session is sent
-   every message typed since the question. A known fault, in any thread, with an issue of its own: an agent with an earlier session whose
-   turn failed before it resumed is sent the fixed text. When no session line came in that turn, Saffron does know the message wasn't
-   taken, and should send it.
+   every message typed since the question. A refused message is not sent if the user types a new one instead of pressing Retry: the new
+   one goes alone. A turn that failed before its session began is amendment 7.
 2. A note typed with Retry goes with what is sent again. When the question is asked again it is the user's message and waits for the next
    agent step (amendment 5, point 2).
 3. The older build's card says the copy can't be read. Where it now reads and the cursor is at a question, the card offers Retry.
@@ -185,3 +184,24 @@ newest error:
    hold yet, whichever move led to it (a turn's end, an answer, Finish at a publish step, Retry).
 5. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop still goes to the agent
    that ran last, or to the first in the file when none has (feature 0016, section 5), as the words alone.
+
+## Amendment 7 (accepted on record, 2026-12-23): Retry sends again what the agent never had, in every thread
+
+Issue #80. A message to an agent with an earlier session could fail before the CLI gave a session line (`connect_timeout`). Retry then sent
+only the fixed text, so the agent never had the message, though the thread shows it.
+
+1. **What is recorded.** `step_finished` says `session_began: false` when an agent's turn ended before its session began. Nothing is
+   written when it did begin, when it can't be known (a kill; a runtime that failed its start-up check, which may have taken the message
+   first), or for a step Saffron runs itself. A field, not a migration: a log without it reads as not known, and keeps the fixed text.
+2. **What Retry sends.** Every message and every note typed with an earlier Retry that no session had, oldest first, then the note typed
+   now. They go once: a Retry whose turn began, or may have, is taken to have delivered them. The fixed text follows them only when the
+   newest words were had. Retry looks back to the last step that completed, or the question if that is later.
+3. **A workflow step** whose session never had what the step is given (a later round with `context: continue`) is given it again, with the
+   words after it. A step with no session is now sent a message that failed with it, too. The task is never sent as a message, and at a
+   sign-off only the words go: amendment 6 holds.
+4. **An agent with no session** is sent every message known not to have been had, not the newest alone. Where that isn't known, the newest.
+5. **A turn's start the store refused** is written with the turn's end, so the message shown is also stored, and Retry finds it. Left open:
+   if the store refuses both, or only the end, nothing is recorded and Retry sends the fixed text.
+6. Retry answers that the thread is busy when another turn has failed since it read the thread, so two presses never send words twice.
+7. Left open: a message typed instead of Retry goes alone, as in amendment 6; to a step that never had its round, the round's own values are
+   not sent with it. Retry after it sends them, unless the step has completed.

@@ -43,7 +43,7 @@ internal sealed partial class ThreadEngine
             }
 
             CloseOpenCalls(entry, stepExecutionId, ops);
-            StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems)).WithDiff(turn.TakeGivenDiff());
+            StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems, SessionBegan: NeverBegan(turn))).WithDiff(turn.TakeGivenDiff());
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(missed, EventJson.Default.StepFinishedPayload), stepExecutionId)));
             entry.FinishedCalls = 0;
             entry.OpenCalls.Clear();
@@ -60,6 +60,7 @@ internal sealed partial class ThreadEngine
         }
 
         await written.ConfigureAwait(false);
+        turn.SessionBegan = false;
         return (nextStep, runId);
     }
 
