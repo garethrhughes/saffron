@@ -1,7 +1,8 @@
 # 0004 — Connections: MCP servers an agent can be given (slice 6)
 
 **Date:** 2026-12-23
-**Status:** Proposed. Questions C-1 to C-4 are for the owner; nothing is built until they are answered.
+**Status:** Accepted (Gareth Hughes, 2026-12-23), with C-4 answered against the recommendation. Recorded as
+[ADR 0083](../decisions/0083-connections.md). Not built.
 **Author:** Claude (Opus 5.6)
 **Scope source:** [proposal 0001](0001-architecture-plan.md) section 16, slice 6: "MCP hub for stdio and http servers,
 per-tool Off/Ask/Allow, import a config". Its exit: an agent uses context7, Semgrep and Squirrel Notes through Saffron.
@@ -23,19 +24,21 @@ Not in this slice: Gmail and Google Calendar are slice 10. GitHub pull requests 
 
 ## Proposed Solution
 
-### A. Three parts
+### A. Four parts
 
 | Part | What it adds | Runs at the end |
 |---|---|---|
 | **6a, the engine** | `~/.saffron/connections.yml`, written by hand; local (stdio) servers; the hub offers their tools to an agent that was given them; Ask me and Allow; tool rows; stopping and restarting | An agent asks for a Semgrep scan, the user approves it, and the result comes back |
 | **6b, the screen** | Settings, Connections: add, remove, restart, the switches, "Agents that can use it", values kept in the keychain; a project's own `connections.yml`, accepted once | Squirrel Notes is added on the screen and an agent searches it |
-| **6c, web servers and import** | http servers with a key kept in the keychain; Import a config | context7 is imported and used. **The slice's exit** |
+| **6c, web servers and import** | http servers with a key kept in the keychain; Import a config | context7 is imported and used. **The exit of proposal 0001** |
+| **6d, browser sign-in** | OAuth for web servers that need it | A server that takes no key is signed in to from the screen and used. **The slice ends** |
 
 Each part goes through `create-feature`, with a code review and a security review.
 
-**First, a short spike (V6)**, because three things are not proven: that the CLI takes a tool list that differs per turn
+**First, a short spike (V6)**, because four things are not proven: that the CLI takes a tool list that differs per turn
 and its `init` line names exactly that list; how long a tool name may be once the CLI adds its prefix; and that the
-official C# library publishes as native AOT and can talk over streams Saffron opened itself.
+official C# library publishes as native AOT and can talk over streams Saffron opened itself; and that its sign-in
+works with a store and a listener of Saffron's own.
 
 ### B. How a call travels
 
@@ -86,6 +89,17 @@ The user picks a file; Saffron never looks for one. It lists the servers found a
 each value that is written out in the file, is put in the keychain, never in `connections.yml`. An imported server starts
 with no agent given it.
 
+### H. Signing in through the browser
+
+- The user presses Sign in on the connection. No turn, start-up or background check ever opens a browser: a connection that
+  needs signing in again gives the agent an error and says so on the screen.
+- Saffron opens the server's sign-in page in the user's browser. While it waits it listens on this computer's own address
+  (127.0.0.1) only, on a port the system picks. It stops at the first valid answer, on Cancel, or after five minutes.
+- An answer counts only if it carries the secret `state` of this sign-in. The library checks that, and uses PKCE, so a code
+  taken by another program is no use to it.
+- The sign-in page must be https. The screen shows which site is opened before it opens.
+- The tokens go in the keychain, tied to the address of the server they were given for, and Disconnect deletes them.
+
 ## Alternatives Considered
 
 - **Give the servers to the CLI directly.** Less to build, but the switches would hold for one provider only, and the keys
@@ -102,11 +116,9 @@ with no agent given it.
   for a server that runs here it may be nothing. Saffron cannot know what a server does with what it receives.
 - **Text from outside reaches the agent.** A server's answers and tool descriptions can try to steer it, for example to
   read a file and send it through another connection. Ask me is the guard: the user sees the exact input. Allow removes it.
-- **Settled decisions:** none is changed under the recommended answers. C-4's other answer would need a listening port, which ADR 0008
-  rules out.
+- **Settled decisions:** ADR 0008's "no listening port" gets one exception: section H's, while the user signs in.
 - **Spawn contract:** a new version, since the tool list now varies.
-- **New risks** for the register when the parts are planned: a server runs as the user (C-1); steering through a server's
-  text; a server that changes a tool's meaning after it was set to Allow.
+- **New risks:** R-092 (a server runs as the user), R-093 (steering through a server's text), R-094 (the sign-in's port).
 - **Windows and macOS:** the bridge is Linux only until slice 9, so connections are too.
 
 ## Privacy screening
@@ -119,26 +131,22 @@ with no agent given it.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | Every server the user connects, and results go on to the model's provider |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It passes calls and results through |
 
-**Result:** A PIA is needed. It is written with 6a's brief, once C-1 to C-4 are answered, and confirmed by the owner.
+**Result:** PIA [0007](../privacy/0007-connections.md).
 
 ## Open Questions
 
-For the owner:
+Answered by the owner, 2026-12-23, recorded in [ADR 0083](../decisions/0083-connections.md):
 
-- **C-1. Where does a local server run?** *Recommended:* as you, outside the sandbox, as git and the CLI do. Squirrel Notes
-  needs its own data and Semgrep its own login, which the sandbox hides. It is a security exception: a server can do
-  whatever you can. The other answer, in the sandbox, is safer and would stop many servers working.
-- **C-2. A repository's own `connections.yml`.** *Recommended:* nothing in it starts until you have seen the exact commands and
-  addresses and accepted them, and it asks again when the file changes. The other answer is to ignore it altogether.
-- **C-3. What is a new tool set to?** *Recommended:* Ask me, for every tool, and back to Ask me when the server changes a tool you
-  had set to Allow. The other answer lets tools that the server itself calls read-only start on Allow; that is the server's claim.
-- **C-4. Servers that need a browser sign-in.** *Recommended:* later, with Google sign-in in slice 10. The three servers of the
-  exit need a key at most. The sign-in answers to a port on this computer, which ADR 0008 rules out today.
+- **C-1. Where does a local server run?** "As you, no sandbox". A security exception (R-092).
+- **C-2. A repository's own `connections.yml`.** "Ask you once": nothing in it starts until the user has seen the exact
+  commands and addresses and accepted them; it asks again when the file changes.
+- **C-3. What is a new tool set to?** "Ask me, always", and back to Ask me when the server changes the tool.
+- **C-4. Servers that need a browser sign-in.** "Include it now": part 6d, section H. The recommendation was slice 10.
 
-Accepted on record unless the owner says otherwise: sections B, D, E, F and G; the parts and their order.
+Accepted on record unless the owner says otherwise: sections B, D, E, F, G and H; the parts and their order.
 
-For the designer: a tool's approval card and row; a project's connections to accept; a server that is down; the frame's
-Gmail and Google Calendar entries, left out until slice 10.
+For the designer: a tool's approval card and row; a project's connections to accept; a server that is down; signing in,
+waiting for the browser, and a sign-in that ended; the frame's Gmail and Google Calendar entries, left out until slice 10.
 
 ## Acceptance Criteria
 
@@ -148,3 +156,5 @@ Gmail and Google Calendar entries, left out until slice 10.
 4. No key appears in a file, a log, an event, a process argument or another server's environment.
 5. A server that fails, hangs or sends too much ends in an error on its row; the thread goes on, and no process is left.
 6. An agent uses context7, Semgrep and Squirrel Notes in a live thread.
+7. Saffron listens on a port only between the user's Sign in and its end, on 127.0.0.1, and an answer without that
+   sign-in's `state` changes nothing.
