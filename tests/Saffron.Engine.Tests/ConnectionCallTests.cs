@@ -98,7 +98,12 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await StartAsync("allow");
         _store!.FailWrite = command => command.Ops.Any(op => refused == "call" ? op is NoteConnectionCall : op is AppendEvent { Event.Kind: "decision" });
 
-        await RunAsync(Turn(("c1", Find, "{}")), ThreadState.Failed);
+        // The view is there before the call: one that comes later reads the row from the store, which refused it, and is then told that it changed.
+        TurnGate gate = new();
+        List<CommandReply> replies = [];
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Wait(gate).CallConnection("c1", Find, "{}", replies).Emit(new TurnCompleted()));
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Failed);
 
         _servers.Sent.ShouldBeEmpty();
         _servers.Refusals.ShouldBeEmpty();
