@@ -302,6 +302,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     public ActiveTurn? Turn { get; set; }
 
+    /// <summary>How many turns have begun in this run of the app: what was read of the thread is out of date once it moves. Under <see cref="Gate"/>.</summary>
+    public int TurnsBegun { get; set; }
+
     public LiveMessage? Live { get; set; }
 
     /// <summary>The turn's tool calls that have no result yet, by the runtime's call id (feature 0002, section 4.2).</summary>

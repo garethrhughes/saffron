@@ -208,8 +208,10 @@ only the fixed text, so the agent never had the message, though the thread shows
    if the store refuses both, or only the end, nothing is recorded and Retry sends the fixed text.
 6. Retry answers that the thread is busy when another turn has failed since it read the thread, so two presses never send words twice. At
    a loop with `on_exhausted: fail` too, where a second press could start another round.
-7. Left open: a message typed instead of Retry goes alone, as in amendment 6; to a step that never had its round, the round's own values are
-   not sent with it (issue #81). Retry after it sends them, unless the step has completed.
+7. **A message typed instead of Retry** goes without the messages before it, as in amendment 6. To a step whose session never had its round,
+   or that has not begun because the thread stopped between two steps, it goes after all the step is given: its values, `thread.diff` and
+   the task (issue #81). They go once: a Retry after a message that took them, and whose session began, sends only what is missing. At a
+   sign-off the words still go alone. When it isn't known whether the session had the round (a kill), the words go alone, as with Retry.
 8. **What the user stopped is never sent again.** Words whose own turn, or a Retry that carried them, the user stopped before the session
    began are not sent by a later Retry, anywhere. That includes a One more round note in the stopped turn: it is dropped in the write that
    ends the turn, which narrows amendment 5, point 3. The step's own values and task still go, since it never had its round. An older

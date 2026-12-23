@@ -979,8 +979,8 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet is sent
-    /// what it is given, then the words; anything else, the words alone. Under the thread's lock.
+    /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet, or that
+    /// has not begun (its session is an earlier round's), is sent what it is given, then the words; anything else, the words alone. Under the thread's lock.
     /// </summary>
     /// <remarks>
     /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; past the
@@ -994,7 +994,7 @@ internal sealed partial class ThreadEngine
             return waiting.AheadOfMessage(text);
         }
 
-        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && !givenNeverHad && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
+        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && workflow.RunningBegun && !givenNeverHad && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
         {
             return null;
         }

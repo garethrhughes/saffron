@@ -367,7 +367,7 @@ public static class WorkflowDecisions
 /// <param name="WorkflowRoot">The root the thread's workflow was copied from; null for a one-agent thread.</param>
 /// <param name="Resumed">
 /// ADR 0065, point 4: on an agent step that starts again without <paramref name="Begins"/>: true when it went on in its session, sent only
-/// words; false when it was sent all it is given again. Null on any other, and in a log written before it: then what it was sent is not known.
+/// words; false when it was sent all it is given again. True beside <paramref name="Begins"/> too, were a step to begin with only words. Null on any other, and in a log written before it: then what it was sent is not known.
 /// </param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,

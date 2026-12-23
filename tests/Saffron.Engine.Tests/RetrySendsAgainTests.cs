@@ -469,7 +469,7 @@ public sealed class RetrySendsAgainTests : WorkflowQuestionWorld
 
         string given = Sent()[2];
         given.ShouldEndWith(Task);
-        Sent()[3..^1].ShouldBe([One, given + "\n\n" + One, Two, given + "\n\n" + Two]);
+        Sent()[3..^1].ShouldBe([given + "\n\n" + One, given + "\n\n" + One, given + "\n\n" + Two, given + "\n\n" + Two]);
     }
 
     [Theory]
@@ -525,8 +525,8 @@ public sealed class RetrySendsAgainTests : WorkflowQuestionWorld
         await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
         await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done, FakeTurn.Returning(Approved));
 
-        Sent()[^3].ShouldBe(Two);
-        Sent()[^2].ShouldBe(secondBegan ? given : given + "\n\n" + Two);
+        Sent()[^3].ShouldBe(given + "\n\n" + Two);
+        Sent()[^2].ShouldBe(secondBegan ? ThreadEngine.RetryText : given + "\n\n" + Two);
     }
 
     /// <summary>"One" failed by itself; an earlier build then refused "Two", which says nothing of "One".</summary>
@@ -599,6 +599,62 @@ public sealed class RetrySendsAgainTests : WorkflowQuestionWorld
 
         (await first.WaitAsync(Patience.Limit, Token)).ShouldBe(SendBlock.ThreadBusy);
         StepsStarted().ShouldBe(steps);
+    }
+
+    // --- a message instead of Retry, at a step whose session never had its round (issue #81)
+
+    /// <summary>The message takes the round's values with it, alone of the user's words, and they go once.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_message_instead_of_Retry_gives_the_step_its_round_once(bool restart)
+    {
+        ThreadId thread = await SecondRoundFailsAsync(BeforeSession());
+        string given = Sent()[2];
+        await SendFailsAsync(thread, One, BeforeSession());
+        if (restart)
+        {
+            await Fixture.RestartAsync();
+        }
+
+        await SendFailsAsync(thread, Two, AfterSession());
+        await RetryAsync(thread, note: null, AfterSession());
+        await SendFailsAsync(thread, "Three", BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done, FakeTurn.Returning(Approved));
+
+        given.ShouldEndWith(Task);
+        Sent()[3..^1].ShouldBe([given + "\n\n" + One, given + "\n\n" + Two, ThreadEngine.RetryText, "Three", "Three"]);
+    }
+
+    /// <summary>Another message gave the step its round while this one was reading the thread.</summary>
+    [Fact]
+    public async Task A_message_that_read_the_thread_before_another_gave_the_step_its_round_goes_alone()
+    {
+        ThreadId thread = await SecondRoundFailsAsync(BeforeSession());
+        string given = Sent()[2];
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Store!.HoldRead = kinds =>
+        {
+            if (!kinds.Contains(EventKinds.StepStarted))
+            {
+                return null;
+            }
+
+            Store.HoldRead = null;
+            looked.SetResult();
+            return read.Task;
+        };
+        Task<SendBlock> first = Threads.SendAsync(thread, One, Token);
+        await looked.Task.WaitAsync(Patience.Limit, Token);
+        await SendFailsAsync(thread, Two, AfterSession());
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Approved));
+        read.SetResult();
+
+        (await first.WaitAsync(Patience.Limit, Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+        Sent()[3..^1].ShouldBe([given + "\n\n" + Two, One]);
     }
 
     // --- a step Saffron runs itself

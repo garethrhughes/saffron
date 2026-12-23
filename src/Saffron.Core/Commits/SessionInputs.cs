@@ -28,15 +28,15 @@ internal sealed class SessionInputs
             return;
         }
 
-        if (started.Begins == true || started.Resumed == false)
+        if (started is { Begins: true, Resumed: not true } || started.Resumed == false)
         {
             bool earlier = _whole.TryGetValue(step, out string? before);
             _starts[execution] = (step, earlier, before);
             _whole[step] = execution;
         }
-        else if (started.Resumed != true && started.Attempt is null)
+        else if (started.Begins == true || (started.Resumed != true && started.Attempt is null))
         {
-            // An older build started it again, and did not record what it was sent.
+            // It began with only words, which no path does; or an older build started it again, and did not record what it was sent.
             _whole[step] = null;
         }
 

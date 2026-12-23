@@ -323,14 +323,15 @@ internal sealed partial class ThreadEngine
         WaitingWords? first = null;
         bool? givenNeverHad = null;
 
-        // Read newest first. Of the turn whose events are being read: how it ended.
+        // Read newest first. Of the turn whose events are being read: how it ended, and whether the step was sent all it is given again.
         StepFinishedPayload? end = null;
         bool refused = false;
+        bool whole = false;
 
-        // Of the turns after it: one may have begun, and the user has moved on from what is older; the same of a Retry, which had what
-        // the step is given; the user stopped a Retry, which carried all that waited.
+        // Of the turns after it: one may have begun, and the user has moved on from what is older; the same of one that had what
+        // the step is given (a Retry, or a message that took it along); the user stopped a Retry, which carried all that waited.
         bool movedOn = false;
-        bool retryHad = false;
+        bool givenHad = false;
         bool retryStopped = false;
         while (true)
         {
@@ -346,7 +347,7 @@ internal sealed partial class ThreadEngine
                         bool typed = message.Origin is null;
                         bool stopped = end?.Stopped == true;
                         movedOn |= !neverBegan;
-                        retryHad |= !typed && !neverBegan;
+                        givenHad |= (!typed || whole) && !neverBegan;
                         retryStopped |= !typed && stopped;
                         WaitingWords? said = typed ? new WaitingWords(stored.Seq, message.Text) : string.IsNullOrWhiteSpace(message.Note) ? null : new WaitingWords(stored.Seq, message.Note);
                         newest ??= typed ? said : null;
@@ -356,10 +357,15 @@ internal sealed partial class ThreadEngine
                             words.Add(said);
                         }
 
-                        (end, refused) = (null, false);
+                        (end, refused, whole) = (null, false, false);
                         break;
-                    case EventKinds.StepStarted when ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { Begins: true }:
-                        givenNeverHad ??= neverBegan && !retryHad;
+                    case EventKinds.StepStarted when ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { } started:
+                        whole |= started.Resumed == false;
+                        if (started.Begins == true)
+                        {
+                            givenNeverHad ??= (neverBegan || started.Resumed == true) && !givenHad;
+                        }
+
                         break;
                     case EventKinds.StepFinished:
                         end = ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload);

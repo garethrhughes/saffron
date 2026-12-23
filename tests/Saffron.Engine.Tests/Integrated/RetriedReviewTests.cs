@@ -4,6 +4,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -149,12 +150,12 @@ public sealed class RetriedReviewTests : IAsyncDisposable
     /// <summary>In round 2, interrupted, then sent only words with the files as they were.</summary>
     /// <remarks>
     /// "fresh": the session is round 2's own. "continue": the session is round 1's, and has round 2's values only when it is known to have
-    /// begun on them; a message to one that did not is answered from round 1.
+    /// begun on them; one that is known never to have had them is sent them with the message.
     /// </remarks>
     [Theory]
     [InlineData("fresh", "stopped", ReviewerStatus.Passed)]
     [InlineData("continue", "stopped", ReviewerStatus.Passed)]
-    [InlineData("continue", "stopped before its session", ReviewerStatus.ChangedSinceReview)]
+    [InlineData("continue", "stopped before its session", ReviewerStatus.Passed)]
     [InlineData("continue", "killed", ReviewerStatus.NotReviewed)]
     public async Task A_later_rounds_reviewer_that_was_interrupted_counts_only_when_its_session_had_that_round(string context, string how, ReviewerStatus status)
     {
@@ -168,8 +169,40 @@ public sealed class RetriedReviewTests : IAsyncDisposable
         (await _world.Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
         await RestsAsync(thread, seen => seen.Header?.PublishStep == "publish");
 
-        Fixture.Provider.Requests[^1].AfterPreamble().ShouldBe("Go on");
+        string sent = Fixture.Provider.Requests[^1].AfterPreamble();
+        (sent == "Go on").ShouldBe(how != "stopped before its session");
+        sent.ShouldEndWith("Go on");
         await StandsAsync(thread, status);
+    }
+
+    /// <summary>Round 2's reviewer, whose session is round 1's, had not begun when the thread stopped: a message begins it, with its values.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("restart")]
+    [InlineData("kill")]
+    public async Task A_message_that_begins_a_later_rounds_reviewer_gives_it_that_rounds_values_and_its_review_counts(string then)
+    {
+        await StartFlowAsync(Loops.Replace("CONTEXT", "continue\n          with:\n            diff: thread.diff", StringComparison.Ordinal));
+        EnqueueChange("TWO");
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Blocked));
+        Fixture.Provider.Enqueue(_world.Acting(folder => File.WriteAllText(Path.Combine(folder, "src", "a.txt"), "one\nTHREE\n")).Emit(new OutputReturned(Built))
+            .Host((_, _) => Fixture.Secrets.DeleteAsync(Fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None))
+            .Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await RestsAsync(thread, seen => seen.Header?.State == ThreadState.Stopped);
+        await Commits.ReadStateAsync(thread, Token);
+        Fixture.Secrets.Put(Fixture.Provider.CredentialKind.Key, EngineFixture.SeededToken);
+        await (then switch { "restart" => Fixture.RestartAsync(), "kill" => Fixture.StartAfterAKillAsync(), _ => Task.CompletedTask });
+
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await _world.Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await RestsAsync(thread, seen => seen.Header?.PublishStep == "publish");
+
+        Fixture.Provider.Requests[^1].Session.ShouldBeOfType<ResumeSession>();
+        string sent = Fixture.Provider.Requests[^1].AfterPreamble();
+        sent.ShouldContain("+THREE");
+        sent.ShouldEndWith("Change it\n\nGo on");
+        await StandsAsync(thread, ReviewerStatus.Passed);
     }
 
     /// <summary>An older build did not record what a retried step was sent. A step that was not retried counts as it did.</summary>

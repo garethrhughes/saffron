@@ -888,19 +888,52 @@ internal sealed partial class ThreadEngine(
 
     /// <remarks>In a workflow thread the step at the cursor continues (feature 0013, section 4.4); after the end, the last step's agent (AC-10).</remarks>
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
-    private Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken) =>
-        RoundsRanOut(entry)
-            ? ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken)
-            : ContinueAsync(
-                entry,
-                (current, block) => OwnStepBlock(current) is var own && own != SendBlock.None
+    /// <remarks>Issue #81: a step that has not begun, or whose session never had what it is given, is sent that, then the words.</remarks>
+    private async Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            if (RoundsRanOut(entry))
+            {
+                return await ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken).ConfigureAwait(false);
+            }
 
-                    // Owner, 2026-12-08: no agent would read a message at a run or report step; it is refused, and nothing is stored.
-                    ? (own, string.Empty, null)
-                    : (block, text, StepText(current, text)),
+            int turns;
+            bool look;
+            lock (entry.Gate)
+            {
+                turns = entry.TurnsBegun;
+                look = entry.Turn is null && HasStepSession(entry);
+            }
+
+            bool givenNeverHad = look && (await WaitingAsync(entry.Id, QuestionPlace.None, workflow: true, cancellationToken).ConfigureAwait(false)).GivenNeverHad;
+            bool moved = false;
+            SendBlock sent = await ContinueAsync(
+                entry,
+                (current, block) =>
+                {
+                    if (OwnStepBlock(current) is var own && own != SendBlock.None)
+                    {
+                        // Owner, 2026-12-08: no agent would read a message at a run or report step; it is refused, and nothing is stored.
+                        return (own, string.Empty, null);
+                    }
+
+                    // A turn ended since the look above, or was running then: whether the session has the step's round is looked at again.
+                    moved = HasStepSession(current) && (!look || current.TurnsBegun != turns);
+                    return moved ? (SendBlock.ThreadBusy, string.Empty, null) : (block, text, StepText(current, text, givenNeverHad));
+                },
                 origin: null,
                 note: null,
-                cancellationToken);
+                cancellationToken).ConfigureAwait(false);
+            if (!moved)
+            {
+                return sent;
+            }
+        }
+    }
+
+    /// <summary>The agent step at the cursor has begun, and there is a session it would go on in. Under the thread's lock.</summary>
+    private static bool HasStepSession(ThreadEntry entry) => entry is { Session: not null, Workflow: { Running: not null, RunningBegun: true } };
 
     /// <summary>
     /// Section 5.3: only a Failed thread whose error can be retried; a usage limit's Retry does not wait for its reset
@@ -1168,7 +1201,7 @@ internal sealed partial class ThreadEngine(
 
                     // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
                     bool begins = entry.Workflow is { RunningBegun: false };
-                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null, resumed: begins ? null : sent is null);
+                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null, resumed: begins && sent is not null ? null : sent is null);
                     ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                     if (entry.Workflow?.Running is not null && !begins)
                     {
@@ -1240,7 +1273,7 @@ internal sealed partial class ThreadEngine(
     /// <summary>The user's message, the change to working and the step start, in that order (AC-3). Called under the thread's lock, or before the thread is shared.</summary>
     /// <param name="text">The user's message; null for a step a workflow begins with no message (feature 0016, section 4).</param>
     /// <param name="given">For a workflow step that begins (feature 0013, section 4.2): the size of what it is sent.</param>
-    /// <param name="resumed">For an agent step that starts again: whether it is sent only words, in its session (ADR 0065, point 4).</param>
+    /// <param name="resumed">For an agent step that starts again, or begins with no more than words: whether it is sent only words, in its session (ADR 0065, point 4).</param>
     /// <param name="walked">Feature 0016: the walk that led to the step, whose conditions and skips go just before it starts.</param>
     /// <returns>The step and run ids, and when the user's message was written.</returns>
     private (string StepExecutionId, RunId RunId, DateTimeOffset SentAt) BeginTurn(
@@ -1249,6 +1282,7 @@ internal sealed partial class ThreadEngine(
     {
         string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
+        entry.TurnsBegun++;
         entry.FinishedCalls = 0;
         entry.OpenCalls.Clear();
         entry.ReplyStarted = false;
