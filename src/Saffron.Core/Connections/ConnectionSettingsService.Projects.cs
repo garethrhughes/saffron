@@ -39,7 +39,7 @@ internal sealed partial class ConnectionSettingsService
                 return ConnectionChange.Done;
             }
 
-            if (ConnectionQuestions.Of(file, before: null, wasAccepted: false, ConnectionsRead.Nothing, [], _ => null, CommittedContent.Unknown).IsTooLong)
+            if (ConnectionQuestions.Of(file, before: null, wasAccepted: false, ConnectionsRead.Nothing, [], _ => null).IsTooLong)
             {
                 return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The file has more than can be read before an answer, so it can't be accepted.");
             }
@@ -163,15 +163,23 @@ internal sealed partial class ConnectionSettingsService
             {
                 HasAcceptance = accepted is not null,
                 Question = file.Status != ProjectFileStatus.Waiting ? null
-                    : ConnectionQuestions.Of(
-                        file, accepted is null ? null : projectFiles.Parse(accepted), accepted is not null, users, values.All, servers.WhereIs, await LastCommitAsync(project, file, cancellationToken).ConfigureAwait(false)),
+                    : ConnectionQuestions.Of(file, accepted is null ? null : projectFiles.Parse(accepted), accepted is not null, users, values.All, servers.WhereIs),
             },
         };
     }
 
-    /// <summary>Whether the last commit has the very content the question is about. Nothing the file says is given to git.</summary>
-    private async Task<CommittedContent> LastCommitAsync(ProjectRecord project, ProjectFileRead file, CancellationToken cancellationToken)
+    /// <summary>Nothing the file says is given to git.</summary>
+    public async Task<CommittedContent> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(projectId);
+        ArgumentNullException.ThrowIfNull(digest);
+        lifecycle.EnsureReady();
+        ProjectFileRead file = await projectFiles.ReadFileAsync(projectId, cancellationToken).ConfigureAwait(false);
+        if (digest.Length == 0 || !string.Equals(file.Digest, digest, StringComparison.Ordinal) || projects.Find(projectId) is not ProjectRecord project)
+        {
+            return CommittedContent.Unknown;
+        }
+
         if (await git.ProbeAsync(project.Path, cancellationToken).ConfigureAwait(false) is not Repository { Facts: RepositoryFacts facts })
         {
             return CommittedContent.Unknown;
@@ -192,7 +200,7 @@ internal sealed partial class ConnectionSettingsService
 
     // --- a change of one of its connections
 
-    /// <returns>The connection as the user accepted it, while that is what the file holds; or why there is none to change.</returns>
+    /// <returns>The connection as the user accepted it (<see cref="ProjectFileRead.Usable"/> has none otherwise), while that is what the file holds; or why there is none to change.</returns>
     private async Task<(ConnectionDefinition? Now, ConnectionChange Refused)> FindOfProjectAsync(string? version, string projectId, ConnectionRef connection, CancellationToken cancellationToken)
     {
         ProjectFileRead file = await projectFiles.ReadFileAsync(projectId, cancellationToken).ConfigureAwait(false);
@@ -200,7 +208,7 @@ internal sealed partial class ConnectionSettingsService
             : file.Status != ProjectFileStatus.None && version is not null && !string.Equals(version, file.Digest, StringComparison.Ordinal) ? FileIsAnother()
             : file.Status == ProjectFileStatus.Waiting ? new ConnectionChange(ConnectionChangeOutcome.NotAccepted, NotAnswered)
             : new ConnectionChange(ConnectionChangeOutcome.Gone);
-        return (file.Status == ProjectFileStatus.Accepted && refused.Outcome == ConnectionChangeOutcome.Gone ? file.Usable.Find(connection) : null, refused);
+        return (refused.Outcome == ConnectionChangeOutcome.Gone ? file.Usable.Find(connection) : null, refused);
     }
 
     /// <summary>Has the connection be <paramref name="meant"/>: in the user's file, or for a project's in Saffron's store, which can hold its tools and folders.</summary>

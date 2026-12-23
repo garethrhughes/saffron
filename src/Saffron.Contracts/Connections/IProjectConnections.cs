@@ -16,6 +16,13 @@ public interface IProjectConnections
     Task<ConnectionChange> AcceptAsync(string projectId, string digest, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Whether the last commit of the project's repository has the content the question shows: asked of git each time, so for the question the user
+    /// looks at and no other. <see cref="CommittedContent.Unknown"/> too when the file is another by now.
+    /// </summary>
+    /// <param name="digest"><see cref="ConnectionQuestion.Digest"/> of that question.</param>
+    Task<CommittedContent> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Ends the file's servers, whatever runs in them, and forgets the acceptance with all the user set for its connections. Its values are deleted
     /// from the keychain with <paramref name="deleteValues"/>, which the page asks; otherwise they stay and are in <see cref="ConnectionsState.Leftovers"/>.
     /// </summary>
@@ -65,8 +72,6 @@ public sealed record ConnectionQuestion(string Digest, IReadOnlyList<ProposedCon
     public bool IsTooLong => Characters > MostCharacters;
 
     public const int MostCharacters = 64 * 1024;
-
-    public CommittedContent LastCommit { get; init; }
 
     /// <summary>Another content of this file was accepted before, and <see cref="ProposedConnection.Change"/> and <see cref="Removed"/> say what differs from it.</summary>
     public bool IsChanged { get; init; }

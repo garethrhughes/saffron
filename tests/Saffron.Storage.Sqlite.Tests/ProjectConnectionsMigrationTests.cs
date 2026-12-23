@@ -119,7 +119,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
         kept.Agents.ShouldBe([new(Notes, "n", Reviewer), new(ConnectionRef.User("notes"), "u", Theirs)], ignoreOrder: true);
 
         // Changed on the page: what was given for another way of running stays behind.
-        await WriteAsync(store, new CarryConnectionAgents(ConnectionRef.User("notes"), "another", "x"), new CarryConnectionAgents(ConnectionRef.User("notes"), "u", "v"));
+        await WriteAsync(store, new CarryConnectionAgents(ConnectionRef.User("notes"), "u", "v"), new CarryConnectionAgents(ConnectionRef.User("notes"), "another", "x"));
         (await store.ReadProjectConnectionsAsync(Token)).Agents.ShouldBe([new(Notes, "n", Reviewer), new(ConnectionRef.User("notes"), "v", Theirs)], ignoreOrder: true);
 
         await WriteAsync(store, new ForgetConnectionAgents(ConnectionRef.User("notes")));

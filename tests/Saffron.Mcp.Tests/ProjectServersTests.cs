@@ -132,6 +132,16 @@ public sealed class ProjectServersTests : IAsyncDisposable
         (await StandsAsync(Theirs, ConnectionServerStage.Gone)).Problem.ShouldBe(ConnectionCodes.NotAccepted);
     }
 
+    /// <summary>With no server there, the call says why none is used: the user can do something about that.</summary>
+    [Fact]
+    public async Task A_call_to_a_file_nobody_accepted_says_so_where_no_server_ran()
+    {
+        _fixture.Projects.Wait("p1");
+
+        (await _fixture.Servers.CallAsync(Theirs, "facts", "any", JsonElement.Parse("{}"), _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.NotAccepted));
+        _fixture.Marks.Noted.ShouldBeEmpty();
+    }
+
     /// <summary>
     /// The file, or the user's answer, goes while the values are read, which can be long: a prompt was open. The project removed while its server
     /// starts is the same: nothing of its file counts from that moment.

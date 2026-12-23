@@ -455,8 +455,6 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
                 command: /bin/sh
                 args: ["-c", "npx thing"]
             """);
-        _git.CommittedFiles["site/.saffron/connections.yml"] = File.ReadAllText(FileOf(Project));
-
         ConnectionQuestion question = await QuestionAsync();
 
         ProposedConnection notes = question.Connections[0];
@@ -468,7 +466,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         notes.Code.Packages.ShouldBe([@"a\u{A}b\u{9}\u{202E}"]);
         (question.Connections[1].Likeness, question.Connections[1].LikeId, question.Connections[1].FoundAt).ShouldBe((ConnectionLikeness.Similar, "semgrep", null));
         (question.Connections[2].Code.HasCode, question.Connections[2].Code.Fetches, question.Connections[2].Code.CannotTell, question.Connections[2].IsBareName).ShouldBe((true, true, false, false));
-        (question.Lines, question.IsChanged, question.IsTooLong, question.LastCommit, question.ComparedWithYours).ShouldBe((5 + 1 + 3, false, false, CommittedContent.Same, true));
+        (question.Lines, question.IsChanged, question.IsTooLong, question.ComparedWithYours).ShouldBe((5 + 1 + 3, false, false, true));
         question.Characters.ShouldBe(question.Connections.Sum(each => each.Id.Length + each.Command.Length + each.Arguments.Sum(argument => argument.Length) + each.Values.Sum(name => name.Length)));
     }
 
@@ -518,18 +516,37 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     [Theory]
     [InlineData(null, CommittedContent.Different)]
     [InlineData("another", CommittedContent.Different)]
+    [InlineData("the same", CommittedContent.Same)]
     [InlineData("no commit", CommittedContent.Unknown)]
     public async Task The_question_says_whether_the_last_commit_has_this_content(string? committed, CommittedContent says)
     {
         Write(One);
         if (committed is not null)
         {
-            _git.CommittedFiles["site/.saffron/connections.yml"] = One + "#";
+            _git.CommittedFiles["site/.saffron/connections.yml"] = committed == "the same" ? One : One + "#";
         }
 
         _git.HeadUnreadable = committed == "no commit";
 
-        (await QuestionAsync()).LastCommit.ShouldBe(says);
+        string shown = (await QuestionAsync()).Digest;
+        (await _page.LastCommitAsync(_id, shown, Token)).ShouldBe(says);
+
+        // Of what isn't there any more nothing is said.
+        Write(One + "# more\n");
+        (await _page.LastCommitAsync(_id, shown, Token)).ShouldBe(CommittedContent.Unknown);
+        (await _page.LastCommitAsync("gone", shown, Token)).ShouldBe(CommittedContent.Unknown);
+    }
+
+    /// <summary>The page is put together anew at each change, with every project's question in it: git is asked only for the one the user looks at.</summary>
+    [Fact]
+    public async Task Nothing_is_asked_of_git_to_show_the_page()
+    {
+        Write(One);
+        int before = _git.Calls.Count;
+
+        await QuestionAsync();
+
+        _git.Calls.Count.ShouldBe(before);
     }
 
     [Fact]
@@ -902,6 +919,40 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _forgotten.ShouldBe([Mail]);
         (await _database.ReadProjectConnectionsAsync(Token)).Agents.Count.ShouldBe(fails == "agents" ? 1 : 0);
         _keychain.Count.ShouldBe(fails == "agents" ? 0 : 1);
+    }
+
+    /// <summary>What the store holds for another way of running counts for nothing, however it came there (AC-21).</summary>
+    [Fact]
+    public async Task A_row_of_another_way_of_running_counts_for_nothing()
+    {
+        await AcceptAsync(One);
+        async Task KeepAsync(string runsAs) => await _files.WriteAsync(
+            new SetConnectionSwitch(new(new(Notes, "find"), runsAs, ConnectionSwitch.Allow)), new SetConnectionAgent(new(Notes, runsAs, ConnectionAgent.Assistant), Given: true), new SetConnectionFolder(new(Notes, runsAs, "/tmp"), Allowed: true));
+        async Task<(ConnectionSwitch, int, int)> SetAsync() =>
+            (await _files.ReadAsync(_id, Token)).Find(Notes) is { } now ? (now.SwitchOf("find"), now.Agents.Count, now.ProjectFolders.Count) : throw new InvalidOperationException();
+
+        await KeepAsync("another");
+        (await SetAsync()).ShouldBe((ConnectionSwitch.Ask, 0, 0));
+        await KeepAsync((await _files.ReadAsync(_id, Token)).Find(Notes)!.RunsAsDigest());
+        (await SetAsync()).ShouldBe((ConnectionSwitch.Allow, 1, 1));
+    }
+
+    /// <summary>What the file says is known, to ask about it; what may be used of it is nothing.</summary>
+    [Theory]
+    [InlineData(One + "#", ProjectFileStatus.Waiting)]
+    [InlineData(One + "  Bad Name:\n    command: /opt/x\n", ProjectFileStatus.HasProblem)]
+    [InlineData("connections: {}\n", ProjectFileStatus.None)]
+    public async Task A_file_that_isnt_the_accepted_one_has_nothing_to_use_or_change(string text, object status)
+    {
+        await AcceptAsync(One);
+        Write(text);
+
+        ProjectFileRead file = await _files.ReadFileAsync(_id, Token);
+
+        (file.Status, file.Usable.Connections.Count).ShouldBe(((ProjectFileStatus)status, 0));
+        (await _page.SetToolAsync(file.Digest, Notes, "find", ConnectionSwitch.Off, null, Token)).IsDone.ShouldBeFalse();
+        (await _page.SetAgentAsync(file.Digest, Notes, ConnectionAgentRef.Assistant, given: true, Token)).IsDone.ShouldBeFalse();
+        (await _database.ReadProjectConnectionsAsync(Token)).Agents.ShouldBeEmpty();
     }
 
     [Theory]

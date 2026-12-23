@@ -19,7 +19,7 @@ internal static class ConnectionQuestions
     /// <param name="users">The user's own file, as it is now.</param>
     /// <param name="whereIs"><see cref="IConnectionServers.WhereIs"/>.</param>
     public static ConnectionQuestion Of(
-        ProjectFileRead file, ConnectionsRead? before, bool wasAccepted, ConnectionsRead users, IReadOnlyList<KeptConnectionValue> values, Func<string, string?> whereIs, CommittedContent lastCommit)
+        ProjectFileRead file, ConnectionsRead? before, bool wasAccepted, ConnectionsRead users, IReadOnlyList<KeptConnectionValue> values, Func<string, string?> whereIs)
     {
         IReadOnlyList<ConnectionDefinition> proposed = file.Proposed.Connections;
         string[] yours = [.. users.Connections.Select(connection => connection.Id).Concat(users.Problems.Select(problem => problem.Id).OfType<string>()).Distinct(StringComparer.Ordinal)];
@@ -28,7 +28,6 @@ internal static class ConnectionQuestions
         {
             Characters = shown.Sum(connection => connection.Id.Length + connection.Command.Length + connection.Arguments.Sum(argument => argument.Length) + connection.Values.Sum(name => name.Length)),
             Lines = shown.Sum(connection => 1 + connection.Arguments.Count + connection.Values.Count),
-            LastCommit = lastCommit,
             IsChanged = wasAccepted,
             Removed = [.. (before?.Connections ?? []).Select(connection => connection.Id).Where(id => proposed.All(connection => connection.Id != id)).Select(ServerText.OnOneLine)],
             ComparedWithYours = users.Problems.All(problem => problem.Id is not null),
