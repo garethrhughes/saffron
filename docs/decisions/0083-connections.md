@@ -118,3 +118,17 @@ Asked after the security review of 6b's design.
    holds which keys exist and a digest of the way of running each was entered for; the page writes the user's connections file, for the user only.
 4. **A crashed server's environment can still reach the system log where the crash limit can't be set or the crash handler is a socket** (owner: "Yes, that's
    fine"). Elsewhere it is kept out.
+
+## Amendment 5 (owner, 2026-12-24): a project's servers, and what is kept of them
+
+Asked after the security review of 6b's stream C, before any page could accept a project's file.
+
+1. **R-092 is accepted for a project's servers too** (owner: "Accept"), as a security exception. The owner was told that such a program runs as the user,
+   outside the sandbox; that it can reach their files, SSH keys, Claude login and, while the keychain is unlocked, the Claude and GitHub tokens and the
+   keys of their other connections; that it can change their connections file and Saffron's records; that the project's author chose the command and an agent
+   working there can propose another; that its tools' text can steer an agent into using the other connections, where a tool on Allow runs without
+   asking; and that Saffron can't tell whether a program is safe or notice that the program itself changed.
+2. **The accepted file is kept word for word in the database** (owner: "Yes, that's fine"), so that the next question can show what changed. It goes with the next
+   acceptance, Stop using this file, or the project.
+3. **What the user decides about a project's connections is kept in Saffron's database, and the project's name with it, also in the keychain's labels,** which other
+   programs of the user's can read while the keychain is locked (owner: "Yes, that's fine"). None of it is written into the project.
