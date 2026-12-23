@@ -266,7 +266,12 @@ public sealed class YamlDotNetReader : IYamlReader
             }
         }
 
-        private YamlScalar At(YamlScalar read, YamlScalarNode node) => read with { Start = Start(node), End = (int)Math.Clamp(node.End.Index, node.Start.Index, yaml.Length) };
+        /// <summary>Both kept inside the text: a document with nothing in it has an empty value the library places past the end.</summary>
+        private YamlScalar At(YamlScalar read, YamlScalarNode node)
+        {
+            int start = Start(node);
+            return read with { Start = start, End = (int)Math.Clamp(node.End.Index, start, yaml.Length) };
+        }
 
         private int Start(DotNetYamlNode node) => (int)Math.Clamp(node.Start.Index, 0, yaml.Length);
 
