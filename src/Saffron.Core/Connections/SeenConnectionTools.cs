@@ -61,6 +61,15 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
         },
         cancellationToken);
 
+    /// <summary>Forgets what is kept of <paramref name="connection"/>, which the user removed.</summary>
+    public Task ForgetAsync(ConnectionRef connection, CancellationToken cancellationToken) => AloneAsync(
+        async () =>
+        {
+            await WriteAsync([.. _kept.Keys.Where(key => key.Connection == connection).Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
+            return true;
+        },
+        cancellationToken);
+
     public static ConnectionToolKey KeyOf(ConnectionTool tool) => new(tool.Connection, tool.Tool);
 
     /// <summary>What is kept of <paramref name="tool"/> as it is now.</summary>

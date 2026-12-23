@@ -104,7 +104,21 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         return true;
     }
 
-    public void ValueReplaced(ConnectionRef connection) => RunOf(connection)?.Retire();
+    public void ValuesChanged(ConnectionRef connection)
+    {
+        if (RunOf(connection) is ServerRun run)
+        {
+            run.Retire();
+            return;
+        }
+
+        lock (_gate)
+        {
+            _last.Remove(connection);
+        }
+
+        Tell();
+    }
 
     public async Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken)
     {

@@ -121,7 +121,7 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public event Action? Changed;
 
-    /// <summary>What Saffron did to servers but call them, in order: <c>start</c>, <c>replace</c>, <c>end</c> or <c>forget</c>, and the connection's id.</summary>
+    /// <summary>What Saffron did to servers but call them, in order: <c>start</c>, <c>values</c>, <c>end</c> or <c>forget</c>, and the connection's id.</summary>
     public List<string> Done { get; } = [];
 
     public void Stand(ConnectionServerStatus status)
@@ -145,7 +145,7 @@ public sealed class FakeConnectionServers : IConnectionServers
         return Task.FromResult(may && Did("start", connection));
     }
 
-    public void ValueReplaced(ConnectionRef connection) => Did("replace", connection);
+    public void ValuesChanged(ConnectionRef connection) => Did("values", connection);
 
     public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken)
     {

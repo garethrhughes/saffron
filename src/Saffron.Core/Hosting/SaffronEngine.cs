@@ -215,6 +215,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly Connections.IConnectionServers _connections;
     private readonly Connections.ConnectionValues _connectionValues;
+    private readonly Connections.ConnectionSettingsService _connectionSettings;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -295,6 +296,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ConnectionDefinitions = connections,
             ConnectionServers = _connections,
         };
+        _connectionSettings = new Connections.ConnectionSettingsService(
+            connections, _connections, _connectionValues, agentFolders, _threads.ForgetConnectionAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
@@ -333,6 +336,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>How many threads work at once, and the notifications switch (feature 0037, AC-8).</summary>
     public IRunSettings RunSettings => _runSettings;
+
+    /// <summary>Feature 0040: the Connections page's side.</summary>
+    public Contracts.Connections.IConnectionSettings Connections => _connectionSettings;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
@@ -462,6 +468,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _registries.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _runSettings.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false);
         _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 

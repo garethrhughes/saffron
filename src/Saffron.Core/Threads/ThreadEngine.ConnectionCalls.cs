@@ -524,6 +524,31 @@ internal sealed partial class ThreadEngine
         async Task<string> BlobAsync(StoredEvent from) => from.BlobRef is string hash ? await blobs.ReadAsync(threadId, hash, cancellationToken).ConfigureAwait(false) ?? string.Empty : string.Empty;
     }
 
+    /// <summary>
+    /// Feature 0040, AC-5: the user removed <paramref name="connection"/>, so nothing is kept of its tools and no thread allows one. False when the
+    /// store did not take all of it: what is left is dropped at the next start, or by the thread's next turn.
+    /// </summary>
+    public async Task<bool> ForgetConnectionAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    {
+        bool saved = true;
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            ConnectionToolKey[] held;
+            using (entry.Enter())
+            {
+                held = [.. entry.ConnectionAllowances.Keys.Concat(entry.ConnectionAllowancesNotSaved).Where(key => key.Connection == connection).Distinct()];
+            }
+
+            foreach (ConnectionToolKey key in held)
+            {
+                saved &= await WithdrawConnectionAllowanceAsync(new ThreadId(entry.Id), ShownAllowance(key), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await _seenTools.ForgetAsync(connection, cancellationToken).ConfigureAwait(false);
+        return saved;
+    }
+
     /// <summary>At start: a tool's description is not kept for longer than its connection (AC-10). A file that can't be read says nothing of what is gone.</summary>
     private async Task ForgetGoneConnectionsAsync(CancellationToken cancellationToken)
     {

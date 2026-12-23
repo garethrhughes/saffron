@@ -193,6 +193,20 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         public Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public IReadOnlyList<ConnectionServerStatus> Statuses => [];
+
+        public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public void ValuesChanged(ConnectionRef connection) => throw new NotSupportedException();
+
+        public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public async ValueTask DisposeAsync() => await ended();
     }
 }

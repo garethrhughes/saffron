@@ -68,10 +68,17 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
         }
     }
 
+    /// <summary>What <see cref="ChangeAsync"/> would answer but for the writing, with nothing written.</summary>
+    public async Task<ConnectionsEdit> TryChangeAsync(string version, string id, ConnectionDefinition? meant, CancellationToken cancellationToken)
+    {
+        (ConnectionsRead read, string text) = await ReadTextAsync(cancellationToken).ConfigureAwait(false);
+        return NotAsShown(read, version) ?? ConnectionsFileEdit.Change(yaml, text, id, meant);
+    }
+
     private static ConnectionsEdit NotWritten() => new(null, ConnectionChangeOutcome.NotWritten, NotWrittenReason);
 
     /// <summary>Why nothing is written on what <paramref name="version"/> showed; null when the file is that one still.</summary>
-    private static ConnectionsEdit? NotAsShown(ConnectionsRead read, string version) =>
+    internal static ConnectionsEdit? NotAsShown(ConnectionsRead read, string version) =>
         read.Problems.Count > 0 ? new ConnectionsEdit(null, ConnectionChangeOutcome.FileHasProblem, read.Problems[0].Reason, read.Problems[0].Line)
         : !string.Equals(read.Version, version, StringComparison.Ordinal) ? new ConnectionsEdit(null, ConnectionChangeOutcome.FileChanged, "The connections file has changed. Look at it again.")
         : null;

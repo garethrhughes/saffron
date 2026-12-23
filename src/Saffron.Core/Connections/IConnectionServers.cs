@@ -51,8 +51,11 @@ public interface IConnectionServers : IAsyncDisposable
     /// <returns>False, with nothing done, when a call runs and <paramref name="cutOffCalls"/> is false.</returns>
     Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
 
-    /// <summary>A value of the connection's was replaced (AC-15): a server that has the old one takes no further call and ends when none runs.</summary>
-    void ValueReplaced(ConnectionRef connection);
+    /// <summary>
+    /// The user entered a value of the connection's (AC-15): a server that has an old one takes no further call and ends when none runs, and why
+    /// an earlier one did not start is no longer so.
+    /// </summary>
+    void ValuesChanged(ConnectionRef connection);
 
     /// <summary>Ends the connection's server now, whatever runs in it. Completes once it is gone.</summary>
     /// <param name="forget">The connection is gone too: nothing of its server is remembered.</param>
@@ -258,7 +261,7 @@ public static class ConnectionCodes
         NotAllowed => "It is no longer allowed. Nothing was sent.",
         CutOff => "Another call of this tool was cut off and may have taken effect. Check before you ask for it again. This call was not sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
-        FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
+        FolderNotAllowed => $"It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. {ConnectionWords.FolderRisk} Allow it on the Connections page, or add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",
         ValueMayBeCode => "One of its values leads into a project, a worktree or a Scratchpad, where agents can change files without asking. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
@@ -307,7 +310,7 @@ public sealed class UnavailableConnectionServers : IConnectionServers
 
     public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => Task.FromResult(true);
 
-    public void ValueReplaced(ConnectionRef connection)
+    public void ValuesChanged(ConnectionRef connection)
     {
     }
 

@@ -124,7 +124,7 @@ public sealed class ConnectionSettingsServersTests : IAsyncDisposable
         await NamedPipe.ReadAsync(full, Token);
 
         _fixture.Values.There["TOKEN"] = Canary;
-        _fixture.Servers.ValueReplaced(Notes);
+        _fixture.Servers.ValuesChanged(Notes);
 
         (await _fixture.CallAsync("echo")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
         await NamedPipe.WriteAsync(release, "x", Token);

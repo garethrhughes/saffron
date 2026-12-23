@@ -140,6 +140,10 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             {
                 await WriteAsync(new KeptConnectionValue(connection.Ref, name, connection.RunsAsDigest(), Owed: false)).ConfigureAwait(false);
             }
+            else if (before is null && await secrets.ExistsAsync(key, SecretPrompt.Never, cancellationToken).ConfigureAwait(false) is SecretAbsent)
+            {
+                await DropAsync(key).ConfigureAwait(false);
+            }
 
             return problem;
         },
@@ -195,8 +199,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             SecretStoreProblem problem = await secrets.DeleteAsync(key, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
             if (problem == SecretStoreProblem.None)
             {
-                await store.WriteAsync(new WriteCommand([new SetSetting(SettingPrefix + key.Id, null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
-                _kept.TryRemove(key, out _);
+                await DropAsync(key).ConfigureAwait(false);
             }
 
             return problem;
@@ -206,6 +209,36 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     /// <summary>Whether the value may be given to <paramref name="connection"/> as it is run now.</summary>
     private bool IsFor(ConnectionDefinition connection, SecretKey key) =>
         _kept.GetValueOrDefault(key) is { Owed: false } kept && string.Equals(kept.RunsAs, connection.RunsAsDigest(), StringComparison.Ordinal);
+
+    /// <summary>From now on the value is given to nothing: the first half of <see cref="DeleteAsync"/>, for what must be done before the second.</summary>
+    /// <returns>Whether there is one.</returns>
+    public Task<bool> WithdrawAsync(ConnectionRef connection, string name, CancellationToken cancellationToken) => AloneAsync(
+        async () =>
+        {
+            if (_kept.GetValueOrDefault(KeyOf(connection, name)) is not KeptConnectionValue kept)
+            {
+                return false;
+            }
+
+            await WriteAsync(kept with { Owed = true }).ConfigureAwait(false);
+            return true;
+        },
+        cancellationToken);
+
+    /// <summary>The user pressed to have the keychain unlocked: asks whether one of the values is there, which is all it takes. Nothing when none is kept.</summary>
+    public async Task UnlockAsync(CancellationToken cancellationToken)
+    {
+        if (!_kept.IsEmpty)
+        {
+            await secrets.ExistsAsync(_kept.Keys.First(), SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DropAsync(SecretKey key)
+    {
+        await store.WriteAsync(new WriteCommand([new SetSetting(SettingPrefix + key.Id, null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+        _kept.TryRemove(key, out _);
+    }
 
     /// <summary>What the store refuses is not so here either.</summary>
     private async Task WriteAsync(KeptConnectionValue kept)
