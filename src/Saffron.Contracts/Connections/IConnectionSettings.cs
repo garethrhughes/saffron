@@ -313,5 +313,5 @@ public static class ConnectionWords
     public const string FolderRisk = "If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox.";
 
     /// <summary>Beside where a value is entered (feature 0040, AC-13). DQ-315.</summary>
-    public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server. The server can pass it on, also to an agent. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";
+    public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";
 }

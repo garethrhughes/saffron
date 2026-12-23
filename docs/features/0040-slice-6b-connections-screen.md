@@ -273,7 +273,7 @@ a box that grows (AC-3), not one line. The list has the state in words where the
 | DQ-325 | The agents' list and where each comes from |
 | DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
 | DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
-| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? |
+| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
 
 **Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
 (it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a

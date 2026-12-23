@@ -151,6 +151,19 @@ public sealed class ConnectionsViewTests : IDisposable
     }
 
     [Fact]
+    public void What_can_read_a_value_is_what_the_owner_was_promised() => ConnectionWords.ValueReach.ShouldBe(
+        "Saffron keeps it in your keychain and gives it only to this server. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. "
+        + "Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.");
+
+    [Fact]
+    public async Task The_page_says_what_it_has_now_and_no_services()
+    {
+        await ShowAsync(Full);
+
+        Texts("MCP servers your agents can reach. An agent gets only the ones you give it.").Length.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task What_a_folder_risks_stands_over_the_button_that_allows_it()
     {
         await ShowAsync(Full);

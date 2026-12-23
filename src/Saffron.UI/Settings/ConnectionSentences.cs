@@ -12,7 +12,7 @@ namespace Saffron.UI.Settings;
 /// </summary>
 public static class ConnectionSentences
 {
-    public const string Subtitle = "Services and MCP servers your agents can reach. An agent gets only the ones you give it.";
+    public const string Subtitle = "MCP servers your agents can reach. An agent gets only the ones you give it.";
     public const string AddConnection = "Add connection";
 
     /// <summary>The frame's footer, with the user's file named as it is shown.</summary>

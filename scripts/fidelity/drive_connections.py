@@ -25,7 +25,7 @@ import xinput  # noqa: E402
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
 ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
-REACH = "Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
+REACH = "If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
 checks = []
 passed = []
