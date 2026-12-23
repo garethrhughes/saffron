@@ -978,6 +978,40 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM connection_definition").ShouldBe([left]);
     }
 
+    /// <summary>Feature 0040, AC-5: what Remove leaves of a connection is nothing: no thread allows a tool of it, and none of its tools is remembered. A project's of the same name keeps its own.</summary>
+    [Fact]
+    public async Task Removing_a_connection_takes_every_threads_allowances_and_what_is_kept_of_its_tools()
+    {
+        await StartAsync("ask");
+        ThreadId thread;
+        await using (ThreadView first = await WaitingAsync(Turn(("c1", Find, "{}"))))
+        {
+            await AnswerAsync(first, ApprovalAnswer.AllowForThread);
+            await first.WaitForStateAsync(ThreadState.Done);
+            thread = first.Header!.Id;
+        }
+
+        ConnectionToolKey projects = new(new ConnectionRef("p1", "notes"), "find");
+        await _store!.WriteAsync(new WriteCommand([new KeepConnectionDefinition(new(new(ConnectionRef.User("notes"), "find"), "run", "mine", "d", "s"), DateTimeOffset.UnixEpoch), new KeepConnectionDefinition(new(projects, "run", "theirs", "d", "s"), DateTimeOffset.UnixEpoch)], Flush: true), Token);
+        await _fixture.RestartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Composer?.ConnectionAllowances.Count == 1);
+        IConnectionSettings page = _fixture.Engine.Connections;
+        string version = string.Empty;
+        await foreach (ConnectionsState state in page.ObserveAsync(Token))
+        {
+            version = state.Groups[0].Version;
+            break;
+        }
+
+        (await page.RemoveAsync(version, ConnectionRef.User("notes"), Token)).ShouldBe(ConnectionChange.Done);
+
+        await view.WaitForAsync(seen => seen.Composer!.ConnectionAllowances.Count == 0);
+        _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
+        _fixture.Column("SELECT scope FROM connection_definition").ShouldBe(["project:p1"]);
+        _servers.Done.ShouldBe(["forget notes"]);
+    }
+
     /// <summary>Feature 0040, AC-22: the user's file says nothing of a project's connection, whatever its name: what is kept of that one stays.</summary>
     [Fact]
     public async Task What_the_users_file_says_never_takes_away_what_is_kept_of_a_projects_connection()
