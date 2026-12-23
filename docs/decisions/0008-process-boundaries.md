@@ -9,6 +9,7 @@ rule "UI code never touches the filesystem, git, child processes or the network"
 per-user socket per data folder, peer checks, a capability spent at claim, failing closed; pending
 review)
 **Amended by:** [0082](0082-the-assistant-knows-saffrons-own-files.md) (a third bridge tool, `check_saffron_file`)
+**Amended by:** [0083](0083-connections.md) (point 4: a port on 127.0.0.1 only while the user signs in to a connection)
 **Noted:** [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md), point 5, as built in
 [feature 0025](../features/0025-registries-through-saffrons-proxy.md): a command's registry proxy is a Unix socket Saffron
 makes for each run (mode 0600, in the hub's own folder, removed when the run ends), bound into that run's sandbox. Still

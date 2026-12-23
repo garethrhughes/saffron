@@ -1,0 +1,73 @@
+  Determining projects to restore...
+  Restored $V6/client/Client.csproj (in 31 ms).
+  Client -> $V6/client/bin/Release/net11.0/linux-x64/v6-client.dll
+  Generating native code
+  Client -> $V6/out/
+== StdioAsync
+   protocol: 2026-07-28
+   the server's environment, folder and group (its own): {"env": ["LC_CTYPE", "PATH"], "cwd": "/tmp", "pid": 3486915, "pgid": 3486915}
+   a tool's schema and _meta as sent: {"type":"object"} {"anthropic/alwaysLoad":true}
+   requests from the server, with no handler given: {"sampling/createMessage": {"code": -32601, "message": "Method 'sampling/createMessage' is not available."}, "elicitation/create": {"code": -32601, "message": "Method 'elicitation/create' is not available."}, "roots/list": {"code": -32601, "message": "Method 'roots/list' is not available."}, "ping": {"code": -32601, "message": "Method 'ping' is not available on protocol version '2026-07-28'."}}
+   a result that asks for input: InvalidOperationException "Server sent an elicitation input request, but no ElicitationHandler is registered." [0.0 s]
+   lines that are not JSON: after garbage [0.0 s]
+   50 calls at once on one client, all answered: 50
+   a cancelled call: TaskCanceledException "A task was canceled." [0.0 s]
+   what the server had been sent: 1607 characters
+   after the client is disposed, the server has ended: False
+   after Saffron ends the group, the server's own child is: gone
+   connecting to a server of 2025-06-18 (old): 2025-06-18 [{"method": "server/discover", "caps": {}}, {"method": "initialize", "caps": {}}, {"method": "notifications/initialized"}, {"method": "tools/call"}] {"sampling/createMessage": {"code": -32601, "message": "Method 'sampling/createMessage' is not available."}, "elicitation/create": {"code": -32601, "message": "Method 'elicitation/create' is not available."}, "roots/list": {"code": -32601, "message": "Method 'roots/list' is not available."}, "ping": {}} [0.0 s]
+   connecting to a server of 2025-06-18 (silent): 2025-06-18 [{"method": "server/discover", "caps": {}}, {"method": "notifications/cancelled", "requestId": 1}, {"method": "initialize", "caps": {}}, {"method": "notifications/initialized"}, {"method": "tools/call"}]  [5.0 s]
+   the same silent server with DiscoverProbeTimeout 1 s: 2025-06-18 [1.0 s]
+   a line of 200 MB, nothing capped: ArgumentException "The JSON value of length 200000000 is too large and not supported." [2.6 s]
+      memory held at the most so far, MB: 1761
+      the next call: {"env": ["LC_CTYPE", "PATH"], "cwd": "/tmp", "pid": 3490410, "pgid": 3490410} [0.0 s]
+   a line of 200 MB, capped at 4 MB: TooMuchException "message_too_large" [0.0 s]
+      memory held at the most so far, MB: 1777
+      the next call: TimeoutException "The operation has timed out." [3.0 s]
+   300,000 notifications of 1 KB: flooded [2.7 s]
+      memory now, MB: 1787
+   the server ends in the middle of a call: IOException "The server shut down unexpectedly." [0.0 s]
+   ListToolsAsync() with pages that never end, stopped after 2 s: TaskCanceledException "A task was canceled." [2.0 s]
+   page by page, stopped by the caller after: 10
+   1 MB of error output that nobody reads: TimeoutException "The operation has timed out." [3.0 s]
+== HttpAsync
+   a call with a key: hello from http; the server got the key: test-key, test-key
+   a JSON answer of 300 MB, capped at 4 MB: TooMuchException "message_too_large" [0.0 s]
+   one event of 300 MB, capped at 4 MB: TooMuchException "message_too_large" [0.0 s]
+   a cancelled call: TaskCanceledException "The operation was canceled." <- IOException "Unable to read data from the transport connection: Operation canceled." [0.5 s]
+      the server saw: /open, {"wait": "the client closed the connection"}
+   a redirect to another address, guarded: HttpRequestException "redirect_refused" [0.0 s]; the other one got: ""
+   the same with an HttpClient of the usual settings: hello from http [0.0 s]; the other one got the key: test-key, test-key
+   http to another computer: HttpRequestException "address_not_allowed" [0.0 s]
+   a server elsewhere that names an address on this computer is let through: False
+== SignInAsync
+   sign-in: hello from http [0.3 s]
+      the page asked for: client_id redirect_uri response_type code_challenge code_challenge_method=S256 state resource=http://127.0.0.1:41027/mcp
+      requests: /mcp, /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, /register, /authorize?client_id=client-879f31a2&redirect_uri=http%3a%2f%2f127.0.0.1%3a40503%2f2bd1e9b88bb8c525ff7342a05d898797&response_type=code&code_challenge=fdz4l0yL_5hh5BzjOF33hwM_PnZRA1xhpIPDME0J5A0&code_challenge_method=S256&state=2Z8rycLmLercEep7vTfPfZh5QTX73JPsZSJr0PgSnRY&resource=http%3a%2f%2f127.0.0.1%3a41027%2fmcp, /token, /mcp, /mcp
+      kept: http://127.0.0.1:41027/mcp: access, refresh True, client id True, given by http://127.0.0.1:41027
+      the port afterwards: SocketException "Connection refused" [0.0 s]
+   again with the store, as after a restart; no sign-in allowed: hello from http [0.0 s] requests: /mcp, /mcp
+   the token is no longer accepted: hello from http [0.2 s] requests: /mcp, /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, /token, /mcp, /mcp; new refresh token kept: True
+   the refresh answers 500 once; no sign-in allowed: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The AuthorizationCallbackHandler returned a null authorization result." [0.1 s] the library wanted a sign-in: True; still kept: True
+   the refresh is refused; no sign-in allowed: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The AuthorizationCallbackHandler returned a null authorization result." [0.1 s] requests: /mcp, /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, /token
+   signing in again with the old client id and a new port: TaskCanceledException "A task was canceled." [2.0 s]
+   signing in again with the entry removed first: hello from http [0.2 s]
+   no entry and no sign-in allowed: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The AuthorizationCallbackHandler returned a null authorization result." [0.1 s] requests: /mcp, /.well-known/oauth-protected-resource/mcp, /.well-known/oauth-authorization-server, /register
+   the user says no on the page: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The authorization callback returned a null or empty authorization code." [0.1 s]
+   a wrong state, passed to the library: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The authorization response state did not match the state sent in the authorization request." [0.1 s]; asked for a token: False; kept: 0
+   no state, passed to the library: McpException "Failed to handle unauthorized response with 'Bearer' scheme. The authorization response did not include the required state parameter." [0.1 s]; asked for a token: False; kept: 0
+   a silent caller, a wrong state and another path first, then the real answer: hello from http [0.3 s]; refused by the listener: 2
+   Cancel: TaskCanceledException "A task was canceled." [0.1 s]; port afterwards: SocketException "Connection refused" [0.0 s]
+   no answer within the limit (1 s here): TaskCanceledException "A task was canceled." [1.0 s]
+   the user takes 3 s and InitializationTimeout is 2 s (its default is 60 s): TimeoutException "Initialization timed out" <- TaskCanceledException "A task was canceled." [2.0 s]
+   a sign-in service without PKCE: McpException "Failed to handle unauthorized response with 'Bearer' scheme. Authorization server metadata from 'http://127.0.0.1:41027/.well-known/oauth-authorization-server' does not i" [0.1 s]
+   a sign-in page over http elsewhere: the library passed it on as http://192.0.2.1/authorize; Saffron's check: InvalidOperationException "sign_in_page_not_https" [0.1 s]
+   a token address over http elsewhere: HttpRequestException "address_not_allowed" [0.1 s]
+   sign-in details for another server's address: McpException "Resource URI in metadata (https://example.com/mcp) does not match the expected URI (http://127.0.0.1:41027/mcp)" [0.0 s]
+   one store entry used for two servers: the second got the first one's token: True
+   an entry per server address: the second got it: False
+== Memory
+   none: peak 19 MB, {"env": ["LC_CTYPE", "PATH"], "cwd": "/tmp", "pid": 3506773, "pgid": 3506773} [0.0 s]
+   open: peak 1758 MB, ArgumentException "The JSON value of length 200000000 is too large and not supported." [1.
+   capped: peak 38 MB, TooMuchException "message_too_large" [0.0 s]
+   flood: peak 39 MB, flooded [1.9 s]

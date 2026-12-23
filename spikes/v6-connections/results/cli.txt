@@ -1,0 +1,117 @@
+CLI 2.1.355 (Claude Code)
+== basics
+[turn 1: two connection tools] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 1
+   init is exactly the expected list: True
+   call result: [(None, "[{'type': 'text', 'text': 'RESULT-OF-semgrep_scan'}]")] bridge calls: ['semgrep_scan']
+[turn 2, resumed: one gone, one new] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~ctx_query', '~notes_search', '~run'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~ctx_query', '~notes_search', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 2
+   init is exactly the expected list: True
+   call of the tool that is gone, then of the new one: [(True, "<tool_use_error>Error: No such tool available: mcp__saffron-bridge__semgrep_scan. Its MCP server 'saffron-brid"), (None, "[{'type': 'text', 'text': 'RESULT-OF-ctx_query'}]")]
+[listed by the bridge, in no rule] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 1
+   init is exactly the expected list: True
+   bridge calls: ['approve', 'semgrep_scan']
+[listed by the bridge, denied by name] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', '~run'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', 'DeferredToolPlaceholder', '~run']; with defer_loading: 1
+   init is exactly the expected list: True
+   call: [(True, '<tool_use_error>Error: No such tool available: mcp__saffron-bridge__semgrep_scan</tool_use_error>')]
+[allow rule mcp__saffron-bridge__*] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~notes_search', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 1
+   init is exactly the expected list: True
+   bridge calls: ['semgrep_scan']
+[--tools names an MCP tool too] init=['Read', '~notes_search', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Read', '~notes_search', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 1
+[no stub, no credential (as the preflight)] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   init is exactly the expected list: True
+[the bridge answers tools/list after 8 s] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~run', '~semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~run', 'DeferredToolPlaceholder', '~semgrep_scan']; with defer_loading: 1
+   init is exactly the expected list: True
+== lengths
+   tool name 64, full 85: init True, sent True
+   tool name 65, full 86: init True, sent True
+   tool name 100, full 121: init True, sent True
+   tool name 107, full 128: init True, sent True
+   tool name 108, full 129: init False, sent False
+   tool name 150, full 171: init False, sent False
+   'dot.name': init ['~dot_name'] sent ['~dot_name', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'slash/name': init ['~slash_name'] sent ['DeferredToolPlaceholder', '~slash_name'] server [('saffron-bridge', 'connected')]
+   'space name': init ['~space_name'] sent ['DeferredToolPlaceholder', '~space_name'] server [('saffron-bridge', 'connected')]
+   'colon:name': init ['~colon_name'] sent ['~colon_name', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'café': init ['~caf_'] sent ['~caf_', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'UPPER': init ['~UPPER'] sent ['DeferredToolPlaceholder', '~UPPER'] server [('saffron-bridge', 'connected')]
+   'dash-name': init ['~dash-name'] sent ['~dash-name', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'double__under': init ['~double__under'] sent ['~double__under', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'Run': init ['~Run'] sent ['DeferredToolPlaceholder', '~Run'] server [('saffron-bridge', 'connected')]
+   '': init ['~'] sent ['~', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   '__proto__': init ['~__proto__'] sent ['~__proto__', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   '\u200bzero': init ['~zero'] sent ['DeferredToolPlaceholder', '~zero'] server [('saffron-bridge', 'connected')]
+   'comma,name': init ['~comma_name'] sent ['~comma_name', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   'paren(x)': init ['~paren_x_'] sent ['~paren_x_', 'DeferredToolPlaceholder'] server [('saffron-bridge', 'connected')]
+   ['same', 'same']: init ['~same'] sent [('DeferredToolPlaceholder', 'Reserved placeholder that keeps deferred tool loading active; never call this tool.'), ('~same', 'desc 0')] bridge called ['same']
+   ['a.b', 'a_b']: init ['~a_b'] sent [('~a_b', 'desc 0'), ('DeferredToolPlaceholder', 'Reserved placeholder that keeps deferred tool loading active; never call this tool.')] bridge called ['a.b']
+== schemas
+   no inputSchema: init odd False, good True; sent False; server connected
+   empty object {}: init odd False, good True; sent False; server connected
+   type string: init odd False, good True; sent False; server connected
+   type array of types: init odd False, good True; sent False; server connected
+   properties missing: init odd True, good True; sent True, unchanged; server connected
+   root anyOf: init odd True, good True; sent True, as {"type": "object", "properties": {"a": {"type": "string"}, "b": {"type": "string"}}, "required": [], "additionalProperties": true}; server connected
+   root $ref: init odd False, good True; sent False; server connected
+   $ref to a web address: init odd True, good True; sent True, unchanged; server connected
+   unresolvable $ref: init odd True, good True; sent True, unchanged; server connected
+   invalid: type 'strin': init odd False, good True; sent False; server connected
+   invalid: required is a string: init odd False, good True; sent False; server connected
+   property name with a space: init odd False, good True; sent False; server connected
+   property name of 65: init odd False, good True; sent False; server connected
+   property name $filter: init odd False, good True; sent False; server connected
+   draft-07 declared: init odd True, good True; sent True, unchanged; server connected
+   draft-07 and invalid: init odd True, good True; sent True, unchanged; server connected
+   bad regex pattern: init odd True, good True; sent True, unchanged; server connected
+   200 levels deep: init odd True, good True; sent True, unchanged; server connected
+   1 MB schema: init odd True, good True; sent True, unchanged; server connected
+   3000 properties: init odd True, good True; sent True, unchanged; server connected
+   description 5,000: init odd True, good True; sent description length 4109; called at the bridge ['odd']; server [('saffron-bridge', 'connected')]
+   description 100,000: init odd True, good True; sent description length 4109; called at the bridge ['odd']; server [('saffron-bridge', 'connected')]
+   no description: init odd True, good True; sent description length 0; called at the bridge ['odd']; server [('saffron-bridge', 'connected')]
+   description is a number: init odd False, good True; sent description length None; called at the bridge []; server [('saffron-bridge', 'connected')]
+   _meta requiresUserInteraction: init odd True, good True; sent description length 7; called at the bridge ['approve']; server [('saffron-bridge', 'connected')]
+   annotations.title and readOnlyHint: init odd True, good True; sent description length 7; called at the bridge ['odd']; server [('saffron-bridge', 'connected')]
+== many
+[100 tools] init has 106 tools
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~conn_tool_000', '~conn_tool_001', '~conn_tool_002', '~conn_tool_003', '~conn_tool_004', '~conn_tool_005', '~conn_tool_006', '~conn_tool_007', '~conn_tool_008', '~conn_tool_009', '~conn_tool_010', '~conn_tool_011', '~conn_tool_012', '~conn_tool_013', '~conn_tool_014', '~conn_tool_015', '~conn_tool_016', '~conn_tool_017', '~conn_tool_018', '~conn_tool_019']; with defer_loading: 1
+   init is exactly the expected list: True
+   request size: 82660 ToolSearch in init: False last tool's result: ["[{'type': 'text', 'text': 'RESULT-OF-conn_tool_099'}]"] ['done']
+[100 tools, no credential] init has 106 tools
+   init is exactly the expected list: True
+[500 tools] init has 506 tools
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~conn_tool_000', '~conn_tool_001', '~conn_tool_002', '~conn_tool_003', '~conn_tool_004', '~conn_tool_005', '~conn_tool_006', '~conn_tool_007', '~conn_tool_008', '~conn_tool_009', '~conn_tool_010', '~conn_tool_011', '~conn_tool_012', '~conn_tool_013', '~conn_tool_014', '~conn_tool_015', '~conn_tool_016', '~conn_tool_017', '~conn_tool_018', '~conn_tool_019']; with defer_loading: 1
+   init is exactly the expected list: True
+   request size: 347860 ToolSearch in init: False last tool's result: ["[{'type': 'text', 'text': 'RESULT-OF-conn_tool_499'}]"] ['done']
+[500 tools, no credential] init has 506 tools
+   init is exactly the expected list: True
+== results
+   result of 30000: the model gets 30166 characters; [{"tool_use_id": "toolu_da980af26a244f19af39", "type": "tool_result", "content": [{"type": "text", "text": "RESULT-OF-bigx..x"}], "cache_control": {"type": "ephemeral"}}]
+   result of 49000: the model gets 49166 characters; [{"tool_use_id": "toolu_4c698d4bd1904b1abc3b", "type": "tool_result", "content": [{"type": "text", "text": "RESULT-OF-bigx..x"}], "cache_control": {"type": "ephemeral"}}]
+   result of 51000: the model gets 2396 characters; [{"tool_use_id": "toolu_4a3e181412b94117be62", "type": "tool_result", "content": "<persisted-output>\nOutput too large (49.8KB). Full output saved to: $ROOT/config/projects/-tmp-v6-cli-lsvibf-j-r51000-work/ae4dcf18-e1c8-47af-9864-c4eb903c316c/tool-results/toolu_4a3e181412b94117be62.txt\n\nPreview (first 2KB):\nRES
+   result of 200000: the model gets 1582 characters; [{"tool_use_id": "toolu_258a4df047154ae98a5b", "type": "tool_result", "content": "Error: result (200,013 characters across 1 line) exceeds maximum allowed tokens. Output has been saved to $ROOT/config/projects/-tmp-v6-cli-lsvibf-j-r200000-work/ff833529-6b5f-45dd-922c-89c38e0fb16a/tool-results/mcp-saffron-bridge-bi
+CLI 2.1.355 (Claude Code)
+== extra
+[names by the proposed rule] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-hfe7893fc9ec3a828', '~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '~notes__a_b', '~notes__a_b-h2e7336dc8eba87ef', '~notes__caf____x-h18b244c553be0088', '~run', '~semgrep__semgrep_scan'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-hfe7893fc9ec3a828', '~aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa__bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '~notes__a_b', '~notes__a_b-h2e7336dc8eba87ef', '~notes__caf____x-h18b244c553be0088', '~run', 'DeferredToolPlaceholder', '~semgrep__semgrep_scan']; with defer_loading: 1
+   init is exactly the expected list: True
+   longest full name: 128 called: [107]
+[tools/list answered after 20 s] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~c', '~run'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~c', 'DeferredToolPlaceholder', '~run']; with defer_loading: 1
+   init is exactly the expected list: True
+[tools/list answered after 45 s] init=['Edit', 'Glob', 'Grep', 'Read', 'Write'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'DeferredToolPlaceholder', 'Write']; with defer_loading: 1
+   init is exactly the expected list: False
+[tools/list answered after 75 s] init=['Edit', 'Glob', 'Grep', 'Read', 'Write'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'DeferredToolPlaceholder', 'Write']; with defer_loading: 1
+   init is exactly the expected list: False
+   a tool used in turn 1 and not offered in turn 2: init False ; in the request as [{'name': 'mcp__saffron-bridge__gone', 'description': 'A tool.', 'input_schema': {'type': 'object', 'properties': {'q': {'type': 'string'}}, 'required': ['q']}}]
+[the bridge changes its list in the middle of a turn (list_changed)] init=['Edit', 'Glob', 'Grep', 'Read', 'Write', '~one', '~run'] servers=[('saffron-bridge', 'connected')] mode=default
+   sent to the model: ['Edit', 'Glob', 'Grep', 'Read', 'Write', '~one', 'DeferredToolPlaceholder', '~run']; with defer_loading: 1
+   tools the model saw, per request: [['~one', '~run'], ['~one', '~run'], ['~late', '~one', '~run']] bridge: ['server/discover', 'subscriptions/listen', 'tools/list', 'tools/call:one', 'tools/list', 'tools/call:late']
+161925 names, no collision, longest 107 of 107

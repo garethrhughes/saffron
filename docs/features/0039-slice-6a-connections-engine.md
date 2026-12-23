@@ -1,0 +1,112 @@
+# 0039 — Slice 6a: an agent uses a local MCP server
+
+**Date:** 2026-12-23
+**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. Building starts once #80 is on `main`.
+**Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
+**Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
+**Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
+
+## Summary
+
+The user writes a local MCP server into `~/.saffron/connections.yml` and names the agents that may use it. Such an agent is
+offered the server's tools; a call asks first, and its result comes back into the thread.
+
+## Scope
+
+**In:** the file and its checks; starting, sharing and ending a server; its tools in a turn; Off, Ask me and Allow; the card and
+the row; limits.
+**Out:** any screen for connections, values in the keychain and a project's own `connections.yml` (6b); web servers and import
+(6c); sign-in (6d); a grant to a project's agent (6b: it has to name the project). A `connections.yml` in a project is not
+read, and nothing says it is.
+
+## The file
+
+```yaml
+connections:
+  semgrep:
+    command: semgrep
+    args: [mcp]
+    tools:
+      semgrep_scan: allow
+      deploy: off
+    agents: [assistant, saffron:reviewer, home:architect]
+```
+
+- The id is 1 to 32 of `a-z 0-9 -`, starting and ending with a letter or digit.
+- `command` is an absolute path, or a name found on the user's own `PATH`. There is no shell.
+- `tools` holds `off`, `ask` or `allow`. A tool not named is on `ask`.
+- `agents` names the assistant (`assistant`), Saffron's own agents (`saffron:`) or the user's (`home:`). A project's agent of the
+  same name is another agent and gets nothing.
+- `env` lists the names of values the server needs. Until 6b there is nowhere to enter one, so such a connection does not start and
+  says why.
+- Unknown keys, anchors and too much nesting are refused, as in every file of Saffron's. One bad connection does not stop the others.
+
+## Acceptance criteria
+
+**What an agent is offered**
+- **AC-1** An agent named in `agents` is offered the connection's tools that are not `off`; every other agent, the title and commit
+  message calls and `command-finder` are offered none. In a workflow each step's own agent counts.
+- **AC-2** A repository's agent with the name of a granted one is offered nothing.
+- **AC-3** Tools are named by V6's rule (`<id>__<tool>`, 107 characters at most). The hub keeps the table; two that end up equal are
+  both left out.
+- **AC-4** Servers are started and asked for tools before the CLI starts, side by side, at most 10 seconds each. A late or failed one is
+  left out of that turn, and the thread says so in one line.
+- **AC-5** `init` must list all of Saffron's own tools and nothing that was not offered, or the turn fails closed as today. A connection's
+  tool that `init` leaves out is dropped from the turn, not a failure.
+- **AC-6** A tool whose schema breaks V6's simple rules is not offered. A server's `_meta` and `annotations` are never passed on.
+
+**Deciding a call**
+- **AC-7** A tool on `ask` shows the approval card: the connection, the tool, and its exact input with hidden characters made visible.
+  Answers: Allow once, Allow this tool in this thread, Deny. The call and its decision are stored before anything is sent.
+- **AC-8** Allow this tool in this thread is shown on the thread and can be taken back, as in feature 0031.
+- **AC-9** The switch and the grant are read again at each call: `off`, or a grant taken away, refuses the next call in a running turn.
+- **AC-10** A tool on `allow` whose description or schema differs from when it was first seen on `allow` asks, and the card says it changed.
+  Changing that connection in the file starts again from what is there then.
+- **AC-11** Allowing one tool, always or in a thread, covers no other tool, connection or command.
+
+**The server's process**
+- **AC-12** One process per connection, shared by threads, in its own session and an empty folder of its own. Its environment is `PATH`,
+  `HOME`, the user's name, language and time zone, and nothing else: no token, proxy setting or bridge value.
+- **AC-13** No process is left after Quit, a crash of Saffron or of the server. A server that ended is started again at the next turn that
+  needs it, not in a loop.
+- **AC-14** Its error output is read and thrown away. Its requests to use the model, ask the user or list folders are refused.
+- **AC-15** Changing or removing the connection in the file ends its process once no call is running.
+
+**Limits and results**
+- **AC-16** At most 4 MB a message, 100 tools a connection, 32 KB a schema, 4,096 characters a description, 30,000 characters a result (cut,
+  and said), 8 calls at once a connection, 10 minutes a call. Past a message's limit the connection ends with an error on its row.
+- **AC-17** The result reaches the agent as text from outside, fenced. An image or a file in a result is named, not passed on.
+- **AC-18** Stop ends the call and tells the server. A call cut off by a crash is not made again by itself.
+- **AC-19** The row shows the connection, the tool and whether it worked; opened, the input and result, both shown as text.
+
+**Secrets and logs**
+- **AC-20** The log holds a number for the connection, a code, sizes and times: no id, tool name, input, result, command or error text. The
+  library gets no logger. A mark put in each of these is looked for in every log.
+
+## Streams
+
+- **A, the file and the server:** the parser (`Saffron.Yaml`, Core), the process, the client and its limits, in a new project,
+  `src/Saffron.Mcp` (references Core only; the only place the library appears). AC-12 to AC-16, and the file.
+- **B, the turn:** the hub's tool list, the bridge, the spawn contract (14) and preflight, `init`. AC-1 to AC-6.
+- **C, the decision:** the permission engine, the card, the row, the thread's allowance, events and the log. AC-7 to AC-11, AC-17 to AC-20.
+
+A first; B on A; C on B. Each is reviewed; infosec reviews the whole. A test server of our own stands in for a real one. New words are
+provisional, from DQ-288 on.
+
+**Live, by hand:** the assistant runs a Semgrep scan of a small project from the installed app.
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A server's results are stored in the thread and can be about people |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | The server sees what an agent sends it |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Inputs and results go with the thread |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | A server the user adds may send what it gets anywhere |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It passes calls and results through |
+
+**Result:** PIA [0007](../privacy/0007-connections.md).
+
+## Risks
+
+R-092 (a server runs as the user) and R-093 (a server's text can steer an agent), for the owner after infosec's review.
