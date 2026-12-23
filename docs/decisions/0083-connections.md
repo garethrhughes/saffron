@@ -101,3 +101,13 @@ reading of what the owner already chose.
    is named with its project wherever it is shown.
 5. **The page starts a server only when the user presses something.** Opening it starts nothing and reads no secret (points 6 and 7).
 6. **Saffron edits only the lines of the connection the user changed** in `~/.saffron/connections.yml`, and never a file with a mistake in it.
+
+## Amendment 4 (owner, 2026-12-23): packages that change, and who can read a key
+
+Asked after the security review of 6b's design.
+
+1. **A project's command that fetches a package with no fixed version can be accepted, with a warning** (owner: "Warn me, let me accept"). A security
+   exception to point 2: the content is accepted once, but what it fetches can change without Saffron asking again. The question says so and
+   names the package. Refusing such a command was the other choice. Risk R-095.
+2. **Keys are offered, though other programs of the user's can normally read them while the server runs** (owner: "Yes, that's fine"). The page says so
+   where a key is entered. It adds to point 6: the keychain is still the only place Saffron keeps one.

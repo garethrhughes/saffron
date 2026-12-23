@@ -165,7 +165,8 @@ acceptance, the project's switches and the grants, for the owner to confirm.
 ## Risks
 
 R-092 and R-093 (accepted for 6a; R-092's trigger is a project's servers, so it goes to the owner again with stream C). R-095: an accepted file stays
-the same while the package its command fetches changes. A value can be read by other programs of the user's while its server runs (AC-13).
+the same while the package its command fetches changes. Accepted by the owner, 2026-12-23 ("Warn me, let me accept"). A value can be read by other programs
+of the user's while its server runs (AC-13): the owner's answer, the same day, "Yes, that's fine" (ADR 0083, amendment 4).
 
 **Known limit:** another program's change to the user's file between Saffron's last compare and the move is lost.
 
