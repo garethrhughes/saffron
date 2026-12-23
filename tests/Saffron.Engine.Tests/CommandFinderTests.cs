@@ -1,6 +1,7 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
+using Saffron.Core.Connections;
 using Saffron.Core.Projects;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
@@ -131,6 +132,23 @@ public sealed class CommandFinderTests : IAsyncDisposable
     }
 
     // --- what it is
+
+    /// <summary>Feature 0039: it has no connection, whatever the user's file says.</summary>
+    [Fact]
+    public async Task It_is_offered_no_connection_even_when_the_file_names_it()
+    {
+        await using FakeConnectionServers servers = new();
+        _fixture.ConnectionServers = _ => servers;
+        WorkflowFiles.Write(Path.Combine(HomeRoot, ConnectionsFile.FileName), "connections:\n  notes:\n    command: /opt/server\n    agents: [saffron:command-finder, home:command-finder, assistant, home:reviewer]\n");
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+
+        ThreadId thread = await StartWorkflowAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        _fixture.Provider.Requests.Select(request => request.ConnectionTools.Count).ShouldBe([0, 0, 1]);
+        servers.Asked.ShouldBe(["notes"]);
+    }
 
     [Fact]
     public async Task Its_turn_reads_only_and_is_sent_its_own_task_never_the_threads()

@@ -28,10 +28,10 @@ public sealed class FakeBridgeHub : IBridgeHub
         }
     }
 
-    public BridgeRun Open(RunId run, IBridgeHandler handler)
+    public BridgeRun Open(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        FakeBridgeRun opened = new(run, handler);
+        FakeBridgeRun opened = new(run, handler, tools ?? []);
         lock (_gate)
         {
             _runs.Add(opened);
@@ -60,13 +60,17 @@ public sealed class FakeBridgeRun : BridgeRun
     private readonly TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _revoked = new();
 
-    internal FakeBridgeRun(RunId run, IBridgeHandler handler)
+    internal FakeBridgeRun(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool> tools)
         : base(run, FakeBridgeHub.Endpoint)
     {
         Handler = handler;
+        Tools = tools;
     }
 
     public IBridgeHandler Handler { get; }
+
+    /// <summary>The connection tools its bridge would list (feature 0039).</summary>
+    public IReadOnlyList<OfferedTool> Tools { get; }
 
     /// <summary>The pid the adapter said the bridge's parent must be, or null before it said.</summary>
     public int? ExpectedParent { get; private set; }

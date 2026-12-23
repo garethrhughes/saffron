@@ -14,8 +14,8 @@ public sealed record McpServerOptions(TimeSpan ProgressInterval);
 
 /// <summary>
 /// The MCP subset the bridge speaks (feature 0003, section 2.3; departure Y-2): newline-delimited JSON-RPC 2.0 on
-/// standard input and output. It knows MCP, not the runtime: a <c>tools/call</c> of one of its tools (<c>approve</c>, and
-/// from slice 2e <c>run</c>) is forwarded to the hub with its name, its arguments exactly as sent and its <c>_meta</c>, and
+/// standard input and output. It knows MCP, not the runtime: a <c>tools/call</c> of one of its tools, or of one
+/// of the run's connection tools (feature 0039), is forwarded to the hub with its name, its arguments exactly as sent and its <c>_meta</c>, and
 /// the hub's text is returned as the tool's result. Every waiting call gets a progress notification each interval, so a
 /// command that runs long, or waits long for the user, is not given up on (S3 finding b; feature 0006, C-5). A request is
 /// always answered unless it was cancelled: one holding text that cannot be sent on is refused (issue #59), or the
@@ -177,7 +177,7 @@ public sealed class McpServer : IDisposable
                 await WriteResultAsync(id, McpResults.Initialize(_server, RequestedVersion(parameters)), McpJsonContext.Default.InitializeResult).ConfigureAwait(false);
                 return;
             case "tools/list":
-                await WriteResultAsync(id, McpResults.ToolsList(_server), McpJsonContext.Default.ToolsListResult).ConfigureAwait(false);
+                await WriteResultAsync(id, McpResults.ToolsList(_server, _hub.Tools), McpJsonContext.Default.ToolsListResult).ConfigureAwait(false);
                 return;
             case "ping":
                 await WriteAsync(id, writer =>
@@ -234,7 +234,7 @@ public sealed class McpServer : IDisposable
             || !parameters.TryGetProperty("name", out JsonElement name)
             || name.ValueKind != JsonValueKind.String
             || name.GetString() is not string tool
-            || !McpResults.IsTool(tool))
+            || !(McpResults.IsTool(tool) || _hub.Tools.Any(offered => string.Equals(offered.Name, tool, StringComparison.Ordinal))))
         {
             await WriteErrorAsync(id, InvalidParams, "unknown_tool").ConfigureAwait(false);
             return;

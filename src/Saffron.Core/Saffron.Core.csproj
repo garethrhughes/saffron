@@ -15,6 +15,8 @@
     <InternalsVisibleTo Include="Saffron.Sandbox.Tests" />
     <!-- Infosec over feature 0035, N-1: Saffron's git logs a remote's name drawn by Core's one rule for hidden characters. -->
     <InternalsVisibleTo Include="Saffron.Git" />
+    <!-- Feature 0039: the schemas Core lets through are tried on the installed CLI. -->
+    <InternalsVisibleTo Include="Saffron.Bridge.Tests" />
   </ItemGroup>
 
   <ItemGroup>

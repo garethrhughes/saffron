@@ -289,6 +289,27 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         return ValueTask.FromResult(CommandAnswer ?? new CommandReply("It loads.", IsError: false, Allowed: request.Verdict == ToolVerdict.Allowed));
     }
 
+    /// <summary>The connection tools Core was asked to call (feature 0039).</summary>
+    public List<PermissionRequest> ConnectionCalls { get; } = [];
+
+    /// <summary>The connection tools the adapter said its runtime did not take.</summary>
+    public List<string> Dropped { get; } = [];
+
+    /// <summary>The connection tools a run is opened with, as Core's host does.</summary>
+    public IReadOnlyList<OfferedTool> Offered { get; set; } = [];
+
+    public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken)
+    {
+        ConnectionCalls.Add(request);
+        return ValueTask.FromResult(CommandAnswer ?? new CommandReply("refused", IsError: true, Allowed: false));
+    }
+
+    public ValueTask DropConnectionToolsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken)
+    {
+        Dropped.AddRange(names);
+        return ValueTask.CompletedTask;
+    }
+
     public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {
         lock (Commands)
@@ -321,7 +342,7 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
     /// <summary>When set, opens runs in place of <see cref="Hub"/>: a test can hand back a run no bridge can claim.</summary>
     public IBridgeHub? OpenOn { get; set; }
 
-    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => (OpenOn ?? Hub).Open(run, handler);
+    public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => (OpenOn ?? Hub).Open(run, handler, Offered);
 
     public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken)
     {

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 using Saffron.Bridge.Protocol;
+using Saffron.Bridge.Protocol.Mcp;
 using Shouldly;
 using Xunit;
 
@@ -29,6 +30,7 @@ public sealed class FrameCodecTests
     {
         new HelloFrame(1, "Y2FwYWJpbGl0eQ"),
         new WelcomeFrame(1),
+        new ToolsFrame([new ToolDefinition("notes__find", "Finds", JsonElement.Parse("""{"type":"object","x":[1,null]}"""))]),
         new CallFrame(7, JsonElement.Parse("""{"tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"toolu_1"}"""), "approve"),
         new CancelFrame(7),
         new AnswerFrame(7, Text: """{"behavior":"allow"}""", Error: null),
@@ -60,7 +62,7 @@ public sealed class FrameCodecTests
         text.ShouldContain("""{"type":"call","id":9,"arguments":{"command":"ls"},"tool":"run","meta":{"k":"v"}}""");
         text.ShouldContain("""{"type":"answer","id":9,"text":"x","is_error":true}""");
         text.ShouldContain("""{"type":"answer","id":10,"text":"y"}""");
-        FrameCodec.Version.ShouldBe(2);
+        FrameCodec.Version.ShouldBe(3);
     }
 
     [Theory]

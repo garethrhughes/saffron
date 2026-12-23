@@ -176,7 +176,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
                         return (run, null);
                     }
 
-                    if (!definition.RunsAs(run.Definition))
+                    if (!run.Serves(definition))
                     {
                         // The turn asks for the connection as it is now, and there is one server for each at most.
                         run.Retire();
@@ -250,7 +250,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             {
                 run.End(ConnectionCodes.FileProblem);
             }
-            else if (read.Find(id) is ConnectionDefinition now ? now.RunsAs(run.Definition) : read.Explains(id))
+            else if (read.Find(id) is ConnectionDefinition now ? run.Serves(now) : read.Explains(id))
             {
                 run.Hold(read.Find(id) is null ? ConnectionCodes.FileProblem : null);
             }

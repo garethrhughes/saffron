@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Bridge.Protocol.Mcp;
 
 namespace Saffron.Bridge;
 
@@ -8,6 +9,9 @@ public readonly record struct HubAnswer(string? Text, string? Error, bool IsErro
 /// <summary>Where the bridge sends each <c>tools/call</c> (feature 0003, section 2.3): the in-app hub, or nothing when it is gone.</summary>
 public interface IHubLink
 {
+    /// <summary>The run's connection tools, whole before the runtime is answered at all (feature 0039). None when the hub was not reached.</summary>
+    IReadOnlyList<ToolDefinition> Tools => [];
+
     /// <summary>
     /// Forwards a call's arguments as the runtime sent them and waits for the hub's answer, however long that takes.
     /// Throws <see cref="HubUnavailableException"/> when the hub is gone or was never reached; cancelling

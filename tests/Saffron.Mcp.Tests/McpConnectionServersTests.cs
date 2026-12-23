@@ -349,6 +349,57 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         _fixture.Marks.Noted.ShouldBeEmpty();
     }
 
+    /// <summary>The owner, 2026-12-23: the user lets one server have one folder, and takes it back.</summary>
+    [Fact]
+    public async Task A_folder_agents_can_change_is_given_to_a_server_only_while_it_is_allowed()
+    {
+        string project = Path.Combine(_fixture.Home, "project");
+        string other = Path.Combine(_fixture.Home, "other");
+        Directory.CreateDirectory(project);
+        Directory.CreateDirectory(other);
+        _fixture.AgentFolderPaths.AddRange([project, other]);
+        string Allowing(params string[] folders) => _fixture.Connection("notes", project) + "    project_folders: [" + string.Join(", ", folders) + "]\n";
+        (await _fixture.StartAsync(project)).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+        _fixture.Marks.Noted.ShouldBeEmpty();
+
+        await _fixture.WriteAsync(Allowing(project, other));
+        (await _fixture.OfferAsync()).Problem.ShouldBeNull();
+        int pid = (await _fixture.FactsAsync()).GetProperty("pid").GetInt32();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        // One it was not started with is nothing to it.
+        await _fixture.WriteAsync(Allowing(project));
+        (await _fixture.OfferAsync()).Problem.ShouldBeNull();
+        (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
+
+        await _fixture.WriteAsync(Allowing(other));
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+        await server.EndedAsync(Patience.Limit);
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+    }
+
+    /// <summary>The user takes a folder back while the server is still being started: which folders it needs is not known yet.</summary>
+    [Fact]
+    public async Task A_folder_taken_back_while_a_server_starts_ends_it()
+    {
+        string project = Path.Combine(_fixture.Home, "project");
+        Directory.CreateDirectory(project);
+        _fixture.AgentFolderPaths.Add(project);
+        using StuckEnvironment held = new();
+        _fixture.EnvironmentAsRead = held;
+        await _fixture.WriteAsync(_fixture.Connection("notes", project) + $"    project_folders: [{project}]\n");
+        Task<ConnectionOffer> first = _fixture.OfferAsync();
+        await held.Asked.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.WriteAsync(_fixture.Connection("notes", project));
+        Task<ConnectionOffer> second = _fixture.OfferAsync();
+        held.Dispose();
+
+        (await second).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+        await first;
+        _fixture.Marks.There.ShouldBeEmpty();
+    }
+
     /// <summary>
     /// What a server starts by a name of its own is not Saffron's to check, so it finds none in a folder agents write in: <c>uvx</c>, at
     /// home in the user's own folder, took <c>python3</c> from a project's <c>.venv/bin</c>.

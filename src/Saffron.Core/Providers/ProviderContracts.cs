@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
@@ -162,6 +163,17 @@ public sealed record TurnTimeouts(TimeSpan Connect, TimeSpan Idle, TimeSpan Tool
     public static TurnTimeouts Default { get; } = new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(180), TimeSpan.FromMinutes(30));
 }
 
+/// <summary>
+/// A connection's tool as the model is told of it. <paramref name="Description"/> and <paramref name="InputSchema"/> are text from the
+/// connection's server: they go to the model as this tool's definition and nowhere else, not into a log, an event or words of Saffron's.
+/// </summary>
+/// <param name="Name">Core's name for it (<c>&lt;connection&gt;__&lt;tool&gt;</c>), at most 107 of <c>A-Z a-z 0-9 _ -</c>. An adapter may put its runtime's prefix before it.</param>
+public sealed record OfferedTool(string Name, string Description, JsonElement InputSchema)
+{
+    /// <summary>Without what the server wrote.</summary>
+    public override string ToString() => $"OfferedTool ({Name.Length} characters)";
+}
+
 public sealed record TurnRequest
 {
     public required RunId RunId { get; init; }
@@ -186,6 +198,13 @@ public sealed record TurnRequest
     /// before starting anything.
     /// </summary>
     public IReadOnlyList<string> GrantedTools { get; init; } = [];
+
+    /// <summary>
+    /// The tools of the user's connections the turn may use, beside <see cref="GrantedTools"/> (feature 0039, AC-3). Core's hub carries
+    /// each out: the adapter makes its runtime offer them and passes every call to <see cref="ITurnHost.CallConnectionToolAsync"/>.
+    /// Empty: no connection, and the turn is as it is without any.
+    /// </summary>
+    public IReadOnlyList<OfferedTool> ConnectionTools { get; init; } = [];
 
     /// <summary>The pinned program to start (R-020). An adapter that drives a program ends the turn RuntimeNotTrusted (<c>runtime_not_pinned</c>) when it is null.</summary>
     public RuntimePin? Runtime { get; init; }
@@ -293,6 +312,18 @@ public interface ITurnHost
     /// <param name="path">As the agent gave it; which paths are taken is Core's to say.</param>
     ValueTask<CommandReply> CheckFileAsync(PermissionRequest request, string path, CancellationToken cancellationToken) =>
         ValueTask.FromResult(new CommandReply(Permissions.PermissionMessages.NotGranted, IsError: true, Allowed: false));
+
+    /// <summary>
+    /// Decides a call of one of <see cref="TurnRequest.ConnectionTools"/> and, when it is allowed, makes it (feature 0039). Returns what
+    /// the agent is told. A name that is not one of this turn's is refused and nothing is sent; so is every call where a host has no
+    /// connections.
+    /// </summary>
+    /// <param name="request">Its tool by <see cref="OfferedTool.Name"/>, and the input exactly as the agent gave it.</param>
+    ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new CommandReply(Permissions.PermissionMessages.NotGranted, IsError: true, Allowed: false));
+
+    /// <summary>The runtime did not take these of <see cref="TurnRequest.ConnectionTools"/> (AC-5): a call of one is refused from here on, and the thread says so. Before anything the agent does.</summary>
+    ValueTask DropConnectionToolsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
     /// <summary>
     /// Issue #2: the absolute paths of the empty stubs the runtime makes in the working folder as it starts, each absent

@@ -109,6 +109,23 @@ public sealed class FakeTurn
         return this;
     }
 
+    /// <summary>Calls a connection's tool as the adapter does (feature 0039): the call on the stream, the host's answer, and it as the call's result.</summary>
+    public FakeTurn CallConnection(string callId, string tool, string input, List<CommandReply> replies)
+    {
+        Emit(new ToolCallStarted(callId, tool, ToolEffect.Other, string.Empty, input, ToolVerdict.Allowed));
+        Host(async (host, cancellationToken) =>
+        {
+            CommandReply reply = await host.CallConnectionToolAsync(
+                new PermissionRequest(callId, tool, ToolEffect.Other, string.Empty, input, ToolVerdict.Allowed, null, null, PermissionFlags.None), cancellationToken).ConfigureAwait(false);
+            lock (replies)
+            {
+                replies.Add(reply);
+            }
+        });
+        _steps.Add(new FromReply(callId, replies, _steps.OfType<FromReply>().Count()));
+        return this;
+    }
+
     /// <summary>The result of a check, from the reply it was given.</summary>
     internal sealed record FromReply(string CallId, List<CommandReply> Replies, int Index)
     {

@@ -43,6 +43,9 @@ internal sealed partial class ServerRun
     private Process? _process;
     private ProcessTree? _tree;
     private ServerTransport? _transport;
+
+    /// <summary>The entries of the connection's project folders this start needed; null until that is known.</summary>
+    private volatile IReadOnlyList<string>? _granted;
     private McpClient? _client;
 
     /// <summary>What this start's versions are made with, so none is another start's.</summary>
@@ -95,6 +98,13 @@ internal sealed partial class ServerRun
             }
         }
     }
+
+    /// <summary>
+    /// Whether this server is the one <paramref name="now"/> asks for: run in the same way, and given no folder of a project's that is no
+    /// longer allowed. One it was not started with is nothing to it, once that can be told.
+    /// </summary>
+    public bool Serves(ConnectionDefinition now) =>
+        now.RunsAs(Definition) && !(_granted ?? Definition.ProjectFolders).Except(now.ProjectFolders, StringComparer.Ordinal).Any();
 
     /// <summary>
     /// Sends no call, with <paramref name="code"/> as the reason, until it is told null: the file as it was last read has no use for this
@@ -433,9 +443,11 @@ internal sealed partial class ServerRun
             PrivateFiles.CreateDirectory(_host.Paths.ConnectionRoot);
             PrivateFiles.DeleteDirectoryOfAnother(folder);
             PrivateFiles.CreateDirectory(folder);
-            if (ProgramRule.AgentsCanChange(program, Definition.Arguments, folder, path, _host.Agents, _host.OpenRegular))
+            ProgramVerdict verdict = ProgramRule.Check(program, Definition.Arguments, Definition.ProjectFolders, folder, path, _host.Agents, _host.OpenRegular);
+            _granted = verdict.Granted;
+            if (verdict.Refusal is string refused)
             {
-                return ConnectionCodes.AgentsCanChange;
+                return refused;
             }
 
             _process = StartProcess(program, folder);

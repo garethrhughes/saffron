@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-23
 **Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build: stream A is built (see
-[As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)), not yet reviewed.
+[As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)) and reviewed; stream B is built (see
+[As built](#as-built-stream-b-the-turn-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED WITH EXCEPTION; fixed).
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -40,13 +41,17 @@ connections:
   same name is another agent and gets nothing.
 - `env` lists the names of values the server needs. Until 6b there is nowhere to enter one, so such a connection does not start and
   says why.
+- `project_folders` lists the folders in a project, a worktree or a Scratchpad this server may be given, as absolute paths, 64 at most
+  (ADR 0083, amendment 1). Without it a server that is given one does not start, and says what to add.
 - Unknown keys, anchors and too much nesting are refused, as in every file of Saffron's. One bad connection does not stop the others.
 
 ## Acceptance criteria
 
 **What an agent is offered**
 - **AC-1** An agent named in `agents` is offered the connection's tools that are not `off`; every other agent, the title and commit
-  message calls and `command-finder` are offered none. In a workflow each step's own agent counts.
+  message calls and `command-finder` are offered none. In a workflow each step's own agent counts. In a workflow that comes from a
+  project such an agent keeps its connections, but every call asks, also of a tool on `allow`; `off` stays off (owner, 2026-12-23, "Always ask
+  me"; ADR 0083, amendment 2).
 - **AC-2** A repository's agent with the name of a granted one is offered nothing.
 - **AC-3** Tools are named by V6's rule (`<id>__<tool>`, 107 characters at most). The hub keeps the table; two that end up equal are
   both left out.
@@ -166,6 +171,34 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
   older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
   room only for one that was written. `ServerTransportTests` holds this against the package.
 
+**Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1; confirmed the same day, once told what an agent could do
+through such a folder: "Yes, when I approve"):
+
+- *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
+  `folder_may_be_code` is for a folder no entry can allow, because of how the command is written. `agents_can_change` stays for a
+  program, a script, a file and a path that is not there.
+- *`Launchers`* names the interpreters, package runners and build tools, and the plain form of a few: `npx -y <package> …`,
+  `uvx --from <package> <command> …`, `node <script> …`, `python -m <module> …`. What follows the package or the script can be allowed.
+  `uv --directory <x> run …` is read too, with `<x>` as code, and `deno run --allow-read=<folder> <script>` can be allowed. With any other
+  option, every folder in the command is refused and can't be allowed: the command has to be written in a plain form. Refused on
+  purpose is `--registry=…`, which chooses where the code comes from. The same goes for a tool with no plain form: `npm`, `cargo`, `dotnet`, `dnx`,
+  `go`, `make`, `dx`, `pnx`, `pkgx`, and plain `uv`, `bun` and `deno`.
+- *A launcher named among another program's arguments* counts too, except as the value of `--language` or `--lang`. When it is in one
+  argument with more words (`--command "npx -y"`), every argument after it may be code. A folder is no launcher, whatever its name
+  (`~/code/go`).
+- *Where the entries come from:* each tool's own documentation, help or source. Not checked, as none was at hand: that `zsh`, `ksh`,
+  `mksh`, `ash` and `doas` run the file or command that is their first word. No option of theirs is read, so with one, everything is refused.
+- *A repository's address* (`git+file://…`) is decoded and read as the folder it names. One below a project with a revision after
+  it (`git+file:///project/repo@main`) is refused and can't be allowed. A path with a space in it is found inside a list too.
+- *An argument with several paths* (`/project:/data`) needs an entry for each folder. A path that is there is taken whole, with the spaces and
+  commas in it, up to 32 of them; one with more is refused. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
+  file of that name, the next start is refused.
+- *Taking a folder back* ends the server only if it was started with it. Writing the entry in another way counts as taking it back.
+  New calls are refused at once, and the server ends when a call already running does, within ten minutes.
+
+**What 6b must do** (from the security review): once a value can be entered for a name under `env:`, one that leads into a folder agents
+can change goes through `ProgramRule` as code, since `PYTHONPATH` or `NODE_OPTIONS` there would run an agent's file.
+
 **What streams B and C must do** (from the security review):
 
 - B offers only what this exact agent, with its root, was granted; a tool that is off is left out.
@@ -174,7 +207,7 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - B applies V6's schema rules and a limit on the total size (the policy argument holds at most 128 KB), and never sends
   `tools/list_changed`.
 - B: the hub refuses any name that is not in this turn's table.
-- B writes the changelog entry: until an agent is offered a tool there is nothing to see.
+- C writes the changelog entry: until a call can be made there is nothing to use.
 - C reads the grant and the switch again after the answer, just before sending, as `CallAsync`'s `refusal`; stores the call before it sends it; and sends exactly what
   the card showed.
 - C fences the whole result, with `CutNotice` outside the fence.
@@ -183,12 +216,71 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - 6b: `Definition` covers the names under `env` once their values can be entered.
 - Neither logs a problem's reason or gives it to an agent.
 
+**And, for C** (from the security review of stream B):
+
+- In a project's workflow every call asks (ADR 0083, amendment 2). The table gives the switch already worked out; a switch read again goes
+  through `ConnectionGrant.Effective` too. No thread allowance skips the question there, and none is offered on that card.
+- Read the grant again for `ConnectionGrant.Agent`, never for the thread's agent of the moment, which can be the next step's.
+- A connection's tool never goes in `granted` and never gets the effect Reads or Writes: `PermissionEngine` allows those without asking.
+  Today's effect, Other, is denied there.
+- A workflow's steps share a turn. Under the thread's lock, check that the turn is the current one, not cancelled, and the thread not deleted;
+  and honour the call's own token.
+- Show, store and send the bridge's `InputJson` (`ConnectionToolCall`), never the stream's copy, which can differ.
+- `tool_call` has the verdict `allowed` for a refused call, and no `decision` event is written yet: C writes one.
+- `refusal` returns null or one of `ConnectionCodes`, nothing else.
+
 **Known limits:** Saffron cannot tell what a program loads by itself, as `python -m x` does, nor what it reads from its own settings
 (R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
 A flood of 4 MB messages costs 1 to 2 GB of memory while it is read; it is not a leak. A server's `PATH` is settled when it starts, so one
-that runs keeps it when a project is added afterwards.
+that runs keeps it when a project is added afterwards. A link in your `PATH` that leads into a project is not looked for, and a server
+already running when you add a project is not checked again until it next starts. A tool `Launchers` does not name is not known to run code
+from a folder it is given (`docker build <folder>`). A server given a folder may run what it finds there, as git does. A folder below a project can be changed for a link after the check and before the
+server opens it. A folder that holds a project, as `~/code`, is not asked about.
+
+## As built: stream B, the turn (2026-12-23)
+
+A granted agent is offered its connections' tools. **No call reaches a server yet**: each is refused, whatever its switch, with one
+fixed sentence, until stream C.
+
+- *Who* (`ThreadEngine.Connections.cs`, `TurnConnections.GrantedTo`): an agent is its name and the root its copy came from. With no
+  agent it is the assistant. A project's agent, `command-finder` and an agent whose copy can't be read have none. The title and commit
+  message calls carry none.
+- *Whose workflow:* the table keeps the agent the tools were offered to and whether the workflow came from the project (`ConnectionGrant`), and
+  holds `ask` for `allow` there.
+- *Before the CLI starts* (`TurnConnections.Choose`): `OfferAsync` for the granted ids only; without one no server is asked and the turn
+  is as before. Left out and counted: a schema or name no runtime takes, two equal names (one that is off counts for this), a name of the
+  bridge's own, a schema nested deeper than 32 or with a hidden character anywhere in it, and what is past 500 tools or 256 KiB of names, descriptions and schemas in a turn. 500 of the
+  longest names keep the policy argument under Linux's 128 KB. A tool that is off is left out and not counted.
+- *Hidden characters* in a description become U+FFFD (a line end and a tab stay; `\r\n` becomes `\n`). `Definition` stays that of the server's
+  own text. In a schema one can't be replaced without changing a name or value, so the tool is left out; this also takes out a schema with a joined emoji.
+- *What the thread says* is an event, `connection_left_out` (the connection's id, a code, a number), and one row. A connection that was
+  late or failed is said every turn. Tools left out, and a file with a problem, are said once in a thread until that changes, or Saffron
+  is restarted; a turn the connection was late for changes nothing. If the servers can't be asked at all, each connection is `unavailable` and the
+  turn goes on. The file's line is only for an agent that could have a connection.
+- *Between Core and the provider:* `TurnRequest.ConnectionTools` (`OfferedTool`: name, description, schema), `ITurnHost.CallConnectionToolAsync`
+  and `DropConnectionTools`. Only the adapter knows the CLI's names.
+- *The bridge* gets the turn's tools in a frame of its own right after the welcome (frame protocol 3), before the CLI is answered at all.
+  It never sends `tools/list_changed`. The hub refuses a name that is not in the run's list; Core's table, `ConnectionToolTable`, does again, and says which
+  connection, tool, definition, version and switch a name is.
+- *Spawn contract 14:* the tools are allowed by name in the policy, never in `--tools`. `init` must list all of Saffron's own tools and
+  nothing that was not offered. A connection's tool it lacks is dropped from the turn, and the
+  thread says how many of the connection's tools are left out in all, in a second row when some were left out before. That thread is not offered
+  the tool again until it is described in another way or Saffron is restarted. The CLI's own schema check is not copied. An agent with a connection and no tools of its own gets the
+  bridge. The preflight offers none: a tool the CLI does not take is dropped, not failed, so there is nothing to prove.
+- *An input* with a key twice, half a character, or that is not an object is refused before Core is asked.
+- *Logs:* counts, bytes, codes and times (events 1310 to 1313, 4027).
+
+**The seam for stream C:** `ThreadEngine.DecideConnectionCallAsync(entry, turn, stepExecutionId, grant, call)`: whose turn it was, the call's id, the `ConnectionTool` (connection,
+tool, definition, version), the switch as it counted when the turn began and the exact input. It is the only place that would call `CallAsync`.
+
+**Provisional words:** DQ-289 "Connection notes left out." and the code's sentence; DQ-290 "Connection notes: 2 of its tools aren't offered.";
+DQ-291 "The connections file has a problem, so a connection may be missing."; DQ-292 "Saffron can't use a connection's tools yet. Nothing was
+sent."; DQ-293 "Saffron could not read this request. Nothing was sent."; DQ-294 the row (the warn triangle, the sentence, the time).
+
+**Differs from the brief:** the changelog entry is held for stream C, as nothing can be used yet. A turn waits up to 10 seconds for a late
+server and the thread only says Working meanwhile. A server's descriptions and schemas go to the model's provider with the turn.
 
 ## Privacy screening
 
@@ -204,4 +296,5 @@ that runs keeps it when a project is added afterwards.
 
 ## Risks
 
-R-092 (a server runs as the user) and R-093 (a server's text can steer an agent), for the owner after infosec's review.
+R-092 (a server runs as the user): accepted by the owner, 2026-12-23. R-093 (a server's text can steer an agent): open, for the owner after
+infosec's review.

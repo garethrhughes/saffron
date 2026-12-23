@@ -1400,6 +1400,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             case AskedAgainItem asked:
                 yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));
                 break;
+            case ConnectionLeftOutItem left:
+                yield return new ConnectionLeftOutRow(left.Seq, left.Text, RunSentences.ClockTime(left.At, _services.Time.LocalTimeZone));
+                break;
             case StepHeaderItem step:
                 yield return NewestStep(new StepHeaderRow(step));
                 break;

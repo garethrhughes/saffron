@@ -208,6 +208,6 @@ public sealed class TitleCallTests : IDisposable
 
         await CallAsync();
 
-        _fixture.Provider.RuntimeContractVersion.ShouldBe(13);
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(14);
     }
 }

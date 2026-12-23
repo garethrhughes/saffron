@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Saffron.Bridge.Protocol.Mcp;
@@ -35,10 +36,11 @@ public sealed record InputSchema(
     [property: JsonPropertyName("properties")] IReadOnlyDictionary<string, SchemaProperty> Properties,
     [property: JsonPropertyName("required")] IReadOnlyList<string> Required);
 
+/// <param name="InputSchema">As it is written: a connection's tool has its server's own (feature 0039), so no shape of Saffron's could hold it.</param>
 public sealed record ToolDefinition(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("description")] string Description,
-    [property: JsonPropertyName("inputSchema")] InputSchema InputSchema);
+    [property: JsonPropertyName("inputSchema")] JsonElement InputSchema);
 
 public sealed record ToolsListResult(
     [property: JsonPropertyName("tools")] IReadOnlyList<ToolDefinition> Tools,
@@ -112,7 +114,7 @@ public static class McpResults
     private const string StringType = "string";
 
     /// <summary>What the permission tool is told it receives: the runtime's own shape (S3, V2b-1).</summary>
-    private static readonly InputSchema ApproveInput = new(
+    private static readonly JsonElement ApproveInput = Written(new(
         ObjectType,
         new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
         {
@@ -120,10 +122,10 @@ public static class McpResults
             ["input"] = new(ObjectType),
             ["tool_use_id"] = new(StringType),
         },
-        ["tool_name", "input"]);
+        ["tool_name", "input"]));
 
     /// <summary>What <see cref="RunTool"/> takes: Bash's own fields, less the two the sandbox does not have, and Saffron's <c>network</c> (feature 0024).</summary>
-    private static readonly InputSchema RunInput = new(
+    private static readonly JsonElement RunInput = Written(new(
         ObjectType,
         new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
         {
@@ -134,17 +136,22 @@ public static class McpResults
             // Feature 0024, AC-1: optional; the user approves each such run, and description says why.
             ["network"] = new("boolean", "Ask the user to run this one command with the network (for example, to install packages)"),
         },
-        ["command"]);
+        ["command"]));
 
     /// <summary>What <see cref="CheckTool"/> takes (feature 0038, AC-7).</summary>
-    private static readonly InputSchema CheckInput = new(
+    private static readonly JsonElement CheckInput = Written(new(
         ObjectType,
         new Dictionary<string, SchemaProperty>(StringComparer.Ordinal)
         {
             ["path"] = new(
                 StringType, "Relative to the working folder: .saffron/agents/<name>.md, .saffron/workflows/<name>.yml, .saffron/skills/<name>/SKILL.md or .saffron/commands.yml"),
         },
-        ["path"]);
+        ["path"]));
+
+    private static readonly ToolDefinition[] Own =
+    [
+        new(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new(RunTool, RunDescription, RunInput), new(CheckTool, CheckDescription, CheckInput),
+    ];
 
     private static readonly ServerCapabilities Tools = new(new ToolsCapability());
 
@@ -157,19 +164,26 @@ public static class McpResults
         new(requested is not null && SupportedVersions.Contains(requested, StringComparer.Ordinal) ? requested : ProtocolVersion, Tools, server);
 
     /// <summary>The bridge's three tools: the permission tool, the command tool (slice 2e) and the file check (feature 0038). The runtime's policy decides which the model sees.</summary>
-    public static ToolsListResult ToolsList(ServerInfo server) =>
-        new(
-            [new ToolDefinition(ApproveTool, "Asks Saffron whether a tool call may run.", ApproveInput), new ToolDefinition(RunTool, RunDescription, RunInput), new ToolDefinition(CheckTool, CheckDescription, CheckInput)],
-            Complete, new ResultMeta(server));
+    public static ToolsListResult ToolsList(ServerInfo server) => ToolsList(server, []);
 
-    /// <summary>The bridge's tool names.</summary>
+    /// <summary>The same, and after them the run's connection tools (feature 0039). One that has the name of a tool of the bridge's own is left out.</summary>
+    public static ToolsListResult ToolsList(ServerInfo server, IReadOnlyList<ToolDefinition> offered)
+    {
+        ArgumentNullException.ThrowIfNull(offered);
+        return new([.. Own, .. offered.Where(tool => !IsTool(tool.Name))], Complete, new ResultMeta(server));
+    }
+
+    /// <summary>The names of the bridge's own tools.</summary>
     public static bool IsTool(string name) => name is ApproveTool or RunTool or CheckTool;
 
     /// <summary>A tool result whose one text block is <paramref name="text"/>, the hub's answer as given; <paramref name="isError"/> marks a failed call.</summary>
     public static CallToolResult CallText(ServerInfo server, string text, bool isError = false) => new([new TextContent(TextType, text)], Complete, new ResultMeta(server), isError);
+
+    private static JsonElement Written(InputSchema schema) => JsonSerializer.SerializeToElement(schema, McpJsonContext.Default.InputSchema);
 }
 
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSerializable(typeof(InputSchema))]
 [JsonSerializable(typeof(DiscoverResult))]
 [JsonSerializable(typeof(InitializeResult))]
 [JsonSerializable(typeof(ToolsListResult))]

@@ -852,9 +852,9 @@ public sealed class BridgedTurnTests : IDisposable
     /// <summary>Opens on the fake hub, then plays a bridge that claimed the run and was lost before the CLI wrote a line.</summary>
     private sealed class ClaimedThenLostHub(FakeBridgeHub hub) : IBridgeHub
     {
-        public BridgeRun Open(RunId run, IBridgeHandler handler)
+        public BridgeRun Open(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null)
         {
-            FakeBridgeRun opened = (FakeBridgeRun)hub.Open(run, handler);
+            FakeBridgeRun opened = (FakeBridgeRun)hub.Open(run, handler, tools);
             opened.Claim();
             opened.LoseBridge();
             return opened;

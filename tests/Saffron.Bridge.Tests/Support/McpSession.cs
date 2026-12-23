@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
 using Saffron.Bridge;
+using Saffron.Bridge.Protocol.Mcp;
 
 namespace Saffron.Bridge.Tests.Support;
 
@@ -105,6 +106,8 @@ internal sealed class McpSession : IAsyncDisposable
 /// <summary>A hub the test answers by hand: each call waits until the test completes it.</summary>
 internal sealed class ScriptedHub : IHubLink
 {
+    public IReadOnlyList<ToolDefinition> Tools { get; init; } = [];
+
     private readonly Channel<PendingCall> _arrived = Channel.CreateUnbounded<PendingCall>();
 
     public async Task<PendingCall> NextCallAsync()

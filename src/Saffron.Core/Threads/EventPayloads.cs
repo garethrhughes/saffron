@@ -90,10 +90,16 @@ public static class EventKinds
     public const string WorktreeKept = "worktree_kept";
 
     /// <summary>
-    /// The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7), a push's (feature 0035, AC-11), and a pull
-    /// request's opening and its merge watch's end (feature 0036, AC-8 and AC-12).
+    /// A connection, or some of its tools, a turn went without (feature 0039, AC-6): the user's name for it, a code of Saffron's and how
+    /// many tools. Never anything its server wrote.
     /// </summary>
-    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade, BranchPushed, PullRequestOpened, WorktreeRemovedAfterMerge, WorktreeKept];
+    public const string ConnectionLeftOut = "connection_left_out";
+
+    /// <summary>
+    /// The kinds the thread view draws a row for: a commit's row too (feature 0020, AC-7), a push's (feature 0035, AC-11), and a pull
+    /// request's opening and its merge watch's end (feature 0036, AC-8 and AC-12), and a connection a turn went without (feature 0039, AC-6).
+    /// </summary>
+    public static IReadOnlyList<string> Items { get; } = [Message, Error, ToolCall, CommitMade, BranchPushed, PullRequestOpened, WorktreeRemovedAfterMerge, WorktreeKept, ConnectionLeftOut];
 }
 
 /// <summary>A <c>tool_result</c>'s outcome. <see cref="Interrupted"/> is written by Core for a call still open when its turn ended.</summary>
@@ -601,6 +607,12 @@ public sealed record PendingDeletion(
 /// </summary>
 public sealed record PendingWorkspace(string ProjectId, string CommonDirectory, string Path, string Branch);
 
+/// <summary>A <c>connection_left_out</c> event (feature 0039, AC-6).</summary>
+/// <param name="Connection">The user's name for the connection; null when the whole file has a problem.</param>
+/// <param name="Code">One of <c>ConnectionCodes</c>, or <c>tools_left_out</c>.</param>
+/// <param name="Tools">How many tools; null when that is not what was left out, or not known.</param>
+public sealed record ConnectionLeftOutPayload(string? Connection, string Code, int? Tools = null);
+
 /// <summary>The value of a <c>provider.&lt;id&gt;.auth</c> setting.</summary>
 public sealed record AuthSetting(string Status, long At);
 
@@ -617,6 +629,7 @@ public sealed record AuthSetting(string Status, long At);
 [JsonSerializable(typeof(WorktreeRemovedPayload))]
 [JsonSerializable(typeof(WorktreeKeptPayload))]
 [JsonSerializable(typeof(ReviewWaivedPayload))]
+[JsonSerializable(typeof(ConnectionLeftOutPayload))]
 [JsonSerializable(typeof(WorkflowCursor))]
 [JsonSerializable(typeof(ConditionPayload))]
 [JsonSerializable(typeof(SkippedPayload))]

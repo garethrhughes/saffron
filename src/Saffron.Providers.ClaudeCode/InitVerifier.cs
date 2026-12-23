@@ -19,7 +19,9 @@ namespace Saffron.Providers.ClaudeCode;
 /// exactly the bridge, connected; the hub must also have a verified claim, which the adapter checks beside this. Slice 2e
 /// (feature 0006, section 3.6): <c>tools</c> is the CLI's set, the file tools and the bridge's <c>run</c>
 /// (<see cref="SpawnContract.CliToolsFor"/>), and <c>sandbox_enabled</c> is no longer checked: with no Bash the CLI's
-/// sandbox guards nothing, and every command runs in Saffron's own.
+/// sandbox guards nothing, and every command runs in Saffron's own. Contract 14 (feature 0039): beside that set <c>tools</c> may
+/// hold the connection tools the turn was offered. One that is missing is no mismatch: the CLI leaves out, with no word, a tool whose
+/// schema it does not take, and the adapter drops it from the turn.
 /// </summary>
 public static class InitVerifier
 {
@@ -36,23 +38,24 @@ public static class InitVerifier
     public const string PermissionMode = "default";
 
     /// <summary>The name of the first field that is not as it must be, or null when the session may start.</summary>
-    /// <param name="grantedTools">The CLI's names for the turn's tools (<see cref="SpawnContract.CliToolsFor"/>): <c>init.tools</c> must hold exactly these, in any order.</param>
-    public static string? FirstMismatch(InitLine init, string expectedWorkingDirectory, string expectedSessionId, IReadOnlyCollection<string> grantedTools)
+    /// <param name="grantedTools">The CLI's names for the turn's tools (<see cref="SpawnContract.CliToolsFor"/>): <c>init.tools</c> must hold every one of these, in any order, and beside them only what is in <paramref name="offered"/>.</param>
+    /// <param name="offered">The CLI's names for the turn's connection tools (<see cref="SpawnContract.CliNamesOf"/>); null for none.</param>
+    public static string? FirstMismatch(InitLine init, string expectedWorkingDirectory, string expectedSessionId, IReadOnlyCollection<string> grantedTools, IReadOnlyCollection<string>? offered = null)
     {
         ArgumentNullException.ThrowIfNull(init);
         ArgumentNullException.ThrowIfNull(grantedTools);
         // Feature 0003, section 3.4: with tools, exactly the bridge, connected; with none, no server at all.
         // The CLI's own StructuredOutput (feature 0008) comes with a schema, not with the bridge.
-        bool bridged = grantedTools.Any(tool => tool != SpawnContract.StructuredOutputTool);
+        bool bridged = grantedTools.Any(tool => tool != SpawnContract.StructuredOutputTool) || offered is { Count: > 0 };
         if (init.McpServers is null || (bridged ? !IsOnlyTheBridge(init.McpServers) : init.McpServers.Count != 0))
         {
             return "mcp_servers";
         }
 
-        // Exactly the granted set: no extra name, none missing, no name twice. A field that is missing or is not
+        // Exactly the granted set, but for the connection tools offered: no other name, none missing, no name twice. A field that is missing or is not
         // a list of strings is not a list known to hold only these.
-        if (init.Tools is null || init.Tools.Count != grantedTools.Count || !init.Tools.ToHashSet(StringComparer.Ordinal).SetEquals(grantedTools)
-            || init.Tools.Distinct(StringComparer.Ordinal).Count() != init.Tools.Count)
+        if (init.Tools is null || init.Tools.Distinct(StringComparer.Ordinal).Count() != init.Tools.Count || !grantedTools.All(tool => init.Tools.Contains(tool, StringComparer.Ordinal))
+            || !init.Tools.All(tool => grantedTools.Contains(tool, StringComparer.Ordinal) || offered?.Contains(tool, StringComparer.Ordinal) == true))
         {
             return "tools";
         }

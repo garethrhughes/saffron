@@ -22,6 +22,12 @@
     <ProjectReference Include="..\..\src\Saffron.Git\Saffron.Git.csproj" />
     <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
     <ProjectReference Include="..\..\src\Saffron.UI\Saffron.UI.csproj" />
+    <!-- Feature 0039, stream B: a turn with a real server behind its connection. -->
+    <ProjectReference Include="..\..\src\Saffron.Mcp\Saffron.Mcp.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Stream A's test server, which stays one file. -->
+    <None Include="..\Saffron.Mcp.Tests\Servers\server.py" Link="Servers\server.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- Feature 0037: the view models on the real engine. The UI thread's stand-in is shared as source, so that it stays one file. -->

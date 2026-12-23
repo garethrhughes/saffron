@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
+using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
@@ -1550,7 +1551,11 @@ internal sealed partial class ThreadEngine(
                     TurnStarted(logger, request.Session is ResumeSession, request.ModelAlias);
                     turn.CommandPolicy = CommandPolicyFor(entry, folder.WorkingDirectory, folder.Kind, folder.WriteProtected, folder.GitDirectory, folder.GitWorkTree, folder.CommonDirectory, folder.ReferencesElsewhere);
                     turn.WorkingFolder = (folder.WorkingDirectory, folder.Kind);
-                    TurnHost host = new(this, entry, turn, request.GrantedTools, stepExecutionId);
+
+                    // Feature 0039: the servers are ready, or left out, before the provider starts: a runtime reads its tools once.
+                    ConnectionToolTable connections = await OfferConnectionsAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
+                    request = request with { ConnectionTools = connections.Offered };
+                    TurnHost host = new(this, entry, turn, request.GrantedTools, connections, stepExecutionId);
                     (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
                     for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
                     {
@@ -1572,14 +1577,14 @@ internal sealed partial class ThreadEngine(
                         // Review 0001, 3b n5: a stop that landed as the reply ended asks nothing again.
                         turn.Token.ThrowIfCancellationRequested();
                         (step, RunId next) = await AskAgainAsync(entry, turn, step, check.Problems, attempt + 1).ConfigureAwait(false);
-                        request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems) };
+                        request = request with { RunId = next, Session = new ResumeSession(session), UserMessage = AskAgainText(check.Problems), ConnectionTools = connections.Offered };
 
                         // Review 0001, 3b m2: the caller opens it again to write the turn's end, so its end and failure log under this step.
                         runId = next;
                         attemptScope?.Dispose();
                         attemptScope = Scope(entry.Id, next, step);
                         TurnStarted(logger, resumed: true, request.ModelAlias);
-                        (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, step), step).ConfigureAwait(false);
+                        (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, connections, step), step).ConfigureAwait(false);
                         characters += more;
                     }
                 }

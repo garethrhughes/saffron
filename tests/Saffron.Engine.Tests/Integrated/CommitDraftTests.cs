@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
 using Saffron.Contracts.Commits;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Connections;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -34,6 +36,11 @@ public sealed class CommitDraftTests : IAsyncDisposable
     [Fact]
     public async Task The_draft_is_the_reply_of_one_call_with_no_tools_on_the_small_model()
     {
+        // Feature 0039: the thread's own turn has a connection, and the draft's call none.
+        await using FakeConnectionServers servers = new();
+        Fixture.HomeDirectory = Path.Combine(Fixture.Root, "home");
+        Fixture.ConnectionServers = _ => servers;
+        WorkflowFiles.Write(Path.Combine(Fixture.HomeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName), "connections:\n  notes:\n    command: /opt/server\n    agents: [assistant]\n");
         ThreadId thread = await ChangedAsync();
         int before = Fixture.Provider.Requests.Count;
         Fixture.Provider.Enqueue(FakeTurn.Reply(Drafted));
@@ -44,6 +51,9 @@ public sealed class CommitDraftTests : IAsyncDisposable
         Fixture.Provider.Requests.Count.ShouldBe(before + 1);
         TurnRequest request = Fixture.Provider.Requests[^1];
         request.GrantedTools.ShouldBeEmpty();
+        request.ConnectionTools.ShouldBeEmpty();
+        Fixture.Provider.Requests[^2].ConnectionTools.Count.ShouldBe(1);
+        servers.Asked.ShouldBe(["notes"]);
         request.ModelAlias.ShouldBe(Fixture.Provider.SmallModelAlias);
         request.Session.ShouldBeOfType<NewSession>();
         request.OutputSchema.ShouldBeNull();

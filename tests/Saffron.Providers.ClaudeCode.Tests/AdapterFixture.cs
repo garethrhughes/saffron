@@ -274,6 +274,7 @@ public sealed class AdapterFixture : IDisposable
             yield return use.Name == SpawnContract.RunTool
                 ? ("run", input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
                 : use.Name == SpawnContract.CheckTool ? ("check_saffron_file", input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
+                : use.Name.StartsWith(SpawnContract.BridgeToolPrefix, StringComparison.Ordinal) ? (use.Name[SpawnContract.BridgeToolPrefix.Length..], input, $$"""{"claudecode/toolUseId":{{JsonSerializer.Serialize(use.Id)}}}""")
                 : ("approve", $$"""{"tool_name":{{JsonSerializer.Serialize(use.Name)}},"input":{{input}},"tool_use_id":{{JsonSerializer.Serialize(use.Id)}}}""", null);
         }
     }

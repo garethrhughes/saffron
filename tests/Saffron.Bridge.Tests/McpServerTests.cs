@@ -62,6 +62,26 @@ public sealed class McpServerTests
         reply["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run", "check_saffron_file"]);
     }
 
+    /// <summary>Feature 0039, AC-3: the run's connection tools are listed and called by name; a name that is neither theirs nor the bridge's is not sent on.</summary>
+    [Fact]
+    public async Task A_connections_tool_is_listed_and_its_call_forwarded_and_no_other_name_is()
+    {
+        ScriptedHub hub = new() { Tools = [new ToolDefinition("notes__find", "Finds", JsonElement.Parse("""{"type":"object"}"""))] };
+        await using McpSession session = new(hub);
+
+        await session.SendAsync(McpSession.Request("0", "tools/list"));
+        (await session.ReceiveAsync())["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run", "check_saffron_file", "notes__find"]);
+
+        await session.SendAsync(McpSession.Request("1", "tools/call", """{"name":"notes__Find","arguments":{}}"""));
+        (await session.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("unknown_tool");
+
+        await session.SendAsync(McpSession.Request("2", "tools/call", """{"name":"notes__find","arguments":{"q":"x"}}"""));
+        ScriptedHub.PendingCall call = await hub.NextCallAsync();
+        call.Answer.SetResult(new HubAnswer("found", null));
+        await session.ReceiveAsync();
+        (call.Tool, call.ArgumentsJson).ShouldBe(("notes__find", """{"q":"x"}"""));
+    }
+
     [Fact]
     public async Task Ping_is_answered_with_an_empty_result()
     {

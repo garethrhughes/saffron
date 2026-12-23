@@ -104,6 +104,12 @@ public sealed class ConnectionsFileTests
     [InlineData("  bad:\n    command: x\n    agents: ['home:../x']\n", 6, "bad")]
     [InlineData("  bad:\n    command: x\n    agents: ['Assistant']\n", 6, "bad")]
     [InlineData("  bad:\n    command: x\n    env: [A B]\n", 6, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders: /p\n", 6, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders:\n      - /p\n      - p\n", 8, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders: ['~/p']\n", 6, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders: ['']\n", 6, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders: [\"/p\\0\"]\n", 6, "bad")]
+    [InlineData("  bad:\n    command: x\n    project_folders: [[/p]]\n", 6, "bad")]
     [InlineData("  bad:\n    command: x\n    env: ['A=B']\n", 6, "bad")]
     public void A_bad_connection_is_a_problem_at_its_line_and_the_others_are_read(string more, int line, string? id)
     {
@@ -176,6 +182,8 @@ public sealed class ConnectionsFileTests
     [InlineData("tools", ConnectionsFile.MaxTools)]
     [InlineData("agents", ConnectionsFile.MaxAgents)]
     [InlineData("env", ConnectionsFile.MaxEnvironmentNames)]
+    [InlineData("project_folders", ConnectionsFile.MaxProjectFolders)]
+    [InlineData("a project folder's length", ConnectionsFile.MaxCommandLength)]
     [InlineData("an argument's length", ConnectionsFile.MaxArgumentLength)]
     [InlineData("a command's length", ConnectionsFile.MaxCommandLength)]
     public void Each_limit_of_one_connection_holds(string of, int most)
@@ -185,6 +193,8 @@ public sealed class ConnectionsFileTests
             "tools" => "    command: x\n    tools:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      t{index}: off\n")),
             "agents" => "    command: x\n    agents:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      - home:a{index}\n")),
             "env" => "    command: x\n    env:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      - A{index}\n")),
+            "project_folders" => "    command: x\n    project_folders:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      - /p{index}\n")),
+            "a project folder's length" => "    command: x\n    project_folders: [/" + new string('a', count - 1) + "]\n",
             "an argument's length" => "    command: x\n    args: [" + new string('a', count) + "]\n",
             _ => "    command: " + new string('a', count) + "\n",
         };
@@ -192,6 +202,15 @@ public sealed class ConnectionsFileTests
         Parse("connections:\n  a:\n" + Settings(most)).Problems.ShouldBeEmpty();
         ConnectionsRead over = Parse("connections:\n  a:\n" + Settings(most + 1));
         (over.Connections.Count, over.Problems.ShouldHaveSingleItem().Id).ShouldBe((0, "a"));
+    }
+
+    [Fact]
+    public void Project_folders_are_read_as_written_each_once_and_their_problem_repeats_none()
+    {
+        AfterAGoodOne("    project_folders: [/home/me/notes, '/home/me/my code/', /home/me/notes]\n").Connections[0].ProjectFolders.ShouldBe(["/home/me/notes", "/home/me/my code/"]);
+        AfterAGoodOne(string.Empty).Connections[0].ProjectFolders.ShouldBeEmpty();
+
+        AfterAGoodOne("  bad:\n    command: x\n    project_folders: [canary/5150]\n").Problems.ShouldHaveSingleItem().Reason.ShouldNotContain("canary");
     }
 
     [Fact]

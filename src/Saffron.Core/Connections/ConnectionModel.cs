@@ -34,6 +34,9 @@ public sealed record ConnectionDefinition(
     IReadOnlyList<ConnectionAgent> Agents,
     IReadOnlyList<string> EnvironmentNames)
 {
+    /// <summary>The folders agents can change that the user lets this server be given, as absolute paths (ADR 0083, amendment 1).</summary>
+    public IReadOnlyList<string> ProjectFolders { get; init; } = [];
+
     /// <summary>What <paramref name="tool"/> is set to; <see cref="ConnectionSwitch.Ask"/> when the file does not name it.</summary>
     public ConnectionSwitch SwitchOf(string tool) => Tools.GetValueOrDefault(tool, ConnectionSwitch.Ask);
 
@@ -67,6 +70,9 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
 {
     /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
     public bool AgentsCanWrite { get; init; }
+
+    /// <summary>With <see cref="AgentsCanWrite"/>: there is no file, so nobody misses a connection.</summary>
+    public bool IsMissing { get; init; }
 
     public static ConnectionsRead Nothing { get; } = new([], []);
 

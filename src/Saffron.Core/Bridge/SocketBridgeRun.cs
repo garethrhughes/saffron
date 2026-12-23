@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Sockets;
 using Saffron.Bridge.Protocol;
+using Saffron.Bridge.Protocol.Mcp;
 using Saffron.Core.Providers;
 
 namespace Saffron.Core.Bridge;
@@ -18,6 +19,7 @@ internal sealed class SocketBridgeRun : BridgeRun
 
     private readonly BridgeHub _hub;
     private readonly IBridgeHandler _handler;
+    private readonly IReadOnlyList<OfferedTool> _tools;
     private readonly long _openedAt = Stopwatch.GetTimestamp();
     private readonly TaskCompletionSource _claimed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _lost = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,11 +30,12 @@ internal sealed class SocketBridgeRun : BridgeRun
     private int _claimFlag;
     private int _revokeFlag;
 
-    public SocketBridgeRun(BridgeHub hub, RunId run, IBridgeHandler handler)
+    public SocketBridgeRun(BridgeHub hub, RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool> tools)
         : base(run, hub.Endpoint.SocketPath)
     {
         _hub = hub;
         _handler = handler;
+        _tools = tools;
     }
 
     public override Task Claimed => _claimed.Task;
@@ -70,10 +73,11 @@ internal sealed class SocketBridgeRun : BridgeRun
         }
     }
 
-    /// <summary>Welcomes the claiming bridge and serves its calls until the connection ends or the run is revoked.</summary>
+    /// <summary>Welcomes the claiming bridge, tells it the run's connection tools (feature 0039) and serves its calls until the connection ends or the run is revoked.</summary>
     public async Task ServeAsync(NetworkStream stream)
     {
-        if (!await TryWriteAsync(stream, new WelcomeFrame(FrameCodec.Version)).ConfigureAwait(false))
+        ToolsFrame offered = new([.. _tools.Select(tool => new ToolDefinition(tool.Name, tool.Description, tool.InputSchema))]);
+        if (!await TryWriteAsync(stream, new WelcomeFrame(FrameCodec.Version)).ConfigureAwait(false) || !await TryWriteAsync(stream, offered).ConfigureAwait(false))
         {
             RaiseLost();
             return;
@@ -164,7 +168,9 @@ internal sealed class SocketBridgeRun : BridgeRun
         AnswerFrame? answer;
         try
         {
-            BridgeReply reply = await _handler.HandleAsync(new BridgeCall(call.Tool, call.Arguments, call.Meta), waiting.Cancel.Token).ConfigureAwait(false);
+            BridgeReply reply = IsOfThisRun(call.Tool)
+                ? await _handler.HandleAsync(new BridgeCall(call.Tool, call.Arguments, call.Meta), waiting.Cancel.Token).ConfigureAwait(false)
+                : BridgeReply.Error(BridgeHub.UnknownToolCode);
             answer = new AnswerFrame(call.Id, reply.Text, reply.Text is null ? reply.ErrorCode ?? BridgeHub.HandlerFailedCode : null, reply.Text is not null && reply.IsError);
         }
         catch (OperationCanceledException) when (waiting.Cancel.IsCancellationRequested)
@@ -190,6 +196,9 @@ internal sealed class SocketBridgeRun : BridgeRun
         waiting.Cancel.Dispose();
     }
 
+    /// <summary>A tool of the bridge's own, or one this run's bridge was told of (feature 0039, AC-3).</summary>
+    private bool IsOfThisRun(string name) => McpResults.IsTool(name) || _tools.Any(tool => string.Equals(tool.Name, name, StringComparison.Ordinal));
+
     private async Task<bool> TryWriteAsync(NetworkStream stream, Frame frame)
     {
         try
@@ -206,8 +215,9 @@ internal sealed class SocketBridgeRun : BridgeRun
             await FrameCodec.WriteAsync(stream, frame, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
-        catch (Exception problem) when (problem is IOException or SocketException or ObjectDisposedException or BridgeProtocolException)
+        catch (Exception problem) when (problem is IOException or SocketException or ObjectDisposedException or BridgeProtocolException or System.Text.Json.JsonException or InvalidOperationException)
         {
+            // Gone, too large, or (the tools' schemas) text that cannot be written: the bridge gets no such frame.
             return false;
         }
         finally
