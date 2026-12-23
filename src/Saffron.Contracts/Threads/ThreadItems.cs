@@ -286,9 +286,10 @@ public sealed record ApprovalCard(
 /// The connection's tool a card asks about (feature 0039, AC-7). The names are the user's and the server's own, hidden characters drawn as
 /// codes: text from outside, never a sentence of Saffron's.
 /// </summary>
+/// <param name="Connection">As <see cref="Connections.ConnectionWords.Named"/> gives it: a project's says whose it is.</param>
 /// <param name="OffersThread">
-/// "Allow this tool in this thread" is offered (<see cref="ApprovalAnswer.AllowForThread"/>): never in a project's workflow, where every call
-/// asks.
+/// "Allow this tool in this thread" is offered (<see cref="ApprovalAnswer.AllowForThread"/>): never in a project's workflow nor to a project's
+/// agent, where every call asks.
 /// </param>
 /// <param name="OffersAccept">
 /// The tool is on Allow but is described in another way than when it was first used so: <see cref="ApprovalAnswer.AlwaysAllow"/> accepts it as
