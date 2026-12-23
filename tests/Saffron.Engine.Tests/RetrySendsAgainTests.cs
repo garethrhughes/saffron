@@ -364,6 +364,243 @@ public sealed class RetrySendsAgainTests : WorkflowQuestionWorld
         Sent()[1..].ShouldBe([One, Two]);
     }
 
+    // --- what the user stopped, or moved on from (amendment 7, points 2 and 8)
+
+    /// <summary>The user stopped "One" before its session began, and sent "Two" in its place.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_message_the_user_stopped_is_never_sent_again(bool secondBegan)
+    {
+        ThreadId thread = await AgentRanAsync();
+        await StopsAsync(thread, () => Threads.SendAsync(thread, One, Token));
+        await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent()[1..].ShouldBe([One, Two, secondBegan ? ThreadEngine.RetryText : Two]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_first_message_the_user_stopped_is_never_sent_again(bool secondBegan)
+    {
+        await Fixture.StartAsync();
+        TurnGate never = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        ThreadId thread = (await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "developer", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await StopAsync(thread, never);
+        await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent().ShouldBe([Task, Two, secondBegan ? ThreadEngine.RetryText : Two]);
+    }
+
+    /// <summary>The Retry carried "One" and the note, and the user stopped it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_stopped_Retry_carried_is_never_sent_again(bool secondBegan)
+    {
+        ThreadId thread = await AgentRanAsync();
+        await SendFailsAsync(thread, One, BeforeSession());
+        await StopsAsync(thread, () => Threads.RetryAsync(thread, Note, Token));
+        await Fixture.RestartAsync();
+        await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent()[1..].ShouldBe([One, One + "\n\n" + Note, Two, secondBegan ? ThreadEngine.RetryText : Two]);
+    }
+
+    /// <summary>Only the message that was stopped goes: the one before it failed by itself, and nothing carried it.</summary>
+    [Fact]
+    public async Task A_message_that_failed_before_the_one_the_user_stopped_still_waits()
+    {
+        ThreadId thread = await AgentRanAsync();
+        await SendFailsAsync(thread, One, BeforeSession());
+        await StopsAsync(thread, () => Threads.SendAsync(thread, "Stopped", Token));
+        await SendFailsAsync(thread, Two, BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent()[^1].ShouldBe(One + "\n\n" + Two);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_message_whose_turn_ended_because_Saffron_closed_or_died_is_no_message_the_user_stopped(bool died)
+    {
+        ThreadId thread = await AgentRanAsync();
+        TurnGate never = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        (await Threads.SendAsync(thread, One, Token)).ShouldBe(SendBlock.None);
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+        await (died ? Fixture.StartAfterAKillAsync() : Fixture.RestartAsync());
+        await StateAsync(thread, died ? ThreadState.Failed : ThreadState.Stopped);
+        await SendFailsAsync(thread, Two, BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        // After a kill it isn't known whether "One" was had, so it is not sent twice.
+        Sent()[^1].ShouldBe(died ? Two : One + "\n\n" + Two);
+    }
+
+    /// <summary>"Two" reached the agent, so the user has moved on from "One": arriving after it, "One" would mislead.</summary>
+    [Fact]
+    public async Task A_message_older_than_the_last_turn_that_began_is_not_sent()
+    {
+        ThreadId thread = await AgentRanAsync();
+        await SendFailsAsync(thread, One, BeforeSession());
+        await SendFailsAsync(thread, Two, AfterSession());
+        await RetryAsync(thread, note: null, AfterSession());
+        await SendFailsAsync(thread, "Three", BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent()[1..].ShouldBe([One, Two, ThreadEngine.RetryText, "Three", "Three"]);
+    }
+
+    [Fact]
+    public async Task A_stopped_round_is_given_again_without_the_message_the_user_stopped()
+    {
+        ThreadId thread = await SecondRoundFailsAsync(BeforeSession());
+        await SendFailsAsync(thread, One, BeforeSession());
+        await StopsAsync(thread, () => Threads.RetryAsync(thread, note: null, Token));
+        await SendFailsAsync(thread, Two, BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done, FakeTurn.Returning(Approved));
+
+        string given = Sent()[2];
+        given.ShouldEndWith(Task);
+        Sent()[3..^1].ShouldBe([One, given + "\n\n" + One, Two, given + "\n\n" + Two]);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task At_a_sign_off_what_the_user_stopped_is_never_sent_again(bool onRetry, bool secondBegan)
+    {
+        ThreadId thread = await StoppedSignOffAsync();
+        if (onRetry)
+        {
+            await SendFailsAsync(thread, One, BeforeSession());
+        }
+
+        await StopsAsync(thread, () => onRetry ? Threads.RetryAsync(thread, Note, Token) : Threads.SendAsync(thread, One, Token));
+        await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
+        Enqueue();
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+
+        Sent()[^2..].ShouldBe([Two, secondBegan ? ThreadEngine.RetryText : Two]);
+    }
+
+    /// <summary>The round's note was with the turn that was stopped; the round itself is still the step's to have.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task At_the_rounds_what_the_user_stopped_is_never_sent_again(bool onRetry, bool secondBegan)
+    {
+        ThreadId thread = await StartAsync(ContinuingLoop.Replace("max_rounds: 2", "max_rounds: 1", StringComparison.Ordinal), FakeTurn.Returning(Built), FakeTurn.Returning(Changes));
+        await RunCommandsAsync(thread, seen => seen.Rounds is not null);
+        if (onRetry)
+        {
+            Fixture.Provider.Enqueue(BeforeSession());
+            await AnswerRoundsAsync(thread, RoundsAnswer.OneMoreRound, One);
+            await StateAsync(thread, ThreadState.Failed);
+            await StopsAsync(thread, () => Threads.RetryAsync(thread, note: null, Token));
+        }
+        else
+        {
+            await AnswerRoundsAsync(thread, RoundsAnswer.Stop);
+            await StateAsync(thread, ThreadState.Stopped);
+            await StopsAsync(thread, () => Threads.SendAsync(thread, One, Token));
+        }
+
+        string carried = Sent()[^1];
+        carried.ShouldEndWith(Task + "\n\n" + One);
+        string given = carried[..^("\n\n" + One).Length];
+        await Fixture.RestartAsync();
+        await SendFailsAsync(thread, Two, secondBegan ? AfterSession() : BeforeSession());
+        await RetryAsync(thread, note: null, FakeTurn.Returning(Built), ThreadState.Done, FakeTurn.Returning(Approved));
+
+        Sent()[^3].ShouldBe(Two);
+        Sent()[^2].ShouldBe(secondBegan ? given : given + "\n\n" + Two);
+    }
+
+    /// <summary>"One" failed by itself; an earlier build then refused "Two", which says nothing of "One".</summary>
+    [Fact]
+    public async Task A_message_no_session_had_goes_with_a_later_one_an_earlier_build_refused()
+    {
+        ThreadId thread = await StoppedSignOffAsync();
+        await SendFailsAsync(thread, One, BeforeSession());
+        await FailAndRefuseAsAnEarlierBuildDidAsync(thread, Two);
+        Enqueue();
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+
+        Sent()[^1].ShouldBe(One + "\n\n" + Two);
+    }
+
+    /// <summary>No agent has run, so no session can have the message a kill cut off; the task stays behind the sign-off.</summary>
+    [Fact]
+    public async Task At_a_sign_off_before_any_agent_the_newest_message_goes_again_after_a_kill()
+    {
+        ThreadId thread = await StartAsync(SignFirst);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await AnswerGateAsync(thread, GateAnswers.Stop);
+        await StateAsync(thread, ThreadState.Stopped);
+        await SendFailsAsync(thread, One, BeforeSession());
+        TurnGate never = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        (await Threads.SendAsync(thread, Two, Token)).ShouldBe(SendBlock.None);
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+        await Fixture.StartAfterAKillAsync();
+        await StateAsync(thread, ThreadState.Failed);
+        await RetryAsync(thread, Note, BeforeSession());
+        Enqueue();
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+
+        Sent().ShouldBe([One, Two, Two + "\n\n" + Note, Two + "\n\n" + Note]);
+    }
+
+    /// <summary>Two presses at a loop that fails: the first read the thread, then the second ran its round, which failed the same way.</summary>
+    [Fact]
+    public async Task A_Retry_that_read_a_failing_loop_before_another_ran_its_round_starts_no_round()
+    {
+        ThreadId thread = await StartAsync(LoopFirst.Replace("max_rounds: 1", "max_rounds: 1\n      on_exhausted: fail", StringComparison.Ordinal));
+        await RunCommandsAsync(thread, seen => seen.Failure is not null);
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Store!.HoldRead = kinds =>
+        {
+            if (!kinds.Contains(EventKinds.StepStarted))
+            {
+                return null;
+            }
+
+            Store.HoldRead = null;
+            looked.SetResult();
+            return read.Task;
+        };
+        Task<SendBlock> first = Threads.RetryAsync(thread, Note, Token);
+        await looked.Task.WaitAsync(Patience.Limit, Token);
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await using (ThreadView view = Fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+        }
+
+        await RunCommandsAsync(thread, seen => seen.Failure is not null);
+        int steps = StepsStarted();
+        read.SetResult();
+
+        (await first.WaitAsync(Patience.Limit, Token)).ShouldBe(SendBlock.ThreadBusy);
+        StepsStarted().ShouldBe(steps);
+    }
+
     // --- a step Saffron runs itself
 
     [Fact]
@@ -432,6 +669,32 @@ public sealed class RetrySendsAgainTests : WorkflowQuestionWorld
     {
         Fixture.Provider.Enqueue(turn);
         await RestedAsync(thread, ThreadState.Failed, () => Threads.SendAsync(thread, text, Token));
+    }
+
+    /// <summary>A thread at a sign-off the user stopped, after the first agent has run.</summary>
+    private async Task<ThreadId> StoppedSignOffAsync()
+    {
+        ThreadId thread = await StartAsync(AgentThenSign, FakeTurn.Returning(Built));
+        await RunCommandsAsync(thread, seen => seen.Gate is not null);
+        await AnswerGateAsync(thread, GateAnswers.Stop);
+        await StateAsync(thread, ThreadState.Stopped);
+        return thread;
+    }
+
+    /// <summary>Sends, and the user stops the turn before its session begins.</summary>
+    private async Task StopsAsync(ThreadId thread, Func<Task<SendBlock>> send)
+    {
+        TurnGate never = new();
+        Fixture.Provider.Enqueue(new FakeTurn().Wait(never));
+        (await send()).ShouldBe(SendBlock.None);
+        await StopAsync(thread, never);
+    }
+
+    private async Task StopAsync(ThreadId thread, TurnGate never)
+    {
+        await never.Reached.WaitAsync(Patience.Limit, Token);
+        await Threads.PauseAsync(thread, Token);
+        await StateAsync(thread, ThreadState.Stopped);
     }
 
     private Task RetryAsync(ThreadId thread, string? note, FakeTurn turn, ThreadState state = ThreadState.Failed, params FakeTurn[] more)

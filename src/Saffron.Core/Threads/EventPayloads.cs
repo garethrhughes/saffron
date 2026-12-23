@@ -389,9 +389,10 @@ public sealed record StepStartedPayload(
 /// Issue #80: false when the agent's turn ended before its session began, so the agent never had what it was sent. Null when it
 /// began, when that is not known (a kill, a refused start-up check, a log written before this), and on a step of Saffron's own.
 /// </param>
+/// <param name="Stopped">Issue #80: true beside it when it was the user who stopped the turn, not Saffron closing: Retry never sends its words again.</param>
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
-    int? Diff = null, bool? DiffNone = null, string? Skipped = null, bool? SessionBegan = null)
+    int? Diff = null, bool? DiffNone = null, string? Skipped = null, bool? SessionBegan = null, bool? Stopped = null)
 {
     /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
     internal StepFinishedPayload WithDiff(GivenDiff? given) =>

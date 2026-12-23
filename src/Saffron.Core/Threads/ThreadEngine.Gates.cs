@@ -248,7 +248,7 @@ internal sealed partial class ThreadEngine
 
             if (turn is not null && !lifecycle.IsReady)
             {
-                turn.Stop(StopReason.Pause);
+                turn.Stop(StopReason.Quit);
             }
         }
     }
