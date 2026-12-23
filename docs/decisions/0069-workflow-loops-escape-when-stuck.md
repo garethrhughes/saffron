@@ -230,4 +230,5 @@ the same hole for a question asked by an answer, a Retry or a message, and made 
 3. **An open view is shown what a step returned with the question**, once both are stored.
 4. **An end that throws as it is made** is made again as Failed (`interrupted`, `turn_threw`) with Retry; if that throws too, the thread is
    shown so and nothing is written. No input is known to cause it. Past the end, an exception leaves the thread as it ended.
+   Between the two ends no answer is taken, at a sign-off, a loop, the commands card or the publish stop.
 5. A write refused after the question was stored (the token's status) no longer takes the question away.

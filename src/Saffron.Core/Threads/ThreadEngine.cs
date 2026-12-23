@@ -2294,13 +2294,13 @@ internal sealed partial class ThreadEngine(
 
                 ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
                 ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
+                entry.QuestionUnsaved = asks;
                 entry.State = to;
                 entry.Reason = reason;
                 entry.Turn = null;
                 OweAfterTurnSnapshot(entry, turn);
                 owed = OweNotification(entry);
 
-                entry.QuestionUnsaved = asks;
                 Post(entry, new HeaderChanged(Header(entry)));
                 Post(entry, new ComposerChanged(Composer(entry)));
                 TurnEnded(logger, outcome, characters);

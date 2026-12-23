@@ -88,6 +88,40 @@ public sealed class PublishTests : IAsyncDisposable
         PublishOutcomes().ShouldBe(["failed", "completed"]);
     }
 
+    /// <summary>The stop was refused and the thread not yet failed: an answer there would begin a step that the failure then ends over.</summary>
+    [Fact]
+    public async Task No_answer_is_taken_between_a_stop_that_is_not_saved_and_the_failure()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Published\nsteps:\n  - agent: developer\n  - agent: reviewer\n  - id: publish\n    publish: {}\n  - agent: reviewer\n    id: after\n");
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        _store!.FailWrite = command => command.Ops.OfType<UpdateThreadState>().Any(op => op.Reason == ThreadStateReason.HeldPublish);
+        List<SendBlock> answers = [];
+        Func<ThreadId, CancellationToken, Task<SendBlock>>[] answer = [Commits.FinishWithoutPublishingAsync, Commits.StopAtPublishAsync];
+        TaskCompletionSource<ThreadId> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.BeforeEndMadeAgain = async () =>
+        {
+            Fixture.Signals.BeforeEndMadeAgain = null;
+            ThreadId held = await started.Task;
+            foreach (Func<ThreadId, CancellationToken, Task<SendBlock>> give in answer)
+            {
+                answers.Add(await give(held, Token).WaitAsync(Patience.Limit, Token));
+            }
+        };
+        EnqueueChangeAndPass();
+        ThreadId thread = await StartAsync();
+        started.SetResult(thread);
+
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Failed && seen.Failure is not null);
+
+        answers.ShouldBe([SendBlock.ThreadBusy, SendBlock.ThreadBusy]);
+        Fixture.Column("SELECT count(*) FROM event WHERE kind = 'step_started' AND json_extract(payload_json, '$.step') = 'after'").ShouldBe(["0"]);
+        (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Header?.PublishStep == "publish");
+    }
+
     [Fact]
     public async Task A_workflow_reaching_publish_with_changes_stops_needing_the_user_at_that_step()
     {

@@ -35,6 +35,11 @@ internal sealed partial class ThreadEngine
             return;
         }
 
+        if (Signals.BeforeEndMadeAgain is Func<Task> before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
         TurnEnd failed = !unmade.Threw ? new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode)
             : end is Failed ? end
             : new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, TurnThrewCode);
@@ -50,6 +55,7 @@ internal sealed partial class ThreadEngine
             entry.State = ThreadState.Failed;
             entry.Reason = ThreadStateReason.None;
             entry.Turn = null;
+            entry.QuestionUnsaved = false;
             entry.Failure = Card(RunErrorKind.Interrupted, retryable: true, retryAfter: null, entry.FinishedCalls, entry.Agent, TurnThrewCode);
             owed = OweNotification(entry);
             Post(entry, new FailureChanged(entry.Failure));
@@ -68,13 +74,16 @@ internal sealed partial class ThreadEngine
         private readonly StepHeaderItem? _header = entry.Workflow?.Header;
         private readonly string? _session = entry.Session;
 
+        /// <remarks>
+        /// <see cref="ThreadEntry.QuestionUnsaved"/> stays: the thread still says it waits at the question until the end made in this one's
+        /// place, and an answer taken before then would begin a step under it.
+        /// </remarks>
         public void Apply()
         {
             entry.GateCard = null;
             entry.GateExecution = null;
             entry.PublishExecution = null;
             entry.RoundsRequestSeq = null;
-            entry.QuestionUnsaved = false;
             _memory?.Restore();
             entry.Session = _session;
             if (_header is not null)
