@@ -1,0 +1,319 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+
+namespace Saffron.UI.Settings;
+
+/// <summary>A value the connection lists: its name and whether there is one, never anything of it (AC-12).</summary>
+public sealed partial class ConnectionValueLine : ObservableObject
+{
+    public ConnectionValueLine(ConnectionDetailViewModel connection, ConnectionValueRow row)
+    {
+        Row = row;
+        EnterCommand = new RelayCommand(() => connection.EnterValue(Row));
+        DropCommand = new AsyncRelayCommand(
+            () => Row.State == ConnectionValueState.Missing ? connection.RemoveValueAsync(Row) : connection.DeleteValueAsync(Row),
+            AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        Connection = connection;
+    }
+
+    private ConnectionDetailViewModel Connection { get; }
+
+    public ConnectionsViewModel Page => Connection.Page;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(State), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile))]
+    public partial ConnectionValueRow Row { get; set; }
+
+    public string Name => Row.Name;
+
+    public string State => ConnectionSentences.ValueStateOf(Row.State);
+
+    public string EnterText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Enter : ConnectionSentences.Replace;
+
+    public string EnterName => Row.State == ConnectionValueState.Missing ? $"Enter the value of {Name} for {Connection.Name}" : $"Replace the value of {Name} for {Connection.Name}";
+
+    /// <summary>Delete for a value that is there; with none, its name can go from the connection.</summary>
+    public string DropText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Remove : ConnectionSentences.Delete;
+
+    public string DropName => Row.State == ConnectionValueState.Missing ? $"Remove {Name} from {Connection.Name}" : $"Delete the value of {Name} for {Connection.Name}";
+
+    /// <summary>Its last press writes the file, so it waits for a file without a mistake.</summary>
+    public bool DropsInFile => Row.State == ConnectionValueState.Missing;
+
+    public bool CanDrop => Page.CanChange || !DropsInFile;
+
+    public string DesignId => $"div:value {Name}";
+
+    internal void Show(ConnectionValueRow row)
+    {
+        Row = row;
+        OnPropertyChanged(nameof(CanDrop));
+    }
+
+    public IRelayCommand EnterCommand { get; }
+
+    public IAsyncRelayCommand DropCommand { get; }
+}
+
+/// <summary>
+/// A value being entered. The text is in the masked field until Save, which hands it over and empties the field in the same step; it is never
+/// shown, and never kept when the entry closes, whatever closes it.
+/// </summary>
+public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel connection, string? name, bool replaces) : ObservableObject
+{
+    /// <summary>The value this is for; null for one of a new name.</summary>
+    public string? FixedName { get; } = name;
+
+    public bool AsksName => FixedName is null;
+
+    public string Title { get; } = name is null ? ConnectionSentences.AddValue : replaces ? $"Replace {name}" : $"Enter {name}";
+
+    /// <summary>What a value can reach, whole and over the field (AC-13).</summary>
+    public string Reach { get; } = ConnectionWords.ValueReach;
+
+    public bool Replaces { get; } = replaces;
+
+    public string FieldName { get; } = name is null ? $"Value for {connection.Name}, hidden" : $"Value of {name} for {connection.Name}, hidden";
+
+    public string NameFieldName { get; } = $"{ConnectionSentences.ValueNameLabel} for {connection.Name}";
+
+    [ObservableProperty]
+    public partial string NameText { get; set; } = string.Empty;
+
+    /// <summary>What the masked field holds.</summary>
+    [ObservableProperty]
+    public partial string ValueText { get; set; } = string.Empty;
+
+    public string SaveName { get; } = $"Save the value for {connection.Name}";
+
+    public string CancelName { get; } = $"Cancel entering a value for {connection.Name}";
+
+    private readonly Once _save = new();
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SaveAsync() => _save.Run(HandOverAsync);
+
+    private Task HandOverAsync()
+    {
+        string name = FixedName ?? NameText.Trim();
+        if (name.Length == 0 || ValueText.Length == 0)
+        {
+            connection.Page.Say(name.Length == 0 ? ConnectionSentences.ValueNameMissing : ConnectionSentences.ValueTextMissing);
+            return Task.CompletedTask;
+        }
+
+        SecretText value = new(ValueText);
+        ValueText = string.Empty;
+        return connection.SaveValueAsync(this, name, value);
+    }
+
+    [RelayCommand]
+    private void Cancel()
+    {
+        connection.Page.Say(null);
+        connection.CloseEntry(this);
+    }
+
+    internal void Clear() => ValueText = string.Empty;
+}
+
+/// <summary>A folder of the user's projects that the server is, or would be, given, with its one button.</summary>
+public sealed class ConnectionFolderRow(ConnectionsViewModel page, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act)
+{
+    public ConnectionsViewModel Page { get; } = page;
+
+    public ConnectionFolder Folder { get; } = folder;
+
+    public string Path { get; } = folder.Shown;
+
+    public string Action { get; } = action;
+
+    public string ActionName { get; } = $"{action} {folder.Shown}";
+
+    public IAsyncRelayCommand ActCommand { get; } = new AsyncRelayCommand(() => act(folder), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+}
+
+/// <summary>A tool and its switch. Its name and description are the server's, drawn as text from outside (AC-6).</summary>
+public sealed partial class ConnectionToolLine : ObservableObject
+{
+    /// <summary>A description longer than this, or of more lines than <see cref="FoldedLines"/>, is folded until the user opens it.</summary>
+    public const int FoldedCharacters = 240;
+    public const int FoldedLines = 3;
+
+    private readonly ConnectionDetailViewModel _connection;
+
+    public ConnectionToolLine(ConnectionDetailViewModel connection, ConnectionToolRow row)
+    {
+        _connection = connection;
+        Row = row;
+        Choice = row.Switch;
+        OffCommand = new AsyncRelayCommand(() => SetAsync(ConnectionSwitch.Off), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        AskCommand = new AsyncRelayCommand(() => SetAsync(ConnectionSwitch.Ask), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+        AllowCommand = new AsyncRelayCommand(() => SetAsync(ConnectionSwitch.Allow), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+    }
+
+    public ConnectionsViewModel Page => _connection.Page;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description), nameof(HasDescription), nameof(Note), nameof(HasNote), nameof(IsLong), nameof(FoldText))]
+    public partial ConnectionToolRow Row { get; private set; }
+
+    /// <summary>The switch as drawn: what was pressed, until the engine answers.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOff), nameof(IsAsk), nameof(IsAllow), nameof(OffName), nameof(AskName), nameof(AllowName))]
+    public partial ConnectionSwitch Choice { get; private set; }
+
+    /// <summary>What Allow means is said under this switch.</summary>
+    [ObservableProperty]
+    public partial bool SaysWhatAllowMeans { get; internal set; }
+
+    public string Name => Row.Shown;
+
+    public string DesignId => $"div:tool {Name}";
+
+    public string SwitchId => $"group:{Name}";
+
+    /// <summary>The server's words, whole or their first lines.</summary>
+    public string Description => IsLong && !IsOpen ? Folded(Row.Description) : Row.Description;
+
+    public bool HasDescription => Row.Description.Length > 0;
+
+    /// <summary>Saffron's own word where the server has none.</summary>
+    public string Note => !Row.IsOffered ? ConnectionSentences.NoLongerOffered : Row.Definition is not null && !HasDescription ? ConnectionSentences.NoDescription : string.Empty;
+
+    public bool HasNote => Note.Length > 0;
+
+    public bool IsLong => Row.Description.Length > FoldedCharacters || Row.Description.Count(character => character == '\n') >= FoldedLines;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Description), nameof(FoldText), nameof(FoldName))]
+    public partial bool IsOpen { get; private set; }
+
+    /// <summary>How much there is, so that nothing the server says is out of sight unsaid.</summary>
+    public string FoldText => IsOpen ? ConnectionSentences.ShowLess : ConnectionSentences.ShowAll(Row.Description.Length);
+
+    public string FoldName => $"{FoldText} of the description of {Name}";
+
+    public bool IsOff => Choice == ConnectionSwitch.Off;
+
+    public bool IsAsk => Choice == ConnectionSwitch.Ask;
+
+    public bool IsAllow => Choice == ConnectionSwitch.Allow;
+
+    public string OffName => NameOf(ConnectionSentences.Off, IsOff);
+
+    public string AskName => NameOf(ConnectionSentences.AskMe, IsAsk);
+
+    public string AllowName => NameOf(ConnectionSentences.Allow, IsAllow);
+
+    public IAsyncRelayCommand OffCommand { get; }
+
+    public IAsyncRelayCommand AskCommand { get; }
+
+    public IAsyncRelayCommand AllowCommand { get; }
+
+    [RelayCommand]
+    private void ToggleFold() => IsOpen = !IsOpen;
+
+    private string NameOf(string choice, bool selected) => $"{Name}: {choice}" + (selected ? ", selected" : string.Empty);
+
+    private Task SetAsync(ConnectionSwitch choice) => choice == Choice ? Task.CompletedTask : _connection.SetToolAsync(this, choice);
+
+    internal void Asked(ConnectionSwitch choice)
+    {
+        _pending++;
+        Choice = choice;
+    }
+
+    // Of presses that wait only the last is drawn; the engine's answer to it settles the switch.
+    private int _pending;
+
+    internal void Answered(ConnectionChange change)
+    {
+        _pending--;
+        if (change.IsDone)
+        {
+            Row = Row with { Switch = _pending == 0 ? Choice : Row.Switch };
+        }
+        else if (_pending == 0)
+        {
+            Choice = Row.Switch;
+            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
+        }
+    }
+
+    internal void Show(ConnectionToolRow row)
+    {
+        Row = row;
+        if (_pending == 0)
+        {
+            Choice = row.Switch;
+            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
+        }
+    }
+
+    private static string Folded(string text)
+    {
+        string first = string.Join('\n', text.Split('\n').Take(FoldedLines));
+        return (first.Length > FoldedCharacters ? first[..CutAt(first)] : first).TrimEnd() + "…";
+    }
+
+    // Never between the two halves of a character.
+    private static int CutAt(string text) => char.IsHighSurrogate(text[FoldedCharacters - 1]) ? FoldedCharacters - 1 : FoldedCharacters;
+}
+
+/// <summary>A chip under the agents: an agent's, or Add.</summary>
+public abstract class ConnectionChip(ConnectionDetailViewModel connection)
+{
+    public ConnectionsViewModel Page => connection.Page;
+
+    public abstract string Name { get; }
+
+    public virtual string Origin => string.Empty;
+
+    public bool HasOrigin => Origin.Length > 0;
+
+    /// <summary>What a press does, with the agent and the connection in it.</summary>
+    public abstract string ActionName { get; }
+
+    public abstract IAsyncRelayCommand Command { get; }
+
+    public virtual bool IsAdd => false;
+
+    public bool IsAgent => !IsAdd;
+
+    public string DesignId => IsAdd ? "button:Add" : $"span:{Name}";
+}
+
+/// <summary>An agent that has the connection. A press takes it away.</summary>
+public sealed class ConnectionAgentChip(ConnectionDetailViewModel connection, ConnectionAgentRef agent) : ConnectionChip(connection)
+{
+    public ConnectionAgentRef Agent { get; } = agent;
+
+    public override string Name { get; } = ConnectionSentences.NameOf(agent);
+
+    /// <summary>Said beside the name only of one Saffron ships: the user can have one of the same name.</summary>
+    public override string Origin { get; } = agent.Root == ConnectionAgentRoot.Saffron ? ConnectionSentences.ShipsWithSaffron : string.Empty;
+
+    public string RemoveName { get; } = $"Take {connection.Name} away from {ConnectionSentences.NameOf(agent)}, {ConnectionSentences.OriginOf(agent.Root)}";
+
+    public override string ActionName => RemoveName;
+
+    public IAsyncRelayCommand RemoveCommand { get; } = new AsyncRelayCommand(() => connection.SetAgentAsync(agent, given: false), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+    public override IAsyncRelayCommand Command => RemoveCommand;
+}
+
+/// <summary>The dashed Add chip, after the agents: it opens the list to choose from.</summary>
+public sealed class ConnectionAddAgentChip(ConnectionDetailViewModel connection) : ConnectionChip(connection)
+{
+    public override string Name => ConnectionSentences.AddAgent;
+
+    public override string ActionName { get; } = connection.AddAgentName;
+
+    public override IAsyncRelayCommand Command { get; } = connection.ToggleAgentMenuCommand;
+
+    public override bool IsAdd => true;
+}

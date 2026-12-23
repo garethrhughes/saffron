@@ -94,6 +94,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
         // Feature 0036, AC-14: the pull request's link opens through GTK's URI launcher, parented to this window. A fixture has none.
         _services.GetService<Saffron.Platform.Linux.Links.Gtk4LinkOpener>()?.Attach(window, page.Dispatcher);
+        _services.GetRequiredService<Saffron.Platform.Linux.Links.Gtk4FileOpener>().Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachKeyboardStops(page);
@@ -128,6 +129,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             TextButton(TextButtonKind.Filled, Hex(palette.Primary), palette.PrimaryFg, palette, border: Hex(palette.Primary)),
             TextButton(TextButtonKind.Plain, null, palette.TitleInk, palette, border: Transparent),
             TextButton(TextButtonKind.Danger, null, palette.Danger, palette, border: Css(palette.Danger)),
+            TextButton(TextButtonKind.SmallRaised, Hex(palette.SurfaceRaised), palette.TitleInk, palette),
+            TextButton(TextButtonKind.SmallGhostDanger, null, palette.Danger, palette),
         ],
         Fields:
         [
@@ -135,6 +138,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 ControlClasses.Field,
                 Metrics.Providers.FieldPaddingVertical, Metrics.Providers.FieldPaddingHorizontal, Metrics.Providers.FieldRadius, Metrics.Providers.FieldBorder,
                 BorderHex: Hex(palette.BorderColor), FillHex: Hex(palette.Surface), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
+                CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Accent)),
+            new Gtk4FieldStyle(
+                ControlClasses.ConnectionField,
+                Metrics.Connections.FieldPaddingVertical, Metrics.Connections.FieldPaddingHorizontal, Metrics.Connections.FieldRadius, Metrics.Connections.FieldBorder,
+                BorderHex: Hex(palette.BorderColor), FillHex: Hex(palette.SurfaceAlt), InkHex: Hex(palette.TitleInk), PlaceholderHex: Hex(palette.TextSecondary),
                 CaretHex: Hex(palette.Accent), Selection(palette), FocusBorderHex: Hex(palette.Accent)),
             new Gtk4FieldStyle(
                 ControlClasses.SmallField,
@@ -170,6 +178,10 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 LineHeight: Factor(TextStyles.DefinitionEditorLineHeight),
                 PaddingLeft: Metrics.Agents.EditorPaddingLeft),
             new Gtk4TextAreaStyle(
+                ControlClasses.ConnectionArguments, 0, 0,
+                InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
+                LineHeight: Factor(TextStyles.ConnectionArgumentsLineHeight)),
+            new Gtk4TextAreaStyle(
                 ControlClasses.CommitMessage, 0, 0,
                 InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
                 LineHeight: Factor(TextStyles.CommitEditorLineHeight)),
@@ -201,9 +213,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     private static Gtk4TextButtonStyle TextButton(TextButtonKind kind, string? fillHex, Color ink, SaffronPalette palette, string? border = null)
     {
         ButtonStateColours colours = ButtonStates.ColoursOf(ButtonStates.KindOf(kind), palette);
+        bool small = kind is TextButtonKind.SmallRaised or TextButtonKind.SmallGhostDanger;
         return new Gtk4TextButtonStyle(
             ButtonStates.ClassOf(kind),
-            Metrics.TextButton.PaddingVertical, Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
+            small ? Metrics.TextButton.SmallPaddingVertical : Metrics.TextButton.PaddingVertical,
+            small ? Metrics.TextButton.SmallPaddingHorizontal : Metrics.TextButton.PaddingHorizontal, Metrics.TextButton.Radius, Metrics.TextButton.Border,
             BorderHex: border ?? Hex(palette.BorderColor), FillHex: fillHex, InkHex: Hex(ink), LabelLineHeight: Factor(InheritedLineHeight),
             HoverColour: Css(colours.Hover), PressColour: Css(colours.Pressed));
     }

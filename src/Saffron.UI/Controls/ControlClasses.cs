@@ -22,6 +22,12 @@ public static class ControlClasses
     /// Saffron.Platform.Linux's SelectableLabelHandler.
     /// </summary>
     public const string NoSelection = "no-selection";
+
+    /// <summary>A small raised text button, 12 px in 5 by 10: a connection's Restart (Connections).</summary>
+    public const string TextSmallRaised = "text-small-raised";
+
+    /// <summary>A small text button with a border, no fill and the danger ink: a connection's Remove (Connections).</summary>
+    public const string TextSmallGhostDanger = "text-small-ghost-danger";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 
@@ -49,6 +55,12 @@ public static class ControlClasses
 
     /// <summary>A frameless field inside a box its owner draws: the popover's filter (DQ-48).</summary>
     public const string BareField = "bare-field";
+
+    /// <summary>A connection's field (Connections): Geist Mono 12 on surface-alt, 8 by 10, radius 8.</summary>
+    public const string ConnectionField = "connection-field";
+
+    /// <summary>A connection's arguments, one on each line: no frame of its own, inside its bordered box.</summary>
+    public const string ConnectionArguments = "connection-arguments";
 
     /// <summary>The composer's text area: no frame of its own.</summary>
     public const string ComposerInput = "composer-input";

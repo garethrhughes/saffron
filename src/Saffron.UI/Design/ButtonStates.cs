@@ -67,6 +67,12 @@ public enum TextButtonKind
 
     /// <summary>A dialog's destructive answer: the danger ink and border (docs/design/Dialogs.dc.html).</summary>
     Danger,
+
+    /// <summary>A connection's Restart: <see cref="Raised"/> at 12 px (docs/design/Connections.dc.html).</summary>
+    SmallRaised,
+
+    /// <summary>A connection's Remove: <see cref="GhostDanger"/> at 12 px (docs/design/Connections.dc.html).</summary>
+    SmallGhostDanger,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -138,13 +144,15 @@ public static class ButtonStates
         TextButtonKind.Filled => ControlClasses.TextFilled,
         TextButtonKind.Plain => ControlClasses.TextPlain,
         TextButtonKind.Danger => ControlClasses.TextDanger,
+        TextButtonKind.SmallRaised => ControlClasses.TextSmallRaised,
+        TextButtonKind.SmallGhostDanger => ControlClasses.TextSmallGhostDanger,
         _ => ControlClasses.TextGhostDanger,
     };
 
     /// <summary>The kind of the states table a text-only button follows.</summary>
     public static ButtonKind KindOf(TextButtonKind kind) => kind switch
     {
-        TextButtonKind.Raised => ButtonKind.Raised,
+        TextButtonKind.Raised or TextButtonKind.SmallRaised => ButtonKind.Raised,
         TextButtonKind.Ghost or TextButtonKind.GhostWarn or TextButtonKind.Plain => ButtonKind.Transparent,
         TextButtonKind.Filled => ButtonKind.Filled,
         _ => ButtonKind.Danger,

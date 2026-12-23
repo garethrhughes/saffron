@@ -1,0 +1,895 @@
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
+using Saffron.UI.Controls;
+using Saffron.UI.Settings;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0040: the Connections page in Settings, on a service that answers from memory.</summary>
+public sealed class ConnectionsPageTests : IDisposable
+{
+    private const string Secret = "made-up-value-7c1f";
+
+    private static readonly ConnectionRef Notes = ConnectionRef.User("notes");
+
+    private readonly TestDispatcher _ui = new();
+    private readonly TestKeyboard _keyboard = new();
+    private readonly FakeConnectionSettings _settings = new(FakeConnectionSettings.State(Row()));
+    private readonly FakeWorld _world = new(TimeProvider.System);
+    private readonly DialogPresenter _dialogs;
+    private readonly RecordingOpener _files = new();
+    private readonly List<string> _said = [];
+    private readonly List<(ConnectionsFocus Focus, object? Item)> _focus = [];
+    private readonly ConnectionsViewModel _page;
+
+    public ConnectionsPageTests()
+    {
+        _dialogs = new DialogPresenter(_keyboard);
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _world.Threads, _dialogs, _keyboard, _ui, _files));
+        _page.Announced += _said.Add;
+        _page.FocusAsked += (focus, item) => _focus.Add((focus, item));
+    }
+
+    public void Dispose() => _ui.Post(_page.Hide);
+
+    private static ConnectionRow Row(string id = "notes", ConnectionRunState state = ConnectionRunState.Running) =>
+        new(ConnectionRef.User(id), "/usr/bin/notes-mcp", ["--stdio", "--vault=home"], state) { CanEditCommand = true, ToolsListed = true };
+
+    private static ConnectionToolRow Tool(string name, ConnectionSwitch choice = ConnectionSwitch.Ask, bool offered = true, string description = "Finds notes.") =>
+        new(name, name, offered ? description : string.Empty, choice, offered) { Definition = offered ? "seen-" + name : null };
+
+    private async Task ShowAsync(params ConnectionRow[] rows)
+    {
+        if (rows.Length > 0)
+        {
+            _settings.Publish(FakeConnectionSettings.State(rows));
+        }
+
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsRead);
+    }
+
+    private Task PressAsync(IAsyncRelayCommand command) => _ui.RunAsync(() => command.ExecuteAsync(null));
+
+    private void Press(IRelayCommand command) => _ui.Post(() => command.Execute(null));
+
+    private ConnectionDetailViewModel Detail => _ui.Run(() => _page.Detail!);
+
+    private Task ChooseAsync(int button)
+    {
+        _ui.Post(() => _dialogs.Choose(button));
+        return Task.CompletedTask;
+    }
+
+    // --- AC-1, AC-2: the list
+
+    [Theory]
+    [InlineData(ConnectionRunState.Running, "Running", StatusMarkKind.Connected)]
+    [InlineData(ConnectionRunState.NotRunning, "Not running", StatusMarkKind.Waiting)]
+    [InlineData(ConnectionRunState.Starting, "Starting", StatusMarkKind.Working)]
+    [InlineData(ConnectionRunState.NeedsValue, "Needs a value", StatusMarkKind.NeedsYou)]
+    [InlineData(ConnectionRunState.NeedsAnswer, "Needs your answer", StatusMarkKind.NeedsYou)]
+    public async Task A_connection_has_its_state_in_words_and_as_a_mark(ConnectionRunState state, string words, StatusMarkKind mark)
+    {
+        await ShowAsync(Row(state: state));
+
+        ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
+        (row.Name, row.State, row.Mark, row.HasReason).ShouldBe(("notes", words, mark, false));
+        row.AccessibleName.ShouldBe($"notes, {words}, selected");
+        (Detail.State, Detail.Mark).ShouldBe((words, mark));
+    }
+
+    [Fact]
+    public async Task One_that_cannot_be_used_says_why_in_the_list_and_on_the_page()
+    {
+        await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "Its program wasn't found, or can't be run." });
+
+        ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
+        (row.State, row.Reason, row.HasReason, row.Mark).ShouldBe(("Can't be used", "Its program wasn't found, or can't be run.", true, StatusMarkKind.Broken));
+        row.AccessibleName.ShouldEndWith("Its program wasn't found, or can't be run.");
+        Detail.Reason.ShouldBe("Its program wasn't found, or can't be run.");
+    }
+
+    [Fact]
+    public async Task Showing_the_page_only_looks_and_hiding_it_stops_that()
+    {
+        await ShowAsync();
+        _ui.Run(() => (_page.Groups.Single().HeadingName, _page.Detail!.Name, _page.ShowsDetail)).ShouldBe(("MCP servers", "notes", true));
+
+        _ui.Post(_page.Hide);
+
+        _settings.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task With_no_connection_the_page_says_so_and_offers_to_add_one()
+    {
+        _settings.Publish(FakeConnectionSettings.Empty());
+        _ui.Run(() => (_page.ShowsWaiting, _page.Waiting, _page.ShowsNone)).ShouldBe((true, "Reading your connections…", false));
+
+        await ShowAsync();
+
+        _ui.Run(() => (_page.ShowsWaiting, _page.ShowsNone, _page.ShowsDetail, _page.OpenAddCommand.CanExecute(null))).ShouldBe((false, true, false, true));
+    }
+
+    [Fact]
+    public async Task A_row_opens_its_connection_and_the_choice_outlives_the_next_state()
+    {
+        await ShowAsync(Row(), Row("web"));
+
+        Press(_ui.Run(() => _page.Groups[0].Rows[1].SelectCommand));
+        _settings.PublishRow(Row("web", ConnectionRunState.NotRunning));
+        await _ui.Until(() => _page.Detail!.State == "Not running");
+
+        _ui.Run(() => (_page.Detail!.Name, _page.Groups[0].Rows[0].IsSelected, _page.Groups[0].Rows[1].IsSelected)).ShouldBe(("web", false, true));
+    }
+
+    [Fact]
+    public async Task A_state_that_changes_is_said_to_the_screen_reader()
+    {
+        await ShowAsync(Row(state: ConnectionRunState.Starting));
+
+        _settings.PublishRow(Row());
+        await _ui.Until(() => _page.Detail!.State == "Running");
+
+        _said.ShouldBe(["notes: Running"]);
+    }
+
+    [Fact]
+    public async Task What_cannot_be_read_is_said()
+    {
+        ConnectionsViewModel page = new(new ConnectionsServices(new FakeConnectionSettings { Breaks = true }, _world.Threads, _dialogs, _keyboard, _ui));
+
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsUnread);
+
+        _ui.Run(() => (page.ShowsWaiting, page.Waiting)).ShouldBe((true, "Couldn't read your connections."));
+    }
+
+    [Fact]
+    public async Task Where_connections_cannot_run_the_page_says_so_and_offers_no_start()
+    {
+        _settings.Publish(FakeConnectionSettings.State(Row(state: ConnectionRunState.NotRunning)) with { CanRun = false });
+
+        await ShowAsync();
+
+        _ui.Run(() => (_page.CannotRun, _page.Detail!.CanStart, _page.Detail!.StartCommand.CanExecute(null), _page.CanChange)).ShouldBe((true, false, false, true));
+    }
+
+    // --- AC-3: Add
+
+    private async Task FillAddAsync(string name = "web", string command = "npx", string arguments = "-y\nweb-mcp@1.2.3\n\n")
+    {
+        await ShowAsync();
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => (_page.Add.Name, _page.Add.Command, _page.Add.Arguments) = (name, command, arguments));
+    }
+
+    [Fact]
+    public async Task Add_gives_the_name_the_command_and_a_line_for_each_argument_and_goes_to_it()
+    {
+        await FillAddAsync();
+        _ui.Run(() => (_page.IsAdding, _page.ShowsDetail, _page.Groups[0].Rows[0].IsSelected)).ShouldBe((true, false, false));
+
+        await PressAsync(_page.Add.SaveCommand);
+
+        _settings.Calls.ShouldBe(["add v0 web npx [-y|web-mcp@1.2.3]"]);
+        await _ui.Until(() => _page.Detail!.Name == "web");
+        _ui.Run(() => (_page.IsAdding, _page.Detail!.State, _page.HasProblem, _page.Add.Name)).ShouldBe((false, "Starting", false, string.Empty));
+        _focus.ShouldBe([(ConnectionsFocus.AddForm, null), (ConnectionsFocus.StartButton, ConnectionRef.User("web"))]);
+    }
+
+    [Fact]
+    public async Task An_addition_that_is_refused_says_why_and_keeps_what_was_typed()
+    {
+        await FillAddAsync("Web");
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The name Web is not right."));
+
+        await PressAsync(_page.Add.SaveCommand);
+
+        _ui.Run(() => (_page.IsAdding, _page.Problem, _page.Add.Name, _page.Add.Command)).ShouldBe((true, "The name Web is not right.", "Web", "npx"));
+        _said.ShouldBe(["The name Web is not right."]);
+    }
+
+    [Fact]
+    public async Task An_addition_on_a_system_that_starts_nothing_says_so_though_it_was_added()
+    {
+        await FillAddAsync();
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.Done, "Nothing was started.") { Version = "v1" });
+
+        await PressAsync(_page.Add.SaveCommand);
+
+        _ui.Run(() => (_page.IsAdding, _page.Problem)).ShouldBe((false, "Nothing was started."));
+    }
+
+    [Theory]
+    [InlineData("", "npx", "Enter a name first.")]
+    [InlineData("web", " ", "Enter a command first.")]
+    public async Task Add_with_a_field_empty_asks_for_it_and_asks_the_engine_nothing(string name, string command, string said)
+    {
+        await FillAddAsync(name, command);
+
+        await PressAsync(_page.Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _page.Problem).ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task Cancelling_an_addition_forgets_it_and_goes_back_to_the_button()
+    {
+        await FillAddAsync();
+
+        Press(_page.Add.CancelCommand);
+
+        _ui.Run(() => (_page.IsAdding, _page.Add.Name, _page.ShowsDetail)).ShouldBe((false, string.Empty, true));
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.AddButton);
+    }
+
+    // --- AC-4, AC-5: Restart and Remove
+
+    [Theory]
+    [InlineData(ConnectionRunState.Running, "Restart")]
+    [InlineData(ConnectionRunState.Starting, "Restart")]
+    [InlineData(ConnectionRunState.NotRunning, "Start")]
+    [InlineData(ConnectionRunState.Failed, "Start")]
+    public async Task The_button_starts_what_does_not_run_and_restarts_what_does(ConnectionRunState state, string text)
+    {
+        await ShowAsync(Row(state: state));
+        (Detail.StartText, Detail.StartName).ShouldBe((text, text + " notes"));
+
+        await PressAsync(Detail.StartCommand);
+
+        _settings.Calls.ShouldBe(["restart notes ask"]);
+        _dialogs.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Restart_with_a_call_running_asks_first_and_then_cuts_it_off()
+    {
+        await ShowAsync();
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.CallsRunning, "A call is running in it, and would be cut off."));
+
+        await PressAsync(Detail.StartCommand);
+        _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Restart notes?");
+        _ui.Run(() => (_dialogs.FocusIndex, _page.HasProblem)).ShouldBe((0, false));
+        _settings.Calls.ShouldBe(["restart notes ask"]);
+
+        await ChooseAsync(1);
+        await _ui.Until(() => _page.Detail!.State == "Starting");
+        _settings.Calls.ShouldBe(["restart notes ask", "restart notes cut"]);
+    }
+
+    [Fact]
+    public async Task A_restart_that_fails_another_way_says_why()
+    {
+        await ShowAsync();
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "Nothing was started."));
+
+        await PressAsync(Detail.StartCommand);
+
+        _ui.Run(() => (_page.Problem, _dialogs.Current)).ShouldBe(("Nothing was started.", null));
+    }
+
+    [Theory]
+    [InlineData(ConnectionValueState.Missing, false)]
+    [InlineData(ConnectionValueState.ForAnotherCommand, false)]
+    [InlineData(ConnectionValueState.Unknown, true)]
+    public async Task Start_waits_for_the_values_but_can_ask_a_locked_keychain(ConnectionValueState state, bool can)
+    {
+        await ShowAsync(Row(state: ConnectionRunState.NeedsValue) with { Values = [new ConnectionValueRow("TOKEN", state)] });
+
+        (Detail.CanStart, Detail.StartCommand.CanExecute(null)).ShouldBe((can, can));
+    }
+
+    [Fact]
+    public async Task Remove_asks_with_cancel_chosen_and_cancel_changes_nothing()
+    {
+        await ShowAsync(Row() with { CallsRunning = 1 });
+
+        Task removed = PressAsync(Detail.RemoveCommand);
+        DialogRequest asked = _ui.Run(() => _dialogs.Current!);
+        (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Warnings.Count).ShouldBe(("Remove notes?", 0, 0, 1));
+        await ChooseAsync(0);
+        await removed;
+
+        _settings.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Remove_takes_it_away_and_the_page_goes_to_another()
+    {
+        await ShowAsync(Row(), Row("web"));
+
+        Task removed = PressAsync(Detail.RemoveCommand);
+        await ChooseAsync(1);
+        await removed;
+
+        _settings.Calls.ShouldBe(["remove v0 notes"]);
+        await _ui.Until(() => _page.Detail!.Name == "web");
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.AddButton);
+    }
+
+    [Fact]
+    public async Task A_value_that_could_not_be_deleted_is_said_and_offered_again()
+    {
+        await ShowAsync();
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete a value, so it is still there.") { Version = "v1" });
+        Task removed = PressAsync(Detail.RemoveCommand);
+        await ChooseAsync(1);
+        await removed;
+        _ui.Run(() => _page.Problem).ShouldBe("The keychain didn't delete a value, so it is still there.");
+
+        ConnectionsState left = FakeConnectionSettings.Empty();
+        _settings.Publish(left with { Groups = [left.Groups[0] with { Version = "v1" }], Leftovers = [new ConnectionLeftover(Notes, "TOKEN")] });
+        await _ui.Until(() => _page.HasLeftovers);
+        ConnectionLeftoverRow row = _ui.Run(() => _page.Leftovers.Single());
+        (row.Text, row.DeleteName).ShouldBe(("notes: TOKEN", "Delete the kept value TOKEN of notes"));
+
+        await PressAsync(row.DeleteCommand);
+        _settings.Calls[^1].ShouldBe("delete notes TOKEN");
+        await _ui.Until(() => !_page.HasLeftovers);
+    }
+
+    // --- AC-6, AC-7, AC-30: tools
+
+    [Fact]
+    public async Task Tools_are_listed_with_their_switches_and_one_the_server_lacks_says_so()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search", ConnectionSwitch.Allow), Tool("gone", ConnectionSwitch.Off, offered: false), Tool("mute", description: "")] });
+
+        _ui.Run(() => _page.Detail!.Tools.Select(tool => (tool.Name, tool.Choice, tool.Description, tool.Note)).ToArray()).ShouldBe(
+        [
+            ("search", ConnectionSwitch.Allow, "Finds notes.", string.Empty),
+            ("gone", ConnectionSwitch.Off, string.Empty, "The server doesn't offer this tool now."),
+            ("mute", ConnectionSwitch.Ask, string.Empty, "The server doesn't describe it."),
+        ]);
+        (Detail.ShowsFromOutside, Detail.ShowsToolsNote).ShouldBe((true, false));
+    }
+
+    [Theory]
+    [InlineData(false, 0, false, "The tools aren't known until it has started once.")]
+    [InlineData(true, 0, false, "It offers no tools.")]
+    [InlineData(true, 1, false, "1 more tool can't be used and isn't listed.")]
+    [InlineData(true, 3, true, "3 more tools can't be used and aren't listed. It has more tools than Saffron lists.")]
+    public async Task What_is_not_in_the_list_of_tools_is_said(bool listed, int leftOut, bool more, string note)
+    {
+        await ShowAsync(Row() with { ToolsListed = listed, ToolsLeftOut = leftOut, HasMoreTools = more });
+
+        Detail.ToolsNote.ShouldBe(note);
+    }
+
+    [Fact]
+    public async Task A_switch_gives_back_the_tool_as_the_page_showed_it()
+    {
+        await ShowAsync(Row() with { Tools = [new ConnectionToolRow("se\u200Barch", "se[U+200B]arch", "Finds.", ConnectionSwitch.Ask, true) { Definition = "seen" }] });
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+        (tool.Name, tool.AskName, tool.AllowName).ShouldBe(("se[U+200B]arch", "se[U+200B]arch: Ask me, selected", "se[U+200B]arch: Allow"));
+
+        await PressAsync(tool.OffCommand);
+
+        _settings.Calls.ShouldBe(["tool v0 notes se\u200Barch Off"]);
+        _settings.Definition.ShouldBe("seen");
+        _ui.Run(() => (tool.IsOff, tool.IsAsk, tool.OffName)).ShouldBe((true, false, "se[U+200B]arch: Off, selected"));
+    }
+
+    [Fact]
+    public async Task The_first_allow_says_once_beside_the_switch_what_it_means()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search"), Tool("write")] });
+        ConnectionToolLine[] tools = _ui.Run(() => _page.Detail!.Tools.ToArray());
+
+        await PressAsync(tools[0].AllowCommand);
+        await PressAsync(tools[1].AllowCommand);
+
+        _ui.Run(() => (tools[0].SaysWhatAllowMeans, tools[1].SaysWhatAllowMeans)).ShouldBe((true, false));
+        _said.ShouldBe([ConnectionSentences.AllowMeans]);
+        ConnectionSentences.AllowMeans.ShouldContain("without asking you");
+        ConnectionSentences.AllowMeans.ShouldContain("writes files, runs commands or sends things");
+    }
+
+    [Fact]
+    public async Task A_switch_that_was_not_set_goes_back_and_says_so()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search")] });
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.NotWritten, "The connections file couldn't be written."));
+
+        await PressAsync(tool.AllowCommand);
+
+        _ui.Run(() => (tool.IsAsk, tool.SaysWhatAllowMeans, _page.Problem)).ShouldBe((true, false, "The connections file couldn't be written."));
+    }
+
+    [Fact]
+    public async Task Two_presses_before_an_answer_go_in_order_each_with_the_version_the_one_before_made()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search"), Tool("write")] });
+        ConnectionToolLine[] tools = _ui.Run(() => _page.Detail!.Tools.ToArray());
+        TaskCompletionSource<ConnectionChange> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => held.Task);
+        _settings.Answer(ConnectionChange.Done with { Version = "v2" });
+
+        Task first = PressAsync(tools[0].OffCommand);
+        Task second = PressAsync(tools[1].AllowCommand);
+        _ui.Run(() => (tools[0].IsOff, tools[1].IsAllow)).ShouldBe((true, true));
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(first, second);
+
+        _settings.Calls.ShouldBe(["tool v0 notes search Off", "tool v1 notes write Allow"]);
+    }
+
+    [Fact]
+    public async Task A_state_from_before_the_change_does_not_take_it_back()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search")] });
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+        _settings.Answer(ConnectionChange.Done with { Version = "v1" });
+        await PressAsync(tool.OffCommand);
+
+        int posts = _ui.Run(() => _ui.Posts);
+        _settings.Publish();
+        await _ui.Until(() => _ui.Posts > posts);
+
+        _ui.Run(() => tool.IsOff).ShouldBeTrue();
+        await PressAsync(tool.AskCommand);
+        _settings.Calls[^1].ShouldBe("tool v1 notes search Ask");
+    }
+
+    [Fact]
+    public async Task A_file_that_changed_is_shown_as_it_is_and_the_next_press_goes_with_that()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search")] });
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+        _settings.Answer(ConnectionChange.Done with { Version = "v1" });
+        await PressAsync(tool.OffCommand);
+
+        // Another program put back the file of v0, which the page took for a late state.
+        _settings.Publish();
+        await _ui.Until(() => _ui.Posts > 0);
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.FileChanged, "The connections file has changed. Look at it again."));
+        await PressAsync(tool.AllowCommand);
+
+        _ui.Run(() => _page.Problem).ShouldBe("The connections file changed after it was shown, so nothing was done. This is how it is now.");
+        await _ui.Until(() => tool.IsAsk);
+        await PressAsync(tool.AllowCommand);
+        _settings.Calls[^1].ShouldBe("tool v0 notes search Allow");
+        _ui.Run(() => _page.HasProblem).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_long_description_is_folded_with_how_long_it_is_and_opens_whole()
+    {
+        string words = string.Join(' ', Enumerable.Repeat("words", 60));
+        await ShowAsync(Row() with { Tools = [Tool("search", description: words)] });
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+        (tool.IsLong, tool.FoldText).ShouldBe((true, "Show all 359 characters"));
+        tool.Description.ShouldEndWith("…");
+        tool.Description.Length.ShouldBeLessThanOrEqualTo(ConnectionToolLine.FoldedCharacters + 1);
+
+        Press(tool.ToggleFoldCommand);
+
+        (tool.Description, tool.FoldText, tool.FoldName).ShouldBe((words, "Show less", "Show less of the description of search"));
+    }
+
+    // --- AC-8: agents
+
+    [Fact]
+    public async Task The_list_of_agents_says_where_each_comes_from_and_has_the_assistant_and_no_workflow_or_project_agent()
+    {
+        _world.Threads.Agents =
+        [
+            new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null),
+            new AgentChoice("local", "The project's", AgentOrigin.Project, null),
+            new AgentChoice("researcher", "Reads", AgentOrigin.EveryProject, null),
+            new AgentChoice("broken", null, AgentOrigin.EveryProject, "It has no description."),
+            new AgentChoice("developer", "Builds", AgentOrigin.Saffron, null),
+            new AgentChoice("build", "Steps", AgentOrigin.Saffron, null) { Kind = AgentChoiceKind.Workflow },
+        ];
+        await ShowAsync(Row() with { Agents = [ConnectionAgentRef.Assistant] });
+
+        await PressAsync(Detail.ToggleAgentMenuCommand);
+
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Trailing, item.IsCurrent, item.IsEnabled)).ToArray()).ShouldBe(
+        [
+            ("Saffron's own", string.Empty, false, true),
+            ("assistant", "Saffron's own", true, true),
+            ("Yours, for every project", string.Empty, false, true),
+            ("researcher", "Yours, for every project", false, true),
+            ("broken", "Yours, for every project", false, false),
+            ("Ships with Saffron", string.Empty, false, true),
+            ("developer", "Ships with Saffron", false, true),
+        ]);
+    }
+
+    [Theory]
+    [InlineData(AgentOrigin.BuiltIn, "assistant", "Assistant:")]
+    [InlineData(AgentOrigin.EveryProject, "researcher", "Home:researcher")]
+    [InlineData(AgentOrigin.Saffron, "developer", "Saffron:developer")]
+    public async Task Choosing_an_agent_gives_it_the_connection_and_its_chip_takes_it_back(AgentOrigin origin, string name, string agent)
+    {
+        _world.Threads.Agents = [new AgentChoice(name, null, origin, null)];
+        await ShowAsync();
+        Detail.HasNoAgents.ShouldBeTrue();
+        await PressAsync(Detail.ToggleAgentMenuCommand);
+
+        _ui.Post(() => _page.Detail!.AgentMenu.Shown[1].Command!.Execute(null));
+        await _ui.Until(() => _page.Detail!.Agents.Count == 1);
+
+        _settings.Calls.ShouldBe([$"agent v0 notes {agent} give"]);
+        _ui.Run(() => (_page.Detail!.IsAgentMenuOpen, _page.Detail!.HasNoAgents)).ShouldBe((false, false));
+        ConnectionAgentChip chip = _ui.Run(() => _page.Detail!.Agents.Single());
+        (chip.Name, chip.HasOrigin).ShouldBe((name, origin == AgentOrigin.Saffron));
+        chip.RemoveName.ShouldStartWith($"Take notes away from {name}, ");
+
+        await PressAsync(chip.RemoveCommand);
+        _settings.Calls[^1].ShouldBe($"agent v1 notes {agent} take");
+    }
+
+    [Fact]
+    public void An_origin_nobody_placed_is_not_guessed()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() => ConnectionSentences.AgentOf((AgentOrigin)99, "x"));
+        Enum.GetValues<AgentOrigin>().Select(origin => ConnectionSentences.AgentOf(origin, "x")?.Root).ShouldBe(
+            [ConnectionAgentRoot.Assistant, null, ConnectionAgentRoot.Home, ConnectionAgentRoot.Saffron]);
+    }
+
+    [Fact]
+    public async Task Escape_closes_the_list_of_agents_and_focus_goes_back_to_its_button()
+    {
+        await ShowAsync();
+        await PressAsync(Detail.ToggleAgentMenuCommand);
+
+        _ui.Run(() => _keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape))).ShouldBeTrue();
+
+        _ui.Run(() => _page.Detail!.IsAgentMenuOpen).ShouldBeFalse();
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.AgentChip);
+        _keyboard.Listening(new KeyChord(KeyModifiers.None, KeyNames.Escape)).ShouldBe(0);
+    }
+
+    // --- AC-29: the command and the folders
+
+    [Fact]
+    public async Task Another_command_is_saved_with_its_arguments_and_kept_values_wait_for_the_users_word()
+    {
+        await ShowAsync(Row() with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)] });
+        (Detail.IsCommandChanged, Detail.SaveCommandCommand.CanExecute(null), Detail.ArgumentLines).ShouldBe((false, false, 2));
+
+        _ui.Post(() => _page.Detail!.ArgumentsText = "--stdio\n--vault=work\n");
+        (Detail.IsCommandChanged, Detail.ArgumentLines).ShouldBe((true, 3));
+        await PressAsync(Detail.SaveCommandCommand);
+
+        _settings.Calls.ShouldBe(["command v0 notes /usr/bin/notes-mcp [--stdio|--vault=work]"]);
+        await _ui.Until(() => _page.Detail!.OffersKeptValues);
+        (Detail.IsCommandChanged, Detail.Values.Single().State).ShouldBe((false, "kept, but entered for another command"));
+
+        await PressAsync(Detail.UseKeptValuesCommand);
+        _settings.Calls[^1].ShouldBe("use kept v1 notes");
+        await _ui.Until(() => !_page.Detail!.OffersKeptValues);
+    }
+
+    [Fact]
+    public async Task A_command_that_changed_in_the_file_takes_the_place_of_one_being_typed_and_says_so()
+    {
+        await ShowAsync();
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine");
+
+        _settings.PublishRow(Row() with { Arguments = ["--other"] });
+        await _ui.Until(() => _page.HasProblem);
+
+        (Detail.CommandText, Detail.ArgumentsText, _page.Problem).ShouldBe(("/usr/bin/notes-mcp", "--other", "The command was changed in the file. This is how it is now."));
+    }
+
+    [Fact]
+    public async Task What_is_typed_stays_while_the_state_goes_on()
+    {
+        await ShowAsync(Row(state: ConnectionRunState.Starting));
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine");
+
+        _settings.PublishRow(Row());
+        await _ui.Until(() => _page.Detail!.State == "Running");
+
+        (Detail.CommandText, Detail.IsCommandChanged).ShouldBe(("/usr/bin/mine", true));
+        Press(Detail.CancelCommandCommand);
+        (Detail.CommandText, Detail.IsCommandChanged).ShouldBe(("/usr/bin/notes-mcp", false));
+    }
+
+    [Theory]
+    [InlineData(false, "--a")]
+    [InlineData(true, "")]
+    [InlineData(true, " ")]
+    public async Task A_command_the_page_cannot_give_back_as_it_is_is_changed_in_the_file(bool can, string argument)
+    {
+        await ShowAsync(Row() with { CanEditCommand = can, Arguments = [argument] });
+
+        (Detail.CanEditCommand, Detail.HoldsCommand, Detail.CommandLines).ShouldBe((false, true, "/usr/bin/notes-mcp\n" + argument));
+    }
+
+    [Fact]
+    public async Task A_folder_it_was_refused_for_is_allowed_by_its_path_and_taken_back()
+    {
+        ConnectionFolder folder = new("/home/me/pro\u200Bject", "/home/me/pro[U+200B]ject");
+        await ShowAsync(Row(state: ConnectionRunState.NeedsAnswer) with { FoldersToAllow = [folder] });
+        (Detail.IsRefusedFolder, Detail.CanStart).ShouldBe((true, false));
+        ConnectionFolderRow row = _ui.Run(() => _page.Detail!.FoldersToAllow.Single());
+        (row.Path, row.ActionName).ShouldBe(("/home/me/pro[U+200B]ject", "Allow /home/me/pro[U+200B]ject"));
+
+        await PressAsync(row.ActCommand);
+        _settings.Calls.ShouldBe(["allow v0 notes /home/me/pro\u200Bject"]);
+        await _ui.Until(() => _page.Detail!.AllowedFolders.Count == 1);
+
+        await PressAsync(_ui.Run(() => _page.Detail!.AllowedFolders.Single().ActCommand));
+        _settings.Calls[^1].ShouldBe("take back v1 notes /home/me/pro\u200Bject");
+    }
+
+    [Theory]
+    [InlineData("folder_may_be_code")]
+    [InlineData("agents_can_change")]
+    public async Task For_a_folder_that_may_be_code_nothing_is_offered(string code)
+    {
+        await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "It would run code from there.", ProblemCode = code });
+
+        (Detail.HasFolders, Detail.Reason).ShouldBe((false, "It would run code from there."));
+    }
+
+    // --- AC-12 to AC-15: values
+
+    [Fact]
+    public async Task A_new_value_is_handed_over_once_and_its_field_is_empty_from_then_on()
+    {
+        await ShowAsync();
+        Press(Detail.AddValueCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        (entry.AsksName, entry.Reach).ShouldBe((true, ConnectionWords.ValueReach));
+        _focus[^1].ShouldBe((ConnectionsFocus.ValueField, entry));
+        _ui.Post(() => (entry.NameText, entry.ValueText) = (" TOKEN ", Secret));
+        TaskCompletionSource<ConnectionChange> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => held.Task);
+
+        Task saved = PressAsync(entry.SaveCommand);
+
+        _ui.Run(() => entry.ValueText).ShouldBeEmpty();
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await saved;
+        _settings.Calls.ShouldBe(["save v0 notes TOKEN"]);
+        _settings.Saved!.Reveal().ShouldBe(Secret);
+        Detail.IsEnteringValue.ShouldBeFalse();
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.Value);
+    }
+
+    [Fact]
+    public async Task A_value_that_was_not_kept_is_said_and_has_to_be_entered_again()
+    {
+        await ShowAsync(Row() with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)] });
+        ConnectionValueLine line = _ui.Run(() => _page.Detail!.Values.Single());
+        (line.State, line.EnterText, line.DropText, line.EnterName).ShouldBe(("value kept in your system keychain", "Replace", "Delete", "Replace the value of TOKEN for notes"));
+        Press(line.EnterCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        (entry.Replaces, entry.AsksName, entry.Title).ShouldBe((true, false, "Replace TOKEN"));
+        _ui.Post(() => entry.ValueText = Secret);
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.ValueNotKept, "The keychain didn't take the value, so it isn't kept.", SecretStoreProblem.Locked));
+
+        await PressAsync(entry.SaveCommand);
+
+        _ui.Run(() => (_page.Problem, entry.ValueText, _page.Detail!.IsEnteringValue)).ShouldBe(
+            ("The keychain didn't take the value, so it isn't kept. For your safety the field was emptied: enter the value again.", string.Empty, true));
+        _said.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task What_was_typed_as_a_value_is_gone_when_its_entry_the_connection_or_the_page_is_left()
+    {
+        await ShowAsync(Row(), Row("web"));
+
+        foreach (Action leave in (Action[])[() => _page.Detail!.ValueEntry!.CancelCommand.Execute(null), () => _page.Groups[0].Rows[1].SelectCommand.Execute(null), () => _page.OpenAddCommand.Execute(null), _page.Hide])
+        {
+            _ui.Post(() => _page.Groups[0].Rows[0].SelectCommand.Execute(null));
+            Press(Detail.AddValueCommand);
+            ConnectionValueEntry entry = Detail.ValueEntry!;
+            _ui.Post(() => entry.ValueText = Secret);
+
+            _ui.Post(leave);
+
+            _ui.Run(() => (entry.ValueText, _page.Detail!.ValueEntry)).ShouldBe((string.Empty, null));
+        }
+    }
+
+    [Fact]
+    public async Task No_value_or_an_empty_name_is_asked_for_and_nothing_is_handed_over()
+    {
+        await ShowAsync();
+        Press(Detail.AddValueCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+
+        await PressAsync(entry.SaveCommand);
+        _ui.Run(() => _page.Problem).ShouldBe("Enter the variable's name first.");
+        _ui.Post(() => entry.NameText = "TOKEN");
+        await PressAsync(entry.SaveCommand);
+        _ui.Run(() => _page.Problem).ShouldBe("Enter a value first.");
+
+        _settings.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Delete_asks_and_a_name_without_a_value_can_be_removed()
+    {
+        await ShowAsync(Row() with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)] });
+
+        Task deleted = PressAsync(_ui.Run(() => _page.Detail!.Values.Single().DropCommand));
+        _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Delete this value?");
+        _settings.Calls.ShouldBeEmpty();
+        await ChooseAsync(1);
+        await deleted;
+        _settings.Calls.ShouldBe(["delete notes TOKEN"]);
+        await _ui.Until(() => _page.Detail!.Values.Single().State == "no value yet");
+        ConnectionValueLine line = _ui.Run(() => _page.Detail!.Values.Single());
+        (line.EnterText, line.DropText, line.DropName).ShouldBe(("Enter a value", "Remove", "Remove TOKEN from notes"));
+
+        await PressAsync(line.DropCommand);
+        _settings.Calls[^1].ShouldBe("remove name v0 notes TOKEN");
+        await _ui.Until(() => _page.Detail!.HasNoValues);
+    }
+
+    [Theory]
+    [InlineData(SecretStoreProblem.Locked, "Unlock", true)]
+    [InlineData(SecretStoreProblem.NoProvider, "Try again", true)]
+    [InlineData(SecretStoreProblem.NotSupportedOnThisPlatform, "Try again", false)]
+    public async Task A_keychain_that_cannot_be_asked_is_said_and_only_a_press_may_prompt(SecretStoreProblem problem, string button, bool shows)
+    {
+        _settings.Publish(_settings.Current with { Keychain = problem });
+        await ShowAsync();
+        _ui.Run(() => (_page.HasKeychainProblem, _page.KeychainButton, _page.ShowsKeychainButton)).ShouldBe((true, button, shows));
+        _settings.Calls.ShouldBeEmpty();
+
+        await PressAsync(_page.LookAgainCommand);
+
+        _settings.Calls.ShouldBe(["look prompt"]);
+    }
+
+    // --- AC-9, AC-10: the file
+
+    [Fact]
+    public async Task A_file_with_a_mistake_is_named_with_its_line_and_opened_and_nothing_can_be_changed()
+    {
+        ConnectionsState state = FakeConnectionSettings.State(Row());
+        _settings.Publish(state with { Groups = [state.Groups[0] with { Problems = [new ConnectionFileProblem("web", 12, "It has no command.")] }] });
+        await ShowAsync();
+
+        _ui.Run(() => (_page.HasFileProblems, _page.CanChange, _page.OpenAddCommand.CanExecute(null), _page.FileProblems.Single().Text)).ShouldBe(
+            (true, false, false, "~/.saffron/connections.yml, line 12, web: It has no command."));
+
+        await PressAsync(_page.OpenFileCommand);
+        _files.Opened.ShouldBe(["/home/me/.saffron/connections.yml"]);
+        _ui.Run(() => _page.HasProblem).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_that_cannot_be_opened_is_named_with_where_it_is(bool hasOpener)
+    {
+        _files.Opens = false;
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _world.Threads, _dialogs, _keyboard, _ui, hasOpener ? _files : null));
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsRead);
+
+        await PressAsync(page.OpenFileCommand);
+
+        _ui.Run(() => page.Problem).ShouldBe("Saffron couldn't open the file. It is /home/me/.saffron/connections.yml");
+        _ui.Post(page.Hide);
+    }
+
+    [Theory]
+    [InlineData(ConnectionChangeOutcome.FormNotChangeable, true)]
+    [InlineData(ConnectionChangeOutcome.FileHasProblem, true)]
+    [InlineData(ConnectionChangeOutcome.NotWritten, false)]
+    public async Task What_has_to_be_changed_in_the_file_offers_it(ConnectionChangeOutcome outcome, bool offers)
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search")] });
+        _settings.Answer(new ConnectionChange(outcome, "Not so.") { Line = 4 });
+
+        await PressAsync(_ui.Run(() => _page.Detail!.Tools.Single().OffCommand));
+
+        _ui.Run(() => (_page.Problem, _page.ProblemIsInFile)).ShouldBe(("Line 4: Not so.", offers));
+    }
+
+    [Fact]
+    public async Task An_engine_that_throws_is_a_sentence_and_the_next_press_still_goes()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search")] });
+        _settings.Answer(() => Task.FromException<ConnectionChange>(new InvalidOperationException(Secret)));
+        ConnectionToolLine tool = _ui.Run(() => _page.Detail!.Tools.Single());
+
+        await PressAsync(tool.OffCommand);
+        _ui.Run(() => (_page.Problem, tool.IsAsk)).ShouldBe(("That couldn't be done.", true));
+        await PressAsync(tool.OffCommand);
+
+        _ui.Run(() => (_page.HasProblem, tool.IsOff)).ShouldBe((false, true));
+    }
+
+    // --- in Settings
+
+    [Fact]
+    public async Task Settings_opens_the_page_and_leaving_it_stops_it()
+    {
+        SettingsViewModel settings = new(new ProviderDirectory(_world.Providers, _ui), connections: _page);
+        _ui.Run(() => settings.IsBuilt).ShouldBeTrue();
+
+        _ui.Post(() => settings.Select("Connections"));
+        await _ui.Until(() => _page.IsRead);
+        _ui.Run(() => (settings.IsConnections, settings.IsBuilt, settings.IsProviders)).ShouldBe((true, true, false));
+        Press(Detail.AddValueCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        _ui.Post(() => entry.ValueText = Secret);
+
+        _ui.Post(settings.Leave);
+        _ui.Run(() => entry.ValueText).ShouldBeEmpty();
+        settings.Detach();
+    }
+
+    [Fact]
+    public void Without_the_page_the_section_is_not_built()
+    {
+        SettingsViewModel settings = new(new ProviderDirectory(_world.Providers, _ui));
+
+        _ui.Post(() => settings.Select("Connections"));
+
+        _ui.Run(() => (settings.IsConnections, settings.IsBuilt)).ShouldBe((false, false));
+        settings.Detach();
+    }
+
+    // --- a press while the one before it is being done
+
+    /// <summary>A button that goes dead under the keyboard's focus loses it, so each stays enabled and a second press is the same press.</summary>
+    [Fact]
+    public async Task A_second_press_while_the_first_is_done_asks_nothing_more_and_no_button_goes_dead()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("find")] });
+        ConnectionToolLine line = _ui.Run(() => Detail.Tools.Single());
+        TaskCompletionSource<ConnectionChange> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => held.Task);
+
+        Task first = PressAsync(Detail.StartCommand);
+        Task second = PressAsync(Detail.StartCommand);
+        Task tool = PressAsync(line.AllowCommand);
+
+        _ui.Run(() => Detail.StartCommand.CanExecute(null) && line.AllowCommand.CanExecute(null)).ShouldBeTrue();
+        held.SetResult(ConnectionChange.Done);
+        await Task.WhenAll(first, second, tool);
+        _settings.Calls.ShouldBe(["restart notes ask", "tool v0 notes find Allow"]);
+    }
+
+    [Fact]
+    public async Task A_form_sent_twice_adds_once()
+    {
+        await ShowAsync(Row());
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => (_page.Add.Name, _page.Add.Command) = ("mail", "/usr/bin/mail-mcp"));
+
+        await Task.WhenAll(PressAsync(_page.Add.SaveCommand), PressAsync(_page.Add.SaveCommand));
+
+        _settings.Calls.ShouldBe(["add v0 mail /usr/bin/mail-mcp []"]);
+        _ui.Run(() => (_page.Problem, _page.IsAdding)).ShouldBe((string.Empty, false));
+    }
+
+    private sealed class RecordingOpener : IFileOpener
+    {
+        public bool Opens { get; set; } = true;
+
+        public List<string> Opened { get; } = [];
+
+        public Task<bool> OpenAsync(string path, CancellationToken cancellationToken)
+        {
+            Opened.Add(path);
+            return Task.FromResult(Opens);
+        }
+    }
+}

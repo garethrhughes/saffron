@@ -333,7 +333,7 @@
                     <ag:AgentsView BindingContext="{Binding Agents}" />
                 </Grid>
 
-                <!-- Settings: Providers, General (feature 0037), or a section that is not built. -->
+                <!-- Settings: Providers, General (feature 0037), Connections (feature 0040), or a section that is not built. -->
                 <Grid IsVisible="{Binding ShowsSettings}">
                     <Grid BindingContext="{Binding Settings}" x:DataType="s:SettingsViewModel">
                         <Grid IsVisible="{Binding IsProviders}">
@@ -341,6 +341,9 @@
                         </Grid>
                         <Grid IsVisible="{Binding IsGeneral}">
                             <s:GeneralView BindingContext="{Binding General}" />
+                        </Grid>
+                        <Grid IsVisible="{Binding IsConnections}">
+                            <s:ConnectionsView BindingContext="{Binding Connections}" />
                         </Grid>
                         <VerticalStackLayout x:Name="SectionNotBuilt"
                                              Padding="{x:Static d:Metrics+Providers.HeaderPadding}"

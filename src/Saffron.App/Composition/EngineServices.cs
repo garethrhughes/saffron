@@ -40,6 +40,7 @@ public static class EngineServices
 
         // No file identity reader here until slice 9: every pinning check refuses (D-16).
         services.AddSingleton<IFileIdentityReader, UnavailableFileIdentityReader>();
+        services.AddSingleton<Saffron.Contracts.Windowing.IFileOpener, UnavailableFileOpener>();
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();

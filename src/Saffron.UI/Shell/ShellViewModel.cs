@@ -338,6 +338,11 @@ public sealed partial class ShellViewModel : ObservableObject
             Agents?.Hide();
         }
 
+        if (oldValue == RailDestination.Settings)
+        {
+            Settings?.Leave();
+        }
+
         if (newValue == RailDestination.AgentsAndSkills && Agents is { } agents)
         {
             _ = agents.ShowAsync();
