@@ -250,9 +250,13 @@ public static partial class ConnectionsFile
             : null;
 
     private static string Environment(YamlScalar name) =>
-        EnvironmentName().IsMatch(name.Value)
-            ? name.Value
-            : throw new DefinitionFormatException(name.Line, "env: lists the names of values, never the values: letters, digits and underscores.");
+        WhyNotAName(name.Value) is string reason ? throw new DefinitionFormatException(name.Line, "env: " + reason) : name.Value;
+
+    /// <summary>Why <paramref name="name"/> can't be a value's, without repeating it; null when it can.</summary>
+    internal static string? WhyNotAName(string name) =>
+        !EnvironmentName().IsMatch(name) ? "lists the names of values, never the values: letters, digits and underscores."
+        : ConnectionValueNames.IsRefused(name) ? "lists a name that can change how programs load or whom they talk to. Saffron gives a server no value of that name."
+        : null;
 
     private static string ProjectFolder(YamlScalar folder) =>
         folder.Value.Length <= MaxCommandLength && Path.IsPathFullyQualified(folder.Value) && !folder.Value.Any(char.IsControl)
