@@ -1,0 +1,75 @@
+using System.Text.RegularExpressions;
+using Saffron.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Architecture.Tests;
+
+/// <summary>
+/// <c>Saffron.Mcp</c> is the only place the MCP client library appears (feature 0039, stream A; ADR 0083, point 8), as
+/// <c>Saffron.Sandbox</c> is for bwrap's arguments: its namespaces and its client types. The bridge speaks the same
+/// protocol by hand, with no library, so the protocol's own words are not
+/// searched.
+/// </summary>
+public sealed partial class ConnectionPlacementTests
+{
+    private const string McpProject = "Saffron.Mcp";
+
+    private static readonly string[] SourcePatterns = ["*.cs", "*.xaml", "*.csproj"];
+
+    [GeneratedRegex(@"ModelContextProtocol|\bMcpClient\b|\bStreamClientTransport\b|\bStdioClientTransport\b|\bHttpClientTransport\b")]
+    private static partial Regex LibraryWord();
+
+    [Fact]
+    public void The_mcp_client_library_is_used_nowhere_but_in_Saffron_Mcp()
+    {
+        List<string> found = [];
+        foreach (string project in Directory.GetDirectories(RepositoryRoot.Combine("src")).Where(folder => Path.GetFileName(folder) != McpProject))
+        {
+            foreach (string file in SourceFiles(project))
+            {
+                string[] lines = File.ReadAllLines(file);
+                for (int index = 0; index < lines.Length; index++)
+                {
+                    if (LibraryWord().IsMatch(lines[index]))
+                    {
+                        found.Add($"{Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/')}:{index + 1}: {lines[index].Trim()}");
+                    }
+                }
+            }
+        }
+
+        found.ShouldBeEmpty();
+    }
+
+    /// <summary>The library can open a listening page, start a process and follow a redirect; Saffron gives it streams only, and no logger.</summary>
+    [Fact]
+    public void Saffron_Mcp_gives_the_library_streams_and_no_logger()
+    {
+        string mcp = Sources();
+
+        mcp.ShouldNotContain("StdioClientTransport", Case.Sensitive);
+        mcp.ShouldNotContain("HttpClientTransport", Case.Sensitive);
+        mcp.ShouldContain("loggerFactory: null", Case.Sensitive);
+    }
+
+    /// <summary>The guard on the guard: the same search finds them where they are allowed to be.</summary>
+    [Fact]
+    public void The_search_finds_them_in_Saffron_Mcp_itself()
+    {
+        string mcp = Sources();
+
+        foreach (string written in (string[])["ModelContextProtocol", "McpClient", "StreamClientTransport"])
+        {
+            LibraryWord().IsMatch(written).ShouldBeTrue(written);
+            mcp.ShouldContain(written, Case.Sensitive);
+        }
+    }
+
+    private static string Sources() => string.Concat(SourceFiles(RepositoryRoot.Combine("src", McpProject)).Select(File.ReadAllText));
+
+    private static IEnumerable<string> SourceFiles(string project) =>
+        SourcePatterns.SelectMany(pattern => Directory.EnumerateFiles(project, pattern, SearchOption.AllDirectories))
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+}

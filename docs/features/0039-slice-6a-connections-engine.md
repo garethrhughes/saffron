@@ -1,7 +1,8 @@
 # 0039 — Slice 6a: an agent uses a local MCP server
 
 **Date:** 2026-12-23
-**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build.
+**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build: stream A is built (see
+[As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)), not yet reviewed.
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -94,6 +95,38 @@ A first; B on A; C on B. Each is reviewed; infosec reviews the whole. A test ser
 provisional, from DQ-289 on.
 
 **Live, by hand:** the assistant runs a Semgrep scan of a small project from the installed app.
+
+## As built: stream A, the file and the server (2026-12-23)
+
+`src/Saffron.Core/Connections` (the file, the names, the interface) and `src/Saffron.Mcp` (the process and the client). The Linux head
+composes it; the other heads get Core's `UnavailableConnectionServers`, which refuses every connection.
+
+**What stream B is given:** `IConnectionServers`. `OfferAsync(ids)` reads the file, starts what is not running and gives, for each
+connection, its tools (own name, offered name, description, schema) or a code of `ConnectionCodes`. `CallAsync(id, tool, input)` gives
+`ConnectionAnswer` (text, whether the tool failed, how much was cut), `ConnectionCallFailed(code)` or `ConnectionCallCancelled`. It knows
+nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The answer's text is not fenced.
+
+**Decided while building** (each the safer reading where the brief was silent):
+
+- *AC-15:* only a change to `command`, `args` or `env` ends the process. A switch or an agent is not the process's and is read at each
+  call, so changing one takes hold at once and cuts nothing off. The file is watched while a server runs, so a removed connection's server
+  ends then and not at the next turn.
+- *AC-13:* only `OfferAsync` starts a server; a call never does, so there is no loop. A new process is recorded before it is sent anything;
+  one that cannot be recorded is ended.
+- *Time:* a turn waits 10 seconds for a connection, then goes on without it. The server has 60 seconds to answer for the first time, so one
+  that fetches itself on its first run is ready for a later turn. A server that does not list its tools within 10 seconds is ended, unless
+  a call is running in it.
+- *AC-16:* a call's 10 minutes include its wait for one of the 8 places. A list is followed for at most 100 pages. A tool is left out,
+  counted, when its name is over 256 characters, its name, description or schema is not what the protocol says, its schema is over 32 KB,
+  or another has its name. Whether a runtime takes a schema or name (AC-6) is stream B's.
+- *The file:* at most 256 KiB, 64 connections, 128 arguments of 8,192 characters, 500 tools. No problem repeats what is under `env`, where a
+  value may have been written by mistake. A link is not followed.
+- *Folder:* `<data>/connections/<id>`, deleted when the server ends, and all of them when Saffron starts.
+- *`ProcessTree`* moved from the CLI's adapter to Core, as both use it. It no longer takes note of the children of a pid that was reused.
+
+**Known limits:** a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
+the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
+started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
 
 ## Privacy screening
 

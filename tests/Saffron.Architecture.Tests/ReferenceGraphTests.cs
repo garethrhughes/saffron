@@ -23,11 +23,12 @@ public sealed class ReferenceGraphTests
         ["Saffron.Sandbox"] = ["Saffron.Core"],
         ["Saffron.Git"] = ["Saffron.Core"],
         ["Saffron.Hosts.GitHub"] = ["Saffron.Core"],
+        ["Saffron.Mcp"] = ["Saffron.Core"],
         ["Saffron.Platform"] = ["Saffron.Core"],
         ["Saffron.Platform.Linux"] = ["Saffron.Core"],
         ["Saffron.UI"] = ["Saffron.Contracts"],
         // Feature 0036: the Linux head composes the GitHub pull request host. src/Saffron.App does not yet (its lockfiles restore only on Windows and macOS).
-        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Hosts.GitHub", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
+        ["Saffron.App.Linux"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Hosts.GitHub", "Saffron.Mcp", "Saffron.Platform", "Saffron.Platform.Linux", "Saffron.Sandbox", "Saffron.UI"],
         ["Saffron.App"] = ["Saffron.Contracts", "Saffron.Core", "Saffron.Storage.Sqlite", "Saffron.Yaml", "Saffron.Providers.ClaudeCode", "Saffron.Git", "Saffron.Platform", "Saffron.UI"],
         ["Saffron.Tokens.Generator"] = [],
         ["Saffron.Fidelity.Compare"] = [],
@@ -96,6 +97,14 @@ public sealed class ReferenceGraphTests
     {
         ProjectFile.Named("Saffron.Hosts.GitHub").PackageReferences.ShouldBe(["Microsoft.Extensions.Http"]);
         Reachable("Saffron.Core").ShouldNotContain("Saffron.Hosts.GitHub");
+    }
+
+    /// <summary>Feature 0039: the MCP client is in its own project, on the heads that compose it, so Core and the UI never reach it.</summary>
+    [Fact]
+    public void The_connections_use_the_mcp_client_and_nothing_else()
+    {
+        ProjectFile.Named("Saffron.Mcp").PackageReferences.ShouldBe(["ModelContextProtocol.Core"]);
+        Production.Where(project => Reachable(project.Name).Contains("Saffron.Mcp")).Select(project => project.Name).ShouldBe(["Saffron.App.Linux"]);
     }
 
     [Fact]

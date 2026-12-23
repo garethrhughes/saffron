@@ -65,4 +65,13 @@ public interface IAppPaths
     /// does not change the tree the review covered. Confidential (a report names steps and what they returned). Goes with the thread.
     /// </summary>
     string ReportDirectory(string threadId);
+
+    /// <summary>The folder that holds one folder per connection whose server runs (feature 0039, AC-12).</summary>
+    string ConnectionRoot { get; }
+
+    /// <summary>
+    /// The empty folder the server of <paramref name="connectionId"/> is started in, made at each start and deleted when it ends; what
+    /// a crash left goes at the next start of the app. Confidential: a server can write what it likes there.
+    /// </summary>
+    string ConnectionDirectory(string connectionId);
 }

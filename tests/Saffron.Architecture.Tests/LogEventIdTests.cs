@@ -22,6 +22,7 @@ public sealed class LogEventIdTests
         ("Saffron.Core", "Saffron.Core"),
         ("Saffron.Git", "Saffron.Git"),
         ("Saffron.Hosts.GitHub", "Saffron.Hosts.GitHub"),
+        ("Saffron.Mcp", "Saffron.Mcp"),
         ("Saffron.Sandbox", "Saffron.Sandbox"),
         ("Saffron.Storage.Sqlite", "Saffron.Storage.Sqlite"),
         ("Saffron.Providers.ClaudeCode", "Saffron.Providers.ClaudeCode"),
@@ -87,6 +88,11 @@ public sealed class LogEventIdTests
         int[] host = [.. EventIds("Saffron.Hosts.GitHub", "Saffron.Hosts.GitHub", required: true).Select(entry => entry.Id)];
         host.ShouldContain(8000);
         host.ShouldAllBe(id => id >= 8000 && id <= 8019);
+
+        // Feature 0039: the connections' own range, 9000 to 9019.
+        int[] mcp = [.. EventIds("Saffron.Mcp", "Saffron.Mcp", required: true).Select(entry => entry.Id)];
+        mcp.ShouldContain(9000);
+        mcp.ShouldAllBe(id => id >= 9000 && id <= 9019);
     }
 
     /// <summary>The event id of every method in <paramref name="assembly"/> that carries <c>[LoggerMessage]</c>, with the type and method it is on.</summary>

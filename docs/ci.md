@@ -88,6 +88,9 @@ What the runs of 2026-11-30 to 2026-12-03 settled; the rest is still a guess.
 - Native AOT (the `saffron-bridge` executable, slice 2b) needs clang (or gcc) and zlib headers (`clang zlib1g-dev` on
   Ubuntu; the CI job installs them). Every build of the Linux head and of `tests/Saffron.Bridge.Tests` publishes the
   bridge (`src/Saffron.Bridge/Saffron.Bridge.Publish.targets`), so `dotnet build` fails without them.
+- `tests/Saffron.Mcp.Tests` (feature 0039) starts a small MCP server of our own with `/usr/bin/python3` (any 3.9 or later; Ubuntu has it),
+  outside the sandbox and with no network. One of its tests runs the test program again and kills it; `CrashingHost` is that second
+  run and is reported as not run in an ordinary one.
 - Commands run in Saffron's own sandbox ([0038](decisions/0038-saffron-runs-commands-in-its-own-sandbox.md),
   [0040](decisions/0040-the-run-tool-the-sandbox-policy-and-the-self-test.md), feature 0006): bubblewrap 0.5.0 or later at
   `/usr/bin/bwrap` and libseccomp 2.5 or later (`bubblewrap libseccomp2` on Ubuntu; the CI job installs them). No root and

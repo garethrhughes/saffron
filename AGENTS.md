@@ -280,6 +280,8 @@ GitHub for Linux, macOS and Windows, unsigned; signing is not planned
   variant whose content draws its own fill swaps it from `ContentButton.PointerState`.
 - `src/Saffron.Yaml` (references `Saffron.Core` only) is the only place YamlDotNet appears; Core reads agent and skill
   files through its `IYamlReader` (feature 0007).
+- `src/Saffron.Mcp` (references `Saffron.Core` only) is the only place the MCP client library appears: a connection's
+  server as a process, and its tools and calls behind Core's `IConnectionServers`; `ConnectionPlacementTests` holds it (feature 0039).
 - `src/Saffron.Sandbox` (references `Saffron.Core` only) is the only place bwrap arguments and seccomp rules appear;
   `SandboxPlacementTests` holds it. Core's `Commands` runs a command through `ICommandSandbox`.
 - Every per-install name (data folder, `~/.saffron`, keychain service, app id, socket folder, worktree lock and branch

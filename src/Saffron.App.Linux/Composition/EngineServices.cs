@@ -56,6 +56,9 @@ public static class EngineServices
             }
         }
 
+        // A connection's server (feature 0039, AC-12): PATH, the home folder, the user's name, language and time zone, and nothing else.
+        IReadOnlyDictionary<string, string> connectionEnvironment = Saffron.Core.Connections.ConnectionEnvironment.Capture(Environment.GetEnvironmentVariable);
+
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
 
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
@@ -152,6 +155,9 @@ public static class EngineServices
                 // Feature 0036 (AC-4, AC-14): pull requests on GitHub.com, and their link opened through GTK's URI launcher.
                 PullRequestHosts = [.. provider.GetServices<IPullRequestHost>()],
                 LinkOpener = provider.GetRequiredService<Gtk4LinkOpener>(),
+
+                // Feature 0039: the servers behind the user's connections, as the user and outside the command sandbox (R-092).
+                ConnectionServers = host => new Saffron.Mcp.McpConnectionServers(host, connectionEnvironment),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });

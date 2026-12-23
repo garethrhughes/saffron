@@ -1,0 +1,258 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Saffron.Core.Definitions;
+
+namespace Saffron.Core.Connections;
+
+/// <summary>
+/// The user's <c>~/.saffron/connections.yml</c> (feature 0039, "The file"; ADR 0083). Read over the tree <see cref="IYamlReader"/> builds,
+/// which refuses anchors, tags, a repeated key and too much nesting. A connection that is wrong is a problem with its line and the others
+/// are read; what is wrong with the file as a whole gives no connection. Pure: <see cref="ConnectionsStore"/> reads the bytes. No problem
+/// repeats what is written under <c>env</c>, where a value may have been put by mistake.
+/// </summary>
+public static partial class ConnectionsFile
+{
+    public const string FileName = "connections.yml";
+    public const int MaxBytes = 256 * 1024;
+    public const int MaxConnections = 64;
+    public const int MaxCommandLength = 4096;
+    public const int MaxArguments = 128;
+    public const int MaxArgumentLength = 8192;
+    public const int MaxTools = 500;
+    public const int MaxAgents = 200;
+    public const int MaxEnvironmentNames = 64;
+
+    private const int ShownLength = 64;
+    private const string ConnectionsKey = "connections";
+    private const string CommandKey = "command";
+    private const string ArgumentsKey = "args";
+    private const string ToolsKey = "tools";
+    private const string AgentsKey = "agents";
+    private const string EnvironmentKey = "env";
+    private const string AssistantName = "assistant";
+    private const string SaffronPrefix = "saffron:";
+    private const string HomePrefix = "home:";
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex EnvironmentName();
+
+    public static ConnectionsRead Parse(IYamlReader reader, string text)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(text);
+        try
+        {
+            return ParseFile(reader, text);
+        }
+        catch (DefinitionFormatException refused)
+        {
+            return Refused(refused);
+        }
+    }
+
+    /// <summary>The whole file refused, for one reason.</summary>
+    internal static ConnectionsRead Refused(DefinitionFormatException refused) => new([], [new ConnectionProblem(null, refused.Line, refused.Message)]);
+
+    private static ConnectionsRead ParseFile(IYamlReader reader, string text)
+    {
+        if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
+        {
+            throw new DefinitionFormatException(null, $"The file is larger than {MaxBytes / 1024} KiB.");
+        }
+
+        YamlNode root;
+        try
+        {
+            root = reader.Read(text);
+        }
+        catch (YamlReadException failure)
+        {
+            throw new DefinitionFormatException(failure.Line, failure.DuplicateKey ? "A key appears twice." : failure.Message, failure);
+        }
+
+        if (root is not YamlMap file)
+        {
+            throw new DefinitionFormatException(root.Line, "The file does not start with connections:.");
+        }
+
+        foreach ((YamlScalar key, YamlNode _) in file.Entries)
+        {
+            if (key.Value != ConnectionsKey)
+            {
+                throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known here: the file holds connections: only.");
+            }
+        }
+
+        YamlNode? listed = file.Find(ConnectionsKey);
+        if (listed is null or YamlScalar { Value: "" })
+        {
+            return ConnectionsRead.Nothing;
+        }
+
+        if (listed is not YamlMap connections)
+        {
+            throw new DefinitionFormatException(listed.Line, "connections: is not a set of names, each with its settings under it.");
+        }
+
+        if (connections.Entries.Count > MaxConnections)
+        {
+            throw new DefinitionFormatException(connections.Line, $"The file has more than {MaxConnections} connections.");
+        }
+
+        List<ConnectionDefinition> read = [];
+        List<ConnectionProblem> problems = [];
+        foreach ((YamlScalar id, YamlNode settings) in connections.Entries)
+        {
+            if (!ConnectionToolNames.IsId(id.Value))
+            {
+                problems.Add(new ConnectionProblem(null, id.Line,
+                    $"The name {Shown(id.Value)} is not 1 to 32 lower-case letters, digits and hyphens, starting and ending with a letter or digit."));
+                continue;
+            }
+
+            try
+            {
+                read.Add(ParseConnection(id, settings));
+            }
+            catch (DefinitionFormatException refused)
+            {
+                problems.Add(new ConnectionProblem(id.Value, refused.Line, refused.Message));
+            }
+        }
+
+        return new ConnectionsRead(read, problems);
+    }
+
+    private static ConnectionDefinition ParseConnection(YamlScalar id, YamlNode settings)
+    {
+        if (settings is not YamlMap map)
+        {
+            throw new DefinitionFormatException(settings.Line, "The connection has no settings under it: it needs at least command:.");
+        }
+
+        string? command = null;
+        IReadOnlyList<string> arguments = [];
+        IReadOnlyDictionary<string, ConnectionSwitch> tools = new Dictionary<string, ConnectionSwitch>();
+        IReadOnlyList<ConnectionAgent> agents = [];
+        IReadOnlyList<string> environment = [];
+        foreach ((YamlScalar key, YamlNode value) in map.Entries)
+        {
+            switch (key.Value)
+            {
+                case CommandKey:
+                    command = Command(value);
+                    break;
+                case ArgumentsKey:
+                    arguments = [.. Texts(value, ArgumentsKey, MaxArguments).Select(Argument)];
+                    break;
+                case ToolsKey:
+                    tools = Switches(value);
+                    break;
+                case AgentsKey:
+                    agents = [.. Texts(value, AgentsKey, MaxAgents).Select(Agent).Distinct()];
+                    break;
+                case EnvironmentKey:
+                    environment = [.. Texts(value, EnvironmentKey, MaxEnvironmentNames).Select(Environment).Distinct(StringComparer.Ordinal)];
+                    break;
+                default:
+                    throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known: a connection has command, args, tools, agents and env.");
+            }
+        }
+
+        return command is null
+            ? throw new DefinitionFormatException(map.Line, "The connection has no command:.")
+            : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment);
+    }
+
+    private static string Command(YamlNode value)
+    {
+        if (value is not YamlScalar { Value: string command } || string.IsNullOrWhiteSpace(command))
+        {
+            throw new DefinitionFormatException(value.Line, "command: is not one program.");
+        }
+
+        if (command.Length > MaxCommandLength || command.Any(char.IsControl))
+        {
+            throw new DefinitionFormatException(value.Line, "command: is too long, or holds a control character.");
+        }
+
+        return Path.IsPathRooted(command) || (!command.Contains('/', StringComparison.Ordinal) && command is not "." and not "..")
+            ? command
+            : throw new DefinitionFormatException(value.Line, "command: is neither an absolute path nor a program's name. There is no shell, so ~ and a relative path are not understood.");
+    }
+
+    private static string Argument(YamlScalar argument) =>
+        argument.Value.Length > MaxArgumentLength || argument.Value.Contains('\0', StringComparison.Ordinal)
+            ? throw new DefinitionFormatException(argument.Line, "An argument is too long, or holds a character no program can be given.")
+            : argument.Value;
+
+    private static Dictionary<string, ConnectionSwitch> Switches(YamlNode value)
+    {
+        if (value is not YamlMap map)
+        {
+            throw new DefinitionFormatException(value.Line, "tools: is not a set of names, each off, ask or allow.");
+        }
+
+        if (map.Entries.Count > MaxTools)
+        {
+            throw new DefinitionFormatException(map.Line, $"tools: names more than {MaxTools} tools.");
+        }
+
+        Dictionary<string, ConnectionSwitch> switches = new(StringComparer.Ordinal);
+        foreach ((YamlScalar tool, YamlNode set) in map.Entries)
+        {
+            if (tool.Value.Length is 0 or > ConnectionLimits.ToolNameLength)
+            {
+                throw new DefinitionFormatException(tool.Line, $"A tool's name is empty or longer than {ConnectionLimits.ToolNameLength} characters.");
+            }
+
+            switches[tool.Value] = set switch
+            {
+                YamlScalar { Value: "off" } => ConnectionSwitch.Off,
+                YamlScalar { Value: "ask" } => ConnectionSwitch.Ask,
+                YamlScalar { Value: "allow" } => ConnectionSwitch.Allow,
+                _ => throw new DefinitionFormatException(set.Line, $"The tool {Shown(tool.Value)} is not set to off, ask or allow."),
+            };
+        }
+
+        return switches;
+    }
+
+    private static ConnectionAgent Agent(YamlScalar agent)
+    {
+        string named = agent.Value;
+        ConnectionAgent? read = named == AssistantName ? ConnectionAgent.Assistant
+            : From(named, SaffronPrefix, DefinitionRootKind.Saffron) ?? From(named, HomePrefix, DefinitionRootKind.Home);
+        return read ?? throw new DefinitionFormatException(agent.Line,
+            $"{Shown(named)} is not assistant, nor saffron: or home: and an agent's name.");
+    }
+
+    private static ConnectionAgent? From(string named, string prefix, DefinitionRootKind root) =>
+        named.StartsWith(prefix, StringComparison.Ordinal) && FrontMatter.NamePattern().IsMatch(named[prefix.Length..])
+            ? new ConnectionAgent(root, named[prefix.Length..])
+            : null;
+
+    private static string Environment(YamlScalar name) =>
+        EnvironmentName().IsMatch(name.Value)
+            ? name.Value
+            : throw new DefinitionFormatException(name.Line, "env: lists the names of values, never the values: letters, digits and underscores.");
+
+    /// <summary>A list of plain texts. The problem never repeats one: under <c>env</c> it may be a value.</summary>
+    private static IEnumerable<YamlScalar> Texts(YamlNode value, string key, int most)
+    {
+        if (value is not YamlList list)
+        {
+            throw new DefinitionFormatException(value.Line, $"{key}: is not a list.");
+        }
+
+        if (list.Items.Count > most)
+        {
+            throw new DefinitionFormatException(list.Line, $"{key}: lists more than {most}.");
+        }
+
+        return list.Items.Select(item => item as YamlScalar ?? throw new DefinitionFormatException(item.Line, $"{key}: holds something that is not a plain text."));
+    }
+
+    /// <summary>A little of the file's text as a problem shows it, so a file cannot fill the line.</summary>
+    private static string Shown(string text) => text.Length <= ShownLength ? text : text[..ShownLength] + "…";
+}
