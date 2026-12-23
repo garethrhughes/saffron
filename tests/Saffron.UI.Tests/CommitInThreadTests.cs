@@ -70,6 +70,45 @@ public sealed class CommitInThreadTests
         harness.Ui.Run(() => (thread.IsChangesOpen, thread.ChangesButtonText)).ShouldBe((true, CommitSentences.Title));
     }
 
+    /// <summary>Issue #65: the read after a run failed, so the panel has no commit to show; opening it reads again.</summary>
+    [Fact]
+    public async Task Opening_the_panel_reads_again_when_the_read_after_a_run_failed()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        world.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        harness.Ui.Run(() => thread.Commit.IsOffered).ShouldBeFalse();
+        world.Commits.ReadFailure = null;
+        int reads = world.Commits.Reads;
+
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.Ui.Until(() => thread.ShowsCommit);
+
+        harness.Ui.Run(() => (thread.ChangesButtonText, thread.Commit.HasChanges)).ShouldBe((CommitSentences.Title, true));
+        world.Commits.Reads.ShouldBe(reads + 1);
+    }
+
+    [Fact]
+    public async Task While_every_read_fails_the_open_panel_reads_once_each_time_it_is_opened()
+    {
+        FakeWorld world = Fixtures.Create(Fixtures.WsDone)!;
+        world.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        using Harness harness = new(world);
+        using ThreadViewModel thread = Shown(harness);
+        await harness.Ui.Until(() => thread.Commit.HasArrived);
+        int reads = world.Commits.Reads;
+
+        harness.Ui.Post(() => thread.ToggleChangesCommand.Execute(null));
+        await harness.Ui.Run(() => thread.Commit.ReadAgain).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        harness.Ui.Post(() => thread.ShowEventsViewCommand.Execute(null));
+        harness.Ui.Post(() => thread.ShowChangesViewCommand.Execute(null));
+        await harness.Ui.Run(() => thread.Commit.ReadAgain).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        world.Commits.Reads.ShouldBe(reads + 2);
+    }
+
     [Fact]
     public async Task A_thread_opened_already_done_does_not_open_its_panel_by_itself()
     {

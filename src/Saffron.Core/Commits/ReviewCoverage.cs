@@ -6,14 +6,21 @@ namespace Saffron.Core.Commits;
 
 /// <summary>One reviewer execution in a thread, from its <c>step_started</c> and <c>step_finished</c>.</summary>
 /// <param name="Fresh">
-/// It ran in a session of its own (ADR 0052): a workflow step always does; a one-agent thread's turn only when it is the thread's
-/// first (a reply asked for again is the same turn).
+/// A workflow step, whose <see cref="InputSeq"/> says what its session had; a one-agent thread's turn only when it is the thread's first (a
+/// reply asked for again is the same turn).
 /// </param>
 /// <param name="AgentRoot">The root its agent was copied from (<c>project</c>, <c>home</c>, <c>saffron</c>); null when not known.</param>
 /// <param name="WorkflowRoot">The root its workflow was copied from; null for a one-agent thread.</param>
 internal sealed record ReviewerExecution(
     string Id, string Agent, string? Step, long StartedSeq, long FinishedSeq, string Outcome, JsonElement? Output, DateTimeOffset At, bool Fresh,
-    string? AgentRoot = null, string? WorkflowRoot = null);
+    string? AgentRoot = null, string? WorkflowRoot = null)
+{
+    /// <summary>
+    /// ADR 0065, point 4: the end of the execution in which its session was last sent all the step is given: its own, or for one that went
+    /// on in its session with only words, an earlier one's. Null when that is not known.
+    /// </summary>
+    public long? InputSeq { get; init; } = FinishedSeq;
+}
 
 /// <summary>The thread's history, as far as a review's coverage needs it.</summary>
 /// <param name="Rows">The written snapshots, in order.</param>
@@ -22,8 +29,8 @@ internal sealed record ReviewHistory(IReadOnlyList<ReviewerExecution> Executions
 
 /// <summary>
 /// Whether a project's review rule is met for a tree (feature 0020, AC-2; ADR 0052). Pure. A reviewer's newest execution in the
-/// thread speaks for it: it covers the tree when it completed, ran fresh, what it returned meets its condition, and the tree it
-/// reviewed is the tree now, with no snapshot since that shows anything else. Anything not known (a snapshot that failed, no
+/// thread speaks for it: it covers the tree when it completed, what it returned meets its condition, and the tree its session was given
+/// everything on is the tree now, with no snapshot since that shows anything else. Anything not known (a snapshot that failed, no
 /// snapshot after the review) is not covered: a false "not met" is safe, a false "met" is not.
 /// </summary>
 internal static class ReviewCoverage
@@ -67,6 +74,12 @@ internal static class ReviewCoverage
                 : (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
         }
 
+        if (newest.InputSeq is null)
+        {
+            // It speaks for the reviewer all the same: an older pass doesn't count in its place.
+            return (new ReviewerCheck(requirement.Agent, requirement.Condition, ReviewerStatus.NotReviewed, Review: null), null);
+        }
+
         ReviewRef review = new(newest.Id, newest.Step, newest.At);
         if (ReviewedTree(newest, history) != tree)
         {
@@ -95,18 +108,19 @@ internal static class ReviewCoverage
     /// <summary>
     /// The tree the execution reviewed, when it is still the thread's: the newest snapshot written before it finished (its own
     /// step's, or the one before when the folder had not changed), every snapshot written since holding the same tree, one at
-    /// least, and none failing since. Null otherwise.
+    /// least after it finished, and none failing since. For one that went on in its session, from the execution that had the step's whole
+    /// input (<see cref="ReviewerExecution.InputSeq"/>). Null otherwise.
     /// </summary>
     internal static string? ReviewedTree(ReviewerExecution execution, ReviewHistory history)
     {
-        SnapshotRecord? before = history.Rows.Where(row => row.EventSeq < execution.FinishedSeq).MaxBy(row => row.EventSeq);
+        SnapshotRecord? before = history.Rows.Where(row => row.EventSeq < execution.InputSeq).MaxBy(row => row.EventSeq);
         if (before is null)
         {
             return null;
         }
 
-        SnapshotRecord[] after = [.. history.Rows.Where(row => row.EventSeq > execution.FinishedSeq)];
-        if (after.Length == 0 || after.Any(row => row.TreeId != before.TreeId))
+        SnapshotRecord[] after = [.. history.Rows.Where(row => row.EventSeq > before.EventSeq)];
+        if (!after.Any(row => row.EventSeq > execution.FinishedSeq) || after.Any(row => row.TreeId != before.TreeId))
         {
             return null;
         }

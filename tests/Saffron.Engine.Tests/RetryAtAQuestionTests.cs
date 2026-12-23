@@ -147,9 +147,9 @@ public sealed class RetryAtAQuestionTests : WorkflowQuestionWorld
         Sent()[(before + 1)..].ShouldBe([ThreadEngine.RetryText]);
     }
 
-    /// <summary>The last message's turn began in the agent's session, which never had the first: that goes ahead of the fixed text, once.</summary>
+    /// <summary>A later message reached the agent, so the user has moved on from the refused one (amendment 7, point 2).</summary>
     [Fact]
-    public async Task A_refused_message_is_sent_with_the_Retry_of_a_later_one_whose_session_had_begun()
+    public async Task A_refused_message_is_not_sent_once_a_later_ones_session_had_begun()
     {
         ThreadId thread = await StartAsync(AgentThenSign, returns: true);
         await RunCommandsAsync(thread, seen => seen.Gate is not null);
@@ -161,7 +161,7 @@ public sealed class RetryAtAQuestionTests : WorkflowQuestionWorld
         await RetryFailsAsync(thread);
         await RetryAsksAgainAsync(thread);
 
-        Sent()[1..].ShouldBe(["Two", "One\n\n" + ThreadEngine.RetryText, ThreadEngine.RetryText]);
+        Sent()[1..].ShouldBe(["Two", ThreadEngine.RetryText, ThreadEngine.RetryText]);
     }
 
     [Fact]

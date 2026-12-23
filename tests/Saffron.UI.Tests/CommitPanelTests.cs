@@ -52,7 +52,7 @@ public sealed class CommitPanelTests : IDisposable
     private async Task ShowAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
     }
@@ -101,7 +101,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         // On the real UI thread a post runs after the poster goes on: the draft must still be asked for (regression, WsDone capture).
         _harness.World.Commits.Set(State(met: true));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         Task refresh;
         using (_harness.Ui.Hold())
         {
@@ -284,7 +284,7 @@ public sealed class CommitPanelTests : IDisposable
     public async Task A_message_the_user_typed_is_never_replaced_by_the_draft()
     {
         _harness.World.Commits.Set(State(met: true));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         _harness.Ui.Post(() => _panel.Message = "Mine");
 
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
@@ -323,10 +323,10 @@ public sealed class CommitPanelTests : IDisposable
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.Ui.Until(() => _panel.HasArrived);
 
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.Until(() => _panel.Message.Length > 0);
-        _harness.Ui.Post(() => _panel.SetShown(false));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(false, open: false));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
 
         _harness.World.CommitDrafts.Asked.Count.ShouldBe(1);
@@ -337,7 +337,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
         _harness.World.Commits.Set(State(met: true));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
@@ -394,7 +394,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.World.CommitDrafts.AnswersWhenCancelled = true;
         _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
         _harness.World.Commits.Set(State(met: true));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         _harness.Ui.Post(_panel.Withdraw);
@@ -416,7 +416,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         _harness.World.CommitDrafts.Hold = new TaskCompletionSource();
         _harness.World.Commits.Set(State(met: true));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.World.CommitDrafts.FirstAsked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         _harness.Ui.Post(() => _panel.Message = "Mine");
@@ -704,7 +704,7 @@ public sealed class CommitPanelTests : IDisposable
     private async Task ShowAsync(CommitViewModel panel, CommitState state)
     {
         _harness.World.Commits.Set(state with { ProjectId = Project });
-        _harness.Ui.Post(() => panel.SetShown(true));
+        _harness.Ui.Post(() => panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(panel.RefreshAsync);
         await _harness.Ui.Until(() => panel.HasArrived && !panel.IsDrafting);
     }

@@ -201,7 +201,7 @@ internal sealed partial class ThreadEngine
 
             if (!lifecycle.IsReady)
             {
-                turn?.Stop(StopReason.Pause);
+                turn?.Stop(StopReason.Quit);
             }
         }
     }

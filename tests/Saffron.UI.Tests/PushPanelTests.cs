@@ -58,7 +58,7 @@ public sealed class PushPanelTests : IDisposable
     private async Task ShowAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
     }

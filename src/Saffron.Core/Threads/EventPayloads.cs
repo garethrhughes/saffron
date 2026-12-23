@@ -365,9 +365,14 @@ public static class WorkflowDecisions
 /// built-in assistant, a gate, a run or a report, and on events written before it. A review counts only from a trusted root.
 /// </param>
 /// <param name="WorkflowRoot">The root the thread's workflow was copied from; null for a one-agent thread.</param>
+/// <param name="Resumed">
+/// ADR 0065, point 4: on an agent step that starts again without <paramref name="Begins"/>: true when it went on in its session, sent only
+/// words; false when it was sent all it is given again. True beside <paramref name="Begins"/> too, were a step to begin with only words. Null on any other, and in a log written before it: then what it was sent is not known.
+/// </param>
 public sealed record StepStartedPayload(
     string Agent, string Model, string RunId, string? AgentHash = null, int? Attempt = null, string? Step = null, IReadOnlyList<int>? Path = null, bool? Begins = null,
-    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null, string? AgentRoot = null, string? WorkflowRoot = null);
+    int? Given = null, int? Round = null, int? Number = null, IReadOnlyList<CursorFrame>? Frames = null, string? AgentRoot = null, string? WorkflowRoot = null,
+    bool? Resumed = null);
 
 /// <param name="Output">Feature 0008, section 5: on a completed agent step, the JSON it returned, its fields in declaration order. Confidential: never logged.</param>
 /// <param name="Types">With <paramref name="Output"/>: each top-level field's declared type (<c>text</c>, <c>one_of</c>, ...), for the thread's returned block.</param>
@@ -385,9 +390,15 @@ public sealed record StepStartedPayload(
 /// Feature 0035, AC-3: a step Saffron began and then passed over, with the reason as a code (<c>nothing_to_publish</c>); its
 /// output is what it returns when it does nothing. Stages draws it as a skip. Null for a step that ran.
 /// </param>
+/// <param name="SessionBegan">
+/// Issue #80: false when the agent's turn ended before its session began, so the agent never had what it was sent; true when it began and
+/// a workflow's step did not complete (ADR 0065, point 4). Null on any other that began, when it is not known (a kill, a refused start-up check, a log
+/// written before this), and on a step of Saffron's own.
+/// </param>
+/// <param name="Stopped">Issue #80: true beside it when it was the user who stopped the turn, not Saffron closing: Retry never sends its words again.</param>
 public sealed record StepFinishedPayload(
     string Outcome, JsonElement? Output = null, IReadOnlyDictionary<string, string>? Types = null, IReadOnlyList<string>? Problems = null, string? Step = null,
-    int? Diff = null, bool? DiffNone = null, string? Skipped = null)
+    int? Diff = null, bool? DiffNone = null, string? Skipped = null, bool? SessionBegan = null, bool? Stopped = null)
 {
     /// <summary>This payload with what <paramref name="given"/> says the step was sent for <c>thread.diff</c>; unchanged when null.</summary>
     internal StepFinishedPayload WithDiff(GivenDiff? given) =>

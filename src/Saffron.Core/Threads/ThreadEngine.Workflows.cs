@@ -979,21 +979,22 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet is sent
-    /// what it is given, then the words; anything else, the words alone. Under the thread's lock.
+    /// What a turn sends when the user sends <paramref name="text"/> (section 4.4): a workflow step with no session yet, or that
+    /// has not begun (its session is an earlier round's), is sent what it is given, then the words; anything else, the words alone. Under the thread's lock.
     /// </summary>
     /// <remarks>
     /// Issue #36: a step whose session does not hold the user's notes for its round yet is sent all of it too; past the
     /// workflow's end, notes that still wait go ahead of the words to the step that ran last.
     /// </remarks>
-    private static string? StepText(ThreadEntry entry, string? text)
+    /// <param name="givenNeverHad">Issue #80: the session is there, and never had what the running step is given.</param>
+    private static string? StepText(ThreadEntry entry, string? text, bool givenNeverHad = false)
     {
         if (entry.Workflow is { NotesWaitForMessage: true } waiting)
         {
             return waiting.AheadOfMessage(text);
         }
 
-        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
+        if (entry.Workflow is not { Running: AgentBlock } workflow || (entry.Session is not null && workflow.RunningBegun && !givenNeverHad && (workflow.Notes.Count == 0 || workflow.NotesGiven)))
         {
             return null;
         }
@@ -1008,7 +1009,7 @@ internal sealed partial class ThreadEngine
     /// Feature 0016, as built: a run or report step's start is written as a gate's is: no agent or model (Saffron runs it), no
     /// <c>begins</c> and so no header row; its command's row, or the report's event, is what the thread shows of it.
     /// </remarks>
-    private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null)
+    private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null, bool? resumed = null)
     {
         ThreadWorkflow? workflow = entry.Workflow is { Current: not null } current ? current : null;
         WorkflowBlock? step = workflow?.Current;
@@ -1021,7 +1022,8 @@ internal sealed partial class ThreadEngine
             workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], agentStep is not null && given is not null ? true : null, agentStep is null ? null : given,
             place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames),
             AgentRoot: ownStep ? null : entry.Agent?.Copy.AgentRoot ?? entry.UnreadableCopy?.AgentRoot,
-            WorkflowRoot: ownStep || entry.Workflow is null ? null : RootNameOf(entry.Workflow.From));
+            WorkflowRoot: ownStep || entry.Workflow is null ? null : RootNameOf(entry.Workflow.From),
+            Resumed: agentStep is null ? null : resumed);
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 

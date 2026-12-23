@@ -71,6 +71,12 @@ public sealed class EngineSignals
     public Func<Task>? BeforeNotification { get; set; }
 
     /// <summary>
+    /// A turn's end was not made and memory is put back, and the end made in its place is about to be (ADR 0069, amendment 8). Awaited,
+    /// so a test can act between the two.
+    /// </summary>
+    public Func<Task>? BeforeEndMadeAgain { get; set; }
+
+    /// <summary>
     /// A new thread is made and in the catalog, and its title call (feature 0029) is about to be recorded on it. Unlike the hooks
     /// above, the engine does not wait here: this is the one moment between the start's own check that the engine is ready and
     /// the call's check under the thread's lock, so a test can begin quit there (infosec re-check of 0029, 2026-12-21).

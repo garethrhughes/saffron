@@ -150,11 +150,12 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
         QueueTwoRoundsOfChanges();
         ThreadId thread = await StartAsync();
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForStateAsync(ThreadState.NeedsYou);
+        await view.WaitForStateAsync(ThreadState.Failed);
 
         (await Threads.AnswerRoundsAsync(thread, refused, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.ThreadBusy);
         view.Rounds.ShouldBeNull();
-        _fixture.Notifier.Showing.ShouldBeEmpty();
+        await _fixture.Notifier.SentAsync(1, Token);
+        _fixture.Notifier.Sent.Select(sent => sent.Kind).ShouldBe([NotificationKind.Failed]);
     }
 
     [Fact]

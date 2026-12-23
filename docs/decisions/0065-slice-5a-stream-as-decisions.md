@@ -50,8 +50,18 @@ comments. Its decisions are points 11 to 15.
    - no snapshot failed since;
    - that tree equals the folder's tree now.
 
-   A workflow step is always fresh. A one-agent thread's turn counts only as the thread's first, because a later turn
-   carries the conversation that may have steered it; re-asking for a reply is the same turn. **Trusted roots:** the agent
+   **What the session was given** (corrected 2026-12-23; this said "a workflow step is always fresh"). A step that starts in a new
+   session, or is sent its `with:` values and task again, counts as above; so does a later round's reviewer with `context: continue`.
+   A message that begins a step, or reaches one whose session never had its round, takes all of that with it (ADR 0069, amendment 7).
+   Otherwise a reviewer that is retried, or sent a message, goes on in its session with only those words, and may repeat a verdict from memory. Its
+   review counts only when the folder is the tree that session was last given everything on, and every snapshot since then shows that
+   tree: a change put back does not count either. Otherwise the panel and a publish step show it as passed on an earlier version.
+   `step_started` records `resumed` (true or false) on a step that starts again, and `step_finished` records `session_began: true` on a
+   workflow's step whose session began and that did not complete. Where what the session was given isn't known, the review does not count and shows as not reviewed: a step recorded as begun with only words, which none now is, a
+   step an older build retried, and a `context: continue` reviewer whose later round was cut off by a kill. An older pass never counts in
+   its place. A one-agent thread's turn counts only as the thread's first, because a later turn
+   carries the conversation that may have steered it; re-asking for a reply is the same turn. A first turn whose end was never stored is
+   still a turn before. **Trusted roots:** the agent
    and its workflow must both come from home or Saffron's own root (a one-agent thread has no workflow). A requirement
    marked "from the project" counts only the project's agent of that name. A root that is not known, including one from
    an event written before roots were recorded, is untrusted. An untrusted review is named `NotTrusted`, so the panel can

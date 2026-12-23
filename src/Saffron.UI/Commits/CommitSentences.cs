@@ -514,6 +514,9 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-210): the panel when everything is committed.</summary>
     public const string NothingToCommit = "Nothing left to commit.";
 
+    /// <summary>PLACEHOLDER, DQ-288 (issue #65): the read after a commit failed, so Commit is off; no frame draws it.</summary>
+    public const string ReadAfterCommitFailed = "Saffron couldn't read the changes after that commit, so Commit is off. Close this panel and open it again to try again.";
+
     /// <summary>Provisional (DQ-218): the rule section.</summary>
     public const string Rule = "Review rule";
 

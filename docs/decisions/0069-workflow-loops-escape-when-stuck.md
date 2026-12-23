@@ -145,7 +145,7 @@ It adds no setting and changes no workflow file.
 3. **One write.** The `decision` (with `note_chars`, never the text), the user's `message`, the cursor and the step's start are one
    command. The cursor names the message by its seq (`notes`) until the step it went to completes, and says `notes_given` once that
    step's session has begun. So a step begun again in a session without the note (a kill, a quit, a lost session) is sent it again, and
-   one whose session has it is not. Memory goes back with a refused write. A message or a Retry that runs one more round does the same.
+   one whose session has it is not, and a note in a turn the user stopped is dropped (amendment 7, point 8). Memory goes back with a refused write. A message or a Retry that runs one more round does the same.
    Left open: a kill after Saffron stored the session and before the CLI stored the message loses it to that session, mainly with
    `context: continue`, whose session is already there. Any message has that window. The transcript still shows the words.
 4. **Accept as it is and Stop send no note,** and leave the text in the composer. After Stop, sending it runs one more round, as before.
@@ -173,10 +173,10 @@ newest error:
 | A loop with `on_exhausted: fail` | One more round with their words | One more round |
 
 1. As elsewhere, an agent whose session has begun is sent the fixed text and not the message. A message the unreadable copy refused never
-   reached a session: every such message is sent, oldest first, until a Retry that carried them has run. An agent with no session is sent
-   every message typed since the question. A known fault, in any thread, with an issue of its own: an agent with an earlier session whose
-   turn failed before it resumed is sent the fixed text. When no session line came in that turn, Saffron does know the message wasn't
-   taken, and should send it.
+   reached a session. Such messages are sent, oldest first, but only those newer than the last turn that began, or may have (changed
+   2026-12-23 with amendment 7, point 2; before, every one was sent until a Retry that carried them had run). An agent with no session is
+   sent those, and the newest message even when it isn't known whether it was had. A refused message is not sent if the user types a new
+   one instead of pressing Retry: the new one goes alone. A turn that failed before its session began is amendment 7.
 2. A note typed with Retry goes with what is sent again. When the question is asked again it is the user's message and waits for the next
    agent step (amendment 5, point 2).
 3. The older build's card says the copy can't be read. Where it now reads and the cursor is at a question, the card offers Retry.
@@ -185,3 +185,53 @@ newest error:
    hold yet, whichever move led to it (a turn's end, an answer, Finish at a publish step, Retry).
 5. Nothing is reopened when Saffron starts: such a thread stays Failed until Retry. A message at a gate after Stop still goes to the agent
    that ran last, or to the first in the file when none has (feature 0016, section 5), as the words alone.
+
+## Amendment 7 (accepted on record, 2026-12-23): Retry sends again what the agent never had, in every thread
+
+Issue #80. A message to an agent with an earlier session could fail before the CLI gave a session line (`connect_timeout`). Retry then sent
+only the fixed text, so the agent never had the message, though the thread shows it.
+
+1. **What is recorded.** `step_finished` says `session_began: false` when an agent's turn ended before its session began. Nothing is
+   written when it did begin, when it can't be known (a kill; a runtime that failed its start-up check, which may have taken the message
+   first), or for a step Saffron runs itself. A field, not a migration: a log without it reads as not known, and keeps the fixed text.
+   (Since the same day a workflow's step that began and did not complete says `session_began: true`: ADR 0065, point 4. Retry reads it as before.)
+   `stopped: true` beside `false` says that the user stopped that turn. Saffron closing is not the user's Stop and writes no such mark.
+2. **What Retry sends.** Every message and every note typed with an earlier Retry that no session had, oldest first, then the note typed
+   now; but **only words newer than the last turn that began, or may have**. Once a newer message has reached the agent the user has moved
+   on, and an older one arriving after it would mislead (the same words typed again went twice). This holds for messages an older build
+   refused too, so it changes amendment 6, point 1. With no such words, the session is sent the fixed text. Retry looks back to the last step that completed, or the question if that is later.
+3. **A workflow step** whose session never had what the step is given (a later round with `context: continue`) is given it again, with the
+   words after it. A step with no session is now sent a message that failed with it, too. The task is never sent as a message, and at a
+   sign-off only the words go: amendment 6 holds.
+4. **An agent with no session** is sent every message known not to have been had, not the newest alone. Where that isn't known, the newest.
+5. **A turn's start the store refused** is written with the turn's end, so the message shown is also stored, and Retry finds it. Left open:
+   if the store refuses both, or only the end, nothing is recorded and Retry sends the fixed text.
+6. Retry answers that the thread is busy when another turn has failed since it read the thread, so two presses never send words twice. At
+   a loop with `on_exhausted: fail` too, where a second press could start another round.
+7. **A message typed instead of Retry** goes without the messages before it, as in amendment 6. To a step whose session never had its round,
+   or that has not begun because the thread stopped between two steps, it goes after all the step is given: its values, `thread.diff` and
+   the task (issue #81). They go once: a Retry after a message that took them, and whose session began, sends only what is missing. At a
+   sign-off the words still go alone. When it isn't known whether the session had the round (a kill), the words go alone, as with Retry.
+8. **What the user stopped is never sent again.** Words whose own turn, or a Retry that carried them, the user stopped before the session
+   began are not sent by a later Retry, anywhere. That includes a One more round note in the stopped turn: it is dropped in the write that
+   ends the turn, which narrows amendment 5, point 3. The step's own values and task still go, since it never had its round. An older
+   message that failed by itself, and that the stopped turn did not carry, still waits. A thread stopped by an earlier build has no mark:
+   its words are sent as before. If the store refuses the end of a stopped turn, the thread is Failed, and Retry there sends its words.
+
+## Amendment 8 (accepted on record, 2026-12-23): a question that can't be saved is not asked
+
+Issue #67. A turn that ended by asking the user (a sign-off, a loop's question, the publish stop, the project commands card) and whose save
+the store refused left the thread at Needs you with no card, no Pause and no way on but a restart. Amendment 6's work had already closed
+the same hole for a question asked by an answer, a Retry or a message, and made sure no answer is taken before the question is stored.
+
+1. **The step goes back, and the thread fails there.** The workflow is put back to the step that ran, and the thread ends as Failed
+   (`storage_failed`) with Retry in a second write, as a handoff the store refuses already does. That write also holds what the agent said and
+   did, whose rows were already closed. If it is refused too, the thread still shows Failed with Retry; after a restart, Retry is offered at the same step.
+2. **Retry runs that step again.** What the agent returned was never stored, so it can't be asked about. An agent is told to go on in the
+   same session; a command runs again; the publish step stops again, and nothing was committed or pushed by it. Keeping the answer in memory
+   and asking again without the agent was rejected: a restart would run the step again, so the two would differ.
+3. **An open view is shown what a step returned with the question**, once both are stored.
+4. **An end that throws as it is made** is made again as Failed (`interrupted`, `turn_threw`) with Retry; if that throws too, the thread is
+   shown so and nothing is written. No input is known to cause it. Past the end, an exception leaves the thread as it ended.
+   Between the two ends no answer is taken, at a sign-off, a loop, the commands card or the publish stop.
+5. A write refused after the question was stored (the token's status) no longer takes the question away.

@@ -993,7 +993,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(EventsViewName));
         OnPropertyChanged(nameof(ShowsCommit));
         OnPropertyChanged(nameof(ShowsChangesList));
-        Commit.SetShown(ShowsCommit);
+        Commit.SetShown(ShowsCommit, IsChangesOpen);
         if (ShowsChangesList)
         {
             Changes.Open();

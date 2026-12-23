@@ -58,9 +58,9 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// How <c>command-finder</c>'s turn ends: <see cref="End"/>, and when the thread waits on the acceptance card,
-    /// <see cref="Asks"/>, the writes the turn's end carries (nothing of them is written yet).
+    /// <see cref="Asks"/>, whose writes the turn's end carries (nothing of them is written yet).
     /// </summary>
-    private sealed record FinderEnd(TurnEnd End, IReadOnlyList<WriteOp>? Asks = null);
+    private sealed record FinderEnd(TurnEnd End, CardAsked? Asks = null);
 
     /// <summary>
     /// <c>command-finder</c> completed with <paramref name="returned"/>: its usable commands are stored as the project's agent-named
@@ -98,6 +98,9 @@ internal sealed partial class ThreadEngine
             if (!missing && found.Commands.Count > 0)
             {
                 asks = AfterAgentNamedCommands(entry, returned, stepExecutionId, ops);
+
+                // Its card is shown once the turn's end has stored it, not to a view opened before then.
+                entry.QuestionUnsaved = asks;
             }
         }
 
@@ -106,7 +109,7 @@ internal sealed partial class ThreadEngine
         CommandsFound(logger, outcome, names, found.Commands.Count, found.Dropped);
         if (asks)
         {
-            return new FinderEnd(completed, ops);
+            return new FinderEnd(completed, new CardAsked(ops, PutBack));
         }
 
         try
@@ -118,8 +121,7 @@ internal sealed partial class ThreadEngine
             // Memory goes back to what the store holds.
             lock (entry.Gate)
             {
-                entry.CommandSet = before;
-                entry.Workflow!.Commands = before.Lines;
+                PutBack();
             }
 
             StoreWriteFailed(logger, (failure as StoreWriteException)?.ResultCode ?? 0);
@@ -130,6 +132,13 @@ internal sealed partial class ThreadEngine
 
         // Not retryable: it would look at the same files again. The user names the check, then starts a new thread.
         return new FinderEnd(missing ? new Failed(RunErrorKind.RunFailed, Retryable: false, RetryAfter: null, NoCheckFoundCode) : completed);
+
+        void PutBack()
+        {
+            entry.CommandSet = before;
+            entry.CommandsAsked = null;
+            entry.Workflow!.Commands = before.Lines;
+        }
     }
 
     /// <summary>The project's commands as stored, read again for the next thread's start and the listings.</summary>

@@ -82,6 +82,11 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A message to a waiting step gives it its round.** In a workflow loop, a message sent when a step had not begun, or had failed before its agent got the round, went to an agent that keeps its session without that round's values. They now go first, then your words, as with Retry.
+- **A retried review counts only for the files it saw.** A reviewer step you retry, or send a message, goes on in its session. If the files changed since it was given them, its pass no longer allows a commit: Commit says it passed an earlier version. One an older Saffron retried must review again.
+- **Commit comes back after a failed refresh.** If Saffron couldn't read the changes after a commit, Commit could stay grey even when the panel was opened again. Opening the panel now always reads again after a failure, also when there was no Commit to show, and a line says why Commit is off.
+- **A question that can't be saved offers Retry.** When Saffron couldn't save a workflow's question (a full disk, say), the thread said Needs you with no card and no way on but a restart. It now shows Failed with Retry, which runs that step again and asks.
+- **Retry sends a message the agent never got.** When a turn failed before the agent's session began, Retry sent only "Continue from where you stopped". It now sends what you wrote since the agent last ran, once, and a workflow step's round. Never a message you stopped, or a stopped round's note.
 - **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again. Retry there asks again, or resends your message if that failed.
 - **Tags and directives in definition files.** An agent, skill, workflow or `commands.yml` that uses a YAML tag (`!name`) or starts with a `%` directive no longer loads, and says why with its line. Saffron never used either: remove it, or put quotes around the value.
 - **One bad file no longer empties a list.** An agent, skill or workflow file nested too deep is shown as a problem on its own row, with its line; the other agents and workflows are still listed, and threads start.
