@@ -14,6 +14,9 @@ public interface IProjectConnectionFiles
     /// <summary>The folder the project's file is in, to watch it; null for a project that is gone.</summary>
     string? FolderOf(string projectId);
 
+    /// <summary>The project's folder is where it was when it was added, and is that folder.</summary>
+    bool IsThere(string projectId);
+
     /// <summary>The user answered about a file, or set something for a project's connection. Raised on any thread.</summary>
     event Action? Changed;
 }
@@ -23,7 +26,8 @@ public interface IProjectConnectionFiles
 /// a start's and a call's alike, so that all of them go by the same words. A mistake in one file says nothing of another's connections.
 /// </summary>
 /// <param name="projects">Null: there is no project's connection.</param>
-public sealed class ConnectionFiles(ConnectionsStore users, IProjectConnectionFiles? projects = null)
+/// <param name="time">Has a follower look again now and then at what it couldn't watch, or what was moved.</param>
+public sealed class ConnectionFiles(ConnectionsStore users, IProjectConnectionFiles? projects = null, TimeProvider? time = null)
 {
     /// <summary>The user's own connections first, then those of <paramref name="projectIds"/>.</summary>
     public async Task<ConnectionsRead> ReadAsync(IEnumerable<string?> projectIds, CancellationToken cancellationToken)
@@ -49,27 +53,42 @@ public sealed class ConnectionFiles(ConnectionsStore users, IProjectConnectionFi
 
     /// <summary>
     /// Calls <paramref name="changed"/> each time the user's file may have changed, or one of the projects' that <see cref="ConnectionsFollower.Include"/>
-    /// was given, or what the user accepted or set. Where something can't be watched it is still read at each turn, start and call.
+    /// was given, or what the user accepted or set. Where something can't be watched it is called every <see cref="ConnectionsFollower.Again"/>
+    /// instead, and the file is still read at each turn, start and call.
     /// </summary>
     public ConnectionsFollower Follow(Action changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
-        return new ConnectionsFollower(users, projects, changed);
+        return new ConnectionsFollower(users, projects, changed, time ?? TimeProvider.System);
     }
 }
 
-/// <summary>The watches of one that follows the connections. A project's is begun when it is first asked for, and before its file is next read.</summary>
+/// <summary>
+/// The watches of one that follows the connections. A project's is begun when it is first asked for, and before its file is next read. A watch
+/// stays with the folder it was put on and can fail to be put at all, as where the user's limit is used up, and neither is told: so each is looked
+/// at again now and then.
+/// </summary>
 public sealed class ConnectionsFollower : IDisposable
 {
+    /// <summary>How long a project that was moved, or a file that can't be watched, can be otherwise unseen between two uses.</summary>
+    public static readonly TimeSpan Again = TimeSpan.FromSeconds(30);
+
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, IDisposable> _watches = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Watched> _watches = new(StringComparer.Ordinal);
     private readonly ConnectionsStore _users;
-    private IDisposable? _usersWatch;
+    private ConnectionsWatch? _usersWatch;
     private readonly IProjectConnectionFiles? _projects;
     private readonly Action _changed;
+    private readonly ITimer _again;
     private bool _disposed;
 
-    internal ConnectionsFollower(ConnectionsStore users, IProjectConnectionFiles? projects, Action changed)
+    /// <param name="IsThere">The project's folder was there when this was begun.</param>
+    private readonly record struct Watched(ConnectionsWatch? Watch, bool IsThere)
+    {
+        public bool IsWhole => !IsThere || Watch?.IsWhole == true;
+    }
+
+    internal ConnectionsFollower(ConnectionsStore users, IProjectConnectionFiles? projects, Action changed, TimeProvider time)
     {
         (_users, _projects, _changed) = (users, projects, changed);
         if (projects is not null)
@@ -78,6 +97,7 @@ public sealed class ConnectionsFollower : IDisposable
         }
 
         Include([]);
+        _again = time.CreateTimer(_ => LookAgain(), null, Again, Again);
     }
 
     /// <summary>Watches the projects' files too, and tries again what could not be watched before.</summary>
@@ -94,23 +114,71 @@ public sealed class ConnectionsFollower : IDisposable
             _usersWatch ??= _users.Watch(_changed);
             foreach (string projectId in projectIds.OfType<string>())
             {
-                if (!_watches.ContainsKey(projectId) && _projects?.FolderOf(projectId) is string folder && ConnectionsWatch.Begin(folder, _changed) is IDisposable watch)
+                if (_watches.GetValueOrDefault(projectId).Watch is null)
                 {
-                    _watches[projectId] = watch;
+                    Begin(projectId);
                 }
             }
         }
     }
 
+    /// <summary>Puts each watch anew that isn't whole, or whose project's folder went or came back, and tells: what happened meanwhile was not seen.</summary>
+    private void LookAgain()
+    {
+        bool isUnseen = false;
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_users.CanBeWatched && _usersWatch?.IsWhole != true)
+            {
+                isUnseen = true;
+                _usersWatch?.Dispose();
+                _usersWatch = _users.Watch(_changed);
+            }
+
+            foreach ((string projectId, Watched watched) in _watches.ToList())
+            {
+                if (!watched.IsWhole || watched.IsThere != _projects?.IsThere(projectId))
+                {
+                    isUnseen = true;
+                    watched.Watch?.Dispose();
+                    Begin(projectId);
+                }
+            }
+        }
+
+        if (isUnseen)
+        {
+            _changed();
+        }
+    }
+
+    private void Begin(string projectId)
+    {
+        if (_projects?.FolderOf(projectId) is not string folder)
+        {
+            _watches.Remove(projectId);
+            return;
+        }
+
+        bool isThere = _projects.IsThere(projectId);
+        _watches[projectId] = new Watched(isThere ? ConnectionsWatch.Begin(folder, _changed) : null, isThere);
+    }
+
     public void Dispose()
     {
+        _again.Dispose();
         lock (_gate)
         {
             _disposed = true;
             _usersWatch?.Dispose();
-            foreach (IDisposable watch in _watches.Values)
+            foreach (Watched watched in _watches.Values)
             {
-                watch.Dispose();
+                watched.Watch?.Dispose();
             }
         }
 

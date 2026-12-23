@@ -51,5 +51,7 @@ internal sealed class FakeProjects : IProjectConnectionFiles
 
     public IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionDefinition usersConnection) => [];
 
+    public bool IsThere(string projectId) => true;
+
     public string? FolderOf(string projectId) => null;
 }

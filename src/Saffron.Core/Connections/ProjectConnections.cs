@@ -95,6 +95,8 @@ internal sealed class ProjectConnections(IYamlReader yaml, IThreadStore store, P
 
     public string? FolderOf(string projectId) => projects.Find(projectId) is ProjectRecord project ? Path.Combine(project.Path, AppIdentity.ProjectFolderName) : null;
 
+    public bool IsThere(string projectId) => projects.Find(projectId) is ProjectRecord project && projects.IsAvailable(project);
+
     public async Task<ConnectionsRead> ReadAsync(string projectId, CancellationToken cancellationToken) => (await ReadFileAsync(projectId, cancellationToken).ConfigureAwait(false)).Usable;
 
     /// <summary>The project's file, read once. Never throws but for <paramref name="cancellationToken"/>.</summary>
@@ -123,7 +125,7 @@ internal sealed class ProjectConnections(IYamlReader yaml, IThreadStore store, P
             }
 
             BeforeOpen?.Invoke();
-            byte[] bytes = await DefinitionStore.ReadFileAsync(Path.Combine(folder, ConnectionsFile.FileName), ConnectionsFile.MaxBytes, cancellationToken, projects.RegularFileOpener, inside: real).ConfigureAwait(false);
+            byte[] bytes = await DefinitionStore.ReadFileAsync(Path.Combine(folder, ConnectionsFile.FileName), ConnectionsFile.MaxBytes, cancellationToken, projects.RegularFileOpener, inside: real, onlyName: true).ConfigureAwait(false);
             return projects.IsAvailable(project) && !_closed.ContainsKey(projectId) ? Read(projectId, bytes) : ProjectFileRead.None;
         }
         catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException)

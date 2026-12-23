@@ -27,5 +27,8 @@ public enum FileOpenRefusal
 /// <summary>A regular file opened read-only, or why not.</summary>
 public readonly record struct FileOpening(SafeFileHandle? Handle, FileOpenRefusal Refusal = FileOpenRefusal.None)
 {
+    /// <summary>How many names the open file has in its file system (hard links); 0 when that isn't known.</summary>
+    public ulong Links { get; init; }
+
     public static FileOpening Refused(FileOpenRefusal refusal) => new(null, refusal);
 }

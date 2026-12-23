@@ -266,7 +266,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         projects.ProjectListed += agentFolders.TellChanged;
         Connections.ConnectionsStore connections = _connectionsFile = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
         _projectConnections = new(yaml, store, projects, options.HomeDirectory, time);
-        Connections.ConnectionFiles connectionFiles = new(connections, _projectConnections);
+        Connections.ConnectionFiles connectionFiles = new(connections, _projectConnections, time);
         _connectionValues = new Connections.ConnectionValues(logged, store, time);
         _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
             connectionFiles, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),

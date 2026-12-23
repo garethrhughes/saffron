@@ -236,9 +236,12 @@ public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirec
     /// ends its server then, not at some later turn), until the watch is disposed. Null where nothing can be watched: the file is
     /// still read at each turn and call.
     /// </summary>
-    public IDisposable? Watch(Action changed)
+    internal ConnectionsWatch? Watch(Action changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
         return _folder is null ? null : ConnectionsWatch.Begin(_folder, changed);
     }
+
+    /// <summary>There is a home folder, so there is something to watch.</summary>
+    internal bool CanBeWatched => _folder is not null;
 }

@@ -36,6 +36,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     private readonly FakeFileIdentityReader _identities = new();
     private readonly EngineLifecycle _lifecycle = new();
     private readonly LogLines _log = new();
+    private readonly HandTime _time = new();
     private readonly List<ConnectionRef> _held = [];
     private readonly List<ConnectionRef> _forgotten = [];
     private SqliteThreadStore _database = null!;
@@ -86,7 +87,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         (_projects, _files) = ProjectsFixture.Make(_store, Home, _git, _identities);
         AgentFolders agents = new(() => [.. _projects.All().Select(project => project.Path)]);
         _users = new ConnectionsStore(new YamlDotNetReader(), Home, agents);
-        _all = new ConnectionFiles(_users, _files);
+        _all = new ConnectionFiles(_users, _files, _time);
         _page = new ConnectionSettingsService(
             _users, _all, _files, _projects, _git, _servers, _values, agents, _seen,
             async (gone, token) =>
@@ -1060,6 +1061,91 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         File.Move(FileOf(Project), FileOf(Project) + ".old");
 
         await told.Task.WaitAsync(Patience.Limit, Token);
+    }
+
+    /// <summary>A folder that is moved takes its watch with it, and nothing says so: the follower looks again by itself, and is told of what it finds.</summary>
+    [Fact]
+    public async Task A_project_that_is_moved_away_or_back_is_noticed_and_its_file_is_watched_again()
+    {
+        Write(One);
+        using ConnectionsFollower follower = _all.Follow(Tell);
+        follower.Include([_id]);
+        _time.Tick();
+        _told.ShouldBe(0, "nothing is another");
+
+        Directory.Move(Project, Project + "-moved");
+        _time.Tick();
+        _told.ShouldBe(1);
+        _time.Tick();
+        _told.ShouldBe(1, "it is still away");
+
+        Directory.Move(Project + "-moved", Project);
+        _time.Tick();
+        _told.ShouldBe(2);
+        await TellsOfAWriteAsync();
+    }
+
+    /// <summary>As when the user's limit on watches was used up: what couldn't be watched is read again until it can.</summary>
+    [Fact]
+    public async Task A_file_that_could_not_be_watched_is_watched_once_it_can_be()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has no such modes.");
+            return;
+        }
+
+        Write(One);
+        string folder = Path.GetDirectoryName(FileOf(Project))!;
+        File.SetUnixFileMode(folder, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using ConnectionsFollower follower = _all.Follow(Tell);
+        follower.Include([_id]);
+
+        _time.Tick();
+        _time.Tick();
+        _told.ShouldBe(2, "nothing would say that it changed");
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        _time.Tick();
+        _told.ShouldBe(3, "it may have changed before it was watched");
+        _time.Tick();
+        _told.ShouldBe(3);
+        await TellsOfAWriteAsync();
+        follower.Dispose();
+        _time.Timers.ShouldBe(0);
+    }
+
+    private int _told;
+    private TaskCompletionSource? _written;
+
+    private void Tell()
+    {
+        Interlocked.Increment(ref _told);
+        Volatile.Read(ref _written)?.TrySetResult();
+    }
+
+    /// <summary>The project's file is written, and the follower's own watch says so.</summary>
+    private async Task TellsOfAWriteAsync()
+    {
+        TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _written, written);
+        File.Move(FileOf(Project), FileOf(Project) + ".old");
+        await written.Task.WaitAsync(Patience.Limit, Token);
+    }
+
+    /// <summary>A write through the file's other name says nothing to who watches this one (review of stream C).</summary>
+    [Fact]
+    public async Task A_file_with_a_second_name_is_not_used_and_not_offered_for_an_answer()
+    {
+        string digest = await AcceptAsync(One);
+        _identities.HardLinked(FileOf(Project));
+
+        ConnectionsRead read = await _files.ReadAsync(_id, Token);
+
+        (read.Connections.Count, read.WhyNot(Notes)).ShouldBe((0, ConnectionCodes.FileProblem));
+        read.Problems.ShouldHaveSingleItem().Reason.ShouldContain("hard link");
+        (await GroupAsync()).ShouldNotBeNull().File.ShouldNotBeNull().Question.ShouldBeNull();
+        (await _page.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
     }
 
     [Fact]
