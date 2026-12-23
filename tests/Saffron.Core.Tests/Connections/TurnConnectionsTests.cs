@@ -219,6 +219,20 @@ public sealed class TurnConnectionsTests
         table.Offered.Select(tool => tool.Name).ShouldBe(["a__two"]);
     }
 
+    /// <summary>With more tools than were asked for, how many are left out stays not known.</summary>
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(3, 5)]
+    [InlineData(0, 0)]
+    public void Dropped_tools_are_counted_with_those_left_out_before(int? before, int after)
+    {
+        ConnectionLeftOut[] left = [new("b", ConnectionLeftOut.SomeTools, 9), new("a", ConnectionCodes.Late), .. before is int count ? [new("a", ConnectionLeftOut.SomeTools, count)] : Array.Empty<ConnectionLeftOut>()];
+        ConnectionToolTable table = new([new(Tool("a", "one"), ConnectionSwitch.Ask), new(Tool("a", "two"), ConnectionSwitch.Ask)], new ConnectionGrant(ConnectionAgent.Assistant, FromProjectWorkflow: false), left);
+
+        table.Drop(["a__one", "a__two", "a__three"]).LeftOut.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, after)]);
+        table.Drop(["a__one"]).LeftOut.ShouldBeEmpty();
+    }
+
     /// <summary>ADR 0083's amendment (owner, "Always ask me"): the table of a step of a project's workflow has no tool on Allow; one on Off is never on.</summary>
     [Theory]
     [InlineData(true, ConnectionSwitch.Allow, ConnectionSwitch.Ask)]

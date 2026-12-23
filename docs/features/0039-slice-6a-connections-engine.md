@@ -3,7 +3,7 @@
 **Date:** 2026-12-23
 **Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build: stream A is built (see
 [As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)) and reviewed; stream B is built (see
-[As built](#as-built-stream-b-the-turn-2026-12-23)), not yet reviewed.
+[As built](#as-built-stream-b-the-turn-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED WITH EXCEPTION; fixed).
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -222,17 +222,20 @@ fixed sentence, until stream C.
   own text. In a schema one can't be replaced without changing a name or value, so the tool is left out; this also takes out a schema with a joined emoji.
 - *What the thread says* is an event, `connection_left_out` (the connection's id, a code, a number), and one row. A connection that was
   late or failed is said every turn. Tools left out, and a file with a problem, are said once in a thread until that changes, or Saffron
-  is restarted. The file's line is only for an agent that could have a connection.
+  is restarted; a turn the connection was late for changes nothing. If the servers can't be asked at all, each connection is `unavailable` and the
+  turn goes on. The file's line is only for an agent that could have a connection.
 - *Between Core and the provider:* `TurnRequest.ConnectionTools` (`OfferedTool`: name, description, schema), `ITurnHost.CallConnectionToolAsync`
   and `DropConnectionTools`. Only the adapter knows the CLI's names.
 - *The bridge* gets the turn's tools in a frame of its own right after the welcome (frame protocol 3), before the CLI is answered at all.
   It never sends `tools/list_changed`. The hub refuses a name that is not in the run's list; Core's table, `ConnectionToolTable`, does again, and says which
   connection, tool, definition, version and switch a name is.
 - *Spawn contract 14:* the tools are allowed by name in the policy, never in `--tools`. `init` must list all of Saffron's own tools and
-  nothing that was not offered. A connection's tool it lacks is dropped from the turn. An agent with a connection and no tools of its own gets the
+  nothing that was not offered. A connection's tool it lacks is dropped from the turn, and the
+  thread says how many of the connection's tools are left out in all, in a second row when some were left out before. That thread is not offered
+  the tool again until it is described in another way or Saffron is restarted. The CLI's own schema check is not copied. An agent with a connection and no tools of its own gets the
   bridge. The preflight offers none: a tool the CLI does not take is dropped, not failed, so there is nothing to prove.
 - *An input* with a key twice, half a character, or that is not an object is refused before Core is asked.
-- *Logs:* counts, bytes, codes and times (events 1310 to 1312, 4027).
+- *Logs:* counts, bytes, codes and times (events 1310 to 1313, 4027).
 
 **The seam for stream C:** `ThreadEngine.DecideConnectionCallAsync(entry, turn, stepExecutionId, grant, call)`: whose turn it was, the call's id, the `ConnectionTool` (connection,
 tool, definition, version), the switch as it counted when the turn began and the exact input. It is the only place that would call `CallAsync`.

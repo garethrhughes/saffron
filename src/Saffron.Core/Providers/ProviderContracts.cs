@@ -322,10 +322,8 @@ public interface ITurnHost
     ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken) =>
         ValueTask.FromResult(new CommandReply(Permissions.PermissionMessages.NotGranted, IsError: true, Allowed: false));
 
-    /// <summary>The runtime did not take these of <see cref="TurnRequest.ConnectionTools"/> (AC-5): a call of one is refused from here on.</summary>
-    void DropConnectionTools(IReadOnlyCollection<string> names)
-    {
-    }
+    /// <summary>The runtime did not take these of <see cref="TurnRequest.ConnectionTools"/> (AC-5): a call of one is refused from here on, and the thread says so. Before anything the agent does.</summary>
+    ValueTask DropConnectionToolsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
     /// <summary>
     /// Issue #2: the absolute paths of the empty stubs the runtime makes in the working folder as it starts, each absent

@@ -49,9 +49,11 @@ internal sealed partial class ThreadEngine
     private async Task<ConnectionToolTable> OfferConnectionsAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId)
     {
         ConnectionGrant? grant;
+        HashSet<ConnectionToolNotTaken> notTaken;
         lock (entry.Gate)
         {
             grant = ConnectionAgentOf(entry) is ConnectionAgent agent ? new ConnectionGrant(agent, entry.Workflow is { From: not (AgentOrigin.EveryProject or AgentOrigin.Saffron) }) : null;
+            notTaken = [.. entry.ConnectionToolsNotTaken];
         }
 
         if (grant is null || ConnectionDefinitions is not ConnectionsStore definitions)
@@ -62,8 +64,8 @@ internal sealed partial class ThreadEngine
         long started = time.GetTimestamp();
         ConnectionsRead read = await definitions.ReadAsync(turn.Token).ConfigureAwait(false);
         IReadOnlyList<ConnectionDefinition> granted = TurnConnections.GrantedTo(read, grant.Agent);
-        IReadOnlyList<ConnectionOffer> offers = granted.Count == 0 ? [] : await ConnectionServers.OfferAsync([.. granted.Select(connection => connection.Id)], turn.Token).ConfigureAwait(false);
-        (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose(granted, offers);
+        IReadOnlyList<ConnectionOffer> offers = granted.Count == 0 ? [] : await AskServersAsync(granted, turn.Token).ConfigureAwait(false);
+        (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose(granted, offers, notTaken);
         if (read.Problems.Count > 0 && !read.IsMissing)
         {
             left = [new ConnectionLeftOut(null, ConnectionCodes.FileProblem), .. left];
@@ -76,22 +78,55 @@ internal sealed partial class ThreadEngine
             ConnectionsOffered(logger, granted.Count, tools.Count, bytes, left.Count, took);
         }
 
-        await NoteLeftOutAsync(entry, granted, left, stepExecutionId).ConfigureAwait(false);
-        return new ConnectionToolTable(tools, grant);
+        // What was said of a connection's tools stands when the turn learned nothing of them: it was not asked, or it failed.
+        HashSet<string> learned = [.. granted.Select(connection => connection.Id).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<string>(), StringComparer.Ordinal)];
+        await NoteLeftOutAsync(entry, said => said.Connection is null || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
+        return new ConnectionToolTable(tools, grant, left);
+    }
+
+    /// <summary>The servers' answer; when they fail as a whole, which is Saffron's fault and no server's, each connection is unavailable and the turn goes on.</summary>
+    private async Task<IReadOnlyList<ConnectionOffer>> AskServersAsync(IReadOnlyList<ConnectionDefinition> granted, CancellationToken stop)
+    {
+        try
+        {
+            return await ConnectionServers.OfferAsync([.. granted.Select(connection => connection.Id)], stop).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Whatever it was, a connection that cannot be used never stops a turn (AC-4); only the turn's own end does.
+        catch (Exception failure) when (failure is not OperationCanceledException || !stop.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            ConnectionServersThrew(logger, failure.GetType().Name);
+            return [.. granted.Select(connection => new ConnectionOffer(connection.Id, [], ConnectionCodes.Unavailable))];
+        }
+    }
+
+    /// <summary>
+    /// The runtime left these out as the turn began (AC-5). They are no tools of the turn from here on, nor of the thread's later turns, and
+    /// the thread says how many of each connection's it goes without in all.
+    /// </summary>
+    private async ValueTask DropConnectionToolsAsync(ThreadEntry entry, ConnectionToolTable table, IReadOnlyCollection<string> names, string stepExecutionId, CancellationToken cancellationToken)
+    {
+        (IReadOnlyList<ConnectionTool> dropped, IReadOnlyList<ConnectionLeftOut> left) = table.Drop(names);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (entry.Gate)
+        {
+            entry.ConnectionToolsNotTaken.UnionWith(dropped.Select(ConnectionToolNotTaken.Of));
+        }
+
+        await NoteLeftOutAsync(entry, said => left.Any(each => string.Equals(each.Connection, said.Connection, StringComparison.Ordinal)), left, stepExecutionId).ConfigureAwait(false);
     }
 
     /// <summary>
     /// One line in the thread for each thing the turn goes without. A connection that failed is said every turn: the next may have it. What
     /// stays until the user or the server changes something (some tools, the file) is said once in a thread, and again when it is another.
     /// </summary>
-    private async Task NoteLeftOutAsync(ThreadEntry entry, IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<ConnectionLeftOut> left, string stepExecutionId)
+    /// <param name="settled">Of what was said before: what <paramref name="left"/> takes the place of. The rest stands.</param>
+    private async Task NoteLeftOutAsync(ThreadEntry entry, Func<ConnectionLeftOut, bool> settled, IReadOnlyList<ConnectionLeftOut> left, string stepExecutionId)
     {
         ValueTask written;
         using (entry.Enter())
         {
-            // Another step's agent has other connections, and this one's turn says nothing about them.
-            IEnumerable<ConnectionLeftOut> others = entry.ConnectionsSaid.Where(each => each.Connection is not null && granted.All(connection => !string.Equals(connection.Id, each.Connection, StringComparison.Ordinal)));
-            ConnectionLeftOut[] lasting = [.. others, .. left.Where(each => each.Connection is null || each.Code == ConnectionLeftOut.SomeTools)];
+            ConnectionLeftOut[] lasting = [.. entry.ConnectionsSaid.Where(each => !settled(each)), .. left.Where(each => each.Connection is null || each.Code == ConnectionLeftOut.SomeTools)];
             ConnectionLeftOut[] said = [.. left.Where(each => !entry.ConnectionsSaid.Contains(each))];
             entry.ConnectionsSaid = lasting;
             if (said.Length == 0)
@@ -155,4 +190,7 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1312, Level = LogLevel.Information, Message = "Connection tool call refused, switch {Switch}, input {InputCharacters} characters, granted to {Granted}, project workflow {FromProjectWorkflow}")]
     private static partial void ConnectionCallRefused(ILogger logger, ConnectionSwitch @switch, int inputCharacters, object granted, bool fromProjectWorkflow);
+
+    [LoggerMessage(EventId = 1313, Level = LogLevel.Warning, Message = "The connections' servers could not be asked: {ExceptionType}")]
+    private static partial void ConnectionServersThrew(ILogger logger, string exceptionType);
 }

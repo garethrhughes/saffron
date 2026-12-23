@@ -1045,7 +1045,8 @@ internal sealed partial class ThreadEngine
         public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken) =>
             engine.CallConnectionToolAsync(entry, turn, stepExecutionId, connections, request, cancellationToken);
 
-        public void DropConnectionTools(IReadOnlyCollection<string> names) => connections.Drop(names);
+        public ValueTask DropConnectionToolsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken) =>
+            engine.DropConnectionToolsAsync(entry, connections, names, stepExecutionId, cancellationToken);
 
         public void NoteRuntimeStubs(IReadOnlyList<string> paths)
         {

@@ -501,7 +501,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             verified = true;
                             deadline = Deadline.In(_time, request.Timeouts.Idle);
-                            DropMissing(init, connections, host);
+                            await DropMissingAsync(init, connections, host, cancellationToken).ConfigureAwait(false);
                             yield return new SessionStarted(init.SessionId!, init.Version ?? string.Empty);
                         }
 
@@ -1060,14 +1060,14 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Feature 0039, AC-5: a connection's tool the CLI left out of <c>init</c> (its schema was not one it takes) is no tool of this turn, here
     /// and in Core's table. The log has how many.
     /// </summary>
-    private void DropMissing(InitLine init, HashSet<string> connections, ITurnHost host)
+    private async Task DropMissingAsync(InitLine init, HashSet<string> connections, ITurnHost host, CancellationToken cancellationToken)
     {
         string[] missing = [.. connections.Where(name => !init.Tools!.Contains(name, StringComparer.Ordinal))];
         if (missing.Length > 0)
         {
             connections.ExceptWith(missing);
-            host.DropConnectionTools([.. missing.Select(name => name[SpawnContract.BridgeToolPrefix.Length..])]);
             ConnectionToolsDropped(_logger, missing.Length);
+            await host.DropConnectionToolsAsync([.. missing.Select(name => name[SpawnContract.BridgeToolPrefix.Length..])], cancellationToken).ConfigureAwait(false);
         }
     }
 

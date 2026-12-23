@@ -115,6 +115,21 @@ public sealed class BridgeHostTests
         (await bridge.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("hub_refused");
     }
 
+    /// <summary>A hub of an earlier build, which would send no tools: the bridge does not guess.</summary>
+    [Fact]
+    public async Task A_hub_of_another_version_is_refused()
+    {
+        await using FakeHubSocket hub = new();
+        await using HostSession bridge = new(hub.Endpoint, Capability, new RecordingWatchdog(ownsSessionGroup: true));
+        await hub.AcceptAsync();
+        await hub.ReadAsync();
+        await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version - 1));
+        await hub.WriteAsync(new ToolsFrame([]));
+        await bridge.SendAsync(McpSession.ApproveCall("1", Arguments));
+
+        (await bridge.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("hub_refused");
+    }
+
     [Fact]
     public async Task An_unreachable_hub_fails_every_call_and_fires_the_watchdog()
     {

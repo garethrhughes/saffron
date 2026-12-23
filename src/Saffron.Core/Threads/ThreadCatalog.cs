@@ -292,6 +292,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public IReadOnlyList<Connections.ConnectionLeftOut> ConnectionsSaid { get; set; } = [];
 
+    /// <summary>Feature 0039, AC-5: the connection tools a runtime left out of this thread's turns, not offered to it again. In memory. Under <see cref="Gate"/>.</summary>
+    public HashSet<Connections.ConnectionToolNotTaken> ConnectionToolsNotTaken { get; } = [];
+
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;
 

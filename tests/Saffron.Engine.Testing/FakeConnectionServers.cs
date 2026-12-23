@@ -12,6 +12,12 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public int Calls { get; private set; }
 
+    /// <summary>Thrown in place of an answer, when set.</summary>
+    public Exception? Failure { get; set; }
+
+    /// <summary>What the last question was given to end it by.</summary>
+    public CancellationToken Stop { get; private set; }
+
     public TaskCompletionSource? Hold { get; set; }
 
     public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -19,6 +25,12 @@ public sealed class FakeConnectionServers : IConnectionServers
     public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
     {
         Asked.Add(string.Join(',', ids));
+        Stop = cancellationToken;
+        if (Failure is Exception failure)
+        {
+            throw failure;
+        }
+
         if (Hold is TaskCompletionSource hold)
         {
             Waiting.TrySetResult();

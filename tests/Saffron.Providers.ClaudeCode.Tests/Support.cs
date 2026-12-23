@@ -304,7 +304,11 @@ public sealed class StubTurnHost(SecretReadResult credential, Action? onRead = n
         return ValueTask.FromResult(CommandAnswer ?? new CommandReply("refused", IsError: true, Allowed: false));
     }
 
-    public void DropConnectionTools(IReadOnlyCollection<string> names) => Dropped.AddRange(names);
+    public ValueTask DropConnectionToolsAsync(IReadOnlyCollection<string> names, CancellationToken cancellationToken)
+    {
+        Dropped.AddRange(names);
+        return ValueTask.CompletedTask;
+    }
 
     public ValueTask<CommandReply> RunCommandAsync(PermissionRequest request, double? timeout, CancellationToken cancellationToken)
     {

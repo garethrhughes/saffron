@@ -46,7 +46,12 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
 
     private IThreadService Threads => _fixture.Engine.Threads;
 
-    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        // A wait nothing else would end: the test is red then, and its clean-up must not hang.
+        _servers.Hold?.TrySetResult();
+        return _fixture.DisposeAsync();
+    }
 
     // --- who has a connection
 
@@ -142,10 +147,9 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         Connections(("notes", "[home:reviewer]"));
         _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list")], null);
         await StartAsync();
-        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((host, _) =>
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((host, cancellationToken) =>
         {
-            host.DropConnectionTools(["notes__list"]);
-            return Task.CompletedTask;
+            return host.DropConnectionToolsAsync(["notes__list"], cancellationToken).AsTask();
         }).CallConnection("c1", "notes__list", "{}", _replies).Emit(new OutputReturned("{}")).Emit(new TurnCompleted()));
 
         await RunAsync(new FakeTurn().Session().CallConnection("c2", "notes__find", "{}", _replies).CallConnection("c3", "notes__list", "{}", _replies)
@@ -215,6 +219,72 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         Lines().Count.ShouldBe(1);
     }
 
+    /// <summary>A turn that did not get the connection learned nothing of its tools: what was said of them still stands.</summary>
+    [Fact]
+    public async Task Tools_left_out_are_not_said_again_after_a_turn_the_connection_was_late_for()
+    {
+        Connections(("notes", "[assistant]"));
+        ConnectionOffer offer = new("notes", [Tool("notes", "find")], null) { LeftOut = 1 };
+        _servers.Offers["notes"] = offer;
+        await StartAsync();
+
+        ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
+        _servers.Offers["notes"] = new("notes", [], ConnectionCodes.Late);
+        await AgainAsync(thread, FakeTurn.Reply("Again."));
+        _servers.Offers["notes"] = offer;
+        await AgainAsync(thread, FakeTurn.Reply("Third."));
+
+        Lines().ShouldBe(["""{"connection":"notes","code":"tools_left_out","tools":1}""", """{"connection":"notes","code":"late"}"""]);
+    }
+
+    /// <summary>
+    /// AC-5: what the runtime did not take is said for each connection, with those already left out. The thread's later turns are not offered
+    /// it again, so it is said once; described in another way it is another tool, and is.
+    /// </summary>
+    [Fact]
+    public async Task Tools_the_runtime_did_not_take_are_said_with_those_left_out_and_not_offered_again()
+    {
+        Connections(("notes", "[assistant]"), ("mail", "[assistant]"), ("good", "[assistant]"));
+        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list"), Tool("notes", "odd")], null) { LeftOut = 1 };
+        _servers.Offers["mail"] = new("mail", [Tool("mail", "send")], null);
+        await StartAsync();
+
+        ThreadId thread = await RunAsync(new FakeTurn().Session()
+            .Host((host, cancellationToken) => host.DropConnectionToolsAsync(["notes__list", "mail__send", "notes__odd", "never__offered"], cancellationToken).AsTask())
+            .Emit(new TurnCompleted()));
+
+        string[] said =
+        [
+            """{"connection":"notes","code":"tools_left_out","tools":1}""", """{"connection":"notes","code":"tools_left_out","tools":3}""", """{"connection":"mail","code":"tools_left_out","tools":1}""",
+        ];
+        Lines().ShouldBe(said);
+
+        _servers.Offers["mail"] = new("mail", [Tool("mail", "send") with { Definition = "another" }], null);
+        await AgainAsync(thread, FakeTurn.Reply("Again."));
+
+        Offered().ShouldBe(["notes__find,notes__list,notes__odd,mail__send,good__find", "notes__find,mail__send,good__find"]);
+        Lines().ShouldBe(said);
+    }
+
+    /// <summary>With the servers' side broken the turn goes on without it, as with a server that is.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_failure_to_ask_the_servers_leaves_the_connections_out_and_the_turn_goes_on(bool cancelled)
+    {
+        Connections(("notes", "[assistant]"), ("mail", "[assistant]"));
+        _servers.Failure = cancelled ? new OperationCanceledException(Mark) : new InvalidOperationException(Mark);
+        await StartAsync();
+
+        await RunAsync(FakeTurn.Reply("Hi."));
+        await _fixture.CloseAsync();
+
+        Offered().ShouldBe([""]);
+        Lines().ShouldBe(["""{"connection":"notes","code":"unavailable"}""", """{"connection":"mail","code":"unavailable"}"""]);
+        EngineFixture.FilesContaining(_fixture.LogDirectory, _servers.Failure.GetType().Name).ShouldNotBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_file_with_a_problem_is_said_once_and_only_to_an_agent_that_could_have_a_connection()
     {
@@ -260,17 +330,63 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     [Fact]
     public async Task A_stop_while_the_servers_are_waited_for_stops_the_turn_before_the_provider_starts()
     {
-        Connections(("notes", "[assistant]"));
-        _servers.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await StartAsync();
-        ThreadId thread = await _fixture.StartThreadAsync();
+        ThreadId thread = await WaitingAsync();
         await using ThreadView view = _fixture.Observe(thread);
-        await _servers.Waiting.Task.WaitAsync(Patience.Limit, Token);
 
         await Threads.PauseAsync(thread, Token);
 
         await view.WaitForStateAsync(ThreadState.Stopped);
         _fixture.Provider.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_thread_deleted_while_the_servers_are_waited_for_is_gone_and_no_provider_starts()
+    {
+        ThreadId thread = await WaitingAsync();
+
+        await Threads.DeleteAsync(thread, Token);
+
+        _fixture.Provider.Requests.ShouldBeEmpty();
+        _fixture.Column("SELECT id FROM thread").ShouldBeEmpty();
+        _fixture.Column("SELECT seq FROM event").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Quit_while_the_servers_are_waited_for_ends_the_turn_and_the_thread_goes_on_when_opened_again()
+    {
+        ThreadId thread = await WaitingAsync();
+
+        _servers.Hold = null;
+        await _fixture.RestartAsync();
+
+        _servers.Asked.Count.ShouldBe(1);
+        _fixture.Provider.Requests.ShouldBeEmpty();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+        (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+        Offered().ShouldBe(["notes__find"]);
+    }
+
+    /// <summary>The wait for servers is part of the turn: it holds its slot (feature 0037), and the next thread asks when it has one.</summary>
+    [Fact]
+    public async Task With_a_cap_of_one_the_next_thread_is_queued_while_the_servers_are_waited_for()
+    {
+        ThreadId first = await WaitingAsync(cap: 1);
+        ThreadId second = await _fixture.StartThreadAsync("Two");
+        await using ThreadView view = _fixture.Observe(second);
+        await view.WaitForStateAsync(ThreadState.Queued);
+        _servers.Asked.Count.ShouldBe(1);
+
+        _fixture.Provider.Enqueue(FakeTurn.Reply("One."));
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Two."));
+        _servers.Hold!.SetResult();
+
+        await view.WaitForStateAsync(ThreadState.Done);
+        await using ThreadView other = _fixture.Observe(first);
+        await other.WaitForStateAsync(ThreadState.Done);
+        _servers.Asked.ShouldBe(["notes", "notes"]);
     }
 
     // --- calls, until stream C
@@ -363,6 +479,23 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         Directory.CreateDirectory(Project);
         await _fixture.StartAsync();
         _projectId = (await _fixture.Engine.Workspace.AddProjectAsync(Project, Token)).ShouldBeOfType<ProjectAdded>().ProjectId;
+    }
+
+    /// <summary>A started engine and a thread whose turn waits for its servers.</summary>
+    private async Task<ThreadId> WaitingAsync(int? cap = null)
+    {
+        Connections(("notes", "[assistant]"));
+        _servers.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync();
+        if (cap is int most)
+        {
+            await _fixture.Engine.RunSettings.SetRunningCapAsync(most, Token);
+        }
+
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await _servers.Waiting.Task.WaitAsync(Patience.Limit, Token);
+        _servers.Stop.CanBeCanceled.ShouldBeTrue("the wait has to end with the turn");
+        return thread;
     }
 
     /// <summary>A thread in the project with <paramref name="agent"/>, or the assistant; back once its turn is over and committed.</summary>

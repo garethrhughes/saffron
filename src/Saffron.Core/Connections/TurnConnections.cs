@@ -13,6 +13,12 @@ namespace Saffron.Core.Connections;
 /// <summary>One tool a turn is offered: what it is called with, and its switch as the turn began: the file's, or in a table what that means for the turn (<see cref="ConnectionGrant.Effective"/>).</summary>
 internal sealed record OfferedConnectionTool(ConnectionTool Tool, ConnectionSwitch Switch);
 
+/// <summary>A tool a runtime did not take, as it was described then: described in another way, or by a changed connection, it is another.</summary>
+internal sealed record ConnectionToolNotTaken(string Connection, string Tool, string Definition)
+{
+    public static ConnectionToolNotTaken Of(ConnectionTool tool) => new(tool.Connection, tool.Tool, tool.Definition);
+}
+
 /// <summary>Whose connections a turn was offered, kept with its tools: by the time a call is decided the thread may be at another agent's step.</summary>
 /// <param name="FromProjectWorkflow">
 /// The step is one of a workflow the project's repository wrote, so the repository wrote the agent's task too; true whenever that is not
@@ -73,7 +79,9 @@ internal static partial class TurnConnections
     /// not counted among those left out. A name that two tools have goes to neither, one of them turned off or not: the agent, or the
     /// user on a card, could take the one for the other.
     /// </summary>
-    public static (IReadOnlyList<OfferedConnectionTool> Tools, IReadOnlyList<ConnectionLeftOut> LeftOut) Choose(IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<ConnectionOffer> offers)
+    /// <param name="notTaken">What the runtime left out of the thread's earlier turns: left out again, so that it is counted before the turn and not once more in it.</param>
+    public static (IReadOnlyList<OfferedConnectionTool> Tools, IReadOnlyList<ConnectionLeftOut> LeftOut) Choose(
+        IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<ConnectionOffer> offers, IReadOnlySet<ConnectionToolNotTaken>? notTaken = null)
     {
         ArgumentNullException.ThrowIfNull(granted);
         ArgumentNullException.ThrowIfNull(offers);
@@ -114,7 +122,7 @@ internal static partial class TurnConnections
 
                 int size = SizeOf(tool);
                 if (!string.Equals(tool.Connection, connection.Id, StringComparison.Ordinal) || twice.Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
-                    || !IsTakenSchema(tool.InputSchema) || !IsShownWhole(tool.InputSchema) || tools.Count == ConnectionLimits.TurnTools || size > room)
+                    || !IsTakenSchema(tool.InputSchema) || !IsShownWhole(tool.InputSchema) || notTaken?.Contains(ConnectionToolNotTaken.Of(tool)) == true || tools.Count == ConnectionLimits.TurnTools || size > room)
                 {
                     without++;
                     continue;
@@ -209,10 +217,13 @@ internal sealed class ConnectionToolTable
 {
     private readonly Lock _gate = new();
     private readonly List<OfferedConnectionTool> _tools;
+    private readonly IReadOnlyList<ConnectionLeftOut> _leftOut = [];
 
     private ConnectionToolTable() => _tools = [];
 
-    public ConnectionToolTable(IEnumerable<OfferedConnectionTool> tools, ConnectionGrant grant) => (_tools, Grant) = ([.. tools.Select(tool => tool with { Switch = grant.Effective(tool.Switch) })], grant);
+    /// <param name="leftOut">What the turn went without as it began, for the count when the runtime leaves out more.</param>
+    public ConnectionToolTable(IEnumerable<OfferedConnectionTool> tools, ConnectionGrant grant, IReadOnlyList<ConnectionLeftOut>? leftOut = null) =>
+        (_tools, Grant, _leftOut) = ([.. tools.Select(tool => tool with { Switch = grant.Effective(tool.Switch) })], grant, leftOut ?? []);
 
     /// <summary>A new table of a turn with no connection, whose agent has no grant.</summary>
     public static ConnectionToolTable None => new();
@@ -240,12 +251,23 @@ internal sealed class ConnectionToolTable
         }
     }
 
-    /// <summary>Takes out the tools the runtime did not take (AC-5). A name that is not there is passed over.</summary>
-    public void Drop(IReadOnlyCollection<string> names)
+    /// <summary>
+    /// Takes out the tools the runtime did not take (AC-5), and gives them with what is now to be said of each one's connection: how many of
+    /// its tools the turn goes without in all. A name that is not there is passed over.
+    /// </summary>
+    public (IReadOnlyList<ConnectionTool> Dropped, IReadOnlyList<ConnectionLeftOut> LeftOut) Drop(IReadOnlyCollection<string> names)
     {
         lock (_gate)
         {
-            _tools.RemoveAll(tool => names.Contains(tool.Tool.OfferedName, StringComparer.Ordinal));
+            ConnectionTool[] dropped = [.. _tools.Select(tool => tool.Tool).Where(tool => names.Contains(tool.OfferedName, StringComparer.Ordinal))];
+            _tools.RemoveAll(tool => dropped.Contains(tool.Tool));
+            return (dropped, [.. dropped.GroupBy(tool => tool.Connection, StringComparer.Ordinal).Select(LeftOutWith)]);
         }
+    }
+
+    private ConnectionLeftOut LeftOutWith(IGrouping<string, ConnectionTool> dropped)
+    {
+        ConnectionLeftOut? before = _leftOut.FirstOrDefault(left => left.Code == ConnectionLeftOut.SomeTools && string.Equals(left.Connection, dropped.Key, StringComparison.Ordinal));
+        return new ConnectionLeftOut(dropped.Key, ConnectionLeftOut.SomeTools, before is { Tools: 0 } ? 0 : (before?.Tools ?? 0) + dropped.Count());
     }
 }

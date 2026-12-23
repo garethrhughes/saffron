@@ -98,6 +98,19 @@ public sealed class HubTests : IAsyncLifetime
         _log.All.ShouldNotContain("notes__");
     }
 
+    /// <summary>Core offers no such schema; if one came, the bridge must not go on without the turn's tools.</summary>
+    [Fact]
+    public async Task A_run_whose_tools_cannot_be_written_is_lost()
+    {
+        using BridgeRun run = _hub.Open(Run, _handler, [new OfferedTool("notes__find", "Finds", JsonElement.Parse("""{"type":"object","title":"\ud83d"}"""))]);
+        run.ExpectParent(CliPid);
+        await using TestBridgeConnection bridge = await HelloAsync(run.FormatCapability());
+
+        await run.Lost.WaitAsync(McpSession.Patience, TestContext.Current.CancellationToken);
+
+        _handler.Asked.ShouldBeEmpty();
+    }
+
     [Fact]
     public void A_run_no_bridge_has_claimed_has_no_peer()
     {
