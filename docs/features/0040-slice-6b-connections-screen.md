@@ -1,7 +1,7 @@
 # 0040 — Slice 6b: connections on a screen, with their values, and a project's own
 
 **Date:** 2026-12-23
-**Status:** Planned.
+**Status:** Planned; stream A in build. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -27,7 +27,8 @@ of these until they work: no button that does nothing (a question for the design
   colour: Running, Not running, Starting, Needs a value, Needs your answer, or why it can't be used (`ConnectionCodes`' sentence).
 - **AC-2** Opening the page starts no server, reads no value from the keychain and asks the keychain only whether a value is there.
 - **AC-3** Add takes an id, the command and its arguments, one per line. The user's press starts the server once, so that its tools can be
-  listed. No agent has it until the user picks one.
+  listed. No agent has it until the user picks one. Add, Start and Restart go through the same checks as a turn's start. Only a press may open the
+  keychain's prompt.
 - **AC-4** Restart ends the process and starts it. If a call is running the page says so first, as that call is cut off.
 - **AC-5** Remove asks, then takes the connection out of the file, ends its process, and deletes its values, digests and thread allowances. If
   a value can't be deleted, the page says so and offers it again: it is never forgotten in silence.
@@ -38,48 +39,97 @@ of these until they work: no button that does nothing (a question for the design
 - **AC-8** An agent is picked from a list that says where each comes from. The assistant is in it.
 
 **The file**
-- **AC-9** Saffron changes only the connection the user changed. Every other line of the file, comments included, stays byte for byte. If the
-  file changed since it was read, nothing is written, and the page shows it as it is now.
-- **AC-10** A file that has a mistake is never rewritten. The page names the line and offers to open the file.
-- **AC-11** The write is one step (a new file moved into place), follows no link, and is refused where agents can write (6a, F-1).
+- **AC-9** Saffron changes only the connection the user changed. Every other line of the file, comments included, stays byte for byte. Each change
+  carries the digest of the content the page showed, compared by content just before the move; if it differs nothing is written, and the page shows the
+  file as it is now. Every id, name and text Saffron writes is quoted. Before the write the new text is parsed again: this connection must be exactly
+  what was meant and every other one equal to what it was, or nothing is written. A connection in a form that can't be edited by lines is left alone.
+- **AC-10** A file that has a mistake is never rewritten. The page names the line and offers to open the file, as it does for a form it can't edit.
+- **AC-11** The write is one step: a new file in the same folder, never over an existing one, for the user only, moved into place. It follows no link,
+  and is refused where agents can write (6a, F-1).
 
 **Values**
-- **AC-12** A value is kept in the keychain only, under the connection and its name. The page shows that there is one, never the value or its
-  length. Replace and Delete are offered; there is no reveal.
-- **AC-13** A value reaches the server's environment at its start and nothing else: no file, log, event, argument, error or agent. A canary
-  value is looked for in each, as for the Claude token.
+- **AC-12** A value is kept in the keychain only, under the scope, the connection and its name, so that no two can give the same item. It is kept with a
+  digest of the way of running (command, arguments, value names) it was entered for; when that differs the connection is Needs a value, and the page
+  offers **Use the kept values** or new ones. The page shows that there is one, never the value or its length. Replace and Delete are offered; there is no
+  reveal. Kept values whose connection or project is gone are listed, with Delete.
+- **AC-13** Saffron gives a value to its server's environment, at its start, and to nothing else: no file, log, event, argument, error or agent. It can't
+  stop the server passing it on, nor another program of the user's reading it while the server runs; the page says so where a value is entered. The canary is looked for
+  in Saffron's files, logs, events, arguments and errors, and in the system journal after the test server is made to crash. An agent's Read of
+  `/proc/<pid>/environ` is refused, and a sandboxed command can't see it.
 - **AC-14** With a value missing or the keychain locked, the server isn't started (`needs_values`), and a turn never opens a keychain prompt.
-- **AC-15** Replacing a value restarts the server at its next use.
-- **AC-16** A value that leads into a folder agents can change goes through `ProgramRule` as code: such a server isn't started. A name that
-  changes how any program loads (`PATH`, `HOME`, `LD_*`, `DYLD_*`, `BASH_ENV`, `ENV` and the like) is refused in every file.
+- **AC-15** Replace and Delete end a server that has the old value. The next use starts it with the new one.
+- **AC-16** A value that leads into a folder agents can change goes through `ProgramRule` as code: such a server isn't started. `~` and `$HOME` at its
+  start are read as the home folder. A value with a NUL character is refused. The names in [Refused names](#refused-names) are refused in every file. The list can't be
+  complete, so the server's fixed environment is set after the values, and no value replaces it.
 
 **Project folders** (ADR 0083, amendment 1)
 - **AC-17** For a server refused with `folder_not_allowed` the page names the folder and says what an agent could do through it, in the words
   the owner confirmed. Allowing adds that one folder. For `folder_may_be_code` and `agents_can_change` nothing is offered.
 
 **A project's file**
-- **AC-18** `.saffron/connections.yml` is read from the project's own folder, never a worktree. Before it is accepted nothing in it is
-  started, looked up on the network or offered to an agent, and no value is asked for.
-- **AC-19** The question shows, for each connection, its exact command, arguments and value names, hidden characters visible, and says that it runs as the
-  user, outside the sandbox. The answers are Accept and Not now. It is on the page, and one line in a thread of that project says it waits; it stops no thread.
-- **AC-20** An acceptance is for that exact content (a digest). Any change, by anyone, puts all of that file's connections back to waiting:
-  their servers end, and calls are refused at once. The question then shows what changed. Changing it back to accepted content needs no new answer.
-- **AC-21** What the file says under `tools`, `agents` or `project_folders` never counts, and the page says so. Its tools start on Ask me and it has no agent; the
-  user sets both, and they are kept in Saffron's store.
-- **AC-22** A project's connection is offered only in that project's threads. The user's connection of the same id is another one: its
-  values, switches and allowances are never shared. In a turn that would have both, the project's is left out and the thread says so.
-- **AC-23** Its values are given to it only while the accepted content is what the file holds. When a changed file is accepted, the question
-  has said which kept values the new command will get.
+- **AC-18** `.saffron/connections.yml` is read from the project's own folder, never a worktree Saffron made for a thread. Neither it nor `.saffron` may be a
+  link, and the folder must still be the one that was added. A project whose `.saffron` is, holds or is in the user's own Saffron folder has no project
+  connections. Before the file is accepted nothing in it is started, no path in it is looked at, no name in it is looked up on the network, nothing is
+  offered to an agent and no value is asked for. The one exception is a command given as a bare name, looked for on the user's own `PATH` for the question.
+- **AC-19** The question shows, for each connection:
+  1. its id, and whether it equals or closely resembles one of the user's;
+  2. the command, then each argument on a line of its own with its number, drawn as 6a's card draws text from outside, with the number of
+     connections, characters and lines beside the buttons. A file of more than 64 Ki characters as drawn can't be accepted;
+  3. the names of its values, and that each is given to this program;
+  4. for a bare name, where the program was found, or that it wasn't;
+  5. which of these holds: it fetches code (with the package, and whether its version is fixed); it runs code written in the command; Saffron
+     can't tell what it runs.
+
+  It says that the file came with the project or was written by an agent in it, that what it starts runs as the user outside the sandbox, and
+  whether the last commit has exactly this content. The answers are Accept and Not now. It is on the page, and one line in a thread of that project
+  says it waits; it stops no thread. Accept starts nothing: a connection starts when the user presses Start, or when an agent the user gave it to
+  needs it. An accepted file has **Stop using this file**, which ends its servers, forgets the acceptance and offers to delete its values.
+- **AC-20** An acceptance is for that exact content.
+  - The file is read once into memory; the digest, the question and the definitions all come from those bytes.
+  - Accept carries the digest that was shown, and is refused if the file is no longer that.
+  - Just before the process is started, after the values are read, the file is read and compared again, and again just before each call is sent.
+    If either differs, nothing is started or sent.
+  - When the file changes, its servers end at once; a running call is cut off and marked so. The question then shows what changed.
+  - One accepted content is kept per project, the last. Going back to it before another was accepted needs no new answer; any older one asks again.
+- **AC-21** What the file says under `tools`, `agents` or `project_folders` never counts, and is listed as ignored. Its tools start on Ask me and it has no
+  agent; the user sets both. Switches, grants, allowed folders and values are kept for one project, id and exact way of running. When an accepted
+  file runs that id in another way, all of them start again: every tool on Ask me, no agent, no folder.
+- **AC-22** A project's connection is offered only in that project's threads. The user's connection of the same id is another one. Every key has the scope
+  (the user's, or the project's stored id) and the connection's id: the process, its folder, its values, allowances, cut-off calls, seen definitions and
+  switches; migration 0018 gives existing rows the user's scope. In a turn that would have both, the project's is left out and the thread says so.
+  Wherever a connection is named (the card, the row, the allowance list, the picker, the thread's line), a project's says so in Saffron's words, with
+  the project's name: "notes, from the project website".
+- **AC-23** Its values are given to it only while the accepted content is what the file holds. A kept value goes to a changed command only if the user says
+  so for that connection, in an answer of its own that isn't chosen beforehand; otherwise it is asked for again. Removing a project first ends its
+  servers, then deletes its acceptance, switches, grants and values, and says so if a value can't be deleted.
 - **AC-24** A program in the project is refused, as for the user's own (amendment 1, point 1).
 
 **A project's agent**
-- **AC-25** The user can grant a connection to a project's agent; the grant names the project. Another project's agent of that name has nothing.
+- **AC-25** The user can grant a connection to a project's agent. The grant is in Saffron's store only, by the project's stored id, and no file can
+  name a project's agent. Another project's agent of that name has nothing.
 - **AC-26** Every call by a project's agent asks, also of a tool on Allow, and no allowance for the thread skips it (amendment 2's reason: the
-  repository wrote what the agent is told).
+  repository wrote what the agent is told). An agent whose origin can't be read counts as the project's.
 
 **Everywhere**
 - **AC-27** All of it works by keyboard, and every control has an accessible name that says its connection or tool.
 - **AC-28** The log holds codes and counts: no id, command, name of a value, tool, agent or path.
+
+## Refused names
+
+Compared without regard to case (AC-16):
+
+| Kind | Names |
+|---|---|
+| Shell and loader | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `IFS`, `PS4`, `SHELLOPTS`, `BASHOPTS`, `PROMPT_COMMAND`, `CDPATH`, `ZDOTDIR`, `BASH_ENV`, `ENV`, `LD_*`, `DYLD_*`, `GCONV_PATH`, `GLIBC_TUNABLES`, `LOCPATH`, `TMPDIR`, `XDG_*` |
+| Node and its kin | `NODE_OPTIONS`, `NODE_PATH`, `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `NPM_CONFIG_*`, `YARN_*`, `PNPM_*`, `COREPACK_*`, `BUN_*`, `DENO_*` |
+| Python | `PYTHON*`, `PIP_*`, `UV_*`, `PIPX_*`, `POETRY_*`, `VIRTUAL_ENV` |
+| git and ssh | `GIT_*`, `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE`, `SSH_AUTH_SOCK` |
+| Programs run by name | `EDITOR`, `VISUAL`, `PAGER`, `BROWSER`, `LESSOPEN`, `LESSCLOSE` |
+| Other languages | `PERL5*`, `PERLLIB`, `RUBYOPT`, `RUBYLIB`, `GEM_HOME`, `GEM_PATH`, `BUNDLE_*`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `CLASSPATH`, `DOTNET_*`, `CORECLR_*`, `COMPLUS_*`, `PHPRC`, `PHP_INI_SCAN_DIR`, `LUA_*`, `GOFLAGS`, `GOPROXY`, `GOPATH`, `GOROOT`, `GOENV`, `GOTOOLCHAIN`, `GOSUMDB`, `CARGO_*`, `RUSTC*`, `RUSTUP_*`, `RUSTFLAGS` |
+| Network and trust | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `OPENSSL_*`, `CURL_*`, `REQUESTS_CA_BUNDLE`, `DOCKER_*` |
+| Saffron's own | `SAFFRON_*` |
+
+Names such as `GITHUB_TOKEN` and `GOOGLE_API_KEY` are allowed, and a test says so.
 
 ## Where it goes
 
@@ -114,5 +164,9 @@ acceptance, the project's switches and the grants, for the owner to confirm.
 
 ## Risks
 
-R-092 and R-093 (accepted for 6a). New for infosec to weigh: a repository's file that is accepted without being read, and a value given to a
-command the repository chose. AC-19, AC-20 and AC-23 are the guards.
+R-092 and R-093 (accepted for 6a; R-092's trigger is a project's servers, so it goes to the owner again with stream C). R-095: an accepted file stays
+the same while the package its command fetches changes. A value can be read by other programs of the user's while its server runs (AC-13).
+
+**Known limit:** another program's change to the user's file between Saffron's last compare and the move is lost.
+
+**For stream C to confirm:** whether a repository's skill can take the place of one that a user's own agent carries.

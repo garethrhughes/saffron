@@ -93,9 +93,11 @@ reading of what the owner already chose.
 1. **A repository's file can only propose a command.** Its switches, agents and folders never count; the user's are kept in Saffron's store,
    not in the repository (points 2, 3 and 5).
 2. **An acceptance covers the whole file's exact content,** read from the project's folder and not from a worktree. A changed file stops its
-   servers and withholds its values until the user answers again (point 2).
+   servers and withholds its values until the user answers again (point 2). Only the last accepted content is kept, and the user can take it back.
+   When an accepted file runs a connection in another way, its switches, agents, folders and values start again.
 3. **A project's agent can be granted a connection, by project and name, and every call it makes asks** (point 5; amendment 2's reason holds
    for an agent the repository wrote as it does for a workflow).
-4. **A project's connection and the user's of the same id are two connections.** Nothing is shared, and the user's wins in a turn.
+4. **A project's connection and the user's of the same id are two connections.** Nothing is shared, and the user's wins in a turn. A project's
+   is named with its project wherever it is shown.
 5. **The page starts a server only when the user presses something.** Opening it starts nothing and reads no secret (points 6 and 7).
 6. **Saffron edits only the lines of the connection the user changed** in `~/.saffron/connections.yml`, and never a file with a mistake in it.
