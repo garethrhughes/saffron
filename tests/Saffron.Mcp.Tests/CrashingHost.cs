@@ -28,7 +28,7 @@ public sealed class CrashingHost
 
         AgentFolders agents = new(() => []);
         await using McpConnectionServers servers = new(
-            new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), home, agents), new FakeValues(), agents, new StatxFileIdentityReader().OpenRegularFile, new FakeMarks(), new ProcFsProcessInspector(), new TestAppPaths(data), TimeProvider.System, NullLoggerFactory.Instance),
+            new ConnectionHost(new ConnectionFiles(new ConnectionsStore(new YamlDotNetReader(), home, agents)), new FakeValues(), agents, new StatxFileIdentityReader().OpenRegularFile, new FakeMarks(), new ProcFsProcessInspector(), new TestAppPaths(data), TimeProvider.System, NullLoggerFactory.Instance),
             new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" });
         await servers.OfferAsync([ConnectionRef.User(ServersFixture.Id)], CancellationToken.None);
         await Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken);

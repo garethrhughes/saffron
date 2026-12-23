@@ -215,6 +215,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly Connections.IConnectionServers _connections;
     private readonly Connections.ConnectionsStore _connectionsFile;
+    private readonly Connections.ProjectConnections _projectConnections;
     private readonly Connections.ConnectionValues _connectionValues;
     private readonly Connections.ConnectionSettingsService _connectionSettings;
     private readonly ILogger<SaffronEngine> _logger;
@@ -264,9 +265,11 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
         projects.ProjectListed += agentFolders.TellChanged;
         Connections.ConnectionsStore connections = _connectionsFile = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
+        _projectConnections = new(yaml, store, projects, options.HomeDirectory, time);
+        Connections.ConnectionFiles connectionFiles = new(connections, _projectConnections);
         _connectionValues = new Connections.ConnectionValues(logged, store, time);
         _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
-            connections, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
+            connectionFiles, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
             options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
@@ -294,13 +297,13 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,
             Programs = options.Programs,
-            ConnectionDefinitions = connections,
+            ConnectionDefinitions = connectionFiles,
             ConnectionServers = _connections,
         };
         _connectionSettings = new Connections.ConnectionSettingsService(
-            connections, _connections, _connectionValues, agentFolders, _threads.SeenTools, _threads.ForgetConnectionAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
+            connections, connectionFiles, _projectConnections, projects, _git, _connections, _connectionValues, agentFolders, _threads.SeenTools, _threads.ForgetConnectionsAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
-        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
+        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _connectionSettings.RemoveProjectAsync, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
     public IThreadService Threads => _threads;
@@ -340,6 +343,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>Feature 0040: the Connections page's side.</summary>
     public Contracts.Connections.IConnectionSettings Connections => _connectionSettings;
+
+    /// <summary>Feature 0040: the user's answer to a project's connections file.</summary>
+    public Contracts.Connections.IProjectConnections ProjectConnections => _connectionSettings;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
@@ -474,6 +480,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         await _projects.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await _projectConnections.LoadAsync(await _connectionsFile.ReadAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
         await _workspace.ForgetSelectionAsync(cancellationToken).ConfigureAwait(false);
 
         // Feature 0003, section 7.4: what a runtime left running when the app last died goes before anything else.

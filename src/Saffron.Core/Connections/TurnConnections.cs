@@ -8,6 +8,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Providers;
 using Saffron.Core.Text;
+using Saffron.Core.Threads;
 
 namespace Saffron.Core.Connections;
 
@@ -28,14 +29,17 @@ internal sealed record ConnectionToolNotTaken(ConnectionRef Connection, string T
 internal sealed record ConnectionGrant(ConnectionAgent Agent, bool FromProjectWorkflow)
 {
     /// <summary>
-    /// What a switch of the file's means for this turn. In a project's workflow every call asks (ADR 0083, amendment 2; owner, 2026-12-23,
-    /// "Always ask me"), so Allow is Ask there. For the switch as it was offered, and for each time it is read again.
+    /// Every call of the turn asks, and none can be allowed for the thread: in a project's workflow (ADR 0083, amendment 2; owner, 2026-12-23,
+    /// "Always ask me"), and by a project's agent, whose words the repository wrote (feature 0040, AC-26).
     /// </summary>
-    public ConnectionSwitch Effective(ConnectionSwitch set) => set == ConnectionSwitch.Allow && FromProjectWorkflow ? ConnectionSwitch.Ask : set;
+    public bool AlwaysAsks => FromProjectWorkflow || Agent.Root == DefinitionRootKind.Project;
+
+    /// <summary>What a switch means for this turn: where every call asks, Allow is Ask. For the switch as it was offered, and for each time it is read again.</summary>
+    public ConnectionSwitch Effective(ConnectionSwitch set) => set == ConnectionSwitch.Allow && AlwaysAsks ? ConnectionSwitch.Ask : set;
 }
 
-/// <summary>What a turn goes without. Holds the user's name for the connection and nothing of its server's.</summary>
-/// <param name="Connection">Null when it is the file that has a problem, so which connection is missing is not known.</param>
+/// <summary>What a turn goes without. Holds the connection's id and nothing of its server's.</summary>
+/// <param name="Connection">Null when it is a whole file, so which connection is missing is not said.</param>
 /// <param name="Code">One of <see cref="ConnectionCodes"/>, or <see cref="SomeTools"/>.</param>
 /// <param name="Tools">For <see cref="SomeTools"/>, how many; 0 when the server had more than were asked for.</param>
 internal sealed record ConnectionLeftOut(ConnectionRef? Connection, string Code, int Tools = 0)
@@ -43,18 +47,44 @@ internal sealed record ConnectionLeftOut(ConnectionRef? Connection, string Code,
     /// <summary>The connection is there, but some of its tools are not offered: no runtime takes them, two have one name, or the turn's room is full.</summary>
     public const string SomeTools = "tools_left_out";
 
-    /// <summary>What the thread says of it, whole and in Saffron's words but for the user's own name for the connection. Provisional, DQ-289 to DQ-291.</summary>
-    public string Sentence => (Connection, Code) switch
+    /// <summary>When it is a whole file: the project whose it is, by its stored id; null for the user's own.</summary>
+    public string? FileOf { get; init; }
+
+    /// <summary>It stays until somebody changes something, so a thread says it once. What isn't so can be otherwise in the next turn, and is said each time.</summary>
+    public bool Lasts => Connection is null || Code is SomeTools or ConnectionCodes.UsersIsUsed;
+
+    public static ConnectionLeftOut Of(ConnectionLeftOutPayload payload)
     {
-        (null, _) => "The connections file has a problem, so a connection may be missing.",
-        ({ Id: var id }, SomeTools) => $"Connection {HiddenCharacters.Replace(id)}: " + Tools switch
+        ArgumentNullException.ThrowIfNull(payload);
+        ConnectionRef whose = payload.Scope is string scope ? ConnectionScope.Read(scope, payload.Connection ?? string.Empty) : ConnectionRef.User(payload.Connection ?? string.Empty);
+        return payload.Connection is null
+            ? new ConnectionLeftOut(null, payload.Code, payload.Tools ?? 0) { FileOf = whose.ProjectId }
+            : new ConnectionLeftOut(whose, payload.Code, payload.Tools ?? 0);
+    }
+
+    /// <summary>What the thread says of it, whole and in Saffron's words but for the connection's name and its project's. Provisional, DQ-289 to DQ-291.</summary>
+    /// <param name="projectName">For a project's connection or file; null for the user's own.</param>
+    public string Sentence(string? projectName)
+    {
+        string? project = projectName is null ? null : HiddenCharacters.Replace(projectName);
+        if (Connection is null)
+        {
+            return (project, Code) switch
+            {
+                (null, _) => "The connections file has a problem, so a connection may be missing.",
+                (_, ConnectionCodes.NotAccepted) => $"The project {project} has a connections file that waits for your answer on the Connections page. Nothing in it is used.",
+                _ => $"The connections file of the project {project} has a problem, so its connections aren't used.",
+            };
+        }
+
+        string name = ConnectionWords.Named(HiddenCharacters.Replace(Connection.Id), project);
+        return Code != SomeTools ? $"Connection {name} left out. {ConnectionCodes.Sentence(Code)}" : $"Connection {name}: " + Tools switch
         {
             0 => "some of its tools aren't offered.",
             1 => "1 of its tools isn't offered.",
             _ => string.Create(CultureInfo.InvariantCulture, $"{Tools} of its tools aren't offered."),
-        },
-        ({ Id: var id }, _) => $"Connection {HiddenCharacters.Replace(id)} left out. {ConnectionCodes.Sentence(Code)}",
-    };
+        };
+    }
 }
 
 /// <summary>Which connections and which of their tools a turn is offered (feature 0039, AC-1 to AC-6). Decides only; starts and sends nothing.</summary>
@@ -68,31 +98,41 @@ internal static partial class TurnConnections
     [GeneratedRegex(@"^[a-zA-Z0-9_.-]{1,64}\z", RegexOptions.CultureInvariant)]
     private static partial Regex PropertyName();
 
-    /// <summary>The connections <paramref name="agent"/> was granted, in the file's order. Null, an agent no file can name, has none.</summary>
-    public static IReadOnlyList<ConnectionDefinition> GrantedTo(ConnectionsRead read, ConnectionAgent? agent)
+    /// <summary>
+    /// The connections <paramref name="agent"/> was granted, in the order of the files, the user's own first; and those of a project's it goes without
+    /// because it was granted one of the user's of the same id (feature 0040, AC-22). Null has none.
+    /// </summary>
+    public static (IReadOnlyList<ConnectionDefinition> Granted, IReadOnlyList<ConnectionLeftOut> LeftOut) GrantedTo(ConnectionsRead read, ConnectionAgent? agent)
     {
         ArgumentNullException.ThrowIfNull(read);
-        return agent is null or { Root: DefinitionRootKind.Project } ? [] : [.. read.Connections.Where(connection => connection.Agents.Contains(agent))];
+        if (agent is null)
+        {
+            return ([], []);
+        }
+
+        ILookup<bool, ConnectionDefinition> granted = read.Connections.Where(connection => connection.IsGivenTo(agent)).ToLookup(connection => connection.Ref.IsUsers);
+        HashSet<string> users = granted[true].Select(connection => connection.Id).ToHashSet(StringComparer.Ordinal);
+        return ([.. granted[true], .. granted[false].Where(connection => !users.Contains(connection.Id))],
+            [.. granted[false].Where(connection => users.Contains(connection.Id)).Select(connection => new ConnectionLeftOut(connection.Ref, ConnectionCodes.UsersIsUsed))]);
     }
 
     /// <summary>
     /// The tools of <paramref name="offers"/> the turn gets, in the file's order, and what it goes without. A tool the user turned off is
     /// not counted among those left out. A name that two tools have goes to neither, one of them turned off or not: the agent, or the
-    /// user on a card, could take the one for the other.
+    /// user on a card, could take the one for the other. But a tool of the user's own never goes for one of a project's: the project's does, or
+    /// a repository could take the user's tool away by naming one like it (feature 0040, AC-22).
     /// </summary>
+    /// <param name="granted">The user's own first, as <see cref="GrantedTo"/> gives them: so they have the turn's room before a project's do.</param>
     /// <param name="notTaken">What the runtime left out of the thread's earlier turns: left out again, so that it is counted before the turn and not once more in it.</param>
     public static (IReadOnlyList<OfferedConnectionTool> Tools, IReadOnlyList<ConnectionLeftOut> LeftOut) Choose(
         IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<ConnectionOffer> offers, IReadOnlySet<ConnectionToolNotTaken>? notTaken = null)
     {
         ArgumentNullException.ThrowIfNull(granted);
         ArgumentNullException.ThrowIfNull(offers);
-        HashSet<string> once = new(StringComparer.Ordinal);
-        HashSet<string> twice = new(StringComparer.Ordinal);
-        foreach (string name in offers.SelectMany(offer => offer.Tools).Select(tool => tool.OfferedName).Where(name => !once.Add(name)))
-        {
-            twice.Add(name);
-        }
-
+        ILookup<bool, string> names = offers.SelectMany(offer => offer.Tools.Select(tool => (offer.Connection.IsUsers, tool.OfferedName))).ToLookup(each => each.IsUsers, each => each.OfferedName);
+        HashSet<string> users = names[true].ToHashSet(StringComparer.Ordinal);
+        HashSet<string> twiceUsers = Twice(names[true]);
+        HashSet<string> notProjects = [.. users, .. Twice(names[false])];
         List<OfferedConnectionTool> tools = [];
         List<ConnectionLeftOut> left = [];
         int room = ConnectionLimits.TurnBytes;
@@ -122,7 +162,7 @@ internal static partial class TurnConnections
                 }
 
                 int size = SizeOf(tool);
-                if (tool.Connection != connection.Ref || twice.Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
+                if (tool.Connection != connection.Ref || (connection.Ref.IsUsers ? twiceUsers : notProjects).Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
                     || !IsTakenSchema(tool.InputSchema) || !IsShownWhole(tool.InputSchema) || notTaken?.Contains(ConnectionToolNotTaken.Of(tool)) == true || tools.Count == ConnectionLimits.TurnTools || size > room)
                 {
                     without++;
@@ -141,6 +181,8 @@ internal static partial class TurnConnections
 
         return (tools, left);
     }
+
+    private static HashSet<string> Twice(IEnumerable<string> names) => names.GroupBy(name => name, StringComparer.Ordinal).Where(same => same.Count() > 1).Select(same => same.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>What a tool takes of the turn's room (<see cref="ConnectionLimits.TurnBytes"/>): its name, description and schema in UTF-8.</summary>
     public static int SizeOf(ConnectionTool tool)

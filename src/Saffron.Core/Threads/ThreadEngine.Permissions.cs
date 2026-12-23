@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
@@ -233,7 +234,7 @@ internal sealed partial class ThreadEngine
             // Not in the write above: whether it still counts is decided there, on the file as it is now (feature 0040, AC-29).
             try
             {
-                await _seenTools.AcceptedAsync(accepted, ConnectionDefinitions!.ReadAsync).ConfigureAwait(false);
+                await _seenTools.AcceptedAsync(accepted, token => ConnectionDefinitions!.ReadAsync(accepted.Key.Connection.ProjectId, token)).ConfigureAwait(false);
             }
             catch
             {
@@ -432,7 +433,7 @@ internal sealed partial class ThreadEngine
     }
 
     private static string AllowanceEvent(ConnectionToolKey key) =>
-        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection.Id }, EventJson.Default.AllowancePayload);
+        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection.Id, Scope = ConnectionScope.OfEvent(key.Connection) }, EventJson.Default.AllowancePayload);
 
     private static string AllowanceEvent(ThreadAllowance allowance) =>
         JsonSerializer.Serialize(new AllowancePayload(PermissionRules.AllowanceName(allowance)), EventJson.Default.AllowancePayload);
@@ -966,14 +967,15 @@ internal sealed partial class ThreadEngine
     /// <summary>A <c>tool_call</c> made from the request, when the stream's line has not arrived (section 5.1, step 1). Called under the thread's lock.</summary>
     /// <param name="connection">For a call of a connection's tool, the user's name for the connection.</param>
     private OpenToolCall OpenCallFromRequest(
-        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, string? connection = null)
+        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, ConnectionRef? connection = null)
     {
         string effect = Snake(request.Effect.ToString());
         ToolCallPayload payload = new(
             request.CallId, request.Tool, effect, request.Target, Snake(request.Verdict.ToString()), request.InputJson.Length, blob is null ? request.InputJson : null, blob?.Truncated ?? false,
             origin is ProjectCommandOrigin said ? Projects.ProjectCommandSets.OriginName(said) : null)
         {
-            Connection = connection,
+            Connection = connection?.Id,
+            Scope = connection is null ? null : ConnectionScope.OfEvent(connection),
         };
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);

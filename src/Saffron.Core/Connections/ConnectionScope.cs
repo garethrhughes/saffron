@@ -18,6 +18,13 @@ public static class ConnectionScope
         return connection.ProjectId is string project ? Project + project : User;
     }
 
+    /// <summary>As an event has it (feature 0040, AC-22): null for the user's, which an event written before there were others doesn't say either.</summary>
+    public static string? OfEvent(ConnectionRef connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.IsUsers ? null : Of(connection);
+    }
+
     /// <summary>The connection <paramref name="id"/> of what <see cref="Of"/> gave.</summary>
     public static ConnectionRef Read(string scope, string id)
     {

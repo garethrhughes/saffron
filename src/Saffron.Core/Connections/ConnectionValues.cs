@@ -7,6 +7,7 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Connections;
 
@@ -30,6 +31,9 @@ public interface IConnectionValues
 /// <param name="Owed">Its deletion was asked for: it is given to nothing any more, and stays on the list until the keychain has let it go.</param>
 internal sealed record KeptConnectionValue(ConnectionRef Connection, string Name, string RunsAs, bool Owed)
 {
+    /// <summary>For a project's connection, the project's name when the value was entered: it is still listed when the project is gone (feature 0040, AC-23).</summary>
+    public string? ProjectName { get; init; }
+
     public override string ToString() => nameof(KeptConnectionValue);
 }
 
@@ -155,20 +159,21 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     /// Keeps <paramref name="value"/> for <paramref name="connection"/> as it is run now, in place of one that is there. On the list before it is
     /// in the keychain, so there is none that Saffron doesn't know of; given to a server only once both have it.
     /// </summary>
-    public Task<SecretStoreProblem> SaveAsync(ConnectionDefinition connection, string name, SecretText value, CancellationToken cancellationToken) => AloneAsync(
+    /// <param name="projectName">For a project's connection, the project's name: in the keychain's own list too, where the user may meet it.</param>
+    public Task<SecretStoreProblem> SaveAsync(ConnectionDefinition connection, string name, SecretText value, string? projectName, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
             SecretKey key = KeyOf(connection.Ref, name);
             KeptConnectionValue? before = _kept.GetValueOrDefault(key);
             if (before is null)
             {
-                await WriteAsync(new KeptConnectionValue(connection.Ref, name, string.Empty, Owed: false)).ConfigureAwait(false);
+                await WriteAsync(new KeptConnectionValue(connection.Ref, name, string.Empty, Owed: false) { ProjectName = projectName }).ConfigureAwait(false);
             }
 
-            SecretStoreProblem problem = await secrets.SetAsync(key, value, $"Value {name} of the connection {connection.Id}", SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
+            SecretStoreProblem problem = await secrets.SetAsync(key, value, $"Value {name} of the connection {ConnectionWords.Named(connection.Id, projectName is null ? null : HiddenCharacters.Replace(projectName))}", SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
             if (problem == SecretStoreProblem.None)
             {
-                await WriteAsync(new KeptConnectionValue(connection.Ref, name, connection.RunsAsDigest(), Owed: false)).ConfigureAwait(false);
+                await WriteAsync(new KeptConnectionValue(connection.Ref, name, connection.RunsAsDigest(), Owed: false) { ProjectName = projectName }).ConfigureAwait(false);
             }
             else if (before is null && (problem != SecretStoreProblem.Failed || await secrets.ExistsAsync(key, SecretPrompt.Never, cancellationToken).ConfigureAwait(false) is SecretAbsent))
             {
@@ -275,7 +280,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     private async Task WriteAsync(KeptConnectionValue kept)
     {
         SecretKey key = KeyOf(kept.Connection, kept.Name);
-        string json = JsonSerializer.Serialize(new Row(ConnectionScope.Of(kept.Connection), kept.Connection.Id, kept.Name, kept.RunsAs, kept.Owed), ConnectionValueJson.Default.Row);
+        string json = JsonSerializer.Serialize(new Row(ConnectionScope.Of(kept.Connection), kept.Connection.Id, kept.Name, kept.RunsAs, kept.Owed, kept.ProjectName), ConnectionValueJson.Default.Row);
         await store.WriteAsync(new WriteCommand([new SetSetting(SettingPrefix + key.Id, json, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
         _kept[key] = kept;
     }
@@ -285,7 +290,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         try
         {
             return JsonSerializer.Deserialize(json, ConnectionValueJson.Default.Row) is { Scope: string scope, Connection: string id, Name: string name, RunsAs: string runsAs } row
-                ? new KeptConnectionValue(ConnectionScope.Read(scope, id), name, runsAs, row.Owed)
+                ? new KeptConnectionValue(ConnectionScope.Read(scope, id), name, runsAs, row.Owed) { ProjectName = row.Project }
                 : null;
         }
         catch (Exception unreadable) when (unreadable is JsonException or FormatException)
@@ -324,9 +329,9 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         }
     }
 
-    internal sealed record Row(string Scope, string Connection, string Name, string RunsAs, bool Owed);
+    internal sealed record Row(string Scope, string Connection, string Name, string RunsAs, bool Owed, string? Project = null);
 }
 
 [JsonSerializable(typeof(ConnectionValues.Row))]
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 internal sealed partial class ConnectionValueJson : JsonSerializerContext;

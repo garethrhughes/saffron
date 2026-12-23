@@ -62,3 +62,6 @@ public sealed record SetConnectionAgent(KeptConnectionAgent Kept, bool Given) : 
 
 /// <summary>The connection is gone: so is each agent's it was given to here.</summary>
 public sealed record ForgetConnectionAgents(ConnectionRef Connection) : WriteOp;
+
+/// <summary>No thread allows a tool of <paramref name="Connection"/> any more: it is another program under the same id, or nothing (feature 0040, AC-21).</summary>
+public sealed record ForgetConnectionAllowances(ConnectionRef Connection) : WriteOp;

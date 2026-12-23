@@ -340,18 +340,18 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_file_with_a_problem_is_said_once_and_only_to_an_agent_that_could_have_a_connection()
+    public async Task A_file_with_a_problem_is_said_once_in_each_thread()
     {
         WorkflowFiles.Write(Path.Combine(HomeRoot, ConnectionsFile.FileName), $"connections:\n  {Mark}: [\n");
         WorkflowFiles.Agent(Path.Combine(Project, AppIdentity.ProjectFolderName), "local", "  summary: { type: text }\n");
         await StartAsync();
 
         await RunAsync(FakeTurn.Returning(Done), "local");
-        Lines().ShouldBeEmpty();
+        Lines().Count.ShouldBe(1);
         ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
         await AgainAsync(thread, FakeTurn.Reply("Again."));
 
-        Lines().ShouldBe(["""{"code":"file_problem"}"""]);
+        Lines().ShouldBe(["""{"code":"file_problem"}""", """{"code":"file_problem"}"""]);
         (await RowsAsync(thread)).ShouldBe(["user", "The connections file has a problem, so a connection may be missing.", "agent", "user", "agent"]);
     }
 

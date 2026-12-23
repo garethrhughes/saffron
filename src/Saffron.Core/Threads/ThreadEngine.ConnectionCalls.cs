@@ -51,7 +51,7 @@ internal sealed partial class ThreadEngine
         {
             ToolStanding standing = await StandingAsync(table, call.Tool, either.Token).ConfigureAwait(false);
             ConnectionToolChange? changed = standing is { Refusal: null, Switch: ConnectionSwitch.Allow, Connection: ConnectionDefinition connection }
-                ? await _seenTools.ChangeAsync(connection, call.Tool, ConnectionDefinitions!.ReadAsync, either.Token).ConfigureAwait(false)
+                ? await _seenTools.ChangeAsync(connection, call.Tool, token => ConnectionDefinitions!.ReadAsync(call.Tool.Connection.ProjectId, token), either.Token).ConfigureAwait(false)
                 : null;
             (LetThrough? through, string? refusal) = await LetThroughAsync(entry, turn, stepExecutionId, table, call, standing, changed, cancellationToken).ConfigureAwait(false);
             if (through is not LetThrough by)
@@ -116,19 +116,19 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The file as it is now (AC-9): whether it still gives this agent the tool, and by the command it was offered with. The switch is what it
-    /// means for the turn (<see cref="ConnectionGrant.Effective"/>): in a project's workflow Allow is Ask.
+    /// means for the turn (<see cref="ConnectionGrant.Effective"/>).
     /// </summary>
     private async Task<ToolStanding> StandingAsync(ConnectionToolTable table, ConnectionTool tool, CancellationToken cancellationToken)
     {
-        ConnectionsRead read = await ConnectionDefinitions!.ReadAsync(cancellationToken).ConfigureAwait(false);
+        ConnectionsRead read = await ConnectionDefinitions!.ReadAsync(tool.Connection.ProjectId, cancellationToken).ConfigureAwait(false);
         if (read.Find(tool.Connection) is not ConnectionDefinition connection)
         {
-            return new ToolStanding(read.Explains(tool.Connection) ? ConnectionCodes.FileProblem : ConnectionCodes.NotAllowed, ConnectionSwitch.Off, null);
+            return new ToolStanding(read.WhyNot(tool.Connection) is not ConnectionCodes.Unknown and string why ? why : ConnectionCodes.NotAllowed, ConnectionSwitch.Off, null);
         }
 
         ConnectionGrant grant = table.Grant!;
         ConnectionSwitch set = grant.Effective(connection.SwitchOf(tool.Tool));
-        string? refusal = set == ConnectionSwitch.Off || !connection.Agents.Contains(grant.Agent) ? ConnectionCodes.NotAllowed
+        string? refusal = set == ConnectionSwitch.Off || !connection.IsGivenTo(grant.Agent) ? ConnectionCodes.NotAllowed
             : table.OfferedBy(tool) is not ConnectionDefinition offered || !offered.RunsAs(connection) ? ConnectionCodes.Changed
             : null;
         return new ToolStanding(refusal, set, connection);
@@ -143,7 +143,7 @@ internal sealed partial class ThreadEngine
         ThreadEntry entry, ActiveTurn turn, string stepExecutionId, ConnectionToolTable table, ConnectionToolCall call, ToolStanding standing, ConnectionToolChange? changed, CancellationToken cancellationToken)
     {
         ConnectionToolKey key = SeenConnectionTools.KeyOf(call.Tool);
-        bool inProjectWorkflow = table.Grant!.FromProjectWorkflow;
+        ConnectionGrant grant = table.Grant!;
         string shown = ServerText.ForCard(call.InputJson);
         PermissionRequest request = new(call.CallId, call.Tool.OfferedName, ToolEffect.Other, ShownName(key), call.InputJson, ToolVerdict.Allowed, null, null, PermissionFlags.None);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
@@ -172,7 +172,7 @@ internal sealed partial class ThreadEngine
 
                 entry.ConnectionStarts.Remove(call.CallId);
                 List<WriteOp> ops = [];
-                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection.Id);
+                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection);
                 bool cutOff = entry.CutOffConnectionCalls.ContainsValue(key);
                 string by = PermissionBy.Fixed;
                 if (standing.Refusal is string code)
@@ -184,7 +184,7 @@ internal sealed partial class ThreadEngine
                     (rule, through, by) = (PermissionRules.ConnectionAllowed, LetThrough.Switch, PermissionBy.ConnectionSwitch);
                     entry.Decisions[call.CallId] = ToolCallDecision.AlwaysAllowed;
                 }
-                else if (!cutOff && !inProjectWorkflow && IsAllowedInThread(entry, key, call.Tool.Definition))
+                else if (!cutOff && !grant.AlwaysAsks && IsAllowedInThread(entry, key, call.Tool.Definition))
                 {
                     (rule, through, by) = (PermissionRules.ConnectionAllowance, LetThrough.ThreadAllowance, PermissionBy.ThreadAllowance);
                     entry.Decisions[call.CallId] = ToolCallDecision.AllowedByThreadAllowance;
@@ -197,7 +197,8 @@ internal sealed partial class ThreadEngine
                 {
                     rule = cutOff ? PermissionRules.ConnectionCutOff
                         : changed is not null ? PermissionRules.ConnectionChanged
-                        : inProjectWorkflow ? PermissionRules.ConnectionAsksInProjectWorkflow
+                        : grant.FromProjectWorkflow ? PermissionRules.ConnectionAsksInProjectWorkflow
+                        : grant.AlwaysAsks ? PermissionRules.ConnectionAsksForProjectAgent
                         : PermissionRules.ConnectionAsks;
                     KeptConnectionDefinition? accepts = changed is not null ? SeenConnectionTools.Kept(call.Tool, standing.Connection!.RunsAsDigest()) : null;
                     StoredEvent asked = NewEvent(
@@ -206,9 +207,9 @@ internal sealed partial class ThreadEngine
                             new RequestPayload(call.CallId, PermissionRules.ConnectionAllowanceName, ApprovalReason, rule, Snake(nameof(ApprovalOfferKind.None)), null), EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: open.Seq);
                     ApprovalCard card = new(
-                        asked.Seq, open.Seq, request.Tool, open.Kind, shown, Reason: null, PermissionRules.ConnectionSentence(cutOff, changed, inProjectWorkflow), ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
+                        asked.Seq, open.Seq, request.Tool, open.Kind, shown, Reason: null, PermissionRules.ConnectionSentence(cutOff, changed, grant), ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                     {
-                        Connection = new ConnectionAsk(OnOneLine(key.Connection.Id), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
+                        Connection = new ConnectionAsk(ShownName(key.Connection), OnOneLine(key.Tool), OffersThread: !grant.AlwaysAsks, OffersAccept: accepts is not null)
                         {
                             // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
                             Description = accepts is null ? null : ServerText.ForCard(call.Tool.ServerDescription),
@@ -220,7 +221,7 @@ internal sealed partial class ThreadEngine
                     };
                     pending = new PendingApproval(asked.Seq, open.Seq, call.CallId, card, new CommandOffer(ApprovalOfferKind.None, null), command: null, time.GetTimestamp(), ToolEffect.Other)
                     {
-                        Connection = new PendingConnection(key, call.Tool.Definition, OffersThread: !inProjectWorkflow, accepts, changed, AfterCutOff: cutOff),
+                        Connection = new PendingConnection(key, call.Tool.Definition, OffersThread: !grant.AlwaysAsks, accepts, changed, AfterCutOff: cutOff),
                     };
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
@@ -323,7 +324,7 @@ internal sealed partial class ThreadEngine
             bool stands = by switch
             {
                 LetThrough.Switch => standing.Switch == ConnectionSwitch.Allow,
-                LetThrough.ThreadAllowance => !table.Grant!.FromProjectWorkflow && IsAllowedInThread(entry, made.Key, call.Tool.Definition),
+                LetThrough.ThreadAllowance => !table.Grant!.AlwaysAsks && IsAllowedInThread(entry, made.Key, call.Tool.Definition),
                 _ => true,
             };
             if (entry.CutOffConnectionCalls.ContainsValue(made.Key))
@@ -390,7 +391,7 @@ internal sealed partial class ThreadEngine
                 if (waiting.Connection is { AfterCutOff: false } asked && asked.Key == made.Key)
                 {
                     // A number of the thread's own, which no event has.
-                    waiting.AskAnew(asked, PermissionRules.ConnectionSentence(cutOff: true, asked.Changed, !asked.OffersThread), entry.NextSeq++);
+                    waiting.AskAnew(asked, PermissionRules.ConnectionSentence(cutOff: true, asked.Changed, grant: null), entry.NextSeq++);
                 }
             }
 
@@ -446,7 +447,7 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             ConnectionToolKey[] stale = [.. entry.ConnectionAllowances.Where(held =>
-                (held.Key.Connection.IsUsers && read.Problems.Count == 0 && read.Find(held.Key.Connection) is null)
+                IsGone(held.Key.Connection)
                 || tools.Any(tool => SeenConnectionTools.KeyOf(tool.Tool) == held.Key && !string.Equals(tool.Tool.Definition, held.Value, StringComparison.Ordinal))).Select(held => held.Key)];
             if (stale.Length == 0)
             {
@@ -461,6 +462,11 @@ internal sealed partial class ThreadEngine
         }
 
         await written.ConfigureAwait(false);
+
+        // Only a file that was read, has no mistake and waits for no answer says that a connection isn't in it.
+        bool IsGone(ConnectionRef connection) =>
+            read.Find(connection) is null && (connection.IsUsers || connection.ProjectId == entry.ProjectId)
+            && read.Problems.All(problem => problem.ProjectId != connection.ProjectId) && read.WhyNot(connection) == ConnectionCodes.Unknown;
     }
 
     /// <summary>As <see cref="WithdrawAllowanceAsync"/>: it counts at once, also for a call that waits to be sent, whatever the store says.</summary>
@@ -525,10 +531,10 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>
-    /// Feature 0040, AC-5: the user removed <paramref name="connection"/>, so nothing is kept of its tools and no thread allows one. False when the
+    /// Feature 0040, AC-5 and AC-23: the connections are <paramref name="gone"/>, so nothing is kept of their tools and no thread allows one. False when the
     /// store did not take all of it: what is left is dropped at the next start, or by the thread's next turn.
     /// </summary>
-    public async Task<bool> ForgetConnectionAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    public async Task<bool> ForgetConnectionsAsync(Func<ConnectionRef, bool> gone, CancellationToken cancellationToken)
     {
         bool saved = true;
         foreach (ThreadEntry entry in catalog.All())
@@ -536,7 +542,7 @@ internal sealed partial class ThreadEngine
             ConnectionToolKey[] held;
             using (entry.Enter())
             {
-                held = [.. entry.ConnectionAllowances.Keys.Concat(entry.ConnectionAllowancesNotSaved).Where(key => key.Connection == connection).Distinct()];
+                held = [.. entry.ConnectionAllowances.Keys.Concat(entry.ConnectionAllowancesNotSaved).Where(key => gone(key.Connection)).Distinct()];
             }
 
             foreach (ConnectionToolKey key in held)
@@ -545,14 +551,14 @@ internal sealed partial class ThreadEngine
             }
         }
 
-        await _seenTools.ForgetAsync(connection, cancellationToken).ConfigureAwait(false);
+        await _seenTools.ForgetAsync(gone, cancellationToken).ConfigureAwait(false);
         return saved;
     }
 
     /// <summary>At start: a tool's description is not kept for longer than its connection (AC-10). A file that can't be read says nothing of what is gone.</summary>
     private async Task ForgetGoneConnectionsAsync(CancellationToken cancellationToken)
     {
-        if (ConnectionDefinitions is null || await ConnectionDefinitions.ReadAsync(cancellationToken).ConfigureAwait(false) is not { Problems.Count: 0 } read)
+        if (ConnectionDefinitions is null || await ConnectionDefinitions.ReadAsync(projectId: null, cancellationToken).ConfigureAwait(false) is not { Problems.Count: 0 } read)
         {
             return;
         }

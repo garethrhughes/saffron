@@ -22,7 +22,7 @@ public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
     public static ConnectionAgent OfProject(string projectId, string name) => new(DefinitionRootKind.Project, name) { ProjectId = projectId };
 }
 
-/// <summary>One connection of the user's <c>connections.yml</c>. All of it is the user's text: never logged.</summary>
+/// <summary>One connection of the user's <c>connections.yml</c>, or of a project's once the user accepted that. All of it is their text: never logged.</summary>
 /// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>.</param>
 /// <param name="Tools">The switches the file sets, by the server's own name for the tool.</param>
 /// <param name="EnvironmentNames">The names of the values the server needs (<see cref="IConnectionValues"/>): without each of them it does not start.</param>
@@ -42,6 +42,18 @@ public sealed record ConnectionDefinition(
 
     /// <summary>The folders agents can change that the user lets this server be given, as absolute paths (ADR 0083, amendment 1).</summary>
     public IReadOnlyList<string> ProjectFolders { get; init; } = [];
+
+    /// <summary>
+    /// The projects' agents the user gave this one of their own connections to (feature 0040, AC-25). From Saffron's store: never the file's, and
+    /// never written into it. For a project's connection they are in <see cref="Agents"/>, which is all from there.
+    /// </summary>
+    public IReadOnlyList<ConnectionAgent> ProjectAgents { get; init; } = [];
+
+    /// <summary>For a project's connection, the keys its file has that never count.</summary>
+    public IReadOnlyList<string> Ignored { get; init; } = [];
+
+    /// <summary>Whether the user gave the connection to <paramref name="agent"/>.</summary>
+    public bool IsGivenTo(ConnectionAgent agent) => Agents.Contains(agent) || ProjectAgents.Contains(agent);
 
     /// <summary>What <paramref name="tool"/> is set to; <see cref="ConnectionSwitch.Ask"/> when the file does not name it.</summary>
     public ConnectionSwitch SwitchOf(string tool) => Tools.GetValueOrDefault(tool, ConnectionSwitch.Ask);
@@ -92,6 +104,9 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
     /// <summary>With <see cref="AgentsCanWrite"/>: there is no file, so nobody misses a connection.</summary>
     public bool IsMissing { get; init; }
 
+    /// <summary>The projects whose file the user has not accepted as it is now, by their stored ids: nothing in it counts (feature 0040, AC-18).</summary>
+    public IReadOnlyList<string> Waiting { get; init; } = [];
+
     public static ConnectionsRead Nothing { get; } = new([], []);
 
     public ConnectionDefinition? Find(ConnectionRef connection) => Connections.FirstOrDefault(each => each.Ref == connection);
@@ -100,4 +115,13 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
     public bool Explains(ConnectionRef connection) => Problems.Any(problem =>
         string.Equals(problem.ProjectId, connection.ProjectId, StringComparison.Ordinal)
         && (problem.Id is null ? !problem.IsBadName : string.Equals(problem.Id, connection.Id, StringComparison.Ordinal)));
+
+    /// <summary>Why there is no <paramref name="connection"/> in this read, as one of <see cref="ConnectionCodes"/>.</summary>
+    public string WhyNot(ConnectionRef connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Explains(connection) ? ConnectionCodes.FileProblem
+            : connection.ProjectId is string project && Waiting.Contains(project, StringComparer.Ordinal) ? ConnectionCodes.NotAccepted
+            : ConnectionCodes.Unknown;
+    }
 }

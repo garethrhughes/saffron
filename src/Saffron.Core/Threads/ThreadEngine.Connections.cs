@@ -18,16 +18,16 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    /// <summary>The user's connections file; null: there is no connection.</summary>
-    public ConnectionsStore? ConnectionDefinitions { get; init; }
+    /// <summary>The connections that count now, the user's own and projects'; null: there is no connection.</summary>
+    public ConnectionFiles? ConnectionDefinitions { get; init; }
 
     /// <summary>The servers behind the user's connections.</summary>
     public IConnectionServers ConnectionServers { get; init; } = new UnavailableConnectionServers();
 
     /// <summary>
-    /// The agent whose turn it is, as the connections file names one: by its name with the root its copy came from. Null for one that has
-    /// no connection whatever the file says: a project's agent, which the repository wrote (ADR 0083, point 5), Saffron's own
-    /// <c>command-finder</c>, and a copy that cannot be read.
+    /// The agent whose turn it is, as the user gives one a connection: by its name with the root its copy came from. A project's agent has the
+    /// project's stored id with it, and one whose root can't be read counts as one (feature 0040, AC-25 and AC-26). Null for one that has no
+    /// connection whatever was given: Saffron's own <c>command-finder</c>, and a copy that cannot be read.
     /// </summary>
     private static ConnectionAgent? ConnectionAgentOf(ThreadEntry entry) => entry switch
     {
@@ -35,6 +35,7 @@ internal sealed partial class ThreadEngine
         { Agent: ThreadAgent agent } when IsCommandFinder(agent) => null,
         { Agent: { Copy.AgentRoot: RootHome } agent } => new ConnectionAgent(DefinitionRootKind.Home, agent.Name),
         { Agent: { Copy.AgentRoot: RootSaffron } agent } => new ConnectionAgent(DefinitionRootKind.Saffron, agent.Name),
+        { Agent: ThreadAgent agent, ProjectId: string project } => ConnectionAgent.OfProject(project, agent.Name),
         { Agent: not null } or { Workflow: not null } => null,
         _ => ConnectionAgent.Assistant,
     };
@@ -54,20 +55,17 @@ internal sealed partial class ThreadEngine
             notTaken = [.. entry.ConnectionToolsNotTaken];
         }
 
-        if (grant is null || ConnectionDefinitions is not ConnectionsStore definitions)
+        if (grant is null || ConnectionDefinitions is not ConnectionFiles definitions)
         {
             return ConnectionToolTable.None;
         }
 
         long started = time.GetTimestamp();
-        ConnectionsRead read = await definitions.ReadAsync(turn.Token).ConfigureAwait(false);
-        IReadOnlyList<ConnectionDefinition> granted = TurnConnections.GrantedTo(read, grant.Agent);
+        ConnectionsRead read = await definitions.ReadAsync(entry.ProjectId, turn.Token).ConfigureAwait(false);
+        (IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<ConnectionLeftOut> notUsed) = TurnConnections.GrantedTo(read, grant.Agent);
         IReadOnlyList<ConnectionOffer> offers = granted.Count == 0 ? [] : await AskServersAsync(granted, turn.Token).ConfigureAwait(false);
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose(granted, offers, notTaken);
-        if (read.Problems.Count > 0 && !read.IsMissing)
-        {
-            left = [new ConnectionLeftOut(null, ConnectionCodes.FileProblem), .. left];
-        }
+        left = [.. WholeFiles(read), .. notUsed, .. left];
 
         if (granted.Count > 0)
         {
@@ -78,15 +76,22 @@ internal sealed partial class ThreadEngine
 
         // What was said of a connection's tools stands when the turn learned nothing of them: it was not asked, or it failed.
         HashSet<ConnectionRef> learned = [.. granted.Select(connection => connection.Ref).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<ConnectionRef>())];
-        await NoteLeftOutAsync(entry, said => said.Connection is null || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
+        await NoteLeftOutAsync(entry, said => said.Connection is null || said.Code == ConnectionCodes.UsersIsUsed || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
         await DropStaleAllowancesAsync(entry, read, tools).ConfigureAwait(false);
-        if (!grant.FromProjectWorkflow)
+        if (!grant.AlwaysAsks)
         {
-            await _seenTools.OfferedAsync(granted, tools, definitions.ReadAsync, turn.Token).ConfigureAwait(false);
+            await _seenTools.OfferedAsync(granted, tools, token => definitions.ReadAsync(entry.ProjectId, token), turn.Token).ConfigureAwait(false);
         }
 
         return new ConnectionToolTable(tools, grant, left, granted);
     }
+
+    /// <summary>The files nothing, or not all, of is used: the user's own with a mistake, and the project's with one or without the user's answer.</summary>
+    private static IEnumerable<ConnectionLeftOut> WholeFiles(ConnectionsRead read) =>
+    [
+        .. read.Problems.Where(problem => problem.ProjectId is not null || !read.IsMissing).Select(problem => problem.ProjectId).Distinct().Select(project => new ConnectionLeftOut(null, ConnectionCodes.FileProblem) { FileOf = project }),
+        .. read.Waiting.Select(project => new ConnectionLeftOut(null, ConnectionCodes.NotAccepted) { FileOf = project }),
+    ];
 
     /// <summary>The servers' answer; when they fail as a whole, which is Saffron's fault and no server's, each connection is unavailable and the turn goes on.</summary>
     private async Task<IReadOnlyList<ConnectionOffer>> AskServersAsync(IReadOnlyList<ConnectionDefinition> granted, CancellationToken stop)
@@ -126,10 +131,16 @@ internal sealed partial class ThreadEngine
     /// <summary>What Saffron's database holds of the tools on Allow (AC-10).</summary>
     private readonly SeenConnectionTools _seenTools = new(store, time);
 
-    private static ConnectionAllowance ShownAllowance(ConnectionToolKey key) => new(key.Connection.Id, key.Tool, ShownName(key)) { ProjectId = key.Connection.ProjectId };
+    private ConnectionAllowance ShownAllowance(ConnectionToolKey key) => new(key.Connection.Id, key.Tool, ShownName(key)) { ProjectId = key.Connection.ProjectId };
 
     /// <summary>The connection and its tool as every row, card and list names them: hidden characters drawn as codes, on one line.</summary>
-    private static string ShownName(ConnectionToolKey key) => OnOneLine(key.Connection.Id) + " · " + OnOneLine(key.Tool);
+    private string ShownName(ConnectionToolKey key) => ShownName(key.Connection) + " · " + OnOneLine(key.Tool);
+
+    /// <summary>The connection, a project's with the project's name (feature 0040, AC-22).</summary>
+    private string ShownName(ConnectionRef connection) => ConnectionWords.Named(OnOneLine(connection.Id), ProjectNameOf(connection.ProjectId) is string name ? OnOneLine(name) : null);
+
+    /// <summary>The project's name; null for the user's own. One that isn't known is said to be a project's all the same.</summary>
+    private string? ProjectNameOf(string? projectId) => projectId is null ? null : projects.Find(projectId)?.Name ?? "(removed)";
 
     private static string OnOneLine(string name) => CommandRules.ForDisplay(name).Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
 
@@ -147,7 +158,7 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         using (entry.Enter())
         {
-            ConnectionLeftOut[] lasting = [.. entry.ConnectionsSaid.Where(each => !settled(each)), .. left.Where(each => each.Connection is null || each.Code == ConnectionLeftOut.SomeTools)];
+            ConnectionLeftOut[] lasting = [.. entry.ConnectionsSaid.Where(each => !settled(each)), .. left.Where(each => each.Lasts)];
             ConnectionLeftOut[] said = [.. left.Where(each => !entry.ConnectionsSaid.Contains(each))];
             entry.ConnectionsSaid = lasting;
             if (said.Length == 0)
@@ -158,7 +169,9 @@ internal sealed partial class ThreadEngine
             List<StoredEvent> events = [];
             foreach (ConnectionLeftOut each in said)
             {
-                ConnectionLeftOutPayload payload = new(each.Connection?.Id, each.Code, each.Tools == 0 ? null : each.Tools);
+                ConnectionRef? whose = each.Connection ?? (each.FileOf is string project ? new ConnectionRef(project, string.Empty) : null);
+                ConnectionLeftOutPayload payload = new(
+                    each.Connection?.Id, each.Code, each.Tools == 0 ? null : each.Tools, whose is null ? null : ConnectionScope.OfEvent(whose), ProjectNameOf(whose?.ProjectId));
                 events.Add(NewEvent(entry, EventKinds.ConnectionLeftOut, JsonSerializer.Serialize(payload, EventJson.Default.ConnectionLeftOutPayload), stepExecutionId));
                 ConnectionLeftOutOfTurn(logger, each.Code, each.Tools);
             }

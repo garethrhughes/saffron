@@ -39,13 +39,21 @@ public static partial class ConnectionsFile
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant)]
     private static partial Regex EnvironmentName();
 
-    public static ConnectionsRead Parse(IYamlReader reader, string text)
+    public static ConnectionsRead Parse(IYamlReader reader, string text) => Parse(reader, text, ofProject: false);
+
+    /// <summary>
+    /// A project's file (feature 0040, AC-21). What it says under tools, agents and project_folders is not even read, so a mistake there is none:
+    /// the keys are in <see cref="ConnectionDefinition.Ignored"/>.
+    /// </summary>
+    public static ConnectionsRead ParseProjects(IYamlReader reader, string text) => Parse(reader, text, ofProject: true);
+
+    private static ConnectionsRead Parse(IYamlReader reader, string text, bool ofProject)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(text);
         try
         {
-            return ParseFile(reader, text);
+            return ParseFile(reader, text, ofProject);
         }
         catch (DefinitionFormatException refused)
         {
@@ -56,7 +64,7 @@ public static partial class ConnectionsFile
     /// <summary>The whole file refused, for one reason.</summary>
     internal static ConnectionsRead Refused(DefinitionFormatException refused) => new([], [new ConnectionProblem(null, refused.Line, refused.Message)]);
 
-    private static ConnectionsRead ParseFile(IYamlReader reader, string text)
+    private static ConnectionsRead ParseFile(IYamlReader reader, string text, bool ofProject)
     {
         if (Encoding.UTF8.GetByteCount(text) > MaxBytes)
         {
@@ -114,7 +122,7 @@ public static partial class ConnectionsFile
 
             try
             {
-                read.Add(ParseConnection(id, settings));
+                read.Add(ParseConnection(id, settings, ofProject));
             }
             catch (DefinitionFormatException refused)
             {
@@ -125,7 +133,7 @@ public static partial class ConnectionsFile
         return new ConnectionsRead(read, problems);
     }
 
-    private static ConnectionDefinition ParseConnection(YamlScalar id, YamlNode settings)
+    private static ConnectionDefinition ParseConnection(YamlScalar id, YamlNode settings, bool ofProject)
     {
         if (settings is not YamlMap map)
         {
@@ -138,10 +146,14 @@ public static partial class ConnectionsFile
         IReadOnlyList<ConnectionAgent> agents = [];
         IReadOnlyList<string> environment = [];
         IReadOnlyList<string> folders = [];
+        List<string> ignored = [];
         foreach ((YamlScalar key, YamlNode value) in map.Entries)
         {
             switch (key.Value)
             {
+                case ToolsKey or AgentsKey or ProjectFoldersKey when ofProject:
+                    ignored.Add(key.Value);
+                    break;
                 case CommandKey:
                     command = Command(value);
                     break;
@@ -167,7 +179,7 @@ public static partial class ConnectionsFile
 
         return command is null
             ? throw new DefinitionFormatException(map.Line, "The connection has no command:.")
-            : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment) { ProjectFolders = folders };
+            : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment) { ProjectFolders = folders, Ignored = ignored };
     }
 
     private static string Command(YamlNode value)

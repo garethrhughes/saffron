@@ -31,7 +31,7 @@ public sealed class TurnConnectionsTests
         Ids(new ConnectionAgent(DefinitionRootKind.Home, "Reviewer")).ShouldBeEmpty();
         Ids(null).ShouldBeEmpty();
 
-        IEnumerable<string> Ids(ConnectionAgent? agent) => TurnConnections.GrantedTo(read, agent).Select(connection => connection.Id);
+        IEnumerable<string> Ids(ConnectionAgent? agent) => TurnConnections.GrantedTo(read, agent).Granted.Select(connection => connection.Id);
     }
 
     [Fact]
@@ -284,7 +284,7 @@ public sealed class TurnConnectionsTests
     [InlineData(null, ConnectionCodes.FileProblem, 0, "The connections file has a problem, so a connection may be missing.")]
     [InlineData("a\u202eb", "whatever the server said", 0, "Connection a\ufffdb left out. It didn't work.")]
     public void What_is_left_out_is_said_in_saffrons_words(string? connection, string code, int tools, string sentence) =>
-        new ConnectionLeftOut(connection is null ? null : ConnectionRef.User(connection), code, tools).Sentence.ShouldBe(sentence);
+        new ConnectionLeftOut(connection is null ? null : ConnectionRef.User(connection), code, tools).Sentence(projectName: null).ShouldBe(sentence);
 
     private static ConnectionDefinition Connection(string id, params ConnectionAgent[] agents) => new(id, "x", [], NoSwitches, agents, []);
 

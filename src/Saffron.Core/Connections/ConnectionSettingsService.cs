@@ -8,7 +8,9 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Definitions;
+using Saffron.Core.Git;
 using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Core.Text;
@@ -16,15 +18,16 @@ using Saffron.Core.Text;
 namespace Saffron.Core.Connections;
 
 /// <summary>
-/// What the Connections page shows and does (feature 0040, stream A): the user's file, how its servers stand and which values are kept, put
-/// together anew each time one of them changes. Nothing is read, watched or asked while nobody looks. One change at a time, each decided on
+/// What the Connections page shows and does (feature 0040): the user's file and those of projects, how their servers stand and which values are
+/// kept, put together anew each time one of them changes. What concerns only a project's file is in <c>ConnectionSettingsService.Projects.cs</c>. Nothing is read, watched or asked while nobody looks. One change at a time, each decided on
 /// the content the page showed. The log has which change it was and how it ended.
 /// </summary>
-/// <param name="forget">Forgets what Saffron keeps of a connection's tools and what threads allow of them; false when the store did not take all of it.</param>
+/// <param name="forget">Forgets what Saffron keeps of these connections' tools and what threads allow of them; false when the store did not take all of it.</param>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore's wait handle is never asked for, so there is nothing to dispose.")]
 internal sealed partial class ConnectionSettingsService(
-    ConnectionsStore definitions, IConnectionServers servers, ConnectionValues values, AgentFolders agents, SeenConnectionTools tools, Func<ConnectionRef, CancellationToken, Task<bool>> forget,
-    string? homeDirectory, EngineLifecycle lifecycle, ILogger<ConnectionSettingsService> logger) : IConnectionSettings
+    ConnectionsStore definitions, ConnectionFiles files, ProjectConnections projectFiles, ProjectService projects, IGitTool git, IConnectionServers servers, ConnectionValues values,
+    AgentFolders agents, SeenConnectionTools tools, Func<Func<ConnectionRef, bool>, CancellationToken, Task<bool>> forget,
+    string? homeDirectory, EngineLifecycle lifecycle, ILogger<ConnectionSettingsService> logger) : IConnectionSettings, IProjectConnections
 {
     private const string ShownPath = $"~/{AppIdentity.GlobalFolderName}/{ConnectionsFile.FileName}";
 
@@ -51,19 +54,20 @@ internal sealed partial class ConnectionSettingsService(
         servers.Changed += Pulse;
         agents.Changed += Pulse;
         Pulsed += Pulse;
-        IDisposable? watch = definitions.Watch(Pulse);
+        ConnectionsFollower watch = files.Follow(Pulse);
         try
         {
             LookAnew();
             while (true)
             {
+                watch.Include(ProjectsWithFiles());
                 yield return await StateAsync(cancellationToken).ConfigureAwait(false);
                 await pulse.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
         {
-            watch?.Dispose();
+            watch.Dispose();
             Pulsed -= Pulse;
             agents.Changed -= Pulse;
             servers.Changed -= Pulse;
@@ -119,6 +123,11 @@ internal sealed partial class ConnectionSettingsService(
     /// <summary>The file first: if that can't be written nothing is done, and with the connection out of it nothing starts its server again.</summary>
     public Task<ConnectionChange> RemoveAsync(string version, ConnectionRef connection, CancellationToken cancellationToken) => ChangeAsync("remove", version, connection, async _ =>
     {
+        if (!connection.IsUsers)
+        {
+            return OnlyTheFile();
+        }
+
         ConnectionChange written = await WriteAsync(version, connection.Id, null, cancellationToken).ConfigureAwait(false);
         if (!written.IsDone)
         {
@@ -127,17 +136,26 @@ internal sealed partial class ConnectionSettingsService(
 
         // The connection is gone from here on, so what is left of it goes too, whoever stops waiting.
         await servers.EndAsync(connection, forget: true, CancellationToken.None).ConfigureAwait(false);
-        SecretStoreProblem kept = SecretStoreProblem.None;
-        foreach (KeptConnectionValue value in values.All.Where(value => value.Connection == connection))
-        {
-            SecretStoreProblem problem = await values.DeleteAsync(connection, value.Name, CancellationToken.None).ConfigureAwait(false);
-            kept = problem == SecretStoreProblem.None ? kept : problem;
-        }
-
-        bool forgotten = await forget(connection, CancellationToken.None).ConfigureAwait(false);
+        SecretStoreProblem kept = await DeleteValuesAsync(each => each == connection).ConfigureAwait(false);
+        await projectFiles.WriteAsync(new ForgetConnectionAgents(connection)).ConfigureAwait(false);
+        bool forgotten = await forget(each => each == connection, CancellationToken.None).ConfigureAwait(false);
         return kept != SecretStoreProblem.None ? NotDeleted(kept)
             : forgotten ? ConnectionChange.Done : NotSaved();
     }, cancellationToken);
+
+    /// <summary>Deletes every value of these connections that the keychain lets go.</summary>
+    /// <returns>Why one is still there.</returns>
+    private async Task<SecretStoreProblem> DeleteValuesAsync(Func<ConnectionRef, bool> of)
+    {
+        SecretStoreProblem kept = SecretStoreProblem.None;
+        foreach (KeptConnectionValue value in values.All.Where(value => of(value.Connection)))
+        {
+            SecretStoreProblem problem = await values.DeleteAsync(value.Connection, value.Name, CancellationToken.None).ConfigureAwait(false);
+            kept = problem == SecretStoreProblem.None ? kept : problem;
+        }
+
+        return kept;
+    }
 
     public Task<ConnectionChange> SetToolAsync(string version, ConnectionRef connection, string tool, ConnectionSwitch choice, string? definition, CancellationToken cancellationToken)
     {
@@ -153,7 +171,7 @@ internal sealed partial class ConnectionSettingsService(
 
             // Ask is what a tool is without a word in the file, so none is written for it.
             ConnectionDefinition meant = !named && choice == ConnectionSwitch.Ask ? now : now with { Tools = new Dictionary<string, ConnectionSwitch>(now.Tools, StringComparer.Ordinal) { [tool] = choice } };
-            Task<ConnectionChange> WriteThisAsync() => WriteAsync(version, connection.Id, meant, cancellationToken);
+            Task<ConnectionChange> WriteThisAsync() => PutAsync(version, now, meant, cancellationToken);
             return choice != ConnectionSwitch.Allow ? await WriteThisAsync().ConfigureAwait(false)
                 : await tools.AllowAsync(now, tool, string.Equals(listed?.Definition, definition, StringComparison.Ordinal) ? listed : null, WriteThisAsync, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
@@ -165,6 +183,11 @@ internal sealed partial class ConnectionSettingsService(
         ArgumentNullException.ThrowIfNull(arguments);
         return ChangeAsync("command", version, connection, async now =>
         {
+            if (!connection.IsUsers)
+            {
+                return OnlyTheFile();
+            }
+
             if (!CanEditCommand(now))
             {
                 return new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "This command has a character that can't be seen. Open the file to change it.");
@@ -202,7 +225,7 @@ internal sealed partial class ConnectionSettingsService(
                 return new ConnectionChange(ConnectionChangeOutcome.Gone);
             }
 
-            ConnectionChange written = await WriteAsync(version, connection.Id, now with { ProjectFolders = [.. now.ProjectFolders.Where(each => !string.Equals(each, folder, StringComparison.Ordinal))] }, cancellationToken).ConfigureAwait(false);
+            ConnectionChange written = await PutAsync(version, now, now with { ProjectFolders = [.. now.ProjectFolders.Where(each => !string.Equals(each, folder, StringComparison.Ordinal))] }, cancellationToken).ConfigureAwait(false);
             if (written.IsDone && servers.Statuses.Any(status => status.Definition.Ref == connection && status.Stage != ConnectionServerStage.Gone && status.Definition.ProjectFolders.Contains(folder, StringComparer.Ordinal)))
             {
                 await servers.EndAsync(connection, forget: false, CancellationToken.None).ConfigureAwait(false);
@@ -221,10 +244,13 @@ internal sealed partial class ConnectionSettingsService(
             ConnectionAgentRoot.Assistant => ConnectionAgent.Assistant,
             ConnectionAgentRoot.Saffron => new ConnectionAgent(DefinitionRootKind.Saffron, agent.Name),
             ConnectionAgentRoot.Home => new ConnectionAgent(DefinitionRootKind.Home, agent.Name),
+            ConnectionAgentRoot.Project when agent.ProjectId is string project => ConnectionAgent.OfProject(project, agent.Name),
             _ => throw new ArgumentOutOfRangeException(nameof(agent)),
         };
-        return ChangeAsync("agent", version, connection, now => WriteAsync(version, connection.Id, given == now.Agents.Contains(meant) ? now
-            : now with { Agents = given ? [.. now.Agents, meant] : [.. now.Agents.Where(each => each != meant)] }, cancellationToken), cancellationToken);
+        return ChangeAsync("agent", version, connection, now =>
+            !connection.IsUsers || meant.Root == DefinitionRootKind.Project ? KeepAgentAsync(now, meant, given)
+            : WriteAsync(version, connection.Id, given == now.Agents.Contains(meant) ? now
+                : now with { Agents = given ? [.. now.Agents, meant] : [.. now.Agents.Where(each => each != meant)] }, cancellationToken), cancellationToken);
     }
 
     public Task<ConnectionChange> AllowFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken)
@@ -238,7 +264,7 @@ internal sealed partial class ConnectionSettingsService(
                 return new ConnectionChange(ConnectionChangeOutcome.Gone);
             }
 
-            ConnectionChange written = await WriteAsync(version, connection.Id, now with { ProjectFolders = [.. now.ProjectFolders, folder] }, cancellationToken).ConfigureAwait(false);
+            ConnectionChange written = await PutAsync(version, now, now with { ProjectFolders = [.. now.ProjectFolders, folder] }, cancellationToken).ConfigureAwait(false);
             return written.IsDone ? await StartAsync(connection, cutOffCalls: false, cancellationToken).ConfigureAwait(false) : written;
         }, cancellationToken);
     }
@@ -254,8 +280,8 @@ internal sealed partial class ConnectionSettingsService(
                 return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, reason);
             }
 
-            return now.EnvironmentNames.Contains(name, StringComparer.Ordinal)
-                ? await KeepAsync(now, name, value, cancellationToken).ConfigureAwait(false)
+            return now.EnvironmentNames.Contains(name, StringComparer.Ordinal) ? await KeepAsync(now, name, value, cancellationToken).ConfigureAwait(false)
+                : !connection.IsUsers ? OnlyTheFile()
                 : await KeepNewAsync(version, now, name, value, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
@@ -265,7 +291,7 @@ internal sealed partial class ConnectionSettingsService(
     {
         try
         {
-            SecretStoreProblem problem = await values.SaveAsync(connection, name, value, cancellationToken).ConfigureAwait(false);
+            SecretStoreProblem problem = await values.SaveAsync(connection, name, value, connection.ProjectId is string project ? projects.Find(project)?.Name : null, cancellationToken).ConfigureAwait(false);
             return problem == SecretStoreProblem.None ? ConnectionChange.Done
                 : new ConnectionChange(ConnectionChangeOutcome.ValueNotKept, "The keychain didn't take the value, so it isn't kept.", problem);
         }
@@ -330,6 +356,11 @@ internal sealed partial class ConnectionSettingsService(
         ArgumentNullException.ThrowIfNull(name);
         return ChangeAsync("remove value", version, connection, async now =>
         {
+            if (!connection.IsUsers)
+            {
+                return OnlyTheFile();
+            }
+
             if (!now.EnvironmentNames.Contains(name, StringComparer.Ordinal))
             {
                 return new ConnectionChange(ConnectionChangeOutcome.Gone);
@@ -391,22 +422,59 @@ internal sealed partial class ConnectionSettingsService(
 
     private async Task<ConnectionsState> StateAsync(CancellationToken cancellationToken)
     {
-        ConcurrentPresence presence = _presence;
-        ConnectionsRead read = await definitions.ReadAsync(cancellationToken).ConfigureAwait(false);
-        Dictionary<ConnectionRef, ConnectionServerStatus> standing = servers.Statuses.ToDictionary(status => status.Definition.Ref);
-        SecretStoreProblem keychain = SecretStoreProblem.None;
+        Looked looked = new(_presence, servers.Statuses.ToDictionary(status => status.Definition.Ref));
+        ConnectionsRead read = await files.ReadAsync(projectId: null, cancellationToken).ConfigureAwait(false);
+        List<ConnectionGroup> groups =
+        [
+            new(null, ShownPath, homeDirectory is null ? null : Path.Combine(homeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName), read.Version,
+                await RowsAsync(read.Connections, looked, cancellationToken).ConfigureAwait(false), Shown(read.Problems)),
+        ];
+        foreach (ProjectRecord project in projects.All())
+        {
+            if (await GroupAsync(project, read, looked, cancellationToken).ConfigureAwait(false) is ConnectionGroup group)
+            {
+                groups.Add(group);
+            }
+        }
+
+        return new ConnectionsState(
+            groups,
+            [
+                .. values.All.Where(value => IsLeft(value, read))
+                    .Select(value => new ConnectionLeftover(value.Connection, value.Name) { ProjectName = value.ProjectName is string name ? Drawn(name) : null })
+                    .OrderBy(left => left.Connection.Id, StringComparer.Ordinal).ThenBy(left => left.Name, StringComparer.Ordinal),
+            ],
+            looked.Keychain)
+        { CanRun = servers.CanRun };
+    }
+
+    /// <summary>What one look at the state goes by.</summary>
+    private sealed class Looked(ConcurrentPresence presence, Dictionary<ConnectionRef, ConnectionServerStatus> standing)
+    {
+        public ConcurrentPresence Presence { get; } = presence;
+
+        public Dictionary<ConnectionRef, ConnectionServerStatus> Standing { get; } = standing;
+
+        /// <summary>The first reason the keychain couldn't be asked.</summary>
+        public SecretStoreProblem Keychain { get; set; } = SecretStoreProblem.None;
+    }
+
+    private static IReadOnlyList<ConnectionFileProblem> Shown(IReadOnlyList<ConnectionProblem> problems) => [.. problems.Select(problem => new ConnectionFileProblem(problem.Id, problem.Line, problem.Reason))];
+
+    private async Task<IReadOnlyList<ConnectionRow>> RowsAsync(IReadOnlyList<ConnectionDefinition> connections, Looked looked, CancellationToken cancellationToken)
+    {
         List<ConnectionRow> rows = [];
-        foreach (ConnectionDefinition connection in read.Connections)
+        foreach (ConnectionDefinition connection in connections)
         {
             List<ConnectionValueRow> shown = [];
             foreach (string name in connection.EnvironmentNames)
             {
-                (ConnectionValueState state, SecretStoreProblem problem) = await PresenceAsync(presence, connection, name, cancellationToken).ConfigureAwait(false);
-                keychain = keychain == SecretStoreProblem.None ? problem : keychain;
+                (ConnectionValueState state, SecretStoreProblem problem) = await PresenceAsync(looked.Presence, connection, name, cancellationToken).ConfigureAwait(false);
+                looked.Keychain = looked.Keychain == SecretStoreProblem.None ? problem : looked.Keychain;
                 shown.Add(new ConnectionValueRow(name, state));
             }
 
-            ConnectionServerStatus? status = standing.GetValueOrDefault(connection.Ref);
+            ConnectionServerStatus? status = looked.Standing.GetValueOrDefault(connection.Ref);
             if (shown.Any(value => value.State != ConnectionValueState.Kept))
             {
                 _lacking[connection.Ref] = true;
@@ -420,18 +488,15 @@ internal sealed partial class ConnectionSettingsService(
             rows.Add(Row(connection, status, shown));
         }
 
-        ConnectionGroup users = new(
-            null, ShownPath, homeDirectory is null ? null : Path.Combine(homeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName), read.Version, rows,
-            [.. read.Problems.Select(problem => new ConnectionFileProblem(problem.Id, problem.Line, problem.Reason))]);
-        return new ConnectionsState([users], [.. values.All.Where(value => IsLeft(value, read)).Select(value => new ConnectionLeftover(value.Connection, value.Name)).OrderBy(left => left.Connection.Id, StringComparer.Ordinal).ThenBy(left => left.Name, StringComparer.Ordinal)], keychain) { CanRun = servers.CanRun };
+        return rows;
     }
 
     /// <summary>
     /// Nothing uses it: its deletion failed, or the user's file has neither the connection nor the name any more, which only a file without a
-    /// mistake there can say. Of a project's values only those whose deletion failed: whether a project's connection is there is stream C's to tell.
+    /// mistake there can say. Of a project's, the content accepted last has not, or there is none: also once the project is gone.
     /// </summary>
-    private static bool IsLeft(KeptConnectionValue value, ConnectionsRead read) =>
-        value.Owed || (value.Connection.IsUsers && !read.Explains(value.Connection) && read.Find(value.Connection)?.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal) != true);
+    private bool IsLeft(KeptConnectionValue value, ConnectionsRead read) =>
+        value.Owed || (value.Connection.ProjectId is string project ? !IsInAccepted(project, value) : !read.Explains(value.Connection) && read.Find(value.Connection)?.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal) != true);
 
     /// <summary>Asked once and remembered, unless the keychain could not say.</summary>
     private async Task<(ConnectionValueState State, SecretStoreProblem Problem)> PresenceAsync(ConcurrentPresence presence, ConnectionDefinition connection, string name, CancellationToken cancellationToken)
@@ -461,7 +526,7 @@ internal sealed partial class ConnectionSettingsService(
             { Stage: ConnectionServerStage.Starting } => (ConnectionRunState.Starting, (string?)null),
             { Stage: ConnectionServerStage.Running } => (ConnectionRunState.Running, null),
             _ when shown.Any(value => value.State != ConnectionValueState.Kept) => (ConnectionRunState.NeedsValue, ConnectionCodes.NeedsValues),
-            null or { Problem: null or ConnectionCodes.Changed or ConnectionCodes.Unavailable } => (ConnectionRunState.NotRunning, null),
+            null or { Problem: null or ConnectionCodes.Changed or ConnectionCodes.NotAccepted or ConnectionCodes.Unavailable } => (ConnectionRunState.NotRunning, null),
             { Problem: ConnectionCodes.FolderNotAllowed } => folders.Count > 0 ? (ConnectionRunState.NeedsAnswer, ConnectionCodes.FolderNotAllowed) : (ConnectionRunState.NotRunning, null),
             { Problem: string problem } => (ConnectionRunState.Failed, problem),
         };
@@ -471,7 +536,7 @@ internal sealed partial class ConnectionSettingsService(
         {
             Problem = code is null ? null : ConnectionCodes.Sentence(code),
             ProblemCode = code,
-            CanEditCommand = CanEditCommand(connection),
+            CanEditCommand = connection.Ref.IsUsers && CanEditCommand(connection),
             CallsRunning = status?.Calls ?? 0,
             ToolsListed = listed is not null,
             Tools =
@@ -481,7 +546,7 @@ internal sealed partial class ConnectionSettingsService(
             ],
             ToolsLeftOut = listed?.LeftOut ?? 0,
             HasMoreTools = listed?.Incomplete == true,
-            Agents = [.. connection.Agents.Select(Shown)],
+            Agents = [.. connection.Agents.Concat(connection.ProjectAgents).Select(Shown)],
             Values = shown,
             FoldersToAllow = [.. folders.Select(Folder)],
             AllowedFolders = [.. connection.ProjectFolders.Select(Folder)],
@@ -503,7 +568,7 @@ internal sealed partial class ConnectionSettingsService(
         null => ConnectionAgentRef.Assistant,
         DefinitionRootKind.Saffron => new ConnectionAgentRef(ConnectionAgentRoot.Saffron, agent.Name ?? string.Empty),
         DefinitionRootKind.Home => new ConnectionAgentRef(ConnectionAgentRoot.Home, agent.Name ?? string.Empty),
-        DefinitionRootKind.Project => throw new UnreachableException("No file can name a project's agent."),
+        DefinitionRootKind.Project => new ConnectionAgentRef(ConnectionAgentRoot.Project, agent.Name ?? string.Empty) { ProjectId = agent.ProjectId },
         _ => throw new UnreachableException(),
     };
 
@@ -561,9 +626,13 @@ internal sealed partial class ConnectionSettingsService(
     private async Task<(ConnectionDefinition? Now, ConnectionChange Refused)> FindAsync(string? version, ConnectionRef connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ConnectionsRead read = await definitions.ReadAsync(cancellationToken).ConfigureAwait(false);
-        ConnectionChange refused = !connection.IsUsers ? new ConnectionChange(ConnectionChangeOutcome.Gone)
-            : version is not null && ConnectionsStore.NotAsShown(read, version) is ConnectionsEdit not ? Told(not)
+        if (connection.ProjectId is string project)
+        {
+            return await FindOfProjectAsync(version, project, connection, cancellationToken).ConfigureAwait(false);
+        }
+
+        ConnectionsRead read = await files.ReadAsync(projectId: null, cancellationToken).ConfigureAwait(false);
+        ConnectionChange refused = version is not null && ConnectionsStore.NotAsShown(read, version) is ConnectionsEdit not ? Told(not)
             : read.Explains(connection) ? new ConnectionChange(ConnectionChangeOutcome.FileHasProblem, ConnectionCodes.Sentence(ConnectionCodes.FileProblem))
             : new ConnectionChange(ConnectionChangeOutcome.Gone);
         return (refused.Outcome == ConnectionChangeOutcome.Gone ? read.Find(connection) : null, refused);

@@ -17,6 +17,12 @@ public interface IConnectionServers : IAsyncDisposable
     bool CanRun { get; }
 
     /// <summary>
+    /// The program a start would find for the bare name <paramref name="command"/>, for the question about a project's file (feature 0040, AC-19): looked for on
+    /// the user's own <c>PATH</c> and nowhere else. Null when there is none, or when it isn't a bare name. Whether it may be started is each start's to say.
+    /// </summary>
+    string? WhereIs(string command);
+
+    /// <summary>
     /// The tools of each of <paramref name="connections"/>, in that order. The file is read again, the servers not running are started, and each is
     /// asked for its tools, side by side, for at most <see cref="ConnectionLimits.Offer"/>. A connection that cannot be used has a
     /// <see cref="ConnectionOffer.Problem"/> and no tool; nothing is thrown for it.
@@ -161,6 +167,15 @@ public static class ConnectionCodes
     /// <summary>The file has a problem that takes this connection out (<see cref="ConnectionsRead.Problems"/> says which).</summary>
     public const string FileProblem = "file_problem";
 
+    /// <summary>
+    /// The connection is a project's, and the user has not accepted what its file holds now (feature 0040, AC-20). A server that ran is ended, and a
+    /// call that ran in it was cut off.
+    /// </summary>
+    public const string NotAccepted = "file_not_accepted";
+
+    /// <summary>The user has a connection of this name, which the turn uses in place of the project's (feature 0040, AC-22).</summary>
+    public const string UsersIsUsed = "users_is_used";
+
     /// <summary>A value the connection lists is missing, was entered for another way of running, or can't be read from the keychain (feature 0040, AC-14). It was not started.</summary>
     public const string NeedsValues = "needs_values";
 
@@ -251,6 +266,8 @@ public static class ConnectionCodes
         Unavailable => "Connections don't run here, or Saffron is closing.",
         Unknown => "The connections file has no such connection.",
         FileProblem => "The connections file has a problem, so this connection isn't used.",
+        NotAccepted => "The project's connections file has changed, or you haven't accepted it. Look at it on the Connections page.",
+        UsersIsUsed => "You have a connection of this name yourself, and that one is used.",
         NeedsValues => "It needs a value Saffron doesn't have, or can't read from the keychain. Look at it on the Connections page. It wasn't started.",
         CommandNotFound => "Its program wasn't found, or can't be run.",
         NotStarted => "Its program didn't start.",
@@ -279,7 +296,7 @@ public static class ConnectionCodes
 
 /// <summary>What Core gives the servers: the file, the values, the record for the start-up sweep, and the process facts it ends trees with.</summary>
 public sealed record ConnectionHost(
-    ConnectionsStore Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
+    ConnectionFiles Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
 
 /// <summary>
 /// The record of a server's process that may outlive the app (feature 0039, AC-13; ADR 0025, point 9): in the same table as a runtime's,
@@ -297,6 +314,8 @@ public interface IConnectionProcessMarks
 public sealed class UnavailableConnectionServers : IConnectionServers
 {
     public bool CanRun => false;
+
+    public string? WhereIs(string command) => null;
 
     public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {

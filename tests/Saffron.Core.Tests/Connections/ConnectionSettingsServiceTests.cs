@@ -7,6 +7,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -39,6 +40,9 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     private InterceptingStore _store = null!;
     private ConnectionValues _values = null!;
     private ConnectionsStore _definitions = null!;
+    private readonly FakeGitTool _git = new();
+    private ProjectService _projects = null!;
+    private ProjectConnections _projectFiles = null!;
     private ConnectionSettingsService _page = null!;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -55,11 +59,12 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _values = new ConnectionValues(_keychain, _store, TimeProvider.System);
         AgentFolders agents = new(() => _agentFolders);
         _definitions = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
+        (_projects, _projectFiles) = ProjectsFixture.Make(_store, _root, _git);
         _page = new ConnectionSettingsService(
-            _definitions, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
-            (connection, _) =>
+            _definitions, new ConnectionFiles(_definitions, _projectFiles), _projectFiles, _projects, _git, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
+            (gone, _) =>
             {
-                _forgotten.Add(connection);
+                _forgotten.AddRange(new[] { Notes, ConnectionRef.User("other") }.Where(gone));
                 return Task.FromResult(_forgets);
             },
             _root, _lifecycle, _log);
@@ -936,17 +941,5 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         {
             whole.ShouldNotContain(never);
         }
-    }
-
-    private sealed class LogLines : ILogger<ConnectionSettingsService>
-    {
-        public List<string> All { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => All.Add($"{eventId.Id} {formatter(state, exception)}{exception}");
     }
 }

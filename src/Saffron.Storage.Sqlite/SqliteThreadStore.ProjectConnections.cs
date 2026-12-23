@@ -105,6 +105,9 @@ public sealed partial class SqliteThreadStore
             case ForgetConnectionAgents { Connection: var gone }:
                 Execute(transaction, "DELETE FROM connection_agent WHERE scope = $a AND connection = $b", ConnectionScope.Of(gone), gone.Id);
                 return true;
+            case ForgetConnectionAllowances { Connection: var another }:
+                Execute(transaction, "DELETE FROM thread_connection_allowance WHERE scope = $a AND connection = $b", ConnectionScope.Of(another), another.Id);
+                return true;
             default:
                 return false;
         }

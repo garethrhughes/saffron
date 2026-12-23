@@ -40,14 +40,17 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     private readonly ProviderSettingsService _settings;
     private readonly ThreadEngine _threads;
     private readonly ProjectService _projects;
+    private readonly Func<string, Func<Task<RemoveProjectResult>>, CancellationToken, Task<RemoveProjectResult>> _removeWithConnections;
     private readonly IGitTool _git;
     private readonly MachineNotices _notices;
     private readonly EngineLifecycle _lifecycle;
     private readonly TimeProvider _time;
     private readonly ILogger<WorkspaceService> _logger;
 
+    /// <param name="removeWithConnections">Removes a project, as given, with what is kept of its connections (feature 0040, AC-23).</param>
     public WorkspaceService(
-        IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects, IGitTool git, MachineNotices notices, EngineLifecycle lifecycle,
+        IThreadStore store, ThreadCatalog catalog, ProviderSettingsService settings, ThreadEngine threads, ProjectService projects,
+        Func<string, Func<Task<RemoveProjectResult>>, CancellationToken, Task<RemoveProjectResult>> removeWithConnections, IGitTool git, MachineNotices notices, EngineLifecycle lifecycle,
         TimeProvider time, ILogger<WorkspaceService> logger)
     {
         _store = store;
@@ -55,6 +58,7 @@ internal sealed partial class WorkspaceService : IWorkspaceService
         _settings = settings;
         _threads = threads;
         _projects = projects;
+        _removeWithConnections = removeWithConnections;
         _git = git;
         _notices = notices;
         _lifecycle = lifecycle;
@@ -133,8 +137,9 @@ internal sealed partial class WorkspaceService : IWorkspaceService
     {
         _lifecycle.EnsureReady();
         ArgumentNullException.ThrowIfNull(projectId);
-        RemoveProjectResult result = await _projects.RemoveAsync(projectId, cancellationToken).ConfigureAwait(false);
-        if (result == RemoveProjectResult.Removed && _catalog.Selection is NewThreadSelected { Source: ProjectSource source } && source.ProjectId == projectId)
+        RemoveProjectResult result = _projects.WhyNotRemove(projectId)
+            ?? await _removeWithConnections(projectId, () => _projects.RemoveAsync(projectId, CancellationToken.None), cancellationToken).ConfigureAwait(false);
+        if (result is RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft && _catalog.Selection is NewThreadSelected { Source: ProjectSource source } && source.ProjectId == projectId)
         {
             await SelectAsync(new NewThreadSelected(new ScratchpadSource()), cancellationToken).ConfigureAwait(false);
         }

@@ -178,20 +178,29 @@ internal sealed partial class ProjectService(
         return new ProjectAdded(project.Id);
     }
 
+    /// <summary>Why the project can't be removed now, logged; null when it can.</summary>
+    public RemoveProjectResult? WhyNotRemove(string projectId)
+    {
+        RemoveProjectResult? refused = Find(projectId) is null ? RemoveProjectResult.NotFound : catalog.HasProjectThreads(projectId) ? RemoveProjectResult.HasThreads : null;
+        if (refused is RemoveProjectResult why)
+        {
+            Removed(logger, why);
+        }
+
+        return refused;
+    }
+
     /// <summary>Deletes the row and the project's draft; no file, no git (O-8). Refused while it has threads.</summary>
     public async Task<RemoveProjectResult> RemoveAsync(string projectId, CancellationToken cancellationToken)
     {
-        ProjectRecord? project = Find(projectId);
-        if (project is null)
+        if (WhyNotRemove(projectId) is RemoveProjectResult refused)
         {
-            Removed(logger, nameof(RemoveProjectResult.NotFound));
-            return RemoveProjectResult.NotFound;
+            return refused;
         }
 
-        if (catalog.HasProjectThreads(project.Id))
+        if (Find(projectId) is not ProjectRecord project)
         {
-            Removed(logger, nameof(RemoveProjectResult.HasThreads));
-            return RemoveProjectResult.HasThreads;
+            return RemoveProjectResult.NotFound;
         }
 
         DateTimeOffset now = time.GetUtcNow();
@@ -203,7 +212,7 @@ internal sealed partial class ProjectService(
             catalog.Deltas.Publish(new WorkspaceDeltaBatch([new ProjectRemoved(project.Id)]));
         }
 
-        Removed(logger, nameof(RemoveProjectResult.Removed));
+        Removed(logger, RemoveProjectResult.Removed);
         return RemoveProjectResult.Removed;
     }
 
@@ -445,7 +454,7 @@ internal sealed partial class ProjectService(
     private static partial void Added(ILogger logger, string outcome, bool isRepository);
 
     [LoggerMessage(EventId = 1061, Level = LogLevel.Information, Message = "Project remove: {Outcome}")]
-    private static partial void Removed(ILogger logger, string outcome);
+    private static partial void Removed(ILogger logger, RemoveProjectResult outcome);
 
     [LoggerMessage(EventId = 1062, Level = LogLevel.Warning, Message = "{Count} projects missing at start")]
     private static partial void MissingAtStart(ILogger logger, int count);
