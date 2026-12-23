@@ -218,12 +218,22 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>
     /// A new launch without stopping the old engine: what the files look like after the process was killed. The
     /// old engine is not stopped and its store is not closed; only its lock on the data folder is let go of,
-    /// which is what the operating system does for a process that has died.
+    /// which is what the operating system does for a process that has died. The start has a limit (issue #82): the fakes
+    /// are kept, so a hold the old engine had not reached yet is taken by the new one, whose start would never end.
     /// </summary>
-    public Task<EngineStart> StartAfterAKillAsync()
+    public async Task<EngineStart> StartAfterAKillAsync()
     {
         _lock?.Dispose();
-        return StartAsync();
+        TimeSpan limit = Patience.Limit;
+        Task<EngineStart> starting = StartAsync();
+        try
+        {
+            return await starting.WaitAsync(limit);
+        }
+        catch (TimeoutException) when (!starting.IsCompleted)
+        {
+            throw Patience.RanOut("the engine to start after a kill; a hold the test meant for the old engine may have been taken by the new one", limit);
+        }
     }
 
     /// <summary>

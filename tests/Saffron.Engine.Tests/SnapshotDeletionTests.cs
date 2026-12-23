@@ -58,11 +58,12 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
     {
         await _world.StartAsync();
         ThreadId thread = await RecordedThreadAsync();
-        _world.Git.UnlockWaitsFor = new TaskCompletionSource().Task;
+        Task unlocking = _world.Git.HoldNextUnlock();
         Task deleting = _world.Threads.DeleteAsync(thread, WorkspaceRemoval.Keep, Token);
-        await Fixture.CommittedAsync(() => Fixture.Column("SELECT count(*) FROM thread")[0] == "0", "the thread's rows going");
+        await unlocking.WaitAsync(Patience.Limit, Token);
 
         // Killed after the rows went and before any folder did: the record names the thread, and its folder is found from the id.
+        Fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         Directory.Exists(_world.StoreFolder(thread)).ShouldBeTrue();
         deleting.IsCompleted.ShouldBeFalse();
         Fixture.Column("SELECT key FROM setting WHERE key LIKE 'deletion.pending.%'").ShouldBe(["deletion.pending." + thread.Value]);
