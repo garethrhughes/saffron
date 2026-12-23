@@ -231,7 +231,17 @@ internal sealed partial class ThreadEngine
         if (accepted is not null)
         {
             // Not in the write above: whether it still counts is decided there, on the file as it is now (feature 0040, AC-29).
-            await _seenTools.AcceptedAsync(accepted, ConnectionDefinitions!.ReadAsync).ConfigureAwait(false);
+            try
+            {
+                await _seenTools.AcceptedAsync(accepted, ConnectionDefinitions!.ReadAsync).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The answer is stored and the request is off the thread, so nothing else would ever answer the call.
+                Withdraw(entry, notification);
+                pending.Answer.TrySetResult(decision);
+                throw;
+            }
         }
 
         Withdraw(entry, notification);
