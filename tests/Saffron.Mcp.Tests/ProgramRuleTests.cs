@@ -55,6 +55,11 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("PYTHONPATH=/usr/lib,{0}/project/lib")]
     [InlineData("file://{0}/project/server.mjs")]
     [InlineData("../../../project/server.py")]
+    [InlineData("{0}/my project/server.py")]
+    [InlineData("../../../my project/server.py")]
+    [InlineData("{0}/my project/a=b.py")]
+    [InlineData("--config={0}/my project/x")]
+    [InlineData("--config=../../../my project/x")]
     public void An_argument_that_leads_into_one_is_refused(string argument) => Refused("/bin/sh", "x", argument.Replace("{0}", _root, StringComparison.Ordinal)).ShouldBeTrue();
 
     /// <summary>A script's first line names the program that runs it: a virtual environment in a project is an agent's to change.</summary>
@@ -83,9 +88,14 @@ public sealed class ProgramRuleTests : IDisposable
         Refused("/bin/sh", loop).ShouldBeTrue();
     }
 
+    /// <summary>Where files cannot be opened to be looked at, nothing can be told of any program.</summary>
+    [Fact]
+    public void Where_nothing_can_be_read_every_program_is_refused() =>
+        ProgramRule.AgentsCanChange("/bin/sh", [], _root, "/usr/bin", new AgentFolders(() => []), open: null).ShouldBeTrue();
+
     private bool Refused(string program, params string[] arguments) => ProgramRule.AgentsCanChange(
         program, arguments, Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project",
-        new AgentFolders(() => [Path.Combine(_root, "project"), Path.Combine(_root, "gone")]), new StatxFileIdentityReader().OpenRegularFile);
+        new AgentFolders(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "gone")]), new StatxFileIdentityReader().OpenRegularFile);
 
     private string Script(string name, string first)
     {

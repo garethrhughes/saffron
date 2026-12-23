@@ -147,7 +147,7 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *JSON nested deeper than 64* ends the connection (`message_too_deep`), so a call does not wait 10 minutes.
 - *A listing* is followed to 4 MB in all.
 - *A mistake in the file* refuses calls (`file_problem`) and keeps the server. One whose connection is gone or differs is sent no call,
-  and ends when a second read half a second later says the same: an editor that writes in place empties the file first. Where agents can write the file, every server ends at once.
+  and ends when a second read of the file for it, half a second later, says the same: an editor that writes in place empties the file first. Where agents can write the file, every server ends at once.
 - *The end* is gentle when Saffron closes or a connection changes: the input is closed, the server has a second, then it is killed. Closing
   waits at most 5 seconds for all servers together; the system ends the rest.
 - *A folder* a server left without write rights is given them back before it is deleted; no link is followed.
@@ -187,6 +187,8 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 (R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
+A flood of 4 MB messages costs 1 to 2 GB of memory while it is read; it is not a leak. A server's `PATH` is settled when it starts, so one
+that runs keeps it when a project is added afterwards.
 
 ## Privacy screening
 

@@ -21,6 +21,9 @@ public sealed class ServerTransportTests
     private readonly ManualTimeProvider _time = new();
     private int _connected;
 
+    /// <summary>The requests that are answered before the server closes its input.</summary>
+    private const int Answered = 8;
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -65,19 +68,25 @@ public sealed class ServerTransportTests
     public async Task A_server_that_closed_its_input_and_asks_on_is_ended()
     {
         TaskCompletionSource<string> ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using ClosedAfter input = new(_toServer.Writer.AsStream(), lines: 3);
+        using ClosedAfter input = new(_toServer.Writer.AsStream(), lines: 3 + Answered);
         ServerTransport transport = new(input, _toClient.Reader.AsStream(), _time, code => ended.TrySetResult(code));
         using StreamReader heard = new(_toServer.Reader.AsStream());
         Task<McpClient> connecting = McpClient.CreateAsync(transport, new McpClientOptions { TimeProvider = _time }, loggerFactory: null, Token);
         await HandshakeAsync(heard, dropsTheNewestQuestion: false);
         await using McpClient client = await connecting.WaitAsync(Patience.Limit, Token);
+        for (int index = 0; index < Answered; index++)
+        {
+            await SayAsync(Request("ping").Replace("ID", "1", StringComparison.Ordinal));
+            (await heard.ReadLineAsync(Token).AsTask().WaitAsync(Patience.Limit, Token)).ShouldNotBeNull();
+        }
+
         for (int index = 0; index < ConnectionLimits.RequestsAtOnce; index++)
         {
             await SayAsync(Request("ping").Replace("ID", "1", StringComparison.Ordinal));
             await input.RefusedAsync(times: 2).WaitAsync(Patience.Limit, Token);
         }
 
-        // None of those was answered, so the next is not read; if it is, it is refused as they were.
+        // The first ones made room for one each, and none of the others was answered, so the next is not read; if it is, it is refused as they were.
         Task armed = _time.ArmedAtAsync(_time.GetTimestamp() + ConnectionLimits.Replies.Ticks, Token);
         await SayAsync(Request("ping").Replace("ID", "1", StringComparison.Ordinal));
         (await Task.WhenAny(armed, input.RefusedAsync(times: 1)).WaitAsync(Patience.Limit, Token)).ShouldBe(armed);
@@ -85,6 +94,95 @@ public sealed class ServerTransportTests
 
         (await ended.Task.WaitAsync(Patience.Limit, Token)).ShouldBe(ConnectionCodes.TooManyRequests);
     }
+
+    /// <summary>A server that does not read its input holds a write: the end of the server does not wait for it.</summary>
+    [Fact]
+    public async Task Closing_the_input_does_not_wait_for_a_write_the_server_does_not_read()
+    {
+        using HeldInput input = new();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        Task held = Task.Run(() => transport.SendMessageAsync(Note("held"), Token), Token);
+        await input.Reached.WaitAsync(Patience.Limit, Token);
+
+        bool closed = await Task.Run(transport.CloseInput, Token).WaitAsync(Patience.Limit, Token);
+        input.Release();
+        await held.WaitAsync(Patience.Limit, Token);
+
+        closed.ShouldBeFalse();
+        input.Closed.ShouldBeFalse();
+        transport.CloseInput().ShouldBeTrue();
+        input.Closed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_cancel_ends_the_wait_for_a_turn_to_write_and_nothing_of_it_is_written()
+    {
+        using HeldInput input = new();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        Task held = Task.Run(() => transport.SendMessageAsync(Note("held"), Token), Token);
+        await input.Reached.WaitAsync(Patience.Limit, Token);
+        using CancellationTokenSource stop = new();
+        Task waits = transport.SendMessageAsync(Note("waits"), stop.Token);
+
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => waits.WaitAsync(Patience.Limit, Token));
+        input.Release();
+        await held.WaitAsync(Patience.Limit, Token);
+
+        // The next has its turn, so the one that was given up holds none.
+        await transport.SendMessageAsync(Note("next"), Token).WaitAsync(Patience.Limit, Token);
+        input.Lines.Select(line => line.Contains("waits", StringComparison.Ordinal)).ShouldBe([false, false]);
+    }
+
+    /// <summary>The library sends from the loop that reads: a write that blocks its thread must not be on that one.</summary>
+    [Fact]
+    public async Task A_write_that_blocks_its_thread_does_not_block_the_sender()
+    {
+        using HeldInput input = new();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        Task<Task> sender = Task.Run(() => Task.FromResult(transport.SendMessageAsync(Note("held"), Token)), Token);
+        try
+        {
+            await input.Reached.WaitAsync(Patience.Limit, Token);
+            Task sent = await sender.WaitAsync(Patience.Limit, Token);
+            sent.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            input.Release();
+        }
+
+        await (await sender).WaitAsync(Patience.Limit, Token);
+    }
+
+    [Fact]
+    public async Task Nothing_is_written_once_the_input_is_closed()
+    {
+        using HeldInput input = new();
+        input.Release();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        transport.CloseInput().ShouldBeTrue();
+
+        await Should.ThrowAsync<IOException>(() => transport.SendMessageAsync(Note("late"), Token).WaitAsync(Patience.Limit, Token));
+
+        input.Lines.ShouldBeEmpty();
+    }
+
+    /// <summary>The library would drop its reply to a request the server cancels, and the request would hold its place for good.</summary>
+    [Fact]
+    public async Task A_cancel_of_the_servers_is_passed_over()
+    {
+        await using ServerTransport transport = new(Stream.Null, _toClient.Reader.AsStream(), _time, _ => { });
+        await transport.ConnectAsync(Token);
+        await SayAsync("""{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}""");
+        await SayAsync("""{"jsonrpc":"2.0","method":"notifications/message","params":{}}""");
+
+        JsonRpcMessage first = await transport.MessageReader.ReadAsync(Token).AsTask().WaitAsync(Patience.Limit, Token);
+
+        first.ShouldBeOfType<JsonRpcNotification>().Method.ShouldBe("notifications/message");
+    }
+
+    private static JsonRpcNotification Note(string method) => new() { Method = method };
 
     private static string Request(string method, string? parameters = null) =>
         $$"""{"jsonrpc":"2.0","id":ID,"method":{{JsonSerializer.Serialize(method)}}{{(parameters is null ? string.Empty : ",\"params\":" + parameters)}}}""";
@@ -144,6 +242,36 @@ public sealed class ServerTransportTests
         {
             connected();
             return inner.ConnectAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>An input whose writes hold the thread they are on until they are let go, as a pipe that is full does. It keeps what it is given.</summary>
+    private sealed class HeldInput : MemoryStream
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _released = new();
+        private readonly List<string> _lines = [];
+
+        public Task Reached => _reached.Task;
+
+        public bool Closed { get; private set; }
+
+        public IReadOnlyList<string> Lines => _lines;
+
+        public void Release() => _released.TrySetResult();
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            _reached.TrySetResult();
+            _released.Task.Wait(CancellationToken.None);
+            _lines.Add(Encoding.UTF8.GetString(buffer.Span));
+            return ValueTask.CompletedTask;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Closed = true;
+            base.Dispose(disposing);
         }
     }
 

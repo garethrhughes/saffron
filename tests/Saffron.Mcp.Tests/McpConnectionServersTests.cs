@@ -439,6 +439,24 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await _fixture.CallAsync("facts", version: now.Version)).ShouldBeOfType<ConnectionAnswer>();
     }
 
+    /// <summary>Two turns ask at once and the first one's answer comes last: what the later one was told stands.</summary>
+    [Fact]
+    public async Task A_listing_that_comes_late_does_not_take_the_place_of_a_later_one()
+    {
+        string listing = _fixture.Pipe("listing");
+        string answer = _fixture.Pipe("answer-list");
+        await _fixture.StartAsync("second-list-late");
+        Task<ConnectionOffer> early = _fixture.OfferAsync();
+        await NamedPipe.ReadAsync(listing, Token);
+        await File.WriteAllTextAsync(Path.Combine(_fixture.Signals, "said"), "Another", Token);
+        string version = (await _fixture.OfferAsync()).Tools.Single(tool => tool.Tool == "facts").Version;
+
+        await NamedPipe.WriteAsync(answer, "x", Token);
+        (await early).Tools.Single(tool => tool.Tool == "facts").Version.ShouldNotBe(version);
+
+        (await _fixture.CallAsync("facts", version: version)).ShouldBeOfType<ConnectionAnswer>();
+    }
+
     [Fact]
     public async Task A_version_is_for_one_tool()
     {
@@ -861,6 +879,33 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await server.EndedAsync(Patience.Limit);
     }
 
+    /// <summary>Each server is given the second read: one that only the second read found gone was gone for a moment, as far as anyone knows.</summary>
+    [Fact]
+    public async Task A_server_only_the_second_read_finds_gone_is_not_ended_by_it()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        await _fixture.WriteAsync(_fixture.Connection("notes"), _fixture.Connection("other"));
+        await _fixture.OfferAsync();
+        await _fixture.OfferAsync("other");
+        using ProcessExitHandle notes = await _fixture.WatchServerAsync();
+        int other = (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32();
+
+        await _fixture.WriteAsync(_fixture.Connection("other"));
+        await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        await _fixture.WriteAsync(_fixture.Connection("third"));
+        time.Advance(ConnectionLimits.Settle);
+        await notes.EndedAsync(Patience.Limit);
+
+        await _fixture.WriteAsync(_fixture.Connection("other"));
+        (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32().ShouldBe(other);
+
+        // It is given a second read of its own.
+        await time.ArmedAtAsync(2 * ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        time.Advance(ConnectionLimits.Settle);
+        (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32().ShouldBe(other);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -952,6 +997,24 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
                 await left.EndedAsync(Patience.Limit);
             }
         }
+    }
+
+    /// <summary>One started between two calls is seen only if the server's processes are looked at before its input is closed.</summary>
+    [Fact]
+    public async Task A_child_started_after_the_last_call_is_ended_with_a_server_that_ends_by_itself()
+    {
+        string childPipe = _fixture.Pipe("child");
+        string start = _fixture.Pipe("start-child");
+        await _fixture.StartAsync();
+        (await _fixture.AnswerAsync("child-later")).ShouldBe("later");
+        await NamedPipe.WriteAsync(start, "x", Token);
+        string pid = await NamedPipe.ReadAsync(childPipe, Token);
+        using ProcessExitHandle child = ProcessExit.Watch(int.Parse(pid, System.Globalization.CultureInfo.InvariantCulture)).ShouldNotBeNull();
+
+        await _fixture.Servers.DisposeAsync().AsTask().WaitAsync(Patience.Limit, Token);
+
+        await child.EndedAsync(Patience.Limit);
+        File.Exists(Path.Combine(_fixture.Signals, "bye")).ShouldBeTrue();
     }
 
     /// <summary>One that could not be ended stays on record, for the next start's sweep.</summary>

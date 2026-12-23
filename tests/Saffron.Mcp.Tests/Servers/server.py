@@ -14,9 +14,9 @@ FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later"]
 answers = {}
-inside = most = 0
+inside = most = listings = 0
 
 
 def there(name):
@@ -130,6 +130,10 @@ def call(number, name, given):
         text(number, "ok \ud83d")
     elif name == "deep":
         raw('{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":%s}}\n' % (json.dumps(number), "[" * given["depth"] + "]" * given["depth"]))
+    elif name == "child-later":
+        text(number, "later")
+        wait("start-child")
+        signal("child", child(session=True))
     elif name == "runs":
         text(number, subprocess.run([given["name"]], capture_output=True, text=True).stdout.strip())
     elif name == "lock":
@@ -226,7 +230,11 @@ for line in sys.stdin:
             os._exit(3)
         if "child-at-list" in WORDS:
             listed_child = child(session=True)
-        if "no-list" in WORDS and there("listing"):
+        listings += 1
+        if "second-list-late" in WORDS and listings == 2:
+            late = tools(params.get("cursor"))
+            threading.Thread(target=lambda n=number: (signal("listing"), wait("answer-list"), result(n, **late)), daemon=True).start()
+        elif "no-list" in WORDS and there("listing"):
             signal("listing")
         else:
             result(number, **tools(params.get("cursor")))
