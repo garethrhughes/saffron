@@ -1135,18 +1135,14 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         Write(One);
         using ConnectionsFollower follower = _all.Follow(Tell);
         follower.Include([_id]);
-        _time.Tick();
-        _told.ShouldBe(0, "nothing is another");
+        ToldAsItLooksAgain().ShouldBe(0, "nothing is another");
 
         Directory.Move(Project, Project + "-moved");
-        _time.Tick();
-        _told.ShouldBe(1);
-        _time.Tick();
-        _told.ShouldBe(1, "it is still away");
+        ToldAsItLooksAgain().ShouldBe(1);
+        ToldAsItLooksAgain().ShouldBe(0, "it is still away");
 
         Directory.Move(Project + "-moved", Project);
-        _time.Tick();
-        _told.ShouldBe(2);
+        ToldAsItLooksAgain().ShouldBe(1);
         await TellsOfAWriteAsync();
     }
 
@@ -1166,27 +1162,39 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         using ConnectionsFollower follower = _all.Follow(Tell);
         follower.Include([_id]);
 
-        _time.Tick();
-        _time.Tick();
-        _told.ShouldBe(2, "nothing would say that it changed");
+        ToldAsItLooksAgain().ShouldBe(1, "nothing would say that it changed");
+        ToldAsItLooksAgain().ShouldBe(1, "and still nothing would");
 
         File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        _time.Tick();
-        _told.ShouldBe(3, "it may have changed before it was watched");
-        _time.Tick();
-        _told.ShouldBe(3);
+        ToldAsItLooksAgain().ShouldBe(1, "it may have changed before it was watched");
+        ToldAsItLooksAgain().ShouldBe(0);
         await TellsOfAWriteAsync();
         follower.Dispose();
         _time.Timers.ShouldBe(0);
     }
 
     private int _told;
+    private int _looksOn;
     private TaskCompletionSource? _written;
 
     private void Tell()
     {
-        Interlocked.Increment(ref _told);
+        if (Environment.CurrentManagedThreadId == Volatile.Read(ref _looksOn))
+        {
+            _told++;
+        }
+
         Volatile.Read(ref _written)?.TrySetResult();
+    }
+
+    /// <summary>How often the timer's look tells. A watch can tell of the same move by itself, on another thread and at any time: that isn't counted.</summary>
+    private int ToldAsItLooksAgain()
+    {
+        _told = 0;
+        Volatile.Write(ref _looksOn, Environment.CurrentManagedThreadId);
+        _time.Tick();
+        Volatile.Write(ref _looksOn, 0);
+        return _told;
     }
 
     /// <summary>The project's file is written, and the follower's own watch says so.</summary>

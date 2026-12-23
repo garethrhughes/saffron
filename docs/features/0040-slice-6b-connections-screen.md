@@ -261,7 +261,7 @@ it is built, nobody can accept a file, so no project's connection runs.
 - **Known limits.**
   - `WhereIs` looks on the user's `PATH` and says where; a start may still refuse that program.
   - A file changed between the last look and the process starting is seen by the watch, which ends the server.
-  - A project whose folder is moved, or a file that can't be watched, can be otherwise for up to 30 seconds before its server ends. A turn, a start and a call read it themselves.
+  - A project whose folder is moved is mostly told by the watch at once; where it isn't, and for a file that can't be watched, it can take up to 30 seconds before its server ends. A turn, a start and a call read it themselves.
   - A hard link made after a server started, and a write through it, is found at the next turn, start or call, not by the watch: until then the server that was accepted goes on running. No call reaches it after the change.
   - A tool that joins equal files by hard links makes a project's file unusable until it has one name again; the reason says so.
   - A `.saffron` folder that is made while the page is open, in a project that had none, is seen at the page's next change.
