@@ -329,6 +329,9 @@ against a limit of 25,000 (2.1.355, `InstalledCliToolsTests`).
 **After the code review and security's second reading** (622752d1, 87db6154): the points above on a cut-off call, the schema, blank lines, hyphens and long
 lines. A store that refuses to forget a gone connection's tools no longer keeps Saffron from starting: it logs a code and tries again at the next start.
 
+**Tooltips** (2026-12-23): the Linux head showed every accessible name as a native tooltip once it changed, which covered this card's words. Now only a
+button with nothing but an icon does, and whatever sets a tooltip on purpose. `check-slice2b.sh` rests the pointer on the card.
+
 **Known limits:** a server that says it did something and did not, or the other way round, is believed. A tool that changed its behaviour but not its description is not noticed. If
 Saffron dies between a server's answer and the write of it, the tool asks once more than it needs to.
 

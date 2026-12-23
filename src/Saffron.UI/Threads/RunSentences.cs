@@ -511,7 +511,7 @@ public static class RunSentences
         return $"Connection: {ask.Connection}\nTool: {ask.Tool}";
     }
 
-    /// <summary>PLACEHOLDER (DQ-303): the input box's name. Not the input itself: on GTK the name is a tooltip too, and an input can fill the window.</summary>
+    /// <summary>PLACEHOLDER (DQ-303): the input box's name. Not the input itself, which can fill a window and is read as the text in the box.</summary>
     public static string InputName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Input, {characters:N0} characters");
 
     /// <summary>PLACEHOLDER (DQ-304; feature 0039, AC-8): the button for this tool in this thread.</summary>

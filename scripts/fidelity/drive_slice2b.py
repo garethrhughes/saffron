@@ -15,8 +15,8 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   enter-empty Enter in an empty composer answers nothing: the card stays (D-19)
   queue       two-waiting: "1 more waiting"; Space on Deny moves the card to the second request
   no-offer    waiting-approval-no-offer: no Always allow is drawn
-  connection  waiting-connection (feature 0039): the card for a connection's tool: its names, each button in order, Enter on
-              Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
+  connection  waiting-connection (feature 0039): the card for a connection's tool: its names, no tooltip over it, each button in order, Enter
+              on Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
   connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: each button is
               reached with Tab and drawn inside the window, and Space on Deny answers
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
@@ -27,6 +27,8 @@ card and its command box are checked as named groups.
 """
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 
@@ -132,6 +134,38 @@ def card_gone():
     return named(CARD, GROUPS) is None and named(ALLOW, BUTTONS) is None
 
 
+def windows():
+    """The X windows the app shows now: a tooltip of GTK's own is one more."""
+    tree = subprocess.run(["xwininfo", "-root", "-tree"], capture_output=True, text=True, check=True).stdout
+    ids = [line.split()[0] for line in tree.splitlines() if line.strip().startswith("0x")]
+    infos = [(wid, subprocess.run(["xwininfo", "-id", wid], capture_output=True, text=True, check=False).stdout) for wid in ids]
+    return {wid: info for wid, info in infos if "IsViewable" in info}
+
+
+def corner():
+    """Where the app's window begins on the screen: the largest window that is not the screen's own size."""
+    def number(info, label):
+        return int(re.search(re.escape(label) + r":\s+(-?\d+)", info).group(1))
+
+    sizes = [(number(info, "Width") * number(info, "Height"), number(info, "Absolute upper-left X"), number(info, "Absolute upper-left Y"))
+             for info in windows().values() if "saffron" in info.splitlines()[1].lower()]
+    return max(sizes)[1:]
+
+
+def tooltip_over(name, roles, across=0.5, down=0.5):
+    """Rests the pointer in the named control, at a part of its size, for longer than GTK waits; whether GTK drew a tooltip."""
+    left, top = corner()
+    box = next(node for node in walk() if node.get_name() == name and node.get_role_name() in roles).get_extents(Atspi.CoordType.WINDOW)
+    xinput.move(left + 2, top + 700, 0.8)
+    before = set(windows())
+    for step in (6, 3, 0):
+        xinput.move(left + box.x + box.width * across + step, top + box.y + box.height * down, 0.2)
+    time.sleep(1.5)
+    record.setdefault("hovers", {})[name] = [left, top, box.x, box.y, box.width, box.height]
+    xinput.capture(f"{OUT}/hover-{len(checks)}.png")
+    return bool(set(windows()) - before)
+
+
 def tree_checks(always=ALWAYS):
     tree = entries()
     record["tree"] = [entry for entry in tree if entry["name"]]
@@ -220,6 +254,12 @@ def scenario_connection():
     check("the waiting row is a group with its name", named(waiting, GROUPS) is not None)
     check("the cut-off call says it may have taken effect", "Cut off. It may have taken effect." in labels())
     check("nothing on the card has focus by itself", focused_name() not in (ALLOW, "Allow from now on", in_thread, DENY), focused_name())
+    size = len(next(name for name in labels() if name.startswith('{"note"')))
+    check("no tooltip lies over the card", not tooltip_over(f"{title}: notes, append", GROUPS, across=0.8, down=0.75))
+    check("no tooltip lies over the input", not tooltip_over(f"Input, {size} characters", GROUPS))
+    check("the needs-you pill has the tooltip it is given", tooltip_over("1 needs you", BUTTONS))
+    check("a tool row's target has the tooltip it is given", tooltip_over("notes \u00b7 append", ("label",)))
+    check("a button with a text has none", not tooltip_over(DENY, BUTTONS))
     presses = tab_to(cut_off)
     check("Tab reaches the cut-off call", presses >= 0, presses)
     xinput.key("Return")

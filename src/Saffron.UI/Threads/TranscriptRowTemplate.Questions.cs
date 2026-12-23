@@ -51,8 +51,7 @@ public sealed partial class TranscriptRowTemplate
             _title.VerticalOptions = LayoutOptions.Center;
             DesignId.SetId(_title, QuestionTitleId);
 
-            // Review of stream B, Minor 5: the card is found by its title, a heading. A name on the card itself would be
-            // drawn by the Linux head as a tooltip over the card's padding whenever it changes, as each gate's title does.
+            // Review of stream B, Minor 5: the card is found by its title, a heading.
             SemanticProperties.SetHeadingLevel(_title, SemanticHeadingLevel.Level3);
             Grid heading = new()
             {
