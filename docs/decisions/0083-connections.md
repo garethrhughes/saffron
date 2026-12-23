@@ -39,7 +39,7 @@ allowed and how to sign in were open.
 - **Positive:** the switches hold for every provider; a cloned repository can start nothing.
 - **Negative / trade-offs:** a server the user adds can do anything they can; many questions until tools are set to Allow;
   6d makes the slice larger.
-- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part.
+- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part. R-092 is accepted (owner, 2026-12-23).
 
 ## Amendment 1 (owner, 2026-12-23): refuse programs, ask about folders
 
@@ -59,3 +59,7 @@ and any that was given a folder in one to work on, such as a git server pointed 
    refused as a program is, and no entry allows it. One exception: a launcher's name that is the value of `--language` or `--lang` is taken
    for a language.
 4. **It is checked at each start.** Taking a folder back ends a server that was started with it.
+
+**Confirmed (owner, 2026-12-23).** The question that led to this amendment did not say what point 3 does. Told that an agent working in the
+project could, through files it puts there, get the server to reach other files or run a program as the user outside the sandbox, and
+asked whether project folders should still be allowed, the owner answered: "Yes, when I approve". R-092 is accepted the same day ("Accept").

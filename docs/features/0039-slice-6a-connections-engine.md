@@ -168,7 +168,8 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
   older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
   room only for one that was written. `ServerTransportTests` holds this against the package.
 
-**Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1):
+**Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1; confirmed the same day, once told what an agent could do
+through such a folder: "Yes, when I approve"):
 
 - *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
   `folder_may_be_code` is for a folder no entry can allow, because of how the command is written. `agents_can_change` stays for a
@@ -233,4 +234,5 @@ server opens it. A folder that holds a project, as `~/code`, is not asked about.
 
 ## Risks
 
-R-092 (a server runs as the user) and R-093 (a server's text can steer an agent), for the owner after infosec's review.
+R-092 (a server runs as the user): accepted by the owner, 2026-12-23. R-093 (a server's text can steer an agent): open, for the owner after
+infosec's review.
