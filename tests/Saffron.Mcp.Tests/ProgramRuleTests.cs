@@ -191,7 +191,7 @@ public sealed class ProgramRuleTests : IDisposable
 
         Check(_outside, [address]).ShouldBe(ConnectionCodes.FolderNotAllowed);
         Check(_outside, [address], _root + "/project", _root + "/my project").ShouldBeNull();
-        Check(Script("home/bin/uvx", "#!/bin/sh"), ["--from", address, "x"], _root + "/project", _root + "/my project").ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(Script("home/bin/uvx", "#!/bin/sh"), ["--from", address, "x"], _root + "/project", _root + "/my project").ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
     /// <summary>A folder beside a project, whose name begins as the project's does, is not in it.</summary>
@@ -291,6 +291,18 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("tsx", "watch", "{0}")]
     [InlineData("npx", "-y", "tsx", "watch", "{0}")]
     [InlineData("nodemon", "--watch", "/usr", "{0}")]
+    [InlineData("deno", "run", "npm:tsx", "{0}")]
+    [InlineData("deno", "run", "npm:tsx@4", "{0}")]
+    [InlineData("mcp-proxy", "--command", "npx -y", "{0}")]
+    [InlineData("mcp-proxy", "--command", "npx -y", "x", "{0}")]
+    [InlineData("sudo", "A=b", "PYTHONPATH={0}", "server")]
+    [InlineData("dnx", "server", "--source", "{0}")]
+    [InlineData("dotnet", "dnx", "server", "--add-source", "{0}")]
+    [InlineData("dotnet", "tool", "exec", "server", "--source", "{0}")]
+    [InlineData("dx", "-p", "server", "{0}")]
+    [InlineData("pnx", "server", "{0}")]
+    [InlineData("pkgx", "node", "{0}")]
+    [InlineData("pkgx", "server", "{0}")]
     [InlineData("python3.13t", "{0}")]
     [InlineData("python3-dbg", "{0}")]
     [InlineData("go", "run", "--", "{0}")]
@@ -325,7 +337,10 @@ public sealed class ProgramRuleTests : IDisposable
         string project = Path.Combine(_root, "project");
         string[] given = [.. arguments.Select(argument => argument.Replace("{0}", project, StringComparison.Ordinal))];
 
-        Check(Script("home/bin/" + name, "#!/bin/sh"), given, project).ShouldBe(ConnectionCodes.AgentsCanChange);
+        // It would be found on PATH as the word tool, and refused for that.
+        File.Delete(_inside);
+
+        Check(Script("home/bin/" + name, "#!/bin/sh"), given, project).ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
     [Theory]
@@ -373,6 +388,19 @@ public sealed class ProgramRuleTests : IDisposable
         Check(program, given, project).ShouldBeNull();
     }
 
+    /// <summary>What is worse is what is said: a file there, or a link, whatever a folder beside it is.</summary>
+    [Fact]
+    public void A_file_there_is_named_before_a_folder_that_may_be_code()
+    {
+        string project = Path.Combine(_root, "project");
+        string node = Script("home/bin/node", "#!/bin/sh");
+
+        Check(node, [project, _inside]).ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(node, [project, "x", _root + "/project"]).ShouldBe(ConnectionCodes.FolderMayBeCode);
+        Check(node, ["x.js", project]).ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(_outside, ["--root", project, "node", project]).ShouldBe(ConnectionCodes.FolderMayBeCode);
+    }
+
     /// <summary>A launcher is known by what a link to it leads to as well.</summary>
     [Fact]
     public void A_launcher_under_another_name_is_known()
@@ -380,7 +408,7 @@ public sealed class ProgramRuleTests : IDisposable
         string link = Path.Combine(_root, "home", "bin", "js");
         File.CreateSymbolicLink(link, Script("home/bin/node", "#!/bin/sh"));
 
-        Check(link, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(link, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
     private AgentFolders Agents => new(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "gone")]);

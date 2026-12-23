@@ -43,7 +43,7 @@ internal static class ProgramRule
 
         List<string> elsewhere = [program];
         List<string> granted = [];
-        bool asks = false;
+        string? refusal = null;
         bool[] code = Launchers.CodeArguments(program, arguments);
         ILookup<string?, string> entries = allowed.ToLookup(agents.FolderWithin, StringComparer.Ordinal);
         for (int index = 0; index < arguments.Count; index++)
@@ -54,9 +54,13 @@ internal static class ProgramRule
                 {
                     elsewhere.Add(named);
                 }
-                else if (code[index] || agents.FolderWithin(named) is not string real)
+                else if (agents.FolderWithin(named) is not string real)
                 {
                     return refused;
+                }
+                else if (code[index])
+                {
+                    refusal = ConnectionCodes.FolderMayBeCode;
                 }
                 else if (entries[real].FirstOrDefault() is string entry)
                 {
@@ -64,13 +68,13 @@ internal static class ProgramRule
                 }
                 else
                 {
-                    asks = true;
+                    refusal ??= ConnectionCodes.FolderNotAllowed;
                 }
             }
         }
 
         return AnyInTheirs(elsewhere, folder, path, agents, open) ? refused
-            : new ProgramVerdict(asks ? ConnectionCodes.FolderNotAllowed : null, [.. granted.Distinct(StringComparer.Ordinal)]);
+            : new ProgramVerdict(refusal, [.. granted.Distinct(StringComparer.Ordinal)]);
     }
 
     /// <summary>Whether one of <paramref name="programs"/>, or what a script among them is run by, is in a folder of theirs.</summary>

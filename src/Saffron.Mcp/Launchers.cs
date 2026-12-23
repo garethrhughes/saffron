@@ -90,14 +90,15 @@ internal static partial class Launchers
         ["deno run"] = new() { Flags = ["-A", "--allow-all", "--allow-read", "--allow-write", "--allow-net", "--allow-env"] },
         ["java"] = new() { Valued = ["-cp", "-classpath", "--class-path", "-p", "--module-path"], Last = ["-jar", "-m", "--module"], Words = 0 },
         ["env"] = new() { Flags = ["-i"], Assigns = true },
+        ["sudo"] = new() { Assigns = true },
         ["nice"] = new() { Valued = ["-n"] },
         ["timeout"] = new() { Words = 2 },
     };
 
-    [GeneratedRegex("^(ba|da|a|z|k|mk|fi)?sh$|^(ruby|perl|php|ts-node|sudo|doas|nohup|setsid|time|stdbuf|ionice|xvfb-run|dbus-run-session)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^(ba|da|a|z|k|mk|fi)?sh$|^(ruby|perl|php|ts-node|doas|nohup|setsid|time|stdbuf|ionice|xvfb-run|dbus-run-session)$", RegexOptions.CultureInvariant)]
     private static partial Regex RunsItsFirstWord();
 
-    [GeneratedRegex("^(bun|deno|npm|pnpm|yarn|uv|pip|pipx|poetry|pdm|hatch|rye|pipenv|pypy|ipython|ts-node-esm|nodemon|electron|make|just|go|cargo|dotnet|gradle|mvn)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("^(bun|deno|dx|dnx|pkgx|npm|pnpm|pnx|yarn|uv|pip|pipx|poetry|pdm|hatch|rye|pipenv|pypy|ipython|ts-node-esm|nodemon|electron|make|just|go|cargo|dotnet|gradle|mvn)$", RegexOptions.CultureInvariant)]
     private static partial Regex HasNoPlainForm();
 
     /// <summary>Options whose value is the name of a language and no program.</summary>
@@ -105,7 +106,7 @@ internal static partial class Launchers
 
     private static readonly char[] BetweenWords = [' ', '\t', '\r', '\n', '=', ';', '"', '\''];
 
-    /// <summary>A tool's name with a version after it, as <c>python3.13t</c>, <c>tsx@latest</c> or <c>ipython==8</c>.</summary>
+    /// <summary>A tool's name with a version after it, as <c>python3.13t</c>, <c>tsx@latest</c> or <c>ipython==8</c>; a registry before it, as in <c>npm:tsx</c>, is taken off first.</summary>
     [GeneratedRegex(@"^[a-z]+(?:-[a-z]+)*(?=$|[-.]?\d|[@=<>~!\[])", RegexOptions.CultureInvariant)]
     private static partial Regex ToolName();
 
@@ -119,8 +120,9 @@ internal static partial class Launchers
             string[] words = arguments[index].Split(BetweenWords, StringSplitOptions.RemoveEmptyEntries);
             if (words.SkipLast(1).Any(word => Find(word, [], 0) is not null))
             {
-                // The launcher and what it runs are in one argument.
-                code[index] = true;
+                // The launcher and what follows it are in one argument, so what comes after may be its own or not.
+                Array.Fill(code, true, index, code.Length - index);
+                return code;
             }
 
             if (words.Length > 0 && !IsALanguage(index))
@@ -151,7 +153,7 @@ internal static partial class Launchers
     /// <summary>The launcher <paramref name="program"/> is, with the words that make it that one, and where its own arguments begin; null when it is none.</summary>
     private static (Launcher Launcher, int Start)? Find(string program, IReadOnlyList<string> arguments, int from)
     {
-        string name = ToolName().Match(Path.GetFileName(program)).Value;
+        string name = ToolName().Match(Path.GetFileName(program).Split(':')[^1]).Value;
         for (int words = Math.Min(2, arguments.Count - from); words >= 0; words--)
         {
             if (Known.TryGetValue(string.Join(' ', arguments.Skip(from).Take(words).Prepend(name)), out Launcher? found))

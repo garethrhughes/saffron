@@ -171,15 +171,19 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 **Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1):
 
 - *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
-  `agents_can_change` stays for a program, a script, a file and a path that is not there.
+  `folder_may_be_code` is for a folder no entry can allow, because of how the command is written. `agents_can_change` stays for a
+  program, a script, a file and a path that is not there.
 - *`Launchers`* names the interpreters, package runners and build tools, and the plain form of a few: `npx -y <package> …`,
   `uvx --from <package> <command> …`, `node <script> …`, `python -m <module> …`. What follows the package or the script can be allowed.
-  With any option not listed there, or for a tool with no plain form (`npm`, `cargo`, `dotnet`, `go`, `make`, plain `uv` and `bun`), every
-  folder in the command is refused and can't be allowed: the command has to be written in a plain form. `uv --directory <x> run` is
-  `uv run --directory <x>`. A launcher named among another program's arguments counts too, except as the value of `--language` or `--lang`.
+  With any option not listed there, every folder in the command is refused and can't be allowed: the command has to be written in a plain
+  form (`uv --directory <x> run` as `uv run --directory <x>`). So it is for a tool with no plain form: `npm`, `cargo`, `dotnet`, `dnx`,
+  `go`, `make`, `dx`, `pnx`, `pkgx`, and plain `uv`, `bun` and `deno`.
+- *A launcher named among another program's arguments* counts too, except as the value of `--language` or `--lang`. When it is in one
+  argument with more words (`--command "npx -y"`), every argument after it may be code.
 - *Where the entries come from:* each tool's own documentation, help or source. Not checked, as none was at hand: that `zsh`, `ksh`,
   `mksh`, `ash` and `doas` run the file or command that is their first word. No option of theirs is read, so with one, everything is refused.
-- *A repository's address* (`git+file://…`) is decoded and read as the folder it names. A path with a space in it is found inside a list too.
+- *A repository's address* (`git+file://…`) is decoded and read as the folder it names. One below a project with a revision after
+  it (`git+file:///project/repo@main`) is refused and can't be allowed. A path with a space in it is found inside a list too.
 - *An argument with several paths* (`/project:/data`) needs an entry for each folder. One that ends in the path of a folder there, spaces
   included, is that folder. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
   file of that name, the next start is refused.
