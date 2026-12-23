@@ -1,7 +1,7 @@
 # 0039 — Slice 6a: an agent uses a local MCP server
 
 **Date:** 2026-12-23
-**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. Building starts once #80 is on `main`.
+**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build.
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)

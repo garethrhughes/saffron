@@ -66,6 +66,8 @@ comments. Its decisions are points 11 to 15.
    marked "from the project" counts only the project's agent of that name. A root that is not known, including one from
    an event written before roots were recorded, is untrusted. An untrusted review is named `NotTrusted`, so the panel can
    say why it does not count. Otherwise a repository could ship a `reviewer` that always passes.
+   *Known limit (accepted on record, 2026-12-23):* in a thread of a build before this one, a later round's step that a message began with
+   words alone left no mark, so its review still counts. It needed `context: continue` and a stop exactly between two steps.
 5. **The file list is what changed from the reviewed tree to the folder now.** The base is the thread's first snapshot,
    or after a commit the reviewed tree that commit recorded. If a hook changed the last commit, paths the commit already
    holds as the folder has them are dropped; files the commit left out are still listed. Listing from the commit's tree
