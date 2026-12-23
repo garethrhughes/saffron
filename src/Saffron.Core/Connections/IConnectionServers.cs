@@ -37,6 +37,48 @@ public interface IConnectionServers : IAsyncDisposable
     /// </param>
     Task<ConnectionCallResult> CallAsync(
         ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
+
+    /// <summary>Something of <see cref="Statuses"/> is another now. Raised on any thread, under locks too: a handler returns at once and asks for nothing.</summary>
+    event Action? Changed;
+
+    /// <summary>How the last server of each connection that had one since Saffron started stands.</summary>
+    IReadOnlyList<ConnectionServerStatus> Statuses { get; }
+
+    /// <summary>
+    /// The user pressed Start or Restart (feature 0040, AC-3 and AC-4): ends the server if there is one and, once it is gone, starts another and
+    /// asks for its tools, as an offer does but for the wait: <see cref="Statuses"/> says how that goes. Only this may show the keychain's prompt.
+    /// </summary>
+    /// <returns>False, with nothing done, when a call runs and <paramref name="cutOffCalls"/> is false.</returns>
+    Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
+
+    /// <summary>A value of the connection's was replaced (AC-15): a server that has the old one takes no further call and ends when none runs.</summary>
+    void ValueReplaced(ConnectionRef connection);
+
+    /// <summary>Ends the connection's server now, whatever runs in it. Completes once it is gone.</summary>
+    /// <param name="forget">The connection is gone too: nothing of its server is remembered.</param>
+    Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken);
+}
+
+/// <summary>How a connection's server stands. The definition and the listing are the user's and the server's text: never logged.</summary>
+/// <param name="Definition">The connection as the server was started for it.</param>
+/// <param name="Calls">The calls that run or wait in it.</param>
+public sealed record ConnectionServerStatus(ConnectionDefinition Definition, ConnectionServerStage Stage, int Calls)
+{
+    /// <summary>One of <see cref="ConnectionCodes"/>: why it is gone.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>With <see cref="ConnectionCodes.FolderNotAllowed"/>: every folder the user would have to allow, by its real path.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+
+    /// <summary>The tools it last listed; or, until it has, those the server before it did when it was run in the same way. Null when nobody has.</summary>
+    public ConnectionOffer? Listed { get; init; }
+}
+
+public enum ConnectionServerStage
+{
+    Starting,
+    Running,
+    Gone,
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
@@ -110,7 +152,7 @@ public static class ConnectionCodes
     /// <summary>The file has a problem that takes this connection out (<see cref="ConnectionsRead.Problems"/> says which).</summary>
     public const string FileProblem = "file_problem";
 
-    /// <summary>The connection lists values under <c>env</c>, which cannot be entered yet (6b).</summary>
+    /// <summary>A value the connection lists is missing, was entered for another way of running, or can't be read from the keychain (feature 0040, AC-14). It was not started.</summary>
     public const string NeedsValues = "needs_values";
 
     /// <summary>No such program at the path, or on the user's <c>PATH</c>, that can be run.</summary>
@@ -176,6 +218,12 @@ public static class ConnectionCodes
     /// </summary>
     public const string FolderMayBeCode = "folder_may_be_code";
 
+    /// <summary>
+    /// A value leads into a project, a worktree or a Scratchpad. What the program does with a value can't be told, so it is taken as code
+    /// (feature 0040, AC-16). The user cannot allow it. It was not started.
+    /// </summary>
+    public const string ValueMayBeCode = "value_may_be_code";
+
     /// <summary>The server sent JSON nested deeper than can be read, and was ended: which call it answered can't be told.</summary>
     public const string MessageTooDeep = "message_too_deep";
 
@@ -194,7 +242,7 @@ public static class ConnectionCodes
         Unavailable => "Connections don't run here, or Saffron is closing.",
         Unknown => "The connections file has no such connection.",
         FileProblem => "The connections file has a problem, so this connection isn't used.",
-        NeedsValues => "This connection needs values Saffron can't keep yet.",
+        NeedsValues => "It needs a value Saffron doesn't have, or can't read from the keychain. Look at it on the Connections page. It wasn't started.",
         CommandNotFound => "Its program wasn't found, or can't be run.",
         NotStarted => "Its program didn't start.",
         NotRecorded => "Saffron couldn't keep track of its program, so it was ended.",
@@ -212,6 +260,7 @@ public static class ConnectionCodes
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
         FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",
+        ValueMayBeCode => "One of its values leads into a project, a worktree or a Scratchpad, where agents can change files without asking. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
         TimedOut => "It took too long. It was told to stop.",
@@ -219,9 +268,9 @@ public static class ConnectionCodes
     };
 }
 
-/// <summary>What Core gives the servers: the file, the record for the start-up sweep, and the process facts it ends trees with.</summary>
+/// <summary>What Core gives the servers: the file, the values, the record for the start-up sweep, and the process facts it ends trees with.</summary>
 public sealed record ConnectionHost(
-    ConnectionsStore Definitions, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
+    ConnectionsStore Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
 
 /// <summary>
 /// The record of a server's process that may outlive the app (feature 0039, AC-13; ADR 0025, point 9): in the same table as a runtime's,
@@ -247,6 +296,22 @@ public sealed class UnavailableConnectionServers : IConnectionServers
     public Task<ConnectionCallResult> CallAsync(
         ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+
+    public event Action? Changed
+    {
+        add { }
+        remove { }
+    }
+
+    public IReadOnlyList<ConnectionServerStatus> Statuses => [];
+
+    public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public void ValueReplaced(ConnectionRef connection)
+    {
+    }
+
+    public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

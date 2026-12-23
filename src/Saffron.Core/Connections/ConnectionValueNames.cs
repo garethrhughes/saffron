@@ -5,7 +5,7 @@ namespace Saffron.Core.Connections;
 /// <summary>
 /// The names no value of a connection's can have (feature 0040, AC-16), in the file or on the page, in any case: those by which a shell, a
 /// loader, a language or a package manager is told what code to load, and those that change whom a program talks to. The list is fixed.
-/// What Saffron sets for every server is on it too, and is set after the values all the same.
+/// What Saffron sets for every server is set after the values, so none replaces it whether or not its name is here.
 /// </summary>
 public static class ConnectionValueNames
 {

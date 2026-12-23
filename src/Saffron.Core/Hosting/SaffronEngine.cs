@@ -214,6 +214,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly Connections.IConnectionServers _connections;
+    private readonly Connections.ConnectionValues _connectionValues;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -261,8 +262,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
         projects.ProjectListed += agentFolders.TellChanged;
         Connections.ConnectionsStore connections = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
+        _connectionValues = new Connections.ConnectionValues(logged, store, time);
         _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
-            connections, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
+            connections, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
             options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),

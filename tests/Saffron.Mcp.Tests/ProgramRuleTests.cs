@@ -93,7 +93,7 @@ public sealed class ProgramRuleTests : IDisposable
     /// <summary>Where files cannot be opened to be looked at, nothing can be told of any program.</summary>
     [Fact]
     public void Where_nothing_can_be_read_every_program_is_refused() =>
-        ProgramRule.Check("/bin/sh", [], [], _root, "/usr/bin", new AgentFolders(() => []), open: null).Refusal.ShouldBe(ConnectionCodes.AgentsCanChange);
+        ProgramRule.Check("/bin/sh", [], [], [], null, _root, "/usr/bin", new AgentFolders(() => []), open: null).Refusal.ShouldBe(ConnectionCodes.AgentsCanChange);
 
     /// <summary>The owner, 2026-12-23: a folder is the user's to allow, one by one; nothing that is in it is.</summary>
     [Theory]
@@ -141,9 +141,9 @@ public sealed class ProgramRuleTests : IDisposable
         Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
         string link = Path.Combine(_root, "home", "code");
 
-        ProgramRule.Check(_outside, [link + "/data"], [_root + "/project", _root + "/project/data"], _root, "/usr/bin", Agents, Open)
+        ProgramRule.Check(_outside, [link + "/data"], [_root + "/project", _root + "/project/data"], [], null, _root, "/usr/bin", Agents, Open)
             .Granted.ShouldBe([_root + "/project/data"]);
-        ProgramRule.Check(_outside, [_root + "/home"], [_root + "/project"], _root, "/usr/bin", Agents, Open).Granted.ShouldBeEmpty();
+        ProgramRule.Check(_outside, [_root + "/home"], [_root + "/project"], [], null, _root, "/usr/bin", Agents, Open).Granted.ShouldBeEmpty();
     }
 
     /// <summary>Every folder must be allowed, and a folder that is lets nothing else through.</summary>
@@ -464,6 +464,70 @@ public sealed class ProgramRuleTests : IDisposable
         Check(shim, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
+    /// <summary>
+    /// Feature 0040, AC-16: a value can be anything to its program, a module to load included, so one that leads where agents write is code,
+    /// and the folder's being allowed among the arguments changes nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("{0}/project")]
+    [InlineData("{0}/project/data")]
+    [InlineData("{0}/project/not there yet.js")]
+    [InlineData("/usr/lib:{0}/project/lib")]
+    [InlineData("--require {0}/my project/x.js")]
+    [InlineData("file://{0}/project/server.mjs")]
+    [InlineData("~/code/lib")]
+    [InlineData("$HOME/code/lib")]
+    [InlineData("${{HOME}}/code/lib")]
+    [InlineData("~/bin/linked")]
+    [InlineData("~/bin/script")]
+    [InlineData("tool")]
+    public void A_value_that_leads_into_one_is_refused_whatever_is_allowed(string value)
+    {
+        Script("home/bin/script", $"#!{_root}/project/tool");
+
+        Value(value.Replace("{0}", _root, StringComparison.Ordinal).Replace("{{", "{", StringComparison.Ordinal).Replace("}}", "}", StringComparison.Ordinal), _root + "/project").ShouldBe(ConnectionCodes.ValueMayBeCode);
+    }
+
+    [Theory]
+    [InlineData("a-made-up/token+with/slashes==")]
+    [InlineData("~")]
+    [InlineData("~/config.json")]
+    [InlineData("~other/code")]
+    [InlineData("$HOMEWARD/code")]
+    [InlineData("https://example.com/project/tool")]
+    [InlineData("sh")]
+    [InlineData("two\nlines")]
+    public void Another_value_is_let_be(string value) => Value(value).ShouldBeNull();
+
+    /// <summary>What the arguments are refused for is said first: the user can do nothing about the value alone.</summary>
+    [Fact]
+    public void A_value_hides_no_worse_refusal_and_a_folder_to_allow_is_not_offered_beside_it()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        string data = _root + "/project/data";
+
+        Whole(_inside, [], [], [data]).Refusal.ShouldBe(ConnectionCodes.AgentsCanChange);
+        ProgramVerdict both = Whole(_outside, [data], [], [data]);
+        both.Refusal.ShouldBe(ConnectionCodes.ValueMayBeCode);
+        both.NotAllowed.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-17: the user is told of every folder that needs allowing, by its real path, and of no other.</summary>
+    [Fact]
+    public void The_folders_to_allow_are_named()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        Directory.CreateDirectory(Path.Combine(_root, "project", "more"));
+        string[] arguments = [_root + "/project/data/", "--dir=" + _root + "/project/more", _root + "/home/code/data", "/usr"];
+
+        ProgramVerdict none = Whole(_outside, arguments, [], []);
+        none.Refusal.ShouldBe(ConnectionCodes.FolderNotAllowed);
+        none.NotAllowed.ShouldBe([_root + "/project/data", _root + "/project/more"]);
+        Whole(_outside, arguments, [_root + "/project/data"], []).NotAllowed.ShouldBe([_root + "/project/more"]);
+        Whole(_outside, arguments, none.NotAllowed, []).ShouldSatisfyAllConditions(verdict => verdict.Refusal.ShouldBeNull(), verdict => verdict.NotAllowed.ShouldBeEmpty());
+        Whole("/usr/bin/python3", [.. arguments, "-m", "x"], [], []).NotAllowed.ShouldBeEmpty();
+    }
+
     /// <summary>A launcher is known by what a link to it leads to as well.</summary>
     [Fact]
     public void A_launcher_under_another_name_is_known()
@@ -479,7 +543,12 @@ public sealed class ProgramRuleTests : IDisposable
     private static Func<string, string, FileOpening> Open => new StatxFileIdentityReader().OpenRegularFile;
 
     private string? Check(string program, string[] arguments, params string[] allowed) => ProgramRule.Check(
-        program, arguments, allowed, Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project", Agents, Open).Refusal;
+        program, arguments, allowed, [], null, Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project", Agents, Open).Refusal;
+
+    private string? Value(string value, params string[] allowed) => Whole("/bin/sh", [], allowed, [value]).Refusal;
+
+    private ProgramVerdict Whole(string program, IReadOnlyList<string> arguments, IReadOnlyList<string> allowed, IReadOnlyList<string> values) => ProgramRule.Check(
+        program, arguments, allowed, values, Path.Combine(_root, "home"), Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project", Agents, Open);
 
     private bool Refused(string program, params string[] arguments) => Check(program, arguments) == ConnectionCodes.AgentsCanChange;
 

@@ -19,7 +19,7 @@ public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
 /// <summary>One connection of the user's <c>connections.yml</c>. All of it is the user's text: never logged.</summary>
 /// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>.</param>
 /// <param name="Tools">The switches the file sets, by the server's own name for the tool.</param>
-/// <param name="EnvironmentNames">The names of the values the server needs. Until 6b none can be entered, so a connection with one does not start.</param>
+/// <param name="EnvironmentNames">The names of the values the server needs (<see cref="IConnectionValues"/>): without each of them it does not start.</param>
 public sealed record ConnectionDefinition(
     string Id,
     string Command,

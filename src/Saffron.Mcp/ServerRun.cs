@@ -7,9 +7,11 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Saffron.Contracts.Common;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
 
 namespace Saffron.Mcp;
 
@@ -33,6 +35,9 @@ internal sealed partial class ServerRun
     private readonly ConnectionHost _host;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly ILogger _logger;
+    private readonly SecretPrompt _prompt;
+    private readonly Func<ServerRun, CancellationToken, Task<string?>> _lastLook;
+    private readonly Action _changed;
     private readonly RunId _mark = new("connection-" + Guid.NewGuid().ToString("N"));
     private readonly CancellationTokenSource _stopping = new();
     private readonly SemaphoreSlim _slots = new(ConnectionLimits.CallsAtOnce);
@@ -46,6 +51,7 @@ internal sealed partial class ServerRun
 
     /// <summary>The entries of the connection's project folders this start needed; null until that is known.</summary>
     private volatile IReadOnlyList<string>? _granted;
+    private volatile IReadOnlyList<string> _notAllowed = [];
     private McpClient? _client;
 
     /// <summary>What this start's versions are made with, so none is another start's.</summary>
@@ -59,13 +65,22 @@ internal sealed partial class ServerRun
     private long _offeredBy;
     private long _listings;
     private bool _marked;
+    private bool _ready;
     private int _calls;
     private string? _held;
     private string? _retired;
     private string? _endCode;
 
-    public ServerRun(ConnectionDefinition definition, int number, IReadOnlyDictionary<string, string> environment, ConnectionHost host, ILogger logger)
+    /// <param name="prompt">Whether the user just pressed for this start, so that the keychain may ask them to unlock it.</param>
+    /// <param name="lastLook">Asked when all else is ready, just before the process is started: null, or the code why it is not to be after all.</param>
+    /// <param name="changed">Told when how it stands is another, under its lock too.</param>
+    public ServerRun(
+        ConnectionDefinition definition, int number, IReadOnlyDictionary<string, string> environment, ConnectionHost host, ILogger logger,
+        SecretPrompt prompt, Func<ServerRun, CancellationToken, Task<string?>> lastLook, Action changed)
     {
+        _prompt = prompt;
+        _lastLook = lastLook;
+        _changed = changed;
         Definition = definition;
         Number = number;
         _environment = environment;
@@ -95,6 +110,19 @@ internal sealed partial class ServerRun
             lock (_gate)
             {
                 return _retired is not null || _endCode is not null;
+            }
+        }
+    }
+
+    /// <summary>How it stands, but for its tools.</summary>
+    public ConnectionServerStatus Status
+    {
+        get
+        {
+            lock (_gate)
+            {
+                ConnectionServerStage stage = _endCode is not null ? ConnectionServerStage.Gone : _ready ? ConnectionServerStage.Running : ConnectionServerStage.Starting;
+                return new ConnectionServerStatus(Definition, stage, _calls) { Problem = _endCode, Folders = _notAllowed };
             }
         }
     }
@@ -140,7 +168,24 @@ internal sealed partial class ServerRun
             {
                 _endCode = code;
                 _ = Task.Run(EndAsync);
+                _changed();
             }
+        }
+    }
+
+    /// <summary>The user ends it: now, unless a call runs and that was not to be cut off. A call that is learns no more than that the server stopped.</summary>
+    /// <returns>Whether it ends.</returns>
+    public bool TryEnd(bool cutOffCalls)
+    {
+        lock (_gate)
+        {
+            if (_endCode is null && _calls > 0 && !cutOffCalls)
+            {
+                return false;
+            }
+
+            End(_calls > 0 ? ConnectionCodes.Ended : ConnectionCodes.Changed);
+            return true;
         }
     }
 
@@ -197,6 +242,7 @@ internal sealed partial class ServerRun
             }
 
             _calls++;
+            _changed();
         }
 
         CallPlace place = new(_slots);
@@ -213,6 +259,7 @@ internal sealed partial class ServerRun
             lock (_gate)
             {
                 _calls--;
+                _changed();
                 if (_retired is not null && _calls == 0)
                 {
                     End(_retired);
@@ -433,6 +480,12 @@ internal sealed partial class ServerRun
 
         long elapsed = Elapsed(began);
         StartedAfter(_logger, Number, elapsed);
+        lock (_gate)
+        {
+            _ready = true;
+            _changed();
+        }
+
         _ = WatchAsync();
         return null;
     }
@@ -459,14 +512,34 @@ internal sealed partial class ServerRun
             PrivateFiles.CreateDirectory(_host.Paths.ConnectionRoot);
             PrivateFiles.DeleteDirectoryOfAnother(folder);
             PrivateFiles.CreateDirectory(folder);
-            ProgramVerdict verdict = ProgramRule.Check(program, Definition.Arguments, Definition.ProjectFolders, folder, path, _host.Agents, _host.OpenRegular);
+            ConnectionValuesRead read = await ReadValuesAsync().ConfigureAwait(false);
+            if (read.Problem is string missing)
+            {
+                return missing;
+            }
+
+            Dictionary<string, string> values = read.Values.ToDictionary(value => value.Key, value => value.Value.Reveal(), StringComparer.Ordinal);
+            ProgramVerdict verdict = ProgramRule.Check(
+                program, Definition.Arguments, Definition.ProjectFolders, [.. values.Values], _environment.GetValueOrDefault("HOME"), folder, path, _host.Agents, _host.OpenRegular);
             _granted = verdict.Granted;
+            _notAllowed = verdict.NotAllowed;
             if (verdict.Refusal is string refused)
             {
                 return refused;
             }
 
-            _process = StartProcess(program, folder);
+            // Last of all: reading the values can have waited for the user.
+            if (await _lastLook(this, _stopping.Token).ConfigureAwait(false) is string notNow)
+            {
+                return notNow;
+            }
+
+            _process = StartProcess(program, folder, values);
+        }
+        catch (OperationCanceledException)
+        {
+            // It is being ended, and that has its own code.
+            return ConnectionCodes.NotStarted;
         }
         catch (Exception failure) when (failure is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or PlatformNotSupportedException)
         {
@@ -496,6 +569,19 @@ internal sealed partial class ServerRun
         return await ConnectAsync().ConfigureAwait(false);
     }
 
+    /// <summary>A prompt the user leaves open holds nothing but this start, and ends with it.</summary>
+    private async Task<ConnectionValuesRead> ReadValuesAsync()
+    {
+        try
+        {
+            return await _host.Values.ReadAsync(Definition, _prompt, _stopping.Token).WaitAsync(_stopping.Token).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            return new ConnectionValuesRead(new Dictionary<string, SecretText>(), ConnectionCodes.NeedsValues);
+        }
+    }
+
     private async Task<string?> ConnectAsync()
     {
         _transport = new ServerTransport(_process!.StandardInput.BaseStream, _process.StandardOutput.BaseStream, _host.Time, End);
@@ -522,7 +608,8 @@ internal sealed partial class ServerRun
         }
     }
 
-    private Process StartProcess(string program, string folder)
+    /// <param name="values">The one place they go: into the process's environment, before what Saffron sets, which none of them replaces (feature 0040, AC-13 and AC-16).</param>
+    private Process StartProcess(string program, string folder, IReadOnlyDictionary<string, string> values)
     {
         ProcessStartInfo info = new(program, Definition.Arguments)
         {
@@ -550,6 +637,11 @@ internal sealed partial class ServerRun
         }
 
         info.Environment.Clear();
+        foreach ((string name, string value) in values)
+        {
+            info.Environment[name] = value;
+        }
+
         foreach (string name in ConnectionEnvironment.Names)
         {
             if (_environment.TryGetValue(name, out string? value))

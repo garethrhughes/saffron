@@ -105,6 +105,69 @@ public sealed class FakeConnectionServers : IConnectionServers
         return Answer;
     }
 
+    /// <summary>How each connection's server stands, as the test says.</summary>
+    public Dictionary<ConnectionRef, ConnectionServerStatus> Standing { get; } = [];
+
+    public IReadOnlyList<ConnectionServerStatus> Statuses
+    {
+        get
+        {
+            lock (Standing)
+            {
+                return [.. Standing.Values];
+            }
+        }
+    }
+
+    public event Action? Changed;
+
+    /// <summary>What Saffron did to servers but call them, in order: <c>start</c>, <c>replace</c>, <c>end</c> or <c>forget</c>, and the connection's id.</summary>
+    public List<string> Done { get; } = [];
+
+    public void Stand(ConnectionServerStatus status)
+    {
+        lock (Standing)
+        {
+            Standing[status.Definition.Ref] = status;
+        }
+
+        Changed?.Invoke();
+    }
+
+    public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken)
+    {
+        bool may;
+        lock (Standing)
+        {
+            may = cutOffCalls || Standing.GetValueOrDefault(connection) is not { Calls: > 0 };
+        }
+
+        return Task.FromResult(may && Did("start", connection));
+    }
+
+    public void ValueReplaced(ConnectionRef connection) => Did("replace", connection);
+
+    public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken)
+    {
+        lock (Standing)
+        {
+            Standing.Remove(connection);
+        }
+
+        return Task.FromResult(Did(forget ? "forget" : "end", connection));
+    }
+
+    private bool Did(string what, ConnectionRef connection)
+    {
+        lock (Done)
+        {
+            Done.Add($"{what} {connection.Id}");
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
     public static ConnectionTool Tool(string connection, string tool, string description = "", string schema = """{"type":"object"}""") =>
         new(ConnectionRef.User(connection), tool, ConnectionToolNames.For(connection, tool), description, JsonElement.Parse(schema), "definition", "version");
 

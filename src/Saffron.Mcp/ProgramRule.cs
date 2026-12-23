@@ -6,7 +6,11 @@ namespace Saffron.Mcp;
 
 /// <param name="Refusal">Why the program is not started, one of <see cref="ConnectionCodes"/>; null when it may be.</param>
 /// <param name="Granted">The entries of the allowed folders that were needed.</param>
-internal sealed record ProgramVerdict(string? Refusal, IReadOnlyList<string> Granted);
+internal sealed record ProgramVerdict(string? Refusal, IReadOnlyList<string> Granted)
+{
+    /// <summary>With <see cref="ConnectionCodes.FolderNotAllowed"/>: each folder the user would have to allow, by its real path.</summary>
+    public IReadOnlyList<string> NotAllowed { get; init; } = [];
+}
 
 /// <summary>
 /// What Saffron does not start for the user outside the sandbox: a program an agent can change (infosec over stream A, F-2), and, until
@@ -28,14 +32,18 @@ internal static class ProgramRule
     /// <summary>As many separators as are looked past for the end of a path that is there. A path with more in it is not seen whole: it is refused, unless a shorter part of it is a folder the user allowed, which it is then read as.</summary>
     private const int MostCuts = 32;
 
+    private static readonly string[] HomeSigns = ["~", "$HOME", "${HOME}"];
+
     private static readonly char[] Between = ['=', ',', ':', ';', '"', '\'', ' ', '\t', '\r', '\n'];
 
     /// <param name="allowed">The folders the user lets this server be given, and no other: not one that holds or is in one of them.</param>
+    /// <param name="values">What the server is given in its environment besides Saffron's own.</param>
+    /// <param name="home">What a value's <c>~</c> or <c>$HOME</c> is.</param>
     /// <param name="folder">The folder the server is started in, for a relative path.</param>
     /// <param name="path">The server's <c>PATH</c>.</param>
     /// <param name="open">Opens a regular file (<see cref="IFileIdentityReader.OpenRegularFile"/>); null refuses everything, as nothing can be read to tell.</param>
     public static ProgramVerdict Check(
-        string program, IReadOnlyList<string> arguments, IReadOnlyList<string> allowed, string folder, string? path, AgentFolders agents, Func<string, string, FileOpening>? open)
+        string program, IReadOnlyList<string> arguments, IReadOnlyList<string> allowed, IReadOnlyList<string> values, string? home, string folder, string? path, AgentFolders agents, Func<string, string, FileOpening>? open)
     {
         ProgramVerdict refused = new(ConnectionCodes.AgentsCanChange, []);
         if (open is null)
@@ -45,6 +53,7 @@ internal static class ProgramRule
 
         List<string> elsewhere = [program];
         List<string> granted = [];
+        List<string> notAllowed = [];
         string? refusal = null;
         (string Without, IReadOnlyList<string> There)[] read = [.. arguments.Select(argument => TakenApart(argument, folder))];
         bool[] code = Launchers.CodeArguments(program, arguments, [.. read.Select(one => one.Without)]);
@@ -71,13 +80,34 @@ internal static class ProgramRule
                 }
                 else
                 {
-                    refusal ??= ConnectionCodes.FolderNotAllowed;
+                    notAllowed.Add(real);
                 }
             }
         }
 
-        return AnyInTheirs(elsewhere, folder, path, agents, open) ? refused
+        if (AnyInTheirs(elsewhere, folder, path, agents, open))
+        {
+            return refused;
+        }
+
+        refusal ??= values.Any(value => LeadsToTheirs(AtHome(value, home), folder, path, agents, open)) ? ConnectionCodes.ValueMayBeCode : null;
+        return refusal is null && notAllowed.Count > 0
+            ? new ProgramVerdict(ConnectionCodes.FolderNotAllowed, []) { NotAllowed = [.. notAllowed.Distinct(StringComparer.Ordinal)] }
             : new ProgramVerdict(refusal, [.. granted.Distinct(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>Whether anything <paramref name="value"/> can be read as is in a folder of theirs, or run by what is: what a program does with a value can't be told.</summary>
+    private static bool LeadsToTheirs(string value, string folder, string? path, AgentFolders agents, Func<string, string, FileOpening> open)
+    {
+        (string without, IReadOnlyList<string> there) = TakenApart(value, folder);
+        return AnyInTheirs([.. there, .. PathsIn(without, folder, path, agents)], folder, path, agents, open);
+    }
+
+    /// <summary><paramref name="value"/> with the home folder where a shell, or the program itself, would put it.</summary>
+    private static string AtHome(string value, string? home)
+    {
+        string? sign = HomeSigns.FirstOrDefault(sign => value.StartsWith(sign, StringComparison.Ordinal) && (value.Length == sign.Length || value[sign.Length] == '/'));
+        return sign is null || home is null ? value : home + value[sign.Length..];
     }
 
     /// <summary>Whether one of <paramref name="programs"/>, or what a script among them is run by, is in a folder of theirs.</summary>

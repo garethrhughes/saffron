@@ -6,6 +6,8 @@ pipe the test did not make is passed over. Every message received is a line of t
 """
 import json
 import os
+import resource
+import signal as signals
 import subprocess
 import sys
 import threading
@@ -14,7 +16,7 @@ FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later", "crash"]
 answers = {}
 inside = most = listings = 0
 
@@ -77,7 +79,10 @@ def call(number, name, given):
     global inside, most
     if name == "facts":
         text(number, json.dumps({"environment": given_environment(), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
-                                 "session": os.getsid(0), "group": os.getpgid(0), "arguments": sys.argv[2:]}))
+                                 "session": os.getsid(0), "group": os.getpgid(0), "arguments": sys.argv[2:],
+                                 "core": resource.getrlimit(resource.RLIMIT_CORE)}))
+    elif name == "crash":
+        os.kill(os.getpid(), signals.SIGSEGV)
     elif name == "echo":
         text(number, json.dumps(given, ensure_ascii=False))
     elif name == "child":
