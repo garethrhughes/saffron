@@ -215,6 +215,7 @@ public sealed class ConnectionsFileTests
         ConnectionsRead one = AfterAGoodOne("  bad:\n    command: ''\n");
         (one.Explains("bad"), one.Explains("good"), one.Explains("absent")).ShouldBe((true, false, false));
 
+        AfterAGoodOne("  Bad:\n    command: x\n").Explains("absent").ShouldBeFalse();
         Parse("connections: [\n").Explains("absent").ShouldBeTrue();
     }
 

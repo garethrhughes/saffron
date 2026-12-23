@@ -58,6 +58,13 @@ internal static class ProgramRule
         return false;
     }
 
+    /// <summary>
+    /// <paramref name="path"/>, a <c>PATH</c>, without each folder that is where agents write, or is reached through a link there. A relative or empty
+    /// entry goes too: it means whatever folder the server is in then.
+    /// </summary>
+    public static string WithoutAgentFolders(string path, AgentFolders agents) =>
+        string.Join(Path.PathSeparator, path.Split(Path.PathSeparator).Where(folder => Path.IsPathFullyQualified(folder) && !agents.Reach(folder)));
+
     /// <summary>Every path <paramref name="text"/> can be read as: itself, what follows a first <c>=</c> or begins at a first slash, and each piece of it.</summary>
     private static IEnumerable<string> PathsIn(string text, string folder, string? path)
     {

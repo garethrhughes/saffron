@@ -26,7 +26,11 @@ public interface IConnectionServers : IAsyncDisposable
     /// <see cref="ConnectionLimits.Call"/>. Cancelling <paramref name="cancellationToken"/> tells the server and gives
     /// <see cref="ConnectionCallCancelled"/>; nothing is thrown.
     /// </summary>
-    Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken);
+    /// <param name="refusal">
+    /// Asked once the call has its place, just before it is sent, which can be minutes after it was made: null, or the code why it may not
+    /// be sent any more, which is then the answer. One that throws refuses too.
+    /// </param>
+    Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken);
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
@@ -129,6 +133,9 @@ public static class ConnectionCodes
     /// </summary>
     public const string Changed = "changed";
 
+    /// <summary>The user has turned the tool off, or taken the connection from the agent, since the call was made. Nothing was sent.</summary>
+    public const string NotAllowed = "not_allowed";
+
     /// <summary>
     /// The program, or a file among its arguments, is in a project, a worktree or a Scratchpad, where an agent can change what would run
     /// as the user. It was not started.
@@ -163,6 +170,7 @@ public static class ConnectionCodes
         InputNotSent => "The input is too large, isn't an object or holds a broken character. It wasn't sent.",
         NotRunning => "It isn't running. The next turn starts it.",
         Changed => "It has changed since this was approved. Nothing was sent.",
+        NotAllowed => "It is no longer allowed. Nothing was sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
@@ -196,7 +204,7 @@ public sealed class UnavailableConnectionServers : IConnectionServers
         return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. ids.Select(id => new ConnectionOffer(id, [], ConnectionCodes.Unavailable))]);
     }
 
-    public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken) =>
+    public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

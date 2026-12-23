@@ -173,7 +173,7 @@ internal sealed partial class ServerRun
     /// One call of a tool as it was offered under <paramref name="version"/>. Never throws. <paramref name="cancellationToken"/> and the
     /// time limit each send the server the protocol's cancel, by the library, and do not wait for what it makes of it.
     /// </summary>
-    public async Task<ConnectionCallResult> CallAsync(string tool, string version, JsonElement input, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -189,7 +189,7 @@ internal sealed partial class ServerRun
         {
             // On another thread: a server that does not read its input can hold the write, and must not hold Saffron.
             return await TimeLimit.RunAsync(
-                token => Task.Run(() => SendCallAsync(tool, version, input, token), CancellationToken.None), ConnectionLimits.Call, _host.Time, cancellationToken).ConfigureAwait(false);
+                token => Task.Run(() => SendCallAsync(tool, version, input, refusal, token), CancellationToken.None), ConnectionLimits.Call, _host.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception) when (cancellationToken.IsCancellationRequested)
         {
@@ -214,14 +214,19 @@ internal sealed partial class ServerRun
     }
 
     /// <summary>Waits for one of the places and sends the call. The place is given back when the library is done with it, not when the caller is.</summary>
-    private async Task<ConnectionCallResult> SendCallAsync(string tool, string version, JsonElement input, CancellationToken cancellationToken)
+    private async Task<ConnectionCallResult> SendCallAsync(string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
     {
         await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // It may have waited minutes for its place, so both are asked again: the caller first, as that takes time.
+            if (await RefusalAsync(refusal, cancellationToken).ConfigureAwait(false) is string notNow)
+            {
+                return new ConnectionCallFailed(notNow);
+            }
+
             lock (_gate)
             {
-                // Again: it may have waited minutes for its place.
                 if (WhyNot(tool, version) is string refused)
                 {
                     return new ConnectionCallFailed(refused);
@@ -234,6 +239,19 @@ internal sealed partial class ServerRun
         finally
         {
             _slots.Release();
+        }
+    }
+
+    /// <summary>The caller's last word: null, or the code why not. One that fails has not said yes.</summary>
+    private static async Task<string?> RefusalAsync(Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await refusal(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return ConnectionCodes.NotAllowed;
         }
     }
 
@@ -509,6 +527,18 @@ internal sealed partial class ServerRun
             if (_environment.TryGetValue(name, out string? value))
             {
                 info.Environment[name] = value;
+            }
+        }
+
+        // What the server starts by name is not Saffron's to check, so it finds none where agents write. No PATH, not an empty one: that
+        // is the folder the program is in.
+        if (_environment.TryGetValue(ConnectionEnvironment.PathVariable, out string? path))
+        {
+            string kept = ProgramRule.WithoutAgentFolders(path, _host.Agents);
+            _ = info.Environment.Remove(ConnectionEnvironment.PathVariable);
+            if (kept.Length > 0)
+            {
+                info.Environment[ConnectionEnvironment.PathVariable] = kept;
             }
         }
 

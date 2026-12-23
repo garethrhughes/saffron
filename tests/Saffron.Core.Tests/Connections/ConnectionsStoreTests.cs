@@ -140,7 +140,7 @@ public sealed class ConnectionsStoreTests : IDisposable
         read.AgentsCanWrite.ShouldBeTrue();
         ConnectionProblem problem = read.Problems.ShouldHaveSingleItem();
         (problem.Id, problem.Line).ShouldBe((null, null));
-        problem.Reason.ShouldContain("project");
+        problem.Reason.ShouldEndWith("Read the file before you remove the project: an agent may have changed it.");
     }
 
     /// <summary>The folder is reached through a link in the way to the home folder: the project is where the link leads.</summary>

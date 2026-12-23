@@ -14,7 +14,7 @@ FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs"]
 answers = {}
 inside = most = 0
 
@@ -130,6 +130,8 @@ def call(number, name, given):
         text(number, "ok \ud83d")
     elif name == "deep":
         raw('{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":%s}}\n' % (json.dumps(number), "[" * given["depth"] + "]" * given["depth"]))
+    elif name == "runs":
+        text(number, subprocess.run([given["name"]], capture_output=True, text=True).stdout.strip())
     elif name == "lock":
         os.makedirs("kept/inside")
         open("kept/inside/file", "w").close()

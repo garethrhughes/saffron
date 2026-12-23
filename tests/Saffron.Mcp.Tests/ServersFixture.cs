@@ -108,10 +108,10 @@ internal sealed class ServersFixture : IAsyncDisposable
     /// <summary>The version the tool was last offered under; for one that never was, a text that is no version.</summary>
     public string VersionOf(string tool, string id = Id) => _versions.GetValueOrDefault((id, tool), "never offered");
 
-    public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id, string? version = null)
+    public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id, string? version = null, Func<CancellationToken, Task<string?>>? refusal = null)
     {
         using JsonDocument document = JsonDocument.Parse(input);
-        return Servers.CallAsync(id, tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
+        return Servers.CallAsync(id, tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), refusal ?? (_ => Task.FromResult<string?>(null)), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
     }
 
     public async Task<string> AnswerAsync(string tool, string input = "{}", string id = Id) =>

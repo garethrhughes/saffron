@@ -28,7 +28,7 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
             // Infosec over stream A, F-1: at each read, as a project added long ago is never looked at again.
             if (agents.Touch(_folder))
             {
-                return new ConnectionsRead([], [new ConnectionProblem(null, null, $"A project in Saffron is ~/{AppIdentity.GlobalFolderName}, holds it or is inside it, so an agent could change this file. No connection is used while that project is in Saffron.")])
+                return new ConnectionsRead([], [new ConnectionProblem(null, null, $"A project in Saffron is ~/{AppIdentity.GlobalFolderName}, holds it or is inside it, so an agent could change this file. No connection is used while that project is in Saffron. Read the file before you remove the project: an agent may have changed it.")])
                 {
                     AgentsCanWrite = true,
                 };

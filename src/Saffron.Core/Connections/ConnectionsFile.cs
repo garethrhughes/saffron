@@ -105,8 +105,8 @@ public static partial class ConnectionsFile
         {
             if (!ConnectionToolNames.IsId(id.Value))
             {
-                problems.Add(new ConnectionProblem(null, id.Line,
-                    $"The name {Shown(id.Value)} is not 1 to 32 lower-case letters, digits and hyphens, starting and ending with a letter or digit."));
+                string reason = $"The name {Shown(id.Value)} is not 1 to 32 lower-case letters, digits and hyphens, starting and ending with a letter or digit.";
+                problems.Add(new ConnectionProblem(null, id.Line, reason) { IsBadName = true });
                 continue;
             }
 

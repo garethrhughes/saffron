@@ -32,11 +32,12 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         return await Task.WhenAll(ids.Distinct(StringComparer.Ordinal).Select(id => Task.Run(() => OfferOneAsync(id, cancellationToken), CancellationToken.None))).ConfigureAwait(false);
     }
 
-    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(version);
+        ArgumentNullException.ThrowIfNull(refusal);
         long began = host.Time.GetTimestamp();
         int size = input.ValueKind == JsonValueKind.Object ? Encoding.UTF8.GetByteCount(input.GetRawText()) : 0;
         ConnectionCallResult result;
@@ -44,7 +45,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         {
             result = input.ValueKind != JsonValueKind.Object || size > ConnectionLimits.MessageBytes || HalfCharacters.AreIn(input.GetRawText())
                 ? new ConnectionCallFailed(ConnectionCodes.InputNotSent)
-                : await CallRunningAsync(id, tool, version, input, cancellationToken).ConfigureAwait(false);
+                : await CallRunningAsync(id, tool, version, input, refusal, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -198,7 +199,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         }
     }
 
-    private async Task<ConnectionCallResult> CallRunningAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken)
+    private async Task<ConnectionCallResult> CallRunningAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
     {
         ServerRun? run;
         await _reading.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -223,7 +224,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
         return run is null || !run.Started.IsCompletedSuccessfully || await run.Started.ConfigureAwait(false) is not null
             ? new ConnectionCallFailed(ConnectionCodes.NotRunning)
-            : await run.CallAsync(tool, version, input, cancellationToken).ConfigureAwait(false);
+            : await run.CallAsync(tool, version, input, refusal, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

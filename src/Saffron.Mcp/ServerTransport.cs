@@ -49,31 +49,27 @@ internal sealed class ServerTransport(Stream input, Stream output, TimeProvider 
     /// <summary>Writes one line whole, or none of it: a cancel stops the wait for its turn, not the writing.</summary>
     public async Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
     {
+        byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(message, Message), (byte)'\n'];
+        await _writing.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(message, Message), (byte)'\n'];
-            await _writing.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
+            if (_inputClosed)
             {
-                if (_inputClosed)
-                {
-                    throw new IOException("The server's input is closed.");
-                }
+                throw new IOException("The server's input is closed.");
+            }
 
-                // On another thread: a server that does not read can hold the write, and must not hold the library's reading.
-                await Task.Run(() => WriteAsync(line), CancellationToken.None).ConfigureAwait(false);
-            }
-            finally
-            {
-                _writing.Release();
-            }
+            // On another thread: a server that does not read can hold the write, and must not hold the library's reading.
+            await Task.Run(() => WriteAsync(line), CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
-            if (message is JsonRpcResponse or JsonRpcError)
-            {
-                _requests.Release();
-            }
+            _writing.Release();
+        }
+
+        // Only a reply that was written makes room: when one was not, the library tries another for the same request.
+        if (message is JsonRpcResponse or JsonRpcError)
+        {
+            _requests.Release();
         }
     }
 

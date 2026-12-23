@@ -55,6 +55,9 @@ public sealed record ConnectionDefinition(
 /// <param name="Line">Its line in the file, counted from 1; null when there is none.</param>
 public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
 {
+    /// <summary>One connection's name is no name, so the problem has no <see cref="Id"/>, though it is not one of the whole file.</summary>
+    public bool IsBadName { get; init; }
+
     /// <summary>Why, with each hidden character drawn as U+FFFD: a reason can repeat a little of the file's text.</summary>
     public string Reason { get; init; } = HiddenCharacters.Replace(Reason);
 }
@@ -70,5 +73,6 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
     public ConnectionDefinition? Find(string id) => Connections.FirstOrDefault(connection => string.Equals(connection.Id, id, StringComparison.Ordinal));
 
     /// <summary>Whether the file says why there is no <paramref name="id"/>: a problem of its own, or one of the whole file.</summary>
-    public bool Explains(string id) => Problems.Any(problem => problem.Id is null || string.Equals(problem.Id, id, StringComparison.Ordinal));
+    public bool Explains(string id) => Problems.Any(problem =>
+        problem.Id is null ? !problem.IsBadName : string.Equals(problem.Id, id, StringComparison.Ordinal));
 }

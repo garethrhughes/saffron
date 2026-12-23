@@ -103,7 +103,7 @@ composes it; the other heads get Core's `UnavailableConnectionServers`, which re
 
 **What stream B is given:** `IConnectionServers`. `OfferAsync(ids)` reads the file, starts what is not running and gives, for each
 connection, its tools (own name, offered name, description, schema, definition, version) or a code of `ConnectionCodes`, whose
-`Sentence` says it to the user. `CallAsync(id, tool, version, input)` gives
+`Sentence` says it to the user. `CallAsync(id, tool, version, input, refusal)` gives
 `ConnectionAnswer` (text, whether the tool failed, how much was cut), `ConnectionCallFailed(code)` or `ConnectionCallCancelled`. It knows
 nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The answer's text is not fenced.
 
@@ -153,6 +153,19 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *A folder* a server left without write rights is given them back before it is deleted; no link is followed.
 - *The watch* covers `~/.saffron` being made, or moved away and made again.
 
+**After the second security review:**
+
+- *A server's `PATH`* has no entry that is where agents write, or is reached through a link there, and no relative or empty one; with none
+  left it has no `PATH`. The rule for the program still reads the whole `PATH`, so the user is told `agents_can_change` and not that there
+  is no such program. A link in another folder of `PATH` that leads into a project is not looked for.
+- *A call's last check:* `refusal` is asked once the call has its place, just before it is sent, and can take time. It gives null, or the
+  code that is then the answer (`not_allowed` when the tool was turned off or the connection taken away), and nothing is sent. One that
+  throws refuses. A change to the file or the tool while it runs still counts.
+- *A bad name in the file* is a problem of its own (`IsBadName`), not one of the whole file, so it keeps no other connection's server.
+- *The library, 2.5.0*, read at the commit its assembly names: it connects a transport once for each client, also when it falls back to the
+  older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
+  room only for one that was written. `ServerTransportTests` holds this against the package.
+
 **What streams B and C must do** (from the security review):
 
 - B offers only what this exact agent, with its root, was granted; a tool that is off is left out.
@@ -160,12 +173,14 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
   bridge's own.
 - B applies V6's schema rules and a limit on the total size (the policy argument holds at most 128 KB), and never sends
   `tools/list_changed`.
+- B: the hub refuses any name that is not in this turn's table.
 - B writes the changelog entry: until an agent is offered a tool there is nothing to see.
-- C reads the grant and the switch again after the answer, just before sending; stores the call before it sends it; and sends exactly what
+- C reads the grant and the switch again after the answer, just before sending, as `CallAsync`'s `refusal`; stores the call before it sends it; and sends exactly what
   the card showed.
 - C fences the whole result, with `CutNotice` outside the fence.
-- C ties a thread's allowance to the connection, the tool and its `Definition`.
+- C ties a thread's allowance to the connection, the tool and its `Definition`. AC-10's "differs from when it was first seen" uses `Definition` too.
 - C never retries a call that was cut off.
+- 6b: `Definition` covers the names under `env` once their values can be entered.
 - Neither logs a problem's reason or gives it to an agent.
 
 **Known limits:** Saffron cannot tell what a program loads by itself, as `python -m x` does, nor what it reads from its own settings

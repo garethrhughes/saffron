@@ -349,6 +349,46 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         _fixture.Marks.Noted.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// What a server starts by a name of its own is not Saffron's to check, so it finds none in a folder agents write in: <c>uvx</c>, at
+    /// home in the user's own folder, took <c>python3</c> from a project's <c>.venv/bin</c>.
+    /// </summary>
+    [Fact]
+    public async Task A_program_a_server_starts_by_name_is_never_one_agents_can_change()
+    {
+        string project = Path.Combine(_fixture.Signals, "project");
+        string outside = Path.Combine(_fixture.Signals, "outside");
+        string link = Path.Combine(_fixture.Signals, "link");
+        foreach (string folder in new[] { project, outside })
+        {
+            Directory.CreateDirectory(folder);
+            string helper = Path.Combine(folder, "helper");
+            await File.WriteAllTextAsync(helper, "#!/bin/sh\necho " + Path.GetFileName(folder) + "\n", Token);
+            File.SetUnixFileMode(helper, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        Directory.CreateSymbolicLink(link, project);
+        _fixture.AgentFolderPaths.Add(project);
+        _fixture.Environment["PATH"] = $".:{project}:{link}::{outside}:/usr/bin:/bin";
+        await _fixture.StartAsync();
+
+        (await _fixture.AnswerAsync("runs", """{"name":"helper"}""")).ShouldBe("outside");
+        (await _fixture.FactsAsync()).GetProperty("environment").GetProperty("PATH").GetString().ShouldBe(outside + ":/usr/bin:/bin");
+    }
+
+    /// <summary>An empty <c>PATH</c> means the folder a program is in, so a server left with no entry is given none at all.</summary>
+    [Fact]
+    public async Task A_server_whose_every_path_entry_is_agents_has_no_path()
+    {
+        string project = Path.Combine(_fixture.Signals, "project");
+        Directory.CreateDirectory(project);
+        _fixture.AgentFolderPaths.Add(project);
+        _fixture.Environment["PATH"] = project;
+        await _fixture.StartAsync();
+
+        (await _fixture.FactsAsync()).GetProperty("environment").TryGetProperty("PATH", out _).ShouldBeFalse();
+    }
+
     // Infosec over stream A, F-3: a call is for the tool that was approved
 
     [Fact]
@@ -427,6 +467,61 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         (await waits).ShouldBe(new ConnectionCallFailed(code));
         (await Task.WhenAll(running)).ShouldAllBe(result => result is ConnectionAnswer);
+    }
+
+    /// <summary>A tool can be turned off while its call waits: the last word is asked for when the call has its place, not before.</summary>
+    [Fact]
+    public async Task A_call_that_waits_is_asked_about_again_just_before_it_is_sent()
+    {
+        string full = _fixture.Pipe("full");
+        string release = _fixture.Pipe("release");
+        await _fixture.StartAsync();
+        Task<ConnectionCallResult>[] running = [.. Enumerable.Range(0, 8).Select(_ => _fixture.CallAsync("hold"))];
+        await NamedPipe.ReadAsync(full, Token);
+        bool released = false;
+        List<bool> asked = [];
+        Task<ConnectionCallResult> waits = _fixture.CallAsync("echo", refusal: _ =>
+        {
+            asked.Add(Volatile.Read(ref released));
+            return Task.FromResult<string?>("turned_off");
+        });
+
+        Volatile.Write(ref released, true);
+        await NamedPipe.WriteAsync(release, "x", Token);
+
+        (await waits).ShouldBe(new ConnectionCallFailed("turned_off"));
+        asked.ShouldBe([true]);
+        await Task.WhenAll(running);
+        (await CallsSentAsync()).ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task A_last_check_that_fails_refuses_and_a_change_while_it_runs_counts()
+    {
+        await _fixture.StartAsync();
+
+        (await _fixture.CallAsync("echo", refusal: _ => throw new InvalidOperationException())).ShouldBe(new ConnectionCallFailed(ConnectionCodes.NotAllowed));
+        (await _fixture.CallAsync("echo", refusal: async _ =>
+        {
+            await _fixture.WriteAsync(_fixture.Connection("notes", "new"));
+            await _fixture.CallAsync("echo");
+            return null;
+        })).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+
+        (await CallsSentAsync()).ShouldBe(0);
+    }
+
+    /// <summary>One wrongly named connection says nothing of another that was deleted.</summary>
+    [Fact]
+    public async Task A_deleted_connections_server_ends_though_another_has_a_bad_name()
+    {
+        await _fixture.StartAsync();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        await _fixture.WriteAsync(_fixture.Connection("Not A Name"));
+
+        await server.EndedAsync(Patience.Limit);
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.Unknown);
     }
 
     // AC-16
