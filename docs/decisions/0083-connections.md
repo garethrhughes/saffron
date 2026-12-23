@@ -58,7 +58,8 @@ and any that was given a folder in one to work on, such as a git server pointed 
    plain forms, such as `npx -y <package> <folder>` and `node <script> <folder>`. Written in any other way, every folder in the command is
    refused as a program is, and no entry allows it. One exception: a launcher's name that is the value of `--language` or `--lang` is taken
    for a language.
-4. **It is checked at each start.** Taking a folder back ends a server that was started with it.
+4. **It is checked at each start.** Taking a folder back ends a server that was started with it. New calls are refused at once; a call already
+   running is let finish, for at most ten minutes, and the server ends with it.
 
 **Confirmed (owner, 2026-12-23).** The question that led to this amendment did not say what point 3 does. Told that an agent working in the
 project could, through files it puts there, get the server to reach other files or run a program as the user outside the sandbox, and

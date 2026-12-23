@@ -104,6 +104,8 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("file://{0}/project/data")]
     [InlineData("../../../project/data")]
     [InlineData("--dir=../../../project/data")]
+    [InlineData("--dir=../../../my project/a, b")]
+    [InlineData("--dir=../../../my project/a, b:/data")]
     [InlineData("{0}/project/data/")]
     [InlineData("{0}/my project/a, b")]
     [InlineData("{0}/project/data/c, d")]
@@ -112,6 +114,11 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("{0}/project/data:/data")]
     [InlineData("git+file://{0}/project/data")]
     [InlineData("type=bind,source={0}/project/data,target=/data")]
+    [InlineData("{0}/my project/a, b:/data")]
+    [InlineData("type=bind,source={0}/my project/a, b,target=/data")]
+    [InlineData("--dir={0}/project/data/c, d")]
+    [InlineData("-d{0}/project/data/c, d")]
+    [InlineData("--dir=-d{0}/project/data/c, d")]
     public void A_folder_among_the_arguments_is_refused_until_it_is_allowed(string argument)
     {
         Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
@@ -163,6 +170,8 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("tool={0}/project/data")]
     [InlineData("/usr/lib:{0}/my project/lib")]
     [InlineData("A=/usr/lib,{0}/my project/lib/x y")]
+    [InlineData("x:/nowhere,{0}/my project/lib,y")]
+    [InlineData("{0}/my project/a, b:{0}/project/tool")]
     [InlineData("{0}/project/data,x.js")]
     [InlineData("{0}/project/pipe")]
     public void A_file_or_what_is_not_there_yet_is_refused_whatever_is_allowed(string argument)
@@ -182,16 +191,19 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("git+file://{0}/my%20project@main")]
     [InlineData("git+file://{0}/my%20project#subdirectory=x")]
     [InlineData("git+file://localhost{0}/my%20project")]
+    [InlineData("git+file://{0}/my%20project?x=y")]
+    [InlineData("git+file://{0}/at%20@home")]
     [InlineData("GIT+FILE://{0}/project@v1.2")]
     [InlineData("git+file://{0}/home/code@main")]
     public void An_address_of_a_repository_in_one_is_a_folder_there(string argument)
     {
         Directory.CreateDirectory(Path.Combine(_root, "my project"));
+        Directory.CreateDirectory(Path.Combine(_root, "at @home"));
         string address = argument.Replace("{0}", _root, StringComparison.Ordinal);
 
         Check(_outside, [address]).ShouldBe(ConnectionCodes.FolderNotAllowed);
-        Check(_outside, [address], _root + "/project", _root + "/my project").ShouldBeNull();
-        Check(Script("home/bin/uvx", "#!/bin/sh"), ["--from", address, "x"], _root + "/project", _root + "/my project").ShouldBe(ConnectionCodes.FolderMayBeCode);
+        Check(_outside, [address], _root + "/project", _root + "/my project", _root + "/at @home").ShouldBeNull();
+        Check(Script("home/bin/uvx", "#!/bin/sh"), ["--from", address, "x"], _root + "/project", _root + "/my project", _root + "/at @home").ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
     /// <summary>A folder beside a project, whose name begins as the project's does, is not in it.</summary>
@@ -268,6 +280,15 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("uvx", "--directory", "{0}", "tool")]
     [InlineData("uvx", "python@3.12", "{0}")]
     [InlineData("uv", "--directory", "{0}", "run", "server.py")]
+    [InlineData("uv", "--directory={0}", "run", "server.py")]
+    [InlineData("uv", "--directory", "/usr/lib", "--cache-dir", "/x", "run", "server.py", "{0}")]
+    [InlineData("uv", "--directory", "/usr/lib", "sync", "{0}")]
+    [InlineData("uv", "--directory", "{0}")]
+    [InlineData("mcp-proxy", "{0}", "uv", "tool", "run", "--from={0}", "uv", "--directory")]
+    [InlineData("npx", "--registry=http://localhost", "server", "{0}")]
+    [InlineData("deno", "run", "--allow-read={0}", "{0}")]
+    [InlineData("deno", "run", "--allow-read", "{0}")]
+    [InlineData("npm", "exec", "deno", "run", "--allow-read={0}", "x")]
     [InlineData("uv", "run", "--project", "{0}", "server.py")]
     [InlineData("uv", "run", "{0}")]
     [InlineData("uv", "tool", "run", "--from", "{0}", "tool")]
@@ -348,11 +369,18 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("npx", "--yes", "server@1.2.3", "--root", "{0}")]
     [InlineData("npx", "-y", "--package", "server", "server-bin", "{0}")]
     [InlineData("npx", "-y", "--", "server", "{0}")]
+    [InlineData("npx", "--", "--odd", "{0}")]
     [InlineData("uvx", "mcp-server-git", "--repository", "{0}")]
     [InlineData("uvx", "--from", "mcp-server-git", "mcp-server-git", "--repository={0}")]
     [InlineData("uvx", "--python", "3.12", "mcp-server-git", "{0}")]
     [InlineData("uv", "tool", "run", "mcp-server-git", "{0}")]
     [InlineData("uv", "run", "--directory", "/usr/lib", "server.py", "{0}")]
+    [InlineData("uv", "--directory", "/usr/lib", "run", "server.py", "{0}")]
+    [InlineData("uv", "--directory=/usr/lib", "run", "server.py", "{0}")]
+    [InlineData("uv", "--project", "/usr/lib", "tool", "run", "server", "{0}")]
+    [InlineData("uvx", "--refresh", "server", "{0}")]
+    [InlineData("npx", "--quiet", "--prefer-offline", "server", "{0}")]
+    [InlineData("deno", "run", "--allow-read={0}", "/usr/lib/server.ts")]
     [InlineData("pnpm", "dlx", "server", "{0}")]
     [InlineData("bunx", "server", "{0}")]
     [InlineData("bun", "run", "/usr/lib/server.ts", "{0}")]
@@ -401,6 +429,41 @@ public sealed class ProgramRuleTests : IDisposable
         Check(_outside, ["--root", project, "node", project]).ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
+    /// <summary>A folder is no program, whatever its name: one that is called as a launcher is says nothing about what comes after it.</summary>
+    [Theory]
+    [InlineData("go")]
+    [InlineData("node")]
+    [InlineData("env")]
+    [InlineData("time")]
+    [InlineData("go stuff")]
+    [InlineData("make it")]
+    public void A_folder_with_a_launchers_name_can_be_allowed(string name)
+    {
+        string own = Directory.CreateDirectory(Path.Combine(_root, "code", name)).FullName;
+        string other = Directory.CreateDirectory(Path.Combine(_root, "code", "other")).FullName;
+
+        foreach (string[] arguments in new string[][] { [own, other], ["--root=" + own, other], ["--root", own, "-v", other], [other + ":" + own, other], [own + ":/data", other] })
+        {
+            Check(_outside, arguments).ShouldBe(ConnectionCodes.FolderNotAllowed);
+            Check(_outside, arguments, own, other).ShouldBeNull();
+        }
+
+        // It is still the code of a launcher that is given it, and a launcher beside it still counts.
+        Check(Script("home/bin/node", "#!/bin/sh"), [own], own).ShouldBe(ConnectionCodes.FolderMayBeCode);
+        Check(_outside, [own, "node", other], own, other).ShouldBe(ConnectionCodes.FolderMayBeCode);
+        Check(_outside, ["--command=node " + own], own).ShouldBe(ConnectionCodes.FolderMayBeCode);
+    }
+
+    /// <summary>A version manager's <c>node</c> is a link to the manager, which is no launcher by its own name.</summary>
+    [Fact]
+    public void A_launcher_that_is_a_link_to_a_version_manager_is_known_by_its_own_name()
+    {
+        string shim = Path.Combine(_root, "home", "bin", "node");
+        File.CreateSymbolicLink(shim, Script("home/bin/mise", "#!/bin/sh"));
+
+        Check(shim, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.FolderMayBeCode);
+    }
+
     /// <summary>A launcher is known by what a link to it leads to as well.</summary>
     [Fact]
     public void A_launcher_under_another_name_is_known()
@@ -411,7 +474,7 @@ public sealed class ProgramRuleTests : IDisposable
         Check(link, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.FolderMayBeCode);
     }
 
-    private AgentFolders Agents => new(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "gone")]);
+    private AgentFolders Agents => new(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "at @home"), Path.Combine(_root, "code"), Path.Combine(_root, "gone")]);
 
     private static Func<string, string, FileOpening> Open => new StatxFileIdentityReader().OpenRegularFile;
 

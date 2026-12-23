@@ -176,19 +176,22 @@ through such a folder: "Yes, when I approve"):
   program, a script, a file and a path that is not there.
 - *`Launchers`* names the interpreters, package runners and build tools, and the plain form of a few: `npx -y <package> …`,
   `uvx --from <package> <command> …`, `node <script> …`, `python -m <module> …`. What follows the package or the script can be allowed.
-  With any option not listed there, every folder in the command is refused and can't be allowed: the command has to be written in a plain
-  form (`uv --directory <x> run` as `uv run --directory <x>`). So it is for a tool with no plain form: `npm`, `cargo`, `dotnet`, `dnx`,
+  `uv --directory <x> run …` is read too, with `<x>` as code, and `deno run --allow-read=<folder> <script>` can be allowed. With any other
+  option, every folder in the command is refused and can't be allowed: the command has to be written in a plain form. Refused on
+  purpose is `--registry=…`, which chooses where the code comes from. The same goes for a tool with no plain form: `npm`, `cargo`, `dotnet`, `dnx`,
   `go`, `make`, `dx`, `pnx`, `pkgx`, and plain `uv`, `bun` and `deno`.
 - *A launcher named among another program's arguments* counts too, except as the value of `--language` or `--lang`. When it is in one
-  argument with more words (`--command "npx -y"`), every argument after it may be code.
+  argument with more words (`--command "npx -y"`), every argument after it may be code. A folder is no launcher, whatever its name
+  (`~/code/go`).
 - *Where the entries come from:* each tool's own documentation, help or source. Not checked, as none was at hand: that `zsh`, `ksh`,
   `mksh`, `ash` and `doas` run the file or command that is their first word. No option of theirs is read, so with one, everything is refused.
 - *A repository's address* (`git+file://…`) is decoded and read as the folder it names. One below a project with a revision after
   it (`git+file:///project/repo@main`) is refused and can't be allowed. A path with a space in it is found inside a list too.
-- *An argument with several paths* (`/project:/data`) needs an entry for each folder. One that ends in the path of a folder there, spaces
-  included, is that folder. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
+- *An argument with several paths* (`/project:/data`) needs an entry for each folder. A path that is there is taken whole, with the spaces and
+  commas in it, up to 32 of them; one with more is refused. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
   file of that name, the next start is refused.
 - *Taking a folder back* ends the server only if it was started with it. Writing the entry in another way counts as taking it back.
+  New calls are refused at once, and the server ends when a call already running does, within ten minutes.
 
 **What 6b must do** (from the security review): once a value can be entered for a name under `env:`, one that leads into a folder agents
 can change goes through `ProgramRule` as code, since `PYTHONPATH` or `NODE_OPTIONS` there would run an agent's file.

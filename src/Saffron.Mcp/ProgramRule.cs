@@ -25,8 +25,10 @@ internal static class ProgramRule
     private const int LongestName = 255;
     private const int LongestPath = 4096;
 
+    /// <summary>As many separators as are looked past for the end of a path that is there. A path with more in it is not seen whole, and refused.</summary>
+    private const int MostCuts = 32;
+
     private static readonly char[] Between = ['=', ',', ':', ';', '"', '\'', ' ', '\t', '\r', '\n'];
-    private static readonly char[] BetweenFolders = [':', ','];
 
     /// <param name="allowed">The folders the user lets this server be given, and no other: not one that holds or is in one of them.</param>
     /// <param name="folder">The folder the server is started in, for a relative path.</param>
@@ -44,11 +46,12 @@ internal static class ProgramRule
         List<string> elsewhere = [program];
         List<string> granted = [];
         string? refusal = null;
-        bool[] code = Launchers.CodeArguments(program, arguments);
+        (string Without, IReadOnlyList<string> There)[] read = [.. arguments.Select(argument => TakenApart(argument, folder))];
+        bool[] code = Launchers.CodeArguments(program, arguments, [.. read.Select(one => one.Without)]);
         ILookup<string?, string> entries = allowed.ToLookup(agents.FolderWithin, StringComparer.Ordinal);
         for (int index = 0; index < arguments.Count; index++)
         {
-            foreach (string named in PathsInArgument(arguments[index], folder, path, agents))
+            foreach (string named in read[index].There.Concat(PathsIn(read[index].Without, folder, path, agents)))
             {
                 if (!agents.Reach(named))
                 {
@@ -107,30 +110,60 @@ internal static class ProgramRule
     }
 
     /// <summary>
-    /// The paths <paramref name="argument"/> can be read as. When it ends in the path of a folder of theirs, spaces and commas included, that
-    /// is the reading, and only what is before it is taken apart.
+    /// <paramref name="argument"/> without the paths in it that are there, each taken whole with the spaces and commas in it, and those paths.
+    /// A <c>/</c> stands where a folder was, so that what is beside it stays apart.
     /// </summary>
-    private static IEnumerable<string> PathsInArgument(string argument, string folder, string? path, AgentFolders agents)
+    private static (string Without, IReadOnlyList<string> There) TakenApart(string argument, string folder)
     {
-        foreach (string whole in new[] { argument, FromSlash(argument), AfterEquals(argument), FromSlash(AfterEquals(argument)) })
+        StringBuilder rest = new();
+        List<string> there = [];
+        int start = 0;
+        while (start < argument.Length)
         {
-            if (AsPath(whole) is string named && named.Contains('/', StringComparison.Ordinal) && agents.FolderWithin(Path.Combine(folder, named)) is not null)
+            int next = argument.IndexOfAny(Between, start);
+            int slash = argument.IndexOf('/', start, (next < 0 ? argument.Length : next) - start);
+            int end = LongestThere(argument, start, folder);
+            if (end < 0 && slash > start)
             {
-                return PathsIn(argument[..^whole.Length], folder, path, agents).Append(Path.Combine(folder, named));
+                // After an option of one letter, as in -d/path.
+                rest.Append(argument, start, slash - start);
+                start = slash;
+                end = LongestThere(argument, start, folder);
+            }
+
+            if (end >= 0)
+            {
+                string path = Path.Combine(folder, argument[start..end]);
+                there.Add(path);
+                rest.Append(Directory.Exists(path) ? "/" : argument[start..end]);
+                next = end < argument.Length ? end : -1;
+                start = end;
+            }
+
+            int after = next < 0 ? argument.Length : next + 1;
+            rest.Append(argument, start, after - start);
+            start = after;
+        }
+
+        return (rest.ToString(), there);
+    }
+
+    /// <summary>Where the longest path that is there and begins at <paramref name="start"/> ends; -1 when none does.</summary>
+    private static int LongestThere(string text, int start, string folder)
+    {
+        int longest = -1;
+        int end = start;
+        for (int cuts = 0; cuts < MostCuts && end < text.Length; cuts++)
+        {
+            end = text.IndexOfAny(Between, end + 1);
+            end = end < 0 ? text.Length : end;
+            if (Path.Exists(Path.Combine(folder, text[start..end])))
+            {
+                longest = end;
             }
         }
 
-        return PathsIn(argument, folder, path, agents).SelectMany(named => FoldersOfAList(named, agents));
-    }
-
-    /// <summary>
-    /// The folders in <paramref name="path"/> when it is not there itself and is several of them, as <c>/project:/data</c>; otherwise it
-    /// alone. A single path that is not there stays one: an agent could make it.
-    /// </summary>
-    private static string[] FoldersOfAList(string path, AgentFolders agents)
-    {
-        string[] parts = [.. path.Split(BetweenFolders, StringSplitOptions.RemoveEmptyEntries).Where(Path.IsPathRooted)];
-        return parts.Length > 0 && agents.Reach(path) && !Path.Exists(path) ? parts : [path];
+        return longest;
     }
 
     /// <summary>
@@ -182,14 +215,13 @@ internal static class ProgramRule
         }
     }
 
-    /// <summary>What a <c>file:</c> address in <paramref name="text"/> leads to, a repository's <c>git+file:</c> included: decoded, with and without what may follow the path.</summary>
+    /// <summary>What a <c>file:</c> address in <paramref name="text"/> leads to, a repository's <c>git+file:</c> included: decoded, without a <c>#</c> or <c>?</c> part, and with and without a revision.</summary>
     private static IEnumerable<string> PathsOfAddress(string text)
     {
         const string Scheme = "file://";
         int at = text.IndexOf(Scheme, StringComparison.OrdinalIgnoreCase);
-        string address = at < 0 ? string.Empty : FromSlash(text[(at + Scheme.Length)..]);
-        string bare = address.Split('#', '?')[0];
-        return new[] { address, bare, bare.LastIndexOf('@') is > 0 and int revision ? bare[..revision] : bare }
+        string bare = at < 0 ? string.Empty : FromSlash(text[(at + Scheme.Length)..]).Split('#', '?')[0];
+        return new[] { bare, bare.LastIndexOf('@') is > 0 and int revision ? bare[..revision] : bare }
             .Select(Uri.UnescapeDataString).Distinct(StringComparer.Ordinal).Where(one => AsPath(one) is not null);
     }
 
