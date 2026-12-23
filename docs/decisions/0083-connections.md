@@ -34,6 +34,15 @@ allowed and how to sign in were open.
    ([0024](0024-bridge-and-hub-protocol.md)).
 9. **Four parts:** 6a the engine and local servers, 6b the screen and project files, 6c web servers and import, 6d sign-in.
 
+## Amendment: a project's workflow always asks (2026-12-23)
+
+Decided by the owner (Gareth Hughes, 2026-12-23): "Always ask me". Found by infosec over stream B of 6a (M-1).
+
+A workflow in a repository can name one of the user's own or Saffron's agents. The agent has the connections it was given, but the
+repository writes its task. So in such a workflow every call of a connection's tool asks and shows exactly what would be sent, also for a tool
+on Allow, and no allowance for the thread skips the question. Off stays off. A workflow whose origin can't be read counts as the project's.
+It adds to points 3 and 5.
+
 ## Consequences
 
 - **Positive:** the switches hold for every provider; a cloned repository can start nothing.

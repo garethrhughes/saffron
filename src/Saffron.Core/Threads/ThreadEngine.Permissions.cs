@@ -1043,7 +1043,7 @@ internal sealed partial class ThreadEngine
             engine.CheckFileAsync(entry, turn, granted, stepExecutionId, request, path, cancellationToken);
 
         public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken) =>
-            engine.CallConnectionToolAsync(connections, request, cancellationToken);
+            engine.CallConnectionToolAsync(entry, turn, stepExecutionId, connections, request, cancellationToken);
 
         public void DropConnectionTools(IReadOnlyCollection<string> names) => connections.Drop(names);
 

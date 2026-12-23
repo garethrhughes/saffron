@@ -47,7 +47,9 @@ connections:
 
 **What an agent is offered**
 - **AC-1** An agent named in `agents` is offered the connection's tools that are not `off`; every other agent, the title and commit
-  message calls and `command-finder` are offered none. In a workflow each step's own agent counts.
+  message calls and `command-finder` are offered none. In a workflow each step's own agent counts. In a workflow that comes from a
+  project such an agent keeps its connections, but every call asks, also of a tool on `allow`; `off` stays off (owner, 2026-12-23, "Always ask
+  me"; ADR 0083's amendment).
 - **AC-2** A repository's agent with the name of a granted one is offered nothing.
 - **AC-3** Tools are named by V6's rule (`<id>__<tool>`, 107 characters at most). The hub keeps the table; two that end up equal are
   both left out.
@@ -184,6 +186,19 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - 6b: `Definition` covers the names under `env` once their values can be entered.
 - Neither logs a problem's reason or gives it to an agent.
 
+**And, for C** (from the security review of stream B):
+
+- In a project's workflow every call asks (ADR 0083's amendment). The table gives the switch already worked out; a switch read again goes
+  through `ConnectionGrant.Effective` too. No thread allowance skips the question there, and none is offered on that card.
+- Read the grant again for `ConnectionGrant.Agent`, never for the thread's agent of the moment, which can be the next step's.
+- A connection's tool never goes in `granted` and never gets the effect Reads or Writes: `PermissionEngine` allows those without asking.
+  Today's effect, Other, is denied there.
+- A workflow's steps share a turn. Under the thread's lock, check that the turn is the current one, not cancelled, and the thread not deleted;
+  and honour the call's own token.
+- Show, store and send the bridge's `InputJson` (`ConnectionToolCall`), never the stream's copy, which can differ.
+- `tool_call` has the verdict `allowed` for a refused call, and no `decision` event is written yet: C writes one.
+- `refusal` returns null or one of `ConnectionCodes`, nothing else.
+
 **Known limits:** Saffron cannot tell what a program loads by itself, as `python -m x` does, nor what it reads from its own settings
 (R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
@@ -197,10 +212,14 @@ fixed sentence, until stream C.
 - *Who* (`ThreadEngine.Connections.cs`, `TurnConnections.GrantedTo`): an agent is its name and the root its copy came from. With no
   agent it is the assistant. A project's agent, `command-finder` and an agent whose copy can't be read have none. The title and commit
   message calls carry none.
+- *Whose workflow:* the table keeps the agent the tools were offered to and whether the workflow came from the project (`ConnectionGrant`), and
+  holds `ask` for `allow` there.
 - *Before the CLI starts* (`TurnConnections.Choose`): `OfferAsync` for the granted ids only; without one no server is asked and the turn
   is as before. Left out and counted: a schema or name no runtime takes, two equal names (one that is off counts for this), a name of the
-  bridge's own, a schema nested deeper than 32, and what is past 500 tools or 256 KiB of names, descriptions and schemas in a turn. 500 of the
+  bridge's own, a schema nested deeper than 32 or with a hidden character anywhere in it, and what is past 500 tools or 256 KiB of names, descriptions and schemas in a turn. 500 of the
   longest names keep the policy argument under Linux's 128 KB. A tool that is off is left out and not counted.
+- *Hidden characters* in a description become U+FFFD (a line end and a tab stay; `\r\n` becomes `\n`). `Definition` stays that of the server's
+  own text. In a schema one can't be replaced without changing a name or value, so the tool is left out; this also takes out a schema with a joined emoji.
 - *What the thread says* is an event, `connection_left_out` (the connection's id, a code, a number), and one row. A connection that was
   late or failed is said every turn. Tools left out, and a file with a problem, are said once in a thread until that changes, or Saffron
   is restarted. The file's line is only for an agent that could have a connection.
@@ -215,8 +234,8 @@ fixed sentence, until stream C.
 - *An input* with a key twice, half a character, or that is not an object is refused before Core is asked.
 - *Logs:* counts, bytes, codes and times (events 1310 to 1312, 4027).
 
-**The seam for stream C:** `ThreadEngine.DecideConnectionCallAsync(ConnectionToolCall)`: the call's id, the `ConnectionTool` (connection,
-tool, definition, version), the switch as the turn began and the exact input. It is the only place that would call `CallAsync`.
+**The seam for stream C:** `ThreadEngine.DecideConnectionCallAsync(entry, turn, stepExecutionId, grant, call)`: whose turn it was, the call's id, the `ConnectionTool` (connection,
+tool, definition, version), the switch as it counted when the turn began and the exact input. It is the only place that would call `CallAsync`.
 
 **Provisional words:** DQ-289 "Connection notes left out." and the code's sentence; DQ-290 "Connection notes: 2 of its tools aren't offered.";
 DQ-291 "The connections file has a problem, so a connection may be missing."; DQ-292 "Saffron can't use a connection's tools yet. Nothing was

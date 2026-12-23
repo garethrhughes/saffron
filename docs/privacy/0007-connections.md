@@ -8,15 +8,19 @@
 ## What changes
 
 An agent can call MCP servers the user connects. What it sends reaches that server, and what comes back is stored in the thread
-and goes to the model's provider. In 6a's stream B the agent is offered the tools and no call is made yet; the rest of the table is the design.
+and goes to the model's provider. In 6a's stream B the agent is offered the tools. Every call is
+still refused and nothing reaches a server, but a refused call's input is already stored in the thread, as every tool call's is. A result, and all
+that is about keys and web servers, is the design.
 
 ## Data
 
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
-| A call's input | confidential | the agent | to use the tool | the user; the server called, and whoever runs it | event in `saffron.db`; the server's own rules | with the thread; at the server, its own rules | Ask me shows the exact input first; never logged |
+| A call's input, a refused call's too | confidential | the agent | to use the tool | the user; the model provider, whose model wrote it; the server called, and whoever runs it, unless refused | event in `saffron.db`; the CLI's session files; the server's own rules | with the thread; at the server, its own rules | Ask me shows the exact input first; never logged |
 | A call's result, such as the user's notes | confidential; can be pii | the server | the agent's work | the user; the agent; the model provider | event in `saffron.db` | with the thread | cut at a size limit; never logged |
-| A server's names, descriptions and schemas for its tools | confidential | the server | so the agent knows the tools | the user; the agent; the model provider | memory, for the turn | the turn; at the provider, its own rules | caps on size; never in a log or event but for the name of a tool that was called |
+| A connection's id and its tools' names, descriptions and input schemas | confidential | the user's file; the server | so the agent knows the tools | the user; the agent; the model provider | memory; the CLI's session files on this computer; sent to the model provider (Anthropic) with each turn that is offered them | in the CLI's session files until the thread is deleted. Once a tool has been used, the CLI goes on sending its description in that thread's later turns, also after the connection or the grant is taken away (spike V6). At the provider, its own rules | caps on size; hidden characters in a description replaced; never in a log |
+| The offered names, which hold the connection's id and the tool's name | internal | the user's file; the server | the CLI allows a tool by its name | **any account on this computer**, as a process's arguments can normally be read | the CLI's `--settings` argument | while the turn's CLI runs | no description, schema, input or secret is in it |
+| A connection a turn went without: its id, a code, how many tools (`connection_left_out`) | internal | Saffron; the user's file | so the user knows an agent went without it | the user | event in `saffron.db` | with the thread | nothing the server wrote; the log has the code and number, not the id |
 | Connection definitions and switches | confidential | the user | to start a server and gate its tools | the user; for a project's file, anyone the project is shared with | `.saffron/connections.yml`, `~/.saffron/connections.yml` | until removed | no secret in them |
 | Keys, environment values, sign-in tokens | confidential | the user; the server's sign-in | to be let in | the user; the server they belong to | OS keychain | until Remove, Disconnect or Replace | never in a file, log, event or process argument |
 | The user's IP address and Saffron's name as a client | internal | the connection itself | needed to connect | a web server's operator | the server's own rules | the server's own rules | only servers the user added or accepted |
@@ -39,7 +43,8 @@ and goes to the model's provider. In 6a's stream B the agent is offered the tool
 - **See it:** each call and its result in the thread.
 - **Export it:** no export of a thread exists yet (R-013).
 - **Correct it:** at the server that holds it.
-- **Delete it:** deleting the thread; Remove or Disconnect for keys. Saffron cannot delete what a server kept.
+- **Delete it:** deleting the thread; Remove or Disconnect for keys. Saffron cannot delete what a server kept. Taking a connection away
+  does not take its tools' descriptions out of a thread that used them; deleting the thread does.
 
 ## Harms to individuals
 
@@ -57,7 +62,8 @@ and goes to the model's provider. In 6a's stream B the agent is offered the tool
 
 ## Processors and transfers
 
-Each server the user connects, wherever it is; and the model's provider, which already receives tool results.
+Each server the user connects, wherever it is; and the model's provider, which already receives tool results and now
+also the tools' names, descriptions and input schemas.
 
 ## Applicable regimes and lawful basis
 
@@ -65,10 +71,13 @@ legal review needed
 
 ## Residual risk and decision
 
-- **Residual risk:** a tool on Allow sends without being seen, and a local server can do what the user can (R-092, R-093).
+- **Residual risk:** a tool on Allow sends without being seen (never in a project's workflow, which always asks), and a local server can do what the user can (R-092, R-093).
 - **Decision:** proceed with conditions
 - **Conditions:** infosec reviews every part; the canary test ships with 6a; the inventory is updated as each part is built.
 - **Decided by:** Gareth Hughes, 2026-12-23 ("Yes. Those are fine"). They answered C-1 to C-4 the same day.
+- **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): the tools' names, descriptions and input schemas go to Anthropic, and a used
+  tool's description can keep being sent in that thread after the connection is removed.
+- **Added after that and not put to the owner:** the offered names in the CLI's process argument.
 
 ## Review
 

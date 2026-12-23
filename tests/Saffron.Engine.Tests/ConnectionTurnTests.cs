@@ -298,6 +298,38 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         view.Items.OfType<ToolCallItem>().ShouldAllBe(call => call.Status == ToolCallStatus.Denied);
     }
 
+    /// <summary>
+    /// Infosec over stream B, L-2 and M-1 (ADR 0083's amendment, "Always ask me"): a call is decided on the agent whose turn was offered the
+    /// tool, and a tool on Allow asks where the repository wrote the workflow, and so the agent's task. The log's line of the refusal says
+    /// what the decision is given.
+    /// </summary>
+    [Theory]
+    [InlineData("reviewer", null, "Allow", "Home", false)]
+    [InlineData("reviewer", "home", "Allow", "Home", false)]
+    [InlineData("reviewer", "project", "Ask", "Home", true)]
+    [InlineData("shipped", "home", "Allow", "Saffron", false)]
+    [InlineData("shipped", "project", "Ask", "Saffron", true)]
+    [InlineData(null, null, "Allow", "Assistant", false)]
+    public async Task A_projects_workflow_always_asks_and_any_other_call_has_the_files_switch(string? agent, string? workflow, string set, string granted, bool fromProject)
+    {
+        Connections(("notes", "[assistant, home:reviewer, saffron:shipped]\n    tools:\n      find: allow\n      gone: off"));
+        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "gone")], null);
+        if (workflow is not null)
+        {
+            WorkflowFiles.Workflow(workflow == "home" ? HomeRoot : Path.Combine(Project, AppIdentity.ProjectFolderName), "flow", "Flow", agent!);
+        }
+
+        await StartAsync();
+        FakeTurn turn = new FakeTurn().Session().CallConnection("c1", "notes__find", "{}", _replies);
+        await RunAsync((agent is null ? turn : turn.Emit(new OutputReturned(Done))).Emit(new TurnCompleted()), workflow is null ? agent : "workflow:flow");
+        await _fixture.CloseAsync();
+
+        Offered().ShouldBe(["notes__find"]);
+        _replies.ShouldHaveSingleItem().Text.ShouldBe(Refusal);
+        string log = string.Concat(Directory.EnumerateFiles(_fixture.LogDirectory).Select(File.ReadAllText));
+        log.ShouldContain($"\"Switch\":\"{set}\",\"InputCharacters\":2,\"Granted\":\"{granted}\",\"FromProjectWorkflow\":{(fromProject ? "true" : "false")}");
+    }
+
     // --- hostile text
 
     /// <summary>AC-3: what a server wrote goes to the model as a tool's definition and is in no event, no log and no file; its tool's name in no log.</summary>

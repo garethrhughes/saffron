@@ -48,20 +48,20 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task<ConnectionToolTable> OfferConnectionsAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId)
     {
-        ConnectionAgent? agent;
+        ConnectionGrant? grant;
         lock (entry.Gate)
         {
-            agent = ConnectionAgentOf(entry);
+            grant = ConnectionAgentOf(entry) is ConnectionAgent agent ? new ConnectionGrant(agent, entry.Workflow is { From: not (AgentOrigin.EveryProject or AgentOrigin.Saffron) }) : null;
         }
 
-        if (agent is null || ConnectionDefinitions is not ConnectionsStore definitions)
+        if (grant is null || ConnectionDefinitions is not ConnectionsStore definitions)
         {
-            return new ConnectionToolTable([]);
+            return ConnectionToolTable.None;
         }
 
         long started = time.GetTimestamp();
         ConnectionsRead read = await definitions.ReadAsync(turn.Token).ConfigureAwait(false);
-        IReadOnlyList<ConnectionDefinition> granted = TurnConnections.GrantedTo(read, agent);
+        IReadOnlyList<ConnectionDefinition> granted = TurnConnections.GrantedTo(read, grant.Agent);
         IReadOnlyList<ConnectionOffer> offers = granted.Count == 0 ? [] : await ConnectionServers.OfferAsync([.. granted.Select(connection => connection.Id)], turn.Token).ConfigureAwait(false);
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose(granted, offers);
         if (read.Problems.Count > 0 && !read.IsMissing)
@@ -77,7 +77,7 @@ internal sealed partial class ThreadEngine
         }
 
         await NoteLeftOutAsync(entry, granted, left, stepExecutionId).ConfigureAwait(false);
-        return new ConnectionToolTable(tools);
+        return new ConnectionToolTable(tools, grant);
     }
 
     /// <summary>
@@ -115,26 +115,30 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>A call of a connection's tool: only by a name in this turn's table (AC-3), which says what it is; nothing is read out of the name.</summary>
-    private ValueTask<CommandReply> CallConnectionToolAsync(ConnectionToolTable table, PermissionRequest request, CancellationToken cancellationToken) =>
-        table.Find(request.Tool) is OfferedConnectionTool offered
-            ? DecideConnectionCallAsync(new ConnectionToolCall(request.CallId, offered.Tool, offered.Switch, request.InputJson), cancellationToken)
+    private ValueTask<CommandReply> CallConnectionToolAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, ConnectionToolTable table, PermissionRequest request, CancellationToken cancellationToken) =>
+        table.Find(request.Tool) is OfferedConnectionTool offered && table.Grant is ConnectionGrant grant
+            ? DecideConnectionCallAsync(entry, turn, stepExecutionId, grant, new ConnectionToolCall(request.CallId, offered.Tool, offered.Switch, request.InputJson), cancellationToken)
             : ValueTask.FromResult(new CommandReply(PermissionMessages.NotGranted, IsError: true, Allowed: false));
 
     /// <summary>
     /// The one place a connection's tool is called from: stream C puts the decision, its stored record and then
-    /// <see cref="IConnectionServers.CallAsync"/> here (feature 0039, AC-7 to AC-12), with the thread, turn and step it will need. Until then
-    /// every call is refused, whatever its switch, and no server is asked.
+    /// <see cref="IConnectionServers.CallAsync"/> here (feature 0039, AC-7 to AC-12). Until then every call is refused, whatever its switch, and
+    /// no server is asked.
     /// </summary>
-    private ValueTask<CommandReply> DecideConnectionCallAsync(ConnectionToolCall call, CancellationToken cancellationToken)
+    /// <param name="grant">Whose turn was offered the tool. Never <paramref name="entry"/>'s agent of the moment, which can be the next step's.</param>
+    private ValueTask<CommandReply> DecideConnectionCallAsync(
+        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, ConnectionGrant grant, ConnectionToolCall call, CancellationToken cancellationToken)
     {
+        // Stream C writes the decision with the first three: a workflow's steps share a turn, so all of them are needed.
+        _ = (entry, turn, stepExecutionId);
         cancellationToken.ThrowIfCancellationRequested();
-        ConnectionCallRefused(logger, call.Switch, call.InputJson.Length);
+        ConnectionCallRefused(logger, call.Switch, call.InputJson.Length, grant.Agent.Root ?? (object)"Assistant", grant.FromProjectWorkflow);
         return ValueTask.FromResult(new CommandReply(ConnectionCallsNotYet, IsError: true, Allowed: false));
     }
 
     /// <summary>What a decision about one call is made on.</summary>
     /// <param name="Tool">The connection, the server's name for the tool, its definition and its version, as offered to this turn.</param>
-    /// <param name="Switch">As the file was when the turn began; it can have changed since.</param>
+    /// <param name="Switch">What the file's meant for this turn as it began (<see cref="ConnectionGrant.Effective"/>); the file can have changed since.</param>
     /// <param name="InputJson">Exactly what the agent gave and what would be sent: a JSON object with no key twice.</param>
     private sealed record ConnectionToolCall(string CallId, ConnectionTool Tool, ConnectionSwitch Switch, string InputJson)
     {
@@ -149,6 +153,6 @@ internal sealed partial class ThreadEngine
     [LoggerMessage(EventId = 1311, Level = LogLevel.Information, Message = "A connection or its tools left out of the turn: {Code}, {Tools} tools")]
     private static partial void ConnectionLeftOutOfTurn(ILogger logger, string code, int tools);
 
-    [LoggerMessage(EventId = 1312, Level = LogLevel.Information, Message = "Connection tool call refused, switch {Switch}, input {InputCharacters} characters")]
-    private static partial void ConnectionCallRefused(ILogger logger, ConnectionSwitch @switch, int inputCharacters);
+    [LoggerMessage(EventId = 1312, Level = LogLevel.Information, Message = "Connection tool call refused, switch {Switch}, input {InputCharacters} characters, granted to {Granted}, project workflow {FromProjectWorkflow}")]
+    private static partial void ConnectionCallRefused(ILogger logger, ConnectionSwitch @switch, int inputCharacters, object granted, bool fromProjectWorkflow);
 }

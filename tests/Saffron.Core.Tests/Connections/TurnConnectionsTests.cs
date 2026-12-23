@@ -201,7 +201,11 @@ public sealed class TurnConnectionsTests
     {
         OfferedConnectionTool one = new(Tool("a", "one"), ConnectionSwitch.Allow);
         OfferedConnectionTool two = new(Tool("a", "two"), ConnectionSwitch.Ask);
-        ConnectionToolTable table = new([one, two]);
+        ConnectionGrant grant = new(ConnectionAgent.Assistant, FromProjectWorkflow: false);
+        ConnectionToolTable table = new([one, two], grant);
+
+        table.Grant.ShouldBe(grant);
+        ConnectionToolTable.None.Grant.ShouldBeNull();
 
         table.Offered.Select(tool => (tool.Name, tool.Description)).ShouldBe([("a__one", "What it does"), ("a__two", "What it does")]);
         table.Find("a__one").ShouldBe(one);
@@ -213,6 +217,48 @@ public sealed class TurnConnectionsTests
         table.Find("a__one").ShouldBeNull();
         table.Find("a__two").ShouldBe(two);
         table.Offered.Select(tool => tool.Name).ShouldBe(["a__two"]);
+    }
+
+    /// <summary>ADR 0083's amendment (owner, "Always ask me"): the table of a step of a project's workflow has no tool on Allow; one on Off is never on.</summary>
+    [Theory]
+    [InlineData(true, ConnectionSwitch.Allow, ConnectionSwitch.Ask)]
+    [InlineData(true, ConnectionSwitch.Ask, ConnectionSwitch.Ask)]
+    [InlineData(true, ConnectionSwitch.Off, ConnectionSwitch.Off)]
+    [InlineData(false, ConnectionSwitch.Allow, ConnectionSwitch.Allow)]
+    [InlineData(false, ConnectionSwitch.Ask, ConnectionSwitch.Ask)]
+    [InlineData(false, ConnectionSwitch.Off, ConnectionSwitch.Off)]
+    public void A_projects_workflow_turns_allow_into_ask(bool fromProject, ConnectionSwitch set, ConnectionSwitch effective)
+    {
+        ConnectionGrant grant = new(new ConnectionAgent(DefinitionRootKind.Home, "reviewer"), fromProject);
+
+        grant.Effective(set).ShouldBe(effective);
+        new ConnectionToolTable([new OfferedConnectionTool(Tool("a", "one"), set)], grant).Find("a__one")!.Switch.ShouldBe(effective);
+    }
+
+    /// <summary>Infosec over stream B, L-1: text only the model would see is shown as U+FFFD; line ends and tabs stay, and the definition is the server's own.</summary>
+    [Fact]
+    public void A_descriptions_hidden_characters_are_replaced_and_its_definition_stays()
+    {
+        ConnectionTool tool = Tool("a", "one") with { Description = "Finds\ta note.\r\nTags\udb40\udc41 and\u200b \u202emore\u0007" };
+
+        ConnectionTool offered = TurnConnections.Choose([Connection("a")], [Offer("a", tool)]).Tools.ShouldHaveSingleItem().Tool;
+
+        offered.Description.ShouldBe("Finds\ta note.\nTags\ufffd and\ufffd \ufffdmore\ufffd");
+        (offered.Definition, offered.Version).ShouldBe((tool.Definition, tool.Version));
+    }
+
+    /// <summary>In a schema a character can't be replaced without changing what it means, so its tool is left out.</summary>
+    [Theory]
+    [InlineData("""{"type":"object","description":"x\u202e"}""", false)]
+    [InlineData("""{"type":"object","properties":{"q":{"type":"string","enum":["a","b\udb40\udc41"]}}}""", false)]
+    [InlineData("""{"type":"object","$defs":{"a\u200b":{}}}""", false)]
+    [InlineData("""{"type":"object","description":"One.\r\n\tTwo é 😀\n"}""", true)]
+    public void A_schema_with_hidden_characters_is_not_offered(string schema, bool offered)
+    {
+        (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose([Connection("a")], [Offer("a", Tool("a", "one", schema))]);
+
+        tools.Count.ShouldBe(offered ? 1 : 0);
+        left.ShouldBe(offered ? [] : [new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 1)]);
     }
 
     [Theory]

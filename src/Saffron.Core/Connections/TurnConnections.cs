@@ -10,8 +10,22 @@ using Saffron.Core.Text;
 
 namespace Saffron.Core.Connections;
 
-/// <summary>One tool a turn is offered: what it is called with, and what the user's file set it to when the turn began.</summary>
+/// <summary>One tool a turn is offered: what it is called with, and its switch as the turn began: the file's, or in a table what that means for the turn (<see cref="ConnectionGrant.Effective"/>).</summary>
 internal sealed record OfferedConnectionTool(ConnectionTool Tool, ConnectionSwitch Switch);
+
+/// <summary>Whose connections a turn was offered, kept with its tools: by the time a call is decided the thread may be at another agent's step.</summary>
+/// <param name="FromProjectWorkflow">
+/// The step is one of a workflow the project's repository wrote, so the repository wrote the agent's task too; true whenever that is not
+/// known to be otherwise.
+/// </param>
+internal sealed record ConnectionGrant(ConnectionAgent Agent, bool FromProjectWorkflow)
+{
+    /// <summary>
+    /// What a switch of the file's means for this turn. In a project's workflow every call asks (ADR 0083's amendment; owner, 2026-12-23,
+    /// "Always ask me"), so Allow is Ask there. For the switch as it was offered, and for each time it is read again.
+    /// </summary>
+    public ConnectionSwitch Effective(ConnectionSwitch set) => set == ConnectionSwitch.Allow && FromProjectWorkflow ? ConnectionSwitch.Ask : set;
+}
 
 /// <summary>What a turn goes without. Holds the user's name for the connection and nothing of its server's.</summary>
 /// <param name="Connection">Null when it is the file that has a problem, so which connection is missing is not known.</param>
@@ -88,8 +102,10 @@ internal static partial class TurnConnections
             }
 
             int without = offer.LeftOut;
-            foreach (ConnectionTool tool in offer.Tools)
+            foreach (ConnectionTool listed in offer.Tools)
             {
+                // Its Definition stays: that of what the server said.
+                ConnectionTool tool = listed with { Description = Shown(listed.Description) };
                 ConnectionSwitch set = connection.SwitchOf(tool.Tool);
                 if (set == ConnectionSwitch.Off)
                 {
@@ -98,7 +114,7 @@ internal static partial class TurnConnections
 
                 int size = SizeOf(tool);
                 if (!string.Equals(tool.Connection, connection.Id, StringComparison.Ordinal) || twice.Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
-                    || !IsTakenSchema(tool.InputSchema) || tools.Count == ConnectionLimits.TurnTools || size > room)
+                    || !IsTakenSchema(tool.InputSchema) || !IsShownWhole(tool.InputSchema) || tools.Count == ConnectionLimits.TurnTools || size > room)
                 {
                     without++;
                     continue;
@@ -151,6 +167,26 @@ internal static partial class TurnConnections
                 && required.EnumerateArray().Select(name => name.GetString()).Distinct(StringComparer.Ordinal).Count() == required.GetArrayLength());
     }
 
+    /// <summary>
+    /// A server's text with what the user could not see on a card, but the model would read, as U+FFFD (infosec over stream B, L-1). Line ends
+    /// and tabs are text; a line end of two characters is one.
+    /// </summary>
+    private static string Shown(string text) => HiddenCharacters.Replace(text.Replace("\r\n", "\n", StringComparison.Ordinal), keepLineBreaksAndTabs: true);
+
+    /// <summary>
+    /// No key or text anywhere in the schema has a hidden character. One that has is left out: with the character replaced, a name or an
+    /// allowed value would be another. For a schema <see cref="IsTakenSchema"/> took, whose texts can all be read.
+    /// </summary>
+    private static bool IsShownWhole(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.Object => value.EnumerateObject().All(property => IsShownWhole(property.Name) && IsShownWhole(property.Value)),
+        JsonValueKind.Array => value.EnumerateArray().All(IsShownWhole),
+        JsonValueKind.String => IsShownWhole(value.GetString()!),
+        _ => true,
+    };
+
+    private static bool IsShownWhole(string text) => string.Equals(Shown(text), text.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+
     private static bool IsProperty(JsonElement schema) => schema.ValueKind is JsonValueKind.True or JsonValueKind.False
         || (schema.ValueKind == JsonValueKind.Object && (!schema.TryGetProperty("type", out JsonElement type) || IsType(type)
             || (type.ValueKind == JsonValueKind.Array && type.GetArrayLength() > 0 && type.EnumerateArray().All(IsType))));
@@ -174,7 +210,15 @@ internal sealed class ConnectionToolTable
     private readonly Lock _gate = new();
     private readonly List<OfferedConnectionTool> _tools;
 
-    public ConnectionToolTable(IEnumerable<OfferedConnectionTool> tools) => _tools = [.. tools];
+    private ConnectionToolTable() => _tools = [];
+
+    public ConnectionToolTable(IEnumerable<OfferedConnectionTool> tools, ConnectionGrant grant) => (_tools, Grant) = ([.. tools.Select(tool => tool with { Switch = grant.Effective(tool.Switch) })], grant);
+
+    /// <summary>A new table of a turn with no connection, whose agent has no grant.</summary>
+    public static ConnectionToolTable None => new();
+
+    /// <summary>Null only for <see cref="None"/>, which finds no tool.</summary>
+    public ConnectionGrant? Grant { get; }
 
     /// <summary>What the provider and the bridge are told, in the order offered; without those dropped since.</summary>
     public IReadOnlyList<OfferedTool> Offered
