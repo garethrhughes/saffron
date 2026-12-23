@@ -365,7 +365,7 @@ public sealed class ConnectionsFileEditTests
     /// </summary>
     [Theory]
     [InlineData("another connection is another", "command: other", "command: elsewhere")]
-    [InlineData("another connection has a mistake", "command: other", "comand: other")]
+    [InlineData("there is a mistake elsewhere in it", "command: other", "command: other\n  third: 5")]
     [InlineData("the change is not in it", "find: \"off\"", "find: \"ask\"")]
     public void An_edit_that_does_not_read_as_what_was_meant_is_not_made(string why, string written, string found)
     {
