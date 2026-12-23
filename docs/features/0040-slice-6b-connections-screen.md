@@ -1,7 +1,7 @@
 # 0040 — Slice 6b: connections on a screen, with their values, and a project's own
 
 **Date:** 2026-12-23
-**Status:** Planned; stream A in build. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
+**Status:** In build. Stream A (the page's engine side) is merged; stream B (the page) is built, in review; stream C's engine side is built, reviewed on 2026-12-24 (infosec REQUIRES CHANGES, code review BLOCK) and fixed, to be re-checked; stream C's part of the page is not built. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -241,20 +241,51 @@ it is built, nobody can accept a file, so no project's connection runs.
 - **A changed file** ends its servers at once. A running call is cut off, and marked as one that may have taken effect. The user's own file still lets a call finish.
 - **The acceptance** (migration 0019) keeps the accepted bytes, so that the next question can show what changed. Switches, folders and agents are kept with the way of running,
   and what no longer applies goes in the same write, with the seen definitions and the threads' allowances.
-- **The question** (AC-19) is `ConnectionQuestion`. `CommandCode` knows the launchers that fetch (`npx`, `uvx`, `pipx run`, `docker run`, `deno run` with an address and their kin) and the ones
-  that run code written in the command (`sh -c`, `python -c`, `node -e`); of anything else it says that Saffron can't tell. A fixed version is an exact one. Two ids are alike when they are drawn nearly
-  the same, differ by a letter or two, or one is the other with a word more. When the user's own file can't be read, the question says that nothing was compared.
+- **The question** (AC-19) is `ConnectionQuestion`. `CommandCode` says what a command runs, and more than one of these can hold: it fetches, it has code written in it, Saffron can't tell. A package is
+  named only when what fetches it (`npx`, `uvx`, `pipx run`, `docker run`, `deno run` with an address and their kin) is the command itself, by its bare name or in a system folder, or follows `nice`, `nohup` or
+  `timeout 60`, with no option Saffron doesn't know. It is one fixed version only when it is exact and nothing after it is code or fetches; `npm exec` reads options after the package too, so none may follow. Behind any other program, `env` included, nothing is named.
+  Two ids are alike when they are drawn nearly the same, differ by a letter or two, or one is the other with a word more. When the user's own file can't be read, the question says that nothing was compared.
+  `ProposedConnection.Letters` has each character outside plain ASCII. `LastCommitAsync` asks git, for the question on show only.
 - **A turn** (AC-22). The user's own comes first: a project's connection of the same id is left out and said, and a project's tool that would be offered under the name of one
-  of the user's goes, never the user's. A worktree's copy of the file is never read. A thread says once that a file waits, or has a problem.
-- **A project's agent** (AC-25, AC-26) has the project's stored id with its name. A grant of the user's own connection to one is in Saffron's store and stays when that
-  connection's command changes, as the user's other agents do. When the user takes the connection out of the file by hand, it goes at the next start.
+  of the user's goes, never the user's. When the user's own file has a mistake in a connection, a project's of that id is left out too (`users_has_problem`): whom the user gave theirs can't be told. A mistake of the whole file says nothing of an id. A worktree's copy of the file is never read. A thread says once that a file waits, or has a problem.
+- **A project's agent** (AC-25, AC-26) has the project's stored id with its name. A grant of the user's own connection to one is in Saffron's store with the way of running, and counts
+  only for that. A change of the command or of a value's name on the page carries it over; when the store can't take that, the page says that they are without. A change by hand drops it, and the page shows it as not given; the row goes at the next start.
+  **Add** clears what was given of one of the same name first, and adds nothing if that fails; **Remove** does the rest when one part fails.
 - **Removing a project** (AC-23) closes its file, ends its servers, deletes the database's part in one write with the project, and then the values.
   `RemoveProjectResult.RemovedValuesLeft` says that one is left, which is listed with the project's name. **Stop using this file** keeps the values unless the user asks for them to be deleted, and lists them.
 - **Events.** `scope` (`project:<stored id>`) is in a tool call, an allowance and what a turn went without; the last has the project's name too. Without it, it is the user's.
-- **Known limits.** `WhereIs` looks on the user's `PATH` and says where; a start may still refuse that program. A file changed between the last look and the process starting is
-  seen by the watch, which ends the server.
-- **Provisional words:** the sentences for `file_not_accepted` and `users_is_used`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
-  and the reasons in `ConnectionSettingsService.Projects`.
+- **Watching.** Each file followed is looked at again every 30 seconds where its watch couldn't be put (the user's limit is used up, a folder that can't be read), said that it lost something, or its project's folder went or came back.
+  A watch that can't be put says so at once, and was put again without end: that ended the app, and is fixed for the user's own file too.
+- **A second name.** A project's file with more than one hard link is refused at every read, as a write through the other name is told to nobody who watches this one.
+- **Known limits.**
+  - `WhereIs` looks on the user's `PATH` and says where; a start may still refuse that program.
+  - A file changed between the last look and the process starting is seen by the watch, which ends the server.
+  - A project whose folder is moved, or a file that can't be watched, can be otherwise for up to 30 seconds before its server ends. A turn, a start and a call read it themselves.
+  - A hard link made after a server started, and a write through it, is found at the next turn, start or call, not by the watch: until then the server that was accepted goes on running. No call reaches it after the change.
+  - A tool that joins equal files by hard links makes a project's file unusable until it has one name again; the reason says so.
+  - A `.saffron` folder that is made while the page is open, in a project that had none, is seen at the page's next change.
+  - `CommandCode` reads words, not programs: a program with a known name that is another one, a package that takes code under an option Saffron doesn't know, and what a script does are not seen. It is a warning, and never says that something is safe.
+- **Provisional words:** the sentences for `file_not_accepted`, `users_is_used` and `users_has_problem`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
+  and the reasons in `ProjectConnectionAnswers`, `ConnectionChanges` and `ConnectionSettingsService`.
 
-**For the page.** Accept isn't chosen beforehand, and the warning about a package that can change (R-095) is the page's to draw, from `ConnectionQuestion`. After a changed command, `HasKeptValues` has
-the page offer **Use the kept values**, an answer of its own.
+- **Classes.** `ConnectionStates` builds what the page shows, `ConnectionSettingsService` makes the user's changes, `ProjectConnectionAnswers` takes the answers about a project's file and its removal,
+  `ConnectionChanges` has them take turns, and `ConnectionClearing` clears what is left. `ConnectionsPage` puts them together.
+
+## What stream C's page must do
+
+From infosec's review of 2026-12-24. This stream's engine side is merged only together with the page, as the thread's line sends the user there.
+
+1. **Accept is never chosen beforehand** and isn't what Enter does. **Not now** is as easy to reach.
+2. **Every command and every argument is there whole, and numbered,** with the counts (`Characters`, `Lines`) beside the buttons. One that `IsTooLong` has no Accept.
+3. It says where the file came from, that what it lists **runs as the user, outside the sandbox**, and whether the last commit has this content (`LastCommitAsync`, asked for the question on show): unknown is said as unknown.
+4. **The warning of R-095** for all that is fetched. For a fixed version too: what the package needs in turn can still change.
+5. **Can't tell is said as plainly as the other warnings.** Each statement of `ConnectionCode` that holds is drawn, and no result looks safe.
+6. **Letters outside plain ASCII** in a command, an argument or a package are pointed out (`Letters`; a package is a part of an argument).
+7. The likeness to one of the user's own (`Likeness`, `LikeId`), and that **no comparison could be made** (`ComparedWithYours`).
+8. What is ignored (`Ignored`), what changed, before and after (`Change`, `Before`), and what was removed (`Removed`).
+9. **The digest that was drawn is what is sent back.** When the file changes while the question is open it is drawn anew, and needs a new press.
+10. **Use the kept values** is an answer of its own (`HasKeptValues`), which names the connection and the new command.
+11. Where a project's agent is picked: the project can rewrite that agent at any time, and every call asks. A project's agent that lost the connection by a change made by hand is shown as not given.
+12. **The project is named** on every row, value and leftover.
+13. `RemoveProjectResult.RemovedValuesLeft` is shown: the project is gone, and a value of it is still in the keychain. Today `NewThreadViewModel` takes any answer but `Removed` for a project that is still there.
+14. `ConnectionAgentRoot.Project` has a place in `ConnectionSentences.OriginOf`, which throws for it, and in `AgentOf` (from stream B).
