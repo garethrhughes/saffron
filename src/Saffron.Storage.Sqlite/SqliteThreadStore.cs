@@ -1286,6 +1286,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case DeleteProject deleteProject:
                 // Feature 0034: its commands and their state go with it (foreign keys are on; ON DELETE CASCADE).
                 Execute(transaction, "DELETE FROM project WHERE id = $a", deleteProject.ProjectId);
+                DeleteConnectionsOf(transaction, deleteProject.ProjectId);
                 break;
             case ReplaceDetectedProjectCommands detected:
                 Execute(transaction, "DELETE FROM project_command WHERE project_id = $a AND source = 'detected'", detected.ProjectId);
@@ -1385,6 +1386,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case ForgetLiveProcess forget:
                 Execute(transaction, "DELETE FROM live_process WHERE run_id = $a", forget.RunId);
+                break;
+            case WriteOp when ApplyProjectConnections(transaction, op):
                 break;
             default:
                 // A kind of write this store does not know is a fault in the build, not in the data: it is

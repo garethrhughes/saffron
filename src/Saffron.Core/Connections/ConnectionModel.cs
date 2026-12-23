@@ -7,13 +7,19 @@ namespace Saffron.Core.Connections;
 
 /// <summary>
 /// An agent a connection is granted to, and where it comes from (ADR 0083, point 5): the assistant, Saffron's own agent or the user's.
-/// A project's agent has <see cref="DefinitionRootKind.Project"/>, which no file can name, so it equals none.
+/// A project's agent has <see cref="DefinitionRootKind.Project"/> and its project's stored id (feature 0040, AC-25). No file can name one: only
+/// what the user gave it on the page counts.
 /// </summary>
 /// <param name="Root">Null for the assistant.</param>
 public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
 {
     /// <summary>The assistant, with no agent chosen.</summary>
     public static ConnectionAgent Assistant { get; } = new(null, null);
+
+    /// <summary>For a project's agent, whose; null for any other.</summary>
+    public string? ProjectId { get; init; }
+
+    public static ConnectionAgent OfProject(string projectId, string name) => new(DefinitionRootKind.Project, name) { ProjectId = projectId };
 }
 
 /// <summary>One connection of the user's <c>connections.yml</c>. All of it is the user's text: never logged.</summary>
