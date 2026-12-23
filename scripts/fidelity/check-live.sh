@@ -6,6 +6,7 @@
 #   [PHASES="first second third agents workflows"] scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES=feature scripts/fidelity/check-live.sh <empty out-dir>
 #   PHASES="many reopen" scripts/fidelity/check-live.sh <empty out-dir>
+#   PHASES=connections scripts/fidelity/check-live.sh <empty out-dir>
 #
 # The app runs the Debug-only live fixture (src/Saffron.App.Linux/Fidelity/LiveFixture.cs, banner "FIXTURE live: not
 # your real data"). The CLI uses its existing login: the folder in SAFFRON_LIVE_CLI (default ~/.claude) is passed to it
@@ -38,6 +39,10 @@
 # third waits and then starts, Start now begins one over the cap, and one left in Queued at the quit is paused at the
 # next launch until Resume is pressed. They too run only when PHASES names them: written 2026-12-22 and not yet run. A notification is not checked, as the
 # private bus has no notification server: that is tried on a real desktop.
+# S6a is slice 6a (feature 0039): connections, with a HOME of its own whose connections.yml names one local server, a copy
+# of our own test server (tests/Saffron.Mcp.Tests/Servers/server.py) under the root. The assistant calls its tool: the card,
+# Allow this tool in this thread, the next call without one, taken back, then Deny. It runs only when PHASES names it:
+# written 2026-12-23 and not yet run.
 #   logs      no canary (task text, command, Deny note, file names and contents, the project's name), nor the project's
 #             path or the worktree's branch, in the app's logs (M-A4, M-B5, M-C6, M-D6)
 #   repo      the throwaway repository is as it was apart from the worktree, which went with its thread (M-D3, M-C4)
@@ -297,6 +302,9 @@ FEATURE_CYCLE="$REPO/tests/Saffron.Engine.Tests/FeatureCycle"
 [ -f "$FEATURE_CYCLE/workflows/feature-cycle.yml" ] || fail "no Feature cycle fixture at $FEATURE_CYCLE"
 cp -r "$FEATURE_CYCLE/agents" "$FEATURE_CYCLE/workflows" "$FEATURE/.saffron/" || fail "copying the Feature cycle fixture failed"
 git -C "$FEATURE" add . && git -C "$FEATURE" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+# Slice 6a's server: our own test server, which writes each message it is sent to the file seen in its folder. Copied, as a
+# script in this repository could be in a project's folder, which Saffron refuses (ADR 0083, amendment 1).
+mkdir -p "$ROOT/server/signals" && cp "$REPO/tests/Saffron.Mcp.Tests/Servers/server.py" "$ROOT/server/server.py" || fail "cannot copy the test server"
 for part in agents RULES.md rules templates; do
   [ -e "$REPO/.claude/$part" ] && cp -r "$REPO/.claude/$part" "$AGENTS/.claude/"
 done
@@ -335,6 +343,8 @@ for phase in $PHASES; do
       pick="$AGENTS"
       [ "$phase" = feature ] && pick="$FEATURE"
       launch "$phase" "$pick" "$private" ;;
+    # Always a HOME of its own: the driver writes a connections.yml there, and nothing may touch the user's.
+    connections) launch "$phase" "$PROJECT" 1 ;;
     first|second|third|many|reopen) launch "$phase" ;;
     *) fail "unknown phase $phase" ;;
   esac
@@ -394,7 +404,7 @@ python3 - "$OUT" "$STATE_DIR" "$STARTED" "$ROOT" "$HOME" << 'EOF'
 import json, os, sqlite3, sys, time
 out, state_dir, started, root, home = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 checks, announcements = [], []
-for phase in ("first", "second", "third", "agents", "workflows", "feature", "many", "reopen", "disk"):
+for phase in ("first", "second", "third", "agents", "workflows", "feature", "many", "reopen", "connections", "disk"):
     path = os.path.join(state_dir, f"checks-{phase}.json")
     if os.path.exists(path):
         data = json.load(open(path))

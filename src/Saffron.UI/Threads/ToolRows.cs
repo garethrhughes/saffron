@@ -528,7 +528,8 @@ public sealed partial class ToolCallRow : TranscriptRow
         null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
         { Input: IReadOnlyList<string> input } =>
         [
-            new OutputLine(RunSentences.InputHeading, IsNote: true), .. input.Select(Line), new OutputLine(RunSentences.ResultHeading, IsNote: true), .. KeptLines(output with { Input = null }),
+            new OutputLine(RunSentences.InputHeading, IsNote: true), .. input.Select(Line), new OutputLine(RunSentences.ResultHeading, IsNote: true),
+            .. output.Lines.Count == 0 ? [new OutputLine(RunSentences.NoOutput, IsNote: true)] : output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.ResultCut, IsNote: true)] : Array.Empty<OutputLine>(),
         ],
         { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],
         _ => [.. output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.OutputCut, IsNote: true)] : Array.Empty<OutputLine>()],

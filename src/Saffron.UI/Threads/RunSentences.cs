@@ -539,6 +539,9 @@ public static class RunSentences
     /// <inheritdoc cref="InputHeading"/>
     public const string ResultHeading = "Result";
 
+    /// <summary>PLACEHOLDER (DQ-307): ends an opened call of which not all is kept: the server's answer is cut long before a command's output is.</summary>
+    public const string ResultCut = "Cut here. There was more.";
+
     /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputOf"/>, for a call of a connection's tool.</summary>
     public static string InputAndResultOf(string target) => $"Input and result of {target}";
 

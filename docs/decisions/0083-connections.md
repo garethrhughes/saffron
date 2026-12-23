@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 **Status:** Accepted. Points 1 to 4 by the owner (Gareth Hughes), 2026-12-23; points 5 to 9 on record
-([0042](0042-what-comes-to-the-owner.md)). Not built.
+([0042](0042-what-comes-to-the-owner.md)). 6a is built; 6b to 6d are not.
 **Amends:** [0008](0008-process-boundaries.md) ("Saffron opens no listening port"), by point 4 only.
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Risks:** R-092, R-093, R-094
 **Proposal:** [0004](../proposals/0004-connections.md)
@@ -73,3 +73,11 @@ A workflow in a repository can name one of the user's own or Saffron's agents. T
 repository writes its task. So in such a workflow every call of a connection's tool asks and shows exactly what would be sent, also for a tool
 on Allow, and no allowance for the thread skips the question. Off stays off. A workflow whose origin can't be read counts as the project's.
 It adds to points 3 and 5.
+
+## As built in 6a (2026-12-23), not yet put to the owner
+
+- **Accepting a tool that changed** (point 3). The tool asks, and the card says it changed. The user can press Allow from now on, which accepts the
+  tool as it is described now, for every thread. That is kept in Saffron's database, not in the file. Without that button the only way back to
+  Allow would be to take the tool off Allow in the file and put it back.
+- **A call that was cut off** is never made again by Saffron, and the tool's next call in that thread asks, also on Allow, and says the earlier one may have
+  taken effect.

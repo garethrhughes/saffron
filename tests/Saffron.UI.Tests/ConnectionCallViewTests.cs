@@ -166,6 +166,12 @@ public sealed class ConnectionCallViewTests : IDisposable
             .ShouldBe([new OutputLine("Input", IsNote: true), new OutputLine("{}"), new OutputLine("Result", IsNote: true), new OutputLine("No output.", IsNote: true)]);
     }
 
+    [Fact]
+    public void A_cut_answer_is_not_said_to_be_cut_where_a_commands_output_is()
+    {
+        ToolCallRow.KeptLines(new ToolOutput(["one"], Truncated: true) { Input = ["{}"] })[^2..].ShouldBe([new OutputLine("one"), new OutputLine("Cut here. There was more.", IsNote: true)]);
+    }
+
     // --- allowed in the thread
 
     [Fact]

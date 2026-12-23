@@ -280,6 +280,23 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_allowance_ends_when_the_connection_is_gone()
+    {
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        WorkflowFiles.Write(ConnectionsPath, "connections: {}\n");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+
+        await Threads.SendAsync(view.Header!.Id, "Again", Token);
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+
+        view.Composer!.ConnectionAllowances.ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
+    }
+
+    [Fact]
     public async Task An_allowance_lets_through_the_same_tools_other_waiting_call()
     {
         await StartAsync("ask");
@@ -479,6 +496,60 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM event WHERE kind = 'tool_call'").ShouldBe(["0"]);
     }
 
+    /// <summary>The steps of a workflow share a turn: the first one's runtime can't use its agent's connection in the second's.</summary>
+    [Fact]
+    public async Task A_call_that_comes_after_its_step_while_the_next_one_runs_is_not_made()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - { id: one, agent: reviewer }\n  - { id: two, agent: reviewer }\n");
+        await StartAsync("allow");
+        TurnGate gate = new();
+        ITurnHost? first = null;
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host((host, _) =>
+        {
+            first = host;
+            return Task.CompletedTask;
+        }).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted()));
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Wait(gate).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted()), "workflow:flow");
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+
+        CommandReply late = await first!.CallConnectionToolAsync(Request("c1", Find, "{}"), Token);
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        late.Allowed.ShouldBeFalse();
+        _servers.Refusals.ShouldBeEmpty();
+    }
+
+    /// <summary>The runtime gave up on a call that still waited for its place, and told the agent so: it is not sent afterwards.</summary>
+    [Fact]
+    public async Task A_call_the_runtime_already_has_a_result_for_is_not_sent()
+    {
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously), go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TurnGate gate = new();
+        Task<CommandReply>? call = null;
+        _servers.BeforeLastQuestion = () =>
+        {
+            waits.TrySetResult();
+            return go.Task;
+        };
+        await StartAsync("allow");
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            call = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await waits.Task.WaitAsync(stop);
+        }).Emit(new ToolResult("c1", ToolOutcome.Failed, "Timed out.", 0)).Wait(gate).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.ToolCalls.Any(row => row.Status == ToolCallStatus.Failed));
+
+        go.SetResult();
+        CommandReply reply = await call!.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        reply.Allowed.ShouldBeFalse();
+        _servers.Refusals.ShouldBe([ConnectionCodes.NotAllowed]);
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+    }
+
     // --- AC-10: a tool on Allow that changed
 
     [Fact]
@@ -602,18 +673,39 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         await _fixture.RestartAsync();
         _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);
-        _fixture.Provider.Enqueue(Turn(("c2", Find, "{}"), ("c3", Find, "{}")));
+        _fixture.Provider.Enqueue(Turn(("c2", Find, "{}"), ("c3", Find, "{}"), ("c4", Find, "{}")));
         await using ThreadView view = _fixture.Observe(thread);
         await Threads.SendAsync(thread, "Again", Token);
         await view.WaitForAsync(seen => seen.Approval is not null);
         view.Approval!.RuleSentence.ShouldContain(MayHave);
         _servers.Sent.Count.ShouldBe(1);
+
+        // A Deny answers for that call alone: the next one is told the same.
+        long denied = await AnswerAsync(view, ApprovalAnswer.Deny);
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != denied, refuted: _ => _servers.Sent.Count > 1 ? "It was sent." : null);
+        view.Approval!.RuleSentence.ShouldContain(MayHave);
         await AnswerAsync(view, ApprovalAnswer.AllowOnce);
         await view.WaitForTurnAsync(2, ThreadState.Done);
 
         // Once they were told and let it through, the tool is on Allow again.
         _servers.Sent.Count.ShouldBe(3);
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+    }
+
+    [Fact]
+    public async Task After_a_call_with_no_answer_a_tool_allowed_in_the_thread_asks_too()
+    {
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
+
+        await Threads.SendAsync(view.Header!.Id, "Again", Token);
+        await view.WaitForAsync(seen => seen.Approval is not null, refuted: _ => _servers.Sent.Count > 1 ? "It was sent again." : null);
+
+        view.Approval!.RuleSentence.ShouldContain(MayHave);
     }
 
     /// <summary>A server that ended in a call can leave a code whose own sentence says that nothing was sent: not after it was.</summary>
@@ -696,6 +788,11 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         view.ToolCalls.Single().Tail!.ShouldContain("answered");
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
+
+        _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
+        await Threads.SendAsync(view.Header!.Id, "Go on", Token);
+        await view.WaitForAsync(seen => seen.Approval is not null, refuted: _ => _servers.Sent.Count > 1 ? "It was sent again." : null);
+        view.Approval!.RuleSentence.ShouldContain(MayHave);
     }
 
     /// <summary>A call the provider refused by itself, before Saffron was asked: the row is there, and says it did not run.</summary>

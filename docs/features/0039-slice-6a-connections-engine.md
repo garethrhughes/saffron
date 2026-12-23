@@ -1,9 +1,10 @@
 # 0039 — Slice 6a: an agent uses a local MCP server
 
 **Date:** 2026-12-23
-**Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build: stream A is built (see
+**Status:** Built, not yet reviewed as a whole. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. Stream A is built (see
 [As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)) and reviewed; stream B is built (see
-[As built](#as-built-stream-b-the-turn-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED WITH EXCEPTION; fixed).
+[As built](#as-built-stream-b-the-turn-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED WITH EXCEPTION; fixed); stream C is built (see
+[As built](#as-built-stream-c-the-decision-2026-12-23)) and waits for its review. The live scenarios are written, not run.
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -241,8 +242,7 @@ server opens it. A folder that holds a project, as `~/code`, is not asked about.
 
 ## As built: stream B, the turn (2026-12-23)
 
-A granted agent is offered its connections' tools. **No call reaches a server yet**: each is refused, whatever its switch, with one
-fixed sentence, until stream C.
+A granted agent is offered its connections' tools. In this stream every call was refused; stream C makes them.
 
 - *Who* (`ThreadEngine.Connections.cs`, `TurnConnections.GrantedTo`): an agent is its name and the root its copy came from. With no
   agent it is the assistant. A project's agent, `command-finder` and an agent whose copy can't be read have none. The title and commit
@@ -260,7 +260,7 @@ fixed sentence, until stream C.
   is restarted; a turn the connection was late for changes nothing. If the servers can't be asked at all, each connection is `unavailable` and the
   turn goes on. The file's line is only for an agent that could have a connection.
 - *Between Core and the provider:* `TurnRequest.ConnectionTools` (`OfferedTool`: name, description, schema), `ITurnHost.CallConnectionToolAsync`
-  and `DropConnectionTools`. Only the adapter knows the CLI's names.
+  and `DropConnectionToolsAsync`. Only the adapter knows the CLI's names.
 - *The bridge* gets the turn's tools in a frame of its own right after the welcome (frame protocol 3), before the CLI is answered at all.
   It never sends `tools/list_changed`. The hub refuses a name that is not in the run's list; Core's table, `ConnectionToolTable`, does again, and says which
   connection, tool, definition, version and switch a name is.
@@ -276,11 +276,57 @@ fixed sentence, until stream C.
 tool, definition, version), the switch as it counted when the turn began and the exact input. It is the only place that would call `CallAsync`.
 
 **Provisional words:** DQ-289 "Connection notes left out." and the code's sentence; DQ-290 "Connection notes: 2 of its tools aren't offered.";
-DQ-291 "The connections file has a problem, so a connection may be missing."; DQ-292 "Saffron can't use a connection's tools yet. Nothing was
-sent."; DQ-293 "Saffron could not read this request. Nothing was sent."; DQ-294 the row (the warn triangle, the sentence, the time).
+DQ-291 "The connections file has a problem, so a connection may be missing."; DQ-292 is gone with stream C; DQ-293 "Saffron could not read this request. Nothing was sent."; DQ-294 the row (the warn triangle, the sentence, the time).
 
-**Differs from the brief:** the changelog entry is held for stream C, as nothing can be used yet. A turn waits up to 10 seconds for a late
+**Differs from the brief:** A turn waits up to 10 seconds for a late
 server and the thread only says Working meanwhile. A server's descriptions and schemas go to the model's provider with the turn.
+
+## As built: stream C, the decision (2026-12-23)
+
+`ThreadEngine.ConnectionCalls.cs` is the one place that calls `CallAsync`.
+
+**Deciding a call**, in this order:
+
+1. The file is read again. Off, or a grant taken away, refuses (`not_allowed`); so does a file that can't be read (`file_problem`), and a
+   connection with another command than the one the tool was offered by (`changed`).
+2. An earlier call of the tool in the thread was cut off: it asks, also on Allow.
+3. The tool is on Allow and described as when it was first seen so: it goes.
+4. The thread allows the tool, described as it was then: it goes.
+5. Anything else asks. An input of more than 64 Ki characters as drawn is refused, as nobody could read it on a card.
+
+In a project's workflow every call asks, the card offers only Allow once and Deny, and an answer that says more counts as once.
+
+- *The last check* (`refusal`, just before sending) reads the file again. A call that went on Allow needs Allow still; one that went on the thread's
+  allowance needs that allowance and a switch that isn't Off, as its usual switch is Ask; one the user answered on a card needs a switch that isn't Off. All need
+  the grant, the same command, and that the thread, turn and step are current and the runtime has had no result for the call.
+- *Stored first:* the call, its request and its decision are written before anything else happens, and a row of `thread_connection_call`
+  just before the call is sent. If either write fails, nothing is sent.
+- *Never twice* (AC-18): that row goes only when the server's answer has reached the agent, or when nothing was sent. If it stays (Stop, a time-out,
+  a server that ended, a crash), the row in the thread says the call may have taken effect, and so does the card the tool's next call
+  asks with, until the user allows one. A code from a call that was sent is never told as "nothing was sent", unless the server itself
+  answered with an error. A call id is served once in a turn.
+- *A changed tool* (AC-10): how a tool on Allow was described when first seen is kept as a digest in Saffron's database (`connection_definition`),
+  never in the user's file. When it differs, the card says so and has one more button, **Allow from now on**, which keeps the new
+  description for every thread. Allow once doesn't. With another command, or once taken off Allow, a tool starts again.
+- *A thread's allowance* (AC-8) is in the list under Ask before commands with Remove. It ends when the tool or its connection changes or is gone.
+- *What the user sees:* the card has the connection, the tool and the whole input, hidden characters as codes. From 2,000 characters on it says how long
+  the input is, by the buttons. The row opens to the input and the server's answer, as text. The agent gets the answer in a fence it can't close.
+- *Rows* are made from what Saffron was asked, not from the CLI's copy. A call the bridge refused by itself has a row too.
+- *Deleting:* a thread's inputs, answers, allowances and marks go with it. What is kept of a deleted connection goes when Saffron next
+  starts and the file has no problem, not at once: an editor can leave the file empty for a moment while it saves.
+- *Logs:* code, sizes and times (1312, 1314). A request's and an allowance's rows in the event log say `connection_tool`, never which. Unlike AC-20's
+  words, a call's line has no number for the connection.
+
+**Known limits:** a server that says it did something and did not, or the other way round, is believed. A tool that changed its behaviour but not its description is not noticed. If
+Saffron dies between a server's answer and the write of it, the tool asks once more than it needs to.
+
+**Provisional words:** DQ-295 the card's line for a tool that asks, and in a project's workflow; DQ-296 its line for a cut-off call and a changed tool;
+DQ-297 the sentence before an answer's fence; DQ-298 "Cut off. It may have taken effect."; DQ-299 "The server answered, but the agent didn't get it.";
+DQ-300 to DQ-302 what the agent is told of an input too long, a call cut off and a call id used twice; DQ-303 the card's title, names and input;
+DQ-304 "Allow this tool in this thread"; DQ-305 "Allow from now on"; DQ-306 the line on a long input; DQ-307 the row's name "Tool", "Input",
+"Result" and "Cut here. There was more." No frame shows any of it; the guards `ConnectionApproval` and `ConnectionApprovalMinimum` hold the build's own boxes.
+
+**Not proven:** a real model using a connection. The live scenarios S6a-1 to S6a-3 (`PHASES=connections`) wait for the owner's login.
 
 ## Privacy screening
 
