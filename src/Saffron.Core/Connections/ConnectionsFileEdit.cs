@@ -23,7 +23,7 @@ public static class ConnectionsFileEdit
 {
     private const string NotByLines = "This connection is written in a way Saffron can't change by itself. Open the file to change it.";
 
-    /// <summary>More than any one change of the page's takes: each step sets a tool, or adds or takes out one name.</summary>
+    /// <summary>More than any one change of the page's takes: each step sets the command, all arguments or one tool, or adds or takes out one name.</summary>
     private const int MostSteps = 1024;
 
     /// <param name="meant">The connection as it is to be; null to take it out.</param>

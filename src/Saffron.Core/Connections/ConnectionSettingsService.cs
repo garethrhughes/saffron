@@ -90,6 +90,11 @@ internal sealed partial class ConnectionSettingsService(
             }
 
             ConnectionDefinition meant = new(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], []);
+            if (!CanEditCommand(meant))
+            {
+                return NotShowable();
+            }
+
             ConnectionChange written = await WriteAsync(version, id, meant, cancellationToken).ConfigureAwait(false);
             if (written.IsDone && !servers.CanRun)
             {
@@ -167,6 +172,11 @@ internal sealed partial class ConnectionSettingsService(
 
             // The folders were allowed for the program it was (ADR 0083, amendment 1), as the values were entered for it.
             ConnectionDefinition meant = now with { Command = command, Arguments = [.. arguments], ProjectFolders = [] };
+            if (!CanEditCommand(meant))
+            {
+                return NotShowable();
+            }
+
             if (now.RunsAs(meant))
             {
                 return ConnectionChange.Done;
@@ -327,14 +337,24 @@ internal sealed partial class ConnectionSettingsService(
 
             // The file first: it can refuse, and a value that is deleted is gone for good. One that is left is listed, as no connection has its name.
             ConnectionDefinition others = now with { EnvironmentNames = [.. now.EnvironmentNames.Where(each => !string.Equals(each, name, StringComparison.Ordinal))] };
-            ConnectionChange written = await WithNamesAsync(version, now, others, cancellationToken).ConfigureAwait(false);
-            if (!written.IsDone)
+            ConnectionChange written;
+            try
+            {
+                written = await WithNamesAsync(version, now, others, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception refused) when (_written is not null && IsNotSaved(refused))
+            {
+                // The name is out of the file, so its value goes all the same.
+                written = NotSaved() with { Reason = "The value was removed, but Saffron couldn't write its own database for the others. If one is asked for, press Use the kept values." };
+            }
+
+            if (_written is null)
             {
                 return written;
             }
 
             ConnectionChange deleted = await DeleteAsync(connection, name, CancellationToken.None).ConfigureAwait(false);
-            return deleted.Outcome == ConnectionChangeOutcome.Gone ? ConnectionChange.Done : deleted;
+            return deleted.Outcome is ConnectionChangeOutcome.Done or ConnectionChangeOutcome.Gone ? written : deleted;
         }, cancellationToken);
     }
 
@@ -471,6 +491,9 @@ internal sealed partial class ConnectionSettingsService(
     /// <summary>What is drawn of it is what is there. A line end counts too, as the page has one argument on each line.</summary>
     private static bool CanEditCommand(ConnectionDefinition connection) => connection.Arguments.Prepend(connection.Command).All(text => string.Equals(Drawn(text), text, StringComparison.Ordinal));
 
+    private static ConnectionChange NotShowable() =>
+        new(ConnectionChangeOutcome.NotAccepted, "The command or an argument has a line break or a character that can't be seen. Take it out, or write it in the file.");
+
     private static string Drawn(string text) => HiddenCharacters.Replace(text);
 
     private static ConnectionFolder Folder(string path) => new(path, Drawn(path));
@@ -523,7 +546,7 @@ internal sealed partial class ConnectionSettingsService(
     }
 
     /// <summary>The database didn't take a write, or is closed.</summary>
-    private static bool IsNotSaved(Exception refused) => refused is StoreWriteException or InvalidOperationException or ChannelClosedException;
+    internal static bool IsNotSaved(Exception refused) => refused is StoreWriteException or InvalidOperationException or ChannelClosedException;
 
     /// <summary>One change of a connection the file has, when the file is right and still what the page showed.</summary>
     private Task<ConnectionChange> ChangeAsync(string what, string version, ConnectionRef connection, Func<ConnectionDefinition, Task<ConnectionChange>> work, CancellationToken cancellationToken) => ChangeAsync(what, async () =>

@@ -8,6 +8,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Hosting;
 using Saffron.Core.Secrets;
+using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
 using Saffron.Storage.Sqlite;
 using Saffron.Yaml;
@@ -227,6 +228,44 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         added.Reason.ShouldNotBeNull().ShouldContain("nothing was started");
         (await StateAsync()).Groups[0].Connections.Select(row => row.Ref.Id).ShouldBe(["notes", "other", "new"]);
         _servers.Done.ShouldBeEmpty();
+    }
+
+    /// <summary>The page could not show it as it is, so it could never be changed there again.</summary>
+    [Theory]
+    [InlineData("serv\u202eer", "a")]
+    [InlineData("server", "a\nb")]
+    [InlineData("server", "a\u200bb")]
+    [InlineData("server", "a\rb")]
+    public async Task A_command_the_page_could_not_show_is_not_taken_from_it(string command, string argument)
+    {
+        ConnectionChange added = await _page.AddAsync(await VersionAsync(), "new", command, [argument], Token);
+        ConnectionChange changed = await _page.SetCommandAsync(await VersionAsync(), Notes, command, ["-v", argument], Token);
+
+        foreach (ConnectionChange each in new[] { added, changed })
+        {
+            each.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+            each.Reason.ShouldNotBeNull().ShouldContain("line break");
+        }
+
+        (await TextAsync()).ShouldBe(File);
+        _servers.Done.ShouldBeEmpty();
+    }
+
+    /// <summary>The file has the name no more and the database refused a word about another value: the value the user wanted gone goes all the same, and they are told that not all was done.</summary>
+    [Fact]
+    public async Task A_removed_names_value_is_deleted_though_the_others_could_not_be_carried_over()
+    {
+        await SaveAsync();
+        await SaveAsync("OTHER_KEY");
+        _store.FailWrite = command => command.Ops.OfType<SetSetting>().Any(setting => setting.Key.EndsWith("/OTHER_KEY", StringComparison.Ordinal));
+
+        ConnectionChange removed = await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token);
+
+        (removed.Outcome, removed.Version).ShouldBe((ConnectionChangeOutcome.NotSaved, await VersionAsync()));
+        _keychain.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBeNull();
+        ConnectionsState state = await StateAsync();
+        state.Leftovers.ShouldBeEmpty();
+        state.Groups[0].Connections[0].Values.ShouldBe([new ConnectionValueRow("OTHER_KEY", ConnectionValueState.ForAnotherCommand)]);
     }
 
     /// <summary>AC-10: each change says what the page showed.</summary>
@@ -579,7 +618,8 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         (taken.Outcome, taken.Version).ShouldBe((ConnectionChangeOutcome.Done, await VersionAsync()));
         (await DefinitionAsync()).ProjectFolders.ShouldBe(["/work/b"]);
         _servers.Done.ShouldBe(["end notes"]);
-        (await RowAsync()).ShouldSatisfyAllConditions(row => row.AllowedFolders.ShouldBe([new ConnectionFolder("/work/b", "/work/b")]), row => row.Values[0].State.ShouldBe(ConnectionValueState.Kept));
+        (await RowAsync()).ShouldSatisfyAllConditions(row => row.AllowedFolders.ShouldBe([new ConnectionFolder("/work/b", "/work/b")]), row => row.Values[0].State.ShouldBe(ConnectionValueState.Kept),
+            row => (row.State, row.ProblemCode, row.Problem).ShouldBe((ConnectionRunState.NotRunning, null, null), "it ended as the user asked, and that is no failure"));
 
         // One started without it goes on.
         await StandAsync(ConnectionServerStage.Running);

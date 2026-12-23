@@ -479,6 +479,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         // Feature 0003, section 7.4: what a runtime left running when the app last died goes before anything else.
         await _threads.SweepProcessesAsync(cancellationToken).ConfigureAwait(false);
         SweepConnectionFolders();
+
+        // Feature 0040, AC-11: what a crash left of a change to the connections file. After the projects are loaded, whose agents can write there.
+        _connectionsFile.ClearLeft();
         await _threads.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
@@ -496,7 +499,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         return EngineStartOutcome.Ready;
     }
 
-    /// <summary>Feature 0040: which values are kept, and what a crash left of a change to the connections file (AC-11).</summary>
+    /// <summary>Feature 0040: which values are kept.</summary>
     private async Task LoadConnectionsAsync(CancellationToken cancellationToken)
     {
         int unreadable = await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false);
@@ -504,8 +507,6 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         {
             ConnectionValuesUnreadable(_logger, unreadable);
         }
-
-        _connectionsFile.ClearLeft();
     }
 
     /// <summary>

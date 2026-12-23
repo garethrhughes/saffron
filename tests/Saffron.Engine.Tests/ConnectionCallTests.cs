@@ -1078,15 +1078,40 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
         _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        List<KeptConnectionDefinition> put = [];
         await using (ThreadView card = await WaitingAsync(Turn(("c1", Find, "{}"))))
         {
             await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", [], Token));
+            _store!.BeforeWrite = command => put.AddRange(command.Ops.OfType<KeepConnectionDefinition>().Select(keep => keep.Kept));
             await AnswerAsync(card, ApprovalAnswer.AlwaysAllow);
             await card.WaitForStateAsync(ThreadState.Done);
         }
 
+        put.ShouldBeEmpty("were Saffron to end just after, the old card's word would be there");
+
         await _fixture.RestartAsync();
         await AsksAsync(NotSeen);
+    }
+
+    /// <summary>The answer itself is kept, so the call goes; what couldn't be kept of the tool is asked about again.</summary>
+    [Fact]
+    public async Task An_accepted_tool_the_database_refuses_asks_again()
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        int sent = _servers.Sent.Count;
+        await using (ThreadView card = await WaitingAsync(Turn(("c1", Find, "{}"))))
+        {
+            _store!.FailWrite = command => command.Ops.OfType<KeepConnectionDefinition>().Any();
+            await AnswerAsync(card, ApprovalAnswer.AlwaysAllow);
+            await card.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _servers.Sent.Count.ShouldBe(sent + 1);
+        await AsksAsync("The server has changed its description of this tool since you set it to Allow.");
+        await AsksAsync(null);
     }
 
     /// <summary>What the page puts down first is taken back when the file isn't written: the command is still the old one, and so is what is known of its tools.</summary>

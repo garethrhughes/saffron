@@ -175,7 +175,15 @@ public sealed class FakeConnectionServers : IConnectionServers
     {
         lock (Standing)
         {
-            Standing.Remove(connection);
+            // As the real one: why it ended is said until something else is.
+            if (forget)
+            {
+                Standing.Remove(connection);
+            }
+            else if (Standing.TryGetValue(connection, out ConnectionServerStatus? stood) && stood.Stage != ConnectionServerStage.Gone)
+            {
+                Standing[connection] = stood with { Stage = ConnectionServerStage.Gone, Calls = 0, Problem = ConnectionCodes.Ended };
+            }
         }
 
         return Task.FromResult(Did(forget ? "forget" : "end", connection));

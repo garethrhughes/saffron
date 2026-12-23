@@ -213,9 +213,10 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
   deleted. A record that can't be read is listed by its key, or counted in the log (1308).
 - **Another command** (AC-29). Switches and agents stay. Each tool on Allow asks once, values wait, and **the allowed folders go**: they were allowed for the program it
   was (ADR 0083, amendment 1, asks for each folder and connection; the criterion doesn't say it). `ConnectionRow.CanEditCommand` is false when the command or an argument has a
-  character that isn't drawn as it is, a line break too: that one is changed in the file. A running call may end first, as with Replace. Taking back a folder ends a server that was started with it at once.
-- **Allow is for what was shown** (AC-30). `SetToolAsync` takes the row's `Definition`. When the server lists another by then, or none was shown, the next call asks. What is known of the
-  tools is put in the database before the file is written, and put back if it isn't, so a call that comes between asks. A turn that began before a change takes nothing of it away.
+  character that isn't drawn as it is, a line break too: that one is changed in the file, and a new one is not accepted. A running call may end first, as with Replace. Taking back a folder ends a server that was started with it at once.
+- **Allow is for what was shown** (AC-30). `SetToolAsync` takes the row's `Definition`. When the server lists another by then, or none was shown, the next call asks. While the
+  file is written, the tools are kept as ones nobody has seen, whichever command the file has: were Saffron to end then, or the database to refuse the last write, the next call asks. An old card's
+  answer counts only if the file still runs the connection as it did then; it is stored just after the decision, so a crash between the two asks once more. A turn that began before a change takes nothing of it away.
 - **Two presses.** `ConnectionChange.Version` is the file's version after Saffron's own change; the page goes on from it without waiting for the next state. It is null when the change left the file alone or failed.
 - **After a locked keychain is unlocked** a row no longer says that its server failed for lack of a value: on **Look again**, when the page opens, and at the next look while it is open.
 - **A new code**, `value_may_be_code`: a value leads into a folder agents can change. Nothing is offered for it.
