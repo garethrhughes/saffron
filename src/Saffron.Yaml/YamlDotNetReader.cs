@@ -52,7 +52,7 @@ public sealed class YamlDotNetReader : IYamlReader
         return stream.Documents.Count switch
         {
             0 => new YamlMap([], 1),
-            1 => new Walk().Convert(stream.Documents[0].RootNode, 0),
+            1 => new Walk(yaml).Convert(stream.Documents[0].RootNode, 0),
             _ => throw new YamlReadException(Line(stream.Documents[1].RootNode.Start), duplicateKey: false, MoreThanOne, null),
         };
     }
@@ -217,7 +217,7 @@ public sealed class YamlDotNetReader : IYamlReader
     }
 
     /// <summary>One conversion: every node it has met, so a node met twice (an alias) is refused.</summary>
-    private sealed class Walk
+    private sealed class Walk(string yaml)
     {
         private readonly HashSet<DotNetYamlNode> _seen = new(ReferenceEqualityComparer.Instance);
 
@@ -242,9 +242,11 @@ public sealed class YamlDotNetReader : IYamlReader
             switch (node)
             {
                 case YamlScalarNode scalar:
-                    return new YamlScalar(scalar.Value ?? string.Empty, line);
+                    return At(new YamlScalar(scalar.Value ?? string.Empty, line), scalar);
                 case YamlSequenceNode sequence:
-                    return new YamlList([.. sequence.Children.Select(child => Convert(child, depth + 1))], line);
+                    List<CoreYamlNode> items = [.. sequence.Children.Select(child => Convert(child, depth + 1))];
+                    bool isList = sequence.Style != SequenceStyle.Flow;
+                    return new YamlList(items, line) { IsFlow = !isList, Start = Start(node), End = isList ? items[^1].End : Closed(items.Count == 0 ? null : items[^1], node, ']') };
                 case YamlMappingNode mapping:
                     List<KeyValuePair<YamlScalar, CoreYamlNode>> entries = [];
                     foreach ((DotNetYamlNode key, DotNetYamlNode value) in mapping.Children)
@@ -254,13 +256,31 @@ public sealed class YamlDotNetReader : IYamlReader
                             throw new YamlReadException(Line(key.Start), duplicateKey: false, NotAPlainKey, null);
                         }
 
-                        entries.Add(new(new YamlScalar(scalarKey.Value ?? string.Empty, Line(key.Start)), Convert(value, depth + 1)));
+                        entries.Add(new(At(new YamlScalar(scalarKey.Value ?? string.Empty, Line(key.Start)), scalarKey), Convert(value, depth + 1)));
                     }
 
-                    return new YamlMap(entries, line);
+                    bool isBlock = mapping.Style != MappingStyle.Flow;
+                    return new YamlMap(entries, line) { IsFlow = !isBlock, Start = Start(node), End = isBlock ? entries[^1].Value.End : Closed(entries.Count == 0 ? null : entries[^1].Value, node, '}') };
                 default:
                     throw new YamlReadException(line, duplicateKey: false, "An unsupported YAML node.", null);
             }
+        }
+
+        private YamlScalar At(YamlScalar read, YamlScalarNode node) => read with { Start = Start(node), End = (int)Math.Clamp(node.End.Index, node.Start.Index, yaml.Length) };
+
+        private int Start(DotNetYamlNode node) => (int)Math.Clamp(node.Start.Index, 0, yaml.Length);
+
+        /// <summary>After the bracket that closes a list or map, which the model has no place for: past its last value there are only a comma, white space and comments.</summary>
+        private int Closed(CoreYamlNode? last, DotNetYamlNode node, char bracket)
+        {
+            int at = last?.End ?? Start(node) + 1;
+            while (at < yaml.Length && yaml[at] != bracket)
+            {
+                int lineEnd = yaml[at] == '#' ? yaml.IndexOf('\n', at) : at;
+                at = lineEnd < 0 ? yaml.Length : lineEnd + 1;
+            }
+
+            return Math.Min(at + 1, yaml.Length);
         }
     }
 }

@@ -25,13 +25,13 @@ public static partial class ConnectionsFile
     public const int MaxProjectFolders = 64;
 
     private const int ShownLength = 64;
-    private const string ConnectionsKey = "connections";
-    private const string CommandKey = "command";
-    private const string ArgumentsKey = "args";
-    private const string ToolsKey = "tools";
-    private const string AgentsKey = "agents";
-    private const string EnvironmentKey = "env";
-    private const string ProjectFoldersKey = "project_folders";
+    internal const string ConnectionsKey = "connections";
+    internal const string CommandKey = "command";
+    internal const string ArgumentsKey = "args";
+    internal const string ToolsKey = "tools";
+    internal const string AgentsKey = "agents";
+    internal const string EnvironmentKey = "env";
+    internal const string ProjectFoldersKey = "project_folders";
     private const string AssistantName = "assistant";
     private const string SaffronPrefix = "saffron:";
     private const string HomePrefix = "home:";
@@ -108,8 +108,7 @@ public static partial class ConnectionsFile
         {
             if (!ConnectionToolNames.IsId(id.Value))
             {
-                string reason = $"The name {Shown(id.Value)} is not 1 to 32 lower-case letters, digits and hyphens, starting and ending with a letter or digit.";
-                problems.Add(new ConnectionProblem(null, id.Line, reason) { IsBadName = true });
+                problems.Add(new ConnectionProblem(null, id.Line, NotAName(id.Value)) { IsBadName = true });
                 continue;
             }
 
@@ -233,6 +232,17 @@ public static partial class ConnectionsFile
         return read ?? throw new DefinitionFormatException(agent.Line,
             $"{Shown(named)} is not assistant, nor saffron: or home: and an agent's name.");
     }
+
+    /// <summary>The agent as the file names it: what <see cref="Agent"/> reads.</summary>
+    internal static string NameOf(ConnectionAgent agent) => agent.Root switch
+    {
+        null => AssistantName,
+        DefinitionRootKind.Saffron => SaffronPrefix + agent.Name,
+        DefinitionRootKind.Home => HomePrefix + agent.Name,
+        _ => throw new ArgumentException("No file can name this agent.", nameof(agent)),
+    };
+
+    internal static string NotAName(string id) => $"The name {Shown(id)} is not 1 to 32 lower-case letters, digits and hyphens, starting and ending with a letter or digit.";
 
     private static ConnectionAgent? From(string named, string prefix, DefinitionRootKind root) =>
         named.StartsWith(prefix, StringComparison.Ordinal) && FrontMatter.NamePattern().IsMatch(named[prefix.Length..])

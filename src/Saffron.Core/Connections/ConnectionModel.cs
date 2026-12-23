@@ -77,6 +77,9 @@ public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
 /// <summary>The file as it is now.</summary>
 public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connections, IReadOnlyList<ConnectionProblem> Problems)
 {
+    /// <summary>Which content this was: the same only for the same bytes, and another when there was no file. Opaque.</summary>
+    public string Version { get; init; } = string.Empty;
+
     /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
     public bool AgentsCanWrite { get; init; }
 
