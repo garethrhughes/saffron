@@ -564,6 +564,23 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await CallsSentAsync()).ShouldBe(8);
     }
 
+    /// <summary>Code review of d3676614: a call refused at the last check was not sent, and doesn't keep its place from the others.</summary>
+    [Fact]
+    public async Task A_call_refused_at_the_last_check_gives_its_place_back()
+    {
+        await _fixture.StartAsync();
+        int whileAsked = 0;
+
+        (await _fixture.CallAsync("echo", refusal: _ =>
+        {
+            whileAsked = _fixture.Servers.PlacesFree(ServersFixture.Id);
+            return Task.FromResult<string?>("turned_off");
+        })).ShouldBe(new ConnectionCallFailed("turned_off"));
+
+        whileAsked.ShouldBe(ConnectionLimits.CallsAtOnce - 1);
+        _fixture.Servers.PlacesFree(ServersFixture.Id).ShouldBe(ConnectionLimits.CallsAtOnce);
+    }
+
     [Fact]
     public async Task A_last_check_that_fails_refuses_and_a_change_while_it_runs_counts()
     {

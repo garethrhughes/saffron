@@ -740,6 +740,49 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _servers.Sent.ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// Code review of d3676614 (E13): the call has its place between the two steps, while the engine still asks whether the next one can run. The
+    /// call is listed, has no result, and the turn is not stopped: only that its step is over says that it may not be sent.
+    /// </summary>
+    [Fact]
+    public async Task A_call_that_has_its_place_between_two_steps_is_not_sent()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - { id: one, agent: reviewer }\n  - { id: two, agent: reviewer }\n");
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously), go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource between = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.BeforeLastQuestion = () =>
+        {
+            waits.TrySetResult();
+            return go.Task;
+        };
+        await StartAsync("allow");
+        Task<CommandReply>? call = null;
+        FakeTurn second = new FakeTurn().Session().Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted());
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, _) =>
+        {
+            call = host.CallConnectionToolAsync(Request("c1", Find, "{}"), CancellationToken.None).AsTask();
+            await waits.Task;
+            _fixture.Secrets.HoldExists = () =>
+            {
+                _fixture.Secrets.HoldExists = null;
+                between.TrySetResult();
+                return held.Task;
+            };
+        }).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted()));
+        await using ThreadView view = await BegunAsync(second, "workflow:flow");
+        await between.Task.WaitAsync(Patience.Limit, Token);
+
+        go.TrySetResult();
+        CommandReply reply = await call!.WaitAsync(Patience.Limit, Token);
+        held.TrySetResult(true);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        reply.Allowed.ShouldBeFalse();
+        _servers.Refusals.ShouldBe([ConnectionCodes.NotAllowed]);
+        _servers.Sent.ShouldBeEmpty();
+    }
+
     // --- AC-10: a tool on Allow that changed
 
     [Fact]
