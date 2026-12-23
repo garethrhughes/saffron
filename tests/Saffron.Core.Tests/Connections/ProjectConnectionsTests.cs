@@ -462,12 +462,21 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         notes.Arguments.ShouldBe(["-y", @"a\u{A}b\u{9}\u{202E}", "x"]);
         notes.Values.ShouldBe(["TOKEN"]);
         notes.Ignored.ShouldBe(["tools", "agents", "project_folders"]);
-        (notes.Code.Kind, notes.Code.IsFixed, notes.Change, notes.HasKeptValues).ShouldBe((ConnectionCodeKind.Fetched, false, ProposedChange.New, false));
+        (notes.Code.Fetches, notes.Code.IsFixed, notes.Change, notes.HasKeptValues).ShouldBe((true, false, ProposedChange.New, false));
         notes.Code.Packages.ShouldBe([@"a\u{A}b\u{9}\u{202E}"]);
         (question.Connections[1].Likeness, question.Connections[1].LikeId, question.Connections[1].FoundAt).ShouldBe((ConnectionLikeness.Similar, "semgrep", null));
-        (question.Connections[2].Code.Kind, question.Connections[2].Code.AlsoFetches, question.Connections[2].IsBareName).ShouldBe((ConnectionCodeKind.Written, true, false));
+        (question.Connections[2].Code.HasCode, question.Connections[2].Code.Fetches, question.Connections[2].Code.CannotTell, question.Connections[2].IsBareName).ShouldBe((true, true, false, false));
         (question.Lines, question.IsChanged, question.IsTooLong, question.LastCommit, question.ComparedWithYours).ShouldBe((5 + 1 + 3, false, false, CommittedContent.Same, true));
         question.Characters.ShouldBe(question.Connections.Sum(each => each.Id.Length + each.Command.Length + each.Arguments.Sum(argument => argument.Length) + each.Values.Sum(name => name.Length)));
+    }
+
+    /// <summary>One that is drawn like a plain letter, and one that isn't drawn at all. A package is a part of an argument.</summary>
+    [Fact]
+    public async Task The_question_points_out_each_character_outside_plain_ASCII()
+    {
+        Write("connections:\n  notes:\n    command: \"/opt/n\u043Etes\"\n    args: [plain, \"g\u043E\u043Ed@1.2.3\u200B\", \"\U0001F600 a\\nb\"]\n");
+
+        (await QuestionAsync()).Connections[0].Letters.ShouldBe([new(0, "\u043E", "U+043E"), new(2, "\u043E", "U+043E"), new(2, @"\u{200B}", "U+200B"), new(3, "\U0001F600", "U+1F600")]);
     }
 
     [Fact]

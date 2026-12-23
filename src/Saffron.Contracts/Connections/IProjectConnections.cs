@@ -107,7 +107,10 @@ public sealed record ProposedConnection(string Id, string Command, IReadOnlyList
     /// <summary>For a bare name, the program that was found, as a start would find it; null when there is none.</summary>
     public string? FoundAt { get; init; }
 
-    public ConnectionCode Code { get; init; } = new(ConnectionCodeKind.Unknown);
+    public ConnectionCode Code { get; init; } = new();
+
+    /// <summary>The characters to point out, in order, each once for the command and once for each argument.</summary>
+    public IReadOnlyList<ProposedLetter> Letters { get; init; } = [];
 
     /// <summary>What the file sets that never counts, by its keys: <c>tools</c>, <c>agents</c>, <c>project_folders</c>.</summary>
     public IReadOnlyList<string> Ignored { get; init; } = [];
@@ -146,27 +149,30 @@ public enum ProposedChange
     Changed,
 }
 
-public enum ConnectionCodeKind
+/// <summary>
+/// What a command runs, read from the command's own words alone. More than one of these can hold, and at least one always does. None of them says
+/// that it is safe.
+/// </summary>
+public sealed record ConnectionCode
 {
-    /// <summary>Saffron can't tell what it runs.</summary>
-    Unknown,
+    /// <summary>Saffron can't tell what the program in front runs, so there can be more than is said here.</summary>
+    public bool CannotTell { get; init; } = true;
 
     /// <summary>It fetches code from the network when it starts, and runs it. The file stays the same when that code changes (ADR 0083, amendment 4).</summary>
-    Fetched,
+    public bool Fetches { get; init; }
 
     /// <summary>It runs code that is written in the command itself.</summary>
-    Written,
-}
+    public bool HasCode { get; init; }
 
-/// <summary>What a command runs, read from the command's own words alone.</summary>
-public sealed record ConnectionCode(ConnectionCodeKind Kind)
-{
-    /// <summary>For <see cref="ConnectionCodeKind.Fetched"/>, what it fetches, as drawn. Empty when Saffron can't tell what.</summary>
+    /// <summary>With <see cref="Fetches"/>, what it fetches, as drawn. Empty when Saffron can't tell what.</summary>
     public IReadOnlyList<string> Packages { get; init; } = [];
 
-    /// <summary>Each of <see cref="Packages"/> is one exact version. What they need in turn can still change.</summary>
+    /// <summary>Each of <see cref="Packages"/> is one exact version, and nothing else in the command fetches or is code. What they need in turn can still change.</summary>
     public bool IsFixed { get; init; }
-
-    /// <summary>For <see cref="ConnectionCodeKind.Written"/>: that code names a program that fetches more.</summary>
-    public bool AlsoFetches { get; init; }
 }
+
+/// <summary>A character outside plain ASCII in the command or an argument: it can look like another one. A package is a part of an argument, so its characters are here too.</summary>
+/// <param name="Argument">The argument it is in, counted from 1; 0 for the command.</param>
+/// <param name="Drawn">As it is drawn: an escape for one that can't be seen.</param>
+/// <param name="CodePoint">Which it is, as <c>U+0430</c>.</param>
+public sealed record ProposedLetter(int Argument, string Drawn, string CodePoint);

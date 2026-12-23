@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Contracts.Connections;
 using Saffron.Core.Text;
 
@@ -50,12 +51,16 @@ internal static class ConnectionQuestions
             IsBareName = isBare,
             FoundAt = isBare && whereIs(connection.Command) is string found ? ServerText.OnOneLine(found) : null,
             Code = code with { Packages = [.. code.Packages.Select(ServerText.OnOneLine)] },
+            Letters = [.. connection.Arguments.Prepend(connection.Command).SelectMany(LettersOf)],
             Ignored = connection.Ignored,
             Change = change,
             Before = change == ProposedChange.Changed ? new ProposedBefore(ServerText.OnOneLine(was!.Command), [.. was.Arguments.Select(ServerText.OnOneLine)], [.. was.EnvironmentNames.Select(ServerText.OnOneLine)]) : null,
             HasKeptValues = values.Any(value => value.Connection == connection.Ref && !value.Owed && value.RunsAs.Length > 0 && value.RunsAs != runsAs && connection.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal)),
         };
     }
+
+    private static IEnumerable<ProposedLetter> LettersOf(string text, int argument) =>
+        text.EnumerateRunes().Where(rune => !rune.IsAscii).Distinct().Select(rune => new ProposedLetter(argument, ServerText.OnOneLine(rune.ToString()), "U+" + rune.Value.ToString("X4", CultureInfo.InvariantCulture)));
 
     /// <summary>Whether a user could take one id for the other: drawn nearly the same, a letter or two apart, or one being the other with a word before or after it.</summary>
     internal static bool AreAlike(string one, string other)
