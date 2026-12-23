@@ -40,3 +40,19 @@ allowed and how to sign in were open.
 - **Negative / trade-offs:** a server the user adds can do anything they can; many questions until tools are set to Allow;
   6d makes the slice larger.
 - **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part.
+
+## Amendment 1 (owner, 2026-12-23): refuse programs, ask about folders
+
+Agents can change files in a project, a worktree or a Scratchpad without asking. Saffron refused any server that ran from one,
+and any that was given a folder in one to work on, such as a git server pointed at a repository. Asked how strict to be, the owner chose:
+"Refuse programs, ask about folders".
+
+1. **Refused, with no way round:** a program or script in such a folder or reached through a link there; an argument that names a file
+   there, or a path there that does not exist, which an agent could make.
+2. **An argument that names an existing folder there needs the user's word,** one folder and one connection at a time. In 6a that is an
+   absolute path in the connection's `project_folders:`; 6b's screen asks. Links are resolved first, and it is that folder only, not one
+   that holds it or is in it. A link that is itself in such a folder can never be allowed, as an agent can point it anywhere.
+3. **It lets the server be given the folder, never run code from it.** Where the program is an interpreter or launcher and the folder may
+   be where its code comes from (`node <folder>`, `npx <folder>`, `uvx --from <folder>`), it is refused as a program is. When that cannot
+   be told, it is refused.
+4. **It is checked at each start.** Taking a folder back ends a server that was started with it.

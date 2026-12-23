@@ -38,6 +38,24 @@ public sealed class AgentFolders(Func<IReadOnlyList<string>> now)
         return met.Any(place => folders.Any(theirs => Inside(place, theirs)));
     }
 
+    /// <summary>
+    /// The real path of <paramref name="path"/> when it is a folder that is there and in one of theirs; null when it is not, and when a link
+    /// followed on the way is in one of theirs: an agent can point that anywhere, so no answer about the folder would last.
+    /// </summary>
+    public string? FolderWithin(string path)
+    {
+        List<string> met = [];
+        if (FolderPaths.Resolved(path, met.Add) is not string real || !Directory.Exists(real))
+        {
+            return null;
+        }
+
+        List<string> folders = [.. Forms()];
+        return folders.Any(theirs => Inside(real, theirs)) && !met.Any(link => folders.Any(theirs => Inside(link, theirs)))
+            ? Path.TrimEndingDirectorySeparator(real)
+            : null;
+    }
+
     /// <summary>Each folder as it was added and where its links lead now: a part of the way may have become a link since.</summary>
     private IEnumerable<string> Forms() =>
         now().SelectMany(folder => new[] { folder, FolderPaths.Resolved(folder) ?? folder }).Select(Path.TrimEndingDirectorySeparator).Distinct(StringComparer.Ordinal);

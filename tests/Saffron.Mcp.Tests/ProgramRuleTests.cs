@@ -1,4 +1,6 @@
 using Saffron.Core.Connections;
+using Saffron.Core.Diagnostics;
+using Saffron.Engine.Testing;
 using Saffron.Platform.Linux.Files;
 using Shouldly;
 using Xunit;
@@ -91,11 +93,248 @@ public sealed class ProgramRuleTests : IDisposable
     /// <summary>Where files cannot be opened to be looked at, nothing can be told of any program.</summary>
     [Fact]
     public void Where_nothing_can_be_read_every_program_is_refused() =>
-        ProgramRule.AgentsCanChange("/bin/sh", [], _root, "/usr/bin", new AgentFolders(() => []), open: null).ShouldBeTrue();
+        ProgramRule.Check("/bin/sh", [], [], _root, "/usr/bin", new AgentFolders(() => []), open: null).Refusal.ShouldBe(ConnectionCodes.AgentsCanChange);
 
-    private bool Refused(string program, params string[] arguments) => ProgramRule.AgentsCanChange(
-        program, arguments, Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project",
-        new AgentFolders(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "gone")]), new StatxFileIdentityReader().OpenRegularFile);
+    /// <summary>The owner, 2026-12-23: a folder is the user's to allow, one by one; nothing that is in it is.</summary>
+    [Theory]
+    [InlineData("{0}/project/data")]
+    [InlineData("{0}/project")]
+    [InlineData("--repository={0}/project/data")]
+    [InlineData("-d{0}/project/data")]
+    [InlineData("file://{0}/project/data")]
+    [InlineData("../../../project/data")]
+    [InlineData("--dir=../../../project/data")]
+    [InlineData("{0}/project/data/")]
+    [InlineData("{0}/my project/a, b")]
+    [InlineData("{0}/project/data/c, d")]
+    [InlineData("--dir={0}/my project/a, b")]
+    [InlineData("-d{0}/my project/a, b")]
+    [InlineData("{0}/project/data:/data")]
+    [InlineData("type=bind,source={0}/project/data,target=/data")]
+    public void A_folder_among_the_arguments_is_refused_until_it_is_allowed(string argument)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        Directory.CreateDirectory(Path.Combine(_root, "my project", "a, b"));
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data", "c, d"));
+        string given = argument.Replace("{0}", _root, StringComparison.Ordinal);
+        string[] all = [_root + "/project", _root + "/project/data", _root + "/my project/a, b", _root + "/project/data/c, d"];
+        string own = all.Where(folder => given.Contains(folder[_root.Length..], StringComparison.Ordinal)).MaxBy(folder => folder.Length)!;
+
+        Check(_outside, [given]).ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(_outside, [given], [.. all.Except([own])]).ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(_outside, [given], own).ShouldBeNull();
+        Check(_outside, [given], own + "/").ShouldBeNull();
+    }
+
+    /// <summary>What each allowed folder let through is told, so that taking it back can end the server.</summary>
+    [Fact]
+    public void Only_the_entries_that_were_needed_are_told()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        string link = Path.Combine(_root, "home", "code");
+
+        ProgramRule.Check(_outside, [link + "/data"], [_root + "/project", _root + "/project/data"], _root, "/usr/bin", Agents, Open)
+            .Granted.ShouldBe([_root + "/project/data"]);
+        ProgramRule.Check(_outside, [_root + "/home"], [_root + "/project"], _root, "/usr/bin", Agents, Open).Granted.ShouldBeEmpty();
+    }
+
+    /// <summary>Every folder must be allowed, and a folder that is lets nothing else through.</summary>
+    [Theory]
+    [InlineData("{0}/project/data", "{0}/my project")]
+    [InlineData("{0}/project/data:{0}/my project")]
+    public void Each_folder_needs_its_own_entry(params string[] arguments)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        Directory.CreateDirectory(Path.Combine(_root, "my project"));
+        string[] given = [.. arguments.Select(argument => argument.Replace("{0}", _root, StringComparison.Ordinal))];
+
+        Check(_outside, given, _root + "/project/data").ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(_outside, given, _root + "/project/data", _root + "/my project").ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("{0}/project/tool")]
+    [InlineData("--config={0}/project/tool")]
+    [InlineData("{0}/project/not-there-yet")]
+    [InlineData("{0}/project/data:{0}/project/tool")]
+    [InlineData("{0}/project/data:{0}/project/not-there-yet")]
+    [InlineData("tool")]
+    [InlineData("tool={0}/project/data")]
+    [InlineData("{0}/project/data,x.js")]
+    [InlineData("{0}/project/pipe")]
+    public void A_file_or_what_is_not_there_yet_is_refused_whatever_is_allowed(string argument)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "project", "data"));
+        File.WriteAllText(Path.Combine(_root, "project", "data,x.js"), string.Empty);
+        NamedPipe.Make(Path.Combine(_root, "project", "pipe"));
+        string given = argument.Replace("{0}", _root, StringComparison.Ordinal);
+
+        Check(_outside, [given], _root + "/project", _root + "/project/data", given).ShouldBe(ConnectionCodes.AgentsCanChange);
+    }
+
+    [Fact]
+    public void A_program_or_a_script_in_an_allowed_folder_is_refused()
+    {
+        string script = Script("home/bin/script", $"#!{_root}/project/tool");
+        string folder = Script("home/bin/folder", $"#!/usr/bin/env -S python3 {_root}/project");
+
+        Check(_inside, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(script, [], _root + "/project").ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(folder, [], _root + "/project").ShouldBe(ConnectionCodes.AgentsCanChange);
+    }
+
+    /// <summary>An agent can point a link in its project anywhere, the user's own folders included: no entry can allow one, or be one.</summary>
+    [Fact]
+    public void A_link_agents_can_change_is_never_an_allowed_folder()
+    {
+        string secret = Path.Combine(_root, "home", "secret");
+        string data = Path.Combine(_root, "project", "data");
+        string link = Path.Combine(_root, "project", "link");
+        string other = Path.Combine(_root, "project", "other");
+        Directory.CreateDirectory(secret);
+        Directory.CreateDirectory(data);
+        Directory.CreateSymbolicLink(link, secret);
+        Directory.CreateSymbolicLink(other, data);
+
+        Check(_outside, [link], link, secret).ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(_outside, [other], other, data).ShouldBe(ConnectionCodes.AgentsCanChange);
+        Check(_outside, [data], other).ShouldBe(ConnectionCodes.FolderNotAllowed);
+    }
+
+    /// <summary>A link of the user's own leads where it leads, on either side.</summary>
+    [Fact]
+    public void A_folder_is_the_same_one_through_a_link_of_the_users()
+    {
+        string link = Path.Combine(_root, "home", "code");
+
+        Check(_outside, [link], _root + "/project").ShouldBeNull();
+        Check(_outside, [_root + "/project"], link).ShouldBeNull();
+    }
+
+    /// <summary>These run what is in the folder, so no entry lets it through.</summary>
+    [Theory]
+    [InlineData("node", "{0}")]
+    [InlineData("node", "--no-warnings", "{0}")]
+    [InlineData("node", "--some-new-option", "value", "{0}")]
+    [InlineData("node", "-r", "{0}", "server.js")]
+    [InlineData("node", "--import={0}", "server.js")]
+    [InlineData("node", "inspect", "{0}")]
+    [InlineData("node", "--test", "x", "{0}")]
+    [InlineData("node", "-e", "require(process.argv[1])", "{0}")]
+    [InlineData("node22", "{0}")]
+    [InlineData("python3", "{0}")]
+    [InlineData("python3.12", "-u", "{0}")]
+    [InlineData("python3", "-X", "dev", "{0}")]
+    [InlineData("python3", "-uc", "import sys", "{0}")]
+    [InlineData("python3", "-uc", "import sys", "x", "{0}")]
+    [InlineData("python3", "--", "{0}")]
+    [InlineData("npx", "{0}")]
+    [InlineData("npx", "-y", "{0}")]
+    [InlineData("npx", "-y", "--package={0}", "tool")]
+    [InlineData("npx", "-p", "{0}", "tool")]
+    [InlineData("npx", "--prefix", "{0}", "tool")]
+    [InlineData("npx", "-c", "tool", "{0}")]
+    [InlineData("npx", "-y", "tsx", "{0}")]
+    [InlineData("npx", "-y", "tsx@latest", "{0}")]
+    [InlineData("uvx", "{0}")]
+    [InlineData("uvx", "--from", "{0}", "tool")]
+    [InlineData("uvx", "--with-editable", "{0}", "tool")]
+    [InlineData("uvx", "--directory", "{0}", "tool")]
+    [InlineData("uvx", "python@3.12", "{0}")]
+    [InlineData("uv", "--directory", "{0}", "run", "server.py")]
+    [InlineData("uv", "run", "--project", "{0}", "server.py")]
+    [InlineData("uv", "run", "{0}")]
+    [InlineData("uv", "tool", "run", "--from", "{0}", "tool")]
+    [InlineData("uv", "tool", "install", "{0}")]
+    [InlineData("npm", "exec", "tool", "--prefix", "{0}")]
+    [InlineData("npm", "exec", "--", "{0}")]
+    [InlineData("npm", "--prefix", "{0}", "start")]
+    [InlineData("pnpm", "dlx", "{0}")]
+    [InlineData("bun", "run", "{0}")]
+    [InlineData("bun", "test", "{0}")]
+    [InlineData("bunx", "{0}")]
+    [InlineData("deno", "run", "{0}")]
+    [InlineData("deno", "task", "--cwd", "{0}", "x")]
+    [InlineData("java", "-cp", "{0}", "Server")]
+    [InlineData("ruby", "-I", "{0}", "server.rb")]
+    [InlineData("make", "-C", "{0}")]
+    [InlineData("dotnet", "run", "--project", "{0}")]
+    [InlineData("go", "run", "{0}")]
+    [InlineData("bash", "-c", "cd {0} && ./server")]
+    [InlineData("bash", "-c", "exec node \"$0\"", "{0}")]
+    [InlineData("env", "PYTHONPATH={0}", "python3", "-m", "server")]
+    [InlineData("env", "A=b", "PYTHONPATH={0}", "server")]
+    [InlineData("env", "node", "{0}")]
+    [InlineData("env", "A=b", "/usr/bin/node", "{0}")]
+    [InlineData("env", "-S", "x", "{0}")]
+    [InlineData("timeout", "5", "node", "{0}")]
+    [InlineData("mcp-proxy", "--", "node", "{0}")]
+    [InlineData("sudo", "-E", "node", "{0}")]
+    [InlineData("cargo", "run", "--manifest-path", "{0}", "--", "x")]
+    public void A_folder_a_launcher_takes_its_code_from_is_refused_whatever_is_allowed(string name, params string[] arguments)
+    {
+        string project = Path.Combine(_root, "project");
+        string[] given = [.. arguments.Select(argument => argument.Replace("{0}", project, StringComparison.Ordinal))];
+
+        Check(Script("home/bin/" + name, "#!/bin/sh"), given, project).ShouldBe(ConnectionCodes.AgentsCanChange);
+    }
+
+    [Theory]
+    [InlineData("npx", "-y", "@modelcontextprotocol/server-filesystem", "{0}")]
+    [InlineData("npx", "--yes", "server@1.2.3", "--root", "{0}")]
+    [InlineData("npx", "-y", "--package", "server", "server-bin", "{0}")]
+    [InlineData("npx", "-y", "--", "server", "{0}")]
+    [InlineData("uvx", "mcp-server-git", "--repository", "{0}")]
+    [InlineData("uvx", "--from", "mcp-server-git", "mcp-server-git", "--repository={0}")]
+    [InlineData("uvx", "--python", "3.12", "mcp-server-git", "{0}")]
+    [InlineData("uv", "tool", "run", "mcp-server-git", "{0}")]
+    [InlineData("uv", "run", "--directory", "/usr/lib", "server.py", "{0}")]
+    [InlineData("npm", "exec", "--", "server", "{0}")]
+    [InlineData("pnpm", "dlx", "server", "{0}")]
+    [InlineData("bunx", "server", "{0}")]
+    [InlineData("bun", "run", "/usr/lib/server.ts", "{0}")]
+    [InlineData("deno", "run", "-A", "/usr/lib/server.ts", "{0}")]
+    [InlineData("node", "/usr/lib/server.js", "{0}")]
+    [InlineData("node", "--env-file=/etc/hostname", "/usr/lib/server.js", "--root={0}")]
+    [InlineData("python3", "-m", "mcp_server_git", "--repository", "{0}")]
+    [InlineData("python3", "-I", "-X", "dev", "/usr/lib/server.py", "{0}")]
+    [InlineData("java", "-jar", "/usr/lib/server.jar", "{0}")]
+    [InlineData("env", "A=b", "npx", "-y", "server", "{0}")]
+    [InlineData("docker", "run", "-i", "-v", "{0}:/data", "image")]
+    [InlineData("mcp-server-git", "--repository", "{0}")]
+    [InlineData("mcp-server-code", "--language", "python", "--project", "{0}")]
+    [InlineData("cargo", "run", "--", "{0}")]
+    public void A_folder_a_launcher_hands_on_can_be_allowed(string name, params string[] arguments)
+    {
+        string project = Path.Combine(_root, "project");
+        string[] given = [.. arguments.Select(argument => argument.Replace("{0}", project, StringComparison.Ordinal))];
+        string program = Script("home/bin/" + name, "#!/bin/sh");
+
+        // It would be found on PATH as the word tool.
+        File.Delete(_inside);
+
+        Check(program, given).ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(program, given, project).ShouldBeNull();
+    }
+
+    /// <summary>A launcher is known by what a link to it leads to as well.</summary>
+    [Fact]
+    public void A_launcher_under_another_name_is_known()
+    {
+        string link = Path.Combine(_root, "home", "bin", "js");
+        File.CreateSymbolicLink(link, Script("home/bin/node", "#!/bin/sh"));
+
+        Check(link, [_root + "/project"], _root + "/project").ShouldBe(ConnectionCodes.AgentsCanChange);
+    }
+
+    private AgentFolders Agents => new(() => [Path.Combine(_root, "project"), Path.Combine(_root, "my project"), Path.Combine(_root, "gone")]);
+
+    private static Func<string, string, FileOpening> Open => new StatxFileIdentityReader().OpenRegularFile;
+
+    private string? Check(string program, string[] arguments, params string[] allowed) => ProgramRule.Check(
+        program, arguments, allowed, Path.Combine(_root, "data", "connections", "notes"), $"/usr/bin:{_root}/project", Agents, Open).Refusal;
+
+    private bool Refused(string program, params string[] arguments) => Check(program, arguments) == ConnectionCodes.AgentsCanChange;
 
     private string Script(string name, string first)
     {

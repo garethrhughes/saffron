@@ -40,6 +40,8 @@ connections:
   same name is another agent and gets nothing.
 - `env` lists the names of values the server needs. Until 6b there is nowhere to enter one, so such a connection does not start and
   says why.
+- `project_folders` lists the folders in a project, a worktree or a Scratchpad this server may be given, as absolute paths, 64 at most
+  (ADR 0083, amendment 1). Without it a server that is given one does not start, and says what to add.
 - Unknown keys, anchors and too much nesting are refused, as in every file of Saffron's. One bad connection does not stop the others.
 
 ## Acceptance criteria
@@ -166,6 +168,19 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
   older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
   room only for one that was written. `ServerTransportTests` holds this against the package.
 
+**Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1):
+
+- *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
+  `agents_can_change` stays for a program, a script, a file and a path that is not there.
+- *`Launchers`* says which arguments a known interpreter, package runner or build tool may take its code from. What follows its first word
+  that is no option is the package's own, so `npx -y <package> <folder>` can be allowed. An option it does not know may take the next word,
+  so one word more counts. A launcher named among the arguments counts too, unless it follows an option (`--language python`).
+  A folder refused in this way by mistake can't be allowed: the command has to be written in another way.
+- *An argument with several paths* (`/project:/data`) needs an entry for each folder. One that ends in the path of a folder there, spaces
+  included, is that folder. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
+  file of that name, the next start is refused.
+- *Taking a folder back* ends the server only if it was started with it. Writing the entry in another way counts as taking it back.
+
 **What streams B and C must do** (from the security review):
 
 - B offers only what this exact agent, with its root, was granted; a tool that is off is left out.
@@ -188,7 +203,10 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
 A flood of 4 MB messages costs 1 to 2 GB of memory while it is read; it is not a leak. A server's `PATH` is settled when it starts, so one
-that runs keeps it when a project is added afterwards.
+that runs keeps it when a project is added afterwards. A link in your `PATH` that leads into a project is not looked for, and a server
+already running when you add a project is not checked again until it next starts. A tool `Launchers` does not name is not known to run code
+from a folder it is given (`docker build <folder>`). A folder below a project can be changed for a link after the check and before the
+server opens it. A folder that holds a project, as `~/code`, is not asked about.
 
 ## Privacy screening
 
