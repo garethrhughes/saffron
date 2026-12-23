@@ -124,7 +124,6 @@ public sealed class BridgeHostTests
         await hub.AcceptAsync();
         await hub.ReadAsync();
         await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version - 1));
-        await hub.WriteAsync(new ToolsFrame([]));
         await bridge.SendAsync(McpSession.ApproveCall("1", Arguments));
 
         (await bridge.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("hub_refused");
