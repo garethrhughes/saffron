@@ -72,4 +72,41 @@ public static class PrivateFiles
             Directory.Delete(path, recursive: true);
         }
     }
+
+    /// <summary>
+    /// As <see cref="DeleteDirectory"/>, of a folder another program wrote in: one it left without the owner's right to change it is given
+    /// that right first. A link is deleted and never followed.
+    /// </summary>
+    public static void DeleteDirectoryOfAnother(string path)
+    {
+        try
+        {
+            DeleteDirectory(path);
+        }
+        catch (Exception refused) when (refused is UnauthorizedAccessException or IOException && !OperatingSystem.IsWindows())
+        {
+            Reopen(path);
+            DeleteDirectory(path);
+        }
+    }
+
+    [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+    private static void Reopen(string path)
+    {
+        EnumerationOptions all = new() { AttributesToSkip = FileAttributes.None, IgnoreInaccessible = false };
+        Stack<DirectoryInfo> pending = new([new DirectoryInfo(path)]);
+        while (pending.TryPop(out DirectoryInfo? folder))
+        {
+            if (!folder.Exists || folder.LinkTarget is not null)
+            {
+                continue;
+            }
+
+            File.SetUnixFileMode(folder.FullName, File.GetUnixFileMode(folder.FullName) | DirectoryMode);
+            foreach (DirectoryInfo inside in folder.EnumerateDirectories("*", all))
+            {
+                pending.Push(inside);
+            }
+        }
+    }
 }

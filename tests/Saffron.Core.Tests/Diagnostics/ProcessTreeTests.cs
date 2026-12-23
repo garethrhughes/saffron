@@ -1,10 +1,9 @@
 using Saffron.Core.Diagnostics;
 using Saffron.Engine.Testing;
-using Saffron.Providers.ClaudeCode.Processes;
 using Shouldly;
 using Xunit;
 
-namespace Saffron.Providers.ClaudeCode.Tests;
+namespace Saffron.Core.Tests.Diagnostics;
 
 /// <summary>The turn-end sweep of the CLI's tree (feature 0003, section 7.2; review fixes D: a reused pid is spared).</summary>
 public sealed class ProcessTreeTests
@@ -37,6 +36,19 @@ public sealed class ProcessTreeTests
         tree.Sweep().ShouldBe(0);
 
         (_processes.IsAlive(Cli), _processes.IsAlive(4002), _processes.Kills.Count).ShouldBe((true, true, 0));
+    }
+
+    /// <summary>Feature 0039: a connection's server lives for hours, and is looked at after it may have ended.</summary>
+    [Fact]
+    public void What_a_reused_pid_started_is_never_taken_for_the_trees()
+    {
+        ProcessTree tree = new(_processes, Cli, User, CliStarted);
+        _processes.Add(new ProcessFacts(Cli, 1, Cli, Cli, User, CliStarted + 900));
+        _processes.Add(new ProcessFacts(4003, Cli, 4003, 4003, User, CliStarted + 901));
+
+        tree.Remember();
+
+        (tree.Sweep(), _processes.IsAlive(4003), _processes.Kills.Count).ShouldBe((0, true, 0));
     }
 
     /// <summary>Review fixes D: a process in the session that started before the CLI is not the CLI's.</summary>

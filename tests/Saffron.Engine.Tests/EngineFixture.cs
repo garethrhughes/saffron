@@ -132,6 +132,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Where runs with registry access get their proxy socket (feature 0025); null, the default, gives no run a proxy.</summary>
     public string? RegistrySocketFolder { get; set; }
 
+    /// <summary>What makes the servers behind connections (feature 0039); null, the default, refuses every connection.</summary>
+    public Func<Saffron.Core.Connections.ConnectionHost, Saffron.Core.Connections.IConnectionServers>? ConnectionServers { get; set; }
+
     /// <summary>Where the head says this build's AppArmor profile is (R-056).</summary>
     public const string ProfileFile = "/opt/saffron/apparmor/saffron-bwrap";
 
@@ -183,6 +186,7 @@ public sealed class EngineFixture : IAsyncDisposable
             CommandDetector = RealCommandDetector ? null : CommandDetector,
             PullRequestHosts = [PullRequestHost],
             LinkOpener = LinkOpener,
+            ConnectionServers = ConnectionServers,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

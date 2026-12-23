@@ -115,6 +115,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
 
     /// <summary>Opens a pull request's link in the user's browser (feature 0036, AC-14); null: links are not opened.</summary>
     public PullRequests.ILinkOpener? LinkOpener { get; init; }
+
+    /// <summary>
+    /// Makes the servers behind the user's connections (feature 0039; ADR 0083). Given by the Linux head; null, as the other heads leave
+    /// it, refuses every connection. The engine ends them when it stops.
+    /// </summary>
+    public Func<Connections.ConnectionHost, Connections.IConnectionServers>? ConnectionServers { get; init; }
 }
 
 /// <summary>No identity can be read: every folder is refused as a project.</summary>
@@ -207,6 +213,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
     private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
     private readonly Commits.ReviewRuleService _reviewRules;
+    private readonly Connections.IConnectionServers _connections;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -278,6 +285,11 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             SaffronRoot = options.SaffronRoot,
             Programs = options.Programs,
         };
+        Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
+        projects.ProjectListed += agentFolders.TellChanged;
+        _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
+            new Connections.ConnectionsStore(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener), agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
+            options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
@@ -370,6 +382,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
+            // Feature 0039, AC-13: no turn is left to call one, and the store still takes the rows that say each process is gone.
+            await _connections.DisposeAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
+
             // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.
             await _threads.EndPullRequestWorkAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -383,6 +398,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             _workspace.Complete();
             _settings.Complete();
             await _store.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await _connections.DisposeAsync().ConfigureAwait(false);
         }
 
         await _store.DisposeAsync().ConfigureAwait(false);
@@ -446,6 +465,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
         // Feature 0003, section 7.4: what a runtime left running when the app last died goes before anything else.
         await _threads.SweepProcessesAsync(cancellationToken).ConfigureAwait(false);
+        SweepConnectionFolders();
         await _threads.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _threads.SweepAsync(cancellationToken).ConfigureAwait(false);
         _lifecycle.MarkReady();
@@ -462,6 +482,25 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _threads.StartPullRequestWork();
         return EngineStartOutcome.Ready;
     }
+
+    /// <summary>
+    /// Feature 0039, AC-12: what a connection's server left in its folder when the app last died. After the sweep of processes, so
+    /// none is still in it. A folder that cannot be deleted stops nothing: its connection's next start empties it, or is refused.
+    /// </summary>
+    private void SweepConnectionFolders()
+    {
+        try
+        {
+            PrivateFiles.DeleteDirectoryOfAnother(_options.Paths.ConnectionRoot);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            ConnectionFoldersLeft(_logger, failure.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "What connections left behind could not be deleted: {Failure}")]
+    private static partial void ConnectionFoldersLeft(ILogger logger, string failure);
 
     [LoggerMessage(EventId = 1010, Level = LogLevel.Information, Message = "Engine start: {Outcome}")]
     private static partial void Started(ILogger logger, EngineStartOutcome outcome);

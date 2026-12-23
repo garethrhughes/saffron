@@ -28,6 +28,9 @@ internal sealed partial class ProjectService(
     /// <summary>Where a detection says it has ended, for tests (feature 0014).</summary>
     public Hosting.EngineSignals Signals { get; init; } = new();
 
+    /// <summary>A folder has become a project, before any thread can run in it (feature 0039, infosec F-1).</summary>
+    internal event Action? ProjectListed;
+
     /// <summary>Opens a regular file without following a link or waiting (the file view, M-2); null where identities cannot be read.</summary>
     internal Func<string, string, FileOpening>? RegularFileOpener => files.IsSupported ? files.OpenRegularFile : null;
 
@@ -149,6 +152,8 @@ internal sealed partial class ProjectService(
             project = new ProjectRecord(Guid.CreateVersion7(now).ToString("N"), resolved!, Path.GetFileName(resolved!) is { Length: > 0 } name ? name : resolved!, identity!.Device, identity.Inode, position, now);
             _projects.Add(project);
         }
+
+        ProjectListed?.Invoke();
 
         try
         {
@@ -396,13 +401,21 @@ internal sealed partial class ProjectService(
             return (new ProjectNotAdded(ProjectRefusal.TooBroad, null), null, null);
         }
 
-        if (FolderPaths.IsInside(resolved, paths.DataDirectory) || FolderPaths.IsInside(paths.DataDirectory, resolved))
+        if (FolderPaths.IsInside(resolved, paths.DataDirectory) || FolderPaths.IsInside(paths.DataDirectory, resolved) || IsSaffronsInHome(resolved))
         {
             return (new ProjectNotAdded(ProjectRefusal.SaffronData, null), null, null);
         }
 
         return (null, resolved, identity);
     }
+
+    /// <summary>
+    /// Saffron's folder in the home folder, for any channel, or a folder in it (feature 0039, infosec F-1): agents write in a project with no
+    /// approval, and what is there says which programs Saffron starts as the user, and what agents are told.
+    /// </summary>
+    private bool IsSaffronsInHome(string resolved) =>
+        !string.IsNullOrEmpty(homeDirectory)
+        && Contracts.Hosting.AppIdentity.KnownChannels.Any(channel => FolderPaths.IsInside(resolved, Path.Combine(homeDirectory, "." + channel)));
 
     private bool TooBroad(string resolved)
     {

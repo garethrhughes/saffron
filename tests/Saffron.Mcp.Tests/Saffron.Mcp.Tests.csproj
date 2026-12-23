@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The servers behind connections (feature 0039, stream A), against a real process: a small server of our own in Python that
+       can misbehave (Servers/server.py). No server of anyone else's is started. Linux, with python3 at /usr/bin/python3. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Mcp.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Servers\server.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Mcp\Saffron.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform\Saffron.Platform.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Yaml\Saffron.Yaml.csproj" />
+  </ItemGroup>
+</Project>

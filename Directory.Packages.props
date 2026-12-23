@@ -34,6 +34,12 @@
     <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
+  <ItemGroup Label="Connections">
+    <!-- Saffron.Mcp only: the official MCP client, over streams Saffron opened (feature 0039; ADR 0083, point 8; spike V6). Apache-2.0.
+         Brings Microsoft.Extensions.AI.Abstractions (MIT) and nothing else. -->
+    <PackageVersion Include="ModelContextProtocol.Core" Version="2.5.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Hosts">
     <!-- Saffron.Hosts.GitHub only: its one typed HTTP client through IHttpClientFactory (the dotnet overlay; feature 0036, AC-4;
          ADR 0076, point 4). Microsoft, MIT. Same release as Microsoft.Extensions.Logging. -->

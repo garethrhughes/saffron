@@ -1,0 +1,78 @@
+using Saffron.Core.Definitions;
+using Saffron.Core.Text;
+
+namespace Saffron.Core.Connections;
+
+/// <summary>What the user set a connection's tool to (feature 0039, "The file"). <see cref="Ask"/> is the default, whatever the server says (ADR 0083, point 3).</summary>
+public enum ConnectionSwitch
+{
+    Ask,
+    Off,
+    Allow,
+}
+
+/// <summary>
+/// An agent a connection is granted to, and where it comes from (ADR 0083, point 5): the assistant, Saffron's own agent or the user's.
+/// A project's agent has <see cref="DefinitionRootKind.Project"/>, which no file can name, so it equals none.
+/// </summary>
+/// <param name="Root">Null for the assistant.</param>
+public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
+{
+    /// <summary>The assistant, with no agent chosen.</summary>
+    public static ConnectionAgent Assistant { get; } = new(null, null);
+}
+
+/// <summary>One connection of the user's <c>connections.yml</c>. All of it is the user's text: never logged.</summary>
+/// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>.</param>
+/// <param name="Tools">The switches the file sets, by the server's own name for the tool.</param>
+/// <param name="EnvironmentNames">The names of the values the server needs. Until 6b none can be entered, so a connection with one does not start.</param>
+public sealed record ConnectionDefinition(
+    string Id,
+    string Command,
+    IReadOnlyList<string> Arguments,
+    IReadOnlyDictionary<string, ConnectionSwitch> Tools,
+    IReadOnlyList<ConnectionAgent> Agents,
+    IReadOnlyList<string> EnvironmentNames)
+{
+    /// <summary>What <paramref name="tool"/> is set to; <see cref="ConnectionSwitch.Ask"/> when the file does not name it.</summary>
+    public ConnectionSwitch SwitchOf(string tool) => Tools.GetValueOrDefault(tool, ConnectionSwitch.Ask);
+
+    /// <summary>
+    /// Whether <paramref name="other"/> is run by the same process: the command, its arguments and its values' names are the same. The
+    /// switches and the agents are not the process's: they are read at each call.
+    /// </summary>
+    public bool RunsAs(ConnectionDefinition other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return string.Equals(Command, other.Command, StringComparison.Ordinal)
+            && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal)
+            && EnvironmentNames.SequenceEqual(other.EnvironmentNames, StringComparer.Ordinal);
+    }
+}
+
+/// <summary>Why a connection, or the whole file, cannot be used. For the user; never logged.</summary>
+/// <param name="Id">The connection; null when the file as a whole is refused, or the connection's own name is what is wrong.</param>
+/// <param name="Line">Its line in the file, counted from 1; null when there is none.</param>
+public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
+{
+    /// <summary>One connection's name is no name, so the problem has no <see cref="Id"/>, though it is not one of the whole file.</summary>
+    public bool IsBadName { get; init; }
+
+    /// <summary>Why, with each hidden character drawn as U+FFFD: a reason can repeat a little of the file's text.</summary>
+    public string Reason { get; init; } = HiddenCharacters.Replace(Reason);
+}
+
+/// <summary>The file as it is now.</summary>
+public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connections, IReadOnlyList<ConnectionProblem> Problems)
+{
+    /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
+    public bool AgentsCanWrite { get; init; }
+
+    public static ConnectionsRead Nothing { get; } = new([], []);
+
+    public ConnectionDefinition? Find(string id) => Connections.FirstOrDefault(connection => string.Equals(connection.Id, id, StringComparison.Ordinal));
+
+    /// <summary>Whether the file says why there is no <paramref name="id"/>: a problem of its own, or one of the whole file.</summary>
+    public bool Explains(string id) => Problems.Any(problem =>
+        problem.Id is null ? !problem.IsBadName : string.Equals(problem.Id, id, StringComparison.Ordinal));
+}

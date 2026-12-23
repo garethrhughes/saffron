@@ -208,6 +208,10 @@ internal sealed record FixedPaths(string DataDirectory) : IAppPaths
     public string ReportRoot => Path.Combine(DataDirectory, "reports");
 
     public string ReportDirectory(string threadId) => Path.Combine(ReportRoot, threadId);
+
+    public string ConnectionRoot => Path.Combine(DataDirectory, "connections");
+
+    public string ConnectionDirectory(string connectionId) => Path.Combine(ConnectionRoot, connectionId);
 }
 
 internal static partial class TestLog

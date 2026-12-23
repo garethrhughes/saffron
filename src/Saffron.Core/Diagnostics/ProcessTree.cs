@@ -1,9 +1,8 @@
-using Saffron.Core.Diagnostics;
-
-namespace Saffron.Providers.ClaudeCode.Processes;
+namespace Saffron.Core.Diagnostics;
 
 /// <summary>
-/// The CLI's process tree (feature 0003, section 7.2 with departure Y-3). The CLI is started as a session leader, so
+/// The tree of a process Saffron started as a session leader: a runtime's CLI (feature 0003, section 7.2 with departure Y-3), told of
+/// below, and a connection's server (feature 0039, AC-13), for which the same holds. The CLI is started as a session leader, so
 /// its group and session are its pid; but a command is in neither: the CLI's per-command shell calls <c>setsid()</c>
 /// and <c>bwrap</c> adds <c>--new-session</c> (V2b-8). So a kill takes the group, then walks the CLI's descendants by
 /// parent pid, before the CLI is reaped, killing every session a descendant leads and the descendant itself; after the
@@ -21,9 +20,17 @@ public sealed class ProcessTree(IProcessInspector inspector, int pid, uint userI
 
     public int Pid => pid;
 
-    /// <summary>Notes every descendant there is now, so the check after the exit can find one that was re-parented.</summary>
+    /// <summary>
+    /// Notes every descendant there is now, so the check after the exit can find one that was re-parented. Nothing is noted once the
+    /// pid names another process: its descendants are not this tree's to kill (feature 0039, where a tree lives for hours).
+    /// </summary>
     public void Remember()
     {
+        if (inspector.Read(pid)?.StartTicks != startTicks)
+        {
+            return;
+        }
+
         foreach (ProcessFacts descendant in inspector.Descendants(pid))
         {
             lock (_gate)

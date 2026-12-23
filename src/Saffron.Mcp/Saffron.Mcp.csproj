@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The servers behind the user's connections (feature 0039; ADR 0083, point 8): Core's IConnectionServers over the official MCP
+       client. The only project where ModelContextProtocol appears (ConnectionPlacementTests holds it). UI-free; may reference
+       Saffron.Core only. A server runs as the user, outside the command sandbox (R-092), so every change needs an infosec review. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Mcp</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saffron.Mcp.Tests" />
+  </ItemGroup>
+</Project>
