@@ -272,14 +272,13 @@ public sealed class NotificationTests : IAsyncDisposable
     [Fact]
     public async Task A_named_threads_notification_carries_its_title_after_a_restart_too()
     {
-        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
+        SettledTitles titles = new(_fixture.Signals);
         _fixture.Provider.Titles = (_, _, _) => Task.FromResult<TitleReply?>(new TitleReply(Named));
         TurnGate gate = new();
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
         ThreadId thread = await _fixture.StartThreadAsync(Canary);
-        await titled.Task.WaitAsync(Patience.Limit, Token);
+        await titles.WaitAsync(thread);
         gate.Release();
         await SettledAsync();
 
@@ -295,7 +294,7 @@ public sealed class NotificationTests : IAsyncDisposable
     public async Task A_first_line_title_is_in_no_notification_and_no_log_nor_is_a_short_one_logged()
     {
         // The first thread's title call fails; the second's gives a name. Each asks, finishes and fails, and once more after a restart.
-        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SettledTitles titles = new(_fixture.Signals);
         _fixture.Provider.Titles = (request, _, _) => Task.FromResult<TitleReply?>(
             request.Message.Contains(Canary, StringComparison.Ordinal) ? new TitleReply(null, "api_status_500") : new TitleReply(Named));
         await _fixture.StartAsync();
@@ -317,10 +316,9 @@ public sealed class NotificationTests : IAsyncDisposable
         await Threads.SendAsync(thread, "Again", Token);
         await SettledAsync();
 
-        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
         _fixture.Provider.Enqueue(FakeTurn.Reply("Hello"));
-        await _fixture.StartThreadAsync("Another task");
-        await titled.Task.WaitAsync(Patience.Limit, Token);
+        ThreadId another = await _fixture.StartThreadAsync("Another task");
+        await titles.WaitAsync(another);
         await SettledAsync();
         await _fixture.CloseAsync();
 
@@ -845,15 +843,14 @@ public sealed class NotificationTests : IAsyncDisposable
     [InlineData("firstlinecanary7f3a")]
     public async Task A_title_that_repeats_a_long_first_line_whole_or_in_part_is_in_no_notification(string answer)
     {
-        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
+        SettledTitles titles = new(_fixture.Signals);
         _fixture.Provider.Titles = (_, _, _) => Task.FromResult<TitleReply?>(new TitleReply(answer));
         TurnGate gate = new();
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
 
-        await _fixture.StartThreadAsync("  " + LongLine + ".\nand more");
-        await titled.Task.WaitAsync(Patience.Limit, Token);
+        ThreadId thread = await _fixture.StartThreadAsync("  " + LongLine + ".\nand more");
+        await titles.WaitAsync(thread);
         gate.Release();
         await SettledAsync();
 
@@ -867,14 +864,13 @@ public sealed class NotificationTests : IAsyncDisposable
     public async Task A_title_that_only_repeats_the_first_line_is_not_a_name(string answer)
     {
         // Infosec over stream C, L-1: it is the task's own words, whoever wrote them down again.
-        TaskCompletionSource titled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _fixture.Signals.TitleSettled = () => titled.TrySetResult();
+        SettledTitles titles = new(_fixture.Signals);
         _fixture.Provider.Titles = (_, _, _) => Task.FromResult<TitleReply?>(new TitleReply(answer));
         TurnGate gate = new();
         await _fixture.StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).Emit(new TurnCompleted()));
         ThreadId thread = await _fixture.StartThreadAsync(Canary + " in the first line\nand more");
-        await titled.Task.WaitAsync(Patience.Limit, Token);
+        await titles.WaitAsync(thread);
         gate.Release();
         await SettledAsync();
         await _fixture.RestartAsync();
