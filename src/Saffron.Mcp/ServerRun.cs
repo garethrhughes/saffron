@@ -51,7 +51,7 @@ internal sealed partial class ServerRun
     /// <summary>What this start's versions are made with, so none is another start's.</summary>
     private readonly string _secret = Guid.NewGuid().ToString("N");
 
-    /// <summary>What a tool's definition is made with besides its own: the connection's id, command and arguments.</summary>
+    /// <summary>What a tool's definition is made with besides its own: which connection it is and how it is run.</summary>
     private readonly string _definedBy;
 
     /// <summary>The version each tool was last offered under, and the listing that was.</summary>
@@ -71,7 +71,7 @@ internal sealed partial class ServerRun
         _environment = environment;
         _host = host;
         _logger = logger;
-        _definedBy = Digest.Of([definition.Id, definition.Command, .. definition.Arguments]);
+        _definedBy = definition.DefinedBy();
         _launched = Task.Run(LaunchAsync);
         Started = FollowAsync();
     }
@@ -453,7 +453,7 @@ internal sealed partial class ServerRun
             return ConnectionCodes.CommandNotFound;
         }
 
-        string folder = _host.Paths.ConnectionDirectory(Definition.Id);
+        string folder = _host.Paths.ConnectionDirectory(ConnectionScope.FolderName(Definition.Ref));
         try
         {
             PrivateFiles.CreateDirectory(_host.Paths.ConnectionRoot);
@@ -594,7 +594,7 @@ internal sealed partial class ServerRun
                 await _host.Marks.ForgetAsync(_mark).ConfigureAwait(false);
             }
 
-            PrivateFiles.DeleteDirectoryOfAnother(_host.Paths.ConnectionDirectory(Definition.Id));
+            PrivateFiles.DeleteDirectoryOfAnother(_host.Paths.ConnectionDirectory(ConnectionScope.FolderName(Definition.Ref)));
         }
         catch (Exception failure)
         {

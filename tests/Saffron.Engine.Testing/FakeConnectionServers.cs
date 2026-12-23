@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 
 namespace Saffron.Engine.Testing;
@@ -40,9 +41,9 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public TaskCompletionSource Waiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
-        Asked.Add(string.Join(',', ids));
+        Asked.Add(string.Join(',', connections.Select(connection => connection.Id)));
         Stop = cancellationToken;
         if (Failure is Exception failure)
         {
@@ -55,10 +56,10 @@ public sealed class FakeConnectionServers : IConnectionServers
             await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return [.. ids.Select(id => Offers.GetValueOrDefault(id) ?? new ConnectionOffer(id, [Tool(id, "find")], null))];
+        return [.. connections.Select(connection => Offers.GetValueOrDefault(connection.Id) ?? new ConnectionOffer(connection, [Tool(connection.Id, "find")], null))];
     }
 
-    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(outcome);
         if (BeforeLastQuestion is Func<Task> before)
@@ -72,7 +73,7 @@ public sealed class FakeConnectionServers : IConnectionServers
             Refusals.Add(refused);
             if (refused is null)
             {
-                Sent.Add((id, tool, version, input.GetRawText()));
+                Sent.Add((connection.Id, tool, version, input.GetRawText()));
             }
         }
 
@@ -105,7 +106,7 @@ public sealed class FakeConnectionServers : IConnectionServers
     }
 
     public static ConnectionTool Tool(string connection, string tool, string description = "", string schema = """{"type":"object"}""") =>
-        new(connection, tool, ConnectionToolNames.For(connection, tool), description, JsonElement.Parse(schema), "definition", "version");
+        new(ConnectionRef.User(connection), tool, ConnectionToolNames.For(connection, tool), description, JsonElement.Parse(schema), "definition", "version");
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

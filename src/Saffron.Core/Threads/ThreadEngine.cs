@@ -1985,7 +1985,7 @@ internal sealed partial class ThreadEngine(
         BlobWrite? blob = WriteBlob(entry, call.InputJson);
         string effect = Snake(call.Effect.ToString());
         string target = connection is null ? call.Target : ShownName(connection);
-        ToolCallPayload payload = new(call.CallId, call.Name, effect, target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false) { Connection = connection?.Connection };
+        ToolCallPayload payload = new(call.CallId, call.Name, effect, target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false) { Connection = connection?.Connection.Id };
         ToolKind kind = EventProjection.KindOf(payload);
         ValueTask written;
         using (entry.Enter())

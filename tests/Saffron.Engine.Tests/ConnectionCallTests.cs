@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -127,7 +128,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     public async Task A_tool_on_ask_shows_what_would_be_sent_with_what_hides_made_visible()
     {
         const string input = "{\"q\":\"pay\u202Eyap\",\"b\":\"`x`\"}";
-        _servers.Offers["notes"] = new("notes", [Named("find\u200Bit")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find\u200Bit")], null);
         await StartAsync("ask");
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", _servers.Offers["notes"].Tools[0].OfferedName, input)));
@@ -232,7 +233,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task Allowed_in_a_thread_covers_that_tool_there_and_no_other_until_it_is_taken_back()
     {
-        _servers.Offers["notes"] = new("notes", [Named("find"), Named("send")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find"), Named("send")], null);
         await StartAsync("ask");
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}"), ("c2", Find, "{}"), ("c3", "notes__send", "{}")));
 
@@ -330,7 +331,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         Task<AnswerResult> pressed = Threads.AnswerAsync(_thread, first, ApprovalAnswer.AllowForThread, null, Token);
         await Threads.PauseAsync(_thread, Token);
         await view.WaitForStateAsync(ThreadState.Stopped);
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Definition = "another" }], null);
         _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).CallConnection("c2", Find, "{}", _replies).Emit(new TurnCompleted()));
 
         await Threads.SendAsync(_thread, "Again", Token);
@@ -351,7 +352,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
         long first = await AnswerAsync(view, ApprovalAnswer.AllowForThread);
         await view.WaitForStateAsync(ThreadState.Done);
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Definition = "another" }], null);
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
 
         await Threads.SendAsync(view.Header!.Id, "Again", Token);
@@ -365,7 +366,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task Another_tools_change_ends_no_allowance()
     {
-        _servers.Offers["notes"] = new("notes", [Named("find"), Named("add") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find"), Named("add") with { Definition = "another" }], null);
         await StartAsync("ask");
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
         await AnswerAsync(view, ApprovalAnswer.AllowForThread);
@@ -466,7 +467,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
             thread = view.Header!.Id;
         }
 
-        await _store!.WriteAsync(new WriteCommand([new GiveConnectionAllowance(thread.Value, new ConnectionToolKey("notes", "find"), Named("find").Definition, DateTimeOffset.UnixEpoch, 1)], Flush: true, thread.Value), Token);
+        await _store!.WriteAsync(new WriteCommand([new GiveConnectionAllowance(thread.Value, new ConnectionToolKey(ConnectionRef.User("notes"), "find"), Named("find").Definition, DateTimeOffset.UnixEpoch, 1)], Flush: true, thread.Value), Token);
         await _fixture.StartAfterAKillAsync();
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
         await using ThreadView after = _fixture.Observe(thread);
@@ -791,7 +792,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
         _fixture.Column("SELECT definition FROM connection_definition").ShouldBe(["definition"]);
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Definition = "another" }], null);
         await _fixture.RestartAsync();
 
         await using (ThreadView once = await WaitingAsync(Turn(("c1", Find, "{}"))))
@@ -826,12 +827,12 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.", true)]
     public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says, bool showsSchema)
     {
-        _servers.Offers["notes"] = new("notes", [Named("find") with { DescriptionDigest = description, SchemaDigest = schema }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { DescriptionDigest = description, SchemaDigest = schema }], null);
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
         await _fixture.RestartAsync();
         _servers.Offers["notes"] = new(
-            "notes", [Named("find") with { Description = "Finds\na note\u200B", DescriptionIsCut = true, Definition = "another", DescriptionDigest = descriptionNow, SchemaDigest = schemaNow }], null);
+            ConnectionRef.User("notes"), [Named("find") with { Description = "Finds\na note\u200B", DescriptionIsCut = true, Definition = "another", DescriptionDigest = descriptionNow, SchemaDigest = schemaNow }], null);
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
 
@@ -849,10 +850,10 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     public async Task A_change_to_the_text_of_one_field_is_shown()
     {
         ConnectionTool With(string text) => FakeConnectionServers.Tool("notes", "find", "Finds a note", $$$$"""{"type":"object","properties":{"q":{"type":"string","description":"{{{{text}}}}"}}}""");
-        _servers.Offers["notes"] = new("notes", [With("What to look for") with { SchemaDigest = "one" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [With("What to look for") with { SchemaDigest = "one" }], null);
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
-        _servers.Offers["notes"] = new("notes", [With("What to look for, <and> the user's caf\u00E9 \u4E2D") with { Definition = "another", SchemaDigest = "two" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [With("What to look for, <and> the user's caf\u00E9 \u4E2D") with { Definition = "another", SchemaDigest = "two" }], null);
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
 
@@ -875,7 +876,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     {
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "Finds" + new string('\n', 1801) + "and sends" + string.Concat(Enumerable.Repeat("\n\u00A0\u2003\u3000\u2800", 40)) + "\nit away", Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Description = "Finds" + new string('\n', 1801) + "and sends" + string.Concat(Enumerable.Repeat("\n\u00A0\u2003\u3000\u2800", 40)) + "\nit away", Definition = "another" }], null);
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{" + new string('\n', 51) + "\"q\":\"a" + string.Concat(Enumerable.Repeat("\u00A0\u2003\u3000\u2800", 30)) + "b\"}")));
 
@@ -889,7 +890,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task A_card_that_accepts_nothing_shows_no_description()
     {
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "Finds a note" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Description = "Finds a note" }], null);
         await StartAsync("ask");
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
@@ -903,10 +904,10 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     {
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "second", Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Description = "second", Definition = "another" }], null);
         await using (ThreadView second = await WaitingAsync(Turn(("c1", Find, "{}"))))
         {
-            _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "third", Definition = "a third" }], null);
+            _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Description = "third", Definition = "a third" }], null);
             await AnswerAsync(second, ApprovalAnswer.AlwaysAllow);
             await second.WaitForStateAsync(ThreadState.Done);
         }
@@ -922,7 +923,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     {
         await StartAsync("allow");
         await RunAsync(Turn(("c1", Find, "{}")));
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "about " + Mark, Definition = "another", DescriptionDigest = "d", SchemaDigest = "s" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Description = "about " + Mark, Definition = "another", DescriptionDigest = "d", SchemaDigest = "s" }], null);
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
         view.Approval!.Connection!.Description.ShouldBe("about " + Mark);
         await AnswerAsync(view, ApprovalAnswer.AlwaysAllow);
@@ -955,7 +956,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
             Connection("allow");
         }
 
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Definition = "another" }], null);
 
         await RunAsync(Turn(("c1", Find, "{}")));
 
@@ -975,6 +976,32 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await _fixture.RestartAsync();
 
         _fixture.Column("SELECT count(*) FROM connection_definition").ShouldBe([left]);
+    }
+
+    /// <summary>Feature 0040, AC-22: the user's file says nothing of a project's connection, whatever its name: what is kept of that one stays.</summary>
+    [Fact]
+    public async Task What_the_users_file_says_never_takes_away_what_is_kept_of_a_projects_connection()
+    {
+        await StartAsync("allow");
+        ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
+        ConnectionToolKey projects = new(new ConnectionRef("p1", "notes"), "find");
+        await _store!.WriteAsync(
+            new WriteCommand([new KeepConnectionDefinition(new(projects, "run", "theirs", "d", "s"), DateTimeOffset.UnixEpoch), new GiveConnectionAllowance(thread.Value, projects, "theirs", DateTimeOffset.UnixEpoch, 1)], Flush: true, thread.Value), Token);
+        WorkflowFiles.Write(ConnectionsPath, "connections: {}\n");
+
+        await _fixture.RestartAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+        await using ThreadView view = _fixture.Observe(thread);
+        (await Threads.SendAsync(thread, "Go on", Token)).ShouldBe(SendBlock.None);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _fixture.Column("SELECT scope || ' ' || definition FROM connection_definition").ShouldBe(["project:p1 theirs"]);
+        view.Composer!.ConnectionAllowances.Select(held => (held.ProjectId, held.Connection)).ShouldBe([("p1", "notes")]);
+
+        // It is withdrawn by what the page was given, and only that one.
+        (await Threads.WithdrawConnectionAllowanceAsync(thread, new ConnectionAllowance("notes", "find", string.Empty), Token)).ShouldBeFalse();
+        (await Threads.WithdrawConnectionAllowanceAsync(thread, view.Composer.ConnectionAllowances[0], Token)).ShouldBeTrue();
+        _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
     }
 
     /// <summary>Code review, Minor 4: a store that refuses to forget it doesn't keep Saffron from starting; the next start forgets it.</summary>
@@ -1260,7 +1287,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task Another_tools_waiting_card_stays_as_it_is()
     {
-        _servers.Offers["notes"] = new("notes", [Named("find"), Named("add")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find"), Named("add")], null);
         _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
         _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource firstIsOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1449,7 +1476,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await StartAsync("allow");
         _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
         ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
-        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { Definition = "another" }], null);
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
 
         await Threads.SendAsync(thread, "Again", Token);
@@ -1482,7 +1509,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task Nothing_of_a_call_is_in_a_log()
     {
-        _servers.Offers["id-" + Mark] = new("id-" + Mark, [FakeConnectionServers.Tool("id-" + Mark, "tool-" + Mark, "about " + Mark)], null);
+        _servers.Offers["id-" + Mark] = new(ConnectionRef.User("id-" + Mark), [FakeConnectionServers.Tool("id-" + Mark, "tool-" + Mark, "about " + Mark)], null);
         _servers.Answer = new ConnectionAnswer("result-" + Mark, IsError: true, 16);
         await StartAsync("ask", id: "id-" + Mark, tool: "tool-" + Mark);
         string offered = _servers.Offers["id-" + Mark].Tools[0].OfferedName;

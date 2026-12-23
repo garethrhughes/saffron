@@ -82,7 +82,7 @@ public sealed class AppPaths : IAppPaths
 
     public string ConnectionRoot => Path.Combine(DataDirectory, ConnectionsFolderName);
 
-    public string ConnectionDirectory(string connectionId) => Path.Combine(ConnectionRoot, FolderNameFrom(connectionId));
+    public string ConnectionDirectory(string folderName) => Path.Combine(ConnectionRoot, FolderNameFrom(folderName));
 
     /// <summary>
     /// An id used as one folder name. Ids are made by Saffron (a thread id is 32 hex characters), so anything

@@ -15,7 +15,7 @@ namespace Saffron.Core.Connections;
 internal sealed record OfferedConnectionTool(ConnectionTool Tool, ConnectionSwitch Switch);
 
 /// <summary>A tool a runtime did not take, as it was described then: described in another way, or by a changed connection, it is another.</summary>
-internal sealed record ConnectionToolNotTaken(string Connection, string Tool, string Definition)
+internal sealed record ConnectionToolNotTaken(ConnectionRef Connection, string Tool, string Definition)
 {
     public static ConnectionToolNotTaken Of(ConnectionTool tool) => new(tool.Connection, tool.Tool, tool.Definition);
 }
@@ -38,7 +38,7 @@ internal sealed record ConnectionGrant(ConnectionAgent Agent, bool FromProjectWo
 /// <param name="Connection">Null when it is the file that has a problem, so which connection is missing is not known.</param>
 /// <param name="Code">One of <see cref="ConnectionCodes"/>, or <see cref="SomeTools"/>.</param>
 /// <param name="Tools">For <see cref="SomeTools"/>, how many; 0 when the server had more than were asked for.</param>
-internal sealed record ConnectionLeftOut(string? Connection, string Code, int Tools = 0)
+internal sealed record ConnectionLeftOut(ConnectionRef? Connection, string Code, int Tools = 0)
 {
     /// <summary>The connection is there, but some of its tools are not offered: no runtime takes them, two have one name, or the turn's room is full.</summary>
     public const string SomeTools = "tools_left_out";
@@ -47,13 +47,13 @@ internal sealed record ConnectionLeftOut(string? Connection, string Code, int To
     public string Sentence => (Connection, Code) switch
     {
         (null, _) => "The connections file has a problem, so a connection may be missing.",
-        (string id, SomeTools) => $"Connection {HiddenCharacters.Replace(id)}: " + Tools switch
+        ({ Id: var id }, SomeTools) => $"Connection {HiddenCharacters.Replace(id)}: " + Tools switch
         {
             0 => "some of its tools aren't offered.",
             1 => "1 of its tools isn't offered.",
             _ => string.Create(CultureInfo.InvariantCulture, $"{Tools} of its tools aren't offered."),
         },
-        (string id, _) => $"Connection {HiddenCharacters.Replace(id)} left out. {ConnectionCodes.Sentence(Code)}",
+        ({ Id: var id }, _) => $"Connection {HiddenCharacters.Replace(id)} left out. {ConnectionCodes.Sentence(Code)}",
     };
 }
 
@@ -98,15 +98,15 @@ internal static partial class TurnConnections
         int room = ConnectionLimits.TurnBytes;
         foreach (ConnectionDefinition connection in granted)
         {
-            if (offers.FirstOrDefault(offer => string.Equals(offer.Id, connection.Id, StringComparison.Ordinal)) is not ConnectionOffer offer)
+            if (offers.FirstOrDefault(offer => offer.Connection == connection.Ref) is not ConnectionOffer offer)
             {
-                left.Add(new ConnectionLeftOut(connection.Id, ConnectionCodes.Unavailable));
+                left.Add(new ConnectionLeftOut(connection.Ref, ConnectionCodes.Unavailable));
                 continue;
             }
 
             if (offer.Problem is string problem)
             {
-                left.Add(new ConnectionLeftOut(connection.Id, ConnectionCodes.IsKnown(problem) ? problem : ConnectionCodes.ServerError));
+                left.Add(new ConnectionLeftOut(connection.Ref, ConnectionCodes.IsKnown(problem) ? problem : ConnectionCodes.ServerError));
                 continue;
             }
 
@@ -122,7 +122,7 @@ internal static partial class TurnConnections
                 }
 
                 int size = SizeOf(tool);
-                if (!string.Equals(tool.Connection, connection.Id, StringComparison.Ordinal) || twice.Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
+                if (tool.Connection != connection.Ref || twice.Contains(tool.OfferedName) || !IsTakenName(tool.OfferedName)
                     || !IsTakenSchema(tool.InputSchema) || !IsShownWhole(tool.InputSchema) || notTaken?.Contains(ConnectionToolNotTaken.Of(tool)) == true || tools.Count == ConnectionLimits.TurnTools || size > room)
                 {
                     without++;
@@ -135,7 +135,7 @@ internal static partial class TurnConnections
 
             if (without > 0 || offer.Incomplete)
             {
-                left.Add(new ConnectionLeftOut(connection.Id, ConnectionLeftOut.SomeTools, offer.Incomplete ? 0 : without));
+                left.Add(new ConnectionLeftOut(connection.Ref, ConnectionLeftOut.SomeTools, offer.Incomplete ? 0 : without));
             }
         }
 
@@ -248,7 +248,7 @@ internal sealed class ConnectionToolTable
     }
 
     /// <summary>The connection <paramref name="tool"/> was offered by, as the file had it then.</summary>
-    public ConnectionDefinition? OfferedBy(ConnectionTool tool) => _connections.FirstOrDefault(connection => string.Equals(connection.Id, tool.Connection, StringComparison.Ordinal));
+    public ConnectionDefinition? OfferedBy(ConnectionTool tool) => _connections.FirstOrDefault(connection => connection.Ref == tool.Connection);
 
     public OfferedConnectionTool? Find(string name)
     {
@@ -268,13 +268,13 @@ internal sealed class ConnectionToolTable
         {
             ConnectionTool[] dropped = [.. _tools.Select(tool => tool.Tool).Where(tool => names.Contains(tool.OfferedName, StringComparer.Ordinal))];
             _tools.RemoveAll(tool => dropped.Contains(tool.Tool));
-            return (dropped, [.. dropped.GroupBy(tool => tool.Connection, StringComparer.Ordinal).Select(LeftOutWith)]);
+            return (dropped, [.. dropped.GroupBy(tool => tool.Connection).Select(LeftOutWith)]);
         }
     }
 
-    private ConnectionLeftOut LeftOutWith(IGrouping<string, ConnectionTool> dropped)
+    private ConnectionLeftOut LeftOutWith(IGrouping<ConnectionRef, ConnectionTool> dropped)
     {
-        ConnectionLeftOut? before = _leftOut.FirstOrDefault(left => left.Code == ConnectionLeftOut.SomeTools && string.Equals(left.Connection, dropped.Key, StringComparison.Ordinal));
+        ConnectionLeftOut? before = _leftOut.FirstOrDefault(left => left.Code == ConnectionLeftOut.SomeTools && left.Connection == dropped.Key);
         return new ConnectionLeftOut(dropped.Key, ConnectionLeftOut.SomeTools, before is { Tools: 0 } ? 0 : (before?.Tools ?? 0) + dropped.Count());
     }
 }

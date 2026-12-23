@@ -426,7 +426,7 @@ internal sealed partial class ThreadEngine
     }
 
     private static string AllowanceEvent(ConnectionToolKey key) =>
-        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection }, EventJson.Default.AllowancePayload);
+        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection.Id }, EventJson.Default.AllowancePayload);
 
     private static string AllowanceEvent(ThreadAllowance allowance) =>
         JsonSerializer.Serialize(new AllowancePayload(PermissionRules.AllowanceName(allowance)), EventJson.Default.AllowancePayload);

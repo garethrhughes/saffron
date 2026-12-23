@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
@@ -115,7 +116,7 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public async Task<ConnectionOffer> OfferAsync(string id = Id)
     {
-        ConnectionOffer offer = (await Servers.OfferAsync([id], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
+        ConnectionOffer offer = (await Servers.OfferAsync([ConnectionRef.User(id)], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
         foreach (ConnectionTool tool in offer.Tools)
         {
             _versions[(id, tool.Tool)] = tool.Version;
@@ -130,7 +131,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id, string? version = null, Func<CancellationToken, Task<string?>>? refusal = null, Action<ConnectionCallResult>? outcome = null)
     {
         using JsonDocument document = JsonDocument.Parse(input);
-        return Servers.CallAsync(id, tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), refusal ?? (_ => Task.FromResult<string?>(null)), outcome ?? (_ => { }), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
+        return Servers.CallAsync(ConnectionRef.User(id), tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), refusal ?? (_ => Task.FromResult<string?>(null)), outcome ?? (_ => { }), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
     }
 
     public async Task<string> AnswerAsync(string tool, string input = "{}", string id = Id) =>

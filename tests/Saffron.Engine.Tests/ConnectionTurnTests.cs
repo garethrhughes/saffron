@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -124,7 +125,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task The_provider_and_the_runs_bridge_get_the_same_tools_without_those_turned_off()
     {
         Connections(("notes", "[assistant]\n    tools:\n      send.mail: off"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "send.mail")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "send.mail")], null);
         await StartAsync();
 
         await RunAsync(new FakeTurn().Session().Host((host, _) =>
@@ -144,7 +145,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task A_reply_asked_for_again_keeps_the_turns_tools_less_those_dropped()
     {
         Connections(("notes", "[home:reviewer]\n    tools:\n      find: allow"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "list")], null);
         await StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((host, cancellationToken) =>
         {
@@ -165,7 +166,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task A_connection_that_is_late_is_said_in_one_line_each_turn_and_the_turn_goes_on()
     {
         Connections(("notes", "[assistant]"), ("mail", "[assistant]"));
-        _servers.Offers["notes"] = new("notes", [], ConnectionCodes.Late);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [], ConnectionCodes.Late);
         await StartAsync();
 
         ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
@@ -186,7 +187,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task Tools_left_out_are_said_once_in_a_thread_until_the_number_changes()
     {
         Connections(("notes", "[assistant]"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "bad") with { InputSchema = JsonElement.Parse("{}") }], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "bad") with { InputSchema = JsonElement.Parse("{}") }], null);
         await StartAsync();
 
         ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
@@ -206,7 +207,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task Tools_left_out_are_said_once_in_a_workflow_whose_other_steps_have_other_connections()
     {
         Connections(("notes", "[home:reviewer]"), ("mail", "[home:plain]"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find")], null) { LeftOut = 2 };
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find")], null) { LeftOut = 2 };
         WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - { id: one, agent: reviewer }\n  - { id: two, agent: plain }\n  - { id: three, agent: reviewer }\n");
         await StartAsync();
         _fixture.Provider.Enqueue(FakeTurn.Returning(Done));
@@ -223,7 +224,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task Tools_that_came_back_and_are_left_out_again_are_said_again()
     {
         Connections(("notes", "[assistant]"));
-        ConnectionOffer whole = new("notes", [Tool("notes", "find")], null);
+        ConnectionOffer whole = new(ConnectionRef.User("notes"), [Tool("notes", "find")], null);
         _servers.Offers["notes"] = whole with { LeftOut = 1 };
         await StartAsync();
 
@@ -261,8 +262,8 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task A_tool_the_runtime_did_not_take_leaves_what_was_said_of_another_connection()
     {
         Connections(("notes", "[assistant]"), ("mail", "[assistant]"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find")], null) { LeftOut = 2 };
-        _servers.Offers["mail"] = new("mail", [Tool("mail", "send")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find")], null) { LeftOut = 2 };
+        _servers.Offers["mail"] = new(ConnectionRef.User("mail"), [Tool("mail", "send")], null);
         await StartAsync();
 
         ThreadId thread = await RunAsync(new FakeTurn().Session()
@@ -277,12 +278,12 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task Tools_left_out_are_not_said_again_after_a_turn_the_connection_was_late_for()
     {
         Connections(("notes", "[assistant]"));
-        ConnectionOffer offer = new("notes", [Tool("notes", "find")], null) { LeftOut = 1 };
+        ConnectionOffer offer = new(ConnectionRef.User("notes"), [Tool("notes", "find")], null) { LeftOut = 1 };
         _servers.Offers["notes"] = offer;
         await StartAsync();
 
         ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
-        _servers.Offers["notes"] = new("notes", [], ConnectionCodes.Late);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [], ConnectionCodes.Late);
         await AgainAsync(thread, FakeTurn.Reply("Again."));
         _servers.Offers["notes"] = offer;
         await AgainAsync(thread, FakeTurn.Reply("Third."));
@@ -298,8 +299,8 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task Tools_the_runtime_did_not_take_are_said_with_those_left_out_and_not_offered_again()
     {
         Connections(("notes", "[assistant]"), ("mail", "[assistant]"), ("good", "[assistant]"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list"), Tool("notes", "odd")], null) { LeftOut = 1 };
-        _servers.Offers["mail"] = new("mail", [Tool("mail", "send")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "list"), Tool("notes", "odd")], null) { LeftOut = 1 };
+        _servers.Offers["mail"] = new(ConnectionRef.User("mail"), [Tool("mail", "send")], null);
         await StartAsync();
 
         ThreadId thread = await RunAsync(new FakeTurn().Session()
@@ -312,7 +313,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         ];
         Lines().ShouldBe(said);
 
-        _servers.Offers["mail"] = new("mail", [Tool("mail", "send") with { Definition = "another" }], null);
+        _servers.Offers["mail"] = new(ConnectionRef.User("mail"), [Tool("mail", "send") with { Definition = "another" }], null);
         await AgainAsync(thread, FakeTurn.Reply("Again."));
 
         Offered().ShouldBe(["notes__find,notes__list,notes__odd,mail__send,good__find", "notes__find,mail__send,good__find"]);
@@ -449,7 +450,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task A_name_that_was_not_offered_is_refused_and_no_server_is_asked()
     {
         Connections(("notes", "[assistant]\n    tools:\n      find: allow\n      send: off"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "send")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "send")], null);
         await StartAsync();
 
         ThreadId thread = await RunAsync(new FakeTurn().Session()
@@ -478,7 +479,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     public async Task A_projects_workflow_always_asks_and_any_other_call_has_the_files_switch(string? agent, string? workflow, bool asks)
     {
         Connections(("notes", "[assistant, home:reviewer, saffron:shipped]\n    tools:\n      find: allow\n      gone: off"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "gone")], null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Tool("notes", "find"), Tool("notes", "gone")], null);
         if (workflow is not null)
         {
             WorkflowFiles.Workflow(workflow == "home" ? HomeRoot : workflow == "saffron" ? _fixture.SaffronRoot! : Path.Combine(Project, AppIdentity.ProjectFolderName), "flow", "Flow", agent!);
@@ -509,8 +510,8 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     {
         Connections(("notes", "[assistant]"), ("id-" + Mark, "[assistant]"));
         ConnectionTool tool = Tool("notes", "tool-" + Mark);
-        _servers.Offers["notes"] = new("notes", [tool, Tool("notes", "bad-" + Mark) with { InputSchema = JsonElement.Parse($$"""{"{{Mark}}":1}""") }], null);
-        _servers.Offers["id-" + Mark] = new("id-" + Mark, [], "the server said " + Mark);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [tool, Tool("notes", "bad-" + Mark) with { InputSchema = JsonElement.Parse($$"""{"{{Mark}}":1}""") }], null);
+        _servers.Offers["id-" + Mark] = new(ConnectionRef.User("id-" + Mark), [], "the server said " + Mark);
         await StartAsync();
 
         await RunAsync(new FakeTurn().Session().CallConnection("c1", "not-" + tool.OfferedName, $$"""{"q":"input-{{Mark}}"}""", _replies).Emit(new TurnCompleted()));

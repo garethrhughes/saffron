@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -101,9 +102,9 @@ public sealed class ConnectionServersTests : IAsyncDisposable
         await using UnavailableConnectionServers none = new();
         using JsonDocument input = JsonDocument.Parse("{}");
 
-        ConnectionOffer offer = (await none.OfferAsync(["notes"], Token)).ShouldHaveSingleItem();
-        (offer.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
-        (await none.CallAsync("notes", "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+        ConnectionOffer offer = (await none.OfferAsync([ConnectionRef.User("notes")], Token)).ShouldHaveSingleItem();
+        (offer.Connection.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
+        (await none.CallAsync(ConnectionRef.User("notes"), "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
     }
 
     /// <summary>
@@ -188,9 +189,9 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
     private sealed class FakeServers(Func<Task> ended) : IConnectionServers
     {
-        public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public async ValueTask DisposeAsync() => await ended();
     }

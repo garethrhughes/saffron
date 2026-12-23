@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Saffron.Contracts.Commits;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
 using Saffron.Core.Storage;
@@ -104,7 +105,7 @@ public static class EventProjection
                     return PullRequestOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!, stored.At);
                 case EventKinds.ConnectionLeftOut:
                     ConnectionLeftOutPayload left = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConnectionLeftOutPayload)!;
-                    return new ConnectionLeftOutItem(stored.Seq, new Connections.ConnectionLeftOut(left.Connection, left.Code, left.Tools ?? 0).Sentence, stored.At);
+                    return new ConnectionLeftOutItem(stored.Seq, new Connections.ConnectionLeftOut(left.Connection is string id ? ConnectionRef.User(id) : null, left.Code, left.Tools ?? 0).Sentence, stored.At);
                 case EventKinds.WorktreeRemovedAfterMerge:
                     return new MergeOutcomeItem(
                         stored.Seq, Contracts.Commits.MergeWatchStatus.Removed, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted, stored.At);

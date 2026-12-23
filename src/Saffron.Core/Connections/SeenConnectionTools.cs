@@ -24,7 +24,7 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
     public Task OfferedAsync(IReadOnlyList<ConnectionDefinition> granted, IReadOnlyList<OfferedConnectionTool> tools, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
-            Dictionary<string, ConnectionDefinition> connections = granted.ToDictionary(connection => connection.Id, StringComparer.Ordinal);
+            Dictionary<ConnectionRef, ConnectionDefinition> connections = granted.ToDictionary(connection => connection.Ref);
             List<WriteOp> ops = [.. _kept.Keys.Where(key => connections.GetValueOrDefault(key.Connection) is ConnectionDefinition connection && connection.SwitchOf(key.Tool) != ConnectionSwitch.Allow).Select(key => new ForgetConnectionDefinition(key))];
             ops.AddRange(tools.Where(tool => tool.Switch == ConnectionSwitch.Allow).Select(tool => FirstSeen(connections[tool.Tool.Connection], tool.Tool)).OfType<WriteOp>());
             await WriteAsync(ops).ConfigureAwait(false);
@@ -52,11 +52,11 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
     /// <summary>The user accepted a tool as it is now, and the store has it.</summary>
     public Task AcceptedAsync(KeptConnectionDefinition accepted) => AloneAsync(() => Task.FromResult(_kept[accepted.Key] = accepted), CancellationToken.None);
 
-    /// <summary>Forgets what is kept of any connection but <paramref name="connections"/>.</summary>
-    public Task KeepOnlyAsync(IReadOnlyCollection<string> connections, CancellationToken cancellationToken) => AloneAsync(
+    /// <summary>Forgets what is kept of any connection of <paramref name="projectId"/>'s, or of the user's for null, but <paramref name="connections"/>. What is another file's stays.</summary>
+    public Task KeepOnlyAsync(string? projectId, IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
-            await WriteAsync([.. _kept.Keys.Where(key => !connections.Contains(key.Connection, StringComparer.Ordinal)).Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
+            await WriteAsync([.. _kept.Keys.Where(key => string.Equals(key.Connection.ProjectId, projectId, StringComparison.Ordinal) && !connections.Contains(key.Connection)).Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
             return true;
         },
         cancellationToken);

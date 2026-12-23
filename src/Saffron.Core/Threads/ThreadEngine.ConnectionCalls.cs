@@ -172,7 +172,7 @@ internal sealed partial class ThreadEngine
 
                 entry.ConnectionStarts.Remove(call.CallId);
                 List<WriteOp> ops = [];
-                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection);
+                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection.Id);
                 bool cutOff = entry.CutOffConnectionCalls.ContainsValue(key);
                 string by = PermissionBy.Fixed;
                 if (standing.Refusal is string code)
@@ -208,7 +208,7 @@ internal sealed partial class ThreadEngine
                     ApprovalCard card = new(
                         asked.Seq, open.Seq, request.Tool, open.Kind, shown, Reason: null, PermissionRules.ConnectionSentence(cutOff, changed, inProjectWorkflow), ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                     {
-                        Connection = new ConnectionAsk(OnOneLine(key.Connection), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
+                        Connection = new ConnectionAsk(OnOneLine(key.Connection.Id), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
                         {
                             // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
                             Description = accepts is null ? null : ServerText.ForCard(call.Tool.ServerDescription),
@@ -446,7 +446,7 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             ConnectionToolKey[] stale = [.. entry.ConnectionAllowances.Where(held =>
-                (read.Problems.Count == 0 && read.Find(held.Key.Connection) is null)
+                (held.Key.Connection.IsUsers && read.Problems.Count == 0 && read.Find(held.Key.Connection) is null)
                 || tools.Any(tool => SeenConnectionTools.KeyOf(tool.Tool) == held.Key && !string.Equals(tool.Tool.Definition, held.Value, StringComparison.Ordinal))).Select(held => held.Key)];
             if (stale.Length == 0)
             {
@@ -473,7 +473,7 @@ internal sealed partial class ThreadEngine
             return false;
         }
 
-        ConnectionToolKey key = new(allowance.Connection, allowance.Tool);
+        ConnectionToolKey key = new(new ConnectionRef(allowance.ProjectId, allowance.Connection), allowance.Tool);
         using (entry.Enter())
         {
             if (entry.Deleted || (!entry.ConnectionAllowances.Remove(key) && !entry.ConnectionAllowancesNotSaved.Contains(key)))
@@ -534,7 +534,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            await _seenTools.KeepOnlyAsync([.. read.Connections.Select(connection => connection.Id)], cancellationToken).ConfigureAwait(false);
+            await _seenTools.KeepOnlyAsync(projectId: null, [.. read.Connections.Select(connection => connection.Ref)], cancellationToken).ConfigureAwait(false);
         }
         catch (StoreWriteException refused)
         {

@@ -41,8 +41,8 @@ public sealed class ConnectionsFileTests
         semgrep.SwitchOf("Deploy").ShouldBe(ConnectionSwitch.Ask);
         semgrep.Agents.ShouldBe([ConnectionAgent.Assistant, new(DefinitionRootKind.Saffron, "reviewer"), new(DefinitionRootKind.Home, "architect")]);
         semgrep.EnvironmentNames.ShouldBeEmpty();
-        read.Find("semgrep").ShouldBe(semgrep);
-        read.Find("other").ShouldBeNull();
+        read.Find(ConnectionRef.User("semgrep")).ShouldBe(semgrep);
+        read.Find(ConnectionRef.User("other")).ShouldBeNull();
     }
 
     [Theory]
@@ -233,10 +233,10 @@ public sealed class ConnectionsFileTests
     public void A_problem_explains_its_own_connection_and_one_of_the_whole_file_explains_every_one()
     {
         ConnectionsRead one = AfterAGoodOne("  bad:\n    command: ''\n");
-        (one.Explains("bad"), one.Explains("good"), one.Explains("absent")).ShouldBe((true, false, false));
+        (one.Explains(ConnectionRef.User("bad")), one.Explains(ConnectionRef.User("good")), one.Explains(ConnectionRef.User("absent"))).ShouldBe((true, false, false));
 
-        AfterAGoodOne("  Bad:\n    command: x\n").Explains("absent").ShouldBeFalse();
-        Parse("connections: [\n").Explains("absent").ShouldBeTrue();
+        AfterAGoodOne("  Bad:\n    command: x\n").Explains(ConnectionRef.User("absent")).ShouldBeFalse();
+        Parse("connections: [\n").Explains(ConnectionRef.User("absent")).ShouldBeTrue();
     }
 
     [Fact]

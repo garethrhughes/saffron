@@ -1,3 +1,4 @@
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
 using Saffron.Core.Permissions;
@@ -81,7 +82,7 @@ public sealed record GiveThreadAllowance(string ThreadId, Contracts.Threads.Thre
 public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance) : WriteOp;
 
 /// <summary>A connection's tool by the user's name for the connection and the server's for the tool (feature 0039). The second is a server's text: never logged.</summary>
-public sealed record ConnectionToolKey(string Connection, string Tool)
+public sealed record ConnectionToolKey(ConnectionRef Connection, string Tool)
 {
     /// <summary>Nothing of the user's or the server's.</summary>
     public override string ToString() => nameof(ConnectionToolKey);

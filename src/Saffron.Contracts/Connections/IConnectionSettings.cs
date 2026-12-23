@@ -74,7 +74,16 @@ public interface IConnectionSettings
 
 /// <summary>One connection: the user's own, or one a project's file brings. Two of the same id are two connections.</summary>
 /// <param name="ProjectId">The project's stored id; null for the user's own.</param>
-public sealed record ConnectionRef(string? ProjectId, string Id);
+public sealed record ConnectionRef(string? ProjectId, string Id)
+{
+    public bool IsUsers => ProjectId is null;
+
+    /// <summary>One of the user's own.</summary>
+    public static ConnectionRef User(string id) => new(null, id);
+
+    /// <summary>Nothing of the user's.</summary>
+    public override string ToString() => nameof(ConnectionRef);
+}
 
 /// <param name="Groups">The user's own first, always there; then one for each project with a file.</param>
 /// <param name="Leftovers">Values that are kept and belong to no connection any more, or could not be deleted: listed until they are.</param>

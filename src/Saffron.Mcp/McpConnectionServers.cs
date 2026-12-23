@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 
 namespace Saffron.Mcp;
@@ -20,22 +21,22 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
     // Guards the fields below it.
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, ServerRun> _runs = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
+    private readonly Dictionary<ConnectionRef, ServerRun> _runs = [];
+    private readonly Dictionary<ConnectionRef, int> _numbers = [];
     private bool _closed;
     private IDisposable? _watch;
     private bool _following;
 
-    public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(ids);
-        return await Task.WhenAll(ids.Distinct(StringComparer.Ordinal).Select(id => Task.Run(() => OfferOneAsync(id, cancellationToken), CancellationToken.None))).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(connections);
+        return await Task.WhenAll(connections.Distinct().Select(connection => Task.Run(() => OfferOneAsync(connection, cancellationToken), CancellationToken.None))).ConfigureAwait(false);
     }
 
     public async Task<ConnectionCallResult> CallAsync(
-        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
+        ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(refusal);
@@ -47,7 +48,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         {
             result = input.ValueKind != JsonValueKind.Object || size > ConnectionLimits.MessageBytes || HalfCharacters.AreIn(input.GetRawText())
                 ? new ConnectionCallFailed(ConnectionCodes.InputNotSent)
-                : await CallRunningAsync(id, tool, version, input, refusal, outcome, cancellationToken).ConfigureAwait(false);
+                : await CallRunningAsync(connection, tool, version, input, refusal, outcome, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -60,18 +61,18 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             ConnectionCallFailed failed => (failed.Code, 0),
             _ => ("cancelled", 0),
         };
-        int number = NumberOf(id);
+        int number = NumberOf(connection);
         long elapsed = (long)host.Time.GetElapsedTime(began).TotalMilliseconds;
         Called(_logger, number, code, size, length, elapsed);
         return result;
     }
 
     /// <inheritdoc cref="ServerRun.PlacesFree"/>
-    internal int PlacesFree(string id)
+    internal int PlacesFree(ConnectionRef connection)
     {
         lock (_gate)
         {
-            return _runs[id].PlacesFree;
+            return _runs[connection].PlacesFree;
         }
     }
 
@@ -104,23 +105,23 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         }
     }
 
-    private async Task<ConnectionOffer> OfferOneAsync(string id, CancellationToken cancellationToken)
+    private async Task<ConnectionOffer> OfferOneAsync(ConnectionRef connection, CancellationToken cancellationToken)
     {
         using CancellationTokenSource limit = new(ConnectionLimits.Offer, host.Time);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         ConnectionOffer offer;
         try
         {
-            offer = await ReadyAsync(id, either.Token, cancellationToken).ConfigureAwait(false);
+            offer = await ReadyAsync(connection, either.Token, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            offer = new ConnectionOffer(id, [], ConnectionCodes.Late);
+            offer = new ConnectionOffer(connection, [], ConnectionCodes.Late);
         }
 
         if (offer.Problem is not null)
         {
-            int number = NumberOf(id);
+            int number = NumberOf(connection);
             NotOffered(_logger, number, offer.Problem);
         }
 
@@ -129,13 +130,13 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
     /// <param name="waiting">Ends the wait: the turn was stopped, or its time for this connection is up.</param>
     /// <param name="stopped">The turn was stopped.</param>
-    private async Task<ConnectionOffer> ReadyAsync(string id, CancellationToken waiting, CancellationToken stopped)
+    private async Task<ConnectionOffer> ReadyAsync(ConnectionRef connection, CancellationToken waiting, CancellationToken stopped)
     {
-        (ServerRun? run, string? problem) = await ObtainAsync(id, waiting).ConfigureAwait(false);
+        (ServerRun? run, string? problem) = await ObtainAsync(connection, waiting).ConfigureAwait(false);
         problem ??= await run!.Started.WaitAsync(waiting).ConfigureAwait(false);
         if (problem is not null)
         {
-            return new ConnectionOffer(id, [], problem);
+            return new ConnectionOffer(connection, [], problem);
         }
 
         // A listing has its own limit, past which a server that hangs is ended; the turn does not wait for that.
@@ -143,7 +144,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
         // Two that would be offered under one name are both left out: which of them a call means could not be told.
         List<ConnectionTool> tools = [.. listing.Tools
-            .Select(tool => new ConnectionTool(id, tool.Name, ConnectionToolNames.For(id, tool.Name), tool.Description, tool.InputSchema, tool.Definition, run.VersionOf(tool))
+            .Select(tool => new ConnectionTool(connection, tool.Name, ConnectionToolNames.For(connection.Id, tool.Name), tool.Description, tool.InputSchema, tool.Definition, run.VersionOf(tool))
             {
                 DescriptionIsCut = tool.DescriptionIsCut,
                 DescriptionDigest = tool.DescriptionDigest,
@@ -152,11 +153,11 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             .GroupBy(tool => tool.OfferedName, StringComparer.Ordinal)
             .Where(same => same.Count() == 1)
             .Select(same => same.Single())];
-        return new ConnectionOffer(id, tools, listing.Problem, listing.LeftOut + listing.Tools.Count - tools.Count, listing.Incomplete);
+        return new ConnectionOffer(connection, tools, listing.Problem, listing.LeftOut + listing.Tools.Count - tools.Count, listing.Incomplete);
     }
 
     /// <summary>The connection's server, started when none runs; or why there is none. Waits for one that is ending.</summary>
-    private async Task<(ServerRun? Run, string? Problem)> ObtainAsync(string id, CancellationToken cancellationToken)
+    private async Task<(ServerRun? Run, string? Problem)> ObtainAsync(ConnectionRef connection, CancellationToken cancellationToken)
     {
         while (true)
         {
@@ -167,9 +168,9 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             {
                 (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(cancellationToken).ConfigureAwait(false);
                 EndLater(changed);
-                if (read.Find(id) is not ConnectionDefinition definition)
+                if (read.Find(connection) is not ConnectionDefinition definition)
                 {
-                    return (null, read.Explains(id) ? ConnectionCodes.FileProblem : ConnectionCodes.Unknown);
+                    return (null, read.Explains(connection) ? ConnectionCodes.FileProblem : ConnectionCodes.Unknown);
                 }
 
                 if (definition.EnvironmentNames.Count > 0)
@@ -184,11 +185,11 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
                         return (null, ConnectionCodes.Unavailable);
                     }
 
-                    if (!_runs.TryGetValue(id, out ServerRun? run) || run.Ended.IsCompleted)
+                    if (!_runs.TryGetValue(connection, out ServerRun? run) || run.Ended.IsCompleted)
                     {
-                        run = new ServerRun(definition, NumberOf(id), environment, host, _logger);
-                        _runs[id] = run;
-                        _ = ForgetWhenEndedAsync(id, run);
+                        run = new ServerRun(definition, NumberOf(connection), environment, host, _logger);
+                        _runs[connection] = run;
+                        _ = ForgetWhenEndedAsync(connection, run);
                         return (run, null);
                     }
 
@@ -215,7 +216,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         }
     }
 
-    private async Task<ConnectionCallResult> CallRunningAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
+    private async Task<ConnectionCallResult> CallRunningAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
         ServerRun? run;
         await _reading.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -223,14 +224,14 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         {
             (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(cancellationToken).ConfigureAwait(false);
             EndLater(changed);
-            if (read.Find(id) is null && read.Explains(id))
+            if (read.Find(connection) is null && read.Explains(connection))
             {
                 return new ConnectionCallFailed(ConnectionCodes.FileProblem);
             }
 
             lock (_gate)
             {
-                run = _runs.GetValueOrDefault(id);
+                run = _runs.GetValueOrDefault(connection);
             }
         }
         finally
@@ -261,14 +262,14 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         List<ServerRun> changed = [];
         foreach (ServerRun run in runs)
         {
-            string id = run.Definition.Id;
+            ConnectionRef connection = run.Definition.Ref;
             if (read.AgentsCanWrite)
             {
                 run.End(ConnectionCodes.FileProblem);
             }
-            else if (read.Find(id) is ConnectionDefinition now ? run.Serves(now) : read.Explains(id))
+            else if (read.Find(connection) is ConnectionDefinition now ? run.Serves(now) : read.Explains(connection))
             {
-                run.Hold(read.Find(id) is null ? ConnectionCodes.FileProblem : null);
+                run.Hold(read.Find(connection) is null ? ConnectionCodes.FileProblem : null);
             }
             else
             {
@@ -369,26 +370,26 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         }
     }
 
-    private async Task ForgetWhenEndedAsync(string id, ServerRun run)
+    private async Task ForgetWhenEndedAsync(ConnectionRef connection, ServerRun run)
     {
         await run.Ended.ConfigureAwait(false);
         lock (_gate)
         {
-            if (_runs.GetValueOrDefault(id) == run)
+            if (_runs.GetValueOrDefault(connection) == run)
             {
-                _runs.Remove(id);
+                _runs.Remove(connection);
             }
         }
     }
 
-    /// <summary>What the log calls the connection: 1 for the first one met since Saffron started, and so on. Its id is the user's text.</summary>
-    private int NumberOf(string id)
+    /// <summary>What the log calls the connection: 1 for the first one met since Saffron started, and so on. Its connection is the user's text.</summary>
+    private int NumberOf(ConnectionRef connection)
     {
         lock (_gate)
         {
-            if (!_numbers.TryGetValue(id, out int number))
+            if (!_numbers.TryGetValue(connection, out int number))
             {
-                _numbers[id] = number = _numbers.Count + 1;
+                _numbers[connection] = number = _numbers.Count + 1;
             }
 
             return number;

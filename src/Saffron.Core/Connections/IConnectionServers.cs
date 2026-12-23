@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 
@@ -13,11 +14,11 @@ namespace Saffron.Core.Connections;
 public interface IConnectionServers : IAsyncDisposable
 {
     /// <summary>
-    /// The tools of each of <paramref name="ids"/>, in that order. The file is read again, the servers not running are started, and each is
+    /// The tools of each of <paramref name="connections"/>, in that order. The file is read again, the servers not running are started, and each is
     /// asked for its tools, side by side, for at most <see cref="ConnectionLimits.Offer"/>. A connection that cannot be used has a
     /// <see cref="ConnectionOffer.Problem"/> and no tool; nothing is thrown for it.
     /// </summary>
-    Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken);
 
     /// <summary>
     /// Calls <paramref name="tool"/>, by the server's own name for it, as it was offered under <paramref name="version"/>
@@ -35,14 +36,14 @@ public interface IConnectionServers : IAsyncDisposable
     /// knows of it. Not given one that was refused before that; the result is always returned too.
     /// </param>
     Task<ConnectionCallResult> CallAsync(
-        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
+        ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
 /// <param name="Problem">One of <see cref="ConnectionCodes"/>; null when the connection is ready.</param>
 /// <param name="LeftOut">How many of the tools the server gave are not offered: past a limit, unreadable, or two with one name.</param>
 /// <param name="Incomplete">The server had more to list than <see cref="ConnectionLimits"/> lets it, and was not asked for the rest.</param>
-public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> Tools, string? Problem, int LeftOut = 0, bool Incomplete = false);
+public sealed record ConnectionOffer(ConnectionRef Connection, IReadOnlyList<ConnectionTool> Tools, string? Problem, int LeftOut = 0, bool Incomplete = false);
 
 /// <summary>
 /// A tool as its server describes it, less its <c>_meta</c>, <c>annotations</c> and title. All of it is text from outside: never logged,
@@ -53,14 +54,14 @@ public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> To
 /// <param name="Description">At most <see cref="ConnectionLimits.DescriptionLength"/> characters; the rest was cut.</param>
 /// <param name="InputSchema">A JSON object of at most <see cref="ConnectionLimits.SchemaBytes"/>. Whether a runtime takes it is not checked here.</param>
 /// <param name="Definition">
-/// The same for as long as the connection's command and arguments and the tool's name, description and schema are: what an allowance for a
+/// The same for as long as the connection, how it is run (its values' names included) and the tool's name, description and schema are: what an allowance for a
 /// thread is tied to. Opaque, and holds none of them.
 /// </param>
 /// <param name="Version">
 /// This definition from this start of the server: what an approval is for, and what a call must give back. Opaque. It does not outlive the
 /// server.
 /// </param>
-public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
+public sealed record ConnectionTool(ConnectionRef Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
 {
     /// <summary>The server's own text as it came, hidden characters included: for the user, on a card. <see cref="Description"/> is what the model gets.</summary>
     public string ServerDescription { get => field ?? Description; init; }
@@ -237,14 +238,14 @@ public interface IConnectionProcessMarks
 /// <summary>Where no head gives servers (Windows and macOS until slice 9): every connection is refused and nothing starts.</summary>
 public sealed class UnavailableConnectionServers : IConnectionServers
 {
-    public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(ids);
-        return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. ids.Select(id => new ConnectionOffer(id, [], ConnectionCodes.Unavailable))]);
+        ArgumentNullException.ThrowIfNull(connections);
+        return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. connections.Select(connection => new ConnectionOffer(connection, [], ConnectionCodes.Unavailable))]);
     }
 
     public Task<ConnectionCallResult> CallAsync(
-        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
+        ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

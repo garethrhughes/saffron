@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Engine.Testing;
@@ -26,8 +27,8 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     {
         ConnectionOffer offer = await _fixture.StartAsync();
 
-        (offer.Id, offer.Problem, offer.LeftOut, offer.Incomplete).ShouldBe(("notes", null, 0, false));
-        offer.Tools.Take(2).Select(tool => (tool.Connection, tool.Tool, tool.OfferedName, tool.Description)).ShouldBe(
+        (offer.Connection.Id, offer.Problem, offer.LeftOut, offer.Incomplete).ShouldBe(("notes", null, 0, false));
+        offer.Tools.Take(2).Select(tool => (tool.Connection.Id, tool.Tool, tool.OfferedName, tool.Description)).ShouldBe(
             [("notes", "facts", "notes__facts", "What the server runs with"), ("notes", "echo", "notes__echo", "Gives back")]);
         offer.Tools[1].InputSchema.GetProperty("properties").GetProperty("text").GetProperty("type").GetString().ShouldBe("string");
         (await _fixture.AnswerAsync("echo", """{"text":"grüße \"x\"","n":1.50}""")).ShouldBe("""{"text": "grüße \"x\"", "n": 1.5}""");
@@ -78,9 +79,9 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     {
         await _fixture.WriteAsync(_fixture.Connection("notes"), _fixture.Connection("other"));
 
-        IReadOnlyList<ConnectionOffer>[] offers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => _fixture.Servers.OfferAsync(["other", "notes", "other"], Token)));
+        IReadOnlyList<ConnectionOffer>[] offers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => _fixture.Servers.OfferAsync([ConnectionRef.User("other"), ConnectionRef.User("notes"), ConnectionRef.User("other")], Token)));
 
-        offers.ShouldAllBe(offer => offer.Count == 2 && offer[0].Id == "other" && offer[1].Id == "notes" && offer.All(one => one.Problem == null && one.Tools.Count > 2));
+        offers.ShouldAllBe(offer => offer.Count == 2 && offer[0].Connection.Id == "other" && offer[1].Connection.Id == "notes" && offer.All(one => one.Problem == null && one.Tools.Count > 2));
         _fixture.Marks.Noted.Count.ShouldBe(2);
         await _fixture.OfferAsync();
         await _fixture.OfferAsync("other");
@@ -337,7 +338,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await _fixture.WriteAsync(ServersFixture.Entry("program", script), ServersFixture.Entry("argument", "/bin/sh", script), ServersFixture.Entry("name", "tool"));
         _fixture.Environment["PATH"] = "/bin:" + _fixture.Signals;
 
-        (await _fixture.Servers.OfferAsync(["program", "argument", "name"], Token)).Select(offer => offer.Problem).ShouldAllBe(problem => problem == ConnectionCodes.AgentsCanChange);
+        (await _fixture.Servers.OfferAsync([ConnectionRef.User("program"), ConnectionRef.User("argument"), ConnectionRef.User("name")], Token)).Select(offer => offer.Problem).ShouldAllBe(problem => problem == ConnectionCodes.AgentsCanChange);
 
         _fixture.Marks.Noted.ShouldBeEmpty();
     }
@@ -573,12 +574,12 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         (await _fixture.CallAsync("echo", refusal: _ =>
         {
-            whileAsked = _fixture.Servers.PlacesFree(ServersFixture.Id);
+            whileAsked = _fixture.Servers.PlacesFree(ConnectionRef.User(ServersFixture.Id));
             return Task.FromResult<string?>("turned_off");
         })).ShouldBe(new ConnectionCallFailed("turned_off"));
 
         whileAsked.ShouldBe(ConnectionLimits.CallsAtOnce - 1);
-        _fixture.Servers.PlacesFree(ServersFixture.Id).ShouldBe(ConnectionLimits.CallsAtOnce);
+        _fixture.Servers.PlacesFree(ConnectionRef.User(ServersFixture.Id)).ShouldBe(ConnectionLimits.CallsAtOnce);
     }
 
     [Fact]
@@ -711,10 +712,10 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await _fixture.StartAsync();
         List<(string Outcome, int Free)> told = [];
 
-        (await _fixture.CallAsync("echo", outcome: result => told.Add((result.GetType().Name, _fixture.Servers.PlacesFree(ServersFixture.Id))))).ShouldBeOfType<ConnectionAnswer>();
+        (await _fixture.CallAsync("echo", outcome: result => told.Add((result.GetType().Name, _fixture.Servers.PlacesFree(ConnectionRef.User(ServersFixture.Id)))))).ShouldBeOfType<ConnectionAnswer>();
 
         told.ShouldBe([(nameof(ConnectionAnswer), ConnectionLimits.CallsAtOnce - 1)]);
-        _fixture.Servers.PlacesFree(ServersFixture.Id).ShouldBe(ConnectionLimits.CallsAtOnce);
+        _fixture.Servers.PlacesFree(ConnectionRef.User(ServersFixture.Id)).ShouldBe(ConnectionLimits.CallsAtOnce);
     }
 
     /// <summary>Security over 8864107b, L-5: with every place taken, what came of a call is known before the call that gets its place is asked about.</summary>
@@ -1242,7 +1243,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         string began = _fixture.Pipe("began");
         await _fixture.WriteAsync(_fixture.Connection("notes", "slow"));
         using CancellationTokenSource stop = new();
-        Task<IReadOnlyList<ConnectionOffer>> offer = _fixture.Servers.OfferAsync(["notes"], stop.Token);
+        Task<IReadOnlyList<ConnectionOffer>> offer = _fixture.Servers.OfferAsync([ConnectionRef.User("notes")], stop.Token);
 
         await stop.CancelAsync();
 
@@ -1269,7 +1270,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
             ServersFixture.Entry("broken", broken), ServersFixture.Entry("ends", "true"),
             _fixture.Connection("values") + "    env: [API_KEY]\n", "  wrong:\n    args: []\n");
 
-        string?[] problems = [.. (await _fixture.Servers.OfferAsync(["missing", "nowhere", "text", "broken", "ends", "values", "wrong", "absent"], Token)).Select(offer => offer.Problem)];
+        string?[] problems = [.. (await _fixture.Servers.OfferAsync([ConnectionRef.User("missing"), ConnectionRef.User("nowhere"), ConnectionRef.User("text"), ConnectionRef.User("broken"), ConnectionRef.User("ends"), ConnectionRef.User("values"), ConnectionRef.User("wrong"), ConnectionRef.User("absent")], Token)).Select(offer => offer.Problem)];
 
         problems.ShouldBe(
         [
