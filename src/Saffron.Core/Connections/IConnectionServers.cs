@@ -13,6 +13,9 @@ namespace Saffron.Core.Connections;
 /// </summary>
 public interface IConnectionServers : IAsyncDisposable
 {
+    /// <summary>False where no server can be started on this system: then <see cref="RestartAsync"/> does nothing.</summary>
+    bool CanRun { get; }
+
     /// <summary>
     /// The tools of each of <paramref name="connections"/>, in that order. The file is read again, the servers not running are started, and each is
     /// asked for its tools, side by side, for at most <see cref="ConnectionLimits.Offer"/>. A connection that cannot be used has a
@@ -293,6 +296,8 @@ public interface IConnectionProcessMarks
 /// <summary>Where no head gives servers (Windows and macOS until slice 9): every connection is refused and nothing starts.</summary>
 public sealed class UnavailableConnectionServers : IConnectionServers
 {
+    public bool CanRun => false;
+
     public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connections);

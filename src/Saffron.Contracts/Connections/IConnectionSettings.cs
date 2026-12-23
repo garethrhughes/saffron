@@ -107,7 +107,11 @@ public sealed record ConnectionRef(string? ProjectId, string Id)
 /// <param name="Groups">The user's own first, always there; then one for each project with a file.</param>
 /// <param name="Leftovers">Values that are kept and belong to no connection any more, or could not be deleted: listed until they are.</param>
 /// <param name="Keychain">Why the keychain can't be asked now; <see cref="SecretStoreProblem.None"/> when it can, or when nothing had to be asked.</param>
-public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IReadOnlyList<ConnectionLeftover> Leftovers, SecretStoreProblem Keychain);
+public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IReadOnlyList<ConnectionLeftover> Leftovers, SecretStoreProblem Keychain)
+{
+    /// <summary>False where Saffron can start no server on this system. Everything can be changed all the same, and no connection runs.</summary>
+    public bool CanRun { get; init; } = true;
+}
 
 /// <summary>One file's connections.</summary>
 /// <param name="ProjectId">Null for the user's own file.</param>
@@ -285,7 +289,7 @@ public enum ConnectionChangeOutcome
     NotSaved,
 }
 
-/// <param name="Reason">Why, as a sentence; null when done. Never holds a value.</param>
+/// <param name="Reason">Why, as a sentence; null when done, unless a connection was added and can't be started on this system (<see cref="ConnectionsState.CanRun"/>). Never holds a value.</param>
 public sealed record ConnectionChange(ConnectionChangeOutcome Outcome, string? Reason = null, SecretStoreProblem Keychain = SecretStoreProblem.None)
 {
     public static ConnectionChange Done { get; } = new(ConnectionChangeOutcome.Done);

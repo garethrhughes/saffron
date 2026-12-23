@@ -15,6 +15,8 @@ namespace Saffron.Mcp;
 /// <param name="environment">What a server's environment is made of (<see cref="ConnectionEnvironment.Capture"/>).</param>
 public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyDictionary<string, string> environment) : IConnectionServers
 {
+    public bool CanRun => true;
+
     private readonly ILogger _logger = host.Loggers.CreateLogger<McpConnectionServers>();
     private readonly SemaphoreSlim _reading = new(1);
     private readonly SemaphoreSlim _written = new(0, 1);
