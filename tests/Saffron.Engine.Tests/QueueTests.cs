@@ -227,13 +227,23 @@ public sealed class QueueTests : IAsyncDisposable
     [Fact]
     public async Task A_title_that_arrives_while_a_thread_is_queued_is_stored_and_shown()
     {
-        TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await FullAsync();
-        Fixture.Provider.Titles = (_, _, _) => System.Threading.Tasks.Task.FromResult<TitleReply?>(new TitleReply("A short name"));
-        Fixture.Signals.TitleSettled = () => settled.TrySetResult();
+        // A thread at work has a title call of its own, which ends here first: it is not the queued thread's.
+        SettledTitles titles = new(Fixture.Signals);
+        TaskCompletionSource<TitleReply?> working = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<TitleReply?> queued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Provider.Titles = (request, _, _) =>
+            request.Message.Contains("\nOne\n", StringComparison.Ordinal) ? working.Task
+            : request.Message.Contains($"\n{Task}\n", StringComparison.Ordinal) ? queued.Task
+            : System.Threading.Tasks.Task.FromResult<TitleReply?>(null);
+        ThreadId first = await FullAsync();
 
         ThreadId thread = await Fixture.StartThreadAsync(Task);
-        await settled.Task.WaitAsync(Patience.Limit, Token);
+        titles.Has(first).ShouldBeFalse();
+        working.SetResult(null);
+        await titles.WaitAsync(first);
+        titles.Has(thread).ShouldBeFalse();
+        queued.SetResult(new TitleReply("A short name"));
+        await titles.WaitAsync(thread);
 
         Fixture.Column($"SELECT title || '|' || state FROM thread WHERE id = '{thread.Value}'").ShouldBe(["A short name|queued"]);
         (await WorkspaceTests.SnapshotAsync(Fixture)).Scratchpad.Single(row => row.Id == thread).Title.ShouldBe("A short name");

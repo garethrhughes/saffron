@@ -147,7 +147,7 @@ internal sealed partial class ThreadEngine
 
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             TitleCallEnded(logger, entry.Id, outcome, code, milliseconds);
-            Signals.TitleSettled?.Invoke();
+            Signals.TitleSettled?.Invoke(new ThreadId(entry.Id));
         }
     }
 

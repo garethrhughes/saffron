@@ -1,10 +1,12 @@
+using Saffron.Contracts.Threads;
+
 namespace Saffron.Core.Hosting;
 
 /// <summary>
 /// Moments at which the engine starts to wait for something a test cannot otherwise see it wait for (feature 0014). A test
 /// waits on one of these, or on the thing that would happen if the engine did not wait, and so never sleeps to give a
 /// broken engine time to go ahead. Each is called synchronously, on the engine's own flow, just before it waits; none
-/// carries any data. The heads set none.
+/// carries any data but a thread's id. The heads set none.
 /// <para>
 /// A hook must return at once and must not throw: it runs on the engine's flow, and <see cref="PreflightShared"/> runs
 /// under the provider settings' lock. A test's hook only completes a <see cref="TaskCompletionSource"/>.
@@ -53,9 +55,9 @@ public sealed class EngineSignals
 
     /// <summary>
     /// A thread's title call (feature 0029) is over, however it ended: its title is stored and shown if it gave one, and its folders
-    /// are gone. Called once per call, last, so a test that waits on it sees everything the call did, or that it changed nothing.
+    /// are gone. Called once per call with that thread's id, last, so a test that waits on it sees everything the call did, or that it changed nothing.
     /// </summary>
-    public Action? TitleSettled { get; set; }
+    public Action<ThreadId>? TitleSettled { get; set; }
 
     /// <summary>
     /// What a thread's coming to rest, its question or its workflow's answer meant for its notification (feature 0037, AC-14) is

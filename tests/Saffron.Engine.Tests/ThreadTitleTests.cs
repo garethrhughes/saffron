@@ -20,18 +20,13 @@ public sealed class ThreadTitleTests : IAsyncDisposable
     private const string Named = "Fix the login redirect";
 
     private readonly EngineFixture _fixture = new();
-    private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SettledTitles _titles;
 
-    public ThreadTitleTests()
-    {
-        _fixture.Signals.TitleSettled = () => _settled.TrySetResult();
-    }
+    public ThreadTitleTests() => _titles = new SettledTitles(_fixture.Signals);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
-
-    private Task SettledAsync() => _settled.Task.WaitAsync(Patience.Limit, Token);
 
     private string StoredTitle(ThreadId thread) => _fixture.Column($"SELECT title FROM thread WHERE id = '{thread.Value}'").ShouldHaveSingleItem();
 
@@ -63,7 +58,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         StoredTitle(thread).ShouldBe(FirstLine);
 
         held.SetResult(new TitleReply(Named));
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
     }
 
     [Fact]
@@ -86,7 +81,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         ThreadRowChanged changed = await NextRowChangeAsync(deltas);
         changed.Row.Title.ShouldBe(Named);
         changed.Row.Id.ShouldBe(thread);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
         StoredTitle(thread).ShouldBe(Named);
         RowTitle(await WorkspaceTests.SnapshotAsync(_fixture), thread).ShouldBe(Named);
     }
@@ -97,7 +92,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.StartAsync();
         Answer(Named);
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         await _fixture.RestartAsync();
 
@@ -112,7 +107,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         Answer(Named);
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         TitleRequest request = _fixture.Provider.TitleRequests.ShouldHaveSingleItem();
         request.Message.ShouldStartWith("Write a short title");
@@ -133,8 +128,8 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.StartAsync();
         Answer(Named);
 
-        await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        ThreadId thread = await _fixture.RunThreadAsync(TaskText);
+        await _titles.WaitAsync(thread);
 
         TitleRequest request = _fixture.Provider.TitleRequests.ShouldHaveSingleItem();
         Directory.Exists(request.WorkingDirectory).ShouldBeFalse();
@@ -148,7 +143,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.StartAsync();
         Answer(Named);
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         await using ThreadView view = _fixture.Observe(thread);
         await _fixture.Engine.Threads.SendAsync(thread, "And another thing", Token);
@@ -164,19 +159,11 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.StartAsync();
         _fixture.Provider.Titles = (request, _, _) => Task.FromResult<TitleReply?>(
             new TitleReply(request.Message.Contains("first", StringComparison.Ordinal) ? "First named" : "Second named"));
-        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int settled = 0;
-        _fixture.Signals.TitleSettled = () =>
-        {
-            if (Interlocked.Increment(ref settled) == 2)
-            {
-                both.TrySetResult();
-            }
-        };
 
         ThreadId first = await _fixture.RunThreadAsync("The first task");
         ThreadId second = await _fixture.RunThreadAsync("The second task");
-        await both.Task.WaitAsync(Patience.Limit, Token);
+        await _titles.WaitAsync(first);
+        await _titles.WaitAsync(second);
 
         StoredTitle(first).ShouldBe("First named");
         StoredTitle(second).ShouldBe("Second named");
@@ -195,7 +182,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         Answer(text, code);
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         StoredTitle(thread).ShouldBe(FirstLine);
         RowTitle(await WorkspaceTests.SnapshotAsync(_fixture), thread).ShouldBe(FirstLine);
@@ -208,7 +195,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         _fixture.Provider.Titles = (_, _, _) => throw new IOException("The runtime could not be started.");
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         StoredTitle(thread).ShouldBe(FirstLine);
         await using ThreadView view = _fixture.Observe(thread);
@@ -223,7 +210,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         Answer(string.Concat(Enumerable.Repeat("Refactor ", 34)));
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         string stored = StoredTitle(thread);
         stored.Length.ShouldBeLessThanOrEqualTo(60);
@@ -237,7 +224,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         Answer("# " + Named + "\nThis names the task.");
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         StoredTitle(thread).ShouldBe(Named);
     }
@@ -249,7 +236,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         _fixture.Provider.Titles = null;
 
         ThreadId thread = await _fixture.RunThreadAsync(TaskText);
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         StoredTitle(thread).ShouldBe(FirstLine);
         _fixture.Provider.Deleted.ShouldBeEmpty();
@@ -260,9 +247,8 @@ public sealed class ThreadTitleTests : IAsyncDisposable
     {
         // A clock moved by hand, in a fixture of the test's own: the thread's turn is left at work, which the timeout does not touch.
         ManualTimeProvider time = new();
-        TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using EngineFixture fixture = new(time);
-        fixture.Signals.TitleSettled = () => settled.TrySetResult();
+        SettledTitles titles = new(fixture.Signals);
         await fixture.StartAsync();
         TaskCompletionSource<CancellationToken> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Provider.Titles = async (_, _, cancellationToken) =>
@@ -278,7 +264,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         call.IsCancellationRequested.ShouldBeFalse();
         time.Advance(TimeSpan.FromSeconds(1));
 
-        await settled.Task.WaitAsync(Patience.Limit, Token);
+        await titles.WaitAsync(thread);
         call.IsCancellationRequested.ShouldBeTrue();
         fixture.Column($"SELECT title FROM thread WHERE id = '{thread.Value}'").ShouldBe([FirstLine]);
     }
@@ -288,9 +274,8 @@ public sealed class ThreadTitleTests : IAsyncDisposable
     {
         // Review item 1: a runtime that ignores its cancellation and answers anyway once the twenty seconds are up.
         ManualTimeProvider time = new();
-        TaskCompletionSource settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await using EngineFixture fixture = new(time);
-        fixture.Signals.TitleSettled = () => settled.TrySetResult();
+        SettledTitles titles = new(fixture.Signals);
         await fixture.StartAsync();
         TaskCompletionSource<CancellationToken> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         fixture.Provider.Titles = async (_, _, cancellationToken) =>
@@ -304,7 +289,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         CancellationToken call = await asked.Task.WaitAsync(Patience.Limit, Token);
 
         time.Advance(ThreadEngine.TitlePatience);
-        await settled.Task.WaitAsync(Patience.Limit, Token);
+        await titles.WaitAsync(thread);
 
         call.IsCancellationRequested.ShouldBeTrue();
         fixture.Column($"SELECT title FROM thread WHERE id = '{thread.Value}'").ShouldBe([FirstLine]);
@@ -342,7 +327,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.Engine.Threads.DeleteAsync(thread, Token);
 
         call.IsCancellationRequested.ShouldBeTrue();
-        _settled.Task.IsCompleted.ShouldBeTrue();
+        _titles.Has(thread).ShouldBeTrue();
         (await rows.TitlesUntilRemovedAsync(thread)).ShouldNotContain(Named);
         await view.WaitForAsync(seen => seen.Removed);
         HeaderTitles(view).ShouldNotContain(Named);
@@ -380,7 +365,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         Task deleting = _fixture.Engine.Threads.DeleteAsync(thread, Token);
         await turnEndAwaited.Task.WaitAsync(Patience.Limit, Token);
         answer.SetResult(new TitleReply(Named));
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
         stopHold.SetResult();
         await deleting.WaitAsync(Patience.Limit, Token);
 
@@ -398,21 +383,13 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         TaskCompletionSource<TitleReply?> older = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _fixture.Provider.Titles = (request, _, _) =>
             request.Message.Contains("The older task", StringComparison.Ordinal) ? older.Task : Task.FromResult<TitleReply?>(null);
-        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int settled = 0;
-        _fixture.Signals.TitleSettled = () =>
-        {
-            if (Interlocked.Increment(ref settled) == 2)
-            {
-                both.TrySetResult();
-            }
-        };
         ThreadId first = await _fixture.RunThreadAsync("The older task");
         ThreadId second = await _fixture.RunThreadAsync("The newer task");
         await using Recorder rows = await Recorder.StartAsync(_fixture);
 
         older.SetResult(new TitleReply(Named));
-        await both.Task.WaitAsync(Patience.Limit, Token);
+        await _titles.WaitAsync(first);
+        await _titles.WaitAsync(second);
 
         ThreadRowChanged changed = await rows.NextAsync(row => row.Row.Title == Named);
         changed.Row.Id.ShouldBe(first);
@@ -431,7 +408,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         string projectId = ((ProjectAdded)await _fixture.Engine.Workspace.AddProjectAsync(folder, Token)).ProjectId;
 
         ThreadId thread = (await _fixture.Engine.Threads.StartAsync(new ProjectSource(projectId), TaskText, Token)).ShouldBeOfType<ThreadStarted>().Id;
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         _fixture.Provider.TitleRequests.ShouldHaveSingleItem().Message.ShouldContain(TaskText);
         StoredTitle(thread).ShouldBe(Named);
@@ -452,7 +429,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
 
         StartThreadResult started = await _fixture.Engine.Threads.StartAsync(new ScratchpadSource(), TaskText, new Placement(WorkspaceKind.Scratchpad, null), "workflow:build", Token);
         ThreadId thread = started.ShouldBeOfType<ThreadStarted>().Id;
-        await SettledAsync();
+        await _titles.WaitAsync(thread);
 
         _fixture.Provider.TitleRequests.ShouldHaveSingleItem().Message.ShouldContain(TaskText);
         StoredTitle(thread).ShouldBe(Named);
@@ -476,7 +453,7 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.CloseAsync();
 
         call.IsCancellationRequested.ShouldBeTrue();
-        _settled.Task.IsCompleted.ShouldBeTrue();
+        _titles.Has(thread).ShouldBeTrue();
         StoredTitle(thread).ShouldBe(FirstLine);
     }
 
@@ -559,8 +536,8 @@ public sealed class ThreadTitleTests : IAsyncDisposable
         await _fixture.StartAsync();
         Answer(TitleCanary);
 
-        await _fixture.RunThreadAsync("Look into the " + TaskCanary);
-        await SettledAsync();
+        ThreadId thread = await _fixture.RunThreadAsync("Look into the " + TaskCanary);
+        await _titles.WaitAsync(thread);
         await _fixture.CloseAsync();
 
         string logs = string.Concat(Directory.GetFiles(_fixture.LogDirectory).Select(File.ReadAllText));
