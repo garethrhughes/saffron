@@ -358,4 +358,31 @@ public sealed class ConnectionsFileEditTests
             }
         }
     }
+
+    /// <summary>
+    /// The last word on an edit is what is read from its text. No file is known that gets that far (some 600,000 made-up edits did not), so the reader is
+    /// one that finds something else in the new text.
+    /// </summary>
+    [Theory]
+    [InlineData("another connection is another", "command: other", "command: elsewhere")]
+    [InlineData("another connection has a mistake", "command: other", "comand: other")]
+    [InlineData("the change is not in it", "find: \"off\"", "find: \"ask\"")]
+    public void An_edit_that_does_not_read_as_what_was_meant_is_not_made(string why, string written, string found)
+    {
+        const string text = "connections:\n  notes:\n    command: server\n    tools:\n      find: allow\n  mail:\n    command: other\n";
+        YamlDotNetReader reader = new();
+        ConnectionDefinition meant = ConnectionsFile.Parse(reader, text).Connections[0] with { Tools = new Dictionary<string, ConnectionSwitch> { ["find"] = ConnectionSwitch.Off } };
+        ConnectionsFileEdit.Change(reader, text, "notes", meant).Text.ShouldBe(text.Replace("allow", "\"off\"", StringComparison.Ordinal));
+
+        ConnectionsEdit edit = ConnectionsFileEdit.Change(new OtherwiseRead(text, written, found), text, "notes", meant);
+
+        (edit.Text, edit.Outcome).ShouldBe((null, ConnectionChangeOutcome.FormNotChangeable), why);
+    }
+
+    private sealed class OtherwiseRead(string text, string written, string found) : IYamlReader
+    {
+        private readonly YamlDotNetReader _reader = new();
+
+        public YamlNode Read(string yaml) => _reader.Read(yaml == text ? yaml : yaml.Replace(written, found, StringComparison.Ordinal));
+    }
 }

@@ -712,6 +712,10 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         if (how != "open the page")
         {
             (await NextAsync()).State.ShouldBe(ConnectionRunState.NeedsValue);
+
+            // A turn tried it since the page was opened.
+            await StandAsync(ConnectionServerStage.Gone, ConnectionCodes.NeedsValues);
+            (await NextAsync()).State.ShouldBe(ConnectionRunState.NeedsValue);
         }
 
         _keychain.UnlocksWhenPrompted = true;

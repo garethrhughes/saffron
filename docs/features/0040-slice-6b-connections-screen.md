@@ -207,7 +207,7 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
   Saffron sets 1 for itself and all it starts. `ServerCrashTests` tries it by hand on a machine with systemd-coredump. **Known limit:** a handler reached by a socket (`core_pattern`
   beginning with `@`) is not kept out, nor any where the hard limit was 0 before Saffron started: it can't be raised, and the log says so (2303).
 - **Definitions of tools** now hold the scope and the value names, so a tool on Allow is asked about once more after the update, and a thread's allowance is dropped.
-- **Provisional words:** `ConnectionWords.ValueReach` (DQ-315), the sentences in `ConnectionCodes`, the card's sentence for a tool nobody was shown (`PermissionRules`) and the reasons in `ConnectionSettingsService`.
+- **Provisional words:** `ConnectionWords.ValueReach` (DQ-315; reworded after the owner's answer of 2026-12-23), the sentences in `ConnectionCodes`, the card's sentence for a tool nobody was shown (`PermissionRules`) and the reasons in `ConnectionSettingsService`.
 
 **For stream C.** Everything is keyed by `ConnectionRef` (`ConnectionScope` in the database: `user` or `project:<stored id>`). Two connections of one id in two files give their tools the
 same offered name, and `TurnConnections` then leaves both out: C decides. What is kept under a project's scope is not deleted with the project yet: the
