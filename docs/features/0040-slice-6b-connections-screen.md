@@ -155,6 +155,24 @@ Names such as `GITHUB_TOKEN` and `GOOGLE_API_KEY` are allowed, and a test says s
 
 A first. B and C's engine part can run side by side once A's contracts are committed; C's page part comes after B. A code review and a security review for each.
 
+**What stream C must do** (from the security review of stream A):
+
+- End a changed file's servers at once. Comparing only the way of running, and letting calls finish, is for the user's own file; AC-20 compares the whole
+  accepted content. Stop using this file ends them too.
+- Read the same accepted bytes everywhere: the watch, the read in a turn, the last look before a start and the check before a call read only the user's
+  file today.
+- Clear switches, grants and folders in the same write as the new acceptance. A changed command counts as first seen and doesn't ask, so an Allow
+  that outlived it would run unasked.
+- Take a project's connection out before the tools are chosen, comparing offered names as well as ids. Today two equal names remove both, so a repository
+  could disable the user's own tool. The user's always stays.
+- Put the scope in the events (left out, tool call, allowance). Events without one are the user's.
+- Name the project wherever a connection is named, the keychain's label and the list of kept values included.
+- Delete with the project: values, definitions, switches, grants, allowances. Values of a project that is gone are listed.
+- Tie saving a value, Use the kept values, Start and Allow folder to the accepted content; all are refused before the acceptance.
+- A mistake in one file doesn't touch the other's connections, tested both ways.
+- The warning about a package that can change (R-095) is in the question itself, and Accept isn't chosen beforehand.
+- R-092 goes to the owner again: an accepted project's server can read the keys of the user's other connections.
+
 **Live, by hand:** Squirrel Notes is added on the page and an agent searches it (needs the owner's login).
 
 ## Privacy screening
