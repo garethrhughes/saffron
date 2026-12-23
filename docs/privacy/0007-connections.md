@@ -67,7 +67,7 @@ legal review needed
 - **Residual risk:** a tool on Allow sends without being seen, and a local server can do what the user can (R-092, R-093).
 - **Decision:** proceed with conditions
 - **Conditions:** infosec reviews every part; the canary test ships with 6a; the inventory is updated as each part is built.
-- **Decided by:** on Gareth Hughes's behalf, pending their review. They answered C-1 to C-4 on 2026-12-23.
+- **Decided by:** Gareth Hughes, 2026-12-23 ("Yes. Those are fine"). They answered C-1 to C-4 the same day.
 
 ## Review
 
