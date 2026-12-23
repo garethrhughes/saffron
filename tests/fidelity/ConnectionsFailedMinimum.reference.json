@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsFailedMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-327, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-330, provisional).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -307,7 +307,7 @@
    "tag": "span",
    "label": "Environment",
    "x": 648,
-   "y": 410.5,
+   "y": 451.5,
    "w": 288,
    "h": 17
   },
@@ -315,7 +315,7 @@
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 433.9,
+   "y": 474.9,
    "w": 288,
    "h": 54
   },
@@ -323,7 +323,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 529.3,
+   "y": 570.3,
    "w": 288,
    "h": 15
   },
@@ -331,7 +331,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 597.25,
+   "y": 638.25,
    "w": 288,
    "h": 15
   },
@@ -339,7 +339,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 621.2,
+   "y": 662.2,
    "w": 87,
    "h": 25
   },
@@ -347,7 +347,7 @@
    "tag": "span",
    "label": "technical-writer",
    "x": 741,
-   "y": 621.2,
+   "y": 662.2,
    "w": 126,
    "h": 25
   },
@@ -355,7 +355,7 @@
    "tag": "span",
    "label": "reader",
    "x": 648,
-   "y": 652.6,
+   "y": 693.6,
    "w": 74,
    "h": 25
   },
@@ -363,7 +363,7 @@
    "tag": "button",
    "label": "Add",
    "x": 728,
-   "y": 652.6,
+   "y": 693.6,
    "w": 44,
    "h": 25
   }

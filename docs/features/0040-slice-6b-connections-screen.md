@@ -238,19 +238,29 @@ connection, but for deleting a kept value.
 2026-12-24. The page is `ConnectionsView` and `ConnectionDetailView` in `Saffron.UI/Settings`, over `ConnectionsViewModel`, `ConnectionDetailViewModel` and
 `ConnectionAddViewModel`; every sentence is in `ConnectionSentences`. It shows the user's file only. A second group in the list is one more heading and its rows.
 
-- **Changes go in order.** Each press waits for the one before and gives the version that one made. A state from before a change isn't drawn over it. A second press while
-  the first is being done is the same press. Buttons stay enabled meanwhile, as one that goes dead loses the keyboard's focus. After a change focus goes to what is there: the
-  new connection, the value's row, the Add button.
+- **Changes go in order, each for what the user saw** (reviews of 2026-12-24). A press takes down the file's version and the command that is drawn (`SeenConnection`); a question takes them
+  when it is asked. Waiting behind others, it is taken on only by Saffron's own changes. When another program changed the file meanwhile, the engine gets the old version and answers that the
+  file changed; when the connection runs another command by then, the engine isn't asked at all. So a value typed for one program never goes to another. Restart is held to the command too; deleting a value isn't, as one the user wants gone goes.
+- **A command that changes under a value being entered** empties and closes its entry, and the page says why. The user's own new command doesn't.
+- **A late answer** touches only what it is about. A second press while the first is being done is the same press, unless the fields hold something else by then: that one waits its turn, and what was typed since stays. What failed is said with its connection's
+  name when another is open. Focus moves, and the question before a Restart comes, only while the user is still where the press was made. A state from before a change isn't drawn over it. Buttons stay enabled meanwhile, as one that goes dead loses the keyboard's focus.
+- **What was typed** as a command or in the Add form stays while another connection is looked at. A value never does.
+- **When the state stops coming** the page says so over what it last read and reads again by itself, once until something new comes; Try again does it by hand.
+- **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s, now 0.2 s at most with the page itself (seen here, Debug build).
 - **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
 - **A new value ends the server** (its way of running has changed), so the page says Not running and offers Start; it does not start it by itself. The tools are listed again once it runs.
 - **Allow's meaning** (AC-7) is under the tool whose switch was set to Allow, the first time in each visit to the page, and is read out.
 - **Open the file** (AC-10) is `IFileOpener`: `Gtk4FileOpener` gives GTK's file launcher the path the engine gave, for a plain `.yml` file at a full path, never a link. There is no
-  command line and no shell. The log has the outcome only (2313, 2314). Windows and macOS answer that they can't, and the page then shows the path. `FileOpenerPlacementTests` holds it.
+  command line and no shell. The log has the outcome only (2313, 2314). `FileOpenerPlacementTests` holds it. Without an
+  opener, or when it fails, the page shows the file's path. The Windows and macOS app has no Connections page yet.
 - **Where connections don't run** the page says so and Start is off. Adding and changing still work.
 - **A narrow window.** Under 412 px of column the state goes under the name, Arguments under Command, and a value's state under its name.
   The arguments' box is as high as their text, wrapped lines too, up to 12 lines: at first it counted arguments, and hid the last ones of a long command.
   Space at the right of the column is a margin, not a width asked for: GTK measures a sentence at the width there is, and drew the last line of what a value can reach under the next label.
 - **Text from outside** breaks inside a long word, with no hyphen, everywhere on the page. The drive's server showed that a description of one long word was drawn over the switches beside it.
+- **A description the server's limit cut** says so under it, folded or not, in the approval card's words (`ConnectionToolRow.DescriptionIsCut`).
+- **For a screen reader** what a value can reach is read out when its entry opens, and `FolderRisk` is the hint of the folder's Allow. The masked field gives it a dot for each character; to an input method it is a password
+  (`PasswordFieldSaysNoPurpose`: the backend said plain text).
 - **Names for a screen reader.** On Linux a plain button was named by its text alone, so each Remove was only "Remove". `ButtonIsNamedByItsTextAlone` gives it its description, on every page.
 - **For stream C.** `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
 
@@ -274,8 +284,10 @@ a box that grows (AC-3), not one line. The list has the state in words where the
 | DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
 | DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
 | DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
+| DQ-329 | Under the arguments of a connection that is there: where a key goes |
+| DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
 
 **Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
 (it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
-keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file.
+keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file; the masked field's text is read as a screen reader reads it.
 **Not proven:** a real keychain and its prompt from this page, a real screen reader, the desktop's own program opening the file, Windows and macOS.

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsFileProblemMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a file with a mistake, a locked keychain and a value nothing uses (DQ-316 to DQ-327, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a file with a mistake, a locked keychain and a value nothing uses (DQ-316 to DQ-330, provisional).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -331,7 +331,7 @@
    "tag": "span",
    "label": "Environment",
    "x": 648,
-   "y": 631.5,
+   "y": 672.5,
    "w": 288,
    "h": 17
   },
@@ -339,7 +339,7 @@
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 654.9,
+   "y": 695.9,
    "w": 288,
    "h": 54
   },
@@ -347,7 +347,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 750.3,
+   "y": 791.3,
    "w": 288,
    "h": 15
   },
@@ -355,7 +355,7 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 801.25,
+   "y": 842.25,
    "w": 288,
    "h": 70
   },
@@ -363,7 +363,7 @@
    "tag": "group",
    "label": "search_memory",
    "x": 782,
-   "y": 822.55,
+   "y": 863.55,
    "w": 154,
    "h": 27
   },
@@ -371,7 +371,7 @@
    "tag": "div",
    "label": "tool get_note",
    "x": 648,
-   "y": 872.25,
+   "y": 913.25,
    "w": 288,
    "h": 53
   },
@@ -379,7 +379,7 @@
    "tag": "group",
    "label": "get_note",
    "x": 782,
-   "y": 885.05,
+   "y": 926.05,
    "w": 154,
    "h": 27
   },
@@ -387,7 +387,7 @@
    "tag": "div",
    "label": "tool remember_memory",
    "x": 648,
-   "y": 926.25,
+   "y": 967.25,
    "w": 288,
    "h": 53
   },
@@ -395,7 +395,7 @@
    "tag": "group",
    "label": "remember_memory",
    "x": 783,
-   "y": 939.05,
+   "y": 980.05,
    "w": 153,
    "h": 27
   },
@@ -403,7 +403,7 @@
    "tag": "div",
    "label": "tool update_note",
    "x": 648,
-   "y": 980.25,
+   "y": 1021.25,
    "w": 288,
    "h": 88
   },
@@ -411,7 +411,7 @@
    "tag": "group",
    "label": "update_note",
    "x": 783,
-   "y": 1010.55,
+   "y": 1051.55,
    "w": 153,
    "h": 27
   },
@@ -419,7 +419,7 @@
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 1069.25,
+   "y": 1110.25,
    "w": 288,
    "h": 88
   },
@@ -427,7 +427,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 782,
-   "y": 1099.55,
+   "y": 1140.55,
    "w": 154,
    "h": 27
   },
@@ -435,7 +435,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 1175.25,
+   "y": 1216.25,
    "w": 288,
    "h": 15
   },
@@ -443,7 +443,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 1199.2,
+   "y": 1240.2,
    "w": 87,
    "h": 25
   },
@@ -451,7 +451,7 @@
    "tag": "span",
    "label": "technical-writer",
    "x": 741,
-   "y": 1199.2,
+   "y": 1240.2,
    "w": 126,
    "h": 25
   },
@@ -459,7 +459,7 @@
    "tag": "span",
    "label": "reader",
    "x": 648,
-   "y": 1230.6,
+   "y": 1271.6,
    "w": 74,
    "h": 25
   },
@@ -467,7 +467,7 @@
    "tag": "button",
    "label": "Add",
    "x": 728,
-   "y": 1230.6,
+   "y": 1271.6,
    "w": 44,
    "h": 25
   }

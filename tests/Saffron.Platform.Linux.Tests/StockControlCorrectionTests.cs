@@ -76,6 +76,13 @@ public sealed class StockControlCorrectionTests
     }
 
     [Fact]
+    public void Only_a_masked_field_is_a_password_to_an_input_method()
+    {
+        PasswordFieldSaysNoPurpose.PurposeFor(isPassword: true).ShouldBe(Gtk.InputPurpose.Password);
+        PasswordFieldSaysNoPurpose.PurposeFor(isPassword: false).ShouldBeNull();
+    }
+
+    [Fact]
     public void A_text_change_asks_for_a_frame_callback()
     {
         EditorRemeasure remeasure = new(Frames);

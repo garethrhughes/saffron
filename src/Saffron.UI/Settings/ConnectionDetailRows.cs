@@ -90,10 +90,19 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
     public string CancelName { get; } = $"Cancel entering a value for {connection.Name}";
 
-    private readonly Once _save = new();
+    // How many values handed over from here the engine still has.
+    private int _waiting;
+    private Task _save = Task.CompletedTask;
+    private string _handedOver = string.Empty;
 
+    /// <summary>Nothing was typed here since the last hand-over, and that is answered.</summary>
+    internal bool IsSettled => _waiting == 0 && IsUntouched;
+
+    internal bool IsUntouched => ValueText.Length == 0 && NameText == _handedOver;
+
+    /// <summary>With the field still empty from the press before, it is that press; with another value in it, the next.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task SaveAsync() => _save.Run(HandOverAsync);
+    private Task SaveAsync() => _waiting > 0 && IsUntouched ? _save : HandOverAsync();
 
     private Task HandOverAsync()
     {
@@ -106,8 +115,12 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
         SecretText value = new(ValueText);
         ValueText = string.Empty;
-        return connection.SaveValueAsync(this, name, value);
+        _handedOver = NameText;
+        _waiting++;
+        return _save = connection.SaveValueAsync(this, name, value);
     }
+
+    internal void Answered() => _waiting--;
 
     [RelayCommand]
     private void Cancel()
@@ -120,7 +133,7 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 }
 
 /// <summary>A folder of the user's projects that the server is, or would be, given, with its one button.</summary>
-public sealed class ConnectionFolderRow(ConnectionsViewModel page, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act)
+public sealed class ConnectionFolderRow(ConnectionsViewModel page, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act, string? hint = null)
 {
     public ConnectionsViewModel Page { get; } = page;
 
@@ -131,6 +144,9 @@ public sealed class ConnectionFolderRow(ConnectionsViewModel page, ConnectionFol
     public string Action { get; } = action;
 
     public string ActionName { get; } = $"{action} {folder.Shown}";
+
+    /// <summary>What the press risks, for a screen reader on the button itself.</summary>
+    public string? Hint { get; } = hint;
 
     public IAsyncRelayCommand ActCommand { get; } = new AsyncRelayCommand(() => act(folder), AsyncRelayCommandOptions.AllowConcurrentExecutions);
 }
@@ -157,7 +173,7 @@ public sealed partial class ConnectionToolLine : ObservableObject
     public ConnectionsViewModel Page => _connection.Page;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Description), nameof(HasDescription), nameof(Note), nameof(HasNote), nameof(IsLong), nameof(FoldText))]
+    [NotifyPropertyChangedFor(nameof(Description), nameof(HasDescription), nameof(IsCut), nameof(Note), nameof(HasNote), nameof(IsLong), nameof(FoldText))]
     public partial ConnectionToolRow Row { get; private set; }
 
     /// <summary>The switch as drawn: what was pressed, until the engine answers.</summary>
@@ -177,6 +193,9 @@ public sealed partial class ConnectionToolLine : ObservableObject
 
     /// <summary>The server's words, whole or their first lines.</summary>
     public string Description => IsLong && !IsOpen ? Folded(Row.Description) : Row.Description;
+
+    /// <summary>Saffron keeps no more of it. Said while it is folded too: nobody would open one that looks whole.</summary>
+    public bool IsCut => Row.DescriptionIsCut;
 
     public bool HasDescription => Row.Description.Length > 0;
 

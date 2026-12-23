@@ -1,6 +1,6 @@
 {
  "frame": "Connections.dc.html",
- "note": "Feature 0040, slice 6b, stream B, on the Connections fixture. The render shows a service (Gmail), the page shows a local server: what both have is compared, each against its counterpart. A server's own block (its command, values and tools with descriptions) is in the frame's source but in no render, so its boxes are held by ConnectionsMinimum and the state guards. The title's width differs because Import a config is not drawn (DQ-328).",
+ "note": "Feature 0040, slice 6b, stream B, on the Connections fixture. The render shows a service (Gmail), the page shows a local server: what both have is compared, each against its counterpart. A server's own block (its command, values and tools with descriptions) is in the frame's source but in no render, so its boxes are held by ConnectionsMinimum and the state guards. The vertical positions of the tools and of the two headings (Tools it offers, Agents that can use it) aren't compared with the render: what stands above them on a server's page isn't on a service's. The title's width differs because Import a config is not drawn (DQ-328).",
  "elements": [
   {
    "id": "header:top-bar",

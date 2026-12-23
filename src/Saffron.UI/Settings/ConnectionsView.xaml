@@ -127,6 +127,15 @@
                 <!-- What holds for all of it, then what came of the last press: over what is open, so it is in sight wherever that is scrolled. -->
                 <VerticalStackLayout x:Name="Notices" Spacing="{x:Static d:Metrics+Connections.NoticeGap}"
                                      IsVisible="{Binding HasNotices}" Margin="{x:Static d:Metrics+Connections.NoticesMargin}">
+                    <Border Style="{StaticResource Notice}" IsVisible="{Binding HasStopped}" d:DesignId.Id="div:stopped">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                            <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                            <Label Grid.Column="1" Text="{x:Static s:ConnectionSentences.CouldNotRead}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                            <Button Grid.Column="2" Text="{x:Static s:ConnectionSentences.TryAgain}" Style="{StaticResource Control.SmallTextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" Command="{Binding ReadAgainCommand}" VerticalOptions="Center"
+                                    SemanticProperties.Description="{x:Static s:ConnectionSentences.ReadAgainName}" />
+                        </Grid>
+                    </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding CannotRun}" d:DesignId.Id="div:cannot run">
                         <Label Text="{x:Static s:ConnectionSentences.CannotRun}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
                     </Border>

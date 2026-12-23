@@ -6,6 +6,7 @@
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
              xmlns:s="clr-namespace:Saffron.UI.Settings"
+             xmlns:t="clr-namespace:Saffron.UI.Threads"
              xmlns:k="clr-namespace:Saffron.Contracts.Connections;assembly=Saffron.Contracts"
              x:Class="Saffron.UI.Settings.ConnectionDetailView"
              x:DataType="s:ConnectionDetailViewModel">
@@ -34,7 +35,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
                     <Label Text="{Binding Path}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" VerticalOptions="Center"
                            TextColor="{DynamicResource Color.TitleInk}" />
-                    <c:ContentButton Grid.Column="1" Variant="Link" IsEnabled="{Binding Page.CanChange}" Command="{Binding ActCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ActionName}">
+                    <c:ContentButton Grid.Column="1" Variant="Link" IsEnabled="{Binding Page.CanChange}" Command="{Binding ActCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ActionName}" SemanticProperties.Hint="{Binding Hint}">
                         <Label Text="{Binding Action}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                     </c:ContentButton>
                 </Grid>
@@ -97,6 +98,7 @@
                                                 c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{Binding ArgumentsName}" />
                                     </ScrollView>
                                 </Border>
+                                <Label Text="{x:Static s:ConnectionSentences.ArgumentsHere}" Style="{StaticResource Small}" />
                             </VerticalStackLayout>
                         </Grid>
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsCommandChanged}">
@@ -235,6 +237,7 @@
                                                 <Label Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                                                        TextColor="{DynamicResource Color.TitleInk}" />
                                                 <Label Text="{Binding Description}" IsVisible="{Binding HasDescription}" Style="{StaticResource Small}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" />
+                                                <Label Text="{x:Static t:RunSentences.DescriptionCut}" IsVisible="{Binding IsCut}" Style="{StaticResource Small}" FontAttributes="Italic" />
                                                 <Label Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Small}" FontAttributes="Italic" />
                                                 <c:ContentButton Variant="Link" HorizontalOptions="Start" IsVisible="{Binding IsLong}" Command="{Binding ToggleFoldCommand}" SemanticProperties.Description="{Binding FoldName}">
                                                     <Label Text="{Binding FoldText}" Style="{StaticResource Text.Caption}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />

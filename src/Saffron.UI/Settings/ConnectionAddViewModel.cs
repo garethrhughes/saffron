@@ -4,7 +4,8 @@ using Saffron.Contracts.Connections;
 
 namespace Saffron.UI.Settings;
 
-/// <summary>The Add form (feature 0040, AC-3): a name, the command, and its arguments, one on each line. What was typed stays when it isn't accepted.</summary>
+/// <summary>The Add form (feature 0040, AC-3): a name, the command, and its arguments, one on each line. What was typed stays when it isn't accepted, and while
+/// another connection is looked at.</summary>
 public sealed partial class ConnectionAddViewModel(ConnectionsViewModel page) : ObservableObject
 {
     [ObservableProperty]
@@ -16,10 +17,15 @@ public sealed partial class ConnectionAddViewModel(ConnectionsViewModel page) : 
     [ObservableProperty]
     public partial string Arguments { get; set; } = string.Empty;
 
-    private readonly Once _save = new();
+    private Once _save = new();
+
+    private (string Name, string Command, string Arguments) Typed => (Name, Command, Arguments);
+
+    /// <summary>The form is on the page anew: what the one before it asked for is not its own.</summary>
+    internal void Opened() => _save = new Once();
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task SaveAsync() => _save.Run(AddAsync);
+    private Task SaveAsync() => _save.Run(AddAsync, Typed);
 
     private Task AddAsync()
     {
@@ -32,13 +38,25 @@ public sealed partial class ConnectionAddViewModel(ConnectionsViewModel page) : 
         }
 
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(Arguments);
-        return page.ChangeAsync((settings, version) => settings.AddAsync(version, name, command, arguments, CancellationToken.None), change =>
+        ConnectionRef connection = ConnectionRef.User(name);
+        (string, string, string) handedOver = Typed;
+        SeenConnection seen = page.See();
+        return page.ChangeAsync(seen, (settings, version) => settings.AddAsync(version, name, command, arguments, CancellationToken.None), change =>
         {
-            if (change.IsDone)
+            // Another form, or another text in this one, is none of this answer's to close.
+            bool untouched = Typed == handedOver;
+            bool open = page.IsStill(seen);
+            if (change.IsDone && untouched)
             {
-                page.Added(ConnectionRef.User(name));
+                Clear();
+                if (open)
+                {
+                    page.Added(connection);
+                }
             }
-        });
+
+            page.SayOf(change, open ? null : connection);
+        }, quiet: true);
     }
 
     [RelayCommand]

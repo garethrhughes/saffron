@@ -17,6 +17,8 @@ public sealed class FakeConnectionSettings : IConnectionSettings
     private ConnectionsState _state;
     private int _version;
     private int _readers;
+    private int _breaks;
+    private int _reads;
 
     public FakeConnectionSettings(ConnectionsState? state = null)
     {
@@ -34,7 +36,7 @@ public sealed class FakeConnectionSettings : IConnectionSettings
     public bool Follows { get; set; } = true;
 
     /// <summary>Reading the state fails.</summary>
-    public bool Breaks { get; init; }
+    public bool Breaks { get; set; }
 
     /// <summary>What was asked, in order: the change, its version and what it was for. A value is never in it.</summary>
     public IReadOnlyList<string> Calls
@@ -56,6 +58,12 @@ public sealed class FakeConnectionSettings : IConnectionSettings
 
     /// <summary>How many read the state now.</summary>
     public int Readers => Volatile.Read(ref _readers);
+
+    /// <summary>How often somebody began to read the state.</summary>
+    public int Reads => Volatile.Read(ref _reads);
+
+    /// <summary>One of <see cref="Readers"/> has stopped reading.</summary>
+    public event Action? ReaderLeft;
 
     public ConnectionsState Current
     {
@@ -89,11 +97,22 @@ public sealed class FakeConnectionSettings : IConnectionSettings
 
     public void Publish() => Publish(Current);
 
+    /// <summary>Whoever reads the state now is thrown out at once; who starts again reads it as before.</summary>
+    public void Break()
+    {
+        lock (_gate)
+        {
+            _breaks = 1;
+            _feed.Publish(_state);
+        }
+    }
+
     /// <summary>One connection of the user's as it is now, in place of what it was.</summary>
     public void PublishRow(ConnectionRow row) => Publish(WithRow(Current, row));
 
     public async IAsyncEnumerable<ConnectionsState> ObserveAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
+        Interlocked.Increment(ref _reads);
         if (Breaks)
         {
             throw new InvalidOperationException("Broken.");
@@ -104,12 +123,18 @@ public sealed class FakeConnectionSettings : IConnectionSettings
         {
             await foreach (ConnectionsState state in _feed.ReadAsync(() => _state, cancellationToken).ConfigureAwait(false))
             {
+                if (Interlocked.Exchange(ref _breaks, 0) == 1)
+                {
+                    throw new InvalidOperationException("Broken.");
+                }
+
                 yield return state;
             }
         }
         finally
         {
             Interlocked.Decrement(ref _readers);
+            ReaderLeft?.Invoke();
         }
     }
 
@@ -171,10 +196,10 @@ public sealed class FakeConnectionSettings : IConnectionSettings
     }
 
     public Task<ConnectionChange> UseKeptValuesAsync(string version, ConnectionRef connection, CancellationToken cancellationToken) =>
-        ChangeAsync($"use kept {version} {connection.Id}", null, users => Map(users, connection, row => row with
+        ChangeAsync($"use kept {version} {connection.Id}", version, users => Map(users, connection, row => row with
         {
             Values = [.. row.Values.Select(value => value.State == ConnectionValueState.ForAnotherCommand ? value with { State = ConnectionValueState.Kept } : value)],
-        }));
+        }), writes: false);
 
     public Task<ConnectionChange> DeleteValueAsync(ConnectionRef connection, string name, CancellationToken cancellationToken) =>
         ChangeAsync($"delete {connection.Id} {name}", null, users => Map(users, connection, row => row with
@@ -201,9 +226,10 @@ public sealed class FakeConnectionSettings : IConnectionSettings
     private static ConnectionsState WithRow(ConnectionsState state, ConnectionRow row) =>
         state with { Groups = [Map(state.Groups[0], row.Ref, _ => row), .. state.Groups.Skip(1)] };
 
-    /// <param name="version">Null for a change that leaves the file alone.</param>
+    /// <param name="version">Null for a change that doesn't read the file.</param>
+    /// <param name="writes">Whether one that reads it writes it too.</param>
     private async Task<ConnectionChange> ChangeAsync(
-        string call, string? version, Func<ConnectionGroup, ConnectionGroup> change, Func<IReadOnlyList<ConnectionLeftover>, IReadOnlyList<ConnectionLeftover>>? leftovers = null)
+        string call, string? version, Func<ConnectionGroup, ConnectionGroup> change, Func<IReadOnlyList<ConnectionLeftover>, IReadOnlyList<ConnectionLeftover>>? leftovers = null, bool writes = true)
     {
         Func<Task<ConnectionChange>>? answer;
         lock (_gate)
@@ -225,7 +251,8 @@ public sealed class FakeConnectionSettings : IConnectionSettings
             }
 
             ConnectionGroup users = change(_state.Groups[0]);
-            if (version is not null)
+            writes &= version is not null;
+            if (writes)
             {
                 users = users with { Version = string.Create(CultureInfo.InvariantCulture, $"v{++_version}") };
             }
@@ -236,7 +263,7 @@ public sealed class FakeConnectionSettings : IConnectionSettings
                 _feed.Publish(_state);
             }
 
-            return ConnectionChange.Done with { Version = version is null ? null : users.Version };
+            return ConnectionChange.Done with { Version = writes ? users.Version : null };
         }
     }
 }

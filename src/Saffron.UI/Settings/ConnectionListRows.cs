@@ -63,14 +63,25 @@ public sealed partial class ConnectionListRow : ObservableObject
 public sealed record ConnectionFileNotice(ConnectionFileProblem Problem, string Text);
 
 /// <summary>A kept value nothing uses, with Delete (AC-12).</summary>
-public sealed class ConnectionLeftoverRow(ConnectionLeftover left, Func<ConnectionLeftover, Task> delete)
+public sealed class ConnectionLeftoverRow
 {
-    public ConnectionLeftover Leftover { get; } = left;
+    private readonly Once _delete = new();
+
+    public ConnectionLeftoverRow(ConnectionLeftover left, Func<ConnectionLeftoverRow, Task> delete)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        Leftover = left;
+        Text = $"{left.Connection.Id}: {left.Name}";
+        DeleteName = $"Delete the kept value {left.Name} of {left.Connection.Id}";
+        DeleteCommand = new AsyncRelayCommand(() => _delete.Run(() => delete(this)), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+    }
+
+    public ConnectionLeftover Leftover { get; }
 
     /// <summary>The connection it was for, and its name.</summary>
-    public string Text { get; } = $"{left.Connection.Id}: {left.Name}";
+    public string Text { get; }
 
-    public string DeleteName { get; } = $"Delete the kept value {left.Name} of {left.Connection.Id}";
+    public string DeleteName { get; }
 
-    public IAsyncRelayCommand DeleteCommand { get; } = new AsyncRelayCommand(() => delete(left));
+    public IAsyncRelayCommand DeleteCommand { get; }
 }

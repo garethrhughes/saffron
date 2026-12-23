@@ -1,3 +1,4 @@
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 
@@ -40,9 +41,13 @@ public sealed partial class ConnectionsView : ContentView
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
         ConnectionsFocus.AddForm => NameBox,
-        ConnectionsFocus.AddButton => AddButton,
+        ConnectionsFocus.AddButton => AddOrFirst,
+        ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
         _ => DetailView.TargetOf(focus, item as string) ?? AddButton,
     };
+
+    // Add is dead while the file has a mistake; the list isn't.
+    private VisualElement AddOrFirst => AddButton.IsEnabled ? AddButton : List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault() ?? (VisualElement)AddButton;
 
     // The frame's column is 640 wide at most and starts at the left; a narrower window gets what there is.
     private void FitContent()

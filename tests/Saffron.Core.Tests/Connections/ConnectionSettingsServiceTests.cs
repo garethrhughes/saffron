@@ -471,14 +471,14 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     {
         (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
         (await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
-        await StandAsync(ConnectionServerStage.Running, listed: new ConnectionOffer(Notes, [FakeConnectionServers.Tool("notes", "find", "Finds \u202e it.")], null, 3, Incomplete: true));
+        await StandAsync(ConnectionServerStage.Running, listed: new ConnectionOffer(Notes, [FakeConnectionServers.Tool("notes", "find", "Finds \u202e it.") with { DescriptionIsCut = true }], null, 3, Incomplete: true));
 
         (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Ask, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         (await TextAsync()).ShouldNotContain("find");
         (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         ConnectionRow row = await RowAsync();
-        row.Tools.ShouldBe([new ConnectionToolRow("find", "find", "Finds \ufffd it.", ConnectionSwitch.Allow, IsOffered: true) { Definition = "definition" }, new ConnectionToolRow("send", "send", "", ConnectionSwitch.Off, IsOffered: false)]);
+        row.Tools.ShouldBe([new ConnectionToolRow("find", "find", "Finds \ufffd it.", ConnectionSwitch.Allow, IsOffered: true) { Definition = "definition", DescriptionIsCut = true }, new ConnectionToolRow("send", "send", "", ConnectionSwitch.Off, IsOffered: false)]);
         (row.ToolsListed, row.ToolsLeftOut, row.HasMoreTools).ShouldBe((true, 3, true));
     }
 

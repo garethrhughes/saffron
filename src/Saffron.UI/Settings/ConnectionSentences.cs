@@ -32,6 +32,7 @@ public static class ConnectionSentences
     // DQ-317: the page when there is nothing to show, and what stops all of it.
     public const string Reading = "Reading your connections…";
     public const string CouldNotRead = "Couldn't read your connections.";
+    public const string ReadAgainName = "Try again: your connections";
     public const string NoneTitle = "No connections yet";
     public const string NoneText = "Add a local MCP server. Saffron starts it so that you can see its tools, and no agent can use it until you say so.";
     public const string CannotRun = "Connections don't run on this system yet. You can set them up here, but nothing is started.";
@@ -49,6 +50,9 @@ public static class ConnectionSentences
     public const string CommandLabel = "Command";
     public const string ArgumentsLabel = "Arguments";
     public const string ArgumentsHint = "One on each line, without quotes. Empty lines are left out. Put no key here: it goes under Environment, once this is added.";
+
+    /// <summary>Under the arguments of a connection that is there (DQ-329).</summary>
+    public const string ArgumentsHere = "One on each line, without quotes. Put no key here: it goes under Environment.";
     public const string AddAndStart = "Add and start";
     public const string Cancel = "Cancel";
     public const string NameField = "Name of the connection";

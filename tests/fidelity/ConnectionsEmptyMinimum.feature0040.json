@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsEmptyMinimum",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: nothing added yet (DQ-316 to DQ-327, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: nothing added yet (DQ-316 to DQ-330, provisional).",
  "elements": [
   {
    "id": "header:top-bar"

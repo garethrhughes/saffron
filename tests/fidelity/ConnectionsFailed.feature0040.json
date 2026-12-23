@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsFailed",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-327, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that can't be used, with the reason in the list and over its fields (DQ-316 to DQ-330, provisional).",
  "elements": [
   {
    "id": "header:top-bar"

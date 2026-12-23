@@ -20,6 +20,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private readonly ConnectionsViewModel _page;
     private IDisposable? _menuEscape;
     private int _menuAsked;
+
+    /// <summary>The commands handed over and not answered yet: a state that has one shows the user's own change.</summary>
+    private readonly List<(string Command, IReadOnlyList<string> Arguments)> _handedOver = [];
+    private bool _addsTools;
     private readonly Once _start = new();
     private readonly Once _saveCommand = new();
     private readonly ConnectionAddAgentChip _addAgent;
@@ -85,15 +89,17 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         && !(Row.State == ConnectionRunState.NeedsValue && Row.Values.Any(value => value.State is ConnectionValueState.Missing or ConnectionValueState.ForAnotherCommand));
 
     [RelayCommand(CanExecute = nameof(CanStart), AllowConcurrentExecutions = true)]
-    private Task StartAsync() => _start.Run(() => RestartAsync(cutOffCalls: false));
+    private Task StartAsync() => _start.Run(() => RestartAsync(See(), cutOffCalls: false));
 
-    private Task RestartAsync(bool cutOffCalls)
+    private Task RestartAsync(SeenConnection seen, bool cutOffCalls)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, _) => settings.RestartAsync(connection, cutOffCalls, CancellationToken.None), change =>
+        return _page.ChangeAsync(seen, (settings, _) => settings.RestartAsync(connection, cutOffCalls, CancellationToken.None), change =>
         {
-            if (change.Outcome == ConnectionChangeOutcome.CallsRunning && !cutOffCalls)
+            // Asked only where the user still looks at it; elsewhere it is said that it wasn't restarted.
+            if (change.Outcome == ConnectionChangeOutcome.CallsRunning && !cutOffCalls && _page.IsStill(seen))
             {
+                SeenConnection asked = See();
                 _ = _page.AskAsync(
                     new DialogRequest(
                         $"{ConnectionSentences.Restart} {Name}?",
@@ -103,11 +109,12 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                         FocusedButton: 0,
                         CancelButton: 0),
                     yes: 1,
-                    () => RestartAsync(cutOffCalls: true));
+                    () => RestartAsync(asked, cutOffCalls: true),
+                    asked);
             }
-            else if (!change.IsDone)
+            else
             {
-                _page.Say(ConnectionSentences.Of(change));
+                _page.SayOf(change, connection);
             }
         }, quiet: true);
     }
@@ -116,6 +123,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private Task RemoveAsync()
     {
         ConnectionRef connection = Ref;
+        SeenConnection seen = See();
         return _page.AskAsync(
             new DialogRequest(
                 $"{ConnectionSentences.Remove} {Name}?",
@@ -125,13 +133,14 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 FocusedButton: 0,
                 CancelButton: 0),
             yes: 1,
-            () => _page.ChangeAsync((settings, version) => settings.RemoveAsync(version, connection, CancellationToken.None), change =>
+            () => _page.ChangeAsync(seen, (settings, version) => settings.RemoveAsync(version, connection, CancellationToken.None), change =>
             {
                 if (change.IsDone || change.Outcome == ConnectionChangeOutcome.ValueNotDeleted)
                 {
-                    _page.AskFocus(ConnectionsFocus.AddButton);
+                    _page.AskFocus(ConnectionsFocus.AddButton, seen: seen);
                 }
-            }));
+            }),
+            seen);
     }
 
     // --- the command
@@ -165,7 +174,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public string CancelCommandName => $"Cancel changing the command of {Name}";
 
     [RelayCommand(CanExecute = nameof(IsCommandChanged), AllowConcurrentExecutions = true)]
-    private Task SaveCommandAsync() => _saveCommand.Run(HandOverCommandAsync);
+    private Task SaveCommandAsync() => _saveCommand.Run(HandOverCommandAsync, (CommandText, ArgumentsText));
 
     private Task HandOverCommandAsync()
     {
@@ -178,14 +187,28 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
         ConnectionRef connection = Ref;
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(ArgumentsText);
-        return _page.ChangeAsync((settings, version) => settings.SetCommandAsync(version, connection, command, arguments, CancellationToken.None), change =>
+        (string, string) typed = (CommandText, ArgumentsText);
+        SeenConnection seen = See();
+        _handedOver.Add((command, arguments));
+        return _page.ChangeAsync(seen, (settings, version) => settings.SetCommandAsync(version, connection, command, arguments, CancellationToken.None), change =>
         {
-            if (change.IsDone)
+            _handedOver.RemoveAt(0);
+            if (!change.IsDone)
             {
-                // The engine's state follows; until then this is what the file has.
+                return;
+            }
+
+            // The engine's state follows; until then this is what the file has. What was typed since stays.
+            _page.TookCommand(seen, command, arguments);
+            if (seen.Runs(Row))
+            {
                 Row = Row with { Command = command, Arguments = arguments };
+            }
+
+            if ((CommandText, ArgumentsText) == typed)
+            {
                 TakeCommand(Row);
-                _page.AskFocus(ConnectionsFocus.StartButton, Ref);
+                _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
             }
         });
     }
@@ -234,6 +257,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         _page.Say(null);
         ValueEntry = entry;
         _page.AskFocus(ConnectionsFocus.ValueField, entry);
+        _page.Announce(entry.Reach);
     }
 
     internal void CloseEntry(ConnectionValueEntry entry)
@@ -249,16 +273,25 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     internal Task SaveValueAsync(ConnectionValueEntry entry, string name, Saffron.Contracts.Common.SecretText value)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.SaveValueAsync(version, connection, name, value, CancellationToken.None), change =>
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.SaveValueAsync(version, connection, name, value, CancellationToken.None), change =>
         {
+            entry.Answered();
             if (change.IsDone)
             {
-                CloseEntry(entry);
+                // Another value typed or handed over since keeps its entry.
+                if (entry.IsSettled)
+                {
+                    CloseEntry(entry);
+                }
+
+                return;
             }
-            else
+
+            _page.SayOf(change, connection, entry.IsUntouched ? ConnectionSentences.ValueCleared : string.Empty);
+            if (entry.IsSettled && ReferenceEquals(ValueEntry, entry))
             {
-                _page.Say($"{ConnectionSentences.Of(change)} {ConnectionSentences.ValueCleared}");
-                _page.AskFocus(ConnectionsFocus.ValueField, entry);
+                _page.AskFocus(ConnectionsFocus.ValueField, entry, seen);
             }
         }, quiet: true);
     }
@@ -267,28 +300,28 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private Task UseKeptValuesAsync()
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.UseKeptValuesAsync(version, connection, CancellationToken.None), change => FocusStart(change));
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.UseKeptValuesAsync(version, connection, CancellationToken.None), change => FocusStart(change, seen));
     }
 
     internal Task DeleteValueAsync(ConnectionValueRow value)
     {
         ConnectionRef connection = Ref;
+
+        // Whatever the connection runs by then: a value the user wants gone goes.
+        SeenConnection seen = _page.See(connection);
         return _page.AskAsync(
-            new DialogRequest(
-                ConnectionSentences.DeleteValueTitle,
-                [new DialogRun(value.Name, DialogRunStyle.Literal), new DialogRun(ConnectionSentences.DeleteValueBody)],
-                Row.CallsRunning > 0 ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
-                [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.Delete, DialogButtonKind.Danger)],
-                FocusedButton: 0,
-                CancelButton: 0),
+            ConnectionsViewModel.DeleteValueRequest(value.Name, Row.CallsRunning > 0),
             yes: 1,
-            () => _page.ChangeAsync((settings, _) => settings.DeleteValueAsync(connection, value.Name, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.Value, value.Name)));
+            () => _page.ChangeAsync(seen, (settings, _) => settings.DeleteValueAsync(connection, value.Name, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.Value, value.Name, seen)),
+            seen);
     }
 
     internal Task RemoveValueAsync(ConnectionValueRow value)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.RemoveValueNameAsync(version, connection, value.Name, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.Value));
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.RemoveValueNameAsync(version, connection, value.Name, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.Value, seen: seen));
     }
 
     // --- folders
@@ -307,24 +340,32 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private Task AllowFolderAsync(ConnectionFolder folder)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.AllowFolderAsync(version, connection, folder.Path, CancellationToken.None), change => FocusStart(change));
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.AllowFolderAsync(version, connection, folder.Path, CancellationToken.None), change => FocusStart(change, seen));
     }
 
     private Task TakeBackFolderAsync(ConnectionFolder folder)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.TakeBackFolderAsync(version, connection, folder.Path, CancellationToken.None), change => FocusStart(change));
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.TakeBackFolderAsync(version, connection, folder.Path, CancellationToken.None), change => FocusStart(change, seen));
     }
 
-    private void FocusStart(ConnectionChange change)
+    /// <summary>What the user sees of this connection now, for the press that is being made.</summary>
+    private SeenConnection See() => _page.See(Ref, Row);
+
+    private void FocusStart(ConnectionChange change, SeenConnection seen)
     {
         if (change.IsDone)
         {
-            _page.AskFocus(ConnectionsFocus.StartButton, Ref);
+            _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
         }
     }
 
     // --- tools
+
+    /// <summary>How many tools are drawn at a time: each holds the window for some milliseconds, and a server can have a hundred.</summary>
+    private const int ToolsAtOnce = 10;
 
     public ObservableCollection<ConnectionToolLine> Tools { get; } = [];
 
@@ -380,7 +421,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             line.SaysWhatAllowMeans = false;
         }
 
-        return _page.ChangeAsync((settings, version) => settings.SetToolAsync(version, connection, tool, choice, definition, CancellationToken.None), line.Answered);
+        return _page.ChangeAsync(See(), (settings, version) => settings.SetToolAsync(version, connection, tool, choice, definition, CancellationToken.None), line.Answered);
     }
 
     // --- agents
@@ -494,31 +535,43 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     {
         CloseAgentMenu();
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync((settings, version) => settings.SetAgentAsync(version, connection, agent, given, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.AgentChip));
+        SeenConnection seen = See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.SetAgentAsync(version, connection, agent, given, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.AgentChip, seen: seen));
     }
 
     // --- as it is now
 
-    internal void Show(ConnectionRow row)
+    /// <param name="opened">It comes back to the page: what changed meanwhile is no news.</param>
+    internal void Show(ConnectionRow row, bool opened = false)
     {
         ConnectionRow before = Row;
         bool changing = IsCommandChanged;
         bool another = !string.Equals(before.Command, row.Command, StringComparison.Ordinal) || !before.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal);
+        bool usersOwn = another && _handedOver.Any(command => command.Command == row.Command && command.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal));
         Row = row;
-        if (another || !changing)
+        if (another && !usersOwn)
         {
-            // What was typed was for the command that was there: saving it now would undo a change the user hasn't seen.
+            // What was typed was for the command that was there: saving it now would undo a change the user hasn't seen, or give a value to another program.
             TakeCommand(row);
-            if (another && changing)
+            if (changing || ValueEntry is not null)
             {
+                if (ValueEntry is { } entry)
+                {
+                    CloseEntry(entry);
+                }
+
                 _page.Say(ConnectionSentences.CommandReplaced);
             }
+        }
+        else if (!another && !changing)
+        {
+            TakeCommand(row);
         }
 
         ShowLists(row);
         StartCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanStart));
-        if (before.State != row.State)
+        if (before.State != row.State && !opened)
         {
             _page.Announce($"{Name}: {State}" + (HasReason ? $". {Reason}" : string.Empty));
         }
@@ -527,9 +580,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private void ShowLists(ConnectionRow row)
     {
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
-        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(_page, folder, ConnectionSentences.Allow, AllowFolderAsync));
+        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(_page, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
         Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(_page, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
-        Listed.Sync(Tools, row.Tools, (line, tool) => line.Row.Tool == tool.Tool, tool => new ConnectionToolLine(this, tool), (line, tool) => line.Show(tool));
+        ShowTools(Math.Max(Tools.Count, ToolsAtOnce));
         Listed.Sync(Agents, row.Agents, (chip, agent) => chip.Agent == agent, agent => new ConnectionAgentChip(this, agent));
         Listed.Sync<ConnectionChip, ConnectionChip>(AgentChips, [.. Agents, _addAgent], ReferenceEquals, chip => chip);
         OnPropertyChanged(nameof(HasNoValues));
@@ -540,9 +593,41 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
     }
 
-    /// <summary>It leaves the page: nothing typed as a value stays, and no list stays open.</summary>
+    /// <summary>The first <paramref name="count"/> now, and the rest a batch at a time with the window drawn in between.</summary>
+    private void ShowTools(int count)
+    {
+        Listed.Sync(Tools, [.. Row.Tools.Take(count)], (line, tool) => line.Row.Tool == tool.Tool, tool => new ConnectionToolLine(this, tool), (line, tool) => line.Show(tool));
+        if (Tools.Count < Row.Tools.Count && !_addsTools)
+        {
+            _addsTools = true;
+
+            // Posted from another thread: a post from the UI thread's own runs at once there, before anything is drawn.
+            IUiDispatcher ui = _page.Services.Ui;
+            _ = Task.Run(() => ui.Post(() =>
+            {
+                _addsTools = false;
+                ShowTools(Tools.Count + ToolsAtOnce);
+            }));
+        }
+    }
+
+    /// <summary>It is about to be drawn anew: only as many tools as are drawn at once, and <see cref="Show"/> brings the rest.</summary>
+    internal void Fold()
+    {
+        while (Tools.Count > ToolsAtOnce)
+        {
+            Tools.RemoveAt(Tools.Count - 1);
+        }
+    }
+
+    /// <summary>It leaves the page: nothing typed as a value stays, and no list stays open. What was typed as a command does.</summary>
     internal void Leave()
     {
+        foreach (ConnectionToolLine line in Tools)
+        {
+            line.SaysWhatAllowMeans = false;
+        }
+
         ValueEntry?.Clear();
         ValueEntry = null;
         CloseAgentMenu();

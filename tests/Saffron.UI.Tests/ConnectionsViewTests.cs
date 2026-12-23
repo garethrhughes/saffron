@@ -152,7 +152,7 @@ public sealed class ConnectionsViewTests : IDisposable
 
     [Fact]
     public void What_can_read_a_value_is_what_the_owner_was_promised() => ConnectionWords.ValueReach.ShouldBe(
-        "Saffron keeps it in your keychain and gives it only to this server. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. "
+        "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. "
         + "Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.");
 
     [Fact]
@@ -254,6 +254,160 @@ public sealed class ConnectionsViewTests : IDisposable
         _settings.PublishRow(Full with { State = ConnectionRunState.NotRunning, FoldersToAllow = [], Values = [] });
         await _ui.Until(() => _page.Detail!.CanStart);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.StartButton, null)).ShouldBeSameAs(Named<Button>("Start notes"));
+    }
+
+    private void Press(string name)
+    {
+        ContentButton button = Named<ContentButton>(name);
+        _ui.Post(() => button.Command!.Execute(null));
+    }
+
+    [Theory]
+    [InlineData("Off")]
+    [InlineData("Ask me")]
+    [InlineData("Allow")]
+    public async Task Each_part_of_a_switch_sets_what_it_says(string choice)
+    {
+        await ShowAsync(Full with { Tools = [new ConnectionToolRow("find", "find", "Finds.", choice == "Off" ? ConnectionSwitch.Ask : ConnectionSwitch.Off, true)] });
+
+        ContentButton button = Named<ContentButton>($"find: {choice}");
+        await _ui.RunAsync(() => ((IAsyncRelayCommand)button.Command!).ExecuteAsync(null));
+
+        _settings.Calls.ShouldBe([$"tool v0 notes find {choice.Split(' ')[0]}"]);
+        _ui.Run(() => button.GetVisualTreeDescendants().OfType<Label>().Single().Text).ShouldBe(choice);
+    }
+
+    [Theory]
+    [InlineData("Replace the value of NOTES_KEY for notes", 1)]
+    [InlineData("Enter the value of NOTES_URL for notes", 0)]
+    public async Task When_the_old_value_ends_is_said_where_one_is_replaced(string button, int said)
+    {
+        await ShowAsync(Full);
+
+        Press(button);
+
+        Texts("A call that is running finishes with the old value. Delete or Restart ends it at once.").Length.ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task What_another_command_means_is_said_while_one_is_typed()
+    {
+        const string Text = "It is another program then: its server ends, each tool on Allow asks once before that counts again, its values wait until you say it may have them, and a project's folder has to be allowed again.";
+        await ShowAsync(Full);
+        Texts(Text).ShouldBeEmpty();
+
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine");
+
+        Texts(Text).Length.ShouldBe(1);
+        Named<Button>("Save the command of notes").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task What_the_kept_values_were_entered_for_is_said_over_the_button_that_uses_them()
+    {
+        await ShowAsync(Full with { Values = [new ConnectionValueRow("NOTES_KEY", ConnectionValueState.ForAnotherCommand)] });
+
+        Label said = Texts("You entered these for the command as it was. Use the kept values only if you trust the command as it is now.").Single();
+        PlaceOf(said).ShouldBeLessThan(PlaceOf(Named<Button>("Use the kept values for notes")));
+    }
+
+    [Fact]
+    public async Task What_came_of_a_change_and_what_is_not_listed_are_drawn()
+    {
+        await ShowAsync(Full with { ToolsLeftOut = 1 });
+        Texts("1 more tool can't be used and isn't listed.").Length.ShouldBe(1);
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "Change it in the file."));
+
+        await _ui.RunAsync(() => _page.Detail!.Tools[0].OffCommand.ExecuteAsync(null));
+
+        Texts("Change it in the file.").Length.ShouldBe(1);
+        Named<Button>("Open the connections file").ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(SecretStoreProblem.Locked, "Your keychain is locked, so Saffron can't tell which values are there.")]
+    [InlineData(SecretStoreProblem.NotSupportedOnThisPlatform, "Keeping values isn't built for this operating system yet.")]
+    [InlineData(SecretStoreProblem.NoProvider, "Saffron can't reach a system keychain on this computer, so it can't keep values. Start a Secret Service provider such as GNOME Keyring or KWallet, then try again.")]
+    public async Task What_is_wrong_with_the_keychain_is_drawn(SecretStoreProblem problem, string said)
+    {
+        await ShowAsync(FakeConnectionSettings.State(Full) with { Keychain = problem });
+
+        Texts(said).Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Kept_values_nothing_uses_are_drawn_each_with_its_delete()
+    {
+        await ShowAsync(FakeConnectionSettings.State(Full) with { Leftovers = [new ConnectionLeftover(ConnectionRef.User("mail"), "KEY")] });
+
+        Texts("Kept values nothing uses").Length.ShouldBe(1);
+        Texts("Their connection is gone, or they couldn't be deleted.").Length.ShouldBe(1);
+        Texts("mail: KEY").Length.ShouldBe(1);
+        Button delete = Named<Button>("Delete the kept value KEY of mail");
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.Leftover, _page.Leftovers[0])).ShouldBeSameAs(delete);
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.Leftover, null)).ShouldBeSameAs(Named<ContentButton>("Add connection"));
+    }
+
+    [Fact]
+    public async Task With_the_file_wrong_focus_goes_past_the_add_button_that_is_dead()
+    {
+        ConnectionsState state = FakeConnectionSettings.State(Full);
+        await ShowAsync(state with { Groups = [state.Groups[0] with { Problems = [new ConnectionFileProblem("notes", 4, "Unknown field.")] }] });
+
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.Leftover, null)).ShouldBeSameAs(Named<ContentButton>("notes, Not running, selected"));
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(20)]
+    public async Task A_description_that_was_cut_says_so_folded_or_not(int length)
+    {
+        await ShowAsync(Full with { Tools = [new ConnectionToolRow("send", "send", new string('x', length), ConnectionSwitch.Ask, true) { DescriptionIsCut = true }, new ConnectionToolRow("find", "find", "Finds.", ConnectionSwitch.Ask, true)] });
+
+        Texts("Cut here. There was more, and the agent doesn't get it either.").Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task What_a_folder_risks_is_the_hint_of_its_allow_button()
+    {
+        await ShowAsync(Full);
+
+        ContentButton allow = Named<ContentButton>("Allow /home/me/code");
+        ContentButton takeBack = Named<ContentButton>("Take back /home/me/other");
+        _ui.Run(() => SemanticProperties.GetHint(allow)).ShouldBe(ConnectionWords.FolderRisk);
+        _ui.Run(() => SemanticProperties.GetHint(takeBack)).ShouldBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Where_a_key_goes_is_said_under_the_arguments_of_a_connection_too()
+    {
+        await ShowAsync(Full);
+
+        Label said = Texts("One on each line, without quotes. Put no key here: it goes under Environment.").Single();
+        PlaceOf(said).ShouldBeGreaterThan(PlaceOf(Named<Editor>("Arguments of notes, one on each line")));
+    }
+
+    [Fact]
+    public async Task A_page_that_can_no_longer_be_read_says_so_over_what_it_last_read_and_can_try_again()
+    {
+        await ShowAsync(Full);
+        int left = 0;
+        TaskCompletionSource twice = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _page.Announced += _ => { if (++left == 2) { twice.TrySetResult(); } };
+
+        // The page starts again by itself, and that fails as well.
+        _settings.Breaks = true;
+        _settings.Break();
+        await twice.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        Texts("Couldn't read your connections.").Length.ShouldBe(1);
+        Named<Button>("Start notes").ShouldNotBeNull();
+        _settings.Breaks = false;
+        Button again = Named<Button>("Try again: your connections");
+        _ui.Post(() => again.Command!.Execute(null));
+        await _ui.Until(() => !_page.IsUnread);
+        Texts("Couldn't read your connections.").ShouldBeEmpty();
+        _settings.Reads.ShouldBe(3, "the first, one more by itself, and the press");
     }
 
     [Theory]

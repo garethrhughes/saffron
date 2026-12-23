@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsValue",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-327, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-330, provisional).",
  "elements": [
   {
    "id": "header:top-bar"

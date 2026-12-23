@@ -37,12 +37,15 @@ public enum ConnectionsFocus
 
     /// <summary>Start, or Restart.</summary>
     StartButton,
+
+    /// <summary>Delete of the kept value that is the item; with none, what is there in place of the last one.</summary>
+    Leftover,
 }
 
 /// <summary>
 /// Settings, Connections (Connections.dc.html; feature 0040): the user's connections, and what one of them runs, is given, offers and is given to.
-/// The engine is asked and answers off the UI thread, one change after the other. Each carries the version of the file the page shows, or of
-/// Saffron's own last change to it, so nothing is changed that the user didn't see.
+/// The engine is asked and answers off the UI thread, one change after the other. Each carries the version of the file the user saw at the press, taken
+/// on only by Saffron's own changes since (<see cref="SeenConnection"/>), so nothing is changed that the user didn't see.
 /// </summary>
 public sealed partial class ConnectionsViewModel : ObservableObject
 {
@@ -51,6 +54,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>The versions Saffron's own changes took the file on from: a state that still has one was read before them.</summary>
     private readonly HashSet<string> _superseded = new(StringComparer.Ordinal);
 
+    /// <summary>What was seen at the presses that wait, for the engine or for an answer to a dialog.</summary>
+    private readonly List<SeenConnection> _waiting = [];
+
+    /// <summary>Each connection that was opened, with what was typed as its command. A value is never kept so.</summary>
+    private readonly Dictionary<ConnectionRef, ConnectionDetailViewModel> _opened = [];
+
     private readonly Once _look = new();
     private Subscription? _subscription;
     private Task _last = Task.CompletedTask;
@@ -58,6 +67,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private ConnectionsState? _state;
     private ConnectionsState? _withheld;
     private ConnectionRef? _wanted;
+
+    // Counts what the user opened and left: an answer from before belongs to a page that isn't there any more.
+    private int _moves;
+    private int _statesRead;
+    private bool _startedAgain;
 
     public ConnectionsViewModel(ConnectionsServices services)
     {
@@ -99,13 +113,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The engine has said how things stand.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsNone), nameof(Waiting), nameof(ShowsWaiting))]
+    [NotifyPropertyChangedFor(nameof(ShowsNone), nameof(Waiting), nameof(ShowsWaiting), nameof(HasStopped), nameof(HasNotices))]
     public partial bool IsRead { get; private set; }
 
     /// <summary>The engine couldn't say how things stand.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Waiting), nameof(ShowsWaiting))]
+    [NotifyPropertyChangedFor(nameof(Waiting), nameof(ShowsWaiting), nameof(HasStopped), nameof(HasNotices))]
     public partial bool IsUnread { get; private set; }
+
+    /// <summary>What is on the page was read, and may be old by now.</summary>
+    public bool HasStopped => IsRead && IsUnread;
 
     public bool ShowsDetail => !IsAdding && Detail is not null;
 
@@ -128,7 +145,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public bool CannotRun => !CanRun;
 
     /// <summary>There is something to say over what is open.</summary>
-    public bool HasNotices => CannotRun || HasFileProblems || HasKeychainProblem || HasProblem;
+    public bool HasNotices => HasStopped || CannotRun || HasFileProblems || HasKeychainProblem || HasProblem;
 
     public bool HasFileProblems => FileProblems.Count > 0;
 
@@ -172,8 +189,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         IsUnread = false;
+        Read(again: false);
+    }
+
+    private void Read(bool again)
+    {
+        _subscription?.Dispose();
         _superseded.Clear();
+        _statesRead = 0;
+        _startedAgain = again;
         _subscription = Subscription.Start(ReadAsync, _services.Ui, Take);
+    }
+
+    [RelayCommand]
+    private void ReadAgain()
+    {
+        if (_subscription is not null)
+        {
+            Read(again: false);
+        }
     }
 
     /// <summary>The page left the screen: nothing is read for it any more, and nothing typed as a value stays in it.</summary>
@@ -181,6 +215,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         _subscription?.Dispose();
         _subscription = null;
+        _moves++;
         Detail?.Leave();
     }
 
@@ -220,9 +255,23 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (state is null)
         {
+            // Once more by itself, unless that was just done and gave nothing new: it would go on for ever.
+            bool goesOn = _statesRead > (_startedAgain ? 1 : 0);
             IsUnread = true;
+            if (goesOn)
+            {
+                Read(again: true);
+            }
+
+            if (IsRead)
+            {
+                Announce(ConnectionSentences.CouldNotRead);
+            }
+
             return;
         }
+
+        _statesRead++;
 
         ConnectionGroup users = state.Groups[0];
         if (_superseded.Contains(users.Version))
@@ -255,6 +304,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNotices));
         OnPropertyChanged(nameof(HasLeftovers));
 
+        foreach (ConnectionRef gone in _opened.Keys.Where(connection => users.Connections.All(row => row.Ref != connection)).ToArray())
+        {
+            _opened.Remove(gone);
+        }
+
         ConnectionRow? wanted = _wanted is { } just ? users.Connections.FirstOrDefault(row => row.Ref == just) : null;
         ConnectionRow? shown = wanted
             ?? (Detail is { } detail ? users.Connections.FirstOrDefault(row => row.Ref == detail.Ref) : null)
@@ -283,7 +337,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         else
         {
             Detail?.Leave();
-            Detail = new ConnectionDetailViewModel(this, row);
+            if (_opened.TryGetValue(row.Ref, out ConnectionDetailViewModel? again))
+            {
+                again.Fold();
+                Detail = again;
+                again.Show(row, opened: true);
+            }
+            else
+            {
+                Detail = _opened[row.Ref] = new ConnectionDetailViewModel(this, row);
+            }
         }
 
         MarkSelection();
@@ -299,7 +362,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void Select(ConnectionListRow row)
     {
-        CloseAdd();
+        _moves++;
+        IsAdding = false;
         Say(null);
         Open(row.Row);
     }
@@ -310,7 +374,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void OpenAdd()
     {
         Say(null);
+        _moves++;
         Detail?.Leave();
+        Add.Opened();
         IsAdding = true;
         MarkSelection();
         FocusAsked?.Invoke(ConnectionsFocus.AddForm, null);
@@ -324,6 +390,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void CloseAdd()
     {
+        _moves++;
         IsAdding = false;
         Add.Clear();
         MarkSelection();
@@ -381,62 +448,193 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }));
     }
 
-    private Task DeleteLeftoverAsync(ConnectionLeftover left) => ChangeAsync((settings, _) => settings.DeleteValueAsync(left.Connection, left.Name, CancellationToken.None));
+    private Task DeleteLeftoverAsync(ConnectionLeftoverRow row)
+    {
+        ConnectionLeftover left = row.Leftover;
+        int at = Leftovers.IndexOf(row);
+        SeenConnection seen = See(left.Connection);
+        return AskAsync(DeleteValueRequest(row.Text, cutsOff: false), yes: 1, () => ChangeAsync(seen, (settings, _) => settings.DeleteValueAsync(left.Connection, left.Name, CancellationToken.None), change =>
+        {
+            if (!change.IsDone)
+            {
+                return;
+            }
+
+            // The engine's state follows. The row goes now, so that the focus isn't given to what is about to go.
+            Leftovers.Remove(row);
+            OnPropertyChanged(nameof(HasLeftovers));
+            AskFocus(ConnectionsFocus.Leftover, Leftovers.Count == 0 ? null : Leftovers[Math.Clamp(at, 0, Leftovers.Count - 1)], seen);
+        }), seen);
+    }
+
+    /// <summary>The question before a value is deleted, wherever it is listed.</summary>
+    internal static DialogRequest DeleteValueRequest(string value, bool cutsOff) => new(
+        ConnectionSentences.DeleteValueTitle,
+        [new DialogRun(value, DialogRunStyle.Literal), new DialogRun(ConnectionSentences.DeleteValueBody)],
+        cutsOff ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
+        [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.Delete, DialogButtonKind.Danger)],
+        FocusedButton: 0,
+        CancelButton: 0);
 
     // --- a change
 
-    /// <summary>Says what came of a press, on the page and to the screen reader; null clears it.</summary>
-    internal void Say(string? problem, bool inFile = false)
+    /// <summary>Says what came of a press, on the page and, while that is on screen, to the screen reader; null clears it.</summary>
+    /// <param name="about">The connection it is about, named when it isn't the one that is open.</param>
+    internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
-        Problem = problem ?? string.Empty;
+        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Detail?.Ref != about);
+        Problem = named ? $"{about!.Id}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
-        if (HasProblem)
+        if (HasProblem && _subscription is not null)
         {
             Announced?.Invoke(Problem);
         }
     }
 
+    /// <summary>Says what a change left undone, if anything.</summary>
+    /// <param name="more">Said after it.</param>
+    internal void SayOf(ConnectionChange change, ConnectionRef? about, string more = "")
+    {
+        string said = ConnectionSentences.Of(change);
+        if (said.Length > 0)
+        {
+            Say(more.Length > 0 ? $"{said} {more}" : said, change.Outcome is ConnectionChangeOutcome.FormNotChangeable or ConnectionChangeOutcome.FileHasProblem, about);
+        }
+    }
+
     internal void Announce(string text) => Announced?.Invoke(text);
 
-    internal void AskFocus(ConnectionsFocus focus, object? item = null) => FocusAsked?.Invoke(focus, item);
+    /// <param name="seen">What the press was made on: when the user has gone elsewhere since, the focus is left where it is.</param>
+    internal void AskFocus(ConnectionsFocus focus, object? item = null, SeenConnection? seen = null)
+    {
+        if (seen is null || IsStill(seen))
+        {
+            FocusAsked?.Invoke(focus, item);
+        }
+    }
+
+    /// <summary>The page shows what it showed at the press: the user opened nothing else and didn't leave.</summary>
+    internal bool IsStill(SeenConnection seen) => seen.Moves == _moves;
 
     /// <summary>
-    /// Asks the engine for a change, once those asked for before it are answered. It is given the version the file has by then for the page.
-    /// <paramref name="then"/> runs on the UI thread with the answer, together with what the page makes of it. Call on the UI thread.
+    /// Takes down what the user sees at a press, for <see cref="ChangeAsync"/>. Every one goes to that, or to <see cref="AskAsync"/> first. Call on the UI thread.
     /// </summary>
-    /// <param name="quiet"><paramref name="then"/> says what wasn't done, so the page doesn't.</param>
-    internal Task ChangeAsync(Func<IConnectionSettings, string, Task<ConnectionChange>> change, Action<ConnectionChange>? then = null, bool quiet = false)
+    /// <param name="about">The connection the change is about, if one that is there.</param>
+    /// <param name="row">As it is drawn; null where it doesn't matter what it runs, as for a value's deletion.</param>
+    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null)
     {
+        SeenConnection seen = new(about, _version, row, _moves);
+        _waiting.Add(seen);
+        return seen;
+    }
+
+    /// <summary>
+    /// Asks the engine for a change, once those asked for before it are answered. It is given the version the user saw, or what Saffron's own changes
+    /// made of that since; and it isn't asked at all when the connection runs another command by then, unless the user made that change too.
+    /// <paramref name="then"/> runs on the UI thread with the answer, after what the page makes of it. The task never fails: neither does a later change.
+    /// Call on the UI thread.
+    /// </summary>
+    /// <param name="quiet"><paramref name="then"/> says what is to be said, so the page doesn't.</param>
+    internal Task ChangeAsync(SeenConnection seen, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Action<ConnectionChange>? then = null, bool quiet = false)
+    {
+        // The last press's; what comes of this one is said when it is known, and isn't cleared by one that waited behind it.
+        Say(null);
         Task before = _last;
         return _last = Task.Run(async () =>
         {
             await before.ConfigureAwait(false);
-            string version = await OnUiAsync(() => _version).ConfigureAwait(false);
-            ConnectionChange answer;
             try
             {
-                answer = await change(_services.Settings, version).ConfigureAwait(false);
+                string? version = await OnUiAsync(() => TakeUp(seen)).ConfigureAwait(false);
+                ConnectionChange answer = version is null
+                    ? new ConnectionChange(ConnectionChangeOutcome.FileChanged)
+                    : await AskEngineAsync(change, version).ConfigureAwait(false);
+                await OnUiAsync(() =>
+                {
+                    Guarded(() => Took(answer, seen, quiet));
+                    Guarded(() => then?.Invoke(answer));
+                    return true;
+                }).ConfigureAwait(false);
             }
-#pragma warning disable CA1031 // Any failure of the engine's becomes the sentence on the page; nothing of it is shown.
+#pragma warning disable CA1031 // The changes after this one go on.
             catch (Exception exception)
 #pragma warning restore CA1031
             {
                 Subscription.Faulted?.Invoke(exception);
-                answer = new ConnectionChange(ConnectionChangeOutcome.NotSaved);
             }
-
-            await OnUiAsync(() =>
-            {
-                Took(answer, version, quiet);
-                then?.Invoke(answer);
-                return true;
-            }).ConfigureAwait(false);
         });
     }
 
-    /// <param name="given">The version the change was asked for with.</param>
-    private void Took(ConnectionChange answer, string given, bool quiet)
+    /// <summary>The version to ask with; null when the connection isn't run as the user saw it.</summary>
+    private string? TakeUp(SeenConnection seen)
     {
+        _waiting.Remove(seen);
+        ConnectionRow? now = seen.Command is null ? null : _state?.Groups[0].Connections.FirstOrDefault(row => row.Ref == seen.Connection);
+        return now is null || seen.Runs(now) ? seen.Version : null;
+    }
+
+    private async Task<ConnectionChange> AskEngineAsync(Func<IConnectionSettings, string, Task<ConnectionChange>> change, string version)
+    {
+        try
+        {
+            return await change(_services.Settings, version).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Any failure of the engine's becomes the sentence on the page; nothing of it is shown.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            Subscription.Faulted?.Invoke(exception);
+            return new ConnectionChange(ConnectionChangeOutcome.NotSaved);
+        }
+    }
+
+    private static void Guarded(Action act)
+    {
+        try
+        {
+            act();
+        }
+#pragma warning disable CA1031 // Whoever listens to the page can fail; the rest of the answer counts all the same.
+        catch (Exception exception)
+#pragma warning restore CA1031
+        {
+            Subscription.Faulted?.Invoke(exception);
+        }
+    }
+
+    /// <summary>The user's own new command is in the file: what waits behind it was pressed for that one. The engine's state follows.</summary>
+    internal void TookCommand(SeenConnection seen, string command, IReadOnlyList<string> arguments)
+    {
+        foreach (SeenConnection other in _waiting.Where(other => other.Connection == seen.Connection && other.SawTheSame(seen)))
+        {
+            other.TakeCommand(command, arguments);
+        }
+
+        if (_state is { } state)
+        {
+            _state = state with
+            {
+                Groups = [state.Groups[0] with { Connections = [.. state.Groups[0].Connections.Select(row => row.Ref == seen.Connection && seen.Runs(row) ? row with { Command = command, Arguments = arguments } : row)] }, .. state.Groups.Skip(1)],
+            };
+        }
+
+        foreach (ConnectionListRow row in Groups.SelectMany(group => group.Rows).Where(row => row.Ref == seen.Connection && seen.Runs(row.Row)))
+        {
+            row.Row = row.Row with { Command = command, Arguments = arguments };
+        }
+    }
+
+    private void Took(ConnectionChange answer, SeenConnection seen, bool quiet)
+    {
+        string given = seen.Version;
+        if (answer.Version is string made && made != given)
+        {
+            foreach (SeenConnection other in _waiting.Where(other => other.Version == given))
+            {
+                other.Version = made;
+            }
+        }
+
         // With another version drawn since, the engine has told the page of this change or a later one already.
         if (answer.Version is string version && version != given && _version == given)
         {
@@ -455,16 +653,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             }
         }
 
-        string said = quiet && !answer.IsDone ? string.Empty : ConnectionSentences.Of(answer);
-        Say(said, answer.Outcome is ConnectionChangeOutcome.FormNotChangeable or ConnectionChangeOutcome.FileHasProblem);
+        if (!quiet)
+        {
+            SayOf(answer, seen.Connection);
+        }
     }
 
-    /// <summary>Shows a dialog and, for <paramref name="yes"/>, does what it asked about, on the UI thread. Call on the UI thread.</summary>
-    internal async Task AskAsync(DialogRequest request, int yes, Func<Task> then)
+    /// <summary>
+    /// Shows a dialog and, for <paramref name="yes"/>, does what it asked about, on the UI thread. Call on the UI thread.
+    /// </summary>
+    /// <param name="seen">What the user saw when it was asked, which the change is for.</param>
+    internal async Task AskAsync(DialogRequest request, int yes, Func<Task> then, SeenConnection seen)
     {
         if (await _services.Dialogs.ShowAsync(request).ConfigureAwait(false) == yes)
         {
             await (await OnUiAsync(then).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+        else
+        {
+            await OnUiAsync(() => _waiting.Remove(seen)).ConfigureAwait(false);
         }
     }
 
@@ -489,14 +696,50 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 }
 
 /// <summary>
-/// One run at a time of what a button asks for: a press meanwhile is the same press. The button itself stays enabled, since one that goes dead under
-/// the keyboard's focus loses it.
+/// What the user saw of a connection at a press: the file's version, and the command it ran. A press can wait behind others; only Saffron's own
+/// changes take what was seen on, so that what another program did to the file meanwhile is never taken for it. Used on the UI thread only.
+/// </summary>
+internal sealed class SeenConnection(ConnectionRef? connection, string version, ConnectionRow? row, int moves)
+{
+    public ConnectionRef? Connection { get; } = connection;
+
+    public string Version { get; set; } = version;
+
+    /// <summary>Null when it doesn't matter.</summary>
+    public string? Command { get; private set; } = row?.Command;
+
+    public IReadOnlyList<string> Arguments { get; private set; } = row?.Arguments ?? [];
+
+    /// <summary>What the user had opened and left until then.</summary>
+    public int Moves { get; } = moves;
+
+    public bool Runs(ConnectionRow row) => row.Command == Command && row.Arguments.SequenceEqual(Arguments, StringComparer.Ordinal);
+
+    public bool SawTheSame(SeenConnection other) => Command is not null && Command == other.Command && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal);
+
+    public void TakeCommand(string command, IReadOnlyList<string> arguments) => (Command, Arguments) = (command, arguments);
+}
+
+/// <summary>
+/// One run at a time of what a button asks for: a press meanwhile is the same press, unless it is for something else. The button itself stays enabled,
+/// since one that goes dead under the keyboard's focus loses it.
 /// </summary>
 internal sealed class Once
 {
     private Task _run = Task.CompletedTask;
+    private object? _what;
 
-    public Task Run(Func<Task> act) => _run.IsCompleted ? _run = act() : _run;
+    /// <param name="what">What the press is for, such as the text in the fields.</param>
+    public Task Run(Func<Task> act, object? what = null)
+    {
+        if (!_run.IsCompleted && Equals(what, _what))
+        {
+            return _run;
+        }
+
+        _what = what;
+        return _run = act();
+    }
 }
 
 /// <summary>Brings a drawn list up to date in place, so that what has the keyboard's focus or a text in it stays.</summary>

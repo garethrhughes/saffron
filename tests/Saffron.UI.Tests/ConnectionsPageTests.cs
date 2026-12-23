@@ -105,8 +105,14 @@ public sealed class ConnectionsPageTests : IDisposable
         await ShowAsync();
         _ui.Run(() => (_page.Groups.Single().HeadingName, _page.Detail!.Name, _page.ShowsDetail)).ShouldBe(("MCP servers", "notes", true));
 
-        _ui.Post(_page.Hide);
+        _settings.Readers.ShouldBe(1);
 
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.ReaderLeft += ended.SetResult;
+        _ui.Post(_page.Hide);
+        await ended.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _settings.Readers.ShouldBe(0);
         _settings.Calls.ShouldBeEmpty();
     }
 
@@ -262,6 +268,7 @@ public sealed class ConnectionsPageTests : IDisposable
         await PressAsync(Detail.StartCommand);
         _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Restart notes?");
         _ui.Run(() => (_dialogs.FocusIndex, _page.HasProblem)).ShouldBe((0, false));
+        _ui.Run(() => string.Concat(_dialogs.Current!.Body.Select(run => run.Text))).ShouldBe("notes has a call running. Restarting cuts it off, and it may have taken effect already.");
         _settings.Calls.ShouldBe(["restart notes ask"]);
 
         await ChooseAsync(1);
@@ -299,6 +306,8 @@ public sealed class ConnectionsPageTests : IDisposable
         Task removed = PressAsync(Detail.RemoveCommand);
         DialogRequest asked = _ui.Run(() => _dialogs.Current!);
         (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Warnings.Count).ShouldBe(("Remove notes?", 0, 0, 1));
+        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("notes goes out of your connections file. Its server ends, and its values are deleted from your keychain. This can't be undone.");
+        asked.Warnings[0][0].Text.ShouldBe("A call is running in it now and is cut off.");
         await ChooseAsync(0);
         await removed;
 
@@ -335,7 +344,9 @@ public sealed class ConnectionsPageTests : IDisposable
         ConnectionLeftoverRow row = _ui.Run(() => _page.Leftovers.Single());
         (row.Text, row.DeleteName).ShouldBe(("notes: TOKEN", "Delete the kept value TOKEN of notes"));
 
-        await PressAsync(row.DeleteCommand);
+        Task deleted = PressAsync(row.DeleteCommand);
+        await ChooseAsync(1);
+        await deleted;
         _settings.Calls[^1].ShouldBe("delete notes TOKEN");
         await _ui.Until(() => !_page.HasLeftovers);
     }
@@ -681,7 +692,7 @@ public sealed class ConnectionsPageTests : IDisposable
 
         _ui.Run(() => (_page.Problem, entry.ValueText, _page.Detail!.IsEnteringValue)).ShouldBe(
             ("The keychain didn't take the value, so it isn't kept. For your safety the field was emptied: enter the value again.", string.Empty, true));
-        _said.Count.ShouldBe(1);
+        _said.Count(said => said != ConnectionWords.ValueReach).ShouldBe(1);
     }
 
     [Fact]
@@ -725,6 +736,7 @@ public sealed class ConnectionsPageTests : IDisposable
 
         Task deleted = PressAsync(_ui.Run(() => _page.Detail!.Values.Single().DropCommand));
         _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Delete this value?");
+        _ui.Run(() => string.Concat(_dialogs.Current!.Body.Select(run => run.Text))).ShouldBe("TOKEN is deleted from your keychain. A server that has it ends at once, with any call that runs in it.");
         _settings.Calls.ShouldBeEmpty();
         await ChooseAsync(1);
         await deleted;
@@ -878,6 +890,498 @@ public sealed class ConnectionsPageTests : IDisposable
 
         _settings.Calls.ShouldBe(["add v0 mail /usr/bin/mail-mcp []"]);
         _ui.Run(() => (_page.Problem, _page.IsAdding)).ShouldBe((string.Empty, false));
+    }
+
+    // --- a press that waits, and a file another program changes meanwhile
+
+    private static ConnectionRow Busy => Row() with
+    {
+        Tools = [Tool("search")],
+        Agents = [ConnectionAgentRef.Assistant],
+        Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.ForAnotherCommand)],
+        FoldersToAllow = [new ConnectionFolder("/home/me/code", "/home/me/code")],
+        AllowedFolders = [new ConnectionFolder("/home/me/other", "/home/me/other")],
+    };
+
+    private async Task<Task> PressAsync(string what)
+    {
+        ConnectionDetailViewModel detail = Detail;
+        switch (what)
+        {
+            case "a value":
+                Press(detail.Values.Single().EnterCommand);
+                _ui.Post(() => detail.ValueEntry!.ValueText = Secret);
+                return PressAsync(detail.ValueEntry!.SaveCommand);
+            case "the kept values":
+                return PressAsync(detail.UseKeptValuesCommand);
+            case "a command":
+                _ui.Post(() => detail.CommandText = "/usr/bin/mine");
+                return PressAsync(detail.SaveCommandCommand);
+            case "a folder":
+                return PressAsync(detail.FoldersToAllow.Single().ActCommand);
+            case "a folder back":
+                return PressAsync(detail.AllowedFolders.Single().ActCommand);
+            case "a tool":
+                return PressAsync(detail.Tools.Single().AllowCommand);
+            case "an agent":
+                return PressAsync(detail.Agents.Single().RemoveCommand);
+            case "Remove":
+                Task removed = PressAsync(detail.RemoveCommand);
+                await ChooseAsync(1);
+                return removed;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(what), what, "Not a press.");
+        }
+    }
+
+    public static TheoryData<string> Presses => ["a value", "the kept values", "a command", "a folder", "a folder back", "a tool", "an agent", "Remove"];
+
+    /// <summary>The engine's next answer, given when the test says so.</summary>
+    private TaskCompletionSource<ConnectionChange> HoldAnswer()
+    {
+        TaskCompletionSource<ConnectionChange> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() =>
+        {
+            asked.SetResult();
+            return held.Task;
+        });
+        _asked = asked.Task;
+        return held;
+    }
+
+    private Task _asked = Task.CompletedTask;
+
+    /// <summary>The engine has the change whose answer was held last: what comes now comes while it is being made.</summary>
+    private Task UntilAskedAsync() => _asked.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+    /// <summary>Holds the engine at a Restart, with the press waiting behind it.</summary>
+    private async Task<(Task Pressed, TaskCompletionSource<ConnectionChange> Restart)> WaitBehindRestartAsync(string press)
+    {
+        await ShowAsync(Busy);
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        _ = PressAsync(Detail.StartCommand);
+        await UntilAskedAsync();
+        return (await PressAsync(press), held);
+    }
+
+    [Theory]
+    [MemberData(nameof(Presses))]
+    public async Task A_press_that_waited_goes_with_the_version_the_user_saw_when_another_program_changed_the_file(string press)
+    {
+        (Task pressed, TaskCompletionSource<ConnectionChange> restart) = await WaitBehindRestartAsync(press);
+
+        ConnectionsState state = FakeConnectionSettings.State(Busy, Row("web"));
+        _settings.Publish(state with { Groups = [state.Groups[0] with { Version = "v9" }] });
+        await _ui.Until(() => _page.Groups[0].Rows.Count == 2);
+        restart.SetResult(ConnectionChange.Done);
+        await pressed;
+
+        _settings.Calls.Count.ShouldBe(2);
+        _settings.Calls[1].ShouldContain(" v0 ");
+        _ui.Run(() => _page.Problem).ShouldStartWith("The connections file changed after it was shown, so nothing was done.");
+        _settings.Current.Groups[0].Version.ShouldBe("v9");
+    }
+
+    [Theory]
+    [MemberData(nameof(Presses))]
+    public async Task A_press_that_waited_is_not_asked_for_when_the_connection_runs_another_command_by_then(string press)
+    {
+        (Task pressed, TaskCompletionSource<ConnectionChange> restart) = await WaitBehindRestartAsync(press);
+
+        // The version stays, so that only the command tells.
+        _settings.PublishRow(Busy with { Command = "/usr/bin/other" });
+        await _ui.Until(() => _page.Detail!.Row.Command == "/usr/bin/other");
+        restart.SetResult(ConnectionChange.Done);
+        await pressed;
+
+        _settings.Calls.ShouldBe(["restart notes ask"]);
+        _ui.Run(() => _page.Problem).ShouldStartWith("The connections file changed after it was shown, so nothing was done.");
+    }
+
+    [Fact]
+    public async Task What_was_asked_in_a_dialog_is_for_the_connection_as_it_was_when_it_asked()
+    {
+        await ShowAsync(Row());
+        Task removed = PressAsync(Detail.RemoveCommand);
+
+        _settings.PublishRow(Row() with { Arguments = ["--other"] });
+        await _ui.Until(() => _page.Detail!.Row.Arguments.Count == 1);
+        await ChooseAsync(1);
+        await removed;
+
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _page.Problem).ShouldStartWith("The connections file changed");
+    }
+
+    [Fact]
+    public async Task A_restart_that_waited_does_not_start_a_command_nobody_saw()
+    {
+        await ShowAsync(Busy with { FoldersToAllow = [] });
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task tool = await PressAsync("a tool");
+        Task restart = PressAsync(Detail.StartCommand);
+        await UntilAskedAsync();
+
+        _settings.PublishRow(Busy with { Command = "/usr/bin/other" });
+        await _ui.Until(() => _page.Detail!.Row.Command == "/usr/bin/other");
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(tool, restart);
+
+        _settings.Calls.ShouldBe(["tool v0 notes search Allow"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_waits_behind_the_users_own_new_command_goes_on_with_it(bool stateFirst)
+    {
+        await ShowAsync(Busy);
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task command = await PressAsync("a command");
+        Task tool = await PressAsync("a tool");
+        Task restart = PressAsync(Detail.StartCommand);
+
+        await UntilAskedAsync();
+        if (stateFirst)
+        {
+            ConnectionsState state = FakeConnectionSettings.State(Busy with { Command = "/usr/bin/mine" });
+            _settings.Publish(state with { Groups = [state.Groups[0] with { Version = "v1" }] });
+            await _ui.Until(() => _page.Detail!.Row.Command == "/usr/bin/mine");
+            _ui.Run(() => _page.HasProblem).ShouldBeFalse("the user made that change");
+        }
+
+        _settings.Answer(ConnectionChange.Done with { Version = "v2" });
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(command, tool, restart);
+
+        _settings.Calls.ShouldBe(["command v0 notes /usr/bin/mine [--stdio|--vault=home]", "tool v1 notes search Allow", "restart notes ask"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_that_changes_under_a_value_being_entered_empties_and_closes_it_and_says_why(bool typed)
+    {
+        await ShowAsync(Row());
+        Press(Detail.AddValueCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        if (typed)
+        {
+            _ui.Post(() => (entry.NameText, entry.ValueText) = ("TOKEN", Secret));
+        }
+
+        _settings.PublishRow(Row() with { Command = "/usr/bin/other" });
+        await _ui.Until(() => _page.Detail!.Row.Command == "/usr/bin/other");
+
+        _ui.Run(() => (entry.ValueText, _page.Detail!.IsEnteringValue, _page.Problem)).ShouldBe((string.Empty, false, "The command was changed in the file. This is how it is now."));
+        await PressAsync(entry.SaveCommand);
+        _settings.Calls.ShouldBeEmpty();
+    }
+
+    // --- an answer that comes late
+
+    [Fact]
+    public async Task An_addition_that_took_long_leaves_the_next_form_alone()
+    {
+        await FillAddAsync("mail");
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        TaskCompletionSource<ConnectionChange> heldToo = HoldAnswer();
+        Task first = PressAsync(_page.Add.SaveCommand);
+        Press(_page.Add.CancelCommand);
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => (_page.Add.Name, _page.Add.Command) = ("web", "/usr/bin/web"));
+        Task second = PressAsync(_page.Add.SaveCommand);
+        int focused = _focus.Count;
+
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await first;
+
+        _ui.Run(() => (_page.IsAdding, _page.Add.Name, _page.Add.Command)).ShouldBe((true, "web", "/usr/bin/web"));
+        _focus.Count.ShouldBe(focused);
+        heldToo.SetResult(ConnectionChange.Done with { Version = "v2" });
+        await second;
+        _settings.Calls.Count.ShouldBe(2, "a press on another form is another press");
+        _ui.Run(() => (_page.IsAdding, _page.Add.Name)).ShouldBe((false, string.Empty));
+        _focus[^1].ShouldBe((ConnectionsFocus.StartButton, ConnectionRef.User("web")));
+    }
+
+    [Fact]
+    public async Task A_form_opened_again_with_the_same_text_is_a_form_of_its_own()
+    {
+        await FillAddAsync("mail");
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task first = PressAsync(_page.Add.SaveCommand);
+        Press(_ui.Run(() => _page.Groups[0].Rows[0].SelectCommand));
+        Press(_page.OpenAddCommand);
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "There is a connection of that name."));
+
+        Task again = PressAsync(_page.Add.SaveCommand);
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(first, again);
+
+        _ui.Run(() => (_page.IsAdding, _page.Problem)).ShouldBe((true, "There is a connection of that name."));
+        _settings.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task What_is_typed_into_the_form_while_it_is_added_stays()
+    {
+        await FillAddAsync("mail");
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task added = PressAsync(_page.Add.SaveCommand);
+        _ui.Post(() => _page.Add.Name = "web");
+
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await added;
+
+        _ui.Run(() => (_page.IsAdding, _page.Add.Name)).ShouldBe((true, "web"));
+    }
+
+    [Fact]
+    public async Task An_addition_that_failed_after_its_form_was_left_is_said_with_its_name()
+    {
+        await FillAddAsync("mail");
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task added = PressAsync(_page.Add.SaveCommand);
+        Press(_ui.Run(() => _page.Groups[0].Rows[0].SelectCommand));
+
+        held.SetResult(new ConnectionChange(ConnectionChangeOutcome.NotWritten, "It couldn't be written."));
+        await added;
+
+        _ui.Run(() => _page.Problem).ShouldBe("mail: It couldn't be written.");
+    }
+
+    [Fact]
+    public async Task What_is_typed_into_the_command_after_save_stays_and_another_save_waits_its_turn()
+    {
+        await ShowAsync();
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task first = await PressAsync("a command");
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine-2");
+        int focused = _focus.Count;
+        Task again = PressAsync(Detail.SaveCommandCommand);
+        Task twice = PressAsync(Detail.SaveCommandCommand);
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine-3");
+        TaskCompletionSource<ConnectionChange> heldToo = HoldAnswer();
+
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await first;
+        _ui.Run(() => (_page.Detail!.CommandText, _page.Detail!.IsCommandChanged)).ShouldBe(("/usr/bin/mine-3", true));
+        heldToo.SetResult(ConnectionChange.Done with { Version = "v2" });
+        await Task.WhenAll(again, twice);
+
+        _settings.Calls.ShouldBe(["command v0 notes /usr/bin/mine [--stdio|--vault=home]", "command v1 notes /usr/bin/mine-2 [--stdio|--vault=home]"]);
+        _ui.Run(() => _page.Detail!.CommandText).ShouldBe("/usr/bin/mine-3");
+        _focus.Count.ShouldBe(focused);
+    }
+
+    [Fact]
+    public async Task A_value_typed_again_while_the_first_is_kept_stays_and_is_saved_after_it()
+    {
+        await ShowAsync(Row() with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Missing)] });
+        Press(_ui.Run(() => _page.Detail!.Values.Single().EnterCommand));
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        _ui.Post(() => entry.ValueText = "first-made-up");
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        TaskCompletionSource<ConnectionChange> heldToo = HoldAnswer();
+
+        Task first = PressAsync(entry.SaveCommand);
+        Task same = PressAsync(entry.SaveCommand);
+        _ui.Run(() => _page.HasProblem).ShouldBeFalse("a second Enter is the same press");
+        _ui.Post(() => entry.ValueText = Secret);
+        Task again = PressAsync(entry.SaveCommand);
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(first, same);
+        _ui.Run(() => _page.Detail!.ValueEntry).ShouldBe(entry, "the second value isn't kept yet");
+        _ui.Post(() => entry.ValueText = "third");
+        heldToo.SetResult(ConnectionChange.Done with { Version = "v2" });
+        await again;
+
+        _ui.Run(() => (_page.Detail!.ValueEntry, entry.ValueText)).ShouldBe((entry, "third"));
+        _settings.Calls.ShouldBe(["save v0 notes TOKEN", "save v1 notes TOKEN"]);
+        _settings.Saved!.Reveal().ShouldBe(Secret);
+    }
+
+    [Fact]
+    public async Task What_was_typed_as_a_command_or_an_addition_is_there_again_after_looking_at_another_connection()
+    {
+        await ShowAsync(Row(), Row("web"));
+        IRelayCommand[] open = _ui.Run(() => _page.Groups[0].Rows.Select(row => row.SelectCommand).ToArray());
+        _ui.Post(() => (_page.Detail!.CommandText, _page.Detail!.ArgumentsText) = ("/usr/bin/mine", "--a"));
+
+        Press(open[1]);
+        _ui.Run(() => _page.Detail!.CommandText).ShouldBe("/usr/bin/notes-mcp");
+        _settings.PublishRow(Row(state: ConnectionRunState.Starting));
+        await _ui.Until(() => _page.Groups[0].Rows[0].State == "Starting");
+        Press(open[0]);
+        _said.ShouldBeEmpty("what changed while another was open is in the row that was pressed");
+        _ui.Run(() => (_page.Detail!.CommandText, _page.Detail!.ArgumentsText, _page.Detail!.IsCommandChanged)).ShouldBe(("/usr/bin/mine", "--a", true));
+
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => _page.Add.Name = "mail");
+        Press(open[1]);
+        Press(_page.OpenAddCommand);
+        _ui.Run(() => _page.Add.Name).ShouldBe("mail");
+
+        // Kept only for the command it was typed over.
+        Press(open[1]);
+        _settings.PublishRow(Row() with { Command = "/usr/bin/other" });
+        await _ui.Until(() => _page.Groups[0].Rows[0].Row.Command == "/usr/bin/other");
+        Press(open[0]);
+        _ui.Run(() => (_page.Detail!.CommandText, _page.Problem)).ShouldBe(("/usr/bin/other", "The command was changed in the file. This is how it is now."));
+    }
+
+    [Fact]
+    public async Task A_handler_that_throws_ends_no_later_change()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search"), Tool("write")] });
+        ConnectionToolLine[] tools = _ui.Run(() => _page.Detail!.Tools.ToArray());
+        static void Throw(string text) => throw new InvalidOperationException("A screen reader that isn't there.");
+        _page.Announced += Throw;
+        _settings.Answer(new ConnectionChange(ConnectionChangeOutcome.NotWritten, "Not so."));
+
+        await PressAsync(tools[0].OffCommand);
+        _page.Announced -= Throw;
+        await PressAsync(tools[1].OffCommand);
+
+        _settings.Calls.ShouldBe(["tool v0 notes search Off", "tool v0 notes write Off"]);
+        _ui.Run(() => (tools[0].IsAsk, tools[1].IsOff)).ShouldBe((true, true), "the switch that wasn't set goes back all the same");
+    }
+
+    [Fact]
+    public async Task What_went_wrong_stays_when_a_press_that_waited_goes_well()
+    {
+        await ShowAsync(Row() with { Tools = [Tool("search"), Tool("write")] });
+        ConnectionToolLine[] tools = _ui.Run(() => _page.Detail!.Tools.ToArray());
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task first = PressAsync(tools[0].OffCommand);
+        Task second = PressAsync(tools[1].OffCommand);
+
+        held.SetResult(new ConnectionChange(ConnectionChangeOutcome.NotWritten, "Not so."));
+        await Task.WhenAll(first, second);
+
+        _ui.Run(() => _page.Problem).ShouldBe("Not so.");
+        await PressAsync(tools[1].AskCommand);
+        _ui.Run(() => _page.HasProblem).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task A_state_that_stops_coming_is_said_and_read_again()
+    {
+        await ShowAsync();
+
+        _settings.Break();
+        await _ui.Until(() => _said.Count == 1);
+        _settings.PublishRow(Row(state: ConnectionRunState.Failed) with { Problem = "Gone." });
+        await _ui.Until(() => _page.Detail!.IsFailed);
+
+        _said[0].ShouldBe("Couldn't read your connections.");
+        _ui.Run(() => (_page.IsUnread, _page.HasNotices, _page.IsRead)).ShouldBe((false, false, true));
+        _settings.Readers.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_change_that_failed_is_said_with_its_connections_name_and_moves_no_focus_once_another_is_open()
+    {
+        await ShowAsync(Row(), Row("web"));
+        Press(Detail.AddValueCommand);
+        ConnectionValueEntry entry = Detail.ValueEntry!;
+        _ui.Post(() => (entry.NameText, entry.ValueText) = ("TOKEN", Secret));
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task saved = PressAsync(entry.SaveCommand);
+        Press(_ui.Run(() => _page.Groups[0].Rows[1].SelectCommand));
+        int focused = _focus.Count;
+
+        held.SetResult(new ConnectionChange(ConnectionChangeOutcome.ValueNotKept, "The keychain didn't take it."));
+        await saved;
+
+        _ui.Run(() => _page.Problem).ShouldStartWith("notes: The keychain didn't take it.");
+        _said[^1].ShouldStartWith("notes: ");
+        _focus.Count.ShouldBe(focused);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_restart_asks_nothing_once_its_connection_or_the_page_was_left(bool page)
+    {
+        await ShowAsync(Row(), Row("web"));
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task restart = PressAsync(Detail.StartCommand);
+        _ui.Post(page ? _page.Hide : () => _page.Groups[0].Rows[1].SelectCommand.Execute(null));
+
+        held.SetResult(new ConnectionChange(ConnectionChangeOutcome.CallsRunning, "A call is running in it, and would be cut off."));
+        await restart;
+
+        _ui.Run(() => (_dialogs.Current, _page.Problem)).ShouldBe((null, page ? "A call is running in it, and would be cut off." : "notes: A call is running in it, and would be cut off."));
+        _said.Count.ShouldBe(page ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task A_kept_value_nothing_uses_is_deleted_only_after_asking_and_focus_goes_to_the_next()
+    {
+        ConnectionLeftover[] left = [new(Notes, "TOKEN"), new(ConnectionRef.User("mail"), "KEY")];
+        _settings.Publish(FakeConnectionSettings.State(Row("web")) with { Leftovers = left });
+        await ShowAsync();
+        ConnectionLeftoverRow[] rows = _ui.Run(() => _page.Leftovers.ToArray());
+
+        Task cancelled = PressAsync(rows[0].DeleteCommand);
+        DialogRequest asked = _ui.Run(() => _dialogs.Current!);
+        (asked.Title, asked.FocusedButton, asked.CancelButton).ShouldBe(("Delete this value?", 0, 0));
+        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("notes: TOKEN is deleted from your keychain. A server that has it ends at once, with any call that runs in it.");
+        rows[0].DeleteCommand.CanExecute(null).ShouldBeTrue("a button that goes dead loses the keyboard's focus");
+        await ChooseAsync(0);
+        await cancelled;
+        _settings.Calls.ShouldBeEmpty();
+
+        Task deleted = PressAsync(rows[0].DeleteCommand);
+        await ChooseAsync(1);
+        await deleted;
+        _settings.Calls.ShouldBe(["delete notes TOKEN"]);
+        _focus[^1].ShouldBe((ConnectionsFocus.Leftover, rows[1]));
+
+        Task last = PressAsync(rows[1].DeleteCommand);
+        await ChooseAsync(1);
+        await last;
+        _focus[^1].ShouldBe((ConnectionsFocus.Leftover, null));
+    }
+
+    [Fact]
+    public async Task What_a_value_can_reach_is_said_to_the_screen_reader_when_its_entry_opens()
+    {
+        await ShowAsync();
+
+        Press(Detail.AddValueCommand);
+
+        _said.ShouldBe([ConnectionWords.ValueReach]);
+    }
+
+    [Fact]
+    public async Task Many_tools_come_in_batches_in_their_order_so_the_window_goes_on()
+    {
+        ConnectionToolRow[] tools = [.. Enumerable.Range(0, 100).Select(number => Tool($"tool-{number}"))];
+        await ShowAsync();
+        int added = 0;
+        int most = 0;
+        _ui.Run(() => _page.Detail!.Tools).CollectionChanged += (_, _) => most = Math.Max(most, ++added);
+        _ui.Posting = () => added = 0;
+
+        _settings.PublishRow(Row() with { Tools = tools });
+        await _ui.Until(() => _page.Detail!.Tools.Count == 100);
+
+        _ui.Run(() => _page.Detail!.Tools.Select(tool => tool.Name).ToArray()).ShouldBe(tools.Select(tool => tool.Shown));
+        most.ShouldBeLessThanOrEqualTo(10);
+
+        // Opened again it begins with the first ones too.
+        _settings.Publish(FakeConnectionSettings.State(Row() with { Tools = tools }, Row("web")));
+        await _ui.Until(() => _page.Groups[0].Rows.Count == 2);
+        Press(_ui.Run(() => _page.Groups[0].Rows[1].SelectCommand));
+        int bound = 0;
+        _page.PropertyChanged += (_, change) => bound = change.PropertyName == nameof(ConnectionsViewModel.Detail) ? _page.Detail!.Tools.Count : bound;
+        Press(_ui.Run(() => _page.Groups[0].Rows[0].SelectCommand));
+        await _ui.Until(() => _page.Detail!.Tools.Count == 100);
+        bound.ShouldBe(10);
     }
 
     private sealed class RecordingOpener : IFileOpener

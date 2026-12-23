@@ -25,7 +25,7 @@ import xinput  # noqa: E402
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
 ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
-REACH = "If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
+REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
 checks = []
 passed = []
@@ -71,6 +71,20 @@ def names():
 
 def says(text):
     return any(text in name for name in names())
+
+
+def text_of(name):
+    """What the field `name` gives a screen reader as its text; None when it isn't there or has none."""
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        for node in walk(child) if child is not None and "affron" in (child.get_name() or "") else ():
+            try:
+                if node.get_name() == name and node.get_text_iface() is not None:
+                    return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node))
+            except Exception:  # noqa: BLE001
+                continue
+    return None
 
 
 def focused():
@@ -175,7 +189,14 @@ def value():
     settles_on("Name of the variable for notes", "focus goes to the variable's name")
     line("NOTES_TOKEN")
     check("Tab reaches the hidden value", tab_to("Value for notes, hidden", 3), focused())
+    line("a")
+    hidden = text_of("Value for notes, hidden")
+    check("the field gives a screen reader a dot for what is typed, never the letter", hidden is not None and len(hidden) == 1 and hidden != "a", repr(hidden))
+    xinput.key("BackSpace")
     line(SECRET)
+    hidden = text_of("Value for notes, hidden")
+    check("and as many dots as were typed", hidden is not None and len(hidden) == len(SECRET) and len(set(hidden)) == 1, repr(hidden))
+    check("the name's field does give its text, so the look is a real one", text_of("Name of the variable for notes") == "NOTES_TOKEN", repr(text_of("Name of the variable for notes")))
     check("the value is not in the tree a screen reader reads", not says(SECRET))
     xinput.capture(os.path.join(OUT, "value.png"))
     xinput.key("Return")

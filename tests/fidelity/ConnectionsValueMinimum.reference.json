@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsValueMinimum (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-327, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a server that needs a value, with its entry open and all of what the value can reach above the field (DQ-316 to DQ-330, provisional).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -307,7 +307,7 @@
    "tag": "span",
    "label": "Environment",
    "x": 648,
-   "y": 429.5,
+   "y": 470.5,
    "w": 288,
    "h": 17
   },
@@ -315,7 +315,7 @@
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 452.9,
+   "y": 493.9,
    "w": 288,
    "h": 54
   },
@@ -323,7 +323,7 @@
    "tag": "div",
    "label": "value entry",
    "x": 648,
-   "y": 512.9,
+   "y": 553.9,
    "w": 288,
    "h": 268
   },
@@ -331,7 +331,7 @@
    "tag": "p",
    "label": "value reach",
    "x": 659,
-   "y": 547.3,
+   "y": 588.3,
    "w": 266,
    "h": 122
   },
@@ -339,7 +339,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 823.1,
+   "y": 864.1,
    "w": 288,
    "h": 15
   },
@@ -347,7 +347,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 891.05,
+   "y": 932.05,
    "w": 288,
    "h": 15
   },
@@ -355,7 +355,7 @@
    "tag": "button",
    "label": "Add",
    "x": 648,
-   "y": 941,
+   "y": 982,
    "w": 44,
    "h": 25
   }
