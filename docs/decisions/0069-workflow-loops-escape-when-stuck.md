@@ -194,7 +194,8 @@ only the fixed text, so the agent never had the message, though the thread shows
 1. **What is recorded.** `step_finished` says `session_began: false` when an agent's turn ended before its session began. Nothing is
    written when it did begin, when it can't be known (a kill; a runtime that failed its start-up check, which may have taken the message
    first), or for a step Saffron runs itself. A field, not a migration: a log without it reads as not known, and keeps the fixed text.
-   `stopped: true` beside it says that the user stopped that turn. Saffron closing is not the user's Stop and writes no such mark.
+   (Since the same day a workflow's step that began and did not complete says `session_began: true`: ADR 0065, point 4. Retry reads it as before.)
+   `stopped: true` beside `false` says that the user stopped that turn. Saffron closing is not the user's Stop and writes no such mark.
 2. **What Retry sends.** Every message and every note typed with an earlier Retry that no session had, oldest first, then the note typed
    now; but **only words newer than the last turn that began, or may have**. Once a newer message has reached the agent the user has moved
    on, and an older one arriving after it would mislead (the same words typed again went twice). This holds for messages an older build

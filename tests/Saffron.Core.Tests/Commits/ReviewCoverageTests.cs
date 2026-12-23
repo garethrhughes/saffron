@@ -105,6 +105,18 @@ public sealed class ReviewCoverageTests
         ReviewCoverage.Check(DefaultRule, history, Reviewed).Check.Reviewers.Single().Status.ShouldBe(ReviewerStatus.DidNotPass);
     }
 
+    /// <summary>ADR 0065, point 4: what the newest review's session was given isn't known, and it speaks for the reviewer all the same.</summary>
+    [Fact]
+    public void An_older_pass_does_not_count_in_place_of_a_newer_review_that_can_not()
+    {
+        ReviewHistory history = new(
+            [Review(5, 8), Review(10, 11, "block") with { InputSeq = null }],
+            [Row(0, 1, "tree-base", SnapshotKinds.Baseline), Row(1, 4, Reviewed), Row(2, 9, Reviewed, SnapshotKinds.AfterTurn), Row(3, 12, Reviewed, SnapshotKinds.AfterTurn)],
+            []);
+
+        ReviewCoverage.Check(DefaultRule, history, Reviewed).Check.Reviewers.Single().Status.ShouldBe(ReviewerStatus.NotReviewed);
+    }
+
     [Fact]
     public void A_one_agent_turn_after_the_first_is_not_a_fresh_session()
     {

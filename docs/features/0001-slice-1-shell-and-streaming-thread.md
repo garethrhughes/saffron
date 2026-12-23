@@ -645,8 +645,8 @@ per kind in `Saffron.Core`). The thread view and the event log panel are both pr
 | Kind | Payload | Written |
 |---|---|---|
 | `message` | `role` (`user` or `agent`), `text`, and for an agent `interrupted` | User: at send. Agent: when the message closes |
-| `step_started` | `agent` (`assistant`), `model` (the alias), `run_id` | Before the provider is called |
-| `step_finished` | `outcome` (`completed`, `failed`, `interrupted`); `session_began` (`false` when the turn ended before its session began, else absent; ADR 0069, amendment 7); `stopped` (`true` beside it when the user stopped that turn, else absent) | After the turn ends |
+| `step_started` | `agent` (`assistant`), `model` (the alias), `run_id`; on a workflow step that starts again, `resumed` (`true`: sent only words, in its session; `false`: sent everything again; ADR 0065, point 4) | Before the provider is called |
+| `step_finished` | `outcome` (`completed`, `failed`, `interrupted`); `session_began` (`false` when the turn ended before its session began, `true` when it began and a workflow's step did not complete, else absent; ADR 0069, amendment 7); `stopped` (`true` beside it when the user stopped that turn, else absent) | After the turn ends |
 | `usage` | The `TurnUsage` counts | With `UsageReported` |
 | `state_changed` | `from`, `to`, `reason` | On every state change |
 | `error` | `kind`, `retryable`, `retry_after`, `code` | With `TurnFailed`, a refused start after the record exists, or recovery |

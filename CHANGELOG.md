@@ -82,6 +82,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A retried review counts only for the files it saw.** A reviewer step you retry, or send a message, goes on in its session. If the files changed since it was given them, its pass no longer allows a commit: Commit says it passed an earlier version. One an older Saffron retried must review again.
 - **Commit comes back after a failed refresh.** If Saffron couldn't read the changes after a commit, Commit could stay grey even when the panel was opened again. Opening the panel now always reads again after a failure, also when there was no Commit to show, and a line says why Commit is off.
 - **A question that can't be saved offers Retry.** When Saffron couldn't save a workflow's question (a full disk, say), the thread said Needs you with no card and no way on but a restart. It now shows Failed with Retry, which runs that step again and asks.
 - **Retry sends a message the agent never got.** When a turn failed before the agent's session began, Retry sent only "Continue from where you stopped". It now sends what you wrote since the agent last ran, once, and a workflow step's round. Never a message you stopped, or a stopped round's note.

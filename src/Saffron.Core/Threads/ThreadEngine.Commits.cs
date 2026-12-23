@@ -553,7 +553,7 @@ internal sealed partial class ThreadEngine : ICommitService
 
     /// <summary>
     /// The thread's reviewer executions, its failed snapshots and its last commit, from its events. An execution is the agent its
-    /// <c>step_started</c> names; a one-agent thread's turn is fresh only when nothing finished before it but replies asked for again.
+    /// <c>step_started</c> names; a one-agent thread's turn is fresh only when nothing ran before it but replies asked for again.
     /// </summary>
     private async Task<CommitHistory> ReadCommitHistoryAsync(ThreadEntry entry, CancellationToken cancellationToken)
     {
@@ -562,7 +562,8 @@ internal sealed partial class ThreadEngine : ICommitService
         List<long> failed = [];
         StoredEvent? lastCommit = null;
         string? hooksBaseline = null;
-        bool finishedBefore = false;
+        bool ranBefore = false;
+        SessionInputs inputs = new();
         long after = 0;
         while (true)
         {
@@ -572,17 +573,23 @@ internal sealed partial class ThreadEngine : ICommitService
                 switch (stored.Kind)
                 {
                     case EventKinds.StepStarted when stored.StepExecutionId is string id && ReadPayload(stored.PayloadJson, EventJson.Default.StepStartedPayload) is { } payload:
-                        started[id] = (payload, stored.Seq, payload.Step is not null || !finishedBefore);
+                        ranBefore |= inputs.AnyOpen;
+                        started[id] = (payload, stored.Seq, payload.Step is not null || !ranBefore);
+                        inputs.Started(id, payload);
                         break;
                     case EventKinds.StepFinished when ReadPayload(stored.PayloadJson, EventJson.Default.StepFinishedPayload) is { } finished:
+                        inputs.Finished(stored.StepExecutionId, stored.Seq, finished);
                         if (stored.StepExecutionId is string ended && started.TryGetValue(ended, out (StepStartedPayload Started, long Seq, bool Fresh) begun))
                         {
                             executions.Add(new ReviewerExecution(
                                 ended, begun.Started.Agent, begun.Started.Step, begun.Seq, stored.Seq, finished.Outcome,
-                                finished.Outcome == StepOutcomes.Completed ? finished.Output : null, stored.At, begun.Fresh, begun.Started.AgentRoot, begun.Started.WorkflowRoot));
+                                finished.Outcome == StepOutcomes.Completed ? finished.Output : null, stored.At, begun.Fresh, begun.Started.AgentRoot, begun.Started.WorkflowRoot)
+                            {
+                                InputSeq = begun.Started.Step is null ? stored.Seq : inputs.SeqOf(ended),
+                            });
                         }
 
-                        finishedBefore |= finished.Outcome != StepOutcomes.OutputInvalid;
+                        ranBefore |= finished.Outcome != StepOutcomes.OutputInvalid;
                         break;
                     case EventKinds.Snapshot when ReadPayload(stored.PayloadJson, EventJson.Default.SnapshotPayload) is { } snapshot:
                         if (snapshot.Outcome == SnapshotOutcomes.Failed)

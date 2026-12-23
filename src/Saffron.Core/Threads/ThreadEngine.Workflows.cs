@@ -1009,7 +1009,7 @@ internal sealed partial class ThreadEngine
     /// Feature 0016, as built: a run or report step's start is written as a gate's is: no agent or model (Saffron runs it), no
     /// <c>begins</c> and so no header row; its command's row, or the report's event, is what the thread shows of it.
     /// </remarks>
-    private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null)
+    private static string StepStartedJson(ThreadEntry entry, RunId runId, int? attempt = null, int? given = null, bool? resumed = null)
     {
         ThreadWorkflow? workflow = entry.Workflow is { Current: not null } current ? current : null;
         WorkflowBlock? step = workflow?.Current;
@@ -1022,7 +1022,8 @@ internal sealed partial class ThreadEngine
             workflow is null ? null : [.. workflow.Frames.Select(frame => frame.Index)], agentStep is not null && given is not null ? true : null, agentStep is null ? null : given,
             place?.Round, place?.Number, workflow is null ? null : ThreadWorkflow.Stored(workflow.Frames),
             AgentRoot: ownStep ? null : entry.Agent?.Copy.AgentRoot ?? entry.UnreadableCopy?.AgentRoot,
-            WorkflowRoot: ownStep || entry.Workflow is null ? null : RootNameOf(entry.Workflow.From));
+            WorkflowRoot: ownStep || entry.Workflow is null ? null : RootNameOf(entry.Workflow.From),
+            Resumed: agentStep is null ? null : resumed);
         return JsonSerializer.Serialize(payload, EventJson.Default.StepStartedPayload);
     }
 

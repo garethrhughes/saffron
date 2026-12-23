@@ -1168,7 +1168,7 @@ internal sealed partial class ThreadEngine(
 
                     // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
                     bool begins = entry.Workflow is { RunningBegun: false };
-                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null);
+                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null, resumed: begins ? null : sent is null);
                     ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                     if (entry.Workflow?.Running is not null && !begins)
                     {
@@ -1240,10 +1240,12 @@ internal sealed partial class ThreadEngine(
     /// <summary>The user's message, the change to working and the step start, in that order (AC-3). Called under the thread's lock, or before the thread is shared.</summary>
     /// <param name="text">The user's message; null for a step a workflow begins with no message (feature 0016, section 4).</param>
     /// <param name="given">For a workflow step that begins (feature 0013, section 4.2): the size of what it is sent.</param>
+    /// <param name="resumed">For an agent step that starts again: whether it is sent only words, in its session (ADR 0065, point 4).</param>
     /// <param name="walked">Feature 0016: the walk that led to the step, whose conditions and skips go just before it starts.</param>
     /// <returns>The step and run ids, and when the user's message was written.</returns>
     private (string StepExecutionId, RunId RunId, DateTimeOffset SentAt) BeginTurn(
-        ThreadEntry entry, string? text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null, int? given = null, Workflows.Walk? walked = null)
+        ThreadEntry entry, string? text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null, int? given = null, Workflows.Walk? walked = null,
+        bool? resumed = null)
     {
         string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
@@ -1266,7 +1268,7 @@ internal sealed partial class ThreadEngine(
             AppendWalk(entry, walked, stepExecutionId: null, ops);
         }
 
-        StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: given), stepExecutionId);
+        StoredEvent started = NewEvent(entry, EventKinds.StepStarted, StepStartedJson(entry, runId, given: given, resumed: resumed), stepExecutionId);
         ops.Add(new AppendEvent(started));
         if (given is not null && entry.Workflow is ThreadWorkflow workflow)
         {
@@ -2194,7 +2196,8 @@ internal sealed partial class ThreadEngine(
                 };
 
                 // A runtime that failed its start-up check may have taken the message before it did.
-                ending = ending with { SessionBegan = end is Failed { Kind: RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted } ? null : NeverBegan(turn) };
+                bool? began = end is not Completed && entry.Workflow?.Running is not null ? turn.SessionBegan : NeverBegan(turn);
+                ending = ending with { SessionBegan = end is Failed { Kind: RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted } ? null : began };
                 ending = ending with { Stopped = end is Stopped && turn.Reason == StopReason.Pause && ending.SessionBegan is false ? true : null };
                 if (ending.Stopped is true && entry.Workflow is { SendsNotes: true } carrier)
                 {
