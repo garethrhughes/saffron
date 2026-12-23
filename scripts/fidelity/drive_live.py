@@ -429,7 +429,7 @@ def sleepers():
 
 def make_runtime_usable():
     """Settings, Providers: the preflight runs; a version that is not a tested one needs Use this version anyway."""
-    wait_for(lambda: find("Open Providers") is not None or find("Anthropic, Claude token. Open Providers") is not None, 20)
+    wait_for(lambda: find("Open Providers") is not None or find("Anthropic, Claude token, connected. Open Providers") is not None, 20)
     if find("Open Providers") is not None:
         press("Open Providers")
         wait_for(lambda: has_label("Claude Code"), 10)
