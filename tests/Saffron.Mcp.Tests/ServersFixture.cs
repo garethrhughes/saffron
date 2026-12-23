@@ -30,6 +30,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     private readonly ConcurrentDictionary<(string Id, string Tool), string> _versions = new();
     private readonly ILoggerFactory _loggers;
     private McpConnectionServers? _servers;
+    private TaskCompletionSource? _whenOpened;
 
     public ServersFixture()
     {
@@ -67,11 +68,29 @@ internal sealed class ServersFixture : IAsyncDisposable
     public AgentFolders Agents => field ??= new AgentFolders(() => [.. AgentFolderPaths]);
 
     public McpConnectionServers Servers => _servers ??= new McpConnectionServers(
-        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents), Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
+        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
 
     public string File => Path.Combine(Home, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Completes once Saffron has opened the connections file for a read after this call. From then on that read is of the file as it was,
+    /// as <see cref="WriteAsync"/> puts another in its place.
+    /// </summary>
+    public Task OpenedAsync()
+    {
+        TaskCompletionSource opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _whenOpened, opened);
+        return opened.Task.WaitAsync(Patience.Limit, Token);
+    }
+
+    private FileOpening Open(string root, string relative)
+    {
+        FileOpening opening = new StatxFileIdentityReader().OpenRegularFile(root, relative);
+        Interlocked.Exchange(ref _whenOpened, null)?.TrySetResult();
+        return opening;
+    }
 
     /// <summary>One connection over the test server, given <paramref name="words"/>.</summary>
     public string Connection(string id, params string[] words) => Entry(id, Python, ["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), Signals, .. words]);
@@ -164,6 +183,7 @@ internal sealed class ServersFixture : IAsyncDisposable
 internal sealed class FakeMarks : IConnectionProcessMarks
 {
     private readonly ConcurrentDictionary<RunId, ProcessMark> _there = new();
+    private TaskCompletionSource? _whenNone;
 
     public ConcurrentQueue<ProcessMark> Noted { get; } = new();
 
@@ -186,7 +206,28 @@ internal sealed class FakeMarks : IConnectionProcessMarks
     public ValueTask ForgetAsync(RunId run)
     {
         _there.TryRemove(run, out _);
+        if (_there.IsEmpty)
+        {
+            Interlocked.Exchange(ref _whenNone, null)?.TrySetResult();
+        }
+
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// Completes once no server is on record. Saffron sees a server's end after the kernel does, so only from here on is an offer sure to
+    /// start another and not to be told that this one ended.
+    /// </summary>
+    public Task NoneAsync()
+    {
+        TaskCompletionSource none = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref _whenNone, none);
+        if (_there.IsEmpty)
+        {
+            none.TrySetResult();
+        }
+
+        return none.Task.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
     }
 }
 
