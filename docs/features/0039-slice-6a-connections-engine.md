@@ -1,10 +1,10 @@
 # 0039 — Slice 6a: an agent uses a local MCP server
 
 **Date:** 2026-12-23
-**Status:** Built, not yet reviewed as a whole. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. Stream A is built (see
+**Status:** Built and reviewed, 2026-12-23; infosec for the whole of 6a: APPROVED WITH EXCEPTION (R-092, R-093 and the project folder rule, accepted by the owner). [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. Stream A is built (see
 [As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)) and reviewed; stream B is built (see
 [As built](#as-built-stream-b-the-turn-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED WITH EXCEPTION; fixed); stream C is built (see
-[As built](#as-built-stream-c-the-decision-2026-12-23)) and waits for its review. The live scenarios are written, not run.
+[As built](#as-built-stream-c-the-decision-2026-12-23)) and reviewed (reviewer PASS WITH COMMENTS, infosec APPROVED; fixed). The live scenarios are written, not run.
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -351,6 +351,10 @@ the tool's names in the lines on a long input and on the server's text; DQ-311 w
 
 **Question for the designer, DQ-313:** a text of over 2,000 lines on the card can't be selected, as GTK takes seconds and gigabytes to select it. Should such a
 text have a Copy button?
+
+**Tried with a real server, 2026-12-23:** `semgrep mcp` 1.164.0 behind the built `McpConnectionServers`, from a throwaway program, with an empty home folder and no
+Semgrep login. Ready in 1.1 s; its seven tools were all offered and all pass the schema rules; `semgrep_scan` of a made-up file answered in 0.7 s with findings; a
+wrong input came back as the tool's error; nothing was left running after the close. No model, card or window was part of it.
 
 **Not proven:** a real model using a connection. The live scenarios S6a-1 to S6a-3 (`PHASES=connections`) wait for the owner's login.
 
