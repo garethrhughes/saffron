@@ -208,6 +208,27 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _servers.Done.ShouldBeEmpty();
     }
 
+    /// <summary>The page says so once, and no press on Start is answered as if it had done something.</summary>
+    [Fact]
+    public async Task Where_no_server_can_run_the_page_says_so_and_nothing_is_said_to_have_started()
+    {
+        (await StateAsync()).CanRun.ShouldBeTrue();
+        _servers.CanRun = false;
+
+        (await StateAsync()).CanRun.ShouldBeFalse();
+        ConnectionChange started = await _page.RestartAsync(Notes, cutOffCalls: true, Token);
+        started.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        started.Reason.ShouldNotBeNull().ShouldContain("on this system");
+        (await _page.RestartAsync(ConnectionRef.User("nothing"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+
+        // It is in the file: that was done, and what was not is said beside it.
+        ConnectionChange added = await _page.AddAsync(await VersionAsync(), "new", "npx", [], Token);
+        (added.Outcome, added.Version).ShouldBe((ConnectionChangeOutcome.Done, await VersionAsync()));
+        added.Reason.ShouldNotBeNull().ShouldContain("nothing was started");
+        (await StateAsync()).Groups[0].Connections.Select(row => row.Ref.Id).ShouldBe(["notes", "other", "new"]);
+        _servers.Done.ShouldBeEmpty();
+    }
+
     /// <summary>AC-10: each change says what the page showed.</summary>
     [Fact]
     public async Task A_change_of_another_content_does_nothing_at_all()

@@ -7,6 +7,9 @@ namespace Saffron.Engine.Testing;
 /// <summary>One tool, <c>find</c>, for each connection, unless the test says otherwise.</summary>
 public sealed class FakeConnectionServers : IConnectionServers
 {
+    /// <summary>False stands for a system on which no server can be started.</summary>
+    public bool CanRun { get; set; } = true;
+
     public Dictionary<string, ConnectionOffer> Offers { get; } = new(StringComparer.Ordinal);
 
     public List<string> Asked { get; } = [];

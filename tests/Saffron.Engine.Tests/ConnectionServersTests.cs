@@ -100,6 +100,7 @@ public sealed class ConnectionServersTests : IAsyncDisposable
     public async Task Where_a_head_gives_no_servers_every_connection_is_refused()
     {
         await using UnavailableConnectionServers none = new();
+        none.CanRun.ShouldBeFalse();
         using JsonDocument input = JsonDocument.Parse("{}");
 
         ConnectionOffer offer = (await none.OfferAsync([ConnectionRef.User("notes")], Token)).ShouldHaveSingleItem();
@@ -189,6 +190,8 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
     private sealed class FakeServers(Func<Task> ended) : IConnectionServers
     {
+        public bool CanRun => true;
+
         public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();

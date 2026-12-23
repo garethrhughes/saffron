@@ -91,6 +91,11 @@ internal sealed partial class ConnectionSettingsService(
 
             ConnectionDefinition meant = new(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], []);
             ConnectionChange written = await WriteAsync(version, id, meant, cancellationToken).ConfigureAwait(false);
+            if (written.IsDone && !servers.CanRun)
+            {
+                return written with { Reason = "The connection was added, but nothing was started: " + CannotRun };
+            }
+
             if (written.IsDone)
             {
                 await servers.RestartAsync(connection, cutOffCalls: true, cancellationToken).ConfigureAwait(false);
@@ -398,7 +403,7 @@ internal sealed partial class ConnectionSettingsService(
         ConnectionGroup users = new(
             null, ShownPath, homeDirectory is null ? null : Path.Combine(homeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName), read.Version, rows,
             [.. read.Problems.Select(problem => new ConnectionFileProblem(problem.Id, problem.Line, problem.Reason))]);
-        return new ConnectionsState([users], [.. values.All.Where(value => IsLeft(value, read)).Select(value => new ConnectionLeftover(value.Connection, value.Name)).OrderBy(left => left.Connection.Id, StringComparer.Ordinal).ThenBy(left => left.Name, StringComparer.Ordinal)], keychain);
+        return new ConnectionsState([users], [.. values.All.Where(value => IsLeft(value, read)).Select(value => new ConnectionLeftover(value.Connection, value.Name)).OrderBy(left => left.Connection.Id, StringComparer.Ordinal).ThenBy(left => left.Name, StringComparer.Ordinal)], keychain) { CanRun = servers.CanRun };
     }
 
     /// <summary>
@@ -584,8 +589,11 @@ internal sealed partial class ConnectionSettingsService(
     }
 
     private async Task<ConnectionChange> StartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
-        await servers.RestartAsync(connection, cutOffCalls, cancellationToken).ConfigureAwait(false) ? ConnectionChange.Done
+        !servers.CanRun ? new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "Nothing was started: " + CannotRun)
+            : await servers.RestartAsync(connection, cutOffCalls, cancellationToken).ConfigureAwait(false) ? ConnectionChange.Done
             : new ConnectionChange(ConnectionChangeOutcome.CallsRunning, "A call is running in it, and would be cut off.");
+
+    private const string CannotRun = "Saffron can't run connections on this system.";
 
     private static ConnectionChange NotDeleted(SecretStoreProblem problem) =>
         new(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete a value, so it is still there. No server is given it.", problem);
