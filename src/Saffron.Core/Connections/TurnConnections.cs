@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Saffron.Bridge.Protocol;
 using Saffron.Bridge.Protocol.Mcp;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Providers;
 using Saffron.Core.Text;

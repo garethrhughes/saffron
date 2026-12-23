@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
 using Shouldly;

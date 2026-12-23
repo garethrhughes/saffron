@@ -1,3 +1,4 @@
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 

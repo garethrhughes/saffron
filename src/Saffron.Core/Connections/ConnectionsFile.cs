@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 
 namespace Saffron.Core.Connections;

@@ -1,3 +1,4 @@
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Yaml;

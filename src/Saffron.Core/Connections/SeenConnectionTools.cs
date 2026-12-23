@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Storage;
 
 namespace Saffron.Core.Connections;

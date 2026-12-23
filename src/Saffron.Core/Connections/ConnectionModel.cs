@@ -1,16 +1,9 @@
 using System.Globalization;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Connections;
-
-/// <summary>What the user set a connection's tool to (feature 0039, "The file"). <see cref="Ask"/> is the default, whatever the server says (ADR 0083, point 3).</summary>
-public enum ConnectionSwitch
-{
-    Ask,
-    Off,
-    Allow,
-}
 
 /// <summary>
 /// An agent a connection is granted to, and where it comes from (ADR 0083, point 5): the assistant, Saffron's own agent or the user's.
