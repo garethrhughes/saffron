@@ -109,6 +109,54 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "NOTES_KEY").ShouldBeEmpty();
     }
 
+    /// <summary>
+    /// Feature 0040, AC-18 to AC-23, with the files on the disk and a real process: nothing starts before the user accepts, a file written while a call
+    /// runs ends the server with no turn or press, and the call is marked as one that may have taken effect.
+    /// </summary>
+    [Fact]
+    public async Task A_projects_server_runs_once_accepted_and_ends_when_its_file_is_written()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The servers are for Linux.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string project = Directory.CreateDirectory(Path.Combine(_fixture.Root, "projects", "site")).FullName;
+        string file = Path.Combine(project, AppIdentity.ProjectFolderName, ConnectionsFile.FileName);
+        string[] arguments = ["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals];
+        WorkflowFiles.Write(file, $"connections:\n  notes:\n    command: /usr/bin/python3\n    args: {JsonSerializer.Serialize(arguments)}\n");
+        string reached = Path.Combine(_signals, "reached");
+        NamedPipe.Make(reached);
+        await _fixture.StartAsync();
+        string id = (await _fixture.Engine.Workspace.AddProjectAsync(project, token)).ShouldBeOfType<ProjectAdded>().ProjectId;
+        ConnectionRef notes = new(id, "notes");
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+        ThreadId first = await StartAsync();
+        await using (ThreadView before = _fixture.Observe(first))
+        {
+            await before.WaitForStateAsync(ThreadState.Done);
+        }
+
+        File.Exists(Path.Combine(_signals, "seen")).ShouldBeFalse();
+        string digest = Core.Definitions.DefinitionStore.Hash(await File.ReadAllBytesAsync(file, token));
+        (await _fixture.Engine.ProjectConnections.AcceptAsync(id, digest, token)).ShouldBe(ConnectionChange.Done);
+        (await _fixture.Engine.Connections.SetAgentAsync(digest, notes, ConnectionAgentRef.Assistant, given: true, token)).ShouldBe(ConnectionChange.Done);
+        _fixture.Column("SELECT pid FROM live_process").ShouldBeEmpty();
+        List<CommandReply> replies = [];
+        _fixture.Provider.Enqueue(new FakeTurn().Session().CallConnection("c1", "notes__never", "{}", replies).Emit(new TurnCompleted()));
+        await using ThreadView view = _fixture.Observe(await StartAsync());
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        (await _fixture.Engine.Threads.AnswerAsync(view.Header!.Id, view.Approval!.RequestSeq, ApprovalAnswer.AllowOnce, null, token)).ShouldBe(AnswerResult.Accepted);
+        await NamedPipe.ReadAsync(reached, token);
+
+        WorkflowFiles.Write(file, "connections:\n  notes:\n    command: /usr/bin/true\n");
+
+        await view.WaitForStateAsync(ThreadState.Done);
+        replies.ShouldHaveSingleItem().IsError.ShouldBeTrue();
+        view.ToolCalls.Single().Tail.ShouldNotBeNull().ShouldContain("may have taken effect");
+        await _fixture.CommittedAsync(() => _fixture.Column("SELECT pid FROM live_process").Count == 0, "the server's end");
+
+        async Task<ThreadId> StartAsync() =>
+            (await _fixture.Engine.Threads.StartAsync(new ProjectSource(id), "Do it", new Placement(WorkspaceKind.Checkout, null), token)).ShouldBeOfType<ThreadStarted>().Id;
+    }
+
     [Fact]
     public async Task What_a_server_describes_badly_is_left_out_and_counted()
     {
