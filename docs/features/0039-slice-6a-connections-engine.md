@@ -91,7 +91,7 @@ connections:
 - **C, the decision:** the permission engine, the card, the row, the thread's allowance, events and the log. AC-7 to AC-11, AC-17 to AC-20.
 
 A first; B on A; C on B. Each is reviewed; infosec reviews the whole. A test server of our own stands in for a real one. New words are
-provisional, from DQ-288 on.
+provisional, from DQ-289 on.
 
 **Live, by hand:** the assistant runs a Semgrep scan of a small project from the installed app.
 
