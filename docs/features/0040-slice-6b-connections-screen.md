@@ -38,6 +38,12 @@ of these until they work: no button that does nothing (a question for the design
   the switches, what it means: no question, and better not for a tool that writes files, runs commands or sends things (R-093).
 - **AC-8** An agent is picked from a list that says where each comes from. The assistant is in it.
 
+- **AC-29** The command and arguments of the user's own connection can be changed, as the frame draws them, and an allowed project folder taken back. A
+  changed command keeps the switches and agents; each tool on Allow then asks once before it counts again, and values wait for **Use the kept values**
+  or new ones (AC-12). The running server ends.
+- **AC-30** Allow is for the tool as the page showed it. If the server describes it in another way by the next call, that call asks. Adding or removing a
+  value's name carries over how each tool was described, so a change still asks.
+
 **The file**
 - **AC-9** Saffron changes only the connection the user changed. Every other line of the file, comments included, stays byte for byte. Each change
   carries the digest of the content the page showed, compared by content just before the move; if it differs nothing is written, and the page shows the
@@ -53,11 +59,12 @@ of these until they work: no button that does nothing (a question for the design
   offers **Use the kept values** or new ones. The page shows that there is one, never the value or its length. Replace and Delete are offered; there is no
   reveal. Kept values whose connection or project is gone are listed, with Delete.
 - **AC-13** Saffron gives a value to its server's environment, at its start, and to nothing else: no file, log, event, argument, error or agent. It can't
-  stop the server passing it on, nor another program of the user's reading it while the server runs; the page says so where a value is entered. The canary is looked for
+  stop the server passing it on, nor another program of the user's reading it, from the server while it runs or from the keychain while that is unlocked; the page says all of this where a value is entered. The canary is looked for
   in Saffron's files, logs, events, arguments and errors, and in the system journal after the test server is made to crash. An agent's Read of
   `/proc/<pid>/environ` is refused, and a sandboxed command can't see it.
 - **AC-14** With a value missing or the keychain locked, the server isn't started (`needs_values`), and a turn never opens a keychain prompt.
-- **AC-15** Replace and Delete end a server that has the old value. The next use starts it with the new one.
+- **AC-15** Replace and Delete end a server that has the old value: Delete at once, Replace once a running call is done, and no new call gets in. The page
+  says that Delete or Restart ends it at once. The next use starts it with the new value.
 - **AC-16** A value that leads into a folder agents can change goes through `ProgramRule` as code: such a server isn't started. `~` and `$HOME` at its
   start are read as the home folder. A value with a NUL character is refused. The names in [Refused names](#refused-names) are refused in every file. The list can't be
   complete, so the server's fixed environment is set after the values, and no value replaces it.
@@ -142,7 +149,7 @@ Names such as `GITHUB_TOKEN` and `GOOGLE_API_KEY` are allowed, and a test says s
 
 ## Streams
 
-- **A, the engine side:** the file's edit, the values, the server's key, Restart and Remove, `ConnectionSettings`. AC-2 to AC-5, AC-9 to AC-17, AC-28.
+- **A, the engine side:** the file's edit, the values, the server's key, Restart and Remove, `ConnectionSettings`. AC-2 to AC-5, AC-9 to AC-17, AC-28 to AC-30.
 - **B, the page:** AC-1, AC-6 to AC-8, AC-27, and the frame; the user's own connections only.
 - **C, a project's file and agents:** the engine and the page's part of it. AC-18 to AC-26.
 
@@ -166,7 +173,8 @@ acceptance, the project's switches and the grants, for the owner to confirm.
 ## Risks
 
 R-092 and R-093 (accepted for 6a; R-092's trigger is a project's servers, so it goes to the owner again with stream C). R-095: an accepted file stays
-the same while the package its command fetches changes. A value can be read by other programs of the user's while its server runs (AC-13).
+the same while the package its command fetches changes. Accepted by the owner, 2026-12-23 ("Warn me, let me accept"). A value can be read by other programs
+of the user's, and repeated by its server (AC-13): accepted by the owner, the same day, "Yes, still fine" (ADR 0083, amendment 4).
 
 **Known limit:** another program's change to the user's file between Saffron's last compare and the move is lost.
 
