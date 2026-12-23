@@ -22,6 +22,9 @@ public sealed class FakeConnectionServers : IConnectionServers
     /// <summary>Done while a call waits for its place, before the last question.</summary>
     public Func<Task>? BeforeLastQuestion { get; set; }
 
+    /// <summary>Done once an answered call has given its place away, before its result is returned.</summary>
+    public Func<Task>? PlaceGiven { get; set; }
+
     /// <summary>When set, a call that was sent waits here for its answer.</summary>
     public TaskCompletionSource? HoldAnswer { get; set; }
 
@@ -55,8 +58,9 @@ public sealed class FakeConnectionServers : IConnectionServers
         return [.. ids.Select(id => Offers.GetValueOrDefault(id) ?? new ConnectionOffer(id, [Tool(id, "find")], null))];
     }
 
-    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(outcome);
         if (BeforeLastQuestion is Func<Task> before)
         {
             await before().ConfigureAwait(false);
@@ -88,6 +92,13 @@ public sealed class FakeConnectionServers : IConnectionServers
             {
                 return new ConnectionCallCancelled();
             }
+        }
+
+        // As the real servers do it: the outcome, then the place, then the result.
+        outcome(Answer);
+        if (PlaceGiven is Func<Task> given)
+        {
+            await given().ConfigureAwait(false);
         }
 
         return Answer;

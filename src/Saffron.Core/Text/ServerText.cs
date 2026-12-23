@@ -17,20 +17,24 @@ internal static partial class ServerText
     /// <summary>The most characters of a schema laid out in lines: past it the indentation is most of it.</summary>
     private const int LongestLaidOut = 64 * 1024;
 
+    // Every horizontal white space character, and the empty Braille pattern, which is drawn as one: what looks empty is folded as empty.
+    private const string Blank = @"[\t\p{Zs}\u2800]";
+
     // A run of three lines or more with nothing on them, the end of the line before it and its own last end left out.
-    [GeneratedRegex(@"(?<=^|\n)(?:[ \t]*\n){2,}[ \t]*(?:\n|\z)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<=^|\n)(?:" + Blank + @"*\n){2,}" + Blank + @"*(?:\n|\z)", RegexOptions.CultureInvariant)]
     private static partial Regex BlankLines();
 
-    [GeneratedRegex(@"[ \t]{101,}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(Blank + "{101,}", RegexOptions.CultureInvariant)]
     private static partial Regex Spaces();
 
     /// <summary><paramref name="text"/> with hidden characters as codes, and each run of three blank lines or more, or of over 100 spaces, named in brackets (provisional words, DQ-308).</summary>
     public static string ForCard(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        string shown = CommandRules.ForDisplay(text);
-        string lines = BlankLines().Replace(shown, run => Marked(run, last: run.Index + run.Length == shown.Length));
-        return Spaces().Replace(lines, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] "));
+
+        // The gaps first: a code for a blank character is no blank.
+        string lines = BlankLines().Replace(text, run => Marked(run, last: run.Index + run.Length == text.Length));
+        return CommandRules.ForDisplay(Spaces().Replace(lines, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
     }
 
     /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>

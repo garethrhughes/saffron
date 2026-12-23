@@ -687,6 +687,44 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await _fixture.AnswerAsync("echo")).ShouldBe("{}");
     }
 
+    /// <summary>Security over 8864107b, L-5: with every place taken, what came of a call is known before the call that gets its place is asked about.</summary>
+    [Fact]
+    public async Task What_came_of_a_call_is_known_before_another_has_its_place()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        string reached = _fixture.Pipe("reached");
+        await _fixture.StartAsync();
+        System.Collections.Concurrent.ConcurrentQueue<object> order = new();
+        Task<ConnectionCallResult> lost = _fixture.CallAsync("never", outcome: order.Enqueue);
+        await NamedPipe.ReadAsync(reached, Token);
+        time.Advance(ConnectionLimits.Call / 2);
+        int placed = 0;
+        TaskCompletionSource allPlaced = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ConnectionCallResult>[] others = [.. Enumerable.Range(0, ConnectionLimits.CallsAtOnce - 1).Select(_ => _fixture.CallAsync("hold", refusal: _ =>
+        {
+            if (Interlocked.Increment(ref placed) == ConnectionLimits.CallsAtOnce - 1)
+            {
+                allPlaced.TrySetResult();
+            }
+
+            return Task.FromResult<string?>(null);
+        }))];
+        await allPlaced.Task.WaitAsync(Patience.Limit, Token);
+        Task<ConnectionCallResult> waits = _fixture.CallAsync("echo", refusal: _ =>
+        {
+            order.Enqueue("asked");
+            return Task.FromResult<string?>("told");
+        });
+
+        time.Advance(ConnectionLimits.Call / 2);
+
+        (await waits).ShouldBe(new ConnectionCallFailed("told"));
+        (await lost).ShouldBe(new ConnectionCallFailed(ConnectionCodes.TimedOut));
+        order.ShouldBe([new ConnectionCallFailed(ConnectionCodes.TimedOut), "asked"]);
+        others.ShouldAllBe(call => !call.IsCompleted);
+    }
+
     [Fact]
     public async Task A_server_that_does_not_list_its_tools_is_ended_and_the_turn_goes_on_without_it()
     {

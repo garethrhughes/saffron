@@ -45,6 +45,7 @@ internal sealed partial class ThreadEngine
         long started = time.GetTimestamp();
         ConnectionCall? made = null;
         ConnectionCallResult? result = null;
+        bool noted = false;
         try
         {
             ToolStanding standing = await StandingAsync(table, call.Tool, either.Token).ConfigureAwait(false);
@@ -66,7 +67,7 @@ internal sealed partial class ThreadEngine
             // Parsed from the text that was shown and stored, and sent with nothing in between.
             result = await ConnectionServers.CallAsync(
                 call.Tool.Connection, call.Tool.Tool, call.Tool.Version, JsonElement.Parse(call.InputJson),
-                token => WhyNotNowAsync(entry, turn, stepExecutionId, table, call, by, made, token), either.Token).ConfigureAwait(false);
+                token => WhyNotNowAsync(entry, turn, stepExecutionId, table, call, by, made, token), Note, either.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (turn.Token.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -75,8 +76,8 @@ internal sealed partial class ThreadEngine
         finally
         {
             // Before anything is told of it: the agent may ask for the same again as soon as it has its reply, and long before the runtime
-            // gives us the call's result.
-            if (made is not null)
+            // gives us the call's result. Noted already of a call that had its place, whatever else went wrong since.
+            if (made is not null && !noted)
             {
                 NoteOutcome(entry, made, result);
             }
@@ -101,6 +102,13 @@ internal sealed partial class ThreadEngine
         long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
         ConnectionCallEnded(logger, code, reply.Allowed, call.InputJson.Length, made.Answer?.FullLength ?? 0, table.Grant!.FromProjectWorkflow, milliseconds);
         return reply;
+
+        // While the call still has its place: the next call to have it, which may be of the same tool, is asked about at once (security, L-5).
+        void Note(ConnectionCallResult outcome)
+        {
+            NoteOutcome(entry, made!, outcome);
+            noted = true;
+        }
     }
 
     private static CommandReply Refused(string text) => new(text, IsError: true, Allowed: false);

@@ -183,7 +183,8 @@ internal sealed partial class ServerRun
     /// One call of a tool as it was offered under <paramref name="version"/>. Never throws. <paramref name="cancellationToken"/> and the
     /// time limit each send the server the protocol's cancel, by the library, and do not wait for what it makes of it.
     /// </summary>
-    public async Task<ConnectionCallResult> CallAsync(string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(
+        string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -195,22 +196,16 @@ internal sealed partial class ServerRun
             _calls++;
         }
 
+        CallPlace place = new(_slots);
         try
         {
-            // On another thread: a server that does not read its input can hold the write, and must not hold Saffron.
-            return await TimeLimit.RunAsync(
-                token => Task.Run(() => SendCallAsync(tool, version, input, refusal, token), CancellationToken.None), ConnectionLimits.Call, _host.Time, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
-        {
-            return new ConnectionCallCancelled();
-        }
-        catch (Exception failure)
-        {
-            return new ConnectionCallFailed(CodeOf(failure, ConnectionCodes.TimedOut));
+            ConnectionCallResult result = await ResultAsync().ConfigureAwait(false);
+            outcome(result);
+            return result;
         }
         finally
         {
+            place.OutcomeIsKnown();
             _tree!.Remember();
             lock (_gate)
             {
@@ -221,12 +216,30 @@ internal sealed partial class ServerRun
                 }
             }
         }
+
+        async Task<ConnectionCallResult> ResultAsync()
+        {
+            try
+            {
+                // On another thread: a server that does not read its input can hold the write, and must not hold Saffron.
+                return await TimeLimit.RunAsync(
+                    token => Task.Run(() => SendCallAsync(place, tool, version, input, refusal, token), CancellationToken.None), ConnectionLimits.Call, _host.Time, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                return new ConnectionCallCancelled();
+            }
+            catch (Exception failure)
+            {
+                return new ConnectionCallFailed(CodeOf(failure, ConnectionCodes.TimedOut));
+            }
+        }
     }
 
-    /// <summary>Waits for one of the places and sends the call. The place is given back when the library is done with it, not when the caller is.</summary>
-    private async Task<ConnectionCallResult> SendCallAsync(string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
+    /// <summary>Waits for the call's place and sends it. The place is not another's before the library is done with it, however long ago the caller was.</summary>
+    private async Task<ConnectionCallResult> SendCallAsync(CallPlace place, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
     {
-        await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await place.TakeAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // It may have waited minutes for its place, so both are asked again: the caller first, as that takes time.
@@ -248,7 +261,7 @@ internal sealed partial class ServerRun
         }
         finally
         {
-            _slots.Release();
+            place.LibraryIsDone();
         }
     }
 
