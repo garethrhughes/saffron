@@ -161,9 +161,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     [Fact]
     public async Task A_server_that_cannot_be_put_on_record_is_ended_before_it_is_sent_anything()
     {
-        string began = _fixture.Pipe("began");
         _fixture.Marks.Refusal = new IOException("PLANTED");
-        Task<string> server = NamedPipe.ReadAsync(began, Token);
 
         ConnectionOffer offer = await _fixture.StartAsync();
 
@@ -172,11 +170,6 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         _fixture.Processes.Read(mark.Pid)?.StartTicks.ShouldNotBe(mark.StartTicks);
         string seen = Path.Combine(_fixture.Signals, "seen");
         (File.Exists(seen) ? await File.ReadAllTextAsync(seen, Token) : string.Empty).ShouldBeEmpty();
-
-        // It may have been ended before it opened the pipe: open the other end, so the read above does not wait for one that never comes.
-        await using FileStream open = new(began, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
-        await open.DisposeAsync();
-        await server;
     }
 
     [Fact]
@@ -353,6 +346,8 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     [Fact]
     public async Task A_folder_agents_can_change_is_given_to_a_server_only_while_it_is_allowed()
     {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
         string project = Path.Combine(_fixture.Home, "project");
         string other = Path.Combine(_fixture.Home, "other");
         Directory.CreateDirectory(project);
@@ -374,6 +369,10 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         await _fixture.WriteAsync(Allowing(other));
         (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+
+        // It is there to refuse the call until the file has settled, which it does only now.
+        await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        time.Advance(ConnectionLimits.Settle);
         await server.EndedAsync(Patience.Limit);
         (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
     }
@@ -468,6 +467,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
                 {
                     await _fixture.CallAsync("die");
                     await server.EndedAsync(Patience.Limit);
+                    await _fixture.Marks.NoneAsync();
                 }
 
                 break;
@@ -772,6 +772,9 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         time.Advance(ConnectionLimits.Offer);
         (await first).Problem.ShouldBe(ConnectionCodes.Late);
         Task<ConnectionOffer> second = _fixture.OfferAsync();
+
+        // Its own wait has begun: one that began after the server's end would start another, and wait on a clock nobody moves.
+        await time.ArmedAtAsync(2 * ConnectionLimits.Offer.Ticks, Token).WaitAsync(Patience.Limit, Token);
         time.Advance(ConnectionLimits.Start - ConnectionLimits.Offer - TimeSpan.FromSeconds(1));
         ProcessExit.WatchTagged(_fixture.Signals).ShouldHaveSingleItem().Dispose();
         time.Advance(TimeSpan.FromSeconds(1));
@@ -919,7 +922,11 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
         (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
         await _fixture.WriteAsync(right["connections:\n".Length..]);
+
+        // The second read is of the file as it is now, and not of the one written further down.
+        Task second = _fixture.OpenedAsync();
         time.Advance(ConnectionLimits.Settle);
+        await second;
         (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
 
         // Gone for good: the wait for this one comes after all that followed the first.
@@ -962,10 +969,22 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     [InlineData(false)]
     public async Task A_server_is_let_end_by_itself_when_Saffron_closes_or_its_connection_changes(bool closes)
     {
+        // The second it has to end by itself never passes, so a slow machine does not have it killed.
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
         await _fixture.StartAsync();
         using ProcessExitHandle server = await _fixture.WatchServerAsync();
 
-        await (closes ? _fixture.Servers.DisposeAsync().AsTask() : _fixture.WriteAsync(_fixture.Connection("other"))).WaitAsync(Patience.Limit, Token);
+        if (closes)
+        {
+            await _fixture.Servers.DisposeAsync().AsTask().WaitAsync(Patience.Limit, Token);
+        }
+        else
+        {
+            await _fixture.WriteAsync(_fixture.Connection("other"));
+            await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+            time.Advance(ConnectionLimits.Settle);
+        }
 
         await server.EndedAsync(Patience.Limit);
         File.Exists(Path.Combine(_fixture.Signals, "bye")).ShouldBeTrue();
@@ -1054,6 +1073,8 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     [Fact]
     public async Task A_child_started_after_the_last_call_is_ended_with_a_server_that_ends_by_itself()
     {
+        // As above: the server's second to end by itself never passes.
+        _fixture.Time = new ManualTimeProvider();
         string childPipe = _fixture.Pipe("child");
         string start = _fixture.Pipe("start-child");
         await _fixture.StartAsync();
@@ -1238,6 +1259,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await _fixture.CallAsync("garbage", id: Mark);
         await _fixture.CallAsync(Mark, id: "no" + Mark);
         await _fixture.CallAsync("die", id: Mark);
+        await _fixture.Marks.NoneAsync();
         _fixture.Marks.Refusal = new IOException(Mark);
         (await _fixture.OfferAsync(Mark)).Problem.ShouldBe(ConnectionCodes.NotRecorded);
         await _fixture.Servers.DisposeAsync();

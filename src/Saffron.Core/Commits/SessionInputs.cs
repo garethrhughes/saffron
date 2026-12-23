@@ -6,12 +6,13 @@ namespace Saffron.Core.Commits;
 /// For each execution of a workflow's agent step, the one in which its session was last sent all the step is given (ADR 0065, point 4),
 /// from the thread's <c>step_started</c> and <c>step_finished</c> in order. Anything not known has none: a false "not reviewed" is safe.
 /// </summary>
-internal sealed class SessionInputs
+/// <param name="freshSteps">The steps with <c>context: fresh</c>: one that begins drops its earlier session in the same write.</param>
+internal sealed class SessionInputs(IReadOnlySet<string> freshSteps)
 {
     // By step: the execution its session was last sent everything in; null when that is not known.
     private readonly Dictionary<string, string?> _whole = new(StringComparer.Ordinal);
 
-    // By execution that was sent everything: its step, whether the step had one before, and that one.
+    // By execution that was sent everything: its step, whether an earlier one's session may be there still, and that one's input.
     private readonly Dictionary<string, (string Step, bool Earlier, string? Before)> _starts = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string?> _inputOf = new(StringComparer.Ordinal);
     private readonly Dictionary<string, long> _ends = new(StringComparer.Ordinal);
@@ -31,7 +32,8 @@ internal sealed class SessionInputs
         if (started is { Begins: true, Resumed: not true } || started.Resumed == false)
         {
             bool earlier = _whole.TryGetValue(step, out string? before);
-            _starts[execution] = (step, earlier, before);
+            bool dropped = started.Begins == true && freshSteps.Contains(step);
+            _starts[execution] = (step, earlier && !dropped, before);
             _whole[step] = execution;
         }
         else if (started.Begins == true || (started.Resumed != true && started.Attempt is null))
@@ -67,7 +69,7 @@ internal sealed class SessionInputs
             }
             else if (finished is { SessionBegan: null, Outcome: not (StepOutcomes.Completed or StepOutcomes.OutputInvalid) } && start.Earlier)
             {
-                // Not known, and the session may be an earlier round's. With none earlier, a session that is there began here.
+                // Not known, and the session may be an earlier round's. With none earlier there, one that is there began here.
                 _whole[start.Step] = null;
             }
         }

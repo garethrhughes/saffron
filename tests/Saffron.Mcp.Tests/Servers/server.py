@@ -95,8 +95,9 @@ def call(number, name, given):
     elif name == "hold":
         with STATE:
             inside += 1
+            # Only the first time: once released, one can leave and the next make it eight again, with nobody left to read the pipe.
+            full = inside == 8 > most
             most = max(most, inside)
-            full = inside == 8
         if full:
             signal("full")
         RELEASED.wait()

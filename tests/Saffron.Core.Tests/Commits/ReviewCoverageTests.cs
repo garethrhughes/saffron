@@ -94,6 +94,17 @@ public sealed class ReviewCoverageTests
         ReviewCoverage.Check(DefaultRule, history, Reviewed).Check.Met.ShouldBeFalse();
     }
 
+    /// <summary>The step was sent everything in the execution that ended at 8, and passed when it went on in that session, from 10 to 14.</summary>
+    [Theory]
+    [InlineData(false, ReviewerStatus.ChangedSinceReview)]
+    [InlineData(true, ReviewerStatus.Passed)]
+    public void A_review_that_went_on_in_its_session_needs_a_snapshot_after_it_finished_too(bool after, ReviewerStatus status)
+    {
+        ReviewHistory history = Workflow(Review(10, 14) with { InputSeq = 8 }, after ? [Row(3, 15, Reviewed, SnapshotKinds.AfterTurn)] : []);
+
+        ReviewCoverage.Check(DefaultRule, history, Reviewed).Check.Reviewers.Single().Status.ShouldBe(status);
+    }
+
     [Fact]
     public void A_newer_review_that_did_not_pass_outweighs_an_older_pass()
     {

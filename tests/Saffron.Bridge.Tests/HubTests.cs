@@ -85,14 +85,15 @@ public sealed class HubTests : IAsyncLifetime
         ToolDefinition listed = (await bridge.ReadAsync()).ShouldBeOfType<ToolsFrame>().Tools.ShouldHaveSingleItem();
         (listed.Name, listed.Description, listed.InputSchema.GetRawText()).ShouldBe(("notes__find", "Finds", Schema));
 
-        foreach (string other in (string[])["notes__Find", "notes__send", string.Empty])
+        // A number for each, as the bridge does: the hub lets go of a call only after its answer is written.
+        foreach ((long number, string other) in ((long, string)[])[(1, "notes__Find"), (2, "notes__send"), (3, string.Empty)])
         {
-            await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse("{}"), other));
+            await bridge.WriteAsync(new CallFrame(number, JsonElement.Parse("{}"), other));
             (await bridge.ReadAsync()).ShouldBeOfType<AnswerFrame>().Error.ShouldBe(BridgeHub.UnknownToolCode);
         }
 
         _handler.Asked.ShouldBeEmpty();
-        await bridge.WriteAsync(new CallFrame(2, JsonElement.Parse("{}"), "notes__find"));
+        await bridge.WriteAsync(new CallFrame(4, JsonElement.Parse("{}"), "notes__find"));
         (await bridge.ReadAsync()).ShouldBeOfType<AnswerFrame>();
         _handler.Asked.ShouldBe(["notes__find"]);
         _log.All.ShouldNotContain("notes__");

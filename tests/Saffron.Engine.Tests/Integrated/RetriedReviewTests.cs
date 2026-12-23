@@ -154,6 +154,7 @@ public sealed class RetriedReviewTests : IAsyncDisposable
     /// </remarks>
     [Theory]
     [InlineData("fresh", "stopped", ReviewerStatus.Passed)]
+    [InlineData("fresh", "killed", ReviewerStatus.Passed)]
     [InlineData("continue", "stopped", ReviewerStatus.Passed)]
     [InlineData("continue", "stopped before its session", ReviewerStatus.Passed)]
     [InlineData("continue", "killed", ReviewerStatus.NotReviewed)]

@@ -241,15 +241,26 @@ public sealed partial class FakeGitTool : IGitTool
     /// <summary>Worktrees unlocked and kept (Keep).</summary>
     public IReadOnlyList<string> Unlocked => Locked(() => (IReadOnlyList<string>)[.. _unlocked]);
 
-    /// <summary>When set, the next unlock waits for it before it does anything; then it is cleared. A test kills the app there, mid-deletion.</summary>
-    public Task? UnlockWaitsFor { get; set; }
+    private TaskCompletionSource? _heldUnlock;
+
+    /// <summary>
+    /// The next unlock never does anything, so a test can kill the app there, mid-deletion. Returns what completes once an
+    /// unlock has taken the hold. The hold is for whichever unlock comes first, so the test waits for that before it starts
+    /// another engine, whose sweep unlocks too and would otherwise be the one held, for ever (issue #82).
+    /// </summary>
+    public Task HoldNextUnlock()
+    {
+        TaskCompletionSource taken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _heldUnlock, taken);
+        return taken.Task;
+    }
 
     public async Task<GitOutcome> UnlockAsync(WorktreeRecord worktree, CancellationToken cancellationToken)
     {
-        if (UnlockWaitsFor is Task held)
+        if (Interlocked.Exchange(ref _heldUnlock, null) is { } taken)
         {
-            UnlockWaitsFor = null;
-            await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+            taken.TrySetResult();
+            await new TaskCompletionSource().Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return await UnlockNowAsync(worktree).ConfigureAwait(false);
