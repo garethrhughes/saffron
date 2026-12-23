@@ -84,7 +84,7 @@ of these until they work: no button that does nothing (a question for the design
      connections, characters and lines beside the buttons. A file of more than 64 Ki characters as drawn can't be accepted;
   3. the names of its values, and that each is given to this program;
   4. for a bare name, where the program was found, or that it wasn't;
-  5. which of these holds: it fetches code (with the package, and whether its version is fixed); it runs code written in the command; Saffron
+  5. each of these that holds: it fetches code (with the package, and whether its version is fixed); it runs code written in the command; Saffron
      can't tell what it runs.
 
   It says that the file came with the project or was written by an agent in it, that what it starts runs as the user outside the sandbox, and
@@ -113,7 +113,8 @@ of these until they work: no button that does nothing (a question for the design
 
 **A project's agent**
 - **AC-25** The user can grant a connection to a project's agent. The grant is in Saffron's store only, by the project's stored id, and no file can
-  name a project's agent. Another project's agent of that name has nothing.
+  name a project's agent. Another project's agent of that name has nothing. A grant of the user's own connection counts only for the way it was run then,
+  and a change made on the page carries it over.
 - **AC-26** Every call by a project's agent asks, also of a tool on Allow, and no allowance for the thread skips it (amendment 2's reason: the
   repository wrote what the agent is told). An agent whose origin can't be read counts as the project's.
 
