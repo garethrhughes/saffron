@@ -26,7 +26,7 @@ public sealed class MigrationTests : IAsyncDisposable
         StoreOpenOutcome outcome = await _fixture.Create().OpenAsync(TestContext.Current.CancellationToken);
 
         outcome.ShouldBe(StoreOpenOutcome.Ready);
-        Tables().ShouldBe(["connection_definition", "definition_content", "definition_import", "draft", "event", "git_snapshot", "live_process", "message_in_flight", "permission_rule", "project", "project_command", "project_commands_state", "schema_version", "setting", "thread", "thread_allowance", "thread_connection_allowance", "thread_connection_call", "thread_definition", "thread_definition_file", "thread_project_command", "thread_project_commands", "thread_pull_request", "thread_step_session", "thread_workflow", "thread_workspace"]);
+        Tables().ShouldBe(["connection_agent", "connection_definition", "definition_content", "definition_import", "draft", "event", "git_snapshot", "live_process", "message_in_flight", "permission_rule", "project", "project_command", "project_commands_state", "project_connection_folder", "project_connection_switch", "project_connections_file", "schema_version", "setting", "thread", "thread_allowance", "thread_connection_allowance", "thread_connection_call", "thread_definition", "thread_definition_file", "thread_project_command", "thread_project_commands", "thread_pull_request", "thread_step_session", "thread_workflow", "thread_workspace"]);
         _fixture.Count("schema_version", "version = 1 AND script_sha256 = '" + MigrationScripts.Embedded[0].Sha256 + "'").ShouldBe(1);
         File.Exists(_fixture.Options().PreMigrationCopy).ShouldBeFalse();
     }
