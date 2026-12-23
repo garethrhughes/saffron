@@ -19,13 +19,13 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
     public static TranscriptRowTemplate Instance { get; } = new();
 
-    /// <summary>The pool key of a command's tool row (feature 0022): its view is a button, a file call's is not; off while it cannot open.</summary>
+    /// <summary>The pool key of the tool row of a command (feature 0022) and of a connection's call (feature 0039): its view is a button, a file call's is not; off while it cannot open.</summary>
     private static readonly object CommandToolKey = new();
 
     public object KeyOf(object row) => row switch
     {
         AgentBlockRow block => block.Kind,
-        ToolCallRow { Kind: ToolKind.Command } => CommandToolKey,
+        ToolCallRow { Kind: ToolKind.Command or ToolKind.Connection } => CommandToolKey,
         _ => row.GetType(),
     };
 

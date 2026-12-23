@@ -76,7 +76,9 @@ public sealed partial class ToolCallRow : TranscriptRow
         _readOutput = readOutput;
         _measureAgain = measureAgain;
         ToggleCommand = new RelayCommand(Toggle, () => CanOpen);
-        Tool = item.Tool;
+
+        // A connection's tool goes by the name Saffron offers it under, which is no name to read; the target has both of its own.
+        Tool = item.Kind == ToolKind.Connection ? RunSentences.ConnectionRowName : item.Tool;
         Kind = item.Kind;
         Target = item.Target;
         FileCheck = item.FileCheck;
@@ -166,9 +168,15 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>
     /// A command row opens to show its output; a file call's does not (AC-6), nor a command that never ran, refused or denied
-    /// (review of c90393f): its tail already says why, unless it says more than the row draws (issue #31).
+    /// (review of c90393f): its tail already says why, unless it says more than the row draws (issue #31). A call of a connection's tool
+    /// opens once it is over, however it went, to show its input and what came back (feature 0039, AC-19).
     /// </summary>
-    public bool CanOpen => Kind == ToolKind.Command && (Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied) || Reason is not null);
+    public bool CanOpen => Kind switch
+    {
+        ToolKind.Command => Status is not (ToolCallStatus.Refused or ToolCallStatus.Denied) || Reason is not null,
+        ToolKind.Connection => Status is not (ToolCallStatus.Running or ToolCallStatus.WaitingForYou),
+        _ => false,
+    };
 
     /// <summary>
     /// Issue #31: a refusal's lines when it has more than the row draws, null otherwise. The opened row shows these: its kept
@@ -181,7 +189,7 @@ public sealed partial class ToolCallRow : TranscriptRow
             : null;
 
     /// <summary>The opened box's name in the accessible tree: the command's output, or why it was not run.</summary>
-    public string OutputDescription => Reason is null ? RunSentences.OutputOf(Target) : RunSentences.WhyNotRun(Target);
+    public string OutputDescription => Kind == ToolKind.Connection ? RunSentences.InputAndResultOf(Target) : Reason is null ? RunSentences.OutputOf(Target) : RunSentences.WhyNotRun(Target);
 
     /// <summary>Opens or closes the output: a press, or Enter or Space on the focused row (AC-3).</summary>
     public IRelayCommand ToggleCommand { get; }
@@ -242,17 +250,18 @@ public sealed partial class ToolCallRow : TranscriptRow
     public string NameColourRole => Kind switch
     {
         ToolKind.File => "Color.Ok",
-        ToolKind.Command => "Color.Warn",
+        ToolKind.Command or ToolKind.Connection => "Color.Warn",
         _ => "Color.TextSecondary",
     };
 
     /// <summary>
     /// A command shows its tail for every outcome once it has one (feature 0003, D-17), and while it runs, its live lines
-    /// (feature 0022, AC-1); nothing while it waits. A file call says why only when it failed or was denied (feature 0002, D-13).
+    /// (feature 0022, AC-1); nothing while it waits. A connection's call does when it did not succeed, cut off too: it may have
+    /// taken effect (feature 0039, AC-18). A file call says why only when it failed or was denied (feature 0002, D-13).
     /// </summary>
     public bool HasTail => !string.IsNullOrWhiteSpace(TailSource) && (Kind == ToolKind.Command
         ? Status is not ToolCallStatus.WaitingForYou
-        : Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
+        : (Kind == ToolKind.Connection && Status == ToolCallStatus.Interrupted) || Status is ToolCallStatus.Failed or ToolCallStatus.Denied or ToolCallStatus.Refused);
 
     /// <summary>What the tail is drawn from: a running command's live text, else the call's own tail.</summary>
     private string? TailSource => Kind == ToolKind.Command && Status == ToolCallStatus.Running ? _liveTail : Tail;
@@ -271,7 +280,7 @@ public sealed partial class ToolCallRow : TranscriptRow
             }
 
             string[] lines = TailSource!.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            return Kind == ToolKind.Command ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
+            return Kind is ToolKind.Command or ToolKind.Connection ? lines[^Math.Min(MaxCommandTailLines, lines.Length)..] : [string.Join(' ', lines)];
         }
     }
 
@@ -298,7 +307,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
-        + (!IsOpen ? string.Empty : ", " + (Reason is null ? RunSentences.OutputShown : RunSentences.ReasonShown));
+        + (!IsOpen ? string.Empty : ", " + (Kind == ToolKind.Connection ? RunSentences.InputAndResultShown : Reason is null ? RunSentences.OutputShown : RunSentences.ReasonShown));
 
     /// <summary>Takes the call's new status and tail. Returns true when the row's height changed, so it must be measured again.</summary>
     public bool Update(ToolCallItem item)
@@ -517,6 +526,10 @@ public sealed partial class ToolCallRow : TranscriptRow
     public static OutputLine[] KeptLines(ToolOutput? output) => output switch
     {
         null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
+        { Input: IReadOnlyList<string> input } =>
+        [
+            new OutputLine(RunSentences.InputHeading, IsNote: true), .. input.Select(Line), new OutputLine(RunSentences.ResultHeading, IsNote: true), .. KeptLines(output with { Input = null }),
+        ],
         { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],
         _ => [.. output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.OutputCut, IsNote: true)] : Array.Empty<OutputLine>()],
     };

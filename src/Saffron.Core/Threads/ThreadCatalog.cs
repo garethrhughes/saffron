@@ -78,8 +78,37 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     /// <summary>The store has the request.</summary>
     public bool IsSaved => Saved.Task is { IsCompletedSuccessfully: true, Result: true };
 
+    /// <summary>For a call of a connection's tool (feature 0039): what an answer to its card can give; null for any other.</summary>
+    public PendingConnection? Connection { get; init; }
+
     /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
     public string? ClosedBy { get; set; }
+}
+
+/// <summary>The connection's tool a card asks about, as it was offered (feature 0039).</summary>
+/// <param name="OffersThread">The card can give the thread an allowance for it (AC-8). Never in a project's workflow.</param>
+/// <param name="Accepts">The tool as it is now, when it is on Allow but was described in another way (AC-10); null otherwise.</param>
+/// <param name="AfterCutOff">An earlier call may have taken effect, so only the user's own answer lets this one through (AC-18).</param>
+internal sealed record PendingConnection(Storage.ConnectionToolKey Key, string Definition, bool OffersThread, Storage.KeptConnectionDefinition? Accepts, bool AfterCutOff);
+
+/// <summary>A call of a connection's tool that was let through (feature 0039), until its turn's step ends. Under the thread's lock.</summary>
+internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
+{
+    public long Seq { get; } = seq;
+
+    public Storage.ConnectionToolKey Key { get; } = key;
+
+    /// <summary>Saffron gave its last word that it may be sent: from here on it may have taken effect.</summary>
+    public bool Sent { get; set; }
+
+    /// <summary>The runtime has a result for it, so it is not sent any more if it was not yet.</summary>
+    public bool HasResult { get; set; }
+
+    /// <summary>What the server answered; null while it has not.</summary>
+    public Connections.ConnectionAnswer? Answer { get; set; }
+
+    /// <summary>One of <see cref="Connections.ConnectionCodes"/>: why there is no answer.</summary>
+    public string? Problem { get; set; }
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
@@ -146,6 +175,12 @@ internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
     /// section 6.1). Set under the thread's lock where the turn is taken off the thread, so the next turn finds it.
     /// </summary>
     public TaskCompletionSource? AfterTurn { get; set; }
+
+    /// <summary>
+    /// The step whose agent the provider is running now; null between steps and for one Saffron runs itself. A call of a connection's tool
+    /// is made only for it (feature 0039). Read and written under the thread's lock.
+    /// </summary>
+    public string? AgentStep { get; set; }
 
     /// <summary>The turn's end is committed: its snapshot may start (section 6.3).</summary>
     public bool EndCommitted { get; set; }
@@ -294,6 +329,33 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>Feature 0039, AC-5: the connection tools a runtime left out of this thread's turns, not offered to it again. In memory. Under <see cref="Gate"/>.</summary>
     public HashSet<Connections.ConnectionToolNotTaken> ConnectionToolsNotTaken { get; } = [];
+
+    /// <summary>
+    /// Feature 0039, AC-8: the connections' tools the user allowed in the thread, each with its definition then, in the order given. Under
+    /// <see cref="Gate"/>.
+    /// </summary>
+    public OrderedDictionary<Storage.ConnectionToolKey, string> ConnectionAllowances { get; } = [];
+
+    /// <summary>As <see cref="AllowancesNotSaved"/>, for the connections' tools.</summary>
+    public List<Storage.ConnectionToolKey> ConnectionAllowancesNotSaved { get; } = [];
+
+    /// <summary>
+    /// Feature 0039, AC-18: calls that were sent and never answered, by the seq of their <c>tool_call</c>, until the user has been told on the
+    /// tool's next card and let it through. As the store has them.
+    /// </summary>
+    public Dictionary<long, Storage.ConnectionToolKey> CutOffConnectionCalls { get; } = [];
+
+    /// <summary>The running step's calls of connections' tools that were let through, by call id (feature 0039).</summary>
+    public Dictionary<string, ConnectionCall> ConnectionCalls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The ids of the turn's calls of connections' tools that were decided: none is made a second time (feature 0039, AC-18).</summary>
+    public HashSet<string> ConnectionCallIds { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Calls of connections' tools the stream told of, by call id, before Core was asked (feature 0039): the row is made from what Core is
+    /// asked, as only that is sent. One Core is never asked about has its row when its result comes.
+    /// </summary>
+    public Dictionary<string, (Providers.ToolCallStarted Call, Storage.ConnectionToolKey Key)> ConnectionStarts { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;

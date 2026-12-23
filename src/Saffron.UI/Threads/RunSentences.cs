@@ -501,6 +501,50 @@ public static class RunSentences
         _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
     };
 
+    /// <summary>PLACEHOLDER (DQ-303; feature 0039, AC-7): the title of the card that asks about a connection's tool.</summary>
+    public const string ConnectionApprovalTitle = "The agent wants to use a connection";
+
+    /// <summary>PLACEHOLDER (DQ-303): the two names, a line each and marked as what they are: a tool's name is its server's text.</summary>
+    public static string ConnectionNames(ConnectionAsk ask)
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+        return $"Connection: {ask.Connection}\nTool: {ask.Tool}";
+    }
+
+    /// <summary>PLACEHOLDER (DQ-303): the input box's name. Not the input itself: on GTK the name is a tooltip too, and an input can fill the window.</summary>
+    public static string InputName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Input, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-304; feature 0039, AC-8): the button for this tool in this thread.</summary>
+    public const string AllowToolInThread = "Allow this tool in this thread";
+
+    /// <summary>PLACEHOLDER (DQ-305; feature 0039, AC-10): the button that accepts a tool on Allow as it is described now.</summary>
+    public const string AllowToolFromNowOn = "Allow from now on";
+
+    /// <summary>PLACEHOLDER (DQ-304): what <see cref="AllowToolInThread"/> gives.</summary>
+    public const string ToolInThreadGives = AllowToolInThread + ": any input, until you take it back or the tool changes.";
+
+    /// <summary>PLACEHOLDER (DQ-305): what <see cref="AllowToolFromNowOn"/> gives.</summary>
+    public const string ToolFromNowOnGives = AllowToolFromNowOn + ": accepts the tool as it is described now, in every thread.";
+
+    /// <summary>PLACEHOLDER (DQ-306): beside the buttons of an input that may start above the window.</summary>
+    public static string LongInput(int characters) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The input is {characters:N0} characters long. Read all of it before you allow it.");
+
+    /// <summary>PLACEHOLDER (DQ-307; feature 0039, AC-19): what a connection's call is called in its row; its connection and tool are the target.</summary>
+    public const string ConnectionRowName = "Tool";
+
+    /// <summary>PLACEHOLDER (DQ-307): over the two parts of an opened call.</summary>
+    public const string InputHeading = "Input";
+
+    /// <inheritdoc cref="InputHeading"/>
+    public const string ResultHeading = "Result";
+
+    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputOf"/>, for a call of a connection's tool.</summary>
+    public static string InputAndResultOf(string target) => $"Input and result of {target}";
+
+    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputShown"/>, for a call of a connection's tool.</summary>
+    public const string InputAndResultShown = "input and result shown";
+
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
@@ -539,10 +583,11 @@ public static class RunSentences
     public static string StartsIn(string folder) => "Starts in " + folder;
 
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
-    public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances)
+    public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances, IReadOnlyList<ConnectionAllowance> tools)
     {
         ArgumentNullException.ThrowIfNull(allowances);
-        return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName));
+        ArgumentNullException.ThrowIfNull(tools);
+        return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName).Concat(tools.Select(tool => tool.Shown)));
     }
 
     /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>

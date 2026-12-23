@@ -87,7 +87,7 @@ public static class EventProjection
                         error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null);
                 case EventKinds.ToolCall:
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
-                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call.Effect), call.Target, ToolCallStatus.Running, Tail: null)
+                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call), call.Target, ToolCallStatus.Running, Tail: null)
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
@@ -566,6 +566,13 @@ public static class EventProjection
         _ => null,
     };
 
+    /// <summary>A connection's tool is told by its call's own field (feature 0039), never by its effect or name; any other by its effect.</summary>
+    public static ToolKind KindOf(ToolCallPayload call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        return call.Connection is null ? KindOf(call.Effect) : ToolKind.Connection;
+    }
+
     /// <summary>D-15: the row's colour comes from what the tool does, never from its name.</summary>
     public static ToolKind KindOf(string effect) => effect switch
     {
@@ -614,7 +621,8 @@ public static class EventProjection
                 case EventKinds.ToolCall:
                     // Never the target, the input or a path (section 4.5).
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
-                    fields.Add(new EventLogField("tool", call.Tool));
+                    // Feature 0039, AC-20: nor a server's name for its tool.
+                    fields.Add(new EventLogField("tool", call.Connection is null ? call.Tool : Permissions.PermissionRules.ConnectionAllowanceName));
                     fields.Add(new EventLogField("effect", call.Effect));
                     fields.Add(new EventLogField("verdict", call.Verdict));
                     fields.Add(Number("input_chars", call.InputChars));

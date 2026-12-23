@@ -87,6 +87,16 @@ public static class OutputText
         return Shown(text.ToString());
     }
 
+    /// <summary>
+    /// Text from outside that no terminal wrote (feature 0039): nothing in it is carried out or dropped, so a control sequence or a lone
+    /// carriage return, which could hide what is before it, is drawn as codes.
+    /// </summary>
+    public static string Plain(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Shown(text.Replace("\r\n", "\n", StringComparison.Ordinal));
+    }
+
     /// <summary>Each line cut at <see cref="MaxLineCharacters"/>, then its hidden characters drawn as escapes.</summary>
     private static string Shown(string text)
     {

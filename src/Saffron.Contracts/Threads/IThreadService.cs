@@ -186,6 +186,12 @@ public interface IThreadService
     Task<bool> WithdrawAllowanceAsync(ThreadId thread, ThreadAllowance allowance, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Feature 0039, AC-8: takes back a connection's tool the user allowed in the thread, as <see cref="WithdrawAllowanceAsync"/> does. A call
+    /// it let through that has not been sent yet is not sent.
+    /// </summary>
+    Task<bool> WithdrawConnectionAllowanceAsync(ThreadId thread, ConnectionAllowance allowance, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Answers the question whose <c>request</c> is <paramref name="requestSeq"/>, asked because a loop's rounds ran out
     /// (feature 0016, section 4): One more round runs the loop again from its first step, Accept goes on after the loop, Stop
     /// stops the thread. The answer is a <c>decision</c> event. Refused with ThreadBusy when the thread is not waiting for

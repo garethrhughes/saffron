@@ -76,6 +76,9 @@ internal sealed partial class ThreadEngine
         ValueTask written;
         CommandRule? added = null;
         ThreadAllowance? given;
+        PendingConnection? allowedTool;
+        KeptConnectionDefinition? accepted;
+        long[] told = [];
         string scope;
         using (entry.Enter())
         {
@@ -101,7 +104,11 @@ internal sealed partial class ThreadEngine
             // Feature 0031, AC-4: "Allow for this thread" on a card that offers an allowance gives it to the thread; on any other
             // card it is Allow once.
             given = answer == ApprovalAnswer.AllowForThread && added is null ? pending.Offer.Allowance : null;
-            scope = !allowed ? string.Empty : added is not null ? ScopeAlways : given is not null ? ScopeThread : ScopeOnce;
+
+            // Feature 0039, AC-8 and AC-10: only what the card offered; any other allow on it is for this call alone.
+            allowedTool = answer == ApprovalAnswer.AllowForThread && pending.Connection is { OffersThread: true } offered ? offered : null;
+            accepted = answer == ApprovalAnswer.AlwaysAllow ? pending.Connection?.Accepts : null;
+            scope = !allowed ? string.Empty : added is not null || accepted is not null ? ScopeAlways : given is not null || allowedTool is not null ? ScopeThread : ScopeOnce;
 
             // Feature 0024, AC-3: only "Allow with network" on a card that offers it gives that one run the network; any other
             // allow on it runs without (nothing is kept: no rule is made for a network card above). The decision says which.
@@ -111,7 +118,7 @@ internal sealed partial class ThreadEngine
             StoredEvent decided = NewEvent(
                 entry, EventKinds.Decision,
                 Decision(
-                    pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : null),
+                    pending.CallId, pending.RequestSeq, allowed ? Allow : Deny, PermissionBy.User, added?.Id ?? (given is ThreadAllowance named ? PermissionRules.Allowance(named) : allowedTool is not null ? PermissionRules.ConnectionAllowance : accepted is not null ? PermissionRules.ConnectionAllowed : null),
                     allowed ? scope : null, kept, asksNetwork ? network : null),
                 stepExecutionId: null, refSeq: pending.CallSeq);
             ops.Add(new AppendEvent(decided));
@@ -128,6 +135,24 @@ internal sealed partial class ThreadEngine
                 ops.Add(new GiveThreadAllowance(entry.Id, giving, time.GetUtcNow(), decided.Seq));
             }
 
+            if (allowedTool is not null)
+            {
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.AllowanceGiven, AllowanceEvent(allowedTool.Key), stepExecutionId: null)));
+                ops.Add(new GiveConnectionAllowance(entry.Id, allowedTool.Key, allowedTool.Definition, time.GetUtcNow(), decided.Seq));
+            }
+
+            if (accepted is not null)
+            {
+                ops.Add(new KeepConnectionDefinition(accepted, time.GetUtcNow()));
+            }
+
+            if (allowed && pending.Connection is { AfterCutOff: true } repeated)
+            {
+                // Feature 0039, AC-18: the card told the user that the earlier call may have taken effect, and they went on.
+                told = [.. entry.CutOffConnectionCalls.Where(cut => cut.Value == repeated.Key).Select(cut => cut.Key)];
+                ops.AddRange(told.Select(seq => new ForgetConnectionCall(entry.Id, seq)));
+            }
+
             decision = allowed ? new PermissionAllowed { Network = network } : new PermissionDenied(PermissionMessages.UserDenied(kept));
             if (network)
             {
@@ -141,7 +166,8 @@ internal sealed partial class ThreadEngine
 
             ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou
                 : added is not null ? (pending.Offer.Kind == ApprovalOfferKind.ForThread ? ToolCallDecision.AllowedForThread : ToolCallDecision.AlwaysAllowed)
-                : given is not null ? ToolCallDecision.AllowedByThreadAllowance
+                : accepted is not null ? ToolCallDecision.AlwaysAllowed
+                : given is not null || allowedTool is not null ? ToolCallDecision.AllowedByThreadAllowance
                 : ToolCallDecision.AllowedOnce;
             entry.Decisions[pending.CallId] = decidedBy;
             PostWaitingRow(entry, pending.CallSeq, allowed ? ToolCallStatus.Running : ToolCallStatus.Denied, allowed ? null : entry.DeniedTails[pending.CallId], decidedBy, network);
@@ -191,6 +217,25 @@ internal sealed partial class ThreadEngine
             AllowanceGiven(logger, held);
         }
 
+        if (allowedTool is not null || told.Length > 0)
+        {
+            using (entry.Enter())
+            {
+                Array.ForEach(told, seq => entry.CutOffConnectionCalls.Remove(seq));
+                if (allowedTool is not null)
+                {
+                    entry.ConnectionAllowances[allowedTool.Key] = allowedTool.Definition;
+                    entry.ConnectionAllowancesNotSaved.Remove(allowedTool.Key);
+                    Post(entry, new ComposerChanged(Composer(entry)));
+                }
+            }
+        }
+
+        if (accepted is not null)
+        {
+            await _seenTools.AcceptedAsync(accepted).ConfigureAwait(false);
+        }
+
         Withdraw(entry, notification);
         long waited = (long)time.GetElapsedTime(pending.AskedAt).TotalMilliseconds;
         bool noted = !string.IsNullOrWhiteSpace(note) && answer == ApprovalAnswer.Deny;
@@ -201,7 +246,7 @@ internal sealed partial class ThreadEngine
         }
 
         pending.Answer.TrySetResult(decision);
-        if (given is not null)
+        if (given is not null || allowedTool is not null)
         {
             await SettleCoveredAsync(entry).ConfigureAwait(false);
         }
@@ -218,23 +263,22 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private async Task SettleCoveredAsync(ThreadEntry entry)
     {
-        List<PendingApproval> settled;
+        List<(PendingApproval Waiting, string Rule)> settled;
         ThreadRow? row;
         string? notification;
         ValueTask written;
         using (entry.Enter())
         {
-            settled = entry.Deleted || entry.Turn is not { Reason: StopReason.None } ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved && waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed))];
+            settled = entry.Deleted || entry.Turn is not { Reason: StopReason.None } ? [] : [.. entry.Pending.Where(waiting => waiting.IsSaved).Select(waiting => (waiting, CoveredBy(entry, waiting)!)).Where(covered => covered.Item2 is not null)];
             if (settled.Count == 0)
             {
                 return;
             }
 
             List<WriteOp> ops = [];
-            foreach (PendingApproval waiting in settled)
+            foreach ((PendingApproval waiting, string rule) in settled)
             {
                 entry.Pending.Remove(waiting);
-                string rule = PermissionRules.Allowance(waiting.Offer.Allowance!.Value);
                 ops.Add(new AppendEvent(NewEvent(
                     entry, EventKinds.Decision, Decision(waiting.CallId, waiting.RequestSeq, Allow, PermissionBy.ThreadAllowance, rule, null, null), stepExecutionId: null, refSeq: waiting.CallSeq)));
                 entry.Decisions[waiting.CallId] = ToolCallDecision.AllowedByThreadAllowance;
@@ -266,15 +310,20 @@ internal sealed partial class ThreadEngine
         }
 
         Withdraw(entry, notification);
-        foreach (PendingApproval waiting in settled)
+        foreach ((PendingApproval waiting, string rule) in settled)
         {
             string loggedTool = ToolNames.ForLog(waiting.Card.Tool, provider.KnownToolNames);
-            string rule = PermissionRules.Allowance(waiting.Offer.Allowance!.Value);
-            PermissionDecidedByRule(logger, loggedTool, ToolEffect.Runs, rule, answer is PermissionAllowed ? Allow : Deny);
+            PermissionDecidedByRule(logger, loggedTool, waiting.Effect, rule, answer is PermissionAllowed ? Allow : Deny);
 
             waiting.Answer.TrySetResult(answer);
         }
     }
+
+    /// <summary>The rule of the thread's allowance that covers a waiting request now; null for none. Called under the thread's lock.</summary>
+    private static string? CoveredBy(ThreadEntry entry, PendingApproval waiting) =>
+        waiting.Offer.Allowance is ThreadAllowance needed && CommandAllowances.Covers(entry.Allowances, needed) ? PermissionRules.Allowance(needed)
+        : waiting.Connection is { OffersThread: true, AfterCutOff: false } asked && IsAllowedInThread(entry, asked.Key, asked.Definition) ? PermissionRules.ConnectionAllowance
+        : null;
 
     /// <summary>
     /// Feature 0031, AC-6 and AC-7: withdraws a thread allowance. It is taken from the thread's set at once, so the next command
@@ -302,7 +351,7 @@ internal sealed partial class ThreadEngine
 
         for (int attempt = 0; attempt < WithdrawalAttempts; attempt++)
         {
-            if (await WriteWithdrawalAsync(entry, allowance).ConfigureAwait(false))
+            if (await WriteWithdrawalAsync(entry, AllowanceEvent(allowance), new WithdrawThreadAllowance(entry.Id, allowance)).ConfigureAwait(false))
             {
                 using (entry.Enter())
                 {
@@ -330,7 +379,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>One try at writing a withdrawal: its event and the row's removal. False when the store did not take it.</summary>
-    private async Task<bool> WriteWithdrawalAsync(ThreadEntry entry, ThreadAllowance allowance)
+    private async Task<bool> WriteWithdrawalAsync(ThreadEntry entry, string withdrawn, WriteOp row)
     {
         ValueTask written;
         using (entry.Enter())
@@ -342,7 +391,7 @@ internal sealed partial class ThreadEngine
             }
 
             written = Queue(new WriteCommand(
-                [new AppendEvent(NewEvent(entry, EventKinds.AllowanceWithdrawn, AllowanceEvent(allowance), stepExecutionId: null)), new WithdrawThreadAllowance(entry.Id, allowance)],
+                [new AppendEvent(NewEvent(entry, EventKinds.AllowanceWithdrawn, withdrawn, stepExecutionId: null)), row],
                 Flush: true, entry.Id));
         }
 
@@ -373,6 +422,9 @@ internal sealed partial class ThreadEngine
         bool inside = !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith("../", StringComparison.Ordinal);
         return CommandRules.ForDisplay(inside ? relative : folders.Start);
     }
+
+    private static string AllowanceEvent(ConnectionToolKey key) =>
+        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection }, EventJson.Default.AllowancePayload);
 
     private static string AllowanceEvent(ThreadAllowance allowance) =>
         JsonSerializer.Serialize(new AllowancePayload(PermissionRules.AllowanceName(allowance)), EventJson.Default.AllowancePayload);
@@ -468,28 +520,12 @@ internal sealed partial class ThreadEngine
                             },
                             EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: call.Seq);
-                    ops.Add(new AppendEvent(asked));
                     ApprovalCard card = new(
                         asked.Seq, call.Seq, request.Tool, call.Kind, CommandRules.ForDisplay(request.Command ?? request.Target), CommandRules.ReasonForDisplay(request.Reason),
                         CardSentence(evaluation, listedLine: runStep is null && committed, lastCommit),
                         evaluation.Offer!.Kind, OfferLabel: null, MoreWaiting: 0, runStep?.Workflow, source, evaluation.Offer.Allowance, StartFolderOf(folders));
                     pending = new PendingApproval(asked.Seq, call.Seq, request.CallId, card, evaluation.Offer, request.Command, time.GetTimestamp(), request.Effect);
-                    entry.Pending.Add(pending);
-                    if (entry.State != ThreadState.NeedsYou)
-                    {
-                        moved = true;
-                        ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.NeedsYou, ThreadStateReason.Approval), stepExecutionId: null)));
-                        ops.Add(new UpdateThreadState(entry.Id, ThreadState.NeedsYou, ThreadStateReason.Approval, time.GetUtcNow()));
-                        entry.State = ThreadState.NeedsYou;
-                        entry.Reason = ThreadStateReason.Approval;
-                        Post(entry, new HeaderChanged(Header(entry)));
-                        Post(entry, new ComposerChanged(Composer(entry)));
-                        row = entry.Row;
-                    }
-
-                    owed = OweNotification(entry);
-                    PostWaitingRow(entry, call.Seq, ToolCallStatus.WaitingForYou, tail: null);
-                    PostCard(entry);
+                    (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
                 else
                 {
@@ -551,6 +587,33 @@ internal sealed partial class ThreadEngine
 
         await NotifyAsync(entry, owed).ConfigureAwait(false);
         return await WaitForAnswerAsync(entry, turn, pending, stepExecutionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <paramref name="pending"/> waits for the user from here on: its request event, the thread's state, the notification, the row and the card.
+    /// Called under the thread's lock; what it adds to <paramref name="ops"/> is written in one command.
+    /// </summary>
+    /// <returns>The thread's row when its state changed, the notification owed, and whether this request is what moved the thread.</returns>
+    private (ThreadRow? Row, OwedNotification Owed, bool Moved) AskUser(ThreadEntry entry, PendingApproval pending, StoredEvent asked, List<WriteOp> ops)
+    {
+        ThreadRow? row = null;
+        ops.Add(new AppendEvent(asked));
+        entry.Pending.Add(pending);
+        if (entry.State != ThreadState.NeedsYou)
+        {
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(entry.State, ThreadState.NeedsYou, ThreadStateReason.Approval), stepExecutionId: null)));
+            ops.Add(new UpdateThreadState(entry.Id, ThreadState.NeedsYou, ThreadStateReason.Approval, time.GetUtcNow()));
+            entry.State = ThreadState.NeedsYou;
+            entry.Reason = ThreadStateReason.Approval;
+            Post(entry, new HeaderChanged(Header(entry)));
+            Post(entry, new ComposerChanged(Composer(entry)));
+            row = entry.Row;
+        }
+
+        OwedNotification owed = OweNotification(entry);
+        PostWaitingRow(entry, pending.CallSeq, ToolCallStatus.WaitingForYou, tail: null);
+        PostCard(entry);
+        return (row, owed, Moved: row is not null);
     }
 
     /// <summary>
@@ -893,13 +956,18 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>A <c>tool_call</c> made from the request, when the stream's line has not arrived (section 5.1, step 1). Called under the thread's lock.</summary>
-    private OpenToolCall OpenCallFromRequest(ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null)
+    /// <param name="connection">For a call of a connection's tool, the user's name for the connection.</param>
+    private OpenToolCall OpenCallFromRequest(
+        ThreadEntry entry, string stepExecutionId, PermissionRequest request, BlobWrite? blob, List<WriteOp> ops, ProjectCommandOrigin? origin = null, string? connection = null)
     {
         string effect = Snake(request.Effect.ToString());
-        ToolKind kind = EventProjection.KindOf(effect);
         ToolCallPayload payload = new(
             request.CallId, request.Tool, effect, request.Target, Snake(request.Verdict.ToString()), request.InputJson.Length, blob is null ? request.InputJson : null, blob?.Truncated ?? false,
-            origin is ProjectCommandOrigin said ? Projects.ProjectCommandSets.OriginName(said) : null);
+            origin is ProjectCommandOrigin said ? Projects.ProjectCommandSets.OriginName(said) : null)
+        {
+            Connection = connection,
+        };
+        ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
         OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin);
         entry.OpenCalls[request.CallId] = call;

@@ -15,6 +15,8 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   enter-empty Enter in an empty composer answers nothing: the card stays (D-19)
   queue       two-waiting: "1 more waiting"; Space on Deny moves the card to the second request
   no-offer    waiting-approval-no-offer: no Always allow is drawn
+  connection  waiting-connection (feature 0039): the card for a connection's tool: its names, each button in order, Enter on
+              Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
 GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
@@ -203,9 +205,38 @@ def scenario_no_offer():
     check("no Always allow is drawn", not any(entry["name"].startswith("Always allow") for entry in entries()))
 
 
+def scenario_connection():
+    time.sleep(1.0)
+    title = "The agent wants to use a connection"
+    in_thread = "Allow this tool in this thread"
+    waiting = "Tool notes \u00b7 append, waiting for you"
+    cut_off = "Tool notes \u00b7 append, interrupted"
+    record["tree"] = [entry for entry in entries() if entry["name"]]
+    check("the card is a group named by its title, the connection and the tool", named(f"{title}: notes, append", GROUPS) is not None)
+    check("the connection and the tool are read", "Connection: notes\nTool: append" in labels(), labels())
+    check("the input is read whole", any(name.startswith('{"note":"Review') and name.endswith('without the fix."}') for name in labels()), labels())
+    check("the waiting row is a group with its name", named(waiting, GROUPS) is not None)
+    check("the cut-off call says it may have taken effect", "Cut off. It may have taken effect." in labels())
+    check("nothing on the card has focus by itself", focused_name() not in (ALLOW, "Allow from now on", in_thread, DENY), focused_name())
+    presses = tab_to(cut_off)
+    check("Tab reaches the cut-off call", presses >= 0, presses)
+    xinput.key("Return")
+    check("Enter opens it", wait_for(lambda: named(f"{cut_off}, input and result shown") is not None))
+    check("Tab reaches Allow once", tab_to(ALLOW) >= 0)
+    order = []
+    for _ in range(4):
+        xinput.key("Tab")
+        time.sleep(0.15)
+        order.append(focused_name())
+    check("Tab goes on in the order drawn, then to the composer", order == ["Allow from now on", in_thread, DENY, COMPOSER], order)
+    check("Tab reaches Allow this tool in this thread", tab_to(in_thread) >= 0)
+    xinput.key("Return")
+    check("Enter on it answers: the card goes", wait_for(lambda: named(in_thread, BUTTONS) is None))
+
+
 SCENARIOS = {
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
-    "queue": scenario_queue, "no-offer": scenario_no_offer,
+    "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
 }
 
 Atspi.init()

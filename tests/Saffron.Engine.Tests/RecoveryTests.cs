@@ -194,6 +194,15 @@ public sealed class RecoveryTests : IAsyncDisposable
 
         public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => inner.ReadRulesAsync(threadId, cancellationToken);
 
+        public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
+            inner.ReadConnectionDefinitionsAsync(cancellationToken);
+
+        public Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
+            inner.ReadConnectionAllowancesAsync(threadId, cancellationToken);
+
+        public Task<IReadOnlyList<(long CallSeq, ConnectionToolKey Key)>> ReadConnectionCallsAsync(string threadId, CancellationToken cancellationToken) =>
+            inner.ReadConnectionCallsAsync(threadId, cancellationToken);
+
         public Task<IReadOnlyList<Saffron.Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
             inner.ReadAllowancesAsync(threadId, cancellationToken);
 

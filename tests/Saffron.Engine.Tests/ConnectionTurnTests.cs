@@ -13,14 +13,13 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0039, stream B: which turns are offered a connection's tools, what a turn says it goes without, and, until calls are decided
-/// (stream C), that no call reaches a server. The servers are a fake; <see cref="ConnectionRealServerTests"/> has a real one.
+/// Feature 0039, stream B: which turns are offered a connection's tools, what a turn says it goes without, and which calls
+/// are the turn's (<see cref="ConnectionCallTests"/> has what becomes of them). The servers are a fake; <see cref="ConnectionRealServerTests"/> has a real one.
 /// </summary>
 public sealed class ConnectionTurnTests : IAsyncDisposable
 {
     private const string Mark = "mark-3b90";
     private const string Done = """{"summary":"Done"}""";
-    private const string Refusal = "Saffron can't use a connection's tools yet. Nothing was sent.";
 
     private readonly EngineFixture _fixture = new();
     private readonly List<CommandReply> _replies = [];
@@ -144,7 +143,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     [Fact]
     public async Task A_reply_asked_for_again_keeps_the_turns_tools_less_those_dropped()
     {
-        Connections(("notes", "[home:reviewer]"));
+        Connections(("notes", "[home:reviewer]\n    tools:\n      find: allow"));
         _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list")], null);
         await StartAsync();
         _fixture.Provider.Enqueue(new FakeTurn().Session().Host((host, cancellationToken) =>
@@ -157,7 +156,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
 
         Offered().ShouldBe(["notes__find,notes__list", "notes__find"]);
         _servers.Asked.Count.ShouldBe(1);
-        _replies.Select(reply => reply.Text).ShouldBe([PermissionMessages.NotGranted, Refusal, PermissionMessages.NotGranted]);
+        _replies.Select(reply => reply.Allowed).ShouldBe([false, true, false]);
     }
 
     // --- what is left out
@@ -217,6 +216,60 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
 
         Offered().ShouldBe(["notes__find", "mail__find", "notes__find"]);
         Lines().Count.ShouldBe(1);
+    }
+
+    /// <summary>What was put right and goes wrong again is news again: tools left out, or the file.</summary>
+    [Fact]
+    public async Task Tools_that_came_back_and_are_left_out_again_are_said_again()
+    {
+        Connections(("notes", "[assistant]"));
+        ConnectionOffer whole = new("notes", [Tool("notes", "find")], null);
+        _servers.Offers["notes"] = whole with { LeftOut = 1 };
+        await StartAsync();
+
+        ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
+        _servers.Offers["notes"] = whole;
+        await AgainAsync(thread, FakeTurn.Reply("Again."));
+        Lines().Count.ShouldBe(1);
+        _servers.Offers["notes"] = whole with { LeftOut = 1 };
+        await AgainAsync(thread, FakeTurn.Reply("Third."));
+
+        const string said = """{"connection":"notes","code":"tools_left_out","tools":1}""";
+        Lines().ShouldBe([said, said]);
+    }
+
+    [Fact]
+    public async Task A_file_problem_that_was_fixed_and_comes_back_is_said_again()
+    {
+        string file = Path.Combine(HomeRoot, ConnectionsFile.FileName);
+        WorkflowFiles.Write(file, "connections: [\n");
+        await StartAsync();
+
+        ThreadId thread = await RunAsync(FakeTurn.Reply("Hi."));
+        Connections(("notes", "[assistant]"));
+        await AgainAsync(thread, FakeTurn.Reply("Again."));
+        Lines().Count.ShouldBe(1);
+        WorkflowFiles.Write(file, "connections: [\n");
+        await AgainAsync(thread, FakeTurn.Reply("Third."));
+
+        const string said = """{"code":"file_problem"}""";
+        Lines().ShouldBe([said, said]);
+    }
+
+    /// <summary>The runtime left out a tool of one connection: what was said of another's still stands, in this turn and the next.</summary>
+    [Fact]
+    public async Task A_tool_the_runtime_did_not_take_leaves_what_was_said_of_another_connection()
+    {
+        Connections(("notes", "[assistant]"), ("mail", "[assistant]"));
+        _servers.Offers["notes"] = new("notes", [Tool("notes", "find")], null) { LeftOut = 2 };
+        _servers.Offers["mail"] = new("mail", [Tool("mail", "send")], null);
+        await StartAsync();
+
+        ThreadId thread = await RunAsync(new FakeTurn().Session()
+            .Host((host, cancellationToken) => host.DropConnectionToolsAsync(["mail__send"], cancellationToken).AsTask()).Emit(new TurnCompleted()));
+        await AgainAsync(thread, FakeTurn.Reply("Again."));
+
+        Lines().ShouldBe(["""{"connection":"notes","code":"tools_left_out","tools":2}""", """{"connection":"mail","code":"tools_left_out","tools":1}"""]);
     }
 
     /// <summary>A turn that did not get the connection learned nothing of its tools: what was said of them still stands.</summary>
@@ -389,61 +442,63 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         _servers.Asked.ShouldBe(["notes", "notes"]);
     }
 
-    // --- calls, until stream C
+    // --- which calls are the turn's
 
-    /// <summary>
-    /// This part is safe alone: whatever the switch says, a call is refused in one fixed sentence and no server is asked. A name that was
-    /// not offered, one that is off included, is refused as any tool that is not granted.
-    /// </summary>
+    /// <summary>A name that was not offered, one that is off included, is refused as any tool that is not granted, and no server is asked.</summary>
     [Fact]
-    public async Task Every_call_is_refused_and_nothing_reaches_a_server()
+    public async Task A_name_that_was_not_offered_is_refused_and_no_server_is_asked()
     {
         Connections(("notes", "[assistant]\n    tools:\n      find: allow\n      send: off"));
-        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "list"), Tool("notes", "send")], null);
+        _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "send")], null);
         await StartAsync();
 
         ThreadId thread = await RunAsync(new FakeTurn().Session()
-            .CallConnection("c1", "notes__find", """{"q":"x"}""", _replies).CallConnection("c2", "notes__list", "{}", _replies)
-            .CallConnection("c3", "notes__send", "{}", _replies).CallConnection("c4", "find", "{}", _replies).CallConnection("c5", "notes__Find", "{}", _replies).Emit(new TurnCompleted()));
+            .CallConnection("c1", "notes__send", "{}", _replies).CallConnection("c2", "find", "{}", _replies).CallConnection("c3", "notes__Find", "{}", _replies).Emit(new TurnCompleted()));
 
-        _replies.ShouldAllBe(reply => reply.IsError && !reply.Allowed);
-        _replies.Select(reply => reply.Text).ShouldBe([Refusal, Refusal, PermissionMessages.NotGranted, PermissionMessages.NotGranted, PermissionMessages.NotGranted]);
-        _servers.Calls.ShouldBe(0);
+        _replies.Count.ShouldBe(3);
+        _replies.ShouldAllBe(reply => reply.IsError && !reply.Allowed && reply.Text == PermissionMessages.NotGranted);
+        _servers.Refusals.ShouldBeEmpty();
         await using ThreadView view = _fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.Items.OfType<ToolCallItem>().Count() == 5);
+        await view.WaitForAsync(seen => seen.Items.OfType<ToolCallItem>().Count() == 3);
         view.Items.OfType<ToolCallItem>().ShouldAllBe(call => call.Status == ToolCallStatus.Denied);
     }
 
     /// <summary>
     /// Infosec over stream B, L-2 and M-1 (ADR 0083, amendment 2, "Always ask me"): a call is decided on the agent whose turn was offered the
-    /// tool, and a tool on Allow asks where the repository wrote the workflow, and so the agent's task. The log's line of the refusal says
-    /// what the decision is given.
+    /// tool, and a tool on Allow asks where the repository wrote the workflow, and so the agent's task.
     /// </summary>
     [Theory]
-    [InlineData("reviewer", null, "Allow", "Home", false)]
-    [InlineData("reviewer", "home", "Allow", "Home", false)]
-    [InlineData("reviewer", "project", "Ask", "Home", true)]
-    [InlineData("shipped", "home", "Allow", "Saffron", false)]
-    [InlineData("shipped", "project", "Ask", "Saffron", true)]
-    [InlineData(null, null, "Allow", "Assistant", false)]
-    public async Task A_projects_workflow_always_asks_and_any_other_call_has_the_files_switch(string? agent, string? workflow, string set, string granted, bool fromProject)
+    [InlineData("reviewer", null, false)]
+    [InlineData("reviewer", "home", false)]
+    [InlineData("reviewer", "project", true)]
+    [InlineData("shipped", "home", false)]
+    [InlineData("shipped", "saffron", false)]
+    [InlineData("shipped", "project", true)]
+    [InlineData(null, null, false)]
+    public async Task A_projects_workflow_always_asks_and_any_other_call_has_the_files_switch(string? agent, string? workflow, bool asks)
     {
         Connections(("notes", "[assistant, home:reviewer, saffron:shipped]\n    tools:\n      find: allow\n      gone: off"));
         _servers.Offers["notes"] = new("notes", [Tool("notes", "find"), Tool("notes", "gone")], null);
         if (workflow is not null)
         {
-            WorkflowFiles.Workflow(workflow == "home" ? HomeRoot : Path.Combine(Project, AppIdentity.ProjectFolderName), "flow", "Flow", agent!);
+            WorkflowFiles.Workflow(workflow == "home" ? HomeRoot : workflow == "saffron" ? _fixture.SaffronRoot! : Path.Combine(Project, AppIdentity.ProjectFolderName), "flow", "Flow", agent!);
         }
 
         await StartAsync();
         FakeTurn turn = new FakeTurn().Session().CallConnection("c1", "notes__find", "{}", _replies);
-        await RunAsync((agent is null ? turn : turn.Emit(new OutputReturned(Done))).Emit(new TurnCompleted()), workflow is null ? agent : "workflow:flow");
-        await _fixture.CloseAsync();
+        _fixture.Provider.Enqueue((agent is null ? turn : turn.Emit(new OutputReturned(Done))).Emit(new TurnCompleted()));
+        ThreadId thread = (await Threads.StartAsync(new ProjectSource(_projectId), "Do it", new Placement(WorkspaceKind.Checkout, null), workflow is null ? agent : "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        if (asks)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, null, Token)).ShouldBe(AnswerResult.Accepted);
+        }
+
+        await view.WaitForStateAsync(ThreadState.Done);
 
         Offered().ShouldBe(["notes__find"]);
-        _replies.ShouldHaveSingleItem().Text.ShouldBe(Refusal);
-        string log = string.Concat(Directory.EnumerateFiles(_fixture.LogDirectory).Select(File.ReadAllText));
-        log.ShouldContain($"\"Switch\":\"{set}\",\"InputCharacters\":2,\"Granted\":\"{granted}\",\"FromProjectWorkflow\":{(fromProject ? "true" : "false")}");
+        _servers.Sent.Count.ShouldBe(asks ? 0 : 1);
     }
 
     // --- hostile text
@@ -458,10 +513,10 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         _servers.Offers["id-" + Mark] = new("id-" + Mark, [], "the server said " + Mark);
         await StartAsync();
 
-        await RunAsync(new FakeTurn().Session().CallConnection("c1", tool.OfferedName, $$"""{"q":"input-{{Mark}}"}""", _replies).Emit(new TurnCompleted()));
+        await RunAsync(new FakeTurn().Session().CallConnection("c1", "not-" + tool.OfferedName, $$"""{"q":"input-{{Mark}}"}""", _replies).Emit(new TurnCompleted()));
         await _fixture.CloseAsync();
 
-        _replies.ShouldHaveSingleItem().Text.ShouldBe(Refusal);
+        _replies.ShouldHaveSingleItem().Text.ShouldBe(PermissionMessages.NotGranted);
         EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
         _fixture.Column("SELECT payload_json FROM event").ShouldNotContain(payload => payload.Contains("Finds " + Mark, StringComparison.Ordinal) || payload.Contains("schema-" + Mark, StringComparison.Ordinal));
         _fixture.Column("SELECT kind FROM event WHERE payload_json LIKE '%" + Mark + "%' ORDER BY seq").ShouldBe(["connection_left_out", "tool_call"]);

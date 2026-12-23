@@ -180,7 +180,8 @@ public enum ToolCallStatus { Running, Succeeded, Failed, Denied, Interrupted, Wa
 public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, AllowedForThread, AllowedByThreadAllowance }
 
 /// <summary>Decides the name's colour: the frames draw reads and writes in ok, commands in warn. The UI never matches a tool name (D-15).</summary>
-public enum ToolKind { File, Command, Other }
+/// <remarks><see cref="Connection"/>: a tool of one of the user's connections (feature 0039).</remarks>
+public enum ToolKind { File, Command, Other, Connection }
 
 /// <summary>One tool call, keyed by the seq of its <c>tool_call</c> event. Its result is not an item: it sets <paramref name="Status"/>.</summary>
 /// <param name="Tool">The tool's name as the runtime gives it; drawn in Geist Mono.</param>
@@ -211,7 +212,11 @@ public sealed record RegistryUse(IReadOnlyList<string> Reached, int ReachedMore,
 
 /// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
 /// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>
-public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated);
+public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated)
+{
+    /// <summary>Feature 0039, AC-19: for a call of a connection's tool, what the agent gave it, as <see cref="Lines"/> are; null for a command.</summary>
+    public IReadOnlyList<string>? Input { get; init; }
+}
 
 /// <summary>What the WsFailed card shows while a thread is Failed. A projection of the last error, not an item (D-11).</summary>
 /// <param name="CanRetry">False for a kind that cannot be retried; the card then offers Open Providers instead.</param>
@@ -238,6 +243,11 @@ public enum ApprovalOfferKind { None, Prefix, Exact, ForThread, Network }
 /// </summary>
 public enum ThreadAllowance { Reading, BuildsAndTests }
 
+/// <summary>A connection's tool the user allowed in a thread (feature 0039, AC-8): that tool of that connection, as it was described then, and nothing else.</summary>
+/// <param name="Tool">The server's own name for the tool: text from outside, to be drawn from <see cref="Shown"/> only.</param>
+/// <param name="Shown">Both names, hidden characters drawn as codes.</param>
+public sealed record ConnectionAllowance(string Connection, string Tool, string Shown);
+
 /// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
 /// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>
 /// <param name="CallSeq">The tool_call's seq: the row that shows "waiting for you".</param>
@@ -262,7 +272,25 @@ public enum ThreadAllowance { Reading, BuildsAndTests }
 public sealed record ApprovalCard(
     long RequestSeq, long CallSeq, string Tool, ToolKind Kind, string Input, string? Reason,
     string RuleSentence, ApprovalOfferKind Offer, string? OfferLabel, int MoreWaiting, string? Workflow = null, RunCommandSource? Source = null,
-    ThreadAllowance? Allowance = null, string? StartFolder = null);
+    ThreadAllowance? Allowance = null, string? StartFolder = null)
+{
+    /// <summary>Feature 0039, AC-7: the call is one of a connection's tool, and <see cref="Input"/> exactly what would be sent; null for any other.</summary>
+    public ConnectionAsk? Connection { get; init; }
+}
+
+/// <summary>
+/// The connection's tool a card asks about (feature 0039, AC-7). The names are the user's and the server's own, hidden characters drawn as
+/// codes: text from outside, never a sentence of Saffron's.
+/// </summary>
+/// <param name="OffersThread">
+/// "Allow this tool in this thread" is offered (<see cref="ApprovalAnswer.AllowForThread"/>): never in a project's workflow, where every call
+/// asks.
+/// </param>
+/// <param name="OffersAccept">
+/// The tool is on Allow but is described in another way than when it was first used so: <see cref="ApprovalAnswer.AlwaysAllow"/> accepts it as
+/// it is now (AC-10).
+/// </param>
+public sealed record ConnectionAsk(string Connection, string Tool, bool OffersThread, bool OffersAccept);
 
 /// <summary>
 /// Where a workflow's <c>run</c> step's command came from (feature 0016, section 6; infosec L-1, final review): the project's
@@ -314,6 +342,8 @@ public sealed record CommandToAccept(string Name, string Line, ProjectCommandOri
 /// it is <see cref="AllowOnce"/>. On a network card, <see cref="AllowOnce"/> is "Run without network".
 /// <see cref="AllowForThread"/> (feature 0031, AC-4): runs it and gives the thread the card's allowance; on a card that offers
 /// none it is <see cref="AllowOnce"/>.
+/// On a connection's card (feature 0039) <see cref="AllowForThread"/> and <see cref="AlwaysAllow"/> are what <see cref="ConnectionAsk"/>
+/// offers, and <see cref="AllowOnce"/> when it doesn't.
 /// </remarks>
 public enum ApprovalAnswer { AllowOnce, AlwaysAllow, Deny, AllowWithNetwork, AllowForThread }
 

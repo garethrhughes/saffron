@@ -13,13 +13,10 @@ namespace Saffron.Core.Threads;
 
 /// <summary>
 /// A turn's connections (feature 0039, stream B; ADR 0083): which its agent was given, their tools as its turn starts, what it goes
-/// without, and the calls it makes of them.
+/// without; its calls are in <c>ThreadEngine.ConnectionCalls.cs</c>.
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    /// <summary>What the agent is told of every call of a connection's tool until calls are decided (stream C). Provisional, DQ-292.</summary>
-    private const string ConnectionCallsNotYet = "Saffron can't use a connection's tools yet. Nothing was sent.";
-
     /// <summary>The user's connections file; null: there is no connection.</summary>
     public ConnectionsStore? ConnectionDefinitions { get; init; }
 
@@ -81,7 +78,13 @@ internal sealed partial class ThreadEngine
         // What was said of a connection's tools stands when the turn learned nothing of them: it was not asked, or it failed.
         HashSet<string> learned = [.. granted.Select(connection => connection.Id).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<string>(), StringComparer.Ordinal)];
         await NoteLeftOutAsync(entry, said => said.Connection is null || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
-        return new ConnectionToolTable(tools, grant, left);
+        await DropStaleAllowancesAsync(entry, read, tools).ConfigureAwait(false);
+        if (!grant.FromProjectWorkflow)
+        {
+            await _seenTools.OfferedAsync(granted, tools, turn.Token).ConfigureAwait(false);
+        }
+
+        return new ConnectionToolTable(tools, grant, left, granted);
     }
 
     /// <summary>The servers' answer; when they fail as a whole, which is Saffron's fault and no server's, each connection is unavailable and the turn goes on.</summary>
@@ -115,6 +118,20 @@ internal sealed partial class ThreadEngine
 
         await NoteLeftOutAsync(entry, said => left.Any(each => string.Equals(each.Connection, said.Connection, StringComparison.Ordinal)), left, stepExecutionId).ConfigureAwait(false);
     }
+
+    /// <summary>What Saffron's database holds of the tools on Allow (AC-10).</summary>
+    private readonly SeenConnectionTools _seenTools = new(store, time);
+
+    private static ConnectionAllowance ShownAllowance(ConnectionToolKey key) => new(key.Connection, key.Tool, ShownName(key));
+
+    /// <summary>The connection and its tool as every row, card and list names them: hidden characters drawn as codes, on one line.</summary>
+    private static string ShownName(ConnectionToolKey key) => OnOneLine(key.Connection) + " · " + OnOneLine(key.Tool);
+
+    private static string OnOneLine(string name) => CommandRules.ForDisplay(name).Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
+
+    /// <summary>Whether the user allowed the tool in the thread, described as it is now. Called under the thread's lock.</summary>
+    private static bool IsAllowedInThread(ThreadEntry entry, ConnectionToolKey key, string definition) =>
+        entry.ConnectionAllowances.TryGetValue(key, out string? allowed) && string.Equals(allowed, definition, StringComparison.Ordinal);
 
     /// <summary>
     /// One line in the thread for each thing the turn goes without. A connection that failed is said every turn: the next may have it. What
@@ -151,31 +168,14 @@ internal sealed partial class ThreadEngine
 
     /// <summary>A call of a connection's tool: only by a name in this turn's table (AC-3), which says what it is; nothing is read out of the name.</summary>
     private ValueTask<CommandReply> CallConnectionToolAsync(ThreadEntry entry, ActiveTurn turn, string stepExecutionId, ConnectionToolTable table, PermissionRequest request, CancellationToken cancellationToken) =>
-        table.Find(request.Tool) is OfferedConnectionTool offered && table.Grant is ConnectionGrant grant
-            ? DecideConnectionCallAsync(entry, turn, stepExecutionId, grant, new ConnectionToolCall(request.CallId, offered.Tool, offered.Switch, request.InputJson), cancellationToken)
+        table.Find(request.Tool) is OfferedConnectionTool offered && table.Grant is not null
+            ? DecideConnectionCallAsync(entry, turn, stepExecutionId, table, new ConnectionToolCall(request.CallId, offered.Tool, request.InputJson), cancellationToken)
             : ValueTask.FromResult(new CommandReply(PermissionMessages.NotGranted, IsError: true, Allowed: false));
-
-    /// <summary>
-    /// The one place a connection's tool is called from: stream C puts the decision, its stored record and then
-    /// <see cref="IConnectionServers.CallAsync"/> here (feature 0039, AC-7 to AC-12). Until then every call is refused, whatever its switch, and
-    /// no server is asked.
-    /// </summary>
-    /// <param name="grant">Whose turn was offered the tool. Never <paramref name="entry"/>'s agent of the moment, which can be the next step's.</param>
-    private ValueTask<CommandReply> DecideConnectionCallAsync(
-        ThreadEntry entry, ActiveTurn turn, string stepExecutionId, ConnectionGrant grant, ConnectionToolCall call, CancellationToken cancellationToken)
-    {
-        // Stream C writes the decision with the first three: a workflow's steps share a turn, so all of them are needed.
-        _ = (entry, turn, stepExecutionId);
-        cancellationToken.ThrowIfCancellationRequested();
-        ConnectionCallRefused(logger, call.Switch, call.InputJson.Length, grant.Agent.Root ?? (object)"Assistant", grant.FromProjectWorkflow);
-        return ValueTask.FromResult(new CommandReply(ConnectionCallsNotYet, IsError: true, Allowed: false));
-    }
 
     /// <summary>What a decision about one call is made on.</summary>
     /// <param name="Tool">The connection, the server's name for the tool, its definition and its version, as offered to this turn.</param>
-    /// <param name="Switch">What the file's meant for this turn as it began (<see cref="ConnectionGrant.Effective"/>); the file can have changed since.</param>
     /// <param name="InputJson">Exactly what the agent gave and what would be sent: a JSON object with no key twice.</param>
-    private sealed record ConnectionToolCall(string CallId, ConnectionTool Tool, ConnectionSwitch Switch, string InputJson)
+    private sealed record ConnectionToolCall(string CallId, ConnectionTool Tool, string InputJson)
     {
         /// <summary>Nothing of the server's or the agent's.</summary>
         public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"ConnectionToolCall ({InputJson.Length} characters of input)");
@@ -187,9 +187,6 @@ internal sealed partial class ThreadEngine
 
     [LoggerMessage(EventId = 1311, Level = LogLevel.Information, Message = "A connection or its tools left out of the turn: {Code}, {Tools} tools")]
     private static partial void ConnectionLeftOutOfTurn(ILogger logger, string code, int tools);
-
-    [LoggerMessage(EventId = 1312, Level = LogLevel.Information, Message = "Connection tool call refused, switch {Switch}, input {InputCharacters} characters, granted to {Granted}, project workflow {FromProjectWorkflow}")]
-    private static partial void ConnectionCallRefused(ILogger logger, ConnectionSwitch @switch, int inputCharacters, object granted, bool fromProjectWorkflow);
 
     [LoggerMessage(EventId = 1313, Level = LogLevel.Warning, Message = "The connections' servers could not be asked: {ExceptionType}")]
     private static partial void ConnectionServersThrew(ILogger logger, string exceptionType);

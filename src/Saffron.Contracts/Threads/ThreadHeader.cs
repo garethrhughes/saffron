@@ -42,6 +42,12 @@ public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> 
     /// longer cover any command, but would come back after a restart; the list says so and offers to try again.
     /// </summary>
     public IReadOnlyList<ThreadAllowance> AllowancesNotSaved { get; init; } = [];
+
+    /// <summary>Feature 0039, AC-8: the connections' tools allowed in the thread, by connection and tool.</summary>
+    public IReadOnlyList<ConnectionAllowance> ConnectionAllowances { get; init; } = [];
+
+    /// <summary>As <see cref="AllowancesNotSaved"/>, for a connection's tool.</summary>
+    public IReadOnlyList<ConnectionAllowance> ConnectionAllowancesNotSaved { get; init; } = [];
 }
 
 public enum ThreadLocationKind { Scratchpad, Project }

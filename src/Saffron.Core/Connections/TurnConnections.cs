@@ -218,12 +218,15 @@ internal sealed class ConnectionToolTable
     private readonly Lock _gate = new();
     private readonly List<OfferedConnectionTool> _tools;
     private readonly IReadOnlyList<ConnectionLeftOut> _leftOut = [];
+    private readonly IReadOnlyList<ConnectionDefinition> _connections = [];
 
     private ConnectionToolTable() => _tools = [];
 
     /// <param name="leftOut">What the turn went without as it began, for the count when the runtime leaves out more.</param>
-    public ConnectionToolTable(IEnumerable<OfferedConnectionTool> tools, ConnectionGrant grant, IReadOnlyList<ConnectionLeftOut>? leftOut = null) =>
-        (_tools, Grant, _leftOut) = ([.. tools.Select(tool => tool with { Switch = grant.Effective(tool.Switch) })], grant, leftOut ?? []);
+    /// <param name="connections">The connections the tools are of, as the file had them when they were offered.</param>
+    public ConnectionToolTable(
+        IEnumerable<OfferedConnectionTool> tools, ConnectionGrant grant, IReadOnlyList<ConnectionLeftOut>? leftOut = null, IReadOnlyList<ConnectionDefinition>? connections = null) =>
+        (_tools, Grant, _leftOut, _connections) = ([.. tools.Select(tool => tool with { Switch = grant.Effective(tool.Switch) })], grant, leftOut ?? [], connections ?? []);
 
     /// <summary>A new table of a turn with no connection, whose agent has no grant.</summary>
     public static ConnectionToolTable None => new();
@@ -242,6 +245,9 @@ internal sealed class ConnectionToolTable
             }
         }
     }
+
+    /// <summary>The connection <paramref name="tool"/> was offered by, as the file had it then.</summary>
+    public ConnectionDefinition? OfferedBy(ConnectionTool tool) => _connections.FirstOrDefault(connection => string.Equals(connection.Id, tool.Connection, StringComparison.Ordinal));
 
     public OfferedConnectionTool? Find(string name)
     {

@@ -32,6 +32,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0031, round 2 (infosec L-4): the line naming the folder the command starts in.</summary>
     public const string CardStartFolderId = "span:card-start-folder";
 
+    /// <summary>Feature 0039, AC-7: the connection and the tool the card asks about.</summary>
+    public const string CardConnectionId = "span:card-connection";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -104,6 +107,13 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _allowanceSpinner = Spinner();
         private readonly ContentButton _allowance;
         private readonly Label _allowanceNote = new();
+
+        // Feature 0039, AC-7, AC-8 and AC-10 (PLACEHOLDER placement): what the card asks to use, over its input, and its two lasting answers.
+        private readonly Label _connection = new() { TextType = TextType.Text };
+        private readonly ActivityIndicator _acceptToolSpinner = Spinner();
+        private readonly ContentButton _acceptTool;
+        private readonly ActivityIndicator _toolInThreadSpinner = Spinner();
+        private readonly ContentButton _toolInThread;
 
         // Feature 0031, round 2 (infosec L-4; PLACEHOLDER placement): where the command starts, under the command, when not the working folder.
         private readonly Label _startFolder = new();
@@ -189,6 +199,14 @@ public sealed partial class TranscriptRowTemplate
             _startFolder.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _startFolder.IsVisible = false;
             DesignId.SetId(_startFolder, CardStartFolderId);
+            _acceptTool = RaisedButton(RunSentences.AllowToolFromNowOn, _acceptToolSpinner);
+            SemanticProperties.SetHint(_acceptTool, RunSentences.ToolFromNowOnGives);
+            _toolInThread = RaisedButton(RunSentences.AllowToolInThread, _toolInThreadSpinner);
+            SemanticProperties.SetHint(_toolInThread, RunSentences.ToolInThreadGives);
+            _connection.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
+            _connection.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            _connection.IsVisible = false;
+            DesignId.SetId(_connection, CardConnectionId);
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
             _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
@@ -199,7 +217,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 Spacing = Metrics.ApprovalCard.ButtonGap,
                 FillerMinWidth = Metrics.ApprovalCard.PausedMinWidth,
-                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _allowance, _deny, _filler },
+                Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _deny, _filler },
             };
 
             _card = new Border
@@ -207,7 +225,7 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _commandBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -256,13 +274,15 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _allowance, _withNetwork, _withoutNetwork, _deny })
+            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork, _deny })
             {
                 button.AcceptsPointerPress = row.AcceptsPointerPress;
             }
 
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
+            _connection.Text = row.ConnectionNames;
+            _connection.IsVisible = row.ConnectionNames.Length > 0;
             _command.Text = row.Command;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _source.Text = row.SourceSentence;
@@ -280,8 +300,12 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetHint(_allowance, row.AllowanceSentence);
             _startFolder.Text = row.StartFolderLine;
             _startFolder.IsVisible = row.StartFolderLine.Length > 0;
-            _allowanceNote.Text = row.AllowanceSentence;
-            _allowanceNote.IsVisible = row.OffersAllowance;
+            _allowanceNote.Text = row.Note;
+            _allowanceNote.IsVisible = row.Note.Length > 0;
+            _acceptTool.IsVisible = row.OffersAcceptTool;
+            _acceptTool.Command = row.AlwaysAllowCommand;
+            _toolInThread.IsVisible = row.OffersToolInThread;
+            _toolInThread.Command = row.AllowForThreadCommand;
             _allowOnce.IsVisible = !row.OffersNetwork;
             _withNetwork.IsVisible = row.OffersNetwork;
             _withoutNetwork.IsVisible = row.OffersNetwork;
@@ -300,15 +324,19 @@ public sealed partial class TranscriptRowTemplate
             _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
             _forThread.IsEnabled = row.IsPending && row.OffersForThread;
             _allowance.IsEnabled = row.IsPending && row.OffersAllowance;
+            _acceptTool.IsEnabled = row.IsPending && row.OffersAcceptTool;
+            _toolInThread.IsEnabled = row.IsPending && row.OffersToolInThread;
             _withNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
             _withoutNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
             _deny.IsEnabled = row.IsPending;
             Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce && !row.OffersNetwork);
             Spin(_withoutNetworkSpinner, row.Pressed == ApprovalAnswer.AllowOnce && row.OffersNetwork);
             Spin(_withNetworkSpinner, row.Pressed == ApprovalAnswer.AllowWithNetwork);
-            Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && !row.OffersForThread);
+            Spin(_alwaysAllowSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && !row.OffersForThread && !row.OffersAcceptTool);
+            Spin(_acceptToolSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersAcceptTool);
+            Spin(_toolInThreadSpinner, row.Pressed == ApprovalAnswer.AllowForThread && row.OffersToolInThread);
             Spin(_forThreadSpinner, row.Pressed == ApprovalAnswer.AlwaysAllow && row.OffersForThread);
-            Spin(_allowanceSpinner, row.Pressed == ApprovalAnswer.AllowForThread);
+            Spin(_allowanceSpinner, row.Pressed == ApprovalAnswer.AllowForThread && !row.OffersToolInThread);
             Spin(_denySpinner, row.Pressed == ApprovalAnswer.Deny);
         }
 

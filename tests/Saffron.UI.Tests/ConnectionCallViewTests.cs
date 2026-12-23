@@ -1,0 +1,209 @@
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui.Controls;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// Feature 0039, AC-7, AC-8, AC-10, AC-18 and AC-19: the card that asks about a connection's tool, the row of a call, and the tools allowed in
+/// a thread. Names, input and answer are text from outside: drawn as they are given, never as Markdown.
+/// </summary>
+public sealed class ConnectionCallViewTests : IDisposable
+{
+    private const string Input = "{\"to\":\"[a](http://x) **b** \\u{202E}\"}";
+
+    private static readonly ComposerChip PermissionChip = new(ComposerChipIds.Permissions, PermissionModes.AskBeforeCommands, IsLiteral: false, HasMenu: false);
+
+    private readonly Harness _harness = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    private static ApprovalCardRow Card(bool thread = true, bool accept = false, string input = Input, List<ApprovalAnswer>? answers = null) => new(
+        new ApprovalCard(5, 4, "mail__send", ToolKind.Connection, input, null, "This connection's tool asks before it is used.", ApprovalOfferKind.None, OfferLabel: null, 0)
+        {
+            Connection = new ConnectionAsk("mail", "send", thread, accept),
+        },
+        (_, answer) =>
+        {
+            answers?.Add(answer);
+            return Task.CompletedTask;
+        });
+
+    private static ToolCallRow Row(ToolCallStatus status, string? tail = null, ToolOutputReader? read = null) =>
+        new(new ToolCallItem(1, "mail__send", ToolKind.Connection, "mail · send", status, tail), GroupPosition.Only, read);
+
+    private static View Bound(TranscriptRow row)
+    {
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+        return view;
+    }
+
+    private static IEnumerable<Element> Tree(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
+
+    private static string?[] Buttons(View view) => [.. Tree(view).OfType<ContentButton>().Where(button => button.IsVisible).Select(SemanticProperties.GetDescription)];
+
+    // --- the card
+
+    [Fact]
+    public void The_card_names_the_connection_and_the_tool_and_shows_the_input_as_text_before_the_buttons()
+    {
+        View view = Bound(Card());
+
+        Label names = Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardConnectionId);
+        (names.Text, names.IsVisible, names.TextType).ShouldBe(("Connection: mail\nTool: send", true, TextType.Text));
+        SelectableLabel input = Tree(view).OfType<SelectableLabel>().Single();
+        (input.Text, input.LineBreakMode).ShouldBe((Input, LineBreakMode.CharacterWrap));
+        Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "The agent wants to use a connection: mail, send");
+        Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == $"Input, {Input.Length} characters");
+    }
+
+    [Theory]
+    [InlineData(true, false, "Allow once|Allow this tool in this thread|Deny")]
+    [InlineData(true, true, "Allow once|Allow from now on|Allow this tool in this thread|Deny")]
+    [InlineData(false, false, "Allow once|Deny")]
+    public void The_buttons_are_what_the_card_offers(bool thread, bool accept, string buttons)
+    {
+        ApprovalCardRow row = Card(thread, accept);
+
+        Buttons(Bound(row)).ShouldBe(buttons.Split('|'));
+        row.ButtonLabels.ShouldBe(buttons.Split('|'));
+        (row.AllowForThreadCommand.CanExecute(null), row.AlwaysAllowCommand.CanExecute(null)).ShouldBe((thread, accept));
+    }
+
+    [Theory]
+    [InlineData("Allow once", ApprovalAnswer.AllowOnce)]
+    [InlineData("Allow from now on", ApprovalAnswer.AlwaysAllow)]
+    [InlineData("Allow this tool in this thread", ApprovalAnswer.AllowForThread)]
+    [InlineData("Deny", ApprovalAnswer.Deny)]
+    public async Task Each_button_gives_its_own_answer_and_spins(string name, ApprovalAnswer answer)
+    {
+        List<ApprovalAnswer> answers = [];
+        View view = Bound(Card(accept: true, answers: answers));
+        ContentButton button = Tree(view).OfType<ContentButton>().Single(button => button.IsVisible && SemanticProperties.GetDescription(button) == name);
+
+        await ((IAsyncRelayCommand)button.Command!).ExecuteAsync(null);
+
+        answers.ShouldBe([answer]);
+        Tree(view).OfType<ActivityIndicator>().Single(spinner => spinner.IsVisible).ShouldBeSameAs(Tree(button).OfType<ActivityIndicator>().Single());
+        Tree(view).OfType<ContentButton>().ShouldAllBe(any => !any.IsEnabled);
+    }
+
+    [Fact]
+    public void The_card_says_what_each_lasting_answer_gives()
+    {
+        Card().Note.ShouldBe("Allow this tool in this thread: any input, until you take it back or the tool changes.");
+        Card(thread: false).Note.ShouldBeEmpty();
+        Card(accept: true).Note.ShouldBe("Allow from now on: accepts the tool as it is described now, in every thread.\nAllow this tool in this thread: any input, until you take it back or the tool changes.");
+    }
+
+    /// <summary>A long input is all there, and the line beside the buttons says there is more above than the window shows.</summary>
+    [Fact]
+    public void A_long_input_is_shown_whole_and_its_length_said_by_the_buttons()
+    {
+        string longest = new('a', 64 * 1024);
+
+        Tree(Bound(Card(input: longest))).OfType<SelectableLabel>().Single().Text.ShouldBe(longest);
+        Card(input: longest).Note.ShouldStartWith("The input is 65,536 characters long. Read all of it before you allow it.\n");
+        Card(input: new string('a', 2000)).Note.ShouldNotContain("characters");
+    }
+
+    [Fact]
+    public void A_view_used_again_for_a_command_shows_nothing_of_the_connection()
+    {
+        View view = Bound(Card(accept: true));
+
+        view.BindingContext = new ApprovalCardRow(new ApprovalCard(6, 5, "run", ToolKind.Command, "ls", null, "Rule.", ApprovalOfferKind.None, null, 0), (_, _) => Task.CompletedTask);
+
+        Buttons(view).ShouldBe(["Allow once", "Deny"]);
+        Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardConnectionId).IsVisible.ShouldBeFalse();
+    }
+
+    // --- the row
+
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded, null, "")]
+    [InlineData(ToolCallStatus.Interrupted, "Cut off. It may have taken effect.", "Cut off. It may have taken effect.")]
+    [InlineData(ToolCallStatus.Failed, "one\ntwo", "one\ntwo")]
+    [InlineData(ToolCallStatus.Refused, "Nothing was sent.", "Nothing was sent.")]
+    public void The_row_shows_the_connection_the_tool_and_how_it_went(ToolCallStatus status, string? tail, string shown)
+    {
+        ToolCallRow row = Row(status, tail);
+
+        (row.Tool, row.Target, row.TailText, row.CanOpen).ShouldBe(("Tool", "mail · send", shown, true));
+        row.AccessibleName.ShouldStartWith("Tool mail · send, ");
+        Tree(Bound(row)).OfType<ContentButton>().Single().IsEnabled.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(ToolCallStatus.Running)]
+    [InlineData(ToolCallStatus.WaitingForYou)]
+    public void A_row_that_is_not_over_does_not_open(ToolCallStatus status) => Row(status).CanOpen.ShouldBeFalse();
+
+    [Fact]
+    public void An_opened_row_has_the_input_and_the_result_as_text()
+    {
+        ToolOutput kept = new(["**two**", "[a](http://x)"], Truncated: false) { Input = [Input] };
+        ToolCallRow row = Row(ToolCallStatus.Succeeded, read: (_, show) => show(ToolCallRow.KeptLines(kept)));
+
+        row.ToggleCommand.Execute(null);
+
+        row.OutputRows.Rows.ShouldBe([new OutputLine("Input", IsNote: true), new OutputLine(Input), new OutputLine("Result", IsNote: true), new OutputLine("**two**"), new OutputLine("[a](http://x)")]);
+        row.OutputDescription.ShouldBe("Input and result of mail · send");
+        row.AccessibleName.ShouldEndWith(", input and result shown");
+    }
+
+    [Fact]
+    public void An_answer_with_no_text_is_said()
+    {
+        ToolCallRow.KeptLines(new ToolOutput([], Truncated: false) { Input = ["{}"] })
+            .ShouldBe([new OutputLine("Input", IsNote: true), new OutputLine("{}"), new OutputLine("Result", IsNote: true), new OutputLine("No output.", IsNote: true)]);
+    }
+
+    // --- allowed in the thread
+
+    [Fact]
+    public async Task A_tool_allowed_in_the_thread_is_listed_and_can_be_taken_back()
+    {
+        ThreadId id = new("t1");
+        ConnectionAllowance send = new("mail", "send", "mail · send"), lost = new("mail", "find", "mail · find");
+        ThreadHeader header = new(id, "Look", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false);
+        ComposerState held = new(SendBlock.None, [PermissionChip]) { Allowances = [ThreadAllowance.Reading], ConnectionAllowances = [send], ConnectionAllowancesNotSaved = [lost] };
+        _harness.World.Threads.AddThread(header, [], held);
+        ThreadViewModel thread = _harness.Ui.Run(() => new ThreadViewModel(_harness.Services, id));
+        string[] listed = _harness.Ui.Run(() =>
+        {
+            thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, [], 1, HasOlder: false, held, Approval: null))]));
+            thread.Composer.Chips.Single().Command!.Execute(null);
+            return thread.Composer.AllowanceList.Shown.Select(item => item.IsSection ? "#" + item.Label : item.Label + "/" + item.Trailing).ToArray();
+        });
+
+        listed.ShouldBe(["#Allowed for this thread", "Reading/Remove", "mail · send/Remove", "#Removal not saved", "mail · find/Try again"]);
+        thread.Composer.AllowanceSummary.ShouldBe("Allowed for this thread: Reading · mail · send");
+        IAsyncRelayCommand remove = _harness.Ui.Run(() => (IAsyncRelayCommand)thread.Composer.AllowanceList.Shown.Single(item => item.Label == "mail · send").Command!);
+        await _harness.Ui.RunAsync(() => remove.ExecuteAsync(null));
+
+        _harness.World.Threads.WithdrawnTools.ShouldBe([(id, send)]);
+        _harness.World.Threads.Withdrawn.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_tool_alone_gives_the_permission_chip_its_list()
+    {
+        ComposerViewModel composer = new(ComposerForm.Reply, _harness.Providers, _ => Task.CompletedTask, () => { });
+        composer.Apply(new ComposerState(SendBlock.None, [PermissionChip]) { ConnectionAllowances = [new ConnectionAllowance("mail", "send", "mail · send")] });
+
+        composer.Chips.Single().HasMenu.ShouldBeTrue();
+        composer.Chips.Single().Command!.Execute(null);
+        composer.IsAllowanceListOpen.ShouldBeTrue();
+
+        composer.Apply(new ComposerState(SendBlock.None, [PermissionChip]));
+        (composer.IsAllowanceListOpen, composer.Chips.Single().HasMenu).ShouldBe((false, false));
+    }
+}

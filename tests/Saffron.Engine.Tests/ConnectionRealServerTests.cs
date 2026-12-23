@@ -14,7 +14,7 @@ using Xunit;
 namespace Saffron.Engine.Tests;
 
 /// <summary>
-/// Feature 0039, stream B, end to end but for the CLI: the user's file, the engine, stream A's servers and its test server as a real
+/// Feature 0039, end to end but for the CLI: the user's file, the engine, stream A's servers and its test server as a real
 /// process. The provider is the fake one.
 /// </summary>
 [SupportedOSPlatform("linux")]
@@ -36,10 +36,11 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
     public ValueTask DisposeAsync() => _fixture.DisposeAsync();
 
     [Fact]
-    public async Task A_servers_tools_are_offered_in_the_turn_and_no_call_reaches_it()
+    public async Task A_servers_tools_are_offered_in_the_turn_and_a_call_is_made_and_answered()
     {
         await File.WriteAllTextAsync(Path.Combine(_signals, "said"), "Reads " + Mark, TestContext.Current.CancellationToken);
         Connection();
+        await File.AppendAllTextAsync(ConnectionsPath, "    tools:\n      echo: allow\n", TestContext.Current.CancellationToken);
         List<CommandReply> replies = [];
         _fixture.Provider.Enqueue(new FakeTurn().Session().CallConnection("c1", "notes__echo", """{"text":"hello"}""", replies).Emit(new TurnCompleted()));
         await _fixture.StartAsync();
@@ -50,10 +51,12 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         IReadOnlyList<OfferedTool> offered = _fixture.Provider.Requests.ShouldHaveSingleItem().ConnectionTools;
         offered.Single(tool => tool.Name == "notes__facts").Description.ShouldBe("Reads " + Mark);
         offered.Single(tool => tool.Name == "notes__echo").InputSchema.GetRawText().ShouldContain("properties");
-        replies.ShouldHaveSingleItem().ShouldBe(new CommandReply("Saffron can't use a connection's tools yet. Nothing was sent.", IsError: true, Allowed: false));
+        CommandReply reply = replies.ShouldHaveSingleItem();
+        (reply.Allowed, reply.IsError).ShouldBe((true, false));
+        reply.Text.ShouldContain("\n```\n{\"text\": \"hello\"}\n```\n");
         string?[] sent = [.. Methods()];
         sent.ShouldContain("tools/list");
-        sent.ShouldNotContain("tools/call");
+        sent.Count(method => method == "tools/call").ShouldBe(1);
         _fixture.Column("SELECT payload_json FROM event").ShouldNotContain(payload => payload.Contains(Mark, StringComparison.Ordinal));
         EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
     }
@@ -106,8 +109,10 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
 
     private void Connection(params string[] words) => ConnectionWith(["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals, .. words]);
 
+    private string ConnectionsPath => Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
+
     private void ConnectionWith(string[] arguments) => WorkflowFiles.Write(
-        Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName),
+        ConnectionsPath,
         $"connections:\n  notes:\n    command: /usr/bin/python3\n    args: {JsonSerializer.Serialize(arguments)}\n    agents: [assistant]\n");
 
     /// <summary>Every message the server was sent.</summary>

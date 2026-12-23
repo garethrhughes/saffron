@@ -130,6 +130,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         // Feature 0031, AC-6: Remove in the permission chip's list withdraws the allowance; the engine's composer state follows.
         Composer.WithdrawAllowance = allowance => Task.Run(() => _services.Threads.WithdrawAllowanceAsync(Id, allowance, CancellationToken.None));
+        Composer.WithdrawConnectionAllowance = allowance => Task.Run(() => _services.Threads.WithdrawConnectionAllowanceAsync(Id, allowance, CancellationToken.None));
         EventLog = new EventLogViewModel(services.Threads, services.Ui, id);
         OpenProvidersCommand = new RelayCommand(services.OpenProviders);
         services.Providers.Changed += OnProvidersChanged;

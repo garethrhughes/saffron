@@ -1,0 +1,59 @@
+{
+ "frame": "The card for a connection's tool (no frame)",
+ "title": "The card for a connection's tool at 1440 by 900.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "span",
+   "label": "card-connection",
+   "x": 343,
+   "y": 330.3,
+   "w": 1058,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 343,
+   "y": 511.3,
+   "w": 93,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Allow from now on",
+   "x": 444,
+   "y": 511.3,
+   "w": 139,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Allow this tool in this thread",
+   "x": 591,
+   "y": 511.3,
+   "w": 197,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 796,
+   "y": 511.3,
+   "w": 58,
+   "h": 32
+  },
+  {
+   "tag": "span",
+   "label": "card-allowance",
+   "x": 343,
+   "y": 466.3,
+   "w": 1058,
+   "h": 35
+  }
+ ]
+}
