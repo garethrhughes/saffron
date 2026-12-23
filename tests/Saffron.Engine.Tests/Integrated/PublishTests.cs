@@ -66,6 +66,28 @@ public sealed class PublishTests : IAsyncDisposable
 
     // AC-1: the stop.
 
+    /// <summary>Issue #67: nothing was pushed or committed, and Retry holds the thread at the step again.</summary>
+    [Fact]
+    public async Task A_stop_that_is_not_saved_fails_the_thread_and_Retry_stops_there_again()
+    {
+        _world.MakeRepository();
+        AddRemote();
+        await _world.StartAsync();
+        _store!.FailWrite = command => command.Ops.OfType<UpdateThreadState>().Any(op => op.Reason == ThreadStateReason.HeldPublish);
+        EnqueueChangeAndPass();
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Failed && seen.Failure is not null);
+
+        (view.Failure!.Kind, view.Failure.CanRetry, view.Header!.PublishStep).ShouldBe((RunErrorKind.StorageFailed, true, null));
+
+        (await _world.Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Header?.PublishStep == "publish");
+        (await Commits.FinishWithoutPublishingAsync(thread, Token)).ShouldBe(SendBlock.None);
+        await WaitForStateAsync(thread, ThreadState.Done);
+        PublishOutcomes().ShouldBe(["failed", "completed"]);
+    }
+
     [Fact]
     public async Task A_workflow_reaching_publish_with_changes_stops_needing_the_user_at_that_step()
     {
@@ -1304,6 +1326,9 @@ public sealed class PublishTests : IAsyncDisposable
     /// <summary>The publish step's completed output as stored, its keys in order.</summary>
     private string PublishOutputOf() =>
         Fixture.Column("SELECT json_extract(payload_json, '$.output') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish'").Single();
+
+    private IReadOnlyList<string> PublishOutcomes() =>
+        Fixture.Column("SELECT json_extract(payload_json, '$.outcome') FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = 'publish' ORDER BY seq");
 
     private async Task<IReadOnlyList<StoredEvent>> EventsAsync(ThreadId thread, string kind) =>
         await Fixture.Store.ReadEventsAfterAsync(thread.Value, 0, 1000, [kind], Token);

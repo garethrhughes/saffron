@@ -1306,11 +1306,11 @@ internal sealed partial class ThreadEngine(
                 {
                     // Feature 0034, AC-8: what command-finder named is kept before the walk goes on to the check before the change.
                     FinderEnd taken = await TakeFoundCommandsAsync(entry, finder, named, executionId).ConfigureAwait(false);
-                    if (taken.Asks is IReadOnlyList<WriteOp> asks)
+                    if (taken.Asks is CardAsked asks)
                     {
                         // AC-7: the cursor moves on to the next step, which waits on the acceptance card, in the same command.
                         ending = true;
-                        await FinishAsync(entry, turn, executionId, taken.End, run.Characters, between: null, asks, asksCard: true).ConfigureAwait(false);
+                        await FinishAsync(entry, turn, executionId, taken.End, run.Characters, asksCard: asks).ConfigureAwait(false);
                         await AfterFoundCommandsStoredAsync(entry).ConfigureAwait(false);
                         return;
                     }
@@ -1355,9 +1355,9 @@ internal sealed partial class ThreadEngine(
         catch (Exception failure) when (!ending)
 #pragma warning restore CA1031
         {
-            // As a restart would end it. An end that throws itself is not tried again: it may be half made.
+            // As a restart would end it. Past the turn's end, whatever throws leaves the thread as it ended.
             LogNotWritten(failure);
-            await FinishAsync(entry, turn, executionId, new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, "turn_threw"), characters: 0).ConfigureAwait(false);
+            await FinishAsync(entry, turn, executionId, new Failed(RunErrorKind.Interrupted, Retryable: true, RetryAfter: null, TurnThrewCode), characters: 0).ConfigureAwait(false);
         }
         finally
         {
@@ -2087,205 +2087,229 @@ internal sealed partial class ThreadEngine(
         await written.ConfigureAwait(false);
     }
 
+    /// <summary>One attempt at a turn's end: what it closes, its rows, where it leaves the workflow and the thread, in one write.</summary>
     /// <param name="between">
     /// For a workflow step that completed and hands off, but whose next step is not begun (feature 0013, review of 4a, item 6,
     /// and infosec I-3): the reason the thread stops with, between the two steps. Null otherwise.
     /// </param>
     /// <param name="asksCard">
     /// Feature 0034, AC-7 and AC-8: a step of Saffron's own that completed and hands off to a step not begun, which waits at
-    /// <c>needs_you</c> (<c>gate</c>) on the acceptance card <paramref name="carried"/> asks; the card is shown once stored.
+    /// <c>needs_you</c> (<c>gate</c>) on this acceptance card, shown once stored.
     /// </param>
-    /// <param name="carried">Writes a refused handoff made that this end must still make (infosec N-5); they go first.</param>
-    private async Task FinishAsync(
+    /// <param name="carried">Writes an end or a handoff that was not made left to this one (infosec N-5); they go first.</param>
+    /// <param name="leaves">The state the store has, when an end that was not made has changed the thread's since; null: the thread's.</param>
+    /// <returns>Null when the turn has ended; else what the end made in its place needs, with memory put back.</returns>
+    private async Task<UnmadeEnd?> MakeEndAsync(
         ThreadEntry entry, ActiveTurn turn, string stepExecutionId, TurnEnd end, int characters, ThreadStateReason? between = null, IReadOnlyList<WriteOp>? carried = null,
-        bool asksCard = false)
+        CardAsked? asksCard = null, ThreadState? leaves = null)
     {
         List<WriteOp> ops = [.. turn.RefusedStart, .. carried ?? []];
+        int startOps = turn.RefusedStart.Count;
+        int closed = ops.Count;
         ValueTask written;
         bool asks;
+        ReturnedItem? returnedItem = null;
+        EndUndo undo;
         OwedNotification owed;
         using (entry.Enter())
         {
-            if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
+            undo = new EndUndo(entry);
+            try
             {
-                // Section 9: the app quit while the agent waited for the user. Not a pause: Failed, with Retry (DQ-42).
-                end = new Failed(RunErrorKind.ClosedWhileWaiting, Retryable: true, RetryAfter: null, "app_exited");
-            }
-
-            // Feature 0016: where a workflow step that completed goes: on to a step, past the end, or a loop's rounds ran out.
-            Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Current: not null } walking ? walking.AfterStep(ended) : null;
-            bool handsOff = between is not null || asksCard;
-            if (walk is { Stop: Workflows.WalkStop.Step } && !handsOff)
-            {
-                // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
-                // going) is never the workflow's end. The cursor stays on it, and Retry runs it again.
-                end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
-                walk = null;
-            }
-
-            // Feature 0016, section 5: a turn that completes while the cursor waits at a gate (a message after the gate's Stop)
-            // ends with the gate asking again.
-            bool asksAgain = walk is null && !handsOff && end is Completed && entry.Workflow is { Current: null, Gate: not null };
-
-            entry.DeniedTails.Clear();
-            entry.SandboxTails.Clear();
-            if (entry.Live is not null)
-            {
-                ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));
-            }
-
-            CloseOpenCalls(entry, stepExecutionId, ops);
-            ThreadState from = entry.State;
-            (string outcome, ThreadState to, ThreadStateReason reason) = end switch
-            {
-                // Feature 0035, AC-1: a publish step holds the thread; its step stays open until the user answers.
-                HeldAtPublish => (HeldOutcome, ThreadState.NeedsYou, ThreadStateReason.HeldPublish),
-                // Feature 0034, AC-7 and AC-8: a step of Saffron's own handed off to a step that waits on the acceptance card.
-                Completed when asksCard => (StepOutcomes.Completed, ThreadState.NeedsYou, ThreadStateReason.Gate),
-                Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
-                Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
-                Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
-                _ => (StepOutcomes.Interrupted, ThreadState.Stopped, ThreadStateReason.Paused),
-            };
-            (to, reason) = walk?.Stop switch
-            {
-                // Feature 0016, section 4: on_exhausted ask waits for the user's answer; fail fails the thread, retryably.
-                Workflows.WalkStop.Ask or Workflows.WalkStop.Held => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
-                Workflows.WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
-                Workflows.WalkStop.Gate => (ThreadState.NeedsYou, ThreadStateReason.Gate),
-                _ => asksAgain ? (ThreadState.NeedsYou, ThreadStateReason.Gate) : (to, reason),
-            };
-            if (end is Failed failed)
-            {
-                StoredEvent error = NewEvent(entry, EventKinds.Error, Error(failed.Kind, failed.Retryable, failed.RetryAfter, failed.Code), stepExecutionId);
-                ops.Add(new AppendEvent(error));
-                Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, failed.Kind, failed.Retryable, failed.RetryAfter)]));
-                LogTurnFailed(logger, failed.Kind, failed.Code);
-                entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls, entry.Agent, failed.Code);
-                Post(entry, new FailureChanged(entry.Failure));
-                if (failed.ForgetSession && entry.Session is not null)
+                if (CloseWaitingRequests(entry, turn, stepExecutionId, ops) && end is Stopped)
                 {
-                    entry.Session = null;
-                    ops.Add(SessionOp(entry, null));
+                    // Section 9: the app quit while the agent waited for the user. Not a pause: Failed, with Retry (DQ-42).
+                    end = new Failed(RunErrorKind.ClosedWhileWaiting, Retryable: true, RetryAfter: null, "app_exited");
                 }
-            }
 
-            StepFinishedPayload ending = end switch
-            {
-                Completed { Returned: JsonElement returned } completedEnd when entry.Agent is not null =>
-                    new StepFinishedPayload(outcome, returned, ReturnedTypes(entry), Skipped: completedEnd.Skipped),
-                Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
-                _ => new StepFinishedPayload(outcome),
-            };
-
-            // A runtime that failed its start-up check may have taken the message before it did.
-            ending = ending with { SessionBegan = end is Failed { Kind: RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted } ? null : NeverBegan(turn) };
-
-            // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
-            StepFinishedPayload finished = WithStep(entry, ending.WithDiff(turn.TakeGivenDiff()));
-            if (end is HeldAtPublish)
-            {
-                // Feature 0035, AC-1: no step_finished yet; the answer writes it under this execution.
-                entry.PublishExecution = stepExecutionId;
-            }
-            else
-            {
-                StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
-                ops.Add(new AppendEvent(stepEnd));
-                if (EventProjection.ReturnedOf(stepEnd.Seq, finished) is ReturnedItem shown)
+                // Feature 0016: where a workflow step that completed goes: on to a step, past the end, or a loop's rounds ran out.
+                Workflows.Walk? walk = end is Completed { Returned: JsonElement ended } && entry.Workflow is { Current: not null } walking ? walking.AfterStep(ended) : null;
+                bool handsOff = between is not null || asksCard is not null;
+                if (walk is { Stop: Workflows.WalkStop.Step } && !handsOff)
                 {
-                    Post(entry, new ItemsAppended([shown]));
+                    // Review of 4a, item 4: a step that completed but did not hand off (its store write failed, or its thread is
+                    // going) is never the workflow's end. The cursor stays on it, and Retry runs it again.
+                    end = new Failed(RunErrorKind.StorageFailed, Retryable: true, RetryAfter: null, StoreWriteFailedCode);
+                    walk = null;
                 }
-            }
 
-            if (entry.Workflow is { Current: WorkflowBlock running } workflow)
-            {
-                // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
-                // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
-                // the next step, which a message begins.
-                if (end is Completed { Returned: JsonElement handed } && handsOff && walk is { Stop: Workflows.WalkStop.Step })
+                // Feature 0016, section 5: a turn that completes while the cursor waits at a gate (a message after the gate's Stop)
+                // ends with the gate asking again.
+                bool asksAgain = walk is null && !handsOff && end is Completed && entry.Workflow is { Current: null, Gate: not null };
+
+                entry.DeniedTails.Clear();
+                entry.SandboxTails.Clear();
+                if (entry.Live is not null)
                 {
-                    // Third re-review of 4a, Major: an open view is told the step handed off, with the rest of this end in
-                    // one batch, as this path posts every row (it shows memory even when the write is refused).
-                    WriteHandOff(entry, workflow, walk, handed, stepExecutionId, ops, out StepHeaderItem? handedOff);
-                    if (handedOff is not null)
+                    ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: end is not Completed));
+                }
+
+                closed = ops.Count;
+                CloseOpenCalls(entry, stepExecutionId, ops);
+                closed = ops.Count;
+                ops.AddRange(asksCard?.Ops ?? []);
+                ThreadState from = leaves ??= entry.State;
+                (string outcome, ThreadState to, ThreadStateReason reason) = end switch
+                {
+                    // Feature 0035, AC-1: a publish step holds the thread; its step stays open until the user answers.
+                    HeldAtPublish => (HeldOutcome, ThreadState.NeedsYou, ThreadStateReason.HeldPublish),
+                    // Feature 0034, AC-7 and AC-8: a step of Saffron's own handed off to a step that waits on the acceptance card.
+                    Completed when asksCard is not null => (StepOutcomes.Completed, ThreadState.NeedsYou, ThreadStateReason.Gate),
+                    Completed when between is ThreadStateReason stopped => (StepOutcomes.Completed, ThreadState.Stopped, stopped),
+                    Completed => (StepOutcomes.Completed, ThreadState.Done, ThreadStateReason.None),
+                    Failed => (StepOutcomes.Failed, ThreadState.Failed, ThreadStateReason.None),
+                    _ => (StepOutcomes.Interrupted, ThreadState.Stopped, ThreadStateReason.Paused),
+                };
+                (to, reason) = walk?.Stop switch
+                {
+                    // Feature 0016, section 4: on_exhausted ask waits for the user's answer; fail fails the thread, retryably.
+                    Workflows.WalkStop.Ask or Workflows.WalkStop.Held => (ThreadState.NeedsYou, ThreadStateReason.RoundsExhausted),
+                    Workflows.WalkStop.Fail => (ThreadState.Failed, ThreadStateReason.None),
+                    Workflows.WalkStop.Gate => (ThreadState.NeedsYou, ThreadStateReason.Gate),
+                    _ => asksAgain ? (ThreadState.NeedsYou, ThreadStateReason.Gate) : (to, reason),
+                };
+
+                // Review of stream B, Minor 1: a question's card is shown only once the store holds it, and what the step returned with it (issue #67).
+                asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish;
+                if (end is Failed failed)
+                {
+                    StoredEvent error = NewEvent(entry, EventKinds.Error, Error(failed.Kind, failed.Retryable, failed.RetryAfter, failed.Code), stepExecutionId);
+                    ops.Add(new AppendEvent(error));
+                    Post(entry, new ItemsAppended([new RunErrorItem(error.Seq, failed.Kind, failed.Retryable, failed.RetryAfter)]));
+                    LogTurnFailed(logger, failed.Kind, failed.Code);
+                    entry.Failure = Card(failed.Kind, failed.Retryable, failed.RetryAfter, entry.FinishedCalls, entry.Agent, failed.Code);
+                    Post(entry, new FailureChanged(entry.Failure));
+                    if (failed.ForgetSession && entry.Session is not null)
                     {
-                        Post(entry, new ItemReplaced(handedOff));
+                        entry.Session = null;
+                        ops.Add(SessionOp(entry, null));
                     }
+                }
+
+                StepFinishedPayload ending = end switch
+                {
+                    Completed { Returned: JsonElement returned } completedEnd when entry.Agent is not null =>
+                        new StepFinishedPayload(outcome, returned, ReturnedTypes(entry), Skipped: completedEnd.Skipped),
+                    Failed { Problems: { } problems } => new StepFinishedPayload(outcome, Problems: problems),
+                    _ => new StepFinishedPayload(outcome),
+                };
+
+                // A runtime that failed its start-up check may have taken the message before it did.
+                ending = ending with { SessionBegan = end is Failed { Kind: RunErrorKind.RuntimeIncompatible or RunErrorKind.RuntimeNotTrusted } ? null : NeverBegan(turn) };
+
+                // Feature 0018, DQ-195: the size of the diff the step was sent, known only once its start snapshot was read.
+                StepFinishedPayload finished = WithStep(entry, ending.WithDiff(turn.TakeGivenDiff()));
+                if (end is HeldAtPublish)
+                {
+                    // Feature 0035, AC-1: no step_finished yet; the answer writes it under this execution.
+                    entry.PublishExecution = stepExecutionId;
                 }
                 else
                 {
-                    // Feature 0016, section 5: a step that goes on to a gate hands off to it.
-                    bool toGate = walk is { Stop: Workflows.WalkStop.Gate };
-                    if (running is AgentBlock)
+                    StoredEvent stepEnd = NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), stepExecutionId);
+                    ops.Add(new AppendEvent(stepEnd));
+                    returnedItem = EventProjection.ReturnedOf(stepEnd.Seq, finished);
+                    if (!asks && returnedItem is not null)
                     {
-                        // Feature 0016: a run or report step has no header; the last agent step's stays as it was drawn.
-                        MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
-                    }
-                    if (end is Completed { Returned: JsonElement output } && walk is not null)
-                    {
-                        // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
-                        workflow.Apply(walk, output);
-                        AppendWalk(entry, walk, stepExecutionId, ops);
-                        MarkLoopEnd(entry, walk.Ended);
-                        if (toGate)
-                        {
-                            HandoffPayload handoff = new(running.Id!, workflow.Gate!.StepId);
-                            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(handoff, EventJson.Default.HandoffPayload), stepExecutionId)));
-                        }
-
-                        ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
-                        if (toGate)
-                        {
-                            EnterGate(entry, workflow, ops);
-                        }
-
-                        if (walk.Stop is Workflows.WalkStop.Ask or Workflows.WalkStop.Held)
-                        {
-                            // Infosec L-1 of streams A and B: the question is stored with the state, so an answer names it.
-                            AskRounds(entry, stepExecutionId, ops);
-                        }
-
-                        if (walk.Stop == Workflows.WalkStop.Fail)
-                        {
-                            Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
-                            LogTurnFailed(logger, RunErrorKind.RoundsExhausted, FailedLoopCode(workflow));
-                            Post(entry, new FailureChanged(entry.Failure));
-                        }
+                        Post(entry, new ItemsAppended([returnedItem]));
                     }
                 }
-            }
 
-            if (asksAgain)
-            {
-                // Review of stream B, M1: the turn's output is the step's latest execution, so the gate shows it, later
-                // steps are given it, and a restart rebuilds it from this step_finished (which names the step).
-                ThreadWorkflow atGate = entry.Workflow!;
-                if (end is Completed { Returned: JsonElement again } && atGate.AtGateAgain is AgentBlock ranAgain)
+                if (entry.Workflow is { Current: WorkflowBlock running } workflow)
                 {
-                    atGate.TakeOutput(ranAgain, again);
+                    // Feature 0013, section 4.2: the last step's end moves the cursor past the end, in the same command; a step
+                    // that did not complete leaves it where it is. One that hands off with the thread stopping moves it on to
+                    // the next step, which a message begins.
+                    if (end is Completed { Returned: JsonElement handed } && handsOff && walk is { Stop: Workflows.WalkStop.Step })
+                    {
+                        // Third re-review of 4a, Major: an open view is told the step handed off, with the rest of this end in
+                        // one batch, as this path posts every row (it shows memory even when the write is refused).
+                        WriteHandOff(entry, workflow, walk, handed, stepExecutionId, ops, out StepHeaderItem? handedOff);
+                        if (handedOff is not null)
+                        {
+                            Post(entry, new ItemReplaced(handedOff));
+                        }
+                    }
+                    else
+                    {
+                        // Feature 0016, section 5: a step that goes on to a gate hands off to it.
+                        bool toGate = walk is { Stop: Workflows.WalkStop.Gate };
+                        if (running is AgentBlock)
+                        {
+                            // Feature 0016: a run or report step has no header; the last agent step's stays as it was drawn.
+                            MarkHeader(entry, end switch { Completed => toGate ? StepOutcome.HandedOff : StepOutcome.Done, Failed => StepOutcome.Failed, _ => StepOutcome.None });
+                        }
+                        if (end is Completed { Returned: JsonElement output } && walk is not null)
+                        {
+                            // Feature 0016: the walk's conditions and skips and the cursor, in the same command as the step's end.
+                            workflow.Apply(walk, output);
+                            AppendWalk(entry, walk, stepExecutionId, ops);
+                            MarkLoopEnd(entry, walk.Ended);
+                            if (toGate)
+                            {
+                                HandoffPayload handoff = new(running.Id!, workflow.Gate!.StepId);
+                                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Handoff, JsonSerializer.Serialize(handoff, EventJson.Default.HandoffPayload), stepExecutionId)));
+                            }
+
+                            ops.Add(new SetWorkflowCursor(entry.Id, workflow.CursorJson()));
+                            if (toGate)
+                            {
+                                EnterGate(entry, workflow, ops);
+                            }
+
+                            if (walk.Stop is Workflows.WalkStop.Ask or Workflows.WalkStop.Held)
+                            {
+                                // Infosec L-1 of streams A and B: the question is stored with the state, so an answer names it.
+                                AskRounds(entry, stepExecutionId, ops);
+                            }
+
+                            if (walk.Stop == Workflows.WalkStop.Fail)
+                            {
+                                Post(entry, new ItemsAppended([FailRoundsExhausted(entry, stepExecutionId, ops)]));
+                                LogTurnFailed(logger, RunErrorKind.RoundsExhausted, FailedLoopCode(workflow));
+                                Post(entry, new FailureChanged(entry.Failure));
+                            }
+                        }
+                    }
                 }
 
-                EnterGate(entry, atGate, ops);
+                if (asksAgain)
+                {
+                    // Review of stream B, M1: the turn's output is the step's latest execution, so the gate shows it, later
+                    // steps are given it, and a restart rebuilds it from this step_finished (which names the step).
+                    ThreadWorkflow atGate = entry.Workflow!;
+                    if (end is Completed { Returned: JsonElement again } && atGate.AtGateAgain is AgentBlock ranAgain)
+                    {
+                        atGate.TakeOutput(ranAgain, again);
+                    }
+
+                    EnterGate(entry, atGate, ops);
+                }
+
+                ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
+                ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
+                entry.State = to;
+                entry.Reason = reason;
+                entry.Turn = null;
+                OweAfterTurnSnapshot(entry, turn);
+                owed = OweNotification(entry);
+
+                entry.QuestionUnsaved = asks;
+                Post(entry, new HeaderChanged(Header(entry)));
+                Post(entry, new ComposerChanged(Composer(entry)));
+                TurnEnded(logger, outcome, characters);
+
+                // The end is whole in memory by now: whatever the store throws as it is given it is one that was not written, below (issue #56).
+                written = QueueOrFail(new WriteCommand(ops, Flush: true));
             }
-
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StateChanged, StateChanged(from, to, reason), stepExecutionId: null)));
-            ops.Add(new UpdateThreadState(entry.Id, to, reason, time.GetUtcNow()));
-            entry.State = to;
-            entry.Reason = reason;
-            entry.Turn = null;
-            OweAfterTurnSnapshot(entry, turn);
-            owed = OweNotification(entry);
-
-            // Review of stream B, Minor 1: a question's card is shown only once the store holds it (below).
-            asks = to == ThreadState.NeedsYou && reason is ThreadStateReason.Gate or ThreadStateReason.RoundsExhausted or ThreadStateReason.HeldPublish;
-            entry.QuestionUnsaved = asks;
-            Post(entry, new HeaderChanged(Header(entry)));
-            Post(entry, new ComposerChanged(Composer(entry)));
-            TurnEnded(logger, outcome, characters);
-
-            // The end is whole in memory by now: whatever the store throws as it is given it is one that was not written, below (issue #56).
-            written = QueueOrFail(new WriteCommand(ops, Flush: true));
+#pragma warning disable CA1031 // Issue #67: whatever throws as the end is made, the thread is not left working with no turn.
+            catch (Exception failure)
+#pragma warning restore CA1031
+            {
+                LogNotWritten(failure);
+                PutBack();
+                return new UnmadeEnd(ops[startOps..closed], leaves ?? entry.State, Threw: true);
+            }
         }
 
         catalog.RowChanged(entry);
@@ -2315,24 +2339,35 @@ internal sealed partial class ThreadEngine(
                     break;
             }
         }
-        catch (Exception failure) when (!turn.EndCommitted || failure is StoreWriteException or InvalidOperationException or ChannelClosedException)
+#pragma warning disable CA1031 // Issue #67: nothing awaits this but the turn itself.
+        catch (Exception failure)
+#pragma warning restore CA1031
         {
-            // The end of the turn could not be written. The thread shows as it is in memory; at the next start
-            // the store still says working, and recovery ends it as failed and retryable.
             LogNotWritten(failure);
-            if (asks)
+            if (!turn.EndCommitted)
             {
-                // The request was never stored: its card is not shown, and no answer can be given to it.
+                DropNotification(entry, owed);
+                if (!asks)
+                {
+                    // The thread shows as it is in memory; at the next start the store still says working, and recovery
+                    // ends it as failed and retryable.
+                    return null;
+                }
+
                 using (entry.Enter())
                 {
-                    entry.GateCard = null;
-                    entry.GateExecution = null;
-                    entry.RoundsRequestSeq = null;
+                    if (entry.Deleted)
+                    {
+                        return null;
+                    }
+
+                    PutBack();
                 }
+
+                return new UnmadeEnd(ops[startOps..closed], leaves!.Value, Threw: false);
             }
 
-            DropNotification(entry, owed);
-            return;
+            // The turn's end is stored; only what is kept about the token is not. Its question is still the user's to answer.
         }
 
         if (asks)
@@ -2341,6 +2376,18 @@ internal sealed partial class ThreadEngine(
             using (entry.Enter())
             {
                 entry.QuestionUnsaved = false;
+                if (returnedItem is not null)
+                {
+                    foreach (ThreadSubscription subscriber in entry.Subscribers)
+                    {
+                        // An observer that subscribed after its seq was given out read the row from the store.
+                        if (subscriber.Watermark < returnedItem.Seq)
+                        {
+                            subscriber.Post([new ItemsAppended([returnedItem])]);
+                        }
+                    }
+                }
+
                 if (!entry.Deleted && RoundsCardOf(entry) is RoundsCard rounds)
                 {
                     Post(entry, new RoundsCardChanged(rounds));
@@ -2360,6 +2407,14 @@ internal sealed partial class ThreadEngine(
         }
 
         await NotifyAsync(entry, owed).ConfigureAwait(false);
+        return null;
+
+        void PutBack()
+        {
+            undo.Apply();
+            asksCard?.Undo();
+            PrepareStep(entry, begins: false, ops: null);
+        }
     }
 
     /// <summary>

@@ -205,3 +205,20 @@ only the fixed text, so the agent never had the message, though the thread shows
 6. Retry answers that the thread is busy when another turn has failed since it read the thread, so two presses never send words twice.
 7. Left open: a message typed instead of Retry goes alone, as in amendment 6; to a step that never had its round, the round's own values are
    not sent with it. Retry after it sends them, unless the step has completed.
+
+## Amendment 8 (accepted on record, 2026-12-23): a question that can't be saved is not asked
+
+Issue #67. A turn that ended by asking the user (a sign-off, a loop's question, the publish stop, the project commands card) and whose save
+the store refused left the thread at Needs you with no card, no Pause and no way on but a restart. Amendment 6's work had already closed
+the same hole for a question asked by an answer, a Retry or a message, and made sure no answer is taken before the question is stored.
+
+1. **The step goes back, and the thread fails there.** The workflow is put back to the step that ran, and the thread ends as Failed
+   (`storage_failed`) with Retry in a second write, as a handoff the store refuses already does. That write also holds what the agent said and
+   did, whose rows were already closed. If it is refused too, the thread still shows Failed with Retry; after a restart, Retry is offered at the same step.
+2. **Retry runs that step again.** What the agent returned was never stored, so it can't be asked about. An agent is told to go on in the
+   same session; a command runs again; the publish step stops again, and nothing was committed or pushed by it. Keeping the answer in memory
+   and asking again without the agent was rejected: a restart would run the step again, so the two would differ.
+3. **An open view is shown what a step returned with the question**, once both are stored.
+4. **An end that throws as it is made** is made again as Failed (`interrupted`, `turn_threw`) with Retry; if that throws too, the thread is
+   shown so and nothing is written. No input is known to cause it. Past the end, an exception leaves the thread as it ended.
+5. A write refused after the question was stored (the token's status) no longer takes the question away.

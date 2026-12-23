@@ -197,7 +197,8 @@ internal sealed partial class ThreadEngine
             return;
         }
 
-        turn.AfterTurn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A turn whose end is made twice (issue #67) owes one: what waits for the first is told.
+        turn.AfterTurn ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         entry.SnapshotTail = turn.AfterTurn.Task;
     }
 

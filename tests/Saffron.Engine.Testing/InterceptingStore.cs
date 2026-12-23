@@ -30,6 +30,9 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// <summary>When set, given the kinds a newest-first read of events asks for: the read waits for the task it returns; null lets it through.</summary>
     public Func<IReadOnlyList<string>, Task?>? HoldRead { get; set; }
 
+    /// <summary>When set, called as a project's commands are read; what it throws, the read throws.</summary>
+    public Action? ReadingProjectCommands { get; set; }
+
     private Action? _heldFlushAwaited;
 
     /// <summary>
@@ -165,7 +168,11 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<IReadOnlyList<Saffron.Core.Projects.ProjectCommand>?> ReadThreadProjectCommandsAsync(string threadId, CancellationToken cancellationToken) => inner.ReadThreadProjectCommandsAsync(threadId, cancellationToken);
 
-    public Task<Saffron.Core.Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken) => inner.ReadProjectCommandsAsync(projectId, cancellationToken);
+    public Task<Saffron.Core.Projects.StoredProjectCommands> ReadProjectCommandsAsync(string projectId, CancellationToken cancellationToken)
+    {
+        ReadingProjectCommands?.Invoke();
+        return inner.ReadProjectCommandsAsync(projectId, cancellationToken);
+    }
 
     public Task<WorkflowThreadRecord?> ReadWorkflowThreadAsync(string threadId, CancellationToken cancellationToken) => inner.ReadWorkflowThreadAsync(threadId, cancellationToken);
 

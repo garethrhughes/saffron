@@ -2,6 +2,8 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Projects;
+using Saffron.Core.Storage;
+using Saffron.Core.Threads;
 using Saffron.Core.Workflows;
 using Saffron.Engine.Testing;
 using Shouldly;
@@ -42,12 +44,14 @@ public sealed class CommandFinderTests : IAsyncDisposable
           - agent: reviewer
         """;
 
-    private readonly EngineFixture _fixture = new();
+    private readonly EngineFixture _fixture;
+    private InterceptingStore? _store;
     private readonly TaskCompletionSource _detected = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string _projectId = string.Empty;
 
     public CommandFinderTests()
     {
+        _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
         _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
         _fixture.Signals.CommandsDetected = () => _detected.TrySetResult();
         Project = Path.Combine(_fixture.Root, "projects", "plain");
@@ -260,6 +264,76 @@ public sealed class CommandFinderTests : IAsyncDisposable
         card.Commands.Select(command => (command.Name, command.Line, command.Origin)).ShouldBe(
             [("build", "exit 0", ProjectCommandOrigin.Agent), ("test", "exit 0", ProjectCommandOrigin.Agent), ("check", "exit 0 && exit 0", ProjectCommandOrigin.Agent)],
             ignoreOrder: true);
+    }
+
+    /// <summary>Issue #67: nothing of what it named is kept, and Retry runs it again.</summary>
+    [Fact]
+    public async Task A_card_that_is_not_saved_fails_the_thread_and_Retry_asks_it()
+    {
+        await StartAndAddAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Found));
+        EnqueueFinderAndSteps(Found);
+        _store!.FailWrite = Asks;
+
+        ThreadId thread = await StartWorkflowAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Failed && seen.Failure is not null);
+
+        (view.Failure!.Kind, view.Failure.CanRetry, view.Gate).ShouldBe((RunErrorKind.StorageFailed, true, null));
+        (await _fixture.Store.ReadProjectCommandsAsync(_projectId, Token)).Commands.ShouldBeEmpty();
+        view.Items.OfType<StepHeaderItem>().Single().Outcome.ShouldBe(StepOutcome.Failed);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await CardAsync(view);
+        Steps().ShouldBe([CommandFinder.StepId, CommandFinder.StepId]);
+        _fixture.Provider.Requests[1].OutputSchema.ShouldBe(_fixture.Provider.Requests[0].OutputSchema);
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+        Steps().ShouldBe([CommandFinder.StepId, CommandFinder.StepId, StartingCheck.StepId, "developer", "tests", "reviewer"]);
+    }
+
+    [Fact]
+    public async Task What_was_named_with_a_card_that_was_not_saved_is_not_used()
+    {
+        await StartAndAddAsync();
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Found));
+        EnqueueFinderAndSteps(NothingFound);
+        _store!.FailWrite = Asks;
+        ThreadId thread = await StartWorkflowAsync();
+        await RunToAsync(thread, ThreadState.Failed);
+
+        (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+
+        Steps().ShouldBe([CommandFinder.StepId, CommandFinder.StepId, "developer", "reviewer"]);
+    }
+
+    /// <summary>Issue #67: past the end of the turn, what throws is no second end: the thread waits on its card.</summary>
+    [Fact]
+    public async Task A_read_that_throws_after_the_card_was_saved_leaves_the_card()
+    {
+        await StartAndAddAsync();
+        EnqueueFinderAndSteps(Found);
+        bool threw = false;
+        _store!.BeforeWrite = command =>
+        {
+            if (Asks(command))
+            {
+                _store.ReadingProjectCommands = () =>
+                {
+                    _store.ReadingProjectCommands = null;
+                    threw = true;
+                    throw new TimeoutException();
+                };
+            }
+        };
+
+        ThreadId thread = await StartWorkflowAsync();
+        await AnswerEveryApprovalAsync(thread, ApprovalAnswer.AllowOnce, ThreadState.Done);
+        await _fixture.CloseAsync();
+
+        threw.ShouldBeTrue();
+        _fixture.Column("SELECT count(*) FROM event WHERE kind = 'error'").ShouldBe(["0"]);
+        _fixture.Column($"SELECT count(*) FROM event WHERE kind = 'step_finished' AND json_extract(payload_json, '$.step') = '{CommandFinder.StepId}'").ShouldBe(["1"]);
     }
 
     [Theory]
@@ -771,6 +845,8 @@ public sealed class CommandFinderTests : IAsyncDisposable
         (await views.MoveNextAsync()).ShouldBeTrue();
         return views.Current;
     }
+
+    private static bool Asks(WriteCommand command) => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Request && op.Event.PayloadJson.Contains("project_commands", StringComparison.Ordinal));
 
     private static string CommandOf(ApprovalCard card) => card.Input;
 

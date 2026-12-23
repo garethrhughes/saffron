@@ -82,6 +82,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A question that can't be saved offers Retry.** When Saffron couldn't save a workflow's question (a full disk, say), the thread said Needs you with no card and no way on but a restart. It now shows Failed with Retry, which runs that step again and asks.
 - **Retry sends a message the agent never got.** When a turn failed before the agent's session began, Retry sent only "Continue from where you stopped". It now sends your message again, once, with any others the agent never had and your note. A workflow step gets what its round is given.
 - **A workflow that asks early survives a restart.** A workflow that waited for you, or ended, before any of its agents had run showed Failed when Saffron was opened again, and its card was gone. The card is there again. Retry there asks again, or resends your message if that failed.
 - **Tags and directives in definition files.** An agent, skill, workflow or `commands.yml` that uses a YAML tag (`!name`) or starts with a `%` directive no longer loads, and says why with its line. Saffron never used either: remove it, or put quotes around the value.
