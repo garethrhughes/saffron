@@ -246,7 +246,11 @@ public enum ThreadAllowance { Reading, BuildsAndTests }
 /// <summary>A connection's tool the user allowed in a thread (feature 0039, AC-8): that tool of that connection, as it was described then, and nothing else.</summary>
 /// <param name="Tool">The server's own name for the tool: text from outside, to be drawn from <see cref="Shown"/> only.</param>
 /// <param name="Shown">Both names, hidden characters drawn as codes.</param>
-public sealed record ConnectionAllowance(string Connection, string Tool, string Shown);
+public sealed record ConnectionAllowance(string Connection, string Tool, string Shown)
+{
+    /// <summary>The project whose connection it is, by its stored id; null for the user's own. Part of which connection it is (feature 0040, AC-22).</summary>
+    public string? ProjectId { get; init; }
+}
 
 /// <summary>What the approval card shows while a call waits for the user (feature 0003, section 6.2). A projection, not an item (D-18).</summary>
 /// <param name="RequestSeq">The request event's seq; passed back with the answer.</param>

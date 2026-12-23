@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Connections;
 using Saffron.Core.Git;
 using Saffron.Core.Permissions;
 using Saffron.Core.Projects;
@@ -291,18 +293,22 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
         ReadRows(
-            "SELECT connection, tool, runs_as, definition, description, schema FROM connection_definition ORDER BY connection, tool", threadId: null,
-            reader => new KeptConnectionDefinition(new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)), cancellationToken);
+            "SELECT scope, connection, tool, runs_as, definition, description, schema FROM connection_definition ORDER BY scope, connection, tool", threadId: null,
+            reader => new KeptConnectionDefinition(ConnectionToolOf(reader, 0), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6)), cancellationToken);
 
     public Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
         ReadRows(
-            "SELECT connection, tool, definition FROM thread_connection_allowance WHERE thread_id = $thread ORDER BY decision_seq, connection, tool", threadId,
-            reader => (new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2)), cancellationToken);
+            "SELECT scope, connection, tool, definition FROM thread_connection_allowance WHERE thread_id = $thread ORDER BY decision_seq, scope, connection, tool", threadId,
+            reader => (ConnectionToolOf(reader, 0), reader.GetString(3)), cancellationToken);
 
     public Task<IReadOnlyList<(long CallSeq, ConnectionToolKey Key)>> ReadConnectionCallsAsync(string threadId, CancellationToken cancellationToken) =>
         ReadRows(
-            "SELECT call_seq, connection, tool FROM thread_connection_call WHERE thread_id = $thread ORDER BY call_seq", threadId,
-            reader => (reader.GetInt64(0), new ConnectionToolKey(reader.GetString(1), reader.GetString(2))), cancellationToken);
+            "SELECT call_seq, scope, connection, tool FROM thread_connection_call WHERE thread_id = $thread ORDER BY call_seq", threadId,
+            reader => (reader.GetInt64(0), ConnectionToolOf(reader, 1)), cancellationToken);
+
+    /// <summary>The scope, connection and tool that begin at column <paramref name="first"/>.</summary>
+    private static ConnectionToolKey ConnectionToolOf(SqliteDataReader reader, int first) =>
+        new(ConnectionScope.Read(reader.GetString(first), reader.GetString(first + 1)), reader.GetString(first + 2));
 
     /// <param name="sql">Fixed text; <c>$thread</c> in it is <paramref name="threadId"/>.</param>
     private Task<IReadOnlyList<T>> ReadRows<T>(string sql, string? threadId, Func<SqliteDataReader, T> row, CancellationToken cancellationToken) => Read<IReadOnlyList<T>>(
@@ -1245,23 +1251,23 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case KeepConnectionDefinition { Kept: var kept } keep:
                 Execute(
                     transaction,
-                    "INSERT INTO connection_definition (connection, tool, runs_as, definition, description, schema, kept_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (connection, tool) DO UPDATE SET runs_as = excluded.runs_as, definition = excluded.definition, description = excluded.description, schema = excluded.schema, kept_at = excluded.kept_at",
-                    kept.Key.Connection, kept.Key.Tool, kept.RunsAs, kept.Definition, kept.Description, kept.Schema, keep.At.ToUnixTimeMilliseconds());
+                    "INSERT INTO connection_definition (scope, connection, tool, runs_as, definition, description, schema, kept_at) VALUES ($a, $b, $c, $d, $e, $f, $g, $h) ON CONFLICT (scope, connection, tool) DO UPDATE SET runs_as = excluded.runs_as, definition = excluded.definition, description = excluded.description, schema = excluded.schema, kept_at = excluded.kept_at",
+                    ConnectionScope.Of(kept.Key.Connection), kept.Key.Connection.Id, kept.Key.Tool, kept.RunsAs, kept.Definition, kept.Description, kept.Schema, keep.At.ToUnixTimeMilliseconds());
                 break;
             case ForgetConnectionDefinition { Key: var gone }:
-                Execute(transaction, "DELETE FROM connection_definition WHERE connection = $a AND tool = $b", gone.Connection, gone.Tool);
+                Execute(transaction, "DELETE FROM connection_definition WHERE scope = $a AND connection = $b AND tool = $c", ConnectionScope.Of(gone.Connection), gone.Connection.Id, gone.Tool);
                 break;
             case GiveConnectionAllowance { Key: var allowed } giving:
                 Execute(
                     transaction,
-                    "INSERT INTO thread_connection_allowance (thread_id, connection, tool, definition, given_at, decision_seq) VALUES ($a, $b, $c, $d, $e, $f) ON CONFLICT (thread_id, connection, tool) DO UPDATE SET definition = excluded.definition, given_at = excluded.given_at, decision_seq = excluded.decision_seq",
-                    giving.ThreadId, allowed.Connection, allowed.Tool, giving.Definition, giving.At.ToUnixTimeMilliseconds(), giving.DecisionSeq);
+                    "INSERT INTO thread_connection_allowance (thread_id, scope, connection, tool, definition, given_at, decision_seq) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (thread_id, scope, connection, tool) DO UPDATE SET definition = excluded.definition, given_at = excluded.given_at, decision_seq = excluded.decision_seq",
+                    giving.ThreadId, ConnectionScope.Of(allowed.Connection), allowed.Connection.Id, allowed.Tool, giving.Definition, giving.At.ToUnixTimeMilliseconds(), giving.DecisionSeq);
                 break;
             case WithdrawConnectionAllowance { Key: var taken } taking:
-                Execute(transaction, "DELETE FROM thread_connection_allowance WHERE thread_id = $a AND connection = $b AND tool = $c", taking.ThreadId, taken.Connection, taken.Tool);
+                Execute(transaction, "DELETE FROM thread_connection_allowance WHERE thread_id = $a AND scope = $b AND connection = $c AND tool = $d", taking.ThreadId, ConnectionScope.Of(taken.Connection), taken.Connection.Id, taken.Tool);
                 break;
             case NoteConnectionCall { Key: var called } noted:
-                Execute(transaction, "INSERT INTO thread_connection_call (thread_id, call_seq, connection, tool) VALUES ($a, $b, $c, $d)", noted.ThreadId, noted.CallSeq, called.Connection, called.Tool);
+                Execute(transaction, "INSERT INTO thread_connection_call (thread_id, call_seq, scope, connection, tool) VALUES ($a, $b, $c, $d, $e)", noted.ThreadId, noted.CallSeq, ConnectionScope.Of(called.Connection), called.Connection.Id, called.Tool);
                 break;
             case ForgetConnectionCall answered:
                 Execute(transaction, "DELETE FROM thread_connection_call WHERE thread_id = $a AND call_seq = $b", answered.ThreadId, answered.CallSeq);

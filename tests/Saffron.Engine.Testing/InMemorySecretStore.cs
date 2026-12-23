@@ -91,21 +91,28 @@ public sealed class InMemorySecretStore : ISecretStore
         return answer;
     }
 
+    /// <summary>Called as a value is given, before the call returns: a test can act while it is on its way.</summary>
+    public Func<Task>? AfterRead { get; set; }
+
     /// <summary>How many times a value was asked for. Asking whether an item exists does not count.</summary>
     public int Reads { get; private set; }
 
-    public Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
+    public async Task<SecretReadResult> GetAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
     {
+        SecretReadResult read;
         lock (_gate)
         {
             Reads++;
-            if (Unavailable(prompt) is SecretStoreProblem problem)
-            {
-                return Task.FromResult<SecretReadResult>(new SecretUnavailable(problem));
-            }
-
-            return Task.FromResult<SecretReadResult>(_items.TryGetValue(key, out string? value) ? new SecretFound(new SecretText(value)) : new SecretNotFound());
+            read = Unavailable(prompt) is SecretStoreProblem problem ? new SecretUnavailable(problem)
+                : _items.TryGetValue(key, out string? value) ? new SecretFound(new SecretText(value)) : new SecretNotFound();
         }
+
+        if (AfterRead is Func<Task> after)
+        {
+            await after().ConfigureAwait(false);
+        }
+
+        return read;
     }
 
     public Task<SecretStoreProblem> SetAsync(SecretKey key, SecretText value, string label, SecretPrompt prompt, CancellationToken cancellationToken)

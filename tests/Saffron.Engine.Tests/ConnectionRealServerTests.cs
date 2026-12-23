@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -59,6 +61,52 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         sent.Count(method => method == "tools/call").ShouldBe(1);
         _fixture.Column("SELECT payload_json FROM event").ShouldNotContain(payload => payload.Contains(Mark, StringComparison.Ordinal));
         EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Feature 0040, AC-13: a value from the page to a server's environment and through a turn. The keychain and that environment are the only
+    /// places that have it: not a file of Saffron's or the user's, the database, a log line, an event, or what the agent was given.
+    /// </summary>
+    [Fact]
+    public async Task A_value_the_user_enters_is_in_the_servers_environment_and_nowhere_else()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The servers are for Linux.");
+        const string canary = "made-up-value-d08c";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Connection();
+        await File.AppendAllTextAsync(ConnectionsPath, "    tools:\n      echo: allow\n", token);
+        List<CommandReply> replies = [];
+        _fixture.Provider.Enqueue(new FakeTurn().Session().CallConnection("c1", "notes__echo", """{"text":"hello"}""", replies).Emit(new TurnCompleted()));
+        await _fixture.StartAsync();
+        IConnectionSettings page = _fixture.Engine.Connections;
+        int pid = 0;
+        await foreach (ConnectionsState state in page.ObserveAsync(token))
+        {
+            ConnectionRow row = state.Groups[0].Connections.ShouldHaveSingleItem();
+            JsonSerializer.Serialize(state).ShouldNotContain(canary);
+            if (row.Values.Count == 0)
+            {
+                (await page.SaveValueAsync(state.Groups[0].Version, row.Ref, "NOTES_KEY", new SecretText(canary), token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+                (await page.RestartAsync(row.Ref, cutOffCalls: false, token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+            }
+            else if (row.ToolsListed)
+            {
+                row.State.ShouldBe(ConnectionRunState.Running);
+                pid = int.Parse(_fixture.Column("SELECT pid FROM live_process").ShouldHaveSingleItem(), System.Globalization.CultureInfo.InvariantCulture);
+                break;
+            }
+        }
+
+        (await File.ReadAllTextAsync($"/proc/{pid}/environ", token)).Split('\0').ShouldContain("NOTES_KEY=" + canary);
+        (await File.ReadAllTextAsync($"/proc/{pid}/cmdline", token)).ShouldNotContain(canary);
+        await _fixture.RunThreadAsync();
+        _fixture.Column("SELECT pid FROM live_process").ShouldBe([pid.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+        await _fixture.CloseAsync();
+
+        replies.ShouldHaveSingleItem().ShouldSatisfyAllConditions(reply => reply.Allowed.ShouldBeTrue(), reply => reply.Text.ShouldNotContain(canary));
+        _fixture.Provider.Requests.ShouldHaveSingleItem().ConnectionTools.Select(tool => tool.ToString()).ShouldNotContain(text => text.Contains(canary));
+        EngineFixture.FilesContaining(_fixture.Root, canary).ShouldBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "NOTES_KEY").ShouldBeEmpty();
     }
 
     [Fact]

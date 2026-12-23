@@ -1,16 +1,9 @@
 using System.Globalization;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Text;
 
 namespace Saffron.Core.Connections;
-
-/// <summary>What the user set a connection's tool to (feature 0039, "The file"). <see cref="Ask"/> is the default, whatever the server says (ADR 0083, point 3).</summary>
-public enum ConnectionSwitch
-{
-    Ask,
-    Off,
-    Allow,
-}
 
 /// <summary>
 /// An agent a connection is granted to, and where it comes from (ADR 0083, point 5): the assistant, Saffron's own agent or the user's.
@@ -26,7 +19,7 @@ public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
 /// <summary>One connection of the user's <c>connections.yml</c>. All of it is the user's text: never logged.</summary>
 /// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>.</param>
 /// <param name="Tools">The switches the file sets, by the server's own name for the tool.</param>
-/// <param name="EnvironmentNames">The names of the values the server needs. Until 6b none can be entered, so a connection with one does not start.</param>
+/// <param name="EnvironmentNames">The names of the values the server needs (<see cref="IConnectionValues"/>): without each of them it does not start.</param>
 public sealed record ConnectionDefinition(
     string Id,
     string Command,
@@ -35,6 +28,12 @@ public sealed record ConnectionDefinition(
     IReadOnlyList<ConnectionAgent> Agents,
     IReadOnlyList<string> EnvironmentNames)
 {
+    /// <summary>The project whose file it is from, by its stored id; null for the user's own.</summary>
+    public string? ProjectId { get; init; }
+
+    /// <summary>Which connection it is: two of the same id in two files are two.</summary>
+    public ConnectionRef Ref => new(ProjectId, Id);
+
     /// <summary>The folders agents can change that the user lets this server be given, as absolute paths (ADR 0083, amendment 1).</summary>
     public IReadOnlyList<string> ProjectFolders { get; init; } = [];
 
@@ -55,6 +54,9 @@ public sealed record ConnectionDefinition(
 
     /// <summary>The same for two that <see cref="RunsAs"/> each other, and for no others. Opaque: a digest, which holds nothing of the file.</summary>
     public string RunsAsDigest() => Digest.Of([Command, Arguments.Count.ToString(CultureInfo.InvariantCulture), .. Arguments, .. EnvironmentNames]);
+
+    /// <summary>What a tool's definition is made with besides its own (feature 0040, AC-22): which connection it is, and how it is run, its values' names included.</summary>
+    public string DefinedBy() => Digest.Of([ConnectionScope.Of(Ref), Id, RunsAsDigest()]);
 }
 
 /// <summary>Why a connection, or the whole file, cannot be used. For the user; never logged.</summary>
@@ -65,6 +67,9 @@ public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
     /// <summary>One connection's name is no name, so the problem has no <see cref="Id"/>, though it is not one of the whole file.</summary>
     public bool IsBadName { get; init; }
 
+    /// <summary>The project whose file it is, by its stored id; null for the user's own.</summary>
+    public string? ProjectId { get; init; }
+
     /// <summary>Why, with each hidden character drawn as U+FFFD: a reason can repeat a little of the file's text.</summary>
     public string Reason { get; init; } = HiddenCharacters.Replace(Reason);
 }
@@ -72,6 +77,9 @@ public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
 /// <summary>The file as it is now.</summary>
 public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connections, IReadOnlyList<ConnectionProblem> Problems)
 {
+    /// <summary>Which content this was: the same only for the same bytes, and another when there was no file. Opaque.</summary>
+    public string Version { get; init; } = string.Empty;
+
     /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
     public bool AgentsCanWrite { get; init; }
 
@@ -80,9 +88,10 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
 
     public static ConnectionsRead Nothing { get; } = new([], []);
 
-    public ConnectionDefinition? Find(string id) => Connections.FirstOrDefault(connection => string.Equals(connection.Id, id, StringComparison.Ordinal));
+    public ConnectionDefinition? Find(ConnectionRef connection) => Connections.FirstOrDefault(each => each.Ref == connection);
 
-    /// <summary>Whether the file says why there is no <paramref name="id"/>: a problem of its own, or one of the whole file.</summary>
-    public bool Explains(string id) => Problems.Any(problem =>
-        problem.Id is null ? !problem.IsBadName : string.Equals(problem.Id, id, StringComparison.Ordinal));
+    /// <summary>Whether the file says why there is no <paramref name="connection"/>: a problem of its own, or one of its whole file.</summary>
+    public bool Explains(ConnectionRef connection) => Problems.Any(problem =>
+        string.Equals(problem.ProjectId, connection.ProjectId, StringComparison.Ordinal)
+        && (problem.Id is null ? !problem.IsBadName : string.Equals(problem.Id, connection.Id, StringComparison.Ordinal)));
 }

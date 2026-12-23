@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Engine.Testing;
 using Saffron.Platform.Linux.Files;
@@ -27,9 +28,9 @@ public sealed class CrashingHost
 
         AgentFolders agents = new(() => []);
         await using McpConnectionServers servers = new(
-            new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), home, agents), agents, new StatxFileIdentityReader().OpenRegularFile, new FakeMarks(), new ProcFsProcessInspector(), new TestAppPaths(data), TimeProvider.System, NullLoggerFactory.Instance),
+            new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), home, agents), new FakeValues(), agents, new StatxFileIdentityReader().OpenRegularFile, new FakeMarks(), new ProcFsProcessInspector(), new TestAppPaths(data), TimeProvider.System, NullLoggerFactory.Instance),
             new Dictionary<string, string> { ["PATH"] = "/usr/bin:/bin" });
-        await servers.OfferAsync([ServersFixture.Id], CancellationToken.None);
+        await servers.OfferAsync([ConnectionRef.User(ServersFixture.Id)], CancellationToken.None);
         await Task.Delay(Timeout.Infinite, TestContext.Current.CancellationToken);
     }
 }

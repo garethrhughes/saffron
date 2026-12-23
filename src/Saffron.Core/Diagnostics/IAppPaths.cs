@@ -70,8 +70,8 @@ public interface IAppPaths
     string ConnectionRoot { get; }
 
     /// <summary>
-    /// The empty folder the server of <paramref name="connectionId"/> is started in, made at each start and deleted when it ends; what
+    /// The empty folder a connection's server is started in, by the one name that is that connection's (<c>ConnectionScope.FolderName</c>), made at each start and deleted when it ends; what
     /// a crash left goes at the next start of the app. Confidential: a server can write what it likes there.
     /// </summary>
-    string ConnectionDirectory(string connectionId);
+    string ConnectionDirectory(string folderName);
 }

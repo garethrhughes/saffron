@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 
@@ -12,12 +13,15 @@ namespace Saffron.Core.Connections;
 /// </summary>
 public interface IConnectionServers : IAsyncDisposable
 {
+    /// <summary>False where no server can be started on this system: then <see cref="RestartAsync"/> does nothing.</summary>
+    bool CanRun { get; }
+
     /// <summary>
-    /// The tools of each of <paramref name="ids"/>, in that order. The file is read again, the servers not running are started, and each is
+    /// The tools of each of <paramref name="connections"/>, in that order. The file is read again, the servers not running are started, and each is
     /// asked for its tools, side by side, for at most <see cref="ConnectionLimits.Offer"/>. A connection that cannot be used has a
     /// <see cref="ConnectionOffer.Problem"/> and no tool; nothing is thrown for it.
     /// </summary>
-    Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken);
 
     /// <summary>
     /// Calls <paramref name="tool"/>, by the server's own name for it, as it was offered under <paramref name="version"/>
@@ -35,14 +39,62 @@ public interface IConnectionServers : IAsyncDisposable
     /// knows of it. Not given one that was refused before that; the result is always returned too.
     /// </param>
     Task<ConnectionCallResult> CallAsync(
-        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
+        ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
+
+    /// <summary>Something of <see cref="Statuses"/> is another now. Raised on any thread, under locks too: a handler returns at once and asks for nothing.</summary>
+    event Action? Changed;
+
+    /// <summary>How the last server of each connection that had one since Saffron started stands.</summary>
+    IReadOnlyList<ConnectionServerStatus> Statuses { get; }
+
+    /// <summary>
+    /// The user pressed Start or Restart (feature 0040, AC-3 and AC-4): ends the server if there is one and, once it is gone, starts another and
+    /// asks for its tools, as an offer does but for the wait: <see cref="Statuses"/> says how that goes. Only this may show the keychain's prompt.
+    /// </summary>
+    /// <returns>False, with nothing done, when a call runs and <paramref name="cutOffCalls"/> is false.</returns>
+    Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user entered a value of the connection's (AC-15), or changed how it is run (AC-29): a server started before takes no further call and
+    /// ends when none runs, and why an earlier one did not start or stopped is no longer said. The tools it listed still are.
+    /// </summary>
+    void ValuesChanged(ConnectionRef connection);
+
+    /// <summary>Why the connection's last server ended is no longer said, if it was <paramref name="code"/>. One that runs is left alone.</summary>
+    void Excuse(ConnectionRef connection, string code);
+
+    /// <summary>Ends the connection's server now, whatever runs in it. Completes once it is gone.</summary>
+    /// <param name="forget">The connection is gone too: nothing of its server is remembered.</param>
+    Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken);
+}
+
+/// <summary>How a connection's server stands. The definition and the listing are the user's and the server's text: never logged.</summary>
+/// <param name="Definition">The connection as the server was started for it.</param>
+/// <param name="Calls">The calls that run or wait in it.</param>
+public sealed record ConnectionServerStatus(ConnectionDefinition Definition, ConnectionServerStage Stage, int Calls)
+{
+    /// <summary>One of <see cref="ConnectionCodes"/>: why it is gone.</summary>
+    public string? Problem { get; init; }
+
+    /// <summary>With <see cref="ConnectionCodes.FolderNotAllowed"/>: every folder the user would have to allow, by its real path.</summary>
+    public IReadOnlyList<string> Folders { get; init; } = [];
+
+    /// <summary>The tools it last listed; or, until it has, those the server before it did when it was run in the same way. Null when nobody has.</summary>
+    public ConnectionOffer? Listed { get; init; }
+}
+
+public enum ConnectionServerStage
+{
+    Starting,
+    Running,
+    Gone,
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
 /// <param name="Problem">One of <see cref="ConnectionCodes"/>; null when the connection is ready.</param>
 /// <param name="LeftOut">How many of the tools the server gave are not offered: past a limit, unreadable, or two with one name.</param>
 /// <param name="Incomplete">The server had more to list than <see cref="ConnectionLimits"/> lets it, and was not asked for the rest.</param>
-public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> Tools, string? Problem, int LeftOut = 0, bool Incomplete = false);
+public sealed record ConnectionOffer(ConnectionRef Connection, IReadOnlyList<ConnectionTool> Tools, string? Problem, int LeftOut = 0, bool Incomplete = false);
 
 /// <summary>
 /// A tool as its server describes it, less its <c>_meta</c>, <c>annotations</c> and title. All of it is text from outside: never logged,
@@ -53,14 +105,14 @@ public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> To
 /// <param name="Description">At most <see cref="ConnectionLimits.DescriptionLength"/> characters; the rest was cut.</param>
 /// <param name="InputSchema">A JSON object of at most <see cref="ConnectionLimits.SchemaBytes"/>. Whether a runtime takes it is not checked here.</param>
 /// <param name="Definition">
-/// The same for as long as the connection's command and arguments and the tool's name, description and schema are: what an allowance for a
+/// The same for as long as the connection, how it is run (its values' names included) and the tool's name, description and schema are: what an allowance for a
 /// thread is tied to. Opaque, and holds none of them.
 /// </param>
 /// <param name="Version">
 /// This definition from this start of the server: what an approval is for, and what a call must give back. Opaque. It does not outlive the
 /// server.
 /// </param>
-public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
+public sealed record ConnectionTool(ConnectionRef Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
 {
     /// <summary>The server's own text as it came, hidden characters included: for the user, on a card. <see cref="Description"/> is what the model gets.</summary>
     public string ServerDescription { get => field ?? Description; init; }
@@ -109,7 +161,7 @@ public static class ConnectionCodes
     /// <summary>The file has a problem that takes this connection out (<see cref="ConnectionsRead.Problems"/> says which).</summary>
     public const string FileProblem = "file_problem";
 
-    /// <summary>The connection lists values under <c>env</c>, which cannot be entered yet (6b).</summary>
+    /// <summary>A value the connection lists is missing, was entered for another way of running, or can't be read from the keychain (feature 0040, AC-14). It was not started.</summary>
     public const string NeedsValues = "needs_values";
 
     /// <summary>No such program at the path, or on the user's <c>PATH</c>, that can be run.</summary>
@@ -175,6 +227,12 @@ public static class ConnectionCodes
     /// </summary>
     public const string FolderMayBeCode = "folder_may_be_code";
 
+    /// <summary>
+    /// A value leads into a project, a worktree or a Scratchpad. What the program does with a value can't be told, so it is taken as code
+    /// (feature 0040, AC-16). The user cannot allow it. It was not started.
+    /// </summary>
+    public const string ValueMayBeCode = "value_may_be_code";
+
     /// <summary>The server sent JSON nested deeper than can be read, and was ended: which call it answered can't be told.</summary>
     public const string MessageTooDeep = "message_too_deep";
 
@@ -193,7 +251,7 @@ public static class ConnectionCodes
         Unavailable => "Connections don't run here, or Saffron is closing.",
         Unknown => "The connections file has no such connection.",
         FileProblem => "The connections file has a problem, so this connection isn't used.",
-        NeedsValues => "This connection needs values Saffron can't keep yet.",
+        NeedsValues => "It needs a value Saffron doesn't have, or can't read from the keychain. Look at it on the Connections page. It wasn't started.",
         CommandNotFound => "Its program wasn't found, or can't be run.",
         NotStarted => "Its program didn't start.",
         NotRecorded => "Saffron couldn't keep track of its program, so it was ended.",
@@ -209,8 +267,9 @@ public static class ConnectionCodes
         NotAllowed => "It is no longer allowed. Nothing was sent.",
         CutOff => "Another call of this tool was cut off and may have taken effect. Check before you ask for it again. This call was not sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
-        FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
+        FolderNotAllowed => $"It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. {ConnectionWords.FolderRisk} Allow it on the Connections page, or add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",
+        ValueMayBeCode => "One of its values leads into a project, a worktree or a Scratchpad, where agents can change files without asking. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
         TimedOut => "It took too long. It was told to stop.",
@@ -218,9 +277,9 @@ public static class ConnectionCodes
     };
 }
 
-/// <summary>What Core gives the servers: the file, the record for the start-up sweep, and the process facts it ends trees with.</summary>
+/// <summary>What Core gives the servers: the file, the values, the record for the start-up sweep, and the process facts it ends trees with.</summary>
 public sealed record ConnectionHost(
-    ConnectionsStore Definitions, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
+    ConnectionsStore Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
 
 /// <summary>
 /// The record of a server's process that may outlive the app (feature 0039, AC-13; ADR 0025, point 9): in the same table as a runtime's,
@@ -237,15 +296,37 @@ public interface IConnectionProcessMarks
 /// <summary>Where no head gives servers (Windows and macOS until slice 9): every connection is refused and nothing starts.</summary>
 public sealed class UnavailableConnectionServers : IConnectionServers
 {
-    public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken)
+    public bool CanRun => false;
+
+    public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(ids);
-        return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. ids.Select(id => new ConnectionOffer(id, [], ConnectionCodes.Unavailable))]);
+        ArgumentNullException.ThrowIfNull(connections);
+        return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. connections.Select(connection => new ConnectionOffer(connection, [], ConnectionCodes.Unavailable))]);
     }
 
     public Task<ConnectionCallResult> CallAsync(
-        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
+        ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+
+    public event Action? Changed
+    {
+        add { }
+        remove { }
+    }
+
+    public IReadOnlyList<ConnectionServerStatus> Statuses => [];
+
+    public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => Task.FromResult(true);
+
+    public void ValuesChanged(ConnectionRef connection)
+    {
+    }
+
+    public void Excuse(ConnectionRef connection, string code)
+    {
+    }
+
+    public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

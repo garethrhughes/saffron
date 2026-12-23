@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Commands;
@@ -50,7 +51,7 @@ internal sealed partial class ThreadEngine
         {
             ToolStanding standing = await StandingAsync(table, call.Tool, either.Token).ConfigureAwait(false);
             ConnectionToolChange? changed = standing is { Refusal: null, Switch: ConnectionSwitch.Allow, Connection: ConnectionDefinition connection }
-                ? await _seenTools.ChangeAsync(connection, call.Tool, either.Token).ConfigureAwait(false)
+                ? await _seenTools.ChangeAsync(connection, call.Tool, ConnectionDefinitions!.ReadAsync, either.Token).ConfigureAwait(false)
                 : null;
             (LetThrough? through, string? refusal) = await LetThroughAsync(entry, turn, stepExecutionId, table, call, standing, changed, cancellationToken).ConfigureAwait(false);
             if (through is not LetThrough by)
@@ -171,7 +172,7 @@ internal sealed partial class ThreadEngine
 
                 entry.ConnectionStarts.Remove(call.CallId);
                 List<WriteOp> ops = [];
-                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection);
+                OpenToolCall open = OpenCallFromRequest(entry, stepExecutionId, request, blob, ops, connection: key.Connection.Id);
                 bool cutOff = entry.CutOffConnectionCalls.ContainsValue(key);
                 string by = PermissionBy.Fixed;
                 if (standing.Refusal is string code)
@@ -207,7 +208,7 @@ internal sealed partial class ThreadEngine
                     ApprovalCard card = new(
                         asked.Seq, open.Seq, request.Tool, open.Kind, shown, Reason: null, PermissionRules.ConnectionSentence(cutOff, changed, inProjectWorkflow), ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                     {
-                        Connection = new ConnectionAsk(OnOneLine(key.Connection), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
+                        Connection = new ConnectionAsk(OnOneLine(key.Connection.Id), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
                         {
                             // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
                             Description = accepts is null ? null : ServerText.ForCard(call.Tool.ServerDescription),
@@ -445,7 +446,7 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             ConnectionToolKey[] stale = [.. entry.ConnectionAllowances.Where(held =>
-                (read.Problems.Count == 0 && read.Find(held.Key.Connection) is null)
+                (held.Key.Connection.IsUsers && read.Problems.Count == 0 && read.Find(held.Key.Connection) is null)
                 || tools.Any(tool => SeenConnectionTools.KeyOf(tool.Tool) == held.Key && !string.Equals(tool.Tool.Definition, held.Value, StringComparison.Ordinal))).Select(held => held.Key)];
             if (stale.Length == 0)
             {
@@ -472,7 +473,7 @@ internal sealed partial class ThreadEngine
             return false;
         }
 
-        ConnectionToolKey key = new(allowance.Connection, allowance.Tool);
+        ConnectionToolKey key = new(new ConnectionRef(allowance.ProjectId, allowance.Connection), allowance.Tool);
         using (entry.Enter())
         {
             if (entry.Deleted || (!entry.ConnectionAllowances.Remove(key) && !entry.ConnectionAllowancesNotSaved.Contains(key)))
@@ -523,6 +524,31 @@ internal sealed partial class ThreadEngine
         async Task<string> BlobAsync(StoredEvent from) => from.BlobRef is string hash ? await blobs.ReadAsync(threadId, hash, cancellationToken).ConfigureAwait(false) ?? string.Empty : string.Empty;
     }
 
+    /// <summary>
+    /// Feature 0040, AC-5: the user removed <paramref name="connection"/>, so nothing is kept of its tools and no thread allows one. False when the
+    /// store did not take all of it: what is left is dropped at the next start, or by the thread's next turn.
+    /// </summary>
+    public async Task<bool> ForgetConnectionAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    {
+        bool saved = true;
+        foreach (ThreadEntry entry in catalog.All())
+        {
+            ConnectionToolKey[] held;
+            using (entry.Enter())
+            {
+                held = [.. entry.ConnectionAllowances.Keys.Concat(entry.ConnectionAllowancesNotSaved).Where(key => key.Connection == connection).Distinct()];
+            }
+
+            foreach (ConnectionToolKey key in held)
+            {
+                saved &= await WithdrawConnectionAllowanceAsync(new ThreadId(entry.Id), ShownAllowance(key), cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await _seenTools.ForgetAsync(connection, cancellationToken).ConfigureAwait(false);
+        return saved;
+    }
+
     /// <summary>At start: a tool's description is not kept for longer than its connection (AC-10). A file that can't be read says nothing of what is gone.</summary>
     private async Task ForgetGoneConnectionsAsync(CancellationToken cancellationToken)
     {
@@ -533,7 +559,7 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            await _seenTools.KeepOnlyAsync([.. read.Connections.Select(connection => connection.Id)], cancellationToken).ConfigureAwait(false);
+            await _seenTools.KeepOnlyAsync(projectId: null, [.. read.Connections.Select(connection => connection.Ref)], cancellationToken).ConfigureAwait(false);
         }
         catch (StoreWriteException refused)
         {

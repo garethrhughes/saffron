@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
@@ -76,12 +77,12 @@ internal sealed partial class ThreadEngine
         }
 
         // What was said of a connection's tools stands when the turn learned nothing of them: it was not asked, or it failed.
-        HashSet<string> learned = [.. granted.Select(connection => connection.Id).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<string>(), StringComparer.Ordinal)];
+        HashSet<ConnectionRef> learned = [.. granted.Select(connection => connection.Ref).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<ConnectionRef>())];
         await NoteLeftOutAsync(entry, said => said.Connection is null || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
         await DropStaleAllowancesAsync(entry, read, tools).ConfigureAwait(false);
         if (!grant.FromProjectWorkflow)
         {
-            await _seenTools.OfferedAsync(granted, tools, turn.Token).ConfigureAwait(false);
+            await _seenTools.OfferedAsync(granted, tools, definitions.ReadAsync, turn.Token).ConfigureAwait(false);
         }
 
         return new ConnectionToolTable(tools, grant, left, granted);
@@ -92,14 +93,14 @@ internal sealed partial class ThreadEngine
     {
         try
         {
-            return await ConnectionServers.OfferAsync([.. granted.Select(connection => connection.Id)], stop).ConfigureAwait(false);
+            return await ConnectionServers.OfferAsync([.. granted.Select(connection => connection.Ref)], stop).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Whatever it was, a connection that cannot be used never stops a turn (AC-4); only the turn's own end does.
         catch (Exception failure) when (failure is not OperationCanceledException || !stop.IsCancellationRequested)
 #pragma warning restore CA1031
         {
             ConnectionServersThrew(logger, failure.GetType().Name);
-            return [.. granted.Select(connection => new ConnectionOffer(connection.Id, [], ConnectionCodes.Unavailable))];
+            return [.. granted.Select(connection => new ConnectionOffer(connection.Ref, [], ConnectionCodes.Unavailable))];
         }
     }
 
@@ -116,16 +117,19 @@ internal sealed partial class ThreadEngine
             entry.ConnectionToolsNotTaken.UnionWith(dropped.Select(ConnectionToolNotTaken.Of));
         }
 
-        await NoteLeftOutAsync(entry, said => left.Any(each => string.Equals(each.Connection, said.Connection, StringComparison.Ordinal)), left, stepExecutionId).ConfigureAwait(false);
+        await NoteLeftOutAsync(entry, said => left.Any(each => each.Connection == said.Connection), left, stepExecutionId).ConfigureAwait(false);
     }
+
+    /// <summary>What Saffron's database holds of the tools on Allow, for the page's changes too (feature 0040, AC-29 and AC-30).</summary>
+    internal SeenConnectionTools SeenTools => _seenTools;
 
     /// <summary>What Saffron's database holds of the tools on Allow (AC-10).</summary>
     private readonly SeenConnectionTools _seenTools = new(store, time);
 
-    private static ConnectionAllowance ShownAllowance(ConnectionToolKey key) => new(key.Connection, key.Tool, ShownName(key));
+    private static ConnectionAllowance ShownAllowance(ConnectionToolKey key) => new(key.Connection.Id, key.Tool, ShownName(key)) { ProjectId = key.Connection.ProjectId };
 
     /// <summary>The connection and its tool as every row, card and list names them: hidden characters drawn as codes, on one line.</summary>
-    private static string ShownName(ConnectionToolKey key) => OnOneLine(key.Connection) + " · " + OnOneLine(key.Tool);
+    private static string ShownName(ConnectionToolKey key) => OnOneLine(key.Connection.Id) + " · " + OnOneLine(key.Tool);
 
     private static string OnOneLine(string name) => CommandRules.ForDisplay(name).Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
 
@@ -154,7 +158,7 @@ internal sealed partial class ThreadEngine
             List<StoredEvent> events = [];
             foreach (ConnectionLeftOut each in said)
             {
-                ConnectionLeftOutPayload payload = new(each.Connection, each.Code, each.Tools == 0 ? null : each.Tools);
+                ConnectionLeftOutPayload payload = new(each.Connection?.Id, each.Code, each.Tools == 0 ? null : each.Tools);
                 events.Add(NewEvent(entry, EventKinds.ConnectionLeftOut, JsonSerializer.Serialize(payload, EventJson.Default.ConnectionLeftOutPayload), stepExecutionId));
                 ConnectionLeftOutOfTurn(logger, each.Code, each.Tools);
             }

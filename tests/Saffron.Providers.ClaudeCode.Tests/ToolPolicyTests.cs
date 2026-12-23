@@ -54,6 +54,15 @@ public sealed class ToolPolicyTests
     public void A_file_tool_without_a_string_path_is_outside(string tool, string inputJson) =>
         Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
 
+    /// <summary>Feature 0040, AC-13: a connection's values are in its server's environment, which the user's other programs can read there. An agent can't.</summary>
+    [Theory]
+    [InlineData("Read", """{"file_path":"/proc/4242/environ"}""")]
+    [InlineData("Read", """{"file_path":"/proc/self/../4242/environ"}""")]
+    [InlineData("Grep", """{"pattern":"TOKEN","path":"/proc/4242"}""")]
+    [InlineData("Glob", """{"pattern":"/proc/*/environ"}""")]
+    public void The_environment_of_another_process_is_outside(string tool, string inputJson) =>
+        Verdict(tool, inputJson).ShouldBe(ToolVerdict.OutsideFolder);
+
     /// <summary>Infosec N4 of the second round: a Grep or Glob whose <c>path</c> is there but not a string names no folder that can be checked.</summary>
     [Theory]
     [InlineData("Grep", """{"pattern":"x","path":5}""")]

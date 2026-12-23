@@ -180,7 +180,7 @@ public sealed partial class GitArgumentsTests
     {
         string program = File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "Program.cs"));
         int main = program.IndexOf("public static int Main(string[] args)", StringComparison.Ordinal);
-        int limit = program.IndexOf("CoreFileLimit.SetToZero();", StringComparison.Ordinal);
+        int limit = program.IndexOf("CoreFileLimit.SetToLeast();", StringComparison.Ordinal);
 
         main.ShouldBeGreaterThan(0);
         limit.ShouldBeGreaterThan(main);
@@ -188,7 +188,7 @@ public sealed partial class GitArgumentsTests
         between.Count(character => character == ';').ShouldBe(0, "no statement runs in Main before the limit is set");
 
         // Infosec F-8: what the call answered is kept, and said in the log once there is one.
-        program.ShouldContain("CoreFileLimitSet = CoreFileLimit.SetToZero();");
+        program.ShouldContain("CoreFileLimitSet = CoreFileLimit.SetToLeast();");
         File.ReadAllText(RepositoryRoot.Combine("src", "Saffron.App.Linux", "AppLifetime.cs")).ShouldContain("CoreFileLimit.Report(Program.CoreFileLimitSet, logger);");
     }
 

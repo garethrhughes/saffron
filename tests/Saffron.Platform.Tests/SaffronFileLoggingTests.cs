@@ -211,7 +211,7 @@ internal sealed record FixedPaths(string DataDirectory) : IAppPaths
 
     public string ConnectionRoot => Path.Combine(DataDirectory, "connections");
 
-    public string ConnectionDirectory(string connectionId) => Path.Combine(ConnectionRoot, connectionId);
+    public string ConnectionDirectory(string folderName) => Path.Combine(ConnectionRoot, folderName);
 }
 
 internal static partial class TestLog

@@ -1,3 +1,4 @@
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Git;
 using Saffron.Core.Permissions;
@@ -81,13 +82,15 @@ public sealed record GiveThreadAllowance(string ThreadId, Contracts.Threads.Thre
 public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance) : WriteOp;
 
 /// <summary>A connection's tool by the user's name for the connection and the server's for the tool (feature 0039). The second is a server's text: never logged.</summary>
-public sealed record ConnectionToolKey(string Connection, string Tool)
+public sealed record ConnectionToolKey(ConnectionRef Connection, string Tool)
 {
     /// <summary>Nothing of the user's or the server's.</summary>
     public override string ToString() => nameof(ConnectionToolKey);
 }
 
 /// <summary>A row of <c>connection_definition</c> (feature 0039, AC-10): the digests of a tool as it was first seen on Allow, or accepted since, and of its connection's command.</summary>
+/// <param name="RunsAs">"-" while the page's change of its connection is under way (feature 0040): for whichever command the file has, and never equal to a listed tool.</param>
+/// <param name="Definition">Empty when the digests of its parts are all that is known (feature 0040, AC-29 and AC-30), and are what is compared.</param>
 /// <param name="Description">A digest of the server's description, and <paramref name="Schema"/> one of what the tool takes: which of the two changed.</param>
 public sealed record KeptConnectionDefinition(ConnectionToolKey Key, string RunsAs, string Definition, string Description, string Schema);
 

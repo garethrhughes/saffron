@@ -143,7 +143,8 @@ Names such as `GITHUB_TOKEN` and `GOOGLE_API_KEY` are allowed, and a test says s
 - `Saffron.Core/Connections`: a `ConnectionSettings` service, the only way the UI changes a connection; the project file's store and
   acceptance; the values (`ISecretStore`, one new kind). `Saffron.Yaml` finds a connection's lines; the edit itself is Core's.
 - `Saffron.Contracts`: snapshots and commands. No value travels back to the UI, in any type.
-- `Saffron.Storage.Sqlite`: migration 0018 (accepted contents, a project connection's switches and grants, grants to project agents).
+- `Saffron.Storage.Sqlite`: migration 0018 (the scope of what 6a keeps, stream A); 0019 (accepted contents, a project connection's switches
+  and grants, grants to project agents, stream C).
 - `Saffron.UI/Settings`: the page. `Saffron.Mcp`: values in the environment; a server's key becomes scope and id, not id alone.
 
 ## Streams
@@ -196,3 +197,38 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
 **Known limit:** another program's change to the user's file between Saffron's last compare and the move is lost.
 
 **For stream C to confirm:** whether a repository's skill can take the place of one that a user's own agent carries.
+
+## As built: stream A
+
+2026-12-23. The page's side is `IConnectionSettings` (`Saffron.Contracts/Connections`), built by `ConnectionSettingsService` in Core and given by
+`SaffronEngine.Connections`. `ConnectionsFileEdit` changes the text, `ConnectionsStore` writes it, `ConnectionValues` keeps the values.
+
+- **The edit** (AC-9 to AC-11). It sets tools, agents, value names, folders, the command and its arguments, and adds or removes a connection. Of the arguments
+  only the lines that differ change, so a comment beside another stays. Left alone, with a reason: anything but white space beside a `{}` that would go, a file with a byte-order mark, an explicit `?` key, a switch
+  written over several lines, a comment between items inside brackets. What a crash leaves of a change (`.connections-<32 hex>`) is cleared at the next start. A written file is for the user only (0600), whatever it was; a hard link to it is broken.
+- **The values** (AC-12 to AC-16). One keychain item each, kind `connection-value`, id `<scope>/<connection>/<name>`; a setting in the database says that there is one,
+  the digest of the way of running it was entered for, and whether its deletion is still owed. Only what that list has is looked for. Its label in the keychain names the connection and
+  the value, which a keychain can show while locked. At most 16,384 characters. A change of names made on the page carries the other values with it; one
+  made in the file does not. A new name's value is kept before the name is written, and goes again if the name isn't; a name goes from the file before its value is
+  deleted. A record that can't be read is listed by its key, or counted in the log (1308).
+- **Another command** (AC-29). Switches and agents stay. Each tool on Allow asks once, values wait, and **the allowed folders go**: they were allowed for the program it
+  was (ADR 0083, amendment 1, asks for each folder and connection; the criterion doesn't say it). `ConnectionRow.CanEditCommand` is false when the command or an argument has a
+  character that isn't drawn as it is, a line break too: that one is changed in the file, and a new one is not accepted. A running call may end first, as with Replace. Taking back a folder ends a server that was started with it at once.
+- **Allow is for what was shown** (AC-30). `SetToolAsync` takes the row's `Definition`. When the server lists another by then, or none was shown, the next call asks. While the
+  file is written, the tools are kept as ones nobody has seen, whichever command the file has: were Saffron to end then, or the database to refuse the last write, the next call asks. An old card's
+  answer counts only if the file still runs the connection as it did then; it is stored just after the decision, so a crash between the two asks once more. A turn that began before a change takes nothing of it away.
+- **Two presses.** `ConnectionChange.Version` is the file's version after Saffron's own change; the page goes on from it without waiting for the next state. It is null when the change left the file alone or failed.
+- **After a locked keychain is unlocked** a row no longer says that its server failed for lack of a value: on **Look again**, when the page opens, and at the next look while it is open.
+- **A new code**, `value_may_be_code`: a value leads into a folder agents can change. Nothing is offered for it.
+- **The last look** is `McpConnectionServers.LastLookAsync`, which every start passes with its values in hand. Stream C's acceptance goes there (AC-20).
+- **A crash** (AC-13). With the core limit at 0 the crash handler still ran, and put the dead server's environment in the system's journal: seen here with a made-up
+  value. The kernel does not start a handler it pipes to when the limit is exactly 1 (`coredump_pipe` in `fs/coredump.c`; the manual page doesn't say so), so
+  Saffron sets 1 for itself and all it starts. `ServerCrashTests` tries it by hand on a machine with systemd-coredump. **Known limit:** a handler reached by a socket (`core_pattern`
+  beginning with `@`) is not kept out, nor any where the hard limit was 0 before Saffron started: it can't be raised, and the log says so (2303).
+- **Definitions of tools** now hold the scope and the value names, so a tool on Allow is asked about once more after the update, and a thread's allowance is dropped.
+- **Provisional words:** `ConnectionWords.ValueReach` (DQ-315; reworded after the owner's answer of 2026-12-23), the sentences in `ConnectionCodes`, the card's sentence for a tool nobody was shown (`PermissionRules`) and the reasons in `ConnectionSettingsService`.
+
+**For stream C.** Everything is keyed by `ConnectionRef` (`ConnectionScope` in the database: `user` or `project:<stored id>`). Two connections of one id in two files give their tools the
+same offered name, and `TurnConnections` then leaves both out: C decides. What is kept under a project's scope is not deleted with the project yet: the
+values (`ConnectionValues`), `connection_definition` and the allowances. The events' payloads still hold only the id. `ConnectionSettingsService` answers `Gone` for a project's
+connection, but for deleting a kept value.

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -99,11 +100,12 @@ public sealed class ConnectionServersTests : IAsyncDisposable
     public async Task Where_a_head_gives_no_servers_every_connection_is_refused()
     {
         await using UnavailableConnectionServers none = new();
+        none.CanRun.ShouldBeFalse();
         using JsonDocument input = JsonDocument.Parse("{}");
 
-        ConnectionOffer offer = (await none.OfferAsync(["notes"], Token)).ShouldHaveSingleItem();
-        (offer.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
-        (await none.CallAsync("notes", "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+        ConnectionOffer offer = (await none.OfferAsync([ConnectionRef.User("notes")], Token)).ShouldHaveSingleItem();
+        (offer.Connection.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
+        (await none.CallAsync(ConnectionRef.User("notes"), "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
     }
 
     /// <summary>
@@ -140,6 +142,20 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         told.ShouldBe(1);
         (await _host.Definitions.ReadAsync(Token)).Connections.ShouldBeEmpty();
+    }
+
+    /// <summary>Feature 0040, AC-11: a project's agents can have made what is there, so it is not Saffron's to delete, and at start the projects are known before Saffron looks.</summary>
+    [Fact]
+    public async Task At_start_nothing_is_cleared_where_a_projects_agents_can_write()
+    {
+        string left = Path.Combine(await WriteConnectionsAsync("around/home"), ".connections-0123456789abcdef0123456789abcdef");
+        await _fixture.StartAsync();
+        (await _fixture.Engine.Workspace.AddProjectAsync(Path.Combine(_fixture.Root, "around"), Token)).ShouldBeOfType<ProjectAdded>();
+        await File.WriteAllTextAsync(left, "connections: {}", Token);
+
+        await _fixture.RestartAsync();
+
+        File.Exists(left).ShouldBeTrue();
     }
 
     [Fact]
@@ -188,9 +204,29 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
     private sealed class FakeServers(Func<Task> ended) : IConnectionServers
     {
-        public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public bool CanRun => true;
 
-        public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public event Action? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public IReadOnlyList<ConnectionServerStatus> Statuses => [];
+
+        public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public void Excuse(ConnectionRef connection, string code)
+        {
+        }
+
+        public void ValuesChanged(ConnectionRef connection) => throw new NotSupportedException();
+
+        public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public async ValueTask DisposeAsync() => await ended();
     }

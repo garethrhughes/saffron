@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
 using Shouldly;
@@ -51,10 +52,10 @@ public sealed class TurnConnectionsTests
     public void A_connection_that_cannot_be_used_is_left_out_with_its_code()
     {
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose(
-            [Connection("slow"), Connection("good")], [new ConnectionOffer("slow", [Tool("slow", "x")], ConnectionCodes.Late), Offer("good", Tool("good", "y"))]);
+            [Connection("slow"), Connection("good")], [new ConnectionOffer(ConnectionRef.User("slow"), [Tool("slow", "x")], ConnectionCodes.Late), Offer("good", Tool("good", "y"))]);
 
         tools.Select(tool => tool.Tool.OfferedName).ShouldBe(["good__y"]);
-        left.ShouldBe([new ConnectionLeftOut("slow", ConnectionCodes.Late)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("slow"), ConnectionCodes.Late)]);
     }
 
     /// <summary>Only what was asked for is taken, whatever the servers' side gives.</summary>
@@ -65,7 +66,7 @@ public sealed class TurnConnectionsTests
             [Connection("good")], [Offer("other", Tool("other", "x")), Offer("good", Tool("good", "y"), Tool("other", "z"))]);
 
         tools.Select(tool => tool.Tool.OfferedName).ShouldBe(["good__y"]);
-        left.ShouldBe([new ConnectionLeftOut("good", ConnectionLeftOut.SomeTools, 1)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("good"), ConnectionLeftOut.SomeTools, 1)]);
     }
 
     [Fact]
@@ -80,7 +81,7 @@ public sealed class TurnConnectionsTests
                 [Connection("a"), second], [Offer("a", Tool("a", "one"), Tool("a", "two")), Offer("b", same, Tool("b", "three"))]);
 
             tools.Select(tool => tool.Tool.OfferedName).ShouldBe(["a__two", "b__three"]);
-            left.ShouldContain(new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 1));
+            left.ShouldContain(new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, 1));
         }
     }
 
@@ -96,7 +97,7 @@ public sealed class TurnConnectionsTests
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose([Connection("a")], [Offer("a", Tool("a", "one") with { OfferedName = name })]);
 
         tools.ShouldBeEmpty();
-        left.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 1)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, 1)]);
     }
 
     [Fact]
@@ -160,7 +161,7 @@ public sealed class TurnConnectionsTests
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose([Connection("a")], [offer]);
 
         tools.Select(tool => tool.Tool.Tool).ShouldBe(["good"]);
-        left.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 3)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, 3)]);
     }
 
     [Fact]
@@ -168,7 +169,7 @@ public sealed class TurnConnectionsTests
     {
         ConnectionOffer offer = Offer("a", Tool("a", "good")) with { LeftOut = 2, Incomplete = true };
 
-        TurnConnections.Choose([Connection("a")], [offer]).LeftOut.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools)]);
+        TurnConnections.Choose([Connection("a")], [offer]).LeftOut.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools)]);
     }
 
     [Fact]
@@ -180,7 +181,7 @@ public sealed class TurnConnectionsTests
             [.. ids.Select(id => Connection(id))], [.. ids.Select(id => Offer(id, [.. Enumerable.Range(0, 90).Select(tool => Tool(id, $"t{tool}"))]))]);
 
         tools.Count.ShouldBe(ConnectionLimits.TurnTools);
-        left.ShouldBe([new ConnectionLeftOut("c5", ConnectionLeftOut.SomeTools, 40)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("c5"), ConnectionLeftOut.SomeTools, 40)]);
     }
 
     [Fact]
@@ -193,7 +194,7 @@ public sealed class TurnConnectionsTests
 
         tools.Select(tool => tool.Tool.OfferedName).ShouldBe([.. large[..8].Select(tool => tool.OfferedName), "b__last"]);
         tools.Sum(tool => TurnConnections.SizeOf(tool.Tool)).ShouldBe(ConnectionLimits.TurnBytes);
-        left.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 1)]);
+        left.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, 1)]);
     }
 
     [Fact]
@@ -226,10 +227,10 @@ public sealed class TurnConnectionsTests
     [InlineData(0, 0)]
     public void Dropped_tools_are_counted_with_those_left_out_before(int? before, int after)
     {
-        ConnectionLeftOut[] left = [new("b", ConnectionLeftOut.SomeTools, 9), new("a", ConnectionCodes.Late), .. before is int count ? [new("a", ConnectionLeftOut.SomeTools, count)] : Array.Empty<ConnectionLeftOut>()];
+        ConnectionLeftOut[] left = [new(ConnectionRef.User("b"), ConnectionLeftOut.SomeTools, 9), new(ConnectionRef.User("a"), ConnectionCodes.Late), .. before is int count ? [new(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, count)] : Array.Empty<ConnectionLeftOut>()];
         ConnectionToolTable table = new([new(Tool("a", "one"), ConnectionSwitch.Ask), new(Tool("a", "two"), ConnectionSwitch.Ask)], new ConnectionGrant(ConnectionAgent.Assistant, FromProjectWorkflow: false), left);
 
-        table.Drop(["a__one", "a__two", "a__three"]).LeftOut.ShouldBe([new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, after)]);
+        table.Drop(["a__one", "a__two", "a__three"]).LeftOut.ShouldBe([new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, after)]);
         table.Drop(["a__one"]).LeftOut.ShouldBeEmpty();
     }
 
@@ -272,7 +273,7 @@ public sealed class TurnConnectionsTests
         (IReadOnlyList<OfferedConnectionTool> tools, IReadOnlyList<ConnectionLeftOut> left) = TurnConnections.Choose([Connection("a")], [Offer("a", Tool("a", "one", schema))]);
 
         tools.Count.ShouldBe(offered ? 1 : 0);
-        left.ShouldBe(offered ? [] : [new ConnectionLeftOut("a", ConnectionLeftOut.SomeTools, 1)]);
+        left.ShouldBe(offered ? [] : [new ConnectionLeftOut(ConnectionRef.User("a"), ConnectionLeftOut.SomeTools, 1)]);
     }
 
     [Theory]
@@ -283,14 +284,14 @@ public sealed class TurnConnectionsTests
     [InlineData(null, ConnectionCodes.FileProblem, 0, "The connections file has a problem, so a connection may be missing.")]
     [InlineData("a\u202eb", "whatever the server said", 0, "Connection a\ufffdb left out. It didn't work.")]
     public void What_is_left_out_is_said_in_saffrons_words(string? connection, string code, int tools, string sentence) =>
-        new ConnectionLeftOut(connection, code, tools).Sentence.ShouldBe(sentence);
+        new ConnectionLeftOut(connection is null ? null : ConnectionRef.User(connection), code, tools).Sentence.ShouldBe(sentence);
 
     private static ConnectionDefinition Connection(string id, params ConnectionAgent[] agents) => new(id, "x", [], NoSwitches, agents, []);
 
-    private static ConnectionOffer Offer(string id, params ConnectionTool[] tools) => new(id, tools, null);
+    private static ConnectionOffer Offer(string id, params ConnectionTool[] tools) => new(ConnectionRef.User(id), tools, null);
 
     private static ConnectionTool Tool(string connection, string tool, string schema = """{"type":"object"}""") =>
-        new(connection, tool, ConnectionToolNames.For(connection, tool), "What it does", JsonElement.Parse(schema), "definition", "version");
+        new(ConnectionRef.User(connection), tool, ConnectionToolNames.For(connection, tool), "What it does", JsonElement.Parse(schema), "definition", "version");
 
     /// <summary>The tool with a description, of letters of two bytes each and one more, that makes its size <paramref name="bytes"/>.</summary>
     private static ConnectionTool Sized(ConnectionTool tool, int bytes)

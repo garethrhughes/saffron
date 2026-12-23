@@ -1,10 +1,13 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
 using Saffron.Engine.Testing;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Processes;
@@ -51,6 +54,9 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public FakeMarks Marks { get; } = new();
 
+    /// <summary>The values as the connections' store has them, with nothing said of a keychain.</summary>
+    public FakeValues Values { get; } = new();
+
     public LogLines Log { get; } = new();
 
     public TimeProvider Time { get; set; } = TimeProvider.System;
@@ -68,7 +74,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     public AgentFolders Agents => field ??= new AgentFolders(() => [.. AgentFolderPaths]);
 
     public McpConnectionServers Servers => _servers ??= new McpConnectionServers(
-        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
+        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Values, Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
 
     public string File => Path.Combine(Home, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
 
@@ -115,7 +121,7 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public async Task<ConnectionOffer> OfferAsync(string id = Id)
     {
-        ConnectionOffer offer = (await Servers.OfferAsync([id], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
+        ConnectionOffer offer = (await Servers.OfferAsync([ConnectionRef.User(id)], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
         foreach (ConnectionTool tool in offer.Tools)
         {
             _versions[(id, tool.Tool)] = tool.Version;
@@ -130,7 +136,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id, string? version = null, Func<CancellationToken, Task<string?>>? refusal = null, Action<ConnectionCallResult>? outcome = null)
     {
         using JsonDocument document = JsonDocument.Parse(input);
-        return Servers.CallAsync(id, tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), refusal ?? (_ => Task.FromResult<string?>(null)), outcome ?? (_ => { }), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
+        return Servers.CallAsync(ConnectionRef.User(id), tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), refusal ?? (_ => Task.FromResult<string?>(null)), outcome ?? (_ => { }), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
     }
 
     public async Task<string> AnswerAsync(string tool, string input = "{}", string id = Id) =>
@@ -140,6 +146,30 @@ internal sealed class ServersFixture : IAsyncDisposable
     {
         using JsonDocument facts = JsonDocument.Parse(await AnswerAsync("facts", id: id));
         return facts.RootElement.Clone();
+    }
+
+    /// <summary>Completes once <paramref name="connection"/>'s server stands as <paramref name="so"/> says, and gives that. Asked at each change, so never on time.</summary>
+    public async Task<ConnectionServerStatus> StandsAsync(Func<ConnectionServerStatus, bool> so, string id = Id)
+    {
+        SemaphoreSlim changed = new(0);
+        void Tell() => changed.Release();
+        Servers.Changed += Tell;
+        try
+        {
+            while (true)
+            {
+                if (Servers.Statuses.FirstOrDefault(status => status.Definition.Id == id) is ConnectionServerStatus now && so(now))
+                {
+                    return now;
+                }
+
+                (await changed.WaitAsync(Patience.Limit, Token)).ShouldBeTrue("the server never stood so");
+            }
+        }
+        finally
+        {
+            Servers.Changed -= Tell;
+        }
     }
 
     /// <summary>The running server's process, to wait for the end of.</summary>
@@ -179,6 +209,38 @@ internal sealed class ServersFixture : IAsyncDisposable
     }
 }
 
+/// <summary>Values by name, for every connection alike.</summary>
+internal sealed class FakeValues : IConnectionValues
+{
+    public ConcurrentDictionary<string, string> There { get; } = new();
+
+    /// <summary>What each start said of a prompt.</summary>
+    public ConcurrentQueue<SecretPrompt> Prompts { get; } = new();
+
+    /// <summary>Done for each start once its values are read, before it goes on.</summary>
+    public Func<Task>? AfterRead { get; set; }
+
+    public async Task<ConnectionValuesRead> ReadAsync(ConnectionDefinition connection, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        Prompts.Enqueue(prompt);
+        Dictionary<string, SecretText> values = [];
+        foreach (string name in connection.EnvironmentNames)
+        {
+            if (There.TryGetValue(name, out string? value))
+            {
+                values[name] = new SecretText(value);
+            }
+        }
+
+        if (AfterRead is Func<Task> after)
+        {
+            await after().ConfigureAwait(false);
+        }
+
+        return values.Count == connection.EnvironmentNames.Count ? new ConnectionValuesRead(values, null) : new ConnectionValuesRead(new Dictionary<string, SecretText>(), ConnectionCodes.NeedsValues);
+    }
+}
+
 /// <summary>The record for the start-up sweep, kept in memory; it can refuse.</summary>
 internal sealed class FakeMarks : IConnectionProcessMarks
 {
@@ -190,6 +252,9 @@ internal sealed class FakeMarks : IConnectionProcessMarks
     public IReadOnlyCollection<ProcessMark> There => [.. _there.Values];
 
     public Exception? Refusal { get; set; }
+
+    /// <summary>Done as a server's record is about to go, which is the last of its end.</summary>
+    public Func<Task>? BeforeForgotten { get; set; }
 
     public ValueTask NoteAsync(ProcessMark mark, CancellationToken cancellationToken)
     {
@@ -203,15 +268,18 @@ internal sealed class FakeMarks : IConnectionProcessMarks
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask ForgetAsync(RunId run)
+    public async ValueTask ForgetAsync(RunId run)
     {
+        if (BeforeForgotten is Func<Task> before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
         _there.TryRemove(run, out _);
         if (_there.IsEmpty)
         {
             Interlocked.Exchange(ref _whenNone, null)?.TrySetResult();
         }
-
-        return ValueTask.CompletedTask;
     }
 
     /// <summary>

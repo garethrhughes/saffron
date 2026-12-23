@@ -143,11 +143,6 @@ internal sealed partial class ThreadEngine
                 ops.Add(new GiveConnectionAllowance(entry.Id, allowedTool.Key, allowedTool.Definition, time.GetUtcNow(), decided.Seq));
             }
 
-            if (accepted is not null)
-            {
-                ops.Add(new KeepConnectionDefinition(accepted, time.GetUtcNow()));
-            }
-
             if (allowed && pending.Connection is { AfterCutOff: true } repeated)
             {
                 // Feature 0039, AC-18: the card told the user that the earlier call may have taken effect, and they went on.
@@ -235,7 +230,8 @@ internal sealed partial class ThreadEngine
 
         if (accepted is not null)
         {
-            await _seenTools.AcceptedAsync(accepted).ConfigureAwait(false);
+            // Not in the write above: whether it still counts is decided there, on the file as it is now (feature 0040, AC-29).
+            await _seenTools.AcceptedAsync(accepted, ConnectionDefinitions!.ReadAsync).ConfigureAwait(false);
         }
 
         Withdraw(entry, notification);
@@ -426,7 +422,7 @@ internal sealed partial class ThreadEngine
     }
 
     private static string AllowanceEvent(ConnectionToolKey key) =>
-        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection }, EventJson.Default.AllowancePayload);
+        JsonSerializer.Serialize(new AllowancePayload(PermissionRules.ConnectionAllowanceName) { Connection = key.Connection.Id }, EventJson.Default.AllowancePayload);
 
     private static string AllowanceEvent(ThreadAllowance allowance) =>
         JsonSerializer.Serialize(new AllowancePayload(PermissionRules.AllowanceName(allowance)), EventJson.Default.AllowancePayload);

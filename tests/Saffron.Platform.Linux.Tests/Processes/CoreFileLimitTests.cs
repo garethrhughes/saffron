@@ -7,8 +7,8 @@ using Xunit;
 namespace Saffron.Platform.Linux.Tests.Processes;
 
 /// <summary>
-/// Feature 0005, Z2d-2: after the call a child of this process has a core-file limit of zero, soft and hard, so the
-/// system keeps no dump of it. The call lowers this test process's own limit, which nothing here needs.
+/// Feature 0005, Z2d-2, and feature 0040, AC-13: after the call a child of this process has a core-file limit of one byte, soft and hard:
+/// too small for a file, and the one limit at which Linux does not start a crash handler that is given dumps by a pipe. The call lowers this test process's own limit, which nothing here needs.
 /// </summary>
 public sealed class CoreFileLimitTests
 {
@@ -17,14 +17,14 @@ public sealed class CoreFileLimitTests
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "setrlimit is called on Linux only.");
 
-        CoreFileLimit.SetToZero().ShouldBeTrue();
+        CoreFileLimit.SetToLeast().ShouldBeTrue();
 
-        Shell("ulimit -S -c").ShouldBe("0");
-        Shell("ulimit -H -c").ShouldBe("0");
-        Shell("ulimit -c unlimited 2>/dev/null; ulimit -S -c").ShouldBe("0");
+        Limit("true").Soft.ShouldBe("1");
+        Limit("true").Hard.ShouldBe("1");
+        Limit("ulimit -c unlimited 2>/dev/null").Soft.ShouldBe("1");
 
         // A second call is as good as the first.
-        CoreFileLimit.SetToZero().ShouldBeTrue();
+        CoreFileLimit.SetToLeast().ShouldBeTrue();
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class CoreFileLimitTests
         CoreFileLimit.Report(wasSet: false, failed);
         CoreFileLimit.Report(wasSet: true, worked);
 
-        failed.Written.ShouldBe([(2303, LogLevel.Warning, "The core-file limit could not be set to zero: were Saffron or a git it runs to crash, the system may keep a dump of its memory")]);
+        failed.Written.ShouldBe([(2303, LogLevel.Warning, "The core-file limit could not be set: were Saffron or a program it runs to crash, the system may keep a dump of its memory, or its environment with the values of a connection in it")]);
         worked.Written.ShouldBeEmpty();
     }
 
@@ -55,6 +55,13 @@ public sealed class CoreFileLimitTests
             ArgumentNullException.ThrowIfNull(formatter);
             Written.Add((eventId.Id, logLevel, formatter(state, exception)));
         }
+    }
+
+    /// <summary>In bytes, as the system has it: a shell's own <c>ulimit</c> counts in blocks.</summary>
+    private static (string Soft, string Hard) Limit(string after)
+    {
+        string[] words = Shell(after + "; grep '^Max core file size' /proc/self/limits").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return (words[4], words[5]);
     }
 
     private static string Shell(string command)

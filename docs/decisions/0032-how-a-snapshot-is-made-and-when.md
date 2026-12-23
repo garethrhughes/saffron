@@ -213,13 +213,13 @@ checked on git 2.53.0 before building (V2d-1 to V2d-15), and eight results chang
     `too_many_filters`, `tree_changing`, `git_failed`, `store_write_failed`.
 11. **A file truncated while git reads it (Z2d-2, X2d-A6, X2d-A11, X2d-R12).** Git dies with SIGBUS and no
     message (V2d-12: 7 to 9 runs of 10), leaving `index.lock` and temporary object files, and the
-    system kept a core dump of git's memory. So: the Linux head sets a core-file limit of 0 as its
-    first statement, inherited by every child (test runs, the harness and the other head do not set
+    system kept a core dump of git's memory. So: the Linux head sets a core-file limit as its
+    first statement (0 when this was decided; one byte since 2026-12-23, feature 0040, AC-13), inherited by every child (test runs, the harness and the other head do not set
     it); git ended by a signal (an exit code of 130 or more) during a capture is `tree_changing`;
     every capture first sweeps `*.lock`, `tmp_obj_*` and `tmp_pack_*` under the thread's folder (a
     capture only, not a diff: the review's R10). When the limit could not be set, the head logs one
     fixed warning, 2303, written in `Saffron.Platform.Linux` so that it has a test (infosec F-8).
-    The limit does not keep everything out: with it at 0 the system journal still records the crash
+    The limit of 0 did not keep everything out: with it the system journal still recorded the crash
     (V2d-19: the dead git's command line), and the re-audit found the entry also keeps its
     environment, working directory, open files and memory map. The environment holds the config
     pairs and the private index's path. Offered to the owner and not adopted: the limit per call instead of per process; and
