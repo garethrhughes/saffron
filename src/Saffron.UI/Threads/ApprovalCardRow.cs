@@ -22,13 +22,13 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     {
         _guard = new CardPointerGuard(time ?? TimeProvider.System);
         Card = card;
-        Title = card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
+        Title = card.Connection is not null ? RunSentences.ConnectionApprovalTitle : card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
         _answer = answer;
         AllowOnceCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowOnce), () => IsPending);
-        AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && OffersAlwaysAllow);
+        AlwaysAllowCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AlwaysAllow), () => IsPending && (OffersAlwaysAllow || OffersAcceptTool));
         DenyCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.Deny), () => IsPending);
         AllowWithNetworkCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowWithNetwork), () => IsPending && OffersNetwork);
-        AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && OffersAllowance);
+        AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && (OffersAllowance || OffersToolInThread));
         IsPending = true;
     }
 
@@ -37,12 +37,15 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public string Title { get; }
 
     /// <summary>The card is a group named by its title (section 6.3).</summary>
-    public string AccessibleName => Title;
+    public string AccessibleName => Card.Connection is ConnectionAsk ask ? $"{Title}: {ask.Connection}, {ask.Tool}" : Title;
+
+    /// <summary>Feature 0039, AC-7: for a connection's tool, the connection and the tool, a line each; empty for any other call.</summary>
+    public string ConnectionNames => Card.Connection is ConnectionAsk ask ? RunSentences.ConnectionNames(ask) : string.Empty;
 
     /// <summary>The command exactly as it will run; Core has already escaped control and bidirectional characters.</summary>
     public string Command => Card.Input;
 
-    public string CommandName => RunSentences.CommandName(Card.Input);
+    public string CommandName => Card.Connection is null ? RunSentences.CommandName(Card.Input) : RunSentences.InputName(Card.Input.Length);
 
     /// <summary>
     /// The agent's own words, as Core cleaned them, or empty when it gave none (DQ-36: the rule has a line of its own). On a
@@ -98,9 +101,46 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>Feature 0031, AC-3: which allowance "Allow for this thread" gives, as a sentence; empty when none is offered.</summary>
     public string AllowanceSentence => Card.Allowance is ThreadAllowance allowance ? RunSentences.AllowanceGives(allowance) : string.Empty;
 
+    /// <summary>Feature 0039, AC-8: "Allow this tool in this thread".</summary>
+    public bool OffersToolInThread => Card.Connection is { OffersThread: true };
+
+    /// <summary>Feature 0039, AC-10: "Allow from now on", for a tool on Allow that has changed.</summary>
+    public bool OffersAcceptTool => Card.Connection is { OffersAccept: true };
+
+    /// <summary>Security, M-1: how the server describes a tool that is accepted here, in its own words; null when nothing is accepted.</summary>
+    public string? Description => Card.Connection?.Description;
+
+    /// <summary>Security, M-1: what a tool that is accepted here takes now; null when that is known not to have changed.</summary>
+    public string? Takes => Card.Connection?.Takes;
+
+    public bool DescriptionIsCut => Card.Connection is { DescriptionIsCut: true };
+
+    /// <summary>From here on a text may start above the window, so the lines by the buttons say how long it is.</summary>
+    private const int LongCharacters = 2_000;
+
+    /// <summary>The lines over the buttons: how long a long input and the server's own text are, and what each lasting answer gives. Empty when there is nothing to say.</summary>
+    public string Note => Card.Connection is not ConnectionAsk ask ? AllowanceSentence : string.Join('\n', new[]
+    {
+        Card.Input.Length > LongCharacters ? RunSentences.LongInput(ask, Card.Input.Length, Lines(Card.Input)) : null,
+        ServerTextLength(ask),
+        OffersAcceptTool ? RunSentences.ToolFromNowOnGives : null,
+        OffersToolInThread ? RunSentences.ToolInThreadGives : null,
+    }.OfType<string>());
+
+    /// <summary>Security, L-3: always said on a card that accepts a tool, as the start of the text can be above the window.</summary>
+    private static string? ServerTextLength(ConnectionAsk ask)
+    {
+        string[] texts = [.. new[] { ask.Description, ask.Takes }.OfType<string>().Where(text => text.Length > 0)];
+        return texts.Length == 0 ? null : RunSentences.ServerTextLength(ask, texts.Sum(text => text.Length), texts.Sum(Lines));
+    }
+
+    /// <summary>How many lines <paramref name="text"/> has, before any wraps.</summary>
+    public static int Lines(string text) => text.Count(character => character == '\n') + 1;
+
     /// <summary>The buttons the card draws, in order.</summary>
     public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.AllowWithNetwork, RunSentences.RunWithoutNetwork, RunSentences.Deny]
-        : [RunSentences.AllowOnce, .. OffersAlwaysAllow ? [AlwaysAllowLabel] : Array.Empty<string>(), .. OffersAllowance ? [RunSentences.AllowForThread] : Array.Empty<string>(), RunSentences.Deny];
+        : [RunSentences.AllowOnce, .. OffersAlwaysAllow ? [AlwaysAllowLabel] : Array.Empty<string>(), .. OffersAcceptTool ? [RunSentences.AllowToolFromNowOn] : Array.Empty<string>(),
+            .. OffersToolInThread ? [RunSentences.AllowToolInThread] : Array.Empty<string>(), .. OffersAllowance ? [RunSentences.AllowForThread] : Array.Empty<string>(), RunSentences.Deny];
 
     /// <summary>At the right of the buttons: "1 more waiting" when requests wait behind this one, else "The agent is paused" (DQ-38).</summary>
     public string FillerText => Card.MoreWaiting > 0 ? RunSentences.MoreWaiting(Card.MoreWaiting) : RunSentences.AgentPaused;

@@ -298,7 +298,9 @@ public sealed partial class ComposerViewModel : ObservableObject
         _chips = state.Chips;
         Allowances = state.Allowances;
         AllowancesNotSaved = state.AllowancesNotSaved;
-        if (Allowances.Count == 0 && AllowancesNotSaved.Count == 0)
+        ConnectionAllowances = state.ConnectionAllowances;
+        ConnectionAllowancesNotSaved = state.ConnectionAllowancesNotSaved;
+        if (!HasAllowanceList)
         {
             CloseAllowanceList();
         }
@@ -320,8 +322,18 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>Feature 0031, round 2 (infosec L-6): allowances withdrawn whose withdrawal was not saved; empty for none.</summary>
     public IReadOnlyList<ThreadAllowance> AllowancesNotSaved { get; private set; } = [];
 
+    /// <summary>Feature 0039, AC-8: the connections' tools allowed in the thread; empty for none.</summary>
+    public IReadOnlyList<ConnectionAllowance> ConnectionAllowances { get; private set; } = [];
+
+    /// <summary>As <see cref="AllowancesNotSaved"/>, for a connection's tool.</summary>
+    public IReadOnlyList<ConnectionAllowance> ConnectionAllowancesNotSaved { get; private set; } = [];
+
+    private bool HoldsAllowance => Allowances.Count > 0 || ConnectionAllowances.Count > 0;
+
+    private bool HasAllowanceList => HoldsAllowance || AllowancesNotSaved.Count > 0 || ConnectionAllowancesNotSaved.Count > 0;
+
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, for the list's accessible name and its tooltip.</summary>
-    public string AllowanceSummary => RunSentences.AllowanceSummary(Allowances);
+    public string AllowanceSummary => RunSentences.AllowanceSummary(Allowances, ConnectionAllowances);
 
     /// <summary>
     /// Feature 0031, AC-6 (placement PLACEHOLDER, a designer question): the permission chip's list while the thread holds an
@@ -335,16 +347,19 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// <summary>What Remove does: the thread withdraws the allowance through the engine. Set by the thread.</summary>
     public Func<ThreadAllowance, Task>? WithdrawAllowance { get; set; }
 
+    /// <summary>As <see cref="WithdrawAllowance"/>, for a connection's tool (feature 0039, AC-8).</summary>
+    public Func<ConnectionAllowance, Task>? WithdrawConnectionAllowance { get; set; }
+
     /// <summary>The permission chip, while the thread holds an allowance, is a button that opens its list (feature 0031, AC-6).</summary>
     private ComposerChipView WithAllowances(ComposerChipView chip) =>
-        chip.Id == ComposerChipIds.Permissions && (Allowances.Count > 0 || AllowancesNotSaved.Count > 0)
-            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = Allowances.Count > 0 ? AllowanceSummary : RunSentences.RemovalNotSaved }
+        chip.Id == ComposerChipIds.Permissions && HasAllowanceList
+            ? chip with { HasMenu = true, Command = ToggleAllowanceListCommand, Tooltip = HoldsAllowance ? AllowanceSummary : RunSentences.RemovalNotSaved }
             : chip;
 
     [RelayCommand]
     private void ToggleAllowanceList()
     {
-        if (IsAllowanceListOpen || (Allowances.Count == 0 && AllowancesNotSaved.Count == 0))
+        if (IsAllowanceListOpen || !HasAllowanceList)
         {
             CloseAllowanceList();
             return;
@@ -364,23 +379,34 @@ public sealed partial class ComposerViewModel : ObservableObject
     private void ShowAllowanceList()
     {
         List<Saffron.UI.Controls.PopoverItem> items = [];
-        if (Allowances.Count > 0)
+        if (HoldsAllowance)
         {
             items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.AllowedForThisThread));
             items.AddRange(Allowances.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
                 RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.RemoveAllowance)));
+            items.AddRange(ConnectionAllowances.Select(allowance => ToolOption(allowance, RunSentences.RemoveAllowance)));
         }
 
-        if (AllowancesNotSaved.Count > 0)
+        if (AllowancesNotSaved.Count > 0 || ConnectionAllowancesNotSaved.Count > 0)
         {
             // Round 2 (infosec L-6): withdrawn, but the store did not take it; it would come back after a restart.
             items.Add(Saffron.UI.Controls.PopoverItem.Section(RunSentences.RemovalNotSaved));
             items.AddRange(AllowancesNotSaved.Select(allowance => Saffron.UI.Controls.PopoverItem.Option(
                 RunSentences.AllowanceName(allowance), new AsyncRelayCommand(() => RemoveAsync(allowance)), trailing: RunSentences.TryRemovalAgain)));
+            items.AddRange(ConnectionAllowancesNotSaved.Select(allowance => ToolOption(allowance, RunSentences.TryRemovalAgain)));
         }
 
         AllowanceList.Show(ChipWords.AskBeforeCommands, items);
     }
+
+    private Saffron.UI.Controls.PopoverItem ToolOption(ConnectionAllowance allowance, string trailing) => Saffron.UI.Controls.PopoverItem.Option(
+        allowance.Shown,
+        new AsyncRelayCommand(() =>
+        {
+            CloseAllowanceList();
+            return WithdrawConnectionAllowance?.Invoke(allowance) ?? Task.CompletedTask;
+        }),
+        trailing: trailing);
 
     private Task RemoveAsync(ThreadAllowance allowance)
     {

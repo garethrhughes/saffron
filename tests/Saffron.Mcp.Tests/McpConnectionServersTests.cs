@@ -639,6 +639,8 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         offer.Tools.Select(tool => tool.Tool).ShouldBe(["good", "send.mail"]);
         offer.Tools[0].Description.ShouldBe(new string('d', 4096));
         offer.Tools[0].InputSchema.GetRawText().ShouldBe("""{"type":"object","properties":{"q":{"type":"string"}}}""");
+        offer.Tools.SelectMany(tool => new[] { tool.Definition, tool.DescriptionDigest, tool.SchemaDigest }).Where(digest => digest.Length > 0).Distinct().Count().ShouldBe(6);
+        offer.Tools.Select(tool => tool.DescriptionIsCut).ShouldBe([true, false]);
         offer.Tools[1].OfferedName.ShouldBe(ConnectionToolNames.For("notes", "send.mail"));
     }
 
@@ -683,6 +685,57 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await call).ShouldBe(new ConnectionCallFailed(ConnectionCodes.TimedOut));
         (await NamedPipe.ReadAsync(cancelled, Token)).ShouldBe(await RequestIdOfAsync("never"));
         (await _fixture.AnswerAsync("echo")).ShouldBe("{}");
+    }
+
+    /// <summary>Security over 8864107b, L-5: an answered call, which the library is done with, still has its place while its outcome is told.</summary>
+    [Fact]
+    public async Task A_calls_place_is_not_free_until_its_outcome_is_told()
+    {
+        await _fixture.StartAsync();
+        List<(string Outcome, int Free)> told = [];
+
+        (await _fixture.CallAsync("echo", outcome: result => told.Add((result.GetType().Name, _fixture.Servers.PlacesFree(ServersFixture.Id))))).ShouldBeOfType<ConnectionAnswer>();
+
+        told.ShouldBe([(nameof(ConnectionAnswer), ConnectionLimits.CallsAtOnce - 1)]);
+        _fixture.Servers.PlacesFree(ServersFixture.Id).ShouldBe(ConnectionLimits.CallsAtOnce);
+    }
+
+    /// <summary>Security over 8864107b, L-5: with every place taken, what came of a call is known before the call that gets its place is asked about.</summary>
+    [Fact]
+    public async Task What_came_of_a_call_is_known_before_another_has_its_place()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        string reached = _fixture.Pipe("reached");
+        await _fixture.StartAsync();
+        System.Collections.Concurrent.ConcurrentQueue<object> order = new();
+        Task<ConnectionCallResult> lost = _fixture.CallAsync("never", outcome: order.Enqueue);
+        await NamedPipe.ReadAsync(reached, Token);
+        time.Advance(ConnectionLimits.Call / 2);
+        int placed = 0;
+        TaskCompletionSource allPlaced = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ConnectionCallResult>[] others = [.. Enumerable.Range(0, ConnectionLimits.CallsAtOnce - 1).Select(_ => _fixture.CallAsync("hold", refusal: _ =>
+        {
+            if (Interlocked.Increment(ref placed) == ConnectionLimits.CallsAtOnce - 1)
+            {
+                allPlaced.TrySetResult();
+            }
+
+            return Task.FromResult<string?>(null);
+        }))];
+        await allPlaced.Task.WaitAsync(Patience.Limit, Token);
+        Task<ConnectionCallResult> waits = _fixture.CallAsync("echo", refusal: _ =>
+        {
+            order.Enqueue("asked");
+            return Task.FromResult<string?>("told");
+        });
+
+        time.Advance(ConnectionLimits.Call / 2);
+
+        (await waits).ShouldBe(new ConnectionCallFailed("told"));
+        (await lost).ShouldBe(new ConnectionCallFailed(ConnectionCodes.TimedOut));
+        order.ShouldBe([new ConnectionCallFailed(ConnectionCodes.TimedOut), "asked"]);
+        others.ShouldAllBe(call => !call.IsCompleted);
     }
 
     [Fact]

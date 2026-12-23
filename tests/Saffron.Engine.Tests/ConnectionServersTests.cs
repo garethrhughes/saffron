@@ -103,7 +103,7 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         ConnectionOffer offer = (await none.OfferAsync(["notes"], Token)).ShouldHaveSingleItem();
         (offer.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
-        (await none.CallAsync("notes", "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+        (await none.CallAsync("notes", "search", "version", input.RootElement, _ => Task.FromResult<string?>(null), _ => { }, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
     }
 
     /// <summary>
@@ -190,7 +190,7 @@ public sealed class ConnectionServersTests : IAsyncDisposable
     {
         public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public async ValueTask DisposeAsync() => await ended();
     }

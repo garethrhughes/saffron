@@ -188,14 +188,18 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 /// Feature 0034, AC-9: for a workflow's run of a project command, where its line came from (<c>detected</c>, <c>agent</c>,
 /// <c>repository</c> or <c>user</c>); left out for any other call, and on every call written before it.
 /// </param>
-public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null);
+public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null)
+{
+    /// <summary>Feature 0039: for a call of a connection's tool, the user's name for the connection; left out for any other.</summary>
+    public string? Connection { get; init; }
+}
 
 /// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
 public sealed record AskedCommandPayload(string Name, string Line, string Source, string? ShadowedBy);
 
 /// <summary>A <c>tool_result</c>; its event's <c>ref_seq</c> is the call's seq.</summary>
 /// <param name="Output">The result's text, or null when it is in the blob the event's <c>blob_ref</c> names.</param>
-/// <param name="Tail">Only for failed and denied: the last two non-empty lines, at most 200 characters.</param>
+/// <param name="Tail">Only for failed and denied, and an interrupted call of a connection's tool: the last two non-empty lines, at most 200 characters.</param>
 /// <param name="ExitCode">Null from an adapter that reports no exit codes.</param>
 /// <param name="Decision">One of <see cref="ToolDecisions"/> when the user decided the call, or a rule they made allowed it; else null (DQ-41).</param>
 /// <param name="Network">Feature 0024, AC-6: true when the run had the network, which the user allowed; else left out.</param>
@@ -321,7 +325,11 @@ public sealed record RequestPayload(
 }
 
 /// <summary>An <c>allowance_given</c> or <c>allowance_withdrawn</c> (feature 0031, AC-7): the allowance's name and nothing else.</summary>
-public sealed record AllowancePayload(string Allowance);
+public sealed record AllowancePayload(string Allowance)
+{
+    /// <summary>Feature 0039, AC-8: for a connection's tool, the user's name for the connection. The tool is the call's, which the decision before it names.</summary>
+    public string? Connection { get; init; }
+}
 
 /// <summary>
 /// A <c>decision</c> (section 5.2): every answer the hub returns; its event's <c>ref_seq</c> is the call's seq. A workflow's

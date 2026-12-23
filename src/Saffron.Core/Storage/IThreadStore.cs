@@ -80,6 +80,36 @@ public sealed record GiveThreadAllowance(string ThreadId, Contracts.Threads.Thre
 /// <summary>Feature 0031, AC-6: the user withdrew <paramref name="Allowance"/>; nothing happens when the thread did not hold it.</summary>
 public sealed record WithdrawThreadAllowance(string ThreadId, Contracts.Threads.ThreadAllowance Allowance) : WriteOp;
 
+/// <summary>A connection's tool by the user's name for the connection and the server's for the tool (feature 0039). The second is a server's text: never logged.</summary>
+public sealed record ConnectionToolKey(string Connection, string Tool)
+{
+    /// <summary>Nothing of the user's or the server's.</summary>
+    public override string ToString() => nameof(ConnectionToolKey);
+}
+
+/// <summary>A row of <c>connection_definition</c> (feature 0039, AC-10): the digests of a tool as it was first seen on Allow, or accepted since, and of its connection's command.</summary>
+/// <param name="Description">A digest of the server's description, and <paramref name="Schema"/> one of what the tool takes: which of the two changed.</param>
+public sealed record KeptConnectionDefinition(ConnectionToolKey Key, string RunsAs, string Definition, string Description, string Schema);
+
+/// <summary>Feature 0039, AC-10: from now on the tool is known as this; it takes the place of what was kept of it.</summary>
+public sealed record KeepConnectionDefinition(KeptConnectionDefinition Kept, DateTimeOffset At) : WriteOp;
+
+/// <summary>Feature 0039, AC-10: nothing is kept of the tool any more: it is no longer on Allow, or its connection is gone.</summary>
+public sealed record ForgetConnectionDefinition(ConnectionToolKey Key) : WriteOp;
+
+/// <summary>Feature 0039, AC-8: the user allowed the tool in the thread as it is described now; given again, the newer description counts.</summary>
+/// <param name="DecisionSeq">The seq of the <c>decision</c> event that gave it.</param>
+public sealed record GiveConnectionAllowance(string ThreadId, ConnectionToolKey Key, string Definition, DateTimeOffset At, long DecisionSeq) : WriteOp;
+
+/// <summary>Feature 0039, AC-8: the user took it back, or the tool changed; nothing happens when the thread did not hold it.</summary>
+public sealed record WithdrawConnectionAllowance(string ThreadId, ConnectionToolKey Key) : WriteOp;
+
+/// <summary>Feature 0039, AC-18: the call is about to be sent, so from now on it may have taken effect.</summary>
+public sealed record NoteConnectionCall(string ThreadId, long CallSeq, ConnectionToolKey Key) : WriteOp;
+
+/// <summary>Feature 0039, AC-18: the server answered the call, it was never sent, or the user was told that it may have taken effect.</summary>
+public sealed record ForgetConnectionCall(string ThreadId, long CallSeq) : WriteOp;
+
 /// <summary>Records a runtime's process tree, before anything is sent to it.</summary>
 public sealed record NoteLiveProcess(LiveProcessRecord Process) : WriteOp;
 
@@ -414,6 +444,15 @@ public interface IThreadStore : IAsyncDisposable
 
     /// <summary>The allowances a thread holds (feature 0031, AC-6), in the order they were given; a name this build does not know is left out.</summary>
     Task<IReadOnlyList<Contracts.Threads.ThreadAllowance>> ReadAllowancesAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>What is kept of connections' tools (feature 0039, AC-10).</summary>
+    Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken);
+
+    /// <summary>The connections' tools allowed in a thread, each with the definition it was allowed as (feature 0039, AC-8), in the order given.</summary>
+    Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken);
+
+    /// <summary>The thread's calls of connections' tools that were cut off, by the seq of each one's <c>tool_call</c> (feature 0039, AC-18).</summary>
+    Task<IReadOnlyList<(long CallSeq, ConnectionToolKey Key)>> ReadConnectionCallsAsync(string threadId, CancellationToken cancellationToken);
 
     /// <summary>Every recorded runtime process tree, for the start-up sweep and for deletion (section 7.4).</summary>
     Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken);

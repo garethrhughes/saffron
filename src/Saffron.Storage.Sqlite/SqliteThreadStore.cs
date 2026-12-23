@@ -289,6 +289,43 @@ public sealed partial class SqliteThreadStore : IThreadStore
             },
             cancellationToken);
 
+    public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
+        ReadRows(
+            "SELECT connection, tool, runs_as, definition, description, schema FROM connection_definition ORDER BY connection, tool", threadId: null,
+            reader => new KeptConnectionDefinition(new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)), cancellationToken);
+
+    public Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
+        ReadRows(
+            "SELECT connection, tool, definition FROM thread_connection_allowance WHERE thread_id = $thread ORDER BY decision_seq, connection, tool", threadId,
+            reader => (new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2)), cancellationToken);
+
+    public Task<IReadOnlyList<(long CallSeq, ConnectionToolKey Key)>> ReadConnectionCallsAsync(string threadId, CancellationToken cancellationToken) =>
+        ReadRows(
+            "SELECT call_seq, connection, tool FROM thread_connection_call WHERE thread_id = $thread ORDER BY call_seq", threadId,
+            reader => (reader.GetInt64(0), new ConnectionToolKey(reader.GetString(1), reader.GetString(2))), cancellationToken);
+
+    /// <param name="sql">Fixed text; <c>$thread</c> in it is <paramref name="threadId"/>.</param>
+    private Task<IReadOnlyList<T>> ReadRows<T>(string sql, string? threadId, Func<SqliteDataReader, T> row, CancellationToken cancellationToken) => Read<IReadOnlyList<T>>(
+        connection =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = sql; // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli (fixed text of the three callers above; the only value is a parameter)
+            if (threadId is not null)
+            {
+                command.Parameters.AddWithValue("$thread", threadId);
+            }
+
+            using SqliteDataReader reader = command.ExecuteReader();
+            List<T> rows = [];
+            while (reader.Read())
+            {
+                rows.Add(row(reader));
+            }
+
+            return rows;
+        },
+        cancellationToken);
+
     public Task<IReadOnlyList<LiveProcessRecord>> ReadLiveProcessesAsync(CancellationToken cancellationToken) => Read<IReadOnlyList<LiveProcessRecord>>(
         connection =>
         {
@@ -1204,6 +1241,30 @@ public sealed partial class SqliteThreadStore : IThreadStore
                 break;
             case WithdrawThreadAllowance withdrawn:
                 Execute(transaction, "DELETE FROM thread_allowance WHERE thread_id = $a AND allowance = $b", withdrawn.ThreadId, PermissionRules.AllowanceName(withdrawn.Allowance));
+                break;
+            case KeepConnectionDefinition { Kept: var kept } keep:
+                Execute(
+                    transaction,
+                    "INSERT INTO connection_definition (connection, tool, runs_as, definition, description, schema, kept_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (connection, tool) DO UPDATE SET runs_as = excluded.runs_as, definition = excluded.definition, description = excluded.description, schema = excluded.schema, kept_at = excluded.kept_at",
+                    kept.Key.Connection, kept.Key.Tool, kept.RunsAs, kept.Definition, kept.Description, kept.Schema, keep.At.ToUnixTimeMilliseconds());
+                break;
+            case ForgetConnectionDefinition { Key: var gone }:
+                Execute(transaction, "DELETE FROM connection_definition WHERE connection = $a AND tool = $b", gone.Connection, gone.Tool);
+                break;
+            case GiveConnectionAllowance { Key: var allowed } giving:
+                Execute(
+                    transaction,
+                    "INSERT INTO thread_connection_allowance (thread_id, connection, tool, definition, given_at, decision_seq) VALUES ($a, $b, $c, $d, $e, $f) ON CONFLICT (thread_id, connection, tool) DO UPDATE SET definition = excluded.definition, given_at = excluded.given_at, decision_seq = excluded.decision_seq",
+                    giving.ThreadId, allowed.Connection, allowed.Tool, giving.Definition, giving.At.ToUnixTimeMilliseconds(), giving.DecisionSeq);
+                break;
+            case WithdrawConnectionAllowance { Key: var taken } taking:
+                Execute(transaction, "DELETE FROM thread_connection_allowance WHERE thread_id = $a AND connection = $b AND tool = $c", taking.ThreadId, taken.Connection, taken.Tool);
+                break;
+            case NoteConnectionCall { Key: var called } noted:
+                Execute(transaction, "INSERT INTO thread_connection_call (thread_id, call_seq, connection, tool) VALUES ($a, $b, $c, $d)", noted.ThreadId, noted.CallSeq, called.Connection, called.Tool);
+                break;
+            case ForgetConnectionCall answered:
+                Execute(transaction, "DELETE FROM thread_connection_call WHERE thread_id = $a AND call_seq = $b", answered.ThreadId, answered.CallSeq);
                 break;
             case NoteLiveProcess { Process: var mark }:
                 Execute(

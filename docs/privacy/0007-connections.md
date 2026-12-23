@@ -8,19 +8,20 @@
 ## What changes
 
 An agent can call MCP servers the user connects. What it sends reaches that server, and what comes back is stored in the thread
-and goes to the model's provider. In 6a's stream B the agent is offered the tools. Every call is
-still refused and nothing reaches a server, but a refused call's input is already stored in the thread, as every tool call's is. A result, and all
-that is about keys and web servers, is the design.
+and goes to the model's provider. 6a is built: a local server gets the calls the user allows, by a card, in a thread or with
+Allow in the file. A refused call's input is stored in the thread too, as every tool call's is. All that is about keys and web servers is the design.
 
 ## Data
 
 | Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
 |---|---|---|---|---|---|---|---|
 | A call's input, a refused call's too | confidential | the agent | to use the tool | the user; the model provider, whose model wrote it; the server called, and whoever runs it, unless refused | event in `saffron.db`; the CLI's session files; the server's own rules | with the thread; at the server, its own rules | Ask me shows the exact input first; never logged |
-| A call's result, such as the user's notes | confidential; can be pii | the server | the agent's work | the user; the agent; the model provider | event in `saffron.db` | with the thread | cut at a size limit; never logged |
+| A call's result, such as the user's notes | confidential; can be pii | the server | the agent's work | the user; the agent; the model provider | event in `saffron.db` | with the thread | fenced as text from outside for the agent, shown to the user as text; cut at a size limit; never logged |
 | A connection's id and its tools' names, descriptions and input schemas | confidential | the user's file; the server | so the agent knows the tools | the user; the agent; the model provider | memory; the CLI's session files on this computer; sent to the model provider (Anthropic) with each turn that is offered them | in the CLI's session files until the thread is deleted. Once a tool has been used, the CLI goes on sending its description in that thread's later turns, also after the connection or the grant is taken away (spike V6). At the provider, its own rules | caps on size; hidden characters in a description replaced; never in a log |
 | The offered names, which hold the connection's id and the tool's name | internal | the user's file; the server | the CLI allows a tool by its name | **any account on this computer**, as a process's arguments can normally be read | the CLI's `--settings` argument | while the turn's CLI runs | no description, schema, input or secret is in it |
 | A connection a turn went without: its id, a code, how many tools (`connection_left_out`) | internal | Saffron; the user's file | so the user knows an agent went without it | the user | event in `saffron.db` | with the thread | nothing the server wrote; the log has the code and number, not the id |
+| How a tool on Allow was described when first seen: the connection's id, the tool's name, digests of the command, the description and the schema (`connection_definition`) | internal | Saffron, from the file and the server | so a tool that changes asks again | the user | `saffron.db` | until the tool is taken off Allow, or, once the connection is gone from the file, Saffron's next start at which the file has no problem | digests, never the server's text; the description and the input schema on the card of a changed tool are in memory only |
+| A tool the user allowed in a thread, and a call sent without an answer yet: the connection's id, the tool's name, a digest or the call's number (`thread_connection_allowance`, `thread_connection_call`) | internal | the user's answer; Saffron | to let the tool through there; to ask before a call that may have taken effect is made again | the user | `saffron.db`; the allowance also as an event, with the connection's id | with the thread; an allowance until taken back or the tool changes; a call until it is answered or the user allows another | not in a log |
 | Connection definitions and switches | confidential | the user | to start a server and gate its tools | the user; for a project's file, anyone the project is shared with | `.saffron/connections.yml`, `~/.saffron/connections.yml` | until removed | no secret in them |
 | Keys, environment values, sign-in tokens | confidential | the user; the server's sign-in | to be let in | the user; the server they belong to | OS keychain | until Remove, Disconnect or Replace | never in a file, log, event or process argument |
 | The user's IP address and Saffron's name as a client | internal | the connection itself | needed to connect | a web server's operator | the server's own rules | the server's own rules | only servers the user added or accepted |
@@ -57,7 +58,7 @@ that is about keys and web servers, is the design.
 
 ## Confidentiality checks
 
-- Logs carry a connection's number, a code, sizes and durations; never its input, result, address or error output.
+- Logs carry a code, sizes and durations, and a server's own lines a connection's number; never its input, result, address or error output.
 - A canary value in every secret is searched for in files, logs, events and arguments, as for the Claude token.
 
 ## Processors and transfers
@@ -77,7 +78,8 @@ legal review needed
 - **Decided by:** Gareth Hughes, 2026-12-23 ("Yes. Those are fine"). They answered C-1 to C-4 the same day.
 - **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): the tools' names, descriptions and input schemas go to Anthropic, and a used
   tool's description can keep being sent in that thread after the connection is removed.
-- **Added after that and not put to the owner:** the offered names in the CLI's process argument.
+- **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): what Saffron keeps of allowed tools and of calls without an answer; and
+  that other accounts on the computer can normally see the names of an agent's connections and tools while it works.
 
 ## Review
 

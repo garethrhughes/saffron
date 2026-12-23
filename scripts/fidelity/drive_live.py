@@ -31,6 +31,9 @@ data folder:
           waits in Queued, and it starts by itself when one is paused; Start now begins another over the cap; one more is
           left in Queued and the window is closed (S5d-1, S5d-2, S5d-3's first half)
   reopen  the next launch: Saffron opens on All threads and the thread left in Queued is paused until Resume is pressed (S5d-3)
+  connections  slice 6a (feature 0039), with a HOME of its own: the assistant calls a tool of our own test server; the card names
+          the connection, the tool and the input; allowed in the thread it goes without a card; taken back it asks again, and
+          Deny sends nothing (S6a-1 to S6a-3)
 The model's answers vary: every task is narrow ("Use the run tool once with exactly this command: ...") and the checks
 read outcomes (rows, events, files), never wording. A scenario whose model did not make the expected call is retried
 once, and its evidence says so.
@@ -426,7 +429,7 @@ def sleepers():
 
 def make_runtime_usable():
     """Settings, Providers: the preflight runs; a version that is not a tested one needs Use this version anyway."""
-    wait_for(lambda: find("Open Providers") is not None or find("Anthropic, Claude token. Open Providers") is not None, 20)
+    wait_for(lambda: find("Open Providers") is not None or find("Anthropic, Claude token, connected. Open Providers") is not None, 20)
     if find("Open Providers") is not None:
         press("Open Providers")
         wait_for(lambda: has_label("Claude Code"), 10)
@@ -1844,12 +1847,101 @@ def phase_reopen():
     ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
 
 
+# ---- slice 6a: connections (feature 0039) -----------------------------------------------------------------------------
+
+CONNECTION_CARD = "The agent wants to use a connection"
+IN_THREAD = "Allow this tool in this thread"
+SERVER = os.path.join(STATE["root"], "server")
+
+
+def server_calls():
+    """How many calls of a tool our test server has been sent."""
+    try:
+        with open(os.path.join(SERVER, "signals", "seen")) as handle:
+            return sum(json.loads(line).get("method") == "tools/call" for line in handle)
+    except FileNotFoundError:
+        return 0
+
+
+def write_connections():
+    """The connections file of this launch's own HOME; refuses any other."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    if not home.startswith(os.path.realpath(OUT) + os.sep):
+        raise RuntimeError("HOME is not this launch's own")
+    folder = os.path.join(home, "." + os.path.basename(STATE["appData"]))
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "connections.yml"), "w") as handle:
+        handle.write("connections:\n  notes:\n    command: /usr/bin/python3\n"
+                     f"    args: [\"-I\", \"{SERVER}/server.py\", \"{SERVER}/signals\"]\n    agents: [assistant]\n")
+
+
+def echo_task(word):
+    return f"Use the tool notes__echo once, with text set to exactly {word}. Use no other tool. Then stop."
+
+
+def s6a1(attempt):
+    before = server_calls()
+    tid = start_thread(echo_task(f"one-{TAG}"))
+    if tid is None or wait_request(tid) is None:
+        raise ModelMiss("the assistant did not call the connection's tool")
+    names_shown = wait_for(lambda: has_label("Connection: notes\nTool: echo"), 10)
+    shot("s6a-card")
+    ok("S6a-1", "the card names the connection, the tool and the input, and nothing is sent yet (AC-7)",
+       names_shown and find_starting(CONNECTION_CARD) is not None and any(f"one-{TAG}" in name for name in names()) and server_calls() == before,
+       f"names {names_shown}; calls {server_calls() - before}")
+    pressed = press(IN_THREAD)
+    done = wait_state(tid, FINISHED)
+    result = next(iter(results_of(tid).values()), {})
+    ok("S6a-1", "allowed, it is sent once and the answer is in the thread (AC-7, AC-19)",
+       pressed and done and server_calls() == before + 1 and f"one-{TAG}" in (result.get("output") or ""), f"state {state_of(tid)[0]}; calls {server_calls() - before}; outcome {result.get('outcome')}")
+    STATE["s6a"] = {"thread": tid}
+
+
+def s6a2(attempt):
+    tid, before = STATE["s6a"]["thread"], server_calls()
+    seq = last_seq(tid)
+    reply(echo_task(f"two-{TAG}"))
+    asked = wait_request(tid, seq)
+    wait_state(tid, FINISHED)
+    if asked is None and server_calls() == before:
+        raise ModelMiss("the assistant did not call the tool again")
+    ok("S6a-2", "the next call in the thread goes without a card (AC-8)", asked is None and server_calls() == before + 1, f"asked {asked is not None}; calls {server_calls() - before}")
+
+
+def s6a3(attempt):
+    tid, before = STATE["s6a"]["thread"], server_calls()
+    if attempt == 1:
+        opened = press_prefix("Ask before commands") or press_prefix("Permissions, ")
+        taken = wait_for(lambda: find_prefix("notes \u00b7 echo") is not None, 5) and press_prefix("notes \u00b7 echo")
+        ok("S6a-3", "the thread lists the tool and it can be taken back (AC-8)", opened and taken and wait_for(lambda: events(tid, ("allowance_withdrawn",)) != [], 5), f"opened {opened}; taken {taken}")
+    seq = last_seq(tid)
+    reply(echo_task(f"three-{TAG}"))
+    if wait_request(tid, seq) is None:
+        raise ModelMiss("the assistant did not call the tool again")
+    pressed = wait_for(lambda: find(DENY) is not None, 10) and press(DENY)
+    wait_state(tid, FINISHED)
+    ok("S6a-3", "taken back, it asks again, and Deny sends nothing (AC-7, AC-8)", pressed and server_calls() == before, f"calls {server_calls() - before}")
+
+
+def phase_connections():
+    pump(3)
+    write_connections()
+    make_runtime_usable()
+    scenario("S6a-1", "a connection's tool asks, and is used", s6a1)
+    if STATE.get("s6a"):
+        scenario("S6a-2", "allowed in the thread", s6a2)
+        scenario("S6a-3", "taken back and denied", s6a3)
+    STATE["usageAfterConnections"] = usage_totals()
+    press("Close")
+    ok("QUIT", "Close ends the app", wait_for(lambda: APP_PID and not os.path.exists(f"/proc/{APP_PID}"), 20), "")
+
+
 Atspi.init()
 listener = Atspi.EventListener.new(on_event)
 listener.register("object:announcement")
 try:
     {"first": phase_first, "second": phase_second, "third": phase_third, "agents": phase_agents, "workflows": phase_workflows,
-     "feature": phase_feature, "many": phase_many, "reopen": phase_reopen}[PHASE]()
+     "feature": phase_feature, "many": phase_many, "reopen": phase_reopen, "connections": phase_connections}[PHASE]()
 except Exception as failure:  # noqa: BLE001  a broken phase is a failed check, with its screen
     record("DRIVER", f"the {PHASE} phase ran to its end", "fail", repr(failure))
 finally:

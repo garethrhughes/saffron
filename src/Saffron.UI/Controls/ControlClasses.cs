@@ -16,6 +16,12 @@ public static class ControlClasses
     /// file view, DQ-198). On Linux, Saffron.Platform.Linux's LabelHyphenatesAtCharacterWraps.
     /// </summary>
     public const string NoHyphens = "no-hyphens";
+
+    /// <summary>
+    /// A <see cref="SelectableLabel"/> whose text is too long to select, read when its text is set, so it is given before that. On Linux,
+    /// Saffron.Platform.Linux's SelectableLabelHandler.
+    /// </summary>
+    public const string NoSelection = "no-selection";
     public const string TextGhost = "text-ghost";
     public const string TextGhostDanger = "text-ghost-danger";
 

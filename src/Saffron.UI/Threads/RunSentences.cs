@@ -501,6 +501,76 @@ public static class RunSentences
         _ => $"From this project's {AppIdentity.ProjectFolderName}/commands.yml",
     };
 
+    /// <summary>PLACEHOLDER (DQ-303; feature 0039, AC-7): the title of the card that asks about a connection's tool.</summary>
+    public const string ConnectionApprovalTitle = "The agent wants to use a connection";
+
+    /// <summary>PLACEHOLDER (DQ-303): the two names, a line each and marked as what they are: a tool's name is its server's text.</summary>
+    public static string ConnectionNames(ConnectionAsk ask)
+    {
+        ArgumentNullException.ThrowIfNull(ask);
+        return $"Connection: {ask.Connection}\nTool: {ask.Tool}";
+    }
+
+    /// <summary>PLACEHOLDER (DQ-303): the input box's name. Not the input itself, which can fill a window and is read as the text in the box.</summary>
+    public static string InputName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Input, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-304; feature 0039, AC-8): the button for this tool in this thread.</summary>
+    public const string AllowToolInThread = "Allow this tool in this thread";
+
+    /// <summary>PLACEHOLDER (DQ-305; feature 0039, AC-10): the button that accepts a tool on Allow as it is described now.</summary>
+    public const string AllowToolFromNowOn = "Allow from now on";
+
+    /// <summary>PLACEHOLDER (DQ-304): what <see cref="AllowToolInThread"/> gives.</summary>
+    public const string ToolInThreadGives = AllowToolInThread + ": any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.";
+
+    /// <summary>PLACEHOLDER (DQ-305): what <see cref="AllowToolFromNowOn"/> gives.</summary>
+    public const string ToolFromNowOnGives = AllowToolFromNowOn + ": accepts the tool as it is described now, in every thread.";
+
+    /// <summary>PLACEHOLDER (DQ-308; feature 0039, security M-1): Saffron's line over the server's own words.</summary>
+    public const string ServerDescribes = "The server describes it as:";
+
+    /// <summary>PLACEHOLDER (DQ-308): in place of them when there are none.</summary>
+    public const string ServerDescribesNothing = "The server gives no description.";
+
+    /// <summary>PLACEHOLDER (DQ-308): under a description that was longer than Saffron keeps.</summary>
+    public const string DescriptionCut = "Cut here. There was more, and the agent doesn't get it either.";
+
+    /// <summary>PLACEHOLDER (DQ-308): the description box's name, as <see cref="InputName"/>.</summary>
+    public static string DescriptionName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-308): over what the tool takes, when that is accepted anew.</summary>
+    public const string ServerTakes = "What the tool takes, as the server gives it:";
+
+    /// <summary>PLACEHOLDER (DQ-308): the name of that text's box, as <see cref="InputName"/>.</summary>
+    public static string TakesName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"What the tool takes, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-308, DQ-310): beside the buttons of a card that accepts a changed tool: how much of the server's text there is to read.</summary>
+    public static string ServerTextLength(ConnectionAsk ask, int characters, int lines) => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"The server's text on {ask.Connection}, {ask.Tool} is {characters:N0} {(characters == 1 ? "character" : "characters")} on {lines:N0} {(lines == 1 ? "line" : "lines")}. Read all of it before you accept it.");
+
+    /// <summary>PLACEHOLDER (DQ-306, and DQ-310 for the names, which can be above the window too): beside the buttons of an input that may start above the window.</summary>
+    public static string LongInput(ConnectionAsk ask, int characters, int lines) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The input to {ask.Connection}, {ask.Tool} is {characters:N0} characters on {lines:N0} {(lines == 1 ? "line" : "lines")}. Read all of it before you allow it.");
+
+    /// <summary>PLACEHOLDER (DQ-307; feature 0039, AC-19): what a connection's call is called in its row; its connection and tool are the target.</summary>
+    public const string ConnectionRowName = "Tool";
+
+    /// <summary>PLACEHOLDER (DQ-307): over the two parts of an opened call.</summary>
+    public const string InputHeading = "Input";
+
+    /// <inheritdoc cref="InputHeading"/>
+    public const string ResultHeading = "Result";
+
+    /// <summary>PLACEHOLDER (DQ-307): ends an opened call of which not all is kept: the server's answer is cut long before a command's output is.</summary>
+    public const string ResultCut = "Cut here. There was more.";
+
+    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputOf"/>, for a call of a connection's tool.</summary>
+    public static string InputAndResultOf(string target) => $"Input and result of {target}";
+
+    /// <summary>PLACEHOLDER (DQ-307): as <see cref="OutputShown"/>, for a call of a connection's tool.</summary>
+    public const string InputAndResultShown = "input and result shown";
+
     public const string AllowOnce = "Allow once";
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
@@ -539,10 +609,11 @@ public static class RunSentences
     public static string StartsIn(string folder) => "Starts in " + folder;
 
     /// <summary>Feature 0031, AC-6: the thread's allowances in one line, "Allowed for this thread: Reading · Builds and tests".</summary>
-    public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances)
+    public static string AllowanceSummary(IReadOnlyList<ThreadAllowance> allowances, IReadOnlyList<ConnectionAllowance> tools)
     {
         ArgumentNullException.ThrowIfNull(allowances);
-        return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName));
+        ArgumentNullException.ThrowIfNull(tools);
+        return AllowedForThisThread + ": " + string.Join(" \u00B7 ", allowances.Select(AllowanceName).Concat(tools.Select(tool => tool.Shown)));
     }
 
     /// <summary>Feature 0024, AC-3 (PLACEHOLDER, DQ-232): the network card's first choice: this one run, with the network.</summary>

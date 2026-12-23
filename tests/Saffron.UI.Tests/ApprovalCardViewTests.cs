@@ -38,13 +38,13 @@ public sealed class ApprovalCardViewTests
 
         Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "The agent wants to run a command");
         Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "Command: npm install --save-dev msw");
-        Tree(view).OfType<SelectableLabel>().Single().Text.ShouldBe("npm install --save-dev msw");
+        Tree(view).OfType<SelectableLabel>().Single(text => text.IsVisible).Text.ShouldBe("npm install --save-dev msw");
     }
 
     [Fact]
     public void The_command_wraps_and_is_never_truncated()
     {
-        Tree(Bound(CardRow())).OfType<SelectableLabel>().Single().LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
+        Tree(Bound(CardRow())).OfType<SelectableLabel>().Single(text => text.IsVisible).LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
     }
 
     [Fact]

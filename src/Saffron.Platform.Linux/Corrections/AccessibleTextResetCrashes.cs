@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 using IElementHandler = Microsoft.Maui.IElementHandler;
 using IViewHandler = Microsoft.Maui.IViewHandler;
@@ -28,8 +29,14 @@ public enum TextChange
 /// "needs you" pill, whose hint clears when no thread waits, took the app down the moment a request was answered with a
 /// screen reader running. This maps semantics as the backend does, but a text that clears after being set is set to the
 /// empty string instead of reset, and one never set is left alone. A view with a heading level keeps the backend's own
-/// mapping (the app has none). Applied to every handler the app's views use. Delete when GTK or the backend stops resetting
+/// mapping. Applied to every handler the app's views use. Delete when GTK or the backend stops resetting
 /// through the bridge.
+/// <para>
+/// The backend also shows the description and the hint as a native tooltip, on whatever has one. Here only a button with nothing but an icon
+/// has it (<see cref="TooltipFor"/>): on a card, a container or a text it lay over what it names, once over the line that says why an approval
+/// is asked for (2026-12-23). One set on purpose stays: from <c>ToolTipProperties</c>, or
+/// drawn by Saffron itself (DQ-92).
+/// </para>
 /// </summary>
 public static partial class AccessibleTextResetCrashes
 {
@@ -52,6 +59,20 @@ public static partial class AccessibleTextResetCrashes
     public static string JoinedDescription(string? description, string? hint) =>
         string.Join(HintSeparator, new[] { description, hint }.Where(text => !string.IsNullOrWhiteSpace(text)));
 
+    /// <summary>
+    /// The native tooltip a change of the accessible name or hint leaves <paramref name="view"/> with: the one set on purpose
+    /// (<c>ToolTipProperties.Text</c>), else the name and the hint of a button with only an icon, else none.
+    /// </summary>
+    /// <param name="isContentButton">It is a button whose content the app draws; a stock button has its text.</param>
+    public static string? TooltipFor(IView view, bool isContentButton)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        string? text = view is BindableObject bindable && ToolTipProperties.GetText(bindable) is object set ? set.ToString()
+            : isContentButton && view is IVisualTreeElement button && !button.GetVisualTreeDescendants().OfType<Label>().Any() ? JoinedDescription(view.Semantics?.Description, view.Semantics?.Hint)
+            : null;
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
     public static void Register()
     {
         LabelHandler.Mapper.ModifyMapping(nameof(IView.Semantics), (handler, view, backend) => Map(handler, view, backend));
@@ -65,12 +86,25 @@ public static partial class AccessibleTextResetCrashes
         ImageHandler.Mapper.ModifyMapping(nameof(IView.Semantics), (handler, view, backend) => Map(handler, view, backend));
         GraphicsViewHandler.Mapper.ModifyMapping(nameof(IView.Semantics), (handler, view, backend) => Map(handler, view, backend));
         BoxViewHandler.Mapper.ModifyMapping(nameof(IView.Semantics), (handler, view, backend) => Map(handler, view, backend));
+
+        // The backend's handlers for a label and the others do not look at a tooltip set on purpose.
+        LabelHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        ContentViewHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        BorderHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        ButtonHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        EntryHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        EditorHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        LayoutHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        ScrollViewHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        ImageHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        GraphicsViewHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
+        BoxViewHandler.Mapper.AppendToMapping(nameof(IToolTipElement.ToolTip), MapTooltip);
     }
 
     /// <summary>The mapping, for a handler built on its own mapper (<see cref="ContentButtonHandler{TButton}"/>).</summary>
-    public static void Map(IViewHandler handler, IView view) => Map(handler, view, backend: null);
+    public static void Map(IViewHandler handler, IView view) => Map(handler, view, backend: null, isContentButton: true);
 
-    private static void Map(IElementHandler handler, IElement element, Action<IElementHandler, IElement>? backend)
+    private static void Map(IElementHandler handler, IElement element, Action<IElementHandler, IElement>? backend, bool isContentButton = false)
     {
         if (handler.PlatformView is not Gtk.Widget widget || element is not IView view)
         {
@@ -81,9 +115,40 @@ public static partial class AccessibleTextResetCrashes
         if (semantics is { HeadingLevel: not SemanticHeadingLevel.None })
         {
             backend?.Invoke(handler, element);
+
+            // The backend gives a heading its name as a tooltip.
+            widget.SetTooltipText(TooltipFor(view, isContentButton));
+
             return;
         }
 
+        ApplyTexts(widget, semantics);
+        ShowTooltip(widget, view, isContentButton);
+    }
+
+    /// <summary>
+    /// The description and the hint as they are now, for a handler that maps a change of the name itself: that mapping stands in place of the one by
+    /// which MAUI maps the semantics again, and without this the widget keeps the texts it was made with, whatever has been bound since.
+    /// </summary>
+    public static void MapTexts(IViewHandler handler, IView view)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(view);
+        if (handler.PlatformView is not Gtk.Widget widget)
+        {
+            return;
+        }
+
+        ApplyTexts(widget, view.Semantics);
+        if (widget.GetTooltipText() is not null)
+        {
+            // One that shows the name follows it; a change of the name alone gives a button none.
+            ShowTooltip(widget, view, isContentButton: true);
+        }
+    }
+
+    private static void ApplyTexts(Gtk.Widget widget, Semantics? semantics)
+    {
         SetTexts written = Written.GetOrCreateValue(widget);
         if (Gtk.Functions.GetMinorVersion() >= FirstMinorWithHelpText)
         {
@@ -94,9 +159,23 @@ public static partial class AccessibleTextResetCrashes
         {
             written.Description = Apply(widget, DescriptionProperty, JoinedDescription(semantics?.Description, semantics?.Hint), written.Description);
         }
+    }
 
-        string tooltip = JoinedDescription(semantics?.Description, semantics?.Hint);
-        if (tooltip.Length > 0)
+    /// <summary>A view's tooltip after <c>ToolTipProperties.Text</c> changed, which can be after its name did.</summary>
+    public static void MapTooltip(IViewHandler handler, IView view)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (handler.PlatformView is Gtk.Widget widget)
+        {
+            // Only one set on purpose: an icon's name is shown from its change on, as it was before this correction said which have one.
+            ShowTooltip(widget, view, isContentButton: false);
+        }
+    }
+
+    private static void ShowTooltip(Gtk.Widget widget, IView view, bool isContentButton)
+    {
+        string? tooltip = TooltipFor(view, isContentButton);
+        if (!string.Equals(widget.GetTooltipText(), tooltip, StringComparison.Ordinal))
         {
             widget.SetTooltipText(tooltip);
         }

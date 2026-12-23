@@ -13,6 +13,9 @@ public static class PermissionBy
 
     /// <summary>Feature 0031, AC-7: a thread allowance the user gave decided it; the rule names the allowance.</summary>
     public const string ThreadAllowance = "thread_allowance";
+
+    /// <summary>Feature 0039: the user set the connection's tool to Allow in their file.</summary>
+    public const string ConnectionSwitch = "connection_switch";
     public const string User = "user";
     public const string Stopped = "stopped";
     public const string Expired = "expired";
@@ -29,6 +32,49 @@ public static class PermissionRules
     public const string Background = "fixed:background";
     public const string Folder = "fixed:folder";
     public const string EveryCommand = "ask:every_command";
+
+    /// <summary>Feature 0039: a connection's tool on Allow, described as it was when it was first seen so.</summary>
+    public const string ConnectionAllowed = "allow:connection_tool";
+
+    /// <summary>Feature 0039, AC-8: what an allowance for a connection's tool is called in the thread's log. Never which tool.</summary>
+    public const string ConnectionAllowanceName = "connection_tool";
+    public const string ConnectionAllowance = "allowance:" + ConnectionAllowanceName;
+
+    /// <summary>Feature 0039, AC-7: the tool is on Ask me, as each is until the user sets it to something else.</summary>
+    public const string ConnectionAsks = "ask:connection_tool";
+
+    /// <summary>ADR 0083, amendment 2: a project's repository wrote the workflow, and so the agent's task.</summary>
+    public const string ConnectionAsksInProjectWorkflow = "ask:connection_project_workflow";
+
+    /// <summary>Feature 0039, AC-10: on Allow, but described in another way than when it was first seen so.</summary>
+    public const string ConnectionChanged = "ask:connection_changed";
+
+    /// <summary>Feature 0039, AC-18: an earlier call of the tool in the thread was cut off, and may have taken effect.</summary>
+    public const string ConnectionCutOff = "ask:connection_cut_off";
+
+    /// <summary>Feature 0039, AC-7: the user could not read the whole input, so they are not asked.</summary>
+    public const string ConnectionInputTooLong = "fixed:connection_input_too_long";
+
+    /// <summary>The card's line for a connection's tool: every reason that holds, the weightiest first. Provisional, DQ-295 and DQ-296.</summary>
+    internal static string ConnectionSentence(bool cutOff, Connections.ConnectionToolChange? changed, bool inProjectWorkflow) => (cutOff, changed) switch
+    {
+        (true, not null) => ConnectionCutOffSentence + " " + ConnectionChangedSentence(changed),
+        (true, null) => ConnectionCutOffSentence,
+        (false, not null) => ConnectionChangedSentence(changed),
+        _ => inProjectWorkflow ? "In a workflow from the project, a connection's tool asks every time." : "This connection's tool asks before it is used.",
+    };
+
+    private const string ConnectionCutOffSentence = "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.";
+    private static string ConnectionChangedSentence(Connections.ConnectionToolChange changed) => changed switch
+    {
+        { Description: true, Schema: true } => "The server has changed its description of this tool, and what it takes, since you set it to Allow.",
+        { Description: true } => "The server has changed its description of this tool since you set it to Allow.",
+        { Schema: true } => "The server has changed what this tool takes since you set it to Allow.",
+        _ => "This tool has changed since you set it to Allow.",
+    };
+
+    /// <summary>Feature 0039, AC-9: refused with one of the connections' own codes.</summary>
+    public static string ConnectionRefused(string code) => "fixed:connection_" + code;
 
     /// <summary>Feature 0031, AC-7: the rule a command run under a thread allowance is decided by, named for the allowance only.</summary>
     public static string Allowance(Contracts.Threads.ThreadAllowance allowance) => "allowance:" + AllowanceName(allowance);
@@ -203,6 +249,15 @@ public static class PermissionMessages
 
     /// <summary>The row of a call whose request the store refused, so no answer to it could be taken (issue #55; provisional words).</summary>
     public const string RequestNotSaved = "Saffron couldn't save this request, so it didn't run.";
+
+    /// <summary>Feature 0039 (provisional, DQ-300): the input is longer than a card shows.</summary>
+    public const string ConnectionInputTooLong = "The input is too long for the user to read before they answer, so they weren't asked. Nothing was sent. Send less at once.";
+
+    /// <summary>Feature 0039, AC-18 (provisional, DQ-301): told to the agent of a call that was sent and has no answer.</summary>
+    public const string ConnectionCallCutOff = "The call was sent and may have taken effect. Don't make it again before you have checked.";
+
+    /// <summary>Feature 0039 (provisional): a second request with the id of a call already decided.</summary>
+    public const string ConnectionCallRepeated = "Saffron has already had this call. Nothing was sent again.";
 
     /// <summary>The user's deny, with their note when one was typed.</summary>
     public static string UserDenied(string? note) => string.IsNullOrWhiteSpace(note) ? Denied : Denied + " Their note: " + note;

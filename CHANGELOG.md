@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Agents can use your MCP servers.** Name a local server and its agents in `~/.saffron/connections.yml`. Each tool asks first, showing what it sends; allow it once, in the thread, or always in the file. A project's workflow always asks. A server runs as you, outside the sandbox. No screen yet.
 - **The assistant knows Saffron's own files.** With no agent chosen it can explain, write and fix agents, skills, workflows and `commands.yml`, and check that Saffron would load them, with the line and reason if not. The check changes nothing. New threads only; the workflow author has it too.
 - **A note with One more round.** When a workflow loop stops and asks, type in the message box and press One more round or Send: the next round's first agent gets your words after its task. Accept as it is and Stop leave them in the box. A loop that begins with a command can now go another round.
 - **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes, stops or needs you. Start now begins it at once. Threads queued when you close Saffron stay paused until you press Resume. A message, Retry or answer never waits.
@@ -82,6 +83,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A screen reader gets a button's name as it is now.** On Linux, a button's description stayed as it was when the button was made, so it could be empty or out of date. The row at the foot of the side panel now also says that you are connected, not by colour alone.
+- **No tooltip over a card's words.** Resting the pointer on an approval card, a box or a row no longer covers it with a tooltip that repeats its name. A tooltip that says more, such as a cut command's whole text, still shows. Screen readers get the same names.
 - **A message to a waiting step gives it its round.** In a workflow loop, a message sent when a step had not begun, or had failed before its agent got the round, went to an agent that keeps its session without that round's values. They now go first, then your words, as with Retry.
 - **A retried review counts only for the files it saw.** A reviewer step you retry, or send a message, goes on in its session. If the files changed since it was given them, its pass no longer allows a commit: Commit says it passed an earlier version. One an older Saffron retried must review again.
 - **Commit comes back after a failed refresh.** If Saffron couldn't read the changes after a commit, Commit could stay grey even when the panel was opened again. Opening the panel now always reads again after a failure, also when there was no Commit to show, and a line says why Commit is off.

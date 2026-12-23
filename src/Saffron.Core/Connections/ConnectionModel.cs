@@ -1,3 +1,4 @@
+using System.Globalization;
 using Saffron.Core.Definitions;
 using Saffron.Core.Text;
 
@@ -51,6 +52,9 @@ public sealed record ConnectionDefinition(
             && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal)
             && EnvironmentNames.SequenceEqual(other.EnvironmentNames, StringComparer.Ordinal);
     }
+
+    /// <summary>The same for two that <see cref="RunsAs"/> each other, and for no others. Opaque: a digest, which holds nothing of the file.</summary>
+    public string RunsAsDigest() => Digest.Of([Command, Arguments.Count.ToString(CultureInfo.InvariantCulture), .. Arguments, .. EnvironmentNames]);
 }
 
 /// <summary>Why a connection, or the whole file, cannot be used. For the user; never logged.</summary>

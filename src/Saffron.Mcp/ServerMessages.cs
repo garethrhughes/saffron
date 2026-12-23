@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Saffron.Core.Connections;
 
 namespace Saffron.Mcp;
@@ -14,15 +15,20 @@ internal sealed record ToolPage(IReadOnlyList<ReadTool> Tools, int LeftOut, stri
 
 /// <summary>A tool that can be offered, by the server's own name.</summary>
 /// <param name="Definition">A digest of the connection's own part and the tool as the server gave it, before its description was cut.</param>
-internal sealed record ReadTool(string Name, string Description, JsonElement InputSchema, string Definition);
+/// <param name="DescriptionDigest">One of the whole description, and <paramref name="SchemaDigest"/> one of the schema.</param>
+internal sealed record ReadTool(string Name, string Description, bool DescriptionIsCut, JsonElement InputSchema, string Definition, string DescriptionDigest, string SchemaDigest);
 
 /// <summary>
 /// Reads what a server answers (feature 0039, AC-6, AC-16 and AC-17) from the JSON itself and not through the library's own types, which
 /// refuse a whole page for one odd tool. Only what is named here is taken: a tool's <c>_meta</c>, <c>annotations</c>, title and icons, and
 /// anything else a server adds, go no further, as the runtime acts on some of them (spike V6, finding 4).
 /// </summary>
-internal static class ServerMessages
+internal static partial class ServerMessages
 {
+    // \z, not $: $ also matches before a final newline.
+    [GeneratedRegex(@"^[A-Za-z0-9_./-]+\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainName();
+
     private const int NamedLength = 200;
 
     /// <summary>What <see cref="HalfCharacters"/> left, or a byte that was no text.</summary>
@@ -84,7 +90,8 @@ internal static class ServerMessages
 
     /// <summary>
     /// One tool, its description cut to the limit; null when its name, its description or its schema is not what the protocol says, or
-    /// the name or the schema is past its limit or holds a broken character: a call would name another tool, or be made to another schema.
+    /// the schema is past its limit or holds a broken character: a call would be made to another schema. A name has to be plain (security over
+    /// stream C, L-2): the user reads it on a card, beside Saffron's own words, and writes it in the file.
     /// </summary>
     private static ReadTool? Tool(JsonElement tool, string definedBy)
     {
@@ -94,7 +101,7 @@ internal static class ServerMessages
                 || Text(tool, "name") is not { Length: > 0 and <= ConnectionLimits.ToolNameLength } name
                 || !tool.TryGetProperty("inputSchema", out JsonElement schema) || schema.ValueKind != JsonValueKind.Object
                 || JsonMarshal.GetRawUtf8Value(schema).Length > ConnectionLimits.SchemaBytes
-                || name.Contains(Broken) || schema.GetRawText().Contains(Broken))
+                || !PlainName().IsMatch(name) || schema.GetRawText().Contains(Broken))
             {
                 return null;
             }
@@ -110,7 +117,9 @@ internal static class ServerMessages
                 description = described.GetString()!;
             }
 
-            return new ReadTool(name, Cut(description, ConnectionLimits.DescriptionLength), schema.Clone(), Digest.Of([definedBy, name, description, schema.GetRawText()]));
+            return new ReadTool(
+                name, Cut(description, ConnectionLimits.DescriptionLength), description.Length > ConnectionLimits.DescriptionLength, schema.Clone(),
+                Digest.Of([definedBy, name, description, schema.GetRawText()]), Digest.Of([description]), Digest.Of([schema.GetRawText()]));
         }
         catch (Exception failure) when (IsUnreadable(failure))
         {

@@ -157,6 +157,17 @@ internal sealed partial class ThreadEngine(
             // Feature 0031, AC-6: the allowances the user gave it and has not withdrawn.
             entry.Allowances.UnionWith(await store.ReadAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false));
 
+            // Feature 0039, AC-8 and AC-18: the connections' tools it allows, and the calls of them that were cut off.
+            foreach ((ConnectionToolKey key, string definition) in await store.ReadConnectionAllowancesAsync(record.Id, cancellationToken).ConfigureAwait(false))
+            {
+                entry.ConnectionAllowances[key] = definition;
+            }
+
+            foreach ((long callSeq, ConnectionToolKey key) in await store.ReadConnectionCallsAsync(record.Id, cancellationToken).ConfigureAwait(false))
+            {
+                entry.CutOffConnectionCalls[callSeq] = key;
+            }
+
             List<InFlightMessage> cutOff = [.. inFlight.Where(message => message.ThreadId == record.Id)];
             // Feature 0016, section 4: a loop whose rounds ran out waits for its answer across a restart; nothing was running.
             // Infosec L-1 of streams A and B: its card is rebuilt only from the request an answer names, as a gate's is.
@@ -210,6 +221,7 @@ internal sealed partial class ThreadEngine(
             QueuePaused(logger, paused);
         }
 
+        await ForgetGoneConnectionsAsync(cancellationToken).ConfigureAwait(false);
         settings.Changed += OnSettingsChanged;
         Slots.Changed += OnSlotsChanged;
         Slots.Freed += WakeQueue;
@@ -334,9 +346,16 @@ internal sealed partial class ThreadEngine(
         // Feature 0022, AC-3 and AC-6: only a command call opens; its kept output is its result's, inline or in its blob.
         IReadOnlyList<StoredEvent> calls = await store.ReadEventsAsync(entry.Id, callSeq + 1, 1, [EventKinds.ToolCall], cancellationToken).ConfigureAwait(false);
         if (calls.Count == 0 || calls[0].Seq != callSeq
-            || ReadPayload(calls[0].PayloadJson, EventJson.Default.ToolCallPayload) is not ToolCallPayload call || EventProjection.KindOf(call.Effect) != ToolKind.Command)
+            || ReadPayload(calls[0].PayloadJson, EventJson.Default.ToolCallPayload) is not ToolCallPayload call)
         {
             return null;
+        }
+
+        ToolKind kind = EventProjection.KindOf(call);
+        if (kind != ToolKind.Command)
+        {
+            // Feature 0039, AC-19: a call of a connection's tool opens too.
+            return kind == ToolKind.Connection ? await ReadConnectionCallAsync(entry.Id, calls[0], call, cancellationToken).ConfigureAwait(false) : null;
         }
 
         IReadOnlyList<StoredEvent> results = await store.ReadByRefAsync(entry.Id, callSeq, callSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false);
@@ -525,6 +544,10 @@ internal sealed partial class ThreadEngine(
         // Feature 0031, AC-6: what the thread allows, in a fixed order.
         Allowances = [.. Enum.GetValues<ThreadAllowance>().Where(entry.Allowances.Contains)],
         AllowancesNotSaved = [.. Enum.GetValues<ThreadAllowance>().Where(entry.AllowancesNotSaved.Contains)],
+
+        // Feature 0039, AC-8: in the order given.
+        ConnectionAllowances = [.. entry.ConnectionAllowances.Keys.Select(ShownAllowance)],
+        ConnectionAllowancesNotSaved = [.. entry.ConnectionAllowancesNotSaved.Select(ShownAllowance)],
     };
 
     /// <summary>The failure card; a reply that missed its declared fields twice names the agent, for Open the agent (DQ-86).</summary>
@@ -679,7 +702,7 @@ internal sealed partial class ThreadEngine(
         // A call that was open when the app died is closed as interrupted, in the same transaction (section 4.2).
         foreach (StoredEvent call in tools.Open)
         {
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call), call.StepExecutionId, refSeq: call.Seq)));
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call, entry.CutOffConnectionCalls.ContainsKey(call.Seq) ? CutOffTail : null), call.StepExecutionId, refSeq: call.Seq)));
         }
 
         entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent, "app_exited");
@@ -1286,6 +1309,9 @@ internal sealed partial class ThreadEngine(
         entry.TurnsBegun++;
         entry.FinishedCalls = 0;
         entry.OpenCalls.Clear();
+        entry.ConnectionCalls.Clear();
+        entry.ConnectionStarts.Clear();
+        entry.ConnectionCallIds.Clear();
         entry.ReplyStarted = false;
         entry.CommandDirectory = null;
         entry.CommandResults.Clear();
@@ -1556,7 +1582,7 @@ internal sealed partial class ThreadEngine(
                     ConnectionToolTable connections = await OfferConnectionsAsync(entry, turn, stepExecutionId).ConfigureAwait(false);
                     request = request with { ConnectionTools = connections.Offered };
                     TurnHost host = new(this, entry, turn, request.GrantedTools, connections, stepExecutionId);
-                    (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId).ConfigureAwait(false);
+                    (end, characters) = await ConsumeAsync(entry, turn, request, host, stepExecutionId, connections).ConfigureAwait(false);
                     for (int attempt = 1; end is Completed completed && entry.Agent is ThreadAgent declared; attempt++)
                     {
                         // Feature 0008, section 3: every reply of an agent is checked; a miss is asked for once more.
@@ -1584,7 +1610,7 @@ internal sealed partial class ThreadEngine(
                         attemptScope?.Dispose();
                         attemptScope = Scope(entry.Id, next, step);
                         TurnStarted(logger, resumed: true, request.ModelAlias);
-                        (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, connections, step), step).ConfigureAwait(false);
+                        (end, int more) = await ConsumeAsync(entry, turn, request, new TurnHost(this, entry, turn, request.GrantedTools, connections, step), step, connections).ConfigureAwait(false);
                         characters += more;
                     }
                 }
@@ -1622,10 +1648,15 @@ internal sealed partial class ThreadEngine(
         return new StepRun(end, step, characters, runId);
     }
 
-    private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, ITurnHost host, string stepExecutionId)
+    private async Task<(TurnEnd End, int Characters)> ConsumeAsync(ThreadEntry entry, ActiveTurn turn, TurnRequest request, ITurnHost host, string stepExecutionId, ConnectionToolTable connections)
     {
         int characters = 0;
         string? output = null;
+        lock (entry.Gate)
+        {
+            turn.AgentStep = stepExecutionId;
+        }
+
         IAsyncEnumerator<ProviderEvent> events = provider.StreamAsync(request, host, turn.Token).GetAsyncEnumerator(turn.Token);
         Task<bool>? next = null;
         try
@@ -1690,6 +1721,17 @@ internal sealed partial class ThreadEngine(
                         characters += completed.Text.Length;
                         await CloseMessageAsync(entry, stepExecutionId, completed.Text, interrupted: false).ConfigureAwait(false);
                         break;
+                    case ToolCallStarted call when connections.Find(call.Name) is OfferedConnectionTool of:
+                        lock (entry.Gate)
+                        {
+                            // Feature 0039: its row is made from what Core is asked, which can come before this or after it.
+                            if (!entry.OpenCalls.ContainsKey(call.CallId))
+                            {
+                                entry.ConnectionStarts[call.CallId] = (call, SeenConnectionTools.KeyOf(of.Tool));
+                            }
+                        }
+
+                        break;
                     case ToolCallStarted call:
                         await OpenToolCallAsync(entry, stepExecutionId, call).ConfigureAwait(false);
                         break;
@@ -1721,6 +1763,11 @@ internal sealed partial class ThreadEngine(
             // An async stream must not be let go of while it is still being asked for its next event. If the
             // turn is leaving for a reason of its own (a write failed) with the provider still at work, the
             // provider is told to stop, and waited for like any other stop.
+            lock (entry.Gate)
+            {
+                turn.AgentStep = null;
+            }
+
             if (next is not null)
             {
                 if (!next.IsCompleted)
@@ -1923,7 +1970,8 @@ internal sealed partial class ThreadEngine(
     /// A tool call: the next seq (after the agent message it belongs to, which reserved its seq when it started),
     /// flushed as it arrives (D-10), and a running row.
     /// </summary>
-    private async Task OpenToolCallAsync(ThreadEntry entry, string stepExecutionId, ToolCallStarted call)
+    /// <param name="connection">For a connection's tool that Core was never asked about (feature 0039): which. Its input is the stream's copy, and was not sent.</param>
+    private async Task OpenToolCallAsync(ThreadEntry entry, string stepExecutionId, ToolCallStarted call, ConnectionToolKey? connection = null)
     {
         lock (entry.Gate)
         {
@@ -1936,8 +1984,9 @@ internal sealed partial class ThreadEngine(
 
         BlobWrite? blob = WriteBlob(entry, call.InputJson);
         string effect = Snake(call.Effect.ToString());
-        ToolKind kind = EventProjection.KindOf(effect);
-        ToolCallPayload payload = new(call.CallId, call.Name, effect, call.Target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false);
+        string target = connection is null ? call.Target : ShownName(connection);
+        ToolCallPayload payload = new(call.CallId, call.Name, effect, target, Snake(call.Verdict.ToString()), call.InputJson.Length, blob is null ? call.InputJson : null, blob?.Truncated ?? false) { Connection = connection?.Connection };
+        ToolKind kind = EventProjection.KindOf(payload);
         ValueTask written;
         using (entry.Enter())
         {
@@ -1947,8 +1996,8 @@ internal sealed partial class ThreadEngine(
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-            entry.OpenCalls[call.CallId] = new OpenToolCall(call.CallId, stored.Seq, call.Name, kind, call.Target, time.GetTimestamp());
-            Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, call.Name, kind, call.Target, ToolCallStatus.Running, Tail: null)]));
+            entry.OpenCalls[call.CallId] = new OpenToolCall(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp());
+            Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, call.Name, kind, target, ToolCallStatus.Running, Tail: null)]));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true, entry.Id));
         }
 
@@ -1961,9 +2010,28 @@ internal sealed partial class ThreadEngine(
     private async Task CloseToolCallAsync(ThreadEntry entry, string stepExecutionId, ToolResult result)
     {
         OpenToolCall? open;
+        (ToolCallStarted Call, ConnectionToolKey Key) unasked;
+        ConnectionCall? made;
         lock (entry.Gate)
         {
             entry.OpenCalls.TryGetValue(result.CallId, out open);
+            entry.ConnectionStarts.Remove(result.CallId, out unasked);
+
+            // From here on a call that still waits for its place is not sent: the runtime has its result.
+            if (entry.ConnectionCalls.TryGetValue(result.CallId, out made))
+            {
+                made.HasResult = true;
+            }
+        }
+
+        if (open is null && unasked.Call is not null)
+        {
+            // Refused before Core was asked, by the runtime or the bridge.
+            await OpenToolCallAsync(entry, stepExecutionId, unasked.Call, unasked.Key).ConfigureAwait(false);
+            lock (entry.Gate)
+            {
+                entry.OpenCalls.TryGetValue(result.CallId, out open);
+            }
         }
 
         if (open is null)
@@ -1982,6 +2050,12 @@ internal sealed partial class ThreadEngine(
         if (ran is not null)
         {
             result = result with { Text = ran.Kept, ExitCode = ran.ExitCode };
+        }
+
+        if (made?.Answer is ConnectionAnswer answer)
+        {
+            // Feature 0039, AC-19: the server's own text, without the fence and the words the agent was given with it.
+            result = result with { Text = answer.Text };
         }
 
         BlobWrite? blob = WriteBlob(entry, result.Text);
@@ -2009,10 +2083,11 @@ internal sealed partial class ThreadEngine(
         string? tail = sandboxTail is not null ? sandboxTail
             : result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
+            : open.Kind == ToolKind.Connection ? ConnectionTail(result, made)
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
-        int length = ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
-        bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false);
+        int length = made?.Answer is not null ? made.Answer.FullLength : ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
+        bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false) || made?.Answer?.CutNotice is not null;
         // Feature 0025, AC-10: the hosts the run's proxy saw, for the user's row only.
         RegistryUse? registries = Commands.Registry.RegistryShown.From(ran?.Registry);
         ToolResultPayload payload = new(
@@ -2030,7 +2105,14 @@ internal sealed partial class ThreadEngine(
             entry.OpenCalls.Remove(result.CallId);
             entry.FinishedCalls++;
             Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin, FileCheck = check }));
-            written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: false, entry.Id));
+            List<WriteOp> ops = [new AppendEvent(stored)];
+            if (made is not null)
+            {
+                entry.ConnectionCalls.Remove(result.CallId);
+                SettleConnectionCall(entry, made, delivered: result.Outcome == ToolOutcome.Succeeded || made.Answer is not { IsError: false }, ops);
+            }
+
+            written = Queue(new WriteCommand(ops, Flush: false, entry.Id));
         }
 
         long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
@@ -2046,27 +2128,36 @@ internal sealed partial class ThreadEngine(
         {
             ToolCallDecision decision = entry.Decisions.GetValueOrDefault(open.CallId);
             bool network = entry.Networked.Contains(open.CallId);
+            ConnectionCall? made = entry.ConnectionCalls.GetValueOrDefault(open.CallId);
+            string? tail = InterruptedTail(made);
+            if (made is not null)
+            {
+                SettleConnectionCall(entry, made, delivered: false, ops);
+            }
+
             ToolResultPayload payload = new(
-                open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, Decision: ToolDecisions.Of(decision),
+                open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail, Decision: ToolDecisions.Of(decision),
                 Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, Tail: null, decision, network) { CommandOrigin = open.Origin }));
+            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, tail, decision, network) { CommandOrigin = open.Origin }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
         }
 
         entry.OpenCalls.Clear();
+        entry.ConnectionCalls.Clear();
+        entry.ConnectionStarts.Clear();
         entry.Decisions.Clear();
         entry.Networked.Clear();
         entry.Refused.Clear();
         entry.FileChecks.Clear();
     }
 
-    private static string InterruptedResult(StoredEvent call)
+    private static string InterruptedResult(StoredEvent call, string? tail)
     {
         string callId = ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload)?.CallId ?? string.Empty;
-        return JsonSerializer.Serialize(new ToolResultPayload(callId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0), EventJson.Default.ToolResultPayload);
+        return JsonSerializer.Serialize(new ToolResultPayload(callId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail), EventJson.Default.ToolResultPayload);
     }
 
     /// <summary>The last step's calls, which of them have no result, and how many finished. Read at start only.</summary>

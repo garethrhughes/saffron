@@ -77,6 +77,26 @@ public sealed class InstalledCliToolsTests
         ran.ToolResults.ShouldHaveSingleItem().ShouldContain(StandInHost.Refusal);
     }
 
+    /// <summary>
+    /// Feature 0039, AC-17: an answer at Saffron's own limit reaches the model whole, with what Saffron puts around it: the end of the fence
+    /// and the notice of a cut come last. The CLI has a limit in tokens besides the one in characters, so the text is the kind with most of them.
+    /// </summary>
+    [Theory]
+    [InlineData("7391 ")]
+    [InlineData("鑫龘靐齉")]
+    [InlineData("\U0001F9FF\U0001FAE0")]
+    [InlineData("\n!")]
+    public async Task The_longest_answer_of_a_connection_reaches_the_model_whole(string dense)
+    {
+        int length = Core.Connections.ConnectionLimits.ResultLength;
+        string answer = "BEGINS " + string.Concat(Enumerable.Repeat(dense, length / dense.Length)) + new string('.', 500) + " ENDS";
+        OfferedTool tool = new("notes__find", "Finds a note", JsonElement.Parse("""{"type":"object"}"""));
+
+        Ran ran = await RunAsync([], [tool], ("mcp__saffron-bridge__notes__find", "{}"), answer);
+
+        ran.ToolResults.ShouldHaveSingleItem().ShouldBe(answer);
+    }
+
     private static readonly string[] Schemas =
     [
         """{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}""",
@@ -88,7 +108,7 @@ public sealed class InstalledCliToolsTests
     /// <summary>What the CLI said and did, and what the stand-in model was sent.</summary>
     private sealed record Ran(IReadOnlyList<string> Init, IReadOnlyList<string> Offered, IReadOnlyList<string> ToolResults, StandInHost Host);
 
-    private static async Task<Ran> RunAsync(string[] granted, OfferedTool[] connections, (string Name, string Input)? call)
+    private static async Task<Ran> RunAsync(string[] granted, OfferedTool[] connections, (string Name, string Input)? call, string? answer = null)
     {
         string cliPath = Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_CLI") ?? string.Empty;
         Assert.SkipWhen(cliPath.Length == 0 || !File.Exists(BridgePath), "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
@@ -118,7 +138,7 @@ public sealed class InstalledCliToolsTests
             GrantedTools = granted,
             ConnectionTools = connections,
         };
-        StandInHost host = new();
+        StandInHost host = new() { Answer = answer };
         PermissionTool tool = new(host, request, new TurnClock(TimeProvider.System), NullLogger.Instance, limit.Token);
         using BridgeRun opened = hub.Open(request.RunId, tool, connections);
         BridgeLaunch bridge = new(BridgePath, opened.Endpoint, opened.FormatCapability(), new PolicyPaths(data, login, work));
@@ -181,7 +201,7 @@ public sealed class InstalledCliToolsTests
 
         if (Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_REPORT") is { Length: > 0 } report)
         {
-            await File.AppendAllLinesAsync(report, [$"granted {granted.Length}; init {string.Join(',', tools)}; {result}; first request: {model.FirstSize}"], limit.Token);
+            await File.AppendAllLinesAsync(report, [$"granted {granted.Length}; init {string.Join(',', tools)}; {result}; first request: {model.FirstSize}; tokens counted {model.Counted} times"], limit.Token);
         }
 
         result.ShouldBe("success");
@@ -194,6 +214,9 @@ public sealed class InstalledCliToolsTests
         public const string Reply = ".saffron/commands.yml loads.";
 
         public const string Refusal = "Nothing was sent.";
+
+        /// <summary>What a connection's tool answers; null to refuse the call.</summary>
+        public string? Answer { get; init; }
 
         public List<string> Checked { get; } = [];
 
@@ -212,7 +235,7 @@ public sealed class InstalledCliToolsTests
         public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken)
         {
             Called.Add($"{request.Tool} {request.InputJson}");
-            return ValueTask.FromResult(new CommandReply(Refusal, IsError: true, Allowed: false));
+            return ValueTask.FromResult(Answer is null ? new CommandReply(Refusal, IsError: true, Allowed: false) : new CommandReply(Answer, IsError: false, Allowed: true));
         }
 
         public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new NotSupportedException();
@@ -240,6 +263,9 @@ public sealed class InstalledCliToolsTests
         public List<string> Offered { get; } = [];
 
         public List<string> ToolResults { get; } = [];
+
+        /// <summary>How often the CLI asked how many tokens something is.</summary>
+        public int Counted { get; private set; }
 
         public string FirstSize { get; private set; } = string.Empty;
 
@@ -278,6 +304,16 @@ public sealed class InstalledCliToolsTests
 
                 using StreamReader reader = new(context.Request.InputStream, Encoding.UTF8);
                 string body = await reader.ReadToEndAsync();
+                if (context.Request.Url!.AbsolutePath == "/v1/messages/count_tokens")
+                {
+                    // More tokens than characters: the worst a real answer could count to.
+                    Counted++;
+                    context.Response.ContentType = "application/json";
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("{\"input_tokens\":" + (body.Length * 3) + "}"));
+                    context.Response.Close();
+                    continue;
+                }
+
                 if (context.Request.Url!.AbsolutePath != "/v1/messages" || body.Length == 0)
                 {
                     context.Response.StatusCode = 404;

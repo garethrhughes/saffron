@@ -2,13 +2,14 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Saffron.Mcp;
+namespace Saffron.Core.Connections;
 
 /// <summary>One opaque text for several, the same only when each of them is.</summary>
-internal static class Digest
+public static class Digest
 {
     public static string Of(IEnumerable<string> texts)
     {
+        ArgumentNullException.ThrowIfNull(texts);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         Span<byte> length = stackalloc byte[sizeof(int)];
         foreach (string text in texts)

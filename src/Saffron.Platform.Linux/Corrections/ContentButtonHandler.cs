@@ -143,6 +143,7 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
 
             // Never the backend's reset of a cleared hint (the "needs you" pill): it crashes the AT-SPI bridge.
             [nameof(IView.Semantics)] = (handler, view) => AccessibleTextResetCrashes.Map(handler, view),
+            [nameof(IToolTipElement.ToolTip)] = (handler, view) => AccessibleTextResetCrashes.MapTooltip(handler, view),
         };
         foreach (string property in adapter.MappedProperties)
         {
@@ -194,6 +195,8 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         {
             Gtk4Accessibility.SetLabel(handler.PlatformView, name);
         }
+
+        AccessibleTextResetCrashes.MapTexts(handler, view);
     }
 
     private static void MapKeyShortcuts(ContentButtonHandler<TButton> handler, TButton view)

@@ -1,0 +1,58 @@
+using System.Buffers;
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Saffron.Core.Permissions;
+
+namespace Saffron.Core.Text;
+
+/// <summary>
+/// A text from outside as the approval card for a connection's tool draws it (feature 0039; security over 87db6154, M-1 and L-3): whole, with
+/// hidden characters as codes, and with no gap in it long enough to push what follows out of sight.
+/// </summary>
+internal static partial class ServerText
+{
+    /// <summary>The most characters of a schema laid out in lines: past it the indentation is most of it.</summary>
+    private const int LongestLaidOut = 64 * 1024;
+
+    // Every horizontal white space character, and the empty Braille pattern, which is drawn as one: what looks empty is folded as empty.
+    private const string Blank = @"[\t\p{Zs}\u2800]";
+
+    // A run of three lines or more with nothing on them, the end of the line before it and its own last end left out.
+    [GeneratedRegex(@"(?<=^|\n)(?:" + Blank + @"*\n){2,}" + Blank + @"*(?:\n|\z)", RegexOptions.CultureInvariant)]
+    private static partial Regex BlankLines();
+
+    [GeneratedRegex(Blank + "{101,}", RegexOptions.CultureInvariant)]
+    private static partial Regex Spaces();
+
+    /// <summary><paramref name="text"/> with hidden characters as codes, and each run of three blank lines or more, or of over 100 spaces, named in brackets (provisional words, DQ-308).</summary>
+    public static string ForCard(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        // The gaps first: a code for a blank character is no blank.
+        string lines = BlankLines().Replace(text, run => Marked(run, last: run.Index + run.Length == text.Length));
+        return CommandRules.ForDisplay(Spaces().Replace(lines, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
+    }
+
+    /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>
+    public static string Schema(JsonElement schema)
+    {
+        ArrayBufferWriter<byte> laidOut = new();
+        using (Utf8JsonWriter writer = new(laidOut, new JsonWriterOptions { Indented = true, NewLine = "\n", Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            schema.WriteTo(writer);
+        }
+
+        return ForCard(laidOut.WrittenCount <= LongestLaidOut ? Encoding.UTF8.GetString(laidOut.WrittenSpan) : schema.GetRawText());
+    }
+
+    // The text's last line has no end of its own.
+    private static string Marked(Match run, bool last)
+    {
+        int lines = run.Value.Count(character => character == '\n') + (last ? 1 : 0);
+        return string.Create(CultureInfo.InvariantCulture, $"[{lines:N0} blank lines]") + (last ? string.Empty : "\n");
+    }
+}

@@ -50,6 +50,9 @@
 #     NetworkApprovalMinimum on the waiting-network fixture, tests/fidelity/<Frame>.feature0024.json against
 #     tests/fidelity/<Frame>.reference.json, guards from feature 0024's review (m4): the network card (Saffron's lead,
 #     the agent's words, the three choices) and a row with the network label, DQ-231 and DQ-232 provisional;
+#     ConnectionApproval and ConnectionApprovalMinimum on the waiting-connection fixture, tests/fidelity/<Frame>.feature0039.json
+#     against tests/fidelity/<Frame>.reference.json, guards from feature 0039: the card that asks about a connection's tool, with
+#     every button it can have, DQ-303 to DQ-308 provisional;
 #     RegistryRow and RegistryRowMinimum on the registry-row fixture and RegistryCard and RegistryCardMinimum on the Providers
 #     fixture, tests/fidelity/<Frame>.feature0025.json against tests/fidelity/<Frame>.reference.json, guards from feature
 #     0025's review (item 5): a command row's Reached and Refused lines, and the Package registries card, DQ-233 and DQ-234
@@ -142,6 +145,7 @@ fixture_of() {
     WsDonePullRequestFullMinimum) echo "changes-ws-done-pull-request-full" ;;
     CommitRowLong|CommitRowLongMinimum) echo "commit-row-long" ;;
     NetworkApproval|NetworkApprovalMinimum) echo "waiting-network" ;;
+    ConnectionApproval|ConnectionApprovalMinimum) echo "waiting-connection" ;;
     RegistryRow|RegistryRowMinimum) echo "registry-row" ;;
     RunRowSource|RunRowSourceMinimum) echo "run-row-source" ;;
     CommandsCard) echo "commands-card" ;;
@@ -177,6 +181,7 @@ expectations_of() {
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "$REPO/tests/fidelity/$1.feature0035.json" ;;
     WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo "$REPO/tests/fidelity/$1.feature0036.json" ;;
     NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0024.json" ;;
+    ConnectionApproval|ConnectionApprovalMinimum) echo "$REPO/tests/fidelity/$1.feature0039.json" ;;
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.feature0025.json" ;;
     RunRowSource|RunRowSourceMinimum|CommandsCard) echo "$REPO/tests/fidelity/$1.feature0034.json" ;;
     RoundsUnchanged|RoundsBlocked|RoundsBlockedMinimum) echo "$REPO/tests/fidelity/$1.feature0028.json" ;;
@@ -195,7 +200,7 @@ reference_of() {
     WsDoneWarnings|WsDoneWarningsMinimum|CommitRowLong|CommitRowLongMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
-    NetworkApproval|NetworkApprovalMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
+    NetworkApproval|NetworkApprovalMinimum|ConnectionApproval|ConnectionApprovalMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RegistryRow|RegistryRowMinimum|RegistryCard|RegistryCardMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     RunRowSource|RunRowSourceMinimum) echo "$REPO/tests/fidelity/$1.reference.json" ;;
     CommandsCard) echo "$REPO/docs/design/reference/ThreadCards.geometry.json" ;;
@@ -228,6 +233,7 @@ judge_of() {
     WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo " (REGRESSION GUARD: the pull request's editor, token dialog, link, checks and merge watch lines, feature 0036, DQ-249 to DQ-258 provisional; not a designer frame)" ;;
     CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
     NetworkApproval|NetworkApprovalMinimum) echo " (REGRESSION GUARD: the network card and a row with the network label, DQ-231 and DQ-232 provisional; not a designer frame)" ;;
+    ConnectionApproval|ConnectionApprovalMinimum) echo " (REGRESSION GUARD: the card for a connection's tool, DQ-303 to DQ-310 provisional; not a designer frame)" ;;
     RegistryRow|RegistryRowMinimum) echo " (REGRESSION GUARD: a command row with its Reached and Refused lines, DQ-233 provisional; not a designer frame)" ;;
     RunRowSource|RunRowSourceMinimum) echo " (REGRESSION GUARD: a run row's project command source line above its Reached line, DQ-238 provisional; not a designer frame)" ;;
     RegistryCard|RegistryCardMinimum) echo " (REGRESSION GUARD: the Package registries card in Settings, DQ-234 provisional; not a designer frame)" ;;
@@ -244,7 +250,7 @@ judge_of() {
   return 0
 }
 
-for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum WsAll WsAllMinimum AllThreadsEmpty ThreadQueued AllThreadsPaused AllThreadsPausedMinimum ThreadPaused ThreadPausedMinimum SettingsGeneral}; do
+for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agents AgentsMarkdown Skills ThreadReturned WorkflowRows WorkflowMenu WorkflowRefused ThreadMoreMenu WsRounds GateCard WorkflowStrip StagesStrip StagesOpen WorkflowStripMinimum StagesOpenMinimum StagesHeadline StagesHeadlineMinimum StagesGiven StagesGivenMinimum StagesGivenLong StagesGivenLongMinimum FileView FileViewRefused FileViewMinimum WsDone WsDoneMinimum WsDoneWarnings WsDoneWarningsMinimum WsDoneWarningsPush WsDoneWarningsPushMinimum WsDoneWarningsStop WsDoneWarningsStopMinimum WsDoneWarningsStopFull WsDoneWarningsStopFullMinimum WsDonePullRequest WsDonePullRequestMinimum WsDonePullRequestOpen WsDonePullRequestOpenMinimum WsDonePullRequestToken WsDonePullRequestTokenMinimum WsDonePullRequestFullMinimum CommitRowLong CommitRowLongMinimum NetworkApproval NetworkApprovalMinimum ConnectionApproval ConnectionApprovalMinimum RegistryRow RegistryRowMinimum RunRowSource RunRowSourceMinimum CommandsCard RegistryCard RegistryCardMinimum RoundsUnchanged RoundsBlocked RoundsBlockedMinimum CardAfterScroll CardAfterScrollMinimum AgentMenu AgentMenuMinimum WsAll WsAllMinimum AllThreadsEmpty ThreadQueued AllThreadsPaused AllThreadsPausedMinimum ThreadPaused ThreadPausedMinimum SettingsGeneral}; do
   FIXTURE="$(fixture_of "$FRAME")"
   EXPECTATIONS="$(expectations_of "$FRAME")"
   REFERENCE="$(reference_of "$FRAME")"

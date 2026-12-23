@@ -146,7 +146,7 @@ public sealed class EngineFixture : IAsyncDisposable
     public SqliteThreadStore Store { get; private set; } = null!;
 
     /// <summary>Lets a test stand between the engine and the store, to see what the engine queues.</summary>
-    public Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? WrapStore { get; init; }
+    public Func<Saffron.Core.Storage.IThreadStore, Saffron.Core.Storage.IThreadStore>? WrapStore { get; set; }
 
     /// <summary>Lets a test stand between the engine and the YAML reader, to give it text no check foresaw.</summary>
     public Func<Saffron.Core.Definitions.IYamlReader, Saffron.Core.Definitions.IYamlReader>? WrapYaml { get; init; }

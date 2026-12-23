@@ -794,6 +794,22 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult(true);
     }
 
+    private readonly List<(ThreadId Thread, ConnectionAllowance Allowance)> _withdrawnTools = [];
+
+    /// <summary>Every connection's tool taken back, in order (feature 0039, AC-8).</summary>
+    public IReadOnlyList<(ThreadId Thread, ConnectionAllowance Allowance)> WithdrawnTools => Snapshot(_withdrawnTools);
+
+    /// <summary>As <see cref="WithdrawAllowanceAsync"/>.</summary>
+    public Task<bool> WithdrawConnectionAllowanceAsync(ThreadId thread, ConnectionAllowance allowance, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _withdrawnTools.Add((thread, allowance));
+        }
+
+        return Task.FromResult(true);
+    }
+
     public Task<AnswerResult> AnswerAsync(ThreadId thread, long requestSeq, ApprovalAnswer answer, string? note, CancellationToken cancellationToken)
     {
         List<ThreadDelta> deltas = [];

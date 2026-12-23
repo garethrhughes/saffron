@@ -10,7 +10,25 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public List<string> Asked { get; } = [];
 
-    public int Calls { get; private set; }
+    /// <summary>What reached a server: only a call that was not refused at the last moment.</summary>
+    public List<(string Id, string Tool, string Version, string Input)> Sent { get; } = [];
+
+    /// <summary>What the last question before each call was sent was answered; null for one that was sent.</summary>
+    public List<string?> Refusals { get; } = [];
+
+    /// <summary>What each call is answered.</summary>
+    public ConnectionCallResult Answer { get; set; } = new ConnectionAnswer("sent", IsError: false, 4);
+
+    /// <summary>Done while a call waits for its place, before the last question.</summary>
+    public Func<Task>? BeforeLastQuestion { get; set; }
+
+    /// <summary>Done once an answered call has given its place away, before its result is returned.</summary>
+    public Func<Task>? PlaceGiven { get; set; }
+
+    /// <summary>When set, a call that was sent waits here for its answer.</summary>
+    public TaskCompletionSource? HoldAnswer { get; set; }
+
+    public TaskCompletionSource CallSent { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Thrown in place of an answer, when set.</summary>
     public Exception? Failure { get; set; }
@@ -40,10 +58,50 @@ public sealed class FakeConnectionServers : IConnectionServers
         return [.. ids.Select(id => Offers.GetValueOrDefault(id) ?? new ConnectionOffer(id, [Tool(id, "find")], null))];
     }
 
-    public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
     {
-        Calls++;
-        return Task.FromResult<ConnectionCallResult>(new ConnectionAnswer("sent", IsError: false, 4));
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (BeforeLastQuestion is Func<Task> before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
+        string? refused = await refusal(cancellationToken).ConfigureAwait(false);
+        lock (Sent)
+        {
+            Refusals.Add(refused);
+            if (refused is null)
+            {
+                Sent.Add((id, tool, version, input.GetRawText()));
+            }
+        }
+
+        if (refused is not null)
+        {
+            return new ConnectionCallFailed(refused);
+        }
+
+        CallSent.TrySetResult();
+        if (HoldAnswer is TaskCompletionSource hold)
+        {
+            try
+            {
+                await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return new ConnectionCallCancelled();
+            }
+        }
+
+        // As the real servers do it: the outcome, then the place, then the result.
+        outcome(Answer);
+        if (PlaceGiven is Func<Task> given)
+        {
+            await given().ConfigureAwait(false);
+        }
+
+        return Answer;
     }
 
     public static ConnectionTool Tool(string connection, string tool, string description = "", string schema = """{"type":"object"}""") =>

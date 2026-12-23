@@ -30,7 +30,12 @@ public interface IConnectionServers : IAsyncDisposable
     /// Asked once the call has its place, just before it is sent, which can be minutes after it was made: null, or the code why it may not
     /// be sent any more, which is then the answer. One that throws refuses too.
     /// </param>
-    Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken);
+    /// <param name="outcome">
+    /// Given the result of a call that asked for a place, before that place is another call's, so that the other's <paramref name="refusal"/>
+    /// knows of it. Not given one that was refused before that; the result is always returned too.
+    /// </param>
+    Task<ConnectionCallResult> CallAsync(
+        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken);
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
@@ -55,7 +60,20 @@ public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> To
 /// This definition from this start of the server: what an approval is for, and what a call must give back. Opaque. It does not outlive the
 /// server.
 /// </param>
-public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version);
+public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
+{
+    /// <summary>The server's own text as it came, hidden characters included: for the user, on a card. <see cref="Description"/> is what the model gets.</summary>
+    public string ServerDescription { get => field ?? Description; init; }
+
+    /// <summary>The server's description was longer than is kept.</summary>
+    public bool DescriptionIsCut { get; init; }
+
+    /// <summary>A digest of the whole description; with <see cref="SchemaDigest"/> it tells which part of a tool changed. <see cref="Definition"/> alone says whether it did.</summary>
+    public string DescriptionDigest { get; init; } = string.Empty;
+
+    /// <summary>A digest of the schema: what the tool takes.</summary>
+    public string SchemaDigest { get; init; } = string.Empty;
+}
 
 public abstract record ConnectionCallResult;
 
@@ -136,6 +154,9 @@ public static class ConnectionCodes
     /// <summary>The user has turned the tool off, or taken the connection from the agent, since the call was made. Nothing was sent.</summary>
     public const string NotAllowed = "not_allowed";
 
+    /// <summary>Another call of the tool was cut off since this one was decided, and may have taken effect. This one was not sent. (DQ-311.)</summary>
+    public const string CutOff = "cut_off";
+
     /// <summary>
     /// The program, or a file among its arguments, is in a project, a worktree or a Scratchpad, where an agent can change what would run
     /// as the user. It was not started.
@@ -186,6 +207,7 @@ public static class ConnectionCodes
         NotRunning => "It isn't running. The next turn starts it.",
         Changed => "It has changed since this was approved. Nothing was sent.",
         NotAllowed => "It is no longer allowed. Nothing was sent.",
+        CutOff => "Another call of this tool was cut off and may have taken effect. Check before you ask for it again. This call was not sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
         FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",
@@ -221,7 +243,8 @@ public sealed class UnavailableConnectionServers : IConnectionServers
         return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. ids.Select(id => new ConnectionOffer(id, [], ConnectionCodes.Unavailable))]);
     }
 
-    public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, CancellationToken cancellationToken) =>
+    public Task<ConnectionCallResult> CallAsync(
+        string id, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
