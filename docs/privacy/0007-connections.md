@@ -1,6 +1,6 @@
 # 0007 — Privacy impact assessment: Connections
 
-**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
+**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a), [0040](../features/0040-slice-6b-connections-screen.md) (6b, planned); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
 **Date:** 2026-12-23
 **Author:** the main session, planning slice 6
 **Screening answers that triggered it:** 1, 2, 4

@@ -84,3 +84,18 @@ It adds to points 3 and 5.
   taken effect.
 - **R-093** ("Accept"): a server's text can steer an agent. Advice given with it: keep tools that write files, run commands or send things on
   Ask me.
+
+## Amendment 3 (on record, 2026-12-23): how 6b applies the points above
+
+Decided under [0042](0042-what-comes-to-the-owner.md) while planning [feature 0040](../features/0040-slice-6b-connections-screen.md). Each is the stricter
+reading of what the owner already chose.
+
+1. **A repository's file can only propose a command.** Its switches, agents and folders never count; the user's are kept in Saffron's store,
+   not in the repository (points 2, 3 and 5).
+2. **An acceptance covers the whole file's exact content,** read from the project's folder and not from a worktree. A changed file stops its
+   servers and withholds its values until the user answers again (point 2).
+3. **A project's agent can be granted a connection, by project and name, and every call it makes asks** (point 5; amendment 2's reason holds
+   for an agent the repository wrote as it does for a workflow).
+4. **A project's connection and the user's of the same id are two connections.** Nothing is shared, and the user's wins in a turn.
+5. **The page starts a server only when the user presses something.** Opening it starts nothing and reads no secret (points 6 and 7).
+6. **Saffron edits only the lines of the connection the user changed** in `~/.saffron/connections.yml`, and never a file with a mistake in it.
