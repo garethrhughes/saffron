@@ -76,7 +76,7 @@ internal sealed partial class ThreadEngine
 
         // What was said of a connection's tools stands when the turn learned nothing of them: it was not asked, or it failed.
         HashSet<ConnectionRef> learned = [.. granted.Select(connection => connection.Ref).Except(left.Where(each => each.Code != ConnectionLeftOut.SomeTools).Select(each => each.Connection).OfType<ConnectionRef>())];
-        await NoteLeftOutAsync(entry, said => said.Connection is null || said.Code == ConnectionCodes.UsersIsUsed || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
+        await NoteLeftOutAsync(entry, said => said.Connection is null || said.IsForUsersOwn || learned.Contains(said.Connection), left, stepExecutionId).ConfigureAwait(false);
         await DropStaleAllowancesAsync(entry, read, tools).ConfigureAwait(false);
         if (!grant.AlwaysAsks)
         {

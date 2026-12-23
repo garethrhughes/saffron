@@ -257,6 +257,31 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         (await RowAsync(thread)).Target.ShouldBe("notes · find");
     }
 
+    /// <summary>Theirs can't be used, and whom they gave it can't be told: the repository's doesn't take its place (infosec over stream C, L-2).</summary>
+    [Fact]
+    public async Task A_projects_connection_does_not_stand_in_for_one_of_the_users_that_has_a_mistake()
+    {
+        Users("  mail:\n    command: /opt/mail\n  notes:\n    command: ./mine\n");
+        await StartAsync();
+        await AcceptAsync(Theirs, ConnectionSwitch.Allow);
+
+        ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
+        await AgainAsync(thread);
+
+        _servers.Asked.ShouldBeEmpty();
+        _servers.Sent.ShouldBeEmpty();
+        (await LinesAsync(thread)).Count(line => line.StartsWith("Connection notes, from the project app left out. Your own", StringComparison.Ordinal)).ShouldBe(1);
+
+        // A mistake of the whole file, or of a name that is none, says nothing of this one.
+        foreach (string users in new[] { "  mail: [\n", "  Not A Name:\n    command: /opt/x\n" })
+        {
+            Users(users);
+            await RunAsync(FakeTurn.Reply("Another."));
+            _servers.Asked.ShouldNotBeEmpty();
+            _servers.Asked.Clear();
+        }
+    }
+
     /// <summary>Names the runtime can't tell apart: the user's tool stays, and a repository can't disable it by bringing one named like it.</summary>
     [Fact]
     public async Task A_projects_tool_named_like_one_of_the_users_goes_and_the_users_stays()

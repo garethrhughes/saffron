@@ -51,7 +51,10 @@ internal sealed record ConnectionLeftOut(ConnectionRef? Connection, string Code,
     public string? FileOf { get; init; }
 
     /// <summary>It stays until somebody changes something, so a thread says it once. What isn't so can be otherwise in the next turn, and is said each time.</summary>
-    public bool Lasts => Connection is null || Code is SomeTools or ConnectionCodes.UsersIsUsed;
+    public bool Lasts => Connection is null || Code is SomeTools || IsForUsersOwn;
+
+    /// <summary>A project's connection that is left out for one of the user's of the same id. Every turn knows whether that is so, whether or not it asked a server.</summary>
+    public bool IsForUsersOwn => Code is ConnectionCodes.UsersIsUsed or ConnectionCodes.UsersHasProblem;
 
     public static ConnectionLeftOut Of(ConnectionLeftOutPayload payload)
     {
@@ -100,7 +103,7 @@ internal static partial class TurnConnections
 
     /// <summary>
     /// The connections <paramref name="agent"/> was granted, in the order of the files, the user's own first; and those of a project's it goes without
-    /// because it was granted one of the user's of the same id (feature 0040, AC-22). Null has none.
+    /// because it was granted one of the user's of the same id, or may have been: the user's has a mistake (feature 0040, AC-22). Null has none.
     /// </summary>
     public static (IReadOnlyList<ConnectionDefinition> Granted, IReadOnlyList<ConnectionLeftOut> LeftOut) GrantedTo(ConnectionsRead read, ConnectionAgent? agent)
     {
@@ -112,8 +115,10 @@ internal static partial class TurnConnections
 
         ILookup<bool, ConnectionDefinition> granted = read.Connections.Where(connection => connection.IsGivenTo(agent)).ToLookup(connection => connection.Ref.IsUsers);
         HashSet<string> users = granted[true].Select(connection => connection.Id).ToHashSet(StringComparer.Ordinal);
-        return ([.. granted[true], .. granted[false].Where(connection => !users.Contains(connection.Id))],
-            [.. granted[false].Where(connection => users.Contains(connection.Id)).Select(connection => new ConnectionLeftOut(connection.Ref, ConnectionCodes.UsersIsUsed))]);
+        HashSet<string> mistaken = read.Problems.Where(problem => problem.ProjectId is null).Select(problem => problem.Id).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        string? WhyNot(ConnectionDefinition projects) => users.Contains(projects.Id) ? ConnectionCodes.UsersIsUsed : mistaken.Contains(projects.Id) ? ConnectionCodes.UsersHasProblem : null;
+        return ([.. granted[true], .. granted[false].Where(connection => WhyNot(connection) is null)],
+            [.. granted[false].Where(connection => WhyNot(connection) is not null).Select(connection => new ConnectionLeftOut(connection.Ref, WhyNot(connection)!))]);
     }
 
     /// <summary>

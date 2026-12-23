@@ -176,6 +176,9 @@ public static class ConnectionCodes
     /// <summary>The user has a connection of this name, which the turn uses in place of the project's (feature 0040, AC-22).</summary>
     public const string UsersIsUsed = "users_is_used";
 
+    /// <summary>The user's own file has a mistake in its connection of this name, so whom they gave it isn't known, and the project's is not used in its place (AC-22).</summary>
+    public const string UsersHasProblem = "users_has_problem";
+
     /// <summary>A value the connection lists is missing, was entered for another way of running, or can't be read from the keychain (feature 0040, AC-14). It was not started.</summary>
     public const string NeedsValues = "needs_values";
 
@@ -268,6 +271,7 @@ public static class ConnectionCodes
         FileProblem => "The connections file has a problem, so this connection isn't used.",
         NotAccepted => "The project's connections file has changed, or you haven't accepted it. Look at it on the Connections page.",
         UsersIsUsed => "You have a connection of this name yourself, and that one is used.",
+        UsersHasProblem => "Your own connections file has a problem with a connection of this name, so this one isn't used either.",
         NeedsValues => "It needs a value Saffron doesn't have, or can't read from the keychain. Look at it on the Connections page. It wasn't started.",
         CommandNotFound => "Its program wasn't found, or can't be run.",
         NotStarted => "Its program didn't start.",
