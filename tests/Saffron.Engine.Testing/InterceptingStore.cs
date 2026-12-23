@@ -27,7 +27,10 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     /// </summary>
     public Func<WriteCommand, Task?>? HoldWrite { get; set; }
 
-    /// <summary>When set, given the kinds a newest-first read of events asks for: the read waits for the task it returns; null lets it through.</summary>
+    /// <summary>
+    /// When set, given the kinds a newest-first read of events asked for, once the store has read them: what was read reaches the engine
+    /// when the task it returns ends, whatever was written meanwhile; null lets it through.
+    /// </summary>
     public Func<IReadOnlyList<string>, Task?>? HoldRead { get; set; }
 
     /// <summary>When set, called as a project's commands are read; what it throws, the read throws.</summary>
@@ -123,13 +126,15 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
     public Task<IReadOnlyList<StoredEvent>> ReadEventsAfterAsync(string threadId, long afterSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken) =>
         inner.ReadEventsAfterAsync(threadId, afterSeq, count, kinds, cancellationToken);
 
-    public Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken) =>
-        HoldRead?.Invoke(kinds) is Task held ? ReadHeldAsync(held, threadId, beforeSeq, count, kinds, cancellationToken) : inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken);
-
-    private async Task<IReadOnlyList<StoredEvent>> ReadHeldAsync(Task held, string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<StoredEvent>> ReadEventsAsync(string threadId, long beforeSeq, int count, IReadOnlyList<string> kinds, CancellationToken cancellationToken)
     {
-        await held.ConfigureAwait(false);
-        return await inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<StoredEvent> events = await inner.ReadEventsAsync(threadId, beforeSeq, count, kinds, cancellationToken).ConfigureAwait(false);
+        if (HoldRead?.Invoke(kinds) is Task held)
+        {
+            await held.ConfigureAwait(false);
+        }
+
+        return events;
     }
 
     public Task<IReadOnlyList<StoredEvent>> ReadByRefAsync(string threadId, long fromRefSeq, long toRefSeq, string kind, CancellationToken cancellationToken) =>

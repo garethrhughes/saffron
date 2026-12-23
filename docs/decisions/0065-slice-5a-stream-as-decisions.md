@@ -58,8 +58,8 @@ comments. Its decisions are points 11 to 15.
    tree: a change put back does not count either. Otherwise the panel and a publish step show it as passed on an earlier version.
    `step_started` records `resumed` (true or false) on a step that starts again, and `step_finished` records `session_began: true` on a
    workflow's step whose session began and that did not complete. Where what the session was given isn't known, the review does not count and shows as not reviewed: a step recorded as begun with only words, which none now is, a
-   step an older build retried, and a `context: continue` reviewer whose later round was cut off by a kill. An older pass never counts in
-   its place. A one-agent thread's turn counts only as the thread's first, because a later turn
+   step an older build retried, and a `context: continue` reviewer whose later round was cut off by a kill (a `fresh` one's session is that
+   round's own, so it counts). An older pass never counts in its place. A one-agent thread's turn counts only as the thread's first, because a later turn
    carries the conversation that may have steered it; re-asking for a reply is the same turn. A first turn whose end was never stored is
    still a turn before. **Trusted roots:** the agent
    and its workflow must both come from home or Saffron's own root (a one-agent thread has no workflow). A requirement

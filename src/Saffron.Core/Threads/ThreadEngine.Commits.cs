@@ -563,7 +563,7 @@ internal sealed partial class ThreadEngine : ICommitService
         StoredEvent? lastCommit = null;
         string? hooksBaseline = null;
         bool ranBefore = false;
-        SessionInputs inputs = new();
+        SessionInputs inputs = new(FreshSteps(entry));
         long after = 0;
         while (true)
         {
@@ -630,6 +630,12 @@ internal sealed partial class ThreadEngine : ICommitService
         string? committedTree = commit is { ChangedByHooks: true, ReviewedTree: not null } ? commit.Tree : null;
         return new CommitHistory(executions, failed, made, commit?.ReviewedTree ?? commit?.Tree, hooksBaseline, committedTree) { LastCommitSeq = lastCommit?.Seq ?? 0 };
     }
+
+    /// <summary>The steps with <c>context: fresh</c> in the thread's own copy of its workflow; none for a copy that cannot be read.</summary>
+    private static HashSet<string> FreshSteps(ThreadEntry entry) =>
+        entry.Workflow is not { } workflow
+            ? []
+            : workflow.Definition.AllBlocks().OfType<AgentBlock>().Where(step => step.Context == StepContext.Fresh).Select(step => step.StepId).ToHashSet(StringComparer.Ordinal);
 
     private static CommitMade MadeOf(CommitMadePayload payload, IReadOnlyList<ReviewRef> reviews, DateTimeOffset at)
     {
