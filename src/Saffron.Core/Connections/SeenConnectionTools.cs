@@ -25,7 +25,10 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
     private readonly Dictionary<ConnectionToolKey, KeptConnectionDefinition> _kept = [];
     private bool _loaded;
 
-    /// <summary>In place of a digest: what this is of was not shown to the user, so it equals nothing.</summary>
+    /// <summary>
+    /// In place of a digest: what this is of was not shown to the user, so it equals nothing. In place of the way of running too, it is for whichever
+    /// the file has: the tool asks before and after a change of the page's.
+    /// </summary>
     private const string NotShown = "-";
 
     /// <summary>
@@ -100,46 +103,47 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
     private Task<ConnectionChange> ChangeAsync(IReadOnlyList<KeptConnectionDefinition> meant, Func<Task<ConnectionChange>> write, CancellationToken cancellationToken) => ChangeAsync(_ => meant, write, cancellationToken);
 
     /// <summary>
-    /// Puts down what is known of the tools after the user's change, and then makes it: a call that comes between the two asks. No turn or call
-    /// is decided meanwhile. When the file isn't written, what was known before is so again.
+    /// Makes the user's change and puts down what is known of the tools after it. The file and the database can't be written as one, so while
+    /// the file is written the tools are ones nobody has seen: were Saffron to end then, or the last write to fail, the next call asks, whichever
+    /// file is there. No turn or call is decided meanwhile. When the file isn't written, what was known before is so again.
     /// </summary>
     private Task<ConnectionChange> ChangeAsync(Func<IEnumerable<KeptConnectionDefinition>, IReadOnlyList<KeptConnectionDefinition>> meant, Func<Task<ConnectionChange>> write, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
             IReadOnlyList<KeptConnectionDefinition> next = meant(_kept.Values);
-            List<WriteOp> back = [.. next.Select(each => _kept.TryGetValue(each.Key, out KeptConnectionDefinition? before) ? new KeepConnectionDefinition(before, time.GetUtcNow()) : (WriteOp)new ForgetConnectionDefinition(each.Key))];
-            await WriteAsync([.. next.Select(each => new KeepConnectionDefinition(each, time.GetUtcNow()))]).ConfigureAwait(false);
-            bool written = false;
+            List<WriteOp> last = [.. next.Select(each => _kept.TryGetValue(each.Key, out KeptConnectionDefinition? before) ? Keep(before) : (WriteOp)new ForgetConnectionDefinition(each.Key))];
+            await WriteAsync([.. next.Select(each => Keep(new KeptConnectionDefinition(each.Key, NotShown, string.Empty, NotShown, NotShown)))]).ConfigureAwait(false);
             try
             {
                 ConnectionChange change = await write().ConfigureAwait(false);
-                written = change.IsDone;
+                if (change.IsDone)
+                {
+                    last = [.. next.Select(Keep)];
+                }
+
                 return change;
             }
             finally
             {
-                if (!written)
-                {
-                    await WriteAsync(back).ConfigureAwait(false);
-                }
+                await TryWriteAsync(last).ConfigureAwait(false);
             }
         },
         cancellationToken);
 
     /// <summary>
-    /// The user accepted a tool as its card showed it, and the store has it. When the page gave its connection another command while the card was
-    /// open, that says nothing of the new one: what the page put down is put back.
+    /// The user accepted a tool as its card showed it. That counts when the file still has its connection run as it was then, with the tool on
+    /// Allow: what the page put down since is not an old card's to change. When it can't be kept the next call asks again.
     /// </summary>
-    public Task AcceptedAsync(KeptConnectionDefinition accepted) => AloneAsync(
+    /// <param name="read">As for <see cref="OfferedAsync"/>.</param>
+    public Task AcceptedAsync(KeptConnectionDefinition accepted, Func<CancellationToken, Task<ConnectionsRead>> read) => AloneAsync(
         async () =>
         {
-            if (_kept.TryGetValue(accepted.Key, out KeptConnectionDefinition? kept) && !string.Equals(kept.RunsAs, accepted.RunsAs, StringComparison.Ordinal))
+            ConnectionDefinition? now = (await read(CancellationToken.None).ConfigureAwait(false)).Find(accepted.Key.Connection);
+            if (now?.SwitchOf(accepted.Key.Tool) == ConnectionSwitch.Allow && string.Equals(now.RunsAsDigest(), accepted.RunsAs, StringComparison.Ordinal))
             {
-                await WriteAsync([new KeepConnectionDefinition(kept, time.GetUtcNow())]).ConfigureAwait(false);
-                return false;
+                await TryWriteAsync([Keep(accepted)]).ConfigureAwait(false);
             }
 
-            _kept[accepted.Key] = accepted;
             return true;
         },
         CancellationToken.None);
@@ -170,9 +174,24 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
     private KeepConnectionDefinition? FirstSeen(ConnectionDefinition connection, ConnectionTool tool)
     {
         string runsAs = connection.RunsAsDigest();
-        return _kept.TryGetValue(KeyOf(tool), out KeptConnectionDefinition? kept) && string.Equals(kept.RunsAs, runsAs, StringComparison.Ordinal)
+        return _kept.TryGetValue(KeyOf(tool), out KeptConnectionDefinition? kept) && (string.Equals(kept.RunsAs, runsAs, StringComparison.Ordinal) || string.Equals(kept.RunsAs, NotShown, StringComparison.Ordinal))
             ? null
-            : new KeepConnectionDefinition(Kept(tool, runsAs), time.GetUtcNow());
+            : Keep(Kept(tool, runsAs));
+    }
+
+    private KeepConnectionDefinition Keep(KeptConnectionDefinition kept) => new(kept, time.GetUtcNow());
+
+    /// <summary>For a write whose failure leaves a tool that asks, which the store itself reports.</summary>
+    private async Task TryWriteAsync(List<WriteOp> ops)
+    {
+        try
+        {
+            await WriteAsync(ops).ConfigureAwait(false);
+        }
+        catch (Exception refused) when (ConnectionSettingsService.IsNotSaved(refused))
+        {
+            // What was there before stands, here and in the database.
+        }
     }
 
     /// <summary>What the store refuses is not kept here either.</summary>

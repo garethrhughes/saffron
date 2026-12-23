@@ -170,8 +170,9 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             {
                 await WriteAsync(new KeptConnectionValue(connection.Ref, name, connection.RunsAsDigest(), Owed: false)).ConfigureAwait(false);
             }
-            else if (before is null && await secrets.ExistsAsync(key, SecretPrompt.Never, cancellationToken).ConfigureAwait(false) is SecretAbsent)
+            else if (before is null && (problem != SecretStoreProblem.Failed || await secrets.ExistsAsync(key, SecretPrompt.Never, cancellationToken).ConfigureAwait(false) is SecretAbsent))
             {
+                // Any problem but Failed means that the keychain was never written to, so there is nothing to list.
                 await DropAsync(key).ConfigureAwait(false);
             }
 

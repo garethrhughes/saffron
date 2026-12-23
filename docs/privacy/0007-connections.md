@@ -88,4 +88,4 @@ legal review needed
 
 ## Review
 
-**Review by:** 6a landing, or 2027-12-23, whichever is sooner.
+**Review by:** 6b stream C landing, or 2027-12-23, whichever is sooner.

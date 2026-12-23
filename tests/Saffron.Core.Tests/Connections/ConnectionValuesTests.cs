@@ -195,6 +195,25 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
         (await StatesAsync(values, Notes)).ShouldBe([ConnectionValueState.Kept, ConnectionValueState.Missing]);
     }
 
+    /// <summary>Nothing was written, so there is nothing to list; after a failure nobody can explain there may be.</summary>
+    [Theory]
+    [InlineData(SecretStoreProblem.Locked, 0)]
+    [InlineData(SecretStoreProblem.NoSessionBus, 0)]
+    [InlineData(SecretStoreProblem.NoProvider, 0)]
+    [InlineData(SecretStoreProblem.LibraryMissing, 0)]
+    [InlineData(SecretStoreProblem.NotSupportedOnThisPlatform, 0)]
+    [InlineData(SecretStoreProblem.Failed, 1)]
+    public async Task A_new_value_the_keychain_never_took_is_not_on_the_list(SecretStoreProblem problem, int listed)
+    {
+        ConnectionValues values = await OpenAsync();
+        _keychain.Problem = problem;
+
+        (await SaveAsync(values, Notes, "TOKEN")).ShouldBe(problem);
+
+        values.All.Count.ShouldBe(listed);
+        (await OpenAsync()).All.Count.ShouldBe(listed);
+    }
+
     /// <summary>A replacement that fails leaves the old one, for what it was for.</summary>
     [Fact]
     public async Task A_replacement_the_keychain_refuses_changes_nothing()

@@ -34,7 +34,6 @@ public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirec
     /// <summary>For tests: done once the folder was found to be no link, before the new file is made in it.</summary>
     internal Action? BeforeCreate { get; init; }
 
-
     public async Task<ConnectionsRead> ReadAsync(CancellationToken cancellationToken) => (await ReadTextAsync(cancellationToken).ConfigureAwait(false)).Read;
 
     /// <summary>

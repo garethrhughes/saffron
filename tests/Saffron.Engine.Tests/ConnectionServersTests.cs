@@ -144,6 +144,20 @@ public sealed class ConnectionServersTests : IAsyncDisposable
         (await _host.Definitions.ReadAsync(Token)).Connections.ShouldBeEmpty();
     }
 
+    /// <summary>Feature 0040, AC-11: a project's agents can have made what is there, so it is not Saffron's to delete, and at start the projects are known before Saffron looks.</summary>
+    [Fact]
+    public async Task At_start_nothing_is_cleared_where_a_projects_agents_can_write()
+    {
+        string left = Path.Combine(await WriteConnectionsAsync("around/home"), ".connections-0123456789abcdef0123456789abcdef");
+        await _fixture.StartAsync();
+        (await _fixture.Engine.Workspace.AddProjectAsync(Path.Combine(_fixture.Root, "around"), Token)).ShouldBeOfType<ProjectAdded>();
+        await File.WriteAllTextAsync(left, "connections: {}", Token);
+
+        await _fixture.RestartAsync();
+
+        File.Exists(left).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task The_worktrees_and_the_Scratchpads_are_agents_folders_too()
     {
