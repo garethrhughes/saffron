@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -20,7 +21,7 @@ internal sealed record Listing(IReadOnlyList<ReadTool> Tools, int LeftOut, bool 
 /// It starts once and ends once; a server that ended is another <see cref="ServerRun"/> later, never this one again.
 ///
 /// The process is Saffron's own: a session leader with an environment and a folder of its own, ended by the system if Saffron dies, and on
-/// record before it is sent a word. The library is given its streams only. It gets no logger and no handler: every request of a server's
+/// record before it is sent a word. The library is given a transport of Saffron's over its streams only. It gets no logger and no handler: every request of a server's
 /// to use the model, ask the user or list folders is answered "Method not found" by the library itself (spike V6).
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "EndAsync frees the process and its streams; _slots and _stopping hold nothing to free, and a call still letting go of one would throw if it were disposed.")]
@@ -30,7 +31,6 @@ internal sealed partial class ServerRun
     private const string CallMethod = "tools/call";
 
     private readonly ConnectionHost _host;
-    private readonly string? _program;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly ILogger _logger;
     private readonly RunId _mark = new("connection-" + Guid.NewGuid().ToString("N"));
@@ -41,23 +41,34 @@ internal sealed partial class ServerRun
     private readonly Task<string?> _launched;
 
     private Process? _process;
-    private CappedStream? _output;
     private ProcessTree? _tree;
+    private ServerTransport? _transport;
     private McpClient? _client;
+
+    /// <summary>What this start's versions are made with, so none is another start's.</summary>
+    private readonly string _secret = Guid.NewGuid().ToString("N");
+
+    /// <summary>What a tool's definition is made with besides its own: the connection's id, command and arguments.</summary>
+    private readonly string _definedBy;
+
+    /// <summary>The version each tool was last offered under, and the listing that was.</summary>
+    private Dictionary<string, string> _offered = new(StringComparer.Ordinal);
+    private long _offeredBy;
+    private long _listings;
     private bool _marked;
     private int _calls;
+    private string? _held;
     private string? _retired;
     private string? _endCode;
 
-    /// <param name="program">The program's absolute path; null when it was not found, and the run ends as that.</param>
-    public ServerRun(ConnectionDefinition definition, int number, string? program, IReadOnlyDictionary<string, string> environment, ConnectionHost host, ILogger logger)
+    public ServerRun(ConnectionDefinition definition, int number, IReadOnlyDictionary<string, string> environment, ConnectionHost host, ILogger logger)
     {
         Definition = definition;
         Number = number;
-        _program = program;
         _environment = environment;
         _host = host;
         _logger = logger;
+        _definedBy = Digest.Of([definition.Id, definition.Command, .. definition.Arguments]);
         _launched = Task.Run(LaunchAsync);
         Started = FollowAsync();
     }
@@ -82,6 +93,18 @@ internal sealed partial class ServerRun
             {
                 return _retired is not null || _endCode is not null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Sends no call, with <paramref name="code"/> as the reason, until it is told null: the file as it was last read has no use for this
+    /// server, or a mistake where it is.
+    /// </summary>
+    public void Hold(string? code)
+    {
+        lock (_gate)
+        {
+            _held = code;
         }
     }
 
@@ -115,21 +138,20 @@ internal sealed partial class ServerRun
     public async Task<Listing> ListAsync(CancellationToken cancellationToken)
     {
         long began = _host.Time.GetTimestamp();
-        CancellationTokenSource limit = new(ConnectionLimits.Offer, _host.Time);
-        CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
-        Task<Listing> pages = Task.Run(() => PagesAsync(either.Token), CancellationToken.None);
+        long asked = Interlocked.Increment(ref _listings);
         Listing listing;
         try
         {
-            listing = await pages.WaitAsync(either.Token).ConfigureAwait(false);
+            listing = await TimeLimit.RunAsync(token => Task.Run(() => PagesAsync(token), CancellationToken.None), ConnectionLimits.Offer, _host.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            listing = new Listing([], 0, false, CodeOf(failure, limit.IsCancellationRequested ? ConnectionCodes.NoAnswer : null));
+            listing = new Listing([], 0, false, CodeOf(failure, ConnectionCodes.NoAnswer));
         }
-        finally
+
+        if (listing.Problem is null)
         {
-            DisposeAfter(pages, either, limit);
+            Offer(asked, listing.Tools);
         }
 
         if (listing.Problem == ConnectionCodes.NoAnswer)
@@ -144,17 +166,20 @@ internal sealed partial class ServerRun
         return listing;
     }
 
+    /// <summary>What a call of <paramref name="tool"/> must give back: this definition, from this start of the server.</summary>
+    public string VersionOf(ReadTool tool) => Digest.Of([_secret, tool.Definition]);
+
     /// <summary>
-    /// One call. Never throws. <paramref name="cancellationToken"/> and the time limit each send the server the protocol's cancel, by the
-    /// library, and do not wait for what it makes of it.
+    /// One call of a tool as it was offered under <paramref name="version"/>. Never throws. <paramref name="cancellationToken"/> and the
+    /// time limit each send the server the protocol's cancel, by the library, and do not wait for what it makes of it.
     /// </summary>
-    public async Task<ConnectionCallResult> CallAsync(string tool, JsonElement input, CancellationToken cancellationToken)
+    public async Task<ConnectionCallResult> CallAsync(string tool, string version, JsonElement input, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
-            if (_retired is not null || _endCode is not null)
+            if (WhyNot(tool, version) is string refused)
             {
-                return new ConnectionCallFailed(_retired ?? _endCode!);
+                return new ConnectionCallFailed(refused);
             }
 
             _calls++;
@@ -162,7 +187,17 @@ internal sealed partial class ServerRun
 
         try
         {
-            return await SendCallAsync(tool, input, cancellationToken).ConfigureAwait(false);
+            // On another thread: a server that does not read its input can hold the write, and must not hold Saffron.
+            return await TimeLimit.RunAsync(
+                token => Task.Run(() => SendCallAsync(tool, version, input, token), CancellationToken.None), ConnectionLimits.Call, _host.Time, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            return new ConnectionCallCancelled();
+        }
+        catch (Exception failure)
+        {
+            return new ConnectionCallFailed(CodeOf(failure, ConnectionCodes.TimedOut));
         }
         finally
         {
@@ -178,32 +213,50 @@ internal sealed partial class ServerRun
         }
     }
 
-    private async Task<ConnectionCallResult> SendCallAsync(string tool, JsonElement input, CancellationToken cancellationToken)
+    /// <summary>Waits for one of the places and sends the call. The place is given back when the library is done with it, not when the caller is.</summary>
+    private async Task<ConnectionCallResult> SendCallAsync(string tool, string version, JsonElement input, CancellationToken cancellationToken)
     {
-        CancellationTokenSource limit = new(ConnectionLimits.Call, _host.Time);
-        CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
-        Task<JsonElement>? sent = null;
+        await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await _slots.WaitAsync(either.Token).ConfigureAwait(false);
+            lock (_gate)
+            {
+                // Again: it may have waited minutes for its place.
+                if (WhyNot(tool, version) is string refused)
+                {
+                    return new ConnectionCallFailed(refused);
+                }
+            }
 
-            // On another thread: a server that does not read its input can hold the write, and must not hold Saffron.
-            sent = Task.Run(() => AskAsync(CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, either.Token), CancellationToken.None);
-            _ = sent.ContinueWith(_ => _slots.Release(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            JsonElement result = await sent.WaitAsync(either.Token).ConfigureAwait(false);
+            JsonElement result = await AskAsync(CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, cancellationToken).ConfigureAwait(false);
             return ServerMessages.Answer(result) is ConnectionAnswer answer ? answer : new ConnectionCallFailed(ConnectionCodes.ServerError);
-        }
-        catch (Exception) when (cancellationToken.IsCancellationRequested)
-        {
-            return new ConnectionCallCancelled();
-        }
-        catch (Exception failure)
-        {
-            return new ConnectionCallFailed(CodeOf(failure, limit.IsCancellationRequested ? ConnectionCodes.TimedOut : null));
         }
         finally
         {
-            DisposeAfter(sent ?? Task.CompletedTask, either, limit);
+            _slots.Release();
+        }
+    }
+
+    /// <summary>Why a call may not be sent now; null when it may. Under <see cref="_gate"/>.</summary>
+    private string? WhyNot(string tool, string version) =>
+        _retired ?? _endCode ?? _held ?? (_offered.TryGetValue(tool, out string? offered) && string.Equals(offered, version, StringComparison.Ordinal) ? null : ConnectionCodes.Changed);
+
+    /// <summary>Takes a listing as what the server offers now, unless one asked for later has come already.</summary>
+    private void Offer(long asked, IReadOnlyList<ReadTool> tools)
+    {
+        Dictionary<string, string> offered = new(StringComparer.Ordinal);
+        foreach (ReadTool tool in tools)
+        {
+            offered[tool.Name] = VersionOf(tool);
+        }
+
+        lock (_gate)
+        {
+            if (asked > _offeredBy)
+            {
+                _offeredBy = asked;
+                _offered = offered;
+            }
         }
     }
 
@@ -211,6 +264,7 @@ internal sealed partial class ServerRun
     {
         List<ReadTool> tools = [];
         int leftOut = 0;
+        long bytes = 0;
         string? cursor = null;
         for (int page = 0; page < ConnectionLimits.ToolPages; page++)
         {
@@ -220,29 +274,21 @@ internal sealed partial class ServerRun
                 parameters["cursor"] = cursor;
             }
 
-            if (ServerMessages.Page(await AskAsync(ListMethod, parameters, cancellationToken).ConfigureAwait(false)) is not ToolPage read)
+            JsonElement result = await AskAsync(ListMethod, parameters, cancellationToken).ConfigureAwait(false);
+            bytes += JsonMarshal.GetRawUtf8Value(result).Length;
+            if (ServerMessages.Page(result, ConnectionLimits.Tools - tools.Count, _definedBy) is not ToolPage read)
             {
                 return new Listing([], 0, false, ConnectionCodes.ServerError);
             }
 
-            foreach (ReadTool? tool in read.Tools)
-            {
-                if (tool is null || tools.Count == ConnectionLimits.Tools)
-                {
-                    leftOut++;
-                }
-                else
-                {
-                    tools.Add(tool);
-                }
-            }
-
+            tools.AddRange(read.Tools);
+            leftOut += read.LeftOut;
             if (read.Next is null)
             {
                 return new Listing(tools, leftOut, false, null);
             }
 
-            if (tools.Count == ConnectionLimits.Tools)
+            if (tools.Count == ConnectionLimits.Tools || bytes > ConnectionLimits.ListingBytes)
             {
                 break;
             }
@@ -261,14 +307,14 @@ internal sealed partial class ServerRun
     }
 
     /// <summary>What went wrong, as one of Saffron's codes. An exception's text can hold what the server sent: it goes nowhere, and its type to the log.</summary>
-    /// <param name="limitCode">The code of the time limit that passed; null when none did.</param>
-    private string CodeOf(Exception failure, string? limitCode)
+    /// <param name="limitCode">The code for a time limit that passed.</param>
+    private string CodeOf(Exception failure, string limitCode)
     {
         string kind = failure.GetType().Name;
         NotAnswered(_logger, Number, kind);
-        if (_output?.Passed == true)
+        if (PassedLimit() is string passed)
         {
-            return ConnectionCodes.MessageTooLarge;
+            return passed;
         }
 
         if (failure is McpProtocolException { ErrorCode: McpErrorCode.InvalidParams })
@@ -289,9 +335,18 @@ internal sealed partial class ServerRun
             }
         }
 
-        // Cancelled by neither the caller nor a limit, or a stream that failed: the library's session is over.
-        return limitCode ?? (failure is IOException or OperationCanceledException ? ConnectionCodes.Ended : ConnectionCodes.ServerError);
+        return failure switch
+        {
+            TimeoutException => limitCode,
+
+            // Cancelled by neither the caller nor a limit, or a stream that failed: the library's session is over.
+            IOException or OperationCanceledException => ConnectionCodes.Ended,
+            _ => ConnectionCodes.ServerError,
+        };
     }
+
+    /// <summary>The limit the server passed that ends it, as a code; null when it passed none.</summary>
+    private string? PassedLimit() => _transport?.Code;
 
     private bool HasGone()
     {
@@ -341,13 +396,15 @@ internal sealed partial class ServerRun
     private async Task WatchAsync()
     {
         await Task.WhenAny(_process!.WaitForExitAsync(CancellationToken.None), _client!.Completion).ConfigureAwait(false);
-        End(_output!.Passed ? ConnectionCodes.MessageTooLarge : ConnectionCodes.Ended);
+        End(PassedLimit() ?? ConnectionCodes.Ended);
     }
 
     /// <summary>Starts the process and connects to it. Null, or why not. Never throws, and ends nothing: <see cref="EndAsync"/> does.</summary>
     private async Task<string?> LaunchAsync()
     {
-        if (_program is null)
+        // Here, on a thread of its own: a folder of PATH can be on a network that does not answer.
+        string? path = _environment.GetValueOrDefault(ConnectionEnvironment.PathVariable);
+        if (CommandPath.Find(Definition.Command, path) is not string program)
         {
             return ConnectionCodes.CommandNotFound;
         }
@@ -356,9 +413,14 @@ internal sealed partial class ServerRun
         try
         {
             PrivateFiles.CreateDirectory(_host.Paths.ConnectionRoot);
-            PrivateFiles.DeleteDirectory(folder);
+            PrivateFiles.DeleteDirectoryOfAnother(folder);
             PrivateFiles.CreateDirectory(folder);
-            _process = StartProcess(_program, folder);
+            if (ProgramRule.AgentsCanChange(program, Definition.Arguments, folder, path, _host.Agents, _host.OpenRegular))
+            {
+                return ConnectionCodes.AgentsCanChange;
+            }
+
+            _process = StartProcess(program, folder);
         }
         catch (Exception failure) when (failure is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or PlatformNotSupportedException)
         {
@@ -390,32 +452,27 @@ internal sealed partial class ServerRun
 
     private async Task<string?> ConnectAsync()
     {
-        _output = new CappedStream(_process!.StandardOutput.BaseStream, ConnectionLimits.MessageBytes);
-        CancellationTokenSource limit = new(ConnectionLimits.Start, _host.Time);
-        CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, _stopping.Token);
+        _transport = new ServerTransport(_process!.StandardInput.BaseStream, _process.StandardOutput.BaseStream, _host.Time, End);
+        Task<McpClient>? connecting = null;
         McpClientOptions options = new()
         {
             ClientInfo = new Implementation { Name = "saffron", Version = typeof(ServerRun).Assembly.GetName().Version?.ToString(3) ?? "0" },
             InitializationTimeout = ConnectionLimits.Start,
             TimeProvider = _host.Time,
         };
-        Task<McpClient> connecting = Task.Run(
-            () => McpClient.CreateAsync(new StreamClientTransport(_process.StandardInput.BaseStream, _output), options, loggerFactory: null, either.Token), CancellationToken.None);
         try
         {
-            _client = await connecting.WaitAsync(either.Token).ConfigureAwait(false);
+            _client = await TimeLimit.RunAsync(
+                token => connecting = Task.Run(() => McpClient.CreateAsync(_transport, options, loggerFactory: null, token), CancellationToken.None),
+                ConnectionLimits.Start, _host.Time, _stopping.Token).ConfigureAwait(false);
             _tree!.Remember();
             return null;
         }
         catch (Exception failure)
         {
             // One that connects after all is not left behind.
-            Forget(connecting.ContinueWith(late => late.IsCompletedSuccessfully ? late.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
-            return CodeOf(failure, limit.IsCancellationRequested || failure is TimeoutException ? ConnectionCodes.NoAnswer : null);
-        }
-        finally
-        {
-            DisposeAfter(connecting, either, limit);
+            Forget(connecting!.ContinueWith(late => late.IsCompletedSuccessfully ? late.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
+            return CodeOf(failure, ConnectionCodes.NoAnswer);
         }
     }
 
@@ -433,6 +490,9 @@ internal sealed partial class ServerRun
             // As the runtime's CLI (ADR 0025, point 9): a session leader, so its session and group are its pid; ended by the system when
             // Saffron ends, however it ends.
             StartDetached = true,
+
+            // Its three streams and nothing else Saffron has open.
+            InheritedHandles = [],
         };
         if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
         {
@@ -461,12 +521,13 @@ internal sealed partial class ServerRun
         int left = 0;
         try
         {
+            string code = _endCode!;
             await _stopping.CancelAsync().ConfigureAwait(false);
             await _launched.ConfigureAwait(false);
             bool gone = true;
             if (_process is not null)
             {
-                left = await EndProcessAsync().ConfigureAwait(false);
+                left = await EndProcessAsync(gently: code is ConnectionCodes.Changed or ConnectionCodes.Unavailable).ConfigureAwait(false);
                 gone = _process.HasExited;
             }
 
@@ -475,7 +536,7 @@ internal sealed partial class ServerRun
                 await _host.Marks.ForgetAsync(_mark).ConfigureAwait(false);
             }
 
-            PrivateFiles.DeleteDirectory(_host.Paths.ConnectionDirectory(Definition.Id));
+            PrivateFiles.DeleteDirectoryOfAnother(_host.Paths.ConnectionDirectory(Definition.Id));
         }
         catch (Exception failure)
         {
@@ -490,9 +551,22 @@ internal sealed partial class ServerRun
         }
     }
 
-    /// <summary>How many processes were still there after the server's own was gone.</summary>
-    private async Task<int> EndProcessAsync()
+    /// <summary>
+    /// How many processes were still there after the server's own was gone. <paramref name="gently"/>: its input is closed first, which the
+    /// protocol says ends a server, and it has a moment to finish what it was writing.
+    /// </summary>
+    private async Task<int> EndProcessAsync(bool gently)
     {
+        if (gently && _client is not null && !_process!.HasExited)
+        {
+            // While it is there to have them: a child of one that has ended is nobody's.
+            _tree!.Remember();
+            if (_transport!.CloseInput())
+            {
+                await WithinAsync(_process.WaitForExitAsync(CancellationToken.None), ConnectionLimits.Close).ConfigureAwait(false);
+            }
+        }
+
         if (!_process!.HasExited)
         {
             if (_tree is null)
@@ -504,26 +578,26 @@ internal sealed partial class ServerRun
                 _tree.Kill();
             }
 
-            await WithinAsync(_process.WaitForExitAsync(CancellationToken.None)).ConfigureAwait(false);
+            await WithinAsync(_process.WaitForExitAsync(CancellationToken.None), ConnectionLimits.End).ConfigureAwait(false);
         }
 
         int left = _tree?.Sweep() ?? 0;
         if (_client is not null)
         {
             // Its last words first: an answer already in the pipe when the server went is still an answer.
-            await WithinAsync(_client.Completion).ConfigureAwait(false);
-            await WithinAsync(_client.DisposeAsync().AsTask()).ConfigureAwait(false);
+            await WithinAsync(_client.Completion, ConnectionLimits.End).ConfigureAwait(false);
+            await WithinAsync(_client.DisposeAsync().AsTask(), ConnectionLimits.End).ConfigureAwait(false);
         }
 
         return left;
     }
 
-    /// <summary>Waits for what a kill has brought about, but not for ever: something out of reach may still hold the server's streams.</summary>
-    private async Task WithinAsync(Task task)
+    /// <summary>Waits for what a kill or a closed input should bring about, but not for ever: something out of reach may still hold the server's streams.</summary>
+    private async Task WithinAsync(Task task, TimeSpan limit)
     {
         try
         {
-            await task.WaitAsync(ConnectionLimits.End, _host.Time).ConfigureAwait(false);
+            await task.WaitAsync(limit, _host.Time).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -536,22 +610,6 @@ internal sealed partial class ServerRun
     /// <summary>Lets go of a task whose failure says nothing new, so it is not reported as one nobody saw.</summary>
     private static void Forget(Task task) =>
         _ = task.ContinueWith(static done => _ = done.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-
-    /// <summary>
-    /// The library may still use a token after the wait for it was given up. Called once that wait is over, never before it: a task that
-    /// is quick would have the token's source disposed while the wait still asks for it.
-    /// </summary>
-    private static void DisposeAfter(Task task, CancellationTokenSource first, CancellationTokenSource second)
-    {
-        Forget(task);
-        _ = task.ContinueWith(
-            _ =>
-            {
-                first.Dispose();
-                second.Dispose();
-            },
-            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-    }
 
     [LoggerMessage(EventId = 9000, Level = LogLevel.Information, Message = "Connection {Number}: server ready after {ElapsedMilliseconds} ms")]
     private static partial void StartedAfter(ILogger logger, int number, long elapsedMilliseconds);

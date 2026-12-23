@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -7,12 +8,13 @@ using Saffron.Core.Connections;
 
 namespace Saffron.Mcp;
 
-/// <summary>One page of a server's tools.</summary>
+/// <summary>One page of a server's tools: those that can be offered, and how many others there were.</summary>
 /// <param name="Next">The cursor of the next page; null on the last.</param>
-internal sealed record ToolPage(IReadOnlyList<ReadTool?> Tools, string? Next);
+internal sealed record ToolPage(IReadOnlyList<ReadTool> Tools, int LeftOut, string? Next);
 
-/// <summary>A tool that can be offered, by the server's own name. Null in a page's list where one cannot.</summary>
-internal sealed record ReadTool(string Name, string Description, JsonElement InputSchema);
+/// <summary>A tool that can be offered, by the server's own name.</summary>
+/// <param name="Definition">A digest of the connection's own part and the tool as the server gave it, before its description was cut.</param>
+internal sealed record ReadTool(string Name, string Description, JsonElement InputSchema, string Definition);
 
 /// <summary>
 /// Reads what a server answers (feature 0039, AC-6, AC-16 and AC-17) from the JSON itself and not through the library's own types, which
@@ -22,6 +24,9 @@ internal sealed record ReadTool(string Name, string Description, JsonElement Inp
 internal static class ServerMessages
 {
     private const int NamedLength = 200;
+
+    /// <summary>What <see cref="HalfCharacters"/> left, or a byte that was no text.</summary>
+    private const char Broken = '\uFFFD';
 
     private static readonly JsonWriterOptions AsWritten = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -51,29 +56,45 @@ internal static class ServerMessages
     /// <summary>What reading a server's JSON can throw: its text is then in the message, so only that it happened is kept.</summary>
     public static bool IsUnreadable(Exception failure) => failure is JsonException or InvalidOperationException or ArgumentException or FormatException;
 
-    /// <summary>The page in <paramref name="result"/>, a <c>tools/list</c> result; null when it is not one.</summary>
-    public static ToolPage? Page(JsonElement result)
+    /// <summary>The page in <paramref name="result"/>, a <c>tools/list</c> result; null when it is not one. Past <paramref name="room"/> tools the rest are only counted.</summary>
+    /// <param name="definedBy">What a definition is made with besides the tool itself.</param>
+    public static ToolPage? Page(JsonElement result, int room, string definedBy)
     {
         if (result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("tools", out JsonElement tools) || tools.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
 
-        return new ToolPage([.. tools.EnumerateArray().Select(Tool)], Text(result, "nextCursor"));
+        List<ReadTool> read = [];
+        int leftOut = 0;
+        foreach (JsonElement one in tools.EnumerateArray())
+        {
+            if (read.Count < room && Tool(one, definedBy) is ReadTool tool)
+            {
+                read.Add(tool);
+            }
+            else
+            {
+                leftOut++;
+            }
+        }
+
+        return new ToolPage(read, leftOut, Text(result, "nextCursor"));
     }
 
     /// <summary>
     /// One tool, its description cut to the limit; null when its name, its description or its schema is not what the protocol says, or
-    /// the name or the schema is past its limit.
+    /// the name or the schema is past its limit or holds a broken character: a call would name another tool, or be made to another schema.
     /// </summary>
-    private static ReadTool? Tool(JsonElement tool)
+    private static ReadTool? Tool(JsonElement tool, string definedBy)
     {
         try
         {
             if (tool.ValueKind != JsonValueKind.Object
                 || Text(tool, "name") is not { Length: > 0 and <= ConnectionLimits.ToolNameLength } name
                 || !tool.TryGetProperty("inputSchema", out JsonElement schema) || schema.ValueKind != JsonValueKind.Object
-                || Encoding.UTF8.GetByteCount(schema.GetRawText()) > ConnectionLimits.SchemaBytes)
+                || JsonMarshal.GetRawUtf8Value(schema).Length > ConnectionLimits.SchemaBytes
+                || name.Contains(Broken) || schema.GetRawText().Contains(Broken))
             {
                 return null;
             }
@@ -86,10 +107,10 @@ internal static class ServerMessages
                     return null;
                 }
 
-                description = Cut(described.GetString()!, ConnectionLimits.DescriptionLength);
+                description = described.GetString()!;
             }
 
-            return new ReadTool(name, description, schema.Clone());
+            return new ReadTool(name, Cut(description, ConnectionLimits.DescriptionLength), schema.Clone(), Digest.Of([definedBy, name, description, schema.GetRawText()]));
         }
         catch (Exception failure) when (IsUnreadable(failure))
         {
@@ -106,7 +127,20 @@ internal static class ServerMessages
             return null;
         }
 
-        List<string> parts = [];
+        StringBuilder shown = new();
+        int parts = 0;
+        long length = 0;
+        void Add(string text)
+        {
+            length += text.Length + (parts > 0 ? 1 : 0);
+            if (parts < ConnectionLimits.ResultParts && shown.Length <= ConnectionLimits.ResultLength)
+            {
+                shown.Append(parts > 0 ? "\n" : string.Empty).Append(text, 0, Math.Min(text.Length, ConnectionLimits.ResultLength + 1));
+            }
+
+            parts++;
+        }
+
         if (result.TryGetProperty("content", out JsonElement content))
         {
             if (content.ValueKind != JsonValueKind.Array)
@@ -114,18 +148,20 @@ internal static class ServerMessages
                 return null;
             }
 
-            parts.AddRange(content.EnumerateArray().Select(Part));
+            foreach (JsonElement block in content.EnumerateArray())
+            {
+                Add(Part(block));
+            }
         }
 
-        if (parts.Count == 0 && result.TryGetProperty("structuredContent", out JsonElement structured) && structured.ValueKind != JsonValueKind.Null)
+        if (parts == 0 && result.TryGetProperty("structuredContent", out JsonElement structured) && structured.ValueKind != JsonValueKind.Null)
         {
             // The protocol asks a server to give the same as text too; where it did not, this is all there is.
-            parts.Add(structured.GetRawText());
+            Add(structured.GetRawText());
         }
 
-        string text = string.Join('\n', parts);
         bool isError = result.TryGetProperty("isError", out JsonElement error) && error.ValueKind == JsonValueKind.True;
-        return new ConnectionAnswer(Cut(text, ConnectionLimits.ResultLength), isError, text.Length);
+        return new ConnectionAnswer(Cut(shown.ToString(), ConnectionLimits.ResultLength), isError, (int)length);
     }
 
     private static string Part(JsonElement block)

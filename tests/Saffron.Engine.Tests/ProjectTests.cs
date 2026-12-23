@@ -113,6 +113,27 @@ public sealed class ProjectTests : IAsyncDisposable
         (await Workspace.AddProjectAsync(_fixture.Root, Token)).ShouldBe(new ProjectNotAdded(ProjectRefusal.SaffronData, null));
     }
 
+    /// <summary>
+    /// Infosec over feature 0039, F-1: agents write in a project with no approval, and Saffron's folder in the home folder says which
+    /// programs Saffron starts as the user. Every channel's is refused, wherever it is reached from.
+    /// </summary>
+    [Theory]
+    [InlineData(".saffron")]
+    [InlineData(".saffron-dev")]
+    [InlineData(".saffron/agents")]
+    public async Task Saffrons_folder_in_the_home_folder_is_refused_and_so_is_anything_in_it(string name)
+    {
+        _fixture.HomeDirectory = Folder("home");
+        await _fixture.StartAsync();
+        string folder = Folder("home/" + name);
+        string link = Path.Combine(_fixture.Root, "link");
+        Directory.CreateSymbolicLink(link, folder);
+
+        (await Workspace.AddProjectAsync(folder, Token)).ShouldBe(new ProjectNotAdded(ProjectRefusal.SaffronData, null));
+        (await Workspace.AddProjectAsync(link, Token)).ShouldBe(new ProjectNotAdded(ProjectRefusal.SaffronData, null));
+        (await Workspace.AddProjectAsync(Folder("code/.saffron"), Token)).ShouldBeOfType<ProjectAdded>();
+    }
+
     [Fact]
     public async Task Removing_a_project_touches_no_file()
     {

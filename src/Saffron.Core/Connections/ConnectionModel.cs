@@ -62,6 +62,9 @@ public sealed record ConnectionProblem(string? Id, int? Line, string Reason)
 /// <summary>The file as it is now.</summary>
 public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connections, IReadOnlyList<ConnectionProblem> Problems)
 {
+    /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
+    public bool AgentsCanWrite { get; init; }
+
     public static ConnectionsRead Nothing { get; } = new([], []);
 
     public ConnectionDefinition? Find(string id) => Connections.FirstOrDefault(connection => string.Equals(connection.Id, id, StringComparison.Ordinal));

@@ -17,6 +17,19 @@ public static class ConnectionLimits
     public const int SchemaBytes = 32 * 1024;
     public const int DescriptionLength = 4096;
     public const int ResultLength = 30_000;
+
+    /// <summary>The most parts of a result that are shown; the rest are only counted.</summary>
+    public const int ResultParts = 1000;
+
+    /// <summary>
+    /// The most requests of a server's that wait for Saffron's reply to be written. Past it nothing more is read until one is, so a server
+    /// that asks for ever and reads nothing fills no memory.
+    /// </summary>
+    public const int RequestsAtOnce = 16;
+
+    /// <summary>The most bytes of a whole listing, all its pages together.</summary>
+    public const int ListingBytes = 4 * 1024 * 1024;
+
     public const int CallsAtOnce = 8;
 
     /// <summary>How long a turn waits for one connection to be ready with its tools, and how long one listing may take.</summary>
@@ -29,6 +42,21 @@ public static class ConnectionLimits
     public static TimeSpan Start { get; } = TimeSpan.FromSeconds(60);
 
     public static TimeSpan Call { get; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long a server with <see cref="RequestsAtOnce"/> replies to read may leave them all unread.</summary>
+    public static TimeSpan Replies { get; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// How long a connection must be gone from the file, or changed in it, before its server is ended: an editor that writes in place
+    /// empties the file first, and an empty file is a right one.
+    /// </summary>
+    public static TimeSpan Settle { get; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>How long a server whose input was closed has to end by itself.</summary>
+    public static TimeSpan Close { get; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long Saffron's own end waits for all servers together. The system ends what is left as Saffron goes.</summary>
+    public static TimeSpan Quit { get; } = TimeSpan.FromSeconds(5);
 
     /// <summary>How long the end of a process waits for what a kill should already have brought about.</summary>
     public static TimeSpan End { get; } = TimeSpan.FromSeconds(5);

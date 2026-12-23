@@ -102,7 +102,8 @@ provisional, from DQ-289 on.
 composes it; the other heads get Core's `UnavailableConnectionServers`, which refuses every connection.
 
 **What stream B is given:** `IConnectionServers`. `OfferAsync(ids)` reads the file, starts what is not running and gives, for each
-connection, its tools (own name, offered name, description, schema) or a code of `ConnectionCodes`. `CallAsync(id, tool, input)` gives
+connection, its tools (own name, offered name, description, schema, definition, version) or a code of `ConnectionCodes`, whose
+`Sentence` says it to the user. `CallAsync(id, tool, version, input)` gives
 `ConnectionAnswer` (text, whether the tool failed, how much was cut), `ConnectionCallFailed(code)` or `ConnectionCallCancelled`. It knows
 nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The answer's text is not fenced.
 
@@ -124,7 +125,51 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *Folder:* `<data>/connections/<id>`, deleted when the server ends, and all of them when Saffron starts.
 - *`ProcessTree`* moved from the CLI's adapter to Core, as both use it. It no longer takes note of the children of a pid that was reused.
 
-**Known limits:** a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
+**After the security review** (F-1 to F-5):
+
+- *Where agents write* is one list, `AgentFolders`: the projects, the worktree root and the Scratchpad root.
+- *The file:* when one of those is Saffron's folder in the home folder, holds it or is inside it, links followed, the file gives one problem
+  and no connections, and running servers end. Such a folder can't be added as a project (any channel's); one added before stays.
+- *The program:* one that is in those folders, or reached through a link in them, is not started (`agents_can_change`). The same holds for each
+  path among its arguments, each argument that names a program on `PATH`, and what a script's first line runs. `ProgramRule` is the one
+  place this is decided, at each start.
+- *A call* gives back the tool's `Version`, and is answered `changed` when the server was started again, its command changed, or the server
+  now describes the tool in another way. A listing or call never reaches a tool by its name alone. `Definition` is the same across restarts: it is what a thread's allowance is tied to.
+- *A result* shows at most 1,000 parts; the rest are counted.
+
+**After the code review:**
+
+- *The lines to a server* are Saffron's own (`ServerTransport`, which the library has a place for): the library's reads without a limit
+  and drops what it can't read. While 16 replies to a server's requests wait to be written, nothing more is read; after 20 seconds of that
+  the server is ended (`too_many_requests`). A server's own cancel of a request is passed over.
+- *Half a character* (`\ud83d` alone) in what a server sends becomes U+FFFD, so a call that was done never reads as failed. A tool with
+  one in its name or schema is left out. An input with one is not sent.
+- *JSON nested deeper than 64* ends the connection (`message_too_deep`), so a call does not wait 10 minutes.
+- *A listing* is followed to 4 MB in all.
+- *A mistake in the file* refuses calls (`file_problem`) and keeps the server. One whose connection is gone or differs is sent no call,
+  and ends when a second read half a second later says the same: an editor that writes in place empties the file first. Where agents can write the file, every server ends at once.
+- *The end* is gentle when Saffron closes or a connection changes: the input is closed, the server has a second, then it is killed. Closing
+  waits at most 5 seconds for all servers together; the system ends the rest.
+- *A folder* a server left without write rights is given them back before it is deleted; no link is followed.
+- *The watch* covers `~/.saffron` being made, or moved away and made again.
+
+**What streams B and C must do** (from the security review):
+
+- B offers only what this exact agent, with its root, was granted; a tool that is off is left out.
+- B keeps the table from offered name to connection, tool and version in the hub, and checks names across connections and against the
+  bridge's own.
+- B applies V6's schema rules and a limit on the total size (the policy argument holds at most 128 KB), and never sends
+  `tools/list_changed`.
+- B writes the changelog entry: until an agent is offered a tool there is nothing to see.
+- C reads the grant and the switch again after the answer, just before sending; stores the call before it sends it; and sends exactly what
+  the card showed.
+- C fences the whole result, with `CutNotice` outside the fence.
+- C ties a thread's allowance to the connection, the tool and its `Definition`.
+- C never retries a call that was cut off.
+- Neither logs a problem's reason or gives it to an agent.
+
+**Known limits:** Saffron cannot tell what a program loads by itself, as `python -m x` does, nor what it reads from its own settings
+(R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
 

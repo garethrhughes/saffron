@@ -42,14 +42,15 @@ public sealed partial class ConnectionPlacementTests
         found.ShouldBeEmpty();
     }
 
-    /// <summary>The library can open a listening page, start a process and follow a redirect; Saffron gives it streams only, and no logger.</summary>
+    /// <summary>The library can open a listening page, start a process and follow a redirect; Saffron gives it a transport of its own, which bounds what is read, and no logger.</summary>
     [Fact]
-    public void Saffron_Mcp_gives_the_library_streams_and_no_logger()
+    public void Saffron_Mcp_gives_the_library_its_own_transport_and_no_logger()
     {
         string mcp = Sources();
 
         mcp.ShouldNotContain("StdioClientTransport", Case.Sensitive);
         mcp.ShouldNotContain("HttpClientTransport", Case.Sensitive);
+        mcp.ShouldNotContain("StreamClientTransport", Case.Sensitive);
         mcp.ShouldContain("loggerFactory: null", Case.Sensitive);
     }
 
@@ -59,7 +60,7 @@ public sealed partial class ConnectionPlacementTests
     {
         string mcp = Sources();
 
-        foreach (string written in (string[])["ModelContextProtocol", "McpClient", "StreamClientTransport"])
+        foreach (string written in (string[])["ModelContextProtocol", "McpClient"])
         {
             LibraryWord().IsMatch(written).ShouldBeTrue(written);
             mcp.ShouldContain(written, Case.Sensitive);

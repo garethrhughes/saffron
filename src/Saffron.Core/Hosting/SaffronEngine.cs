@@ -285,8 +285,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             SaffronRoot = options.SaffronRoot,
             Programs = options.Programs,
         };
+        Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
+        projects.ProjectListed += agentFolders.TellChanged;
         _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
-            new Connections.ConnectionsStore(yaml, options.HomeDirectory, projects.RegularFileOpener), new Connections.ConnectionProcessMarks(store, time),
+            new Connections.ConnectionsStore(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener), agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
             options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
@@ -489,7 +491,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     {
         try
         {
-            PrivateFiles.DeleteDirectory(_options.Paths.ConnectionRoot);
+            PrivateFiles.DeleteDirectoryOfAnother(_options.Paths.ConnectionRoot);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {

@@ -6,6 +6,7 @@ using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
+using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Processes;
 using Saffron.Platform.Logging;
 using Saffron.Testing;
@@ -26,6 +27,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     private const string Python = "/usr/bin/python3";
 
     private readonly string _root = Directory.CreateTempSubdirectory("saffron-mcp-").FullName;
+    private readonly ConcurrentDictionary<(string Id, string Tool), string> _versions = new();
     private readonly ILoggerFactory _loggers;
     private McpConnectionServers? _servers;
 
@@ -56,8 +58,16 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public Dictionary<string, string> Environment { get; } = new() { ["PATH"] = "/usr/bin:/bin", ["HOME"] = "/home/someone" };
 
+    /// <summary>In place of <see cref="Environment"/>, when set.</summary>
+    public IReadOnlyDictionary<string, string>? EnvironmentAsRead { get; set; }
+
+    /// <summary>The projects, worktree root and Scratchpad root of the moment.</summary>
+    public List<string> AgentFolderPaths { get; } = [];
+
+    public AgentFolders Agents => field ??= new AgentFolders(() => [.. AgentFolderPaths]);
+
     public McpConnectionServers Servers => _servers ??= new McpConnectionServers(
-        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home), Marks, Processes, Paths, Time, _loggers), Environment);
+        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents), Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
 
     public string File => Path.Combine(Home, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
 
@@ -84,12 +94,24 @@ internal sealed class ServersFixture : IAsyncDisposable
         return await OfferAsync();
     }
 
-    public async Task<ConnectionOffer> OfferAsync(string id = Id) => (await Servers.OfferAsync([id], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
+    public async Task<ConnectionOffer> OfferAsync(string id = Id)
+    {
+        ConnectionOffer offer = (await Servers.OfferAsync([id], Token).WaitAsync(Patience.Limit, Token)).ShouldHaveSingleItem();
+        foreach (ConnectionTool tool in offer.Tools)
+        {
+            _versions[(id, tool.Tool)] = tool.Version;
+        }
 
-    public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id)
+        return offer;
+    }
+
+    /// <summary>The version the tool was last offered under; for one that never was, a text that is no version.</summary>
+    public string VersionOf(string tool, string id = Id) => _versions.GetValueOrDefault((id, tool), "never offered");
+
+    public Task<ConnectionCallResult> CallAsync(string tool, string input = "{}", CancellationToken? cancellation = null, string id = Id, string? version = null)
     {
         using JsonDocument document = JsonDocument.Parse(input);
-        return Servers.CallAsync(id, tool, document.RootElement.Clone(), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
+        return Servers.CallAsync(id, tool, version ?? VersionOf(tool, id), document.RootElement.Clone(), cancellation ?? Token).WaitAsync(Patience.Limit, Token);
     }
 
     public async Task<string> AnswerAsync(string tool, string input = "{}", string id = Id) =>

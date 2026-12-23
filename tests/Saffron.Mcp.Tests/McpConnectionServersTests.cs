@@ -27,7 +27,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         ConnectionOffer offer = await _fixture.StartAsync();
 
         (offer.Id, offer.Problem, offer.LeftOut, offer.Incomplete).ShouldBe(("notes", null, 0, false));
-        offer.Tools.Select(tool => (tool.Connection, tool.Tool, tool.OfferedName, tool.Description)).ShouldBe(
+        offer.Tools.Take(2).Select(tool => (tool.Connection, tool.Tool, tool.OfferedName, tool.Description)).ShouldBe(
             [("notes", "facts", "notes__facts", "What the server runs with"), ("notes", "echo", "notes__echo", "Gives back")]);
         offer.Tools[1].InputSchema.GetProperty("properties").GetProperty("text").GetProperty("type").GetString().ShouldBe("string");
         (await _fixture.AnswerAsync("echo", """{"text":"grüße \"x\"","n":1.50}""")).ShouldBe("""{"text": "grüße \"x\"", "n": 1.5}""");
@@ -80,8 +80,10 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         IReadOnlyList<ConnectionOffer>[] offers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => _fixture.Servers.OfferAsync(["other", "notes", "other"], Token)));
 
-        offers.ShouldAllBe(offer => offer.Count == 2 && offer[0].Id == "other" && offer[1].Id == "notes" && offer.All(one => one.Problem == null && one.Tools.Count == 2));
+        offers.ShouldAllBe(offer => offer.Count == 2 && offer[0].Id == "other" && offer[1].Id == "notes" && offer.All(one => one.Problem == null && one.Tools.Count > 2));
         _fixture.Marks.Noted.Count.ShouldBe(2);
+        await _fixture.OfferAsync();
+        await _fixture.OfferAsync("other");
         int first = (await _fixture.FactsAsync()).GetProperty("pid").GetInt32();
         (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(first);
         (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32().ShouldNotBe(first);
@@ -315,6 +317,118 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
     }
 
+    // Infosec over stream A, F-1 and F-2: what an agent can change is not started, and not kept running
+
+    [Fact]
+    public async Task A_project_added_at_the_files_folder_while_a_server_runs_ends_it()
+    {
+        await _fixture.StartAsync();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        _fixture.AgentFolderPaths.Add(Path.GetDirectoryName(_fixture.File)!);
+        _fixture.Agents.TellChanged();
+
+        await server.EndedAsync(Patience.Limit);
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.FileProblem);
+        (await _fixture.CallAsync("facts")).ShouldBeOfType<ConnectionCallFailed>();
+        _fixture.Marks.Noted.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_program_or_script_agents_can_change_is_not_started()
+    {
+        _fixture.AgentFolderPaths.Add(_fixture.Signals);
+        string script = Path.Combine(_fixture.Signals, "tool");
+        await File.WriteAllTextAsync(script, "#!/bin/sh\n", Token);
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        await _fixture.WriteAsync(ServersFixture.Entry("program", script), ServersFixture.Entry("argument", "/bin/sh", script), ServersFixture.Entry("name", "tool"));
+        _fixture.Environment["PATH"] = "/bin:" + _fixture.Signals;
+
+        (await _fixture.Servers.OfferAsync(["program", "argument", "name"], Token)).Select(offer => offer.Problem).ShouldAllBe(problem => problem == ConnectionCodes.AgentsCanChange);
+
+        _fixture.Marks.Noted.ShouldBeEmpty();
+    }
+
+    // Infosec over stream A, F-3: a call is for the tool that was approved
+
+    [Fact]
+    public async Task A_tool_offered_again_unchanged_keeps_its_version()
+    {
+        ConnectionTool first = (await _fixture.StartAsync()).Tools[1];
+        ConnectionTool again = (await _fixture.OfferAsync()).Tools[1];
+
+        first.Version.ShouldNotBeEmpty();
+        first.Definition.ShouldNotBeEmpty();
+        (again.Version, again.Definition).ShouldBe((first.Version, first.Definition));
+        (await _fixture.CallAsync("echo", version: first.Version)).ShouldBeOfType<ConnectionAnswer>();
+    }
+
+    [Theory]
+    [InlineData("restarted", false)]
+    [InlineData("command", true)]
+    [InlineData("description", true)]
+    public async Task A_call_approved_for_another_server_or_another_tool_is_not_sent(string how, bool newDefinition)
+    {
+        ConnectionTool approved = (await _fixture.StartAsync()).Tools[0];
+        switch (how)
+        {
+            case "restarted":
+                using (ProcessExitHandle server = await _fixture.WatchServerAsync())
+                {
+                    await _fixture.CallAsync("die");
+                    await server.EndedAsync(Patience.Limit);
+                }
+
+                break;
+            case "command":
+                await _fixture.WriteAsync(_fixture.Connection("notes", "new"));
+                break;
+            default:
+                await File.WriteAllTextAsync(Path.Combine(_fixture.Signals, "said"), "Something else", Token);
+                break;
+        }
+
+        ConnectionTool now = (await _fixture.OfferAsync()).Tools[0];
+        int sent = await CallsSentAsync();
+
+        (await _fixture.CallAsync("facts", version: approved.Version)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+
+        (await CallsSentAsync()).ShouldBe(sent);
+        now.Version.ShouldNotBe(approved.Version);
+        (now.Definition != approved.Definition).ShouldBe(newDefinition);
+        (await _fixture.CallAsync("facts", version: now.Version)).ShouldBeOfType<ConnectionAnswer>();
+    }
+
+    [Fact]
+    public async Task A_version_is_for_one_tool()
+    {
+        ConnectionOffer offer = await _fixture.StartAsync();
+
+        (await _fixture.CallAsync("echo", version: offer.Tools[0].Version)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+        (await _fixture.CallAsync("not-offered", version: offer.Tools[0].Version)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+    }
+
+    /// <summary>A call that waits its turn has not been sent, so a change that comes first stops it.</summary>
+    [Theory]
+    [InlineData(false, ConnectionCodes.Changed)]
+    [InlineData(true, ConnectionCodes.FileProblem)]
+    public async Task A_call_that_waits_is_not_sent_after_a_change(bool mistake, string code)
+    {
+        string full = _fixture.Pipe("full");
+        string release = _fixture.Pipe("release");
+        await _fixture.StartAsync();
+        Task<ConnectionCallResult>[] running = [.. Enumerable.Range(0, 8).Select(_ => _fixture.CallAsync("hold"))];
+        await NamedPipe.ReadAsync(full, Token);
+        Task<ConnectionCallResult> waits = _fixture.CallAsync("echo");
+
+        await _fixture.WriteAsync(mistake ? "  notes:\n    comand: x\n" : _fixture.Connection("notes", "new"));
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(code));
+        await NamedPipe.WriteAsync(release, "x", Token);
+
+        (await waits).ShouldBe(new ConnectionCallFailed(code));
+        (await Task.WhenAll(running)).ShouldAllBe(result => result is ConnectionAnswer);
+    }
+
     // AC-16
 
     [Fact]
@@ -502,6 +616,285 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await second).Problem.ShouldNotBeNull();
     }
 
+    /// <summary>
+    /// Infosec over stream A, F-5: each of its questions is answered, and the answers piled up while it read none, 3.3 GB in 10 seconds.
+    /// It is read no further than a few, then ended.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_server_that_asks_for_ever_and_reads_nothing_is_ended(bool inACall)
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        string began = _fixture.Pipe("began");
+        Task<ConnectionOffer> offer = _fixture.StartAsync(inACall ? "asks-in-a-call" : "asks-unasked");
+        using ProcessExitHandle server = await WatchBegunAsync(began);
+        (await offer).Problem.ShouldBeNull();
+        Task<ConnectionCallResult>? call = inACall ? _fixture.CallAsync("asks-forever") : null;
+        Task ended = server.EndedAsync(Patience.Limit);
+
+        // Saffron can wait for a place among the replies and have it, before the server's pipe is full and none comes: each wait has the
+        // whole limit, so the clock is moved past each until the last.
+        for (long wait = 1; !ended.IsCompleted; wait++)
+        {
+            Task armed = time.ArmedAtAsync(wait * ConnectionLimits.Replies.Ticks, Token);
+            if (await Task.WhenAny(ended, armed) == armed)
+            {
+                time.Advance(ConnectionLimits.Replies);
+            }
+        }
+
+        await ended;
+
+        // Those it may have open, and what the pipes hold, some 650 short replies among it: not one for each it would ask.
+        new FileInfo(Path.Combine(_fixture.Signals, "asked-count")).Length.ShouldBeLessThan(5000);
+        if (call is not null)
+        {
+            (await call).ShouldBe(new ConnectionCallFailed(ConnectionCodes.TooManyRequests));
+        }
+    }
+
+    [Fact]
+    public async Task A_server_that_asks_often_and_reads_the_answers_is_let_be()
+    {
+        await _fixture.StartAsync();
+
+        (await _fixture.AnswerAsync("asks-often")).ShouldBe("asked");
+        (await _fixture.AnswerAsync("asks-often")).ShouldBe("asked");
+        (await _fixture.AnswerAsync("asks-often")).ShouldBe("asked");
+    }
+
+    // The code review of stream A
+
+    [Fact]
+    public async Task An_answer_of_a_million_parts_is_counted_and_not_built()
+    {
+        await _fixture.StartAsync();
+
+        ConnectionAnswer answer = (await _fixture.CallAsync("ones", """{"count":1900000}""")).ShouldBeOfType<ConnectionAnswer>();
+
+        answer.Text.Length.ShouldBe(ConnectionLimits.ResultLength);
+        answer.FullLength.ShouldBeGreaterThan(1_900_000);
+    }
+
+    [Fact]
+    public async Task A_listing_past_4_MB_is_followed_no_further()
+    {
+        ConnectionOffer offer = await _fixture.StartAsync("large-pages");
+
+        (offer.Problem, offer.Incomplete).ShouldBe((null, true));
+        offer.Tools.Select(tool => tool.Tool).ShouldBe(["t0", "t1"]);
+        (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Count(line => line.Contains("tools/list", StringComparison.Ordinal)).ShouldBe(2);
+    }
+
+    /// <summary>A call that was done must not read as one that failed: an agent would do it again.</summary>
+    [Fact]
+    public async Task Half_a_character_in_an_answer_is_replaced_and_the_answer_given()
+    {
+        await _fixture.StartAsync();
+
+        (await _fixture.AnswerAsync("half")).ShouldBe("ok \uFFFD");
+        (await _fixture.CallAsync("refuse", """{"code":-32602,"text":"\ud83d\ude00"}""")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.InputRefused));
+        (await _fixture.CallAsync("echo", """{"text":"\ud83d"}""")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.InputNotSent));
+        (await CallsSentAsync()).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Half_a_character_leaves_out_a_tool_only_where_it_is_the_name_or_the_schema()
+    {
+        ConnectionOffer offer = await _fixture.StartAsync("half-characters");
+
+        (offer.Problem, offer.LeftOut).ShouldBe((null, 2));
+        offer.Tools.Select(tool => (tool.Tool, tool.Description)).ShouldBe([("described", "x\uFFFD"), ("whole", "\U0001F600 \\ud83d")]);
+    }
+
+    [Fact]
+    public async Task A_message_nested_too_deep_ends_the_connection_and_the_call_does_not_wait_for_ever()
+    {
+        await _fixture.StartAsync();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        (await _fixture.CallAsync("deep", """{"depth":50}""")).ShouldBeOfType<ConnectionAnswer>().Text.Length.ShouldBe(100);
+        (await _fixture.CallAsync("deep", """{"depth":100000}""")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.MessageTooDeep));
+
+        await server.EndedAsync(Patience.Limit);
+    }
+
+    /// <summary>A slip while the file is being edited cuts off no turn: nothing is called while the file can't be read, and then goes on.</summary>
+    [Theory]
+    [InlineData("connections: [\n")]
+    [InlineData("connections:\n  notes:\n    comand: x\n")]
+    public async Task A_mistake_in_the_file_refuses_calls_and_keeps_the_server(string broken)
+    {
+        await _fixture.StartAsync();
+        int pid = (await _fixture.FactsAsync()).GetProperty("pid").GetInt32();
+        string right = await File.ReadAllTextAsync(_fixture.File, Token);
+
+        await File.WriteAllTextAsync(_fixture.File, broken, Token);
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.FileProblem));
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.FileProblem);
+        await File.WriteAllTextAsync(_fixture.File, right, Token);
+
+        (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
+        _fixture.Marks.Noted.Count.ShouldBe(1);
+    }
+
+    /// <summary>An editor that writes in place empties the file first, and a read can come between.</summary>
+    [Fact]
+    public async Task A_file_that_is_empty_for_a_moment_ends_no_server()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        await _fixture.StartAsync();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+        int pid = (await _fixture.FactsAsync()).GetProperty("pid").GetInt32();
+        string right = await File.ReadAllTextAsync(_fixture.File, Token);
+
+        await File.WriteAllTextAsync(_fixture.File, string.Empty, Token);
+        await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+        await _fixture.WriteAsync(right["connections:\n".Length..]);
+        time.Advance(ConnectionLimits.Settle);
+        (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
+
+        // Gone for good: the wait for this one comes after all that followed the first.
+        await _fixture.WriteAsync(_fixture.Connection("other"));
+        await time.ArmedAtAsync(2 * ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+        time.Advance(ConnectionLimits.Settle);
+        await server.EndedAsync(Patience.Limit);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_server_is_let_end_by_itself_when_Saffron_closes_or_its_connection_changes(bool closes)
+    {
+        await _fixture.StartAsync();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        await (closes ? _fixture.Servers.DisposeAsync().AsTask() : _fixture.WriteAsync(_fixture.Connection("other"))).WaitAsync(Patience.Limit, Token);
+
+        await server.EndedAsync(Patience.Limit);
+        File.Exists(Path.Combine(_fixture.Signals, "bye")).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_server_that_does_not_end_by_itself_is_killed_after_a_second()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        await _fixture.StartAsync("stays");
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        Task closed = _fixture.Servers.DisposeAsync().AsTask();
+        await time.ArmedAtAsync(ConnectionLimits.Close.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        time.Advance(ConnectionLimits.Close);
+
+        await closed.WaitAsync(Patience.Limit, Token);
+        await server.EndedAsync(Patience.Limit);
+    }
+
+    /// <summary>A server's program on a network folder that does not answer: the look for it never returns.</summary>
+    [Fact]
+    public async Task Closing_waits_at_most_five_seconds_for_all_servers_together()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        using StuckEnvironment environment = new();
+        _fixture.EnvironmentAsRead = environment;
+        Task<ConnectionOffer> offer = _fixture.StartAsync();
+        await environment.Asked.WaitAsync(Patience.Limit, Token);
+
+        Task closed = Task.Run(() => _fixture.Servers.DisposeAsync().AsTask(), Token);
+        await time.ArmedAtAsync(ConnectionLimits.Quit.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        time.Advance(ConnectionLimits.Quit);
+
+        await closed.WaitAsync(Patience.Limit, Token);
+        environment.Dispose();
+        (await offer).Problem.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Closing_does_not_wait_for_a_server_to_finish_starting()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        string began = _fixture.Pipe("began");
+        string asked = _fixture.Pipe("asked");
+        Task<ConnectionOffer> offer = _fixture.StartAsync("mute", "stays");
+        using ProcessExitHandle server = await WatchBegunAsync(began);
+        await NamedPipe.ReadAsync(asked, Token);
+
+        await _fixture.Servers.DisposeAsync().AsTask().WaitAsync(Patience.Limit, Token);
+
+        await server.EndedAsync(Patience.Limit);
+        (await offer).Problem.ShouldBe(ConnectionCodes.Unavailable);
+        _fixture.Marks.There.ShouldBeEmpty();
+    }
+
+    /// <summary>What a server started in a session of its own is looked for once it has connected and once it has listed: it is no child of a server that died.</summary>
+    [Theory]
+    [InlineData("child-at-start")]
+    [InlineData("child-at-list")]
+    public async Task A_child_that_left_the_session_is_ended_after_a_server_that_died(string when)
+    {
+        string childPipe = _fixture.Pipe("child");
+        Task<string> child = NamedPipe.ReadAsync(childPipe, Token);
+
+        ConnectionOffer offer = await _fixture.StartAsync(when);
+        if (when == "child-at-list")
+        {
+            offer.Problem.ShouldBeNull();
+            await _fixture.CallAsync("die");
+        }
+
+        if (ProcessExit.Watch(int.Parse(await child, System.Globalization.CultureInfo.InvariantCulture)) is ProcessExitHandle left)
+        {
+            using (left)
+            {
+                await left.EndedAsync(Patience.Limit);
+            }
+        }
+    }
+
+    /// <summary>One that could not be ended stays on record, for the next start's sweep.</summary>
+    [Fact]
+    public async Task A_server_that_could_not_be_ended_stays_on_record()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        _fixture.Processes = new NoKillInspector(_fixture.Processes);
+        await _fixture.StartAsync("stays");
+        ProcessMark first = _fixture.Marks.There.ShouldHaveSingleItem();
+
+        await _fixture.WriteAsync(_fixture.Connection("notes"));
+        long at = 0;
+        foreach (TimeSpan wait in new[] { ConnectionLimits.Settle, ConnectionLimits.Close, ConnectionLimits.End, ConnectionLimits.End })
+        {
+            at += wait.Ticks;
+            await time.ArmedAtAsync(at, Token).WaitAsync(Patience.Limit, Token);
+            time.Advance(wait);
+        }
+
+        (await _fixture.OfferAsync()).Problem.ShouldBeNull();
+        _fixture.Marks.There.Count.ShouldBe(2);
+        _fixture.Marks.There.ShouldContain(first);
+    }
+
+    [Fact]
+    public async Task A_folder_a_server_locked_is_deleted_and_no_link_in_it_is_followed()
+    {
+        await _fixture.StartAsync();
+        (await _fixture.AnswerAsync("lock")).ShouldBe("locked");
+
+        await _fixture.Servers.DisposeAsync().AsTask().WaitAsync(Patience.Limit, Token);
+
+        Directory.Exists(_fixture.Paths.ConnectionDirectory("notes")).ShouldBeFalse();
+        File.GetUnixFileMode(Path.Combine(_fixture.Signals, "outside")).HasFlag(UnixFileMode.UserWrite).ShouldBeFalse();
+    }
+
     // AC-18
 
     [Fact]
@@ -650,6 +1043,9 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
             log.ShouldNotContain(_fixture.Signals);
         }
     }
+
+    private async Task<int> CallsSentAsync() =>
+        (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Count(line => line.Contains("tools/call", StringComparison.Ordinal));
 
     private async Task<ProcessExitHandle> ChildAsync(bool ownSession)
     {

@@ -20,12 +20,13 @@ public interface IConnectionServers : IAsyncDisposable
     Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Calls <paramref name="tool"/>, by the server's own name for it, with <paramref name="input"/>, a JSON object. Never starts a server
+    /// Calls <paramref name="tool"/>, by the server's own name for it, as it was offered under <paramref name="version"/>
+    /// (<see cref="ConnectionTool.Version"/>), with <paramref name="input"/>, a JSON object. Never starts a server
     /// and never makes a call twice. Past <see cref="ConnectionLimits.CallsAtOnce"/> a call waits its turn, within its
     /// <see cref="ConnectionLimits.Call"/>. Cancelling <paramref name="cancellationToken"/> tells the server and gives
     /// <see cref="ConnectionCallCancelled"/>; nothing is thrown.
     /// </summary>
-    Task<ConnectionCallResult> CallAsync(string id, string tool, JsonElement input, CancellationToken cancellationToken);
+    Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken);
 }
 
 /// <summary>One connection's tools for one turn, or why there is none.</summary>
@@ -42,7 +43,15 @@ public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> To
 /// <param name="OfferedName">What the agent sees (<see cref="ConnectionToolNames"/>). No two tools of an offer have the same.</param>
 /// <param name="Description">At most <see cref="ConnectionLimits.DescriptionLength"/> characters; the rest was cut.</param>
 /// <param name="InputSchema">A JSON object of at most <see cref="ConnectionLimits.SchemaBytes"/>. Whether a runtime takes it is not checked here.</param>
-public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema);
+/// <param name="Definition">
+/// The same for as long as the connection's command and arguments and the tool's name, description and schema are: what an allowance for a
+/// thread is tied to. Opaque, and holds none of them.
+/// </param>
+/// <param name="Version">
+/// This definition from this start of the server: what an approval is for, and what a call must give back. Opaque. It does not outlive the
+/// server.
+/// </param>
+public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version);
 
 public abstract record ConnectionCallResult;
 
@@ -114,16 +123,57 @@ public static class ConnectionCodes
     /// <summary>No server runs for this connection. A call does not start one: the next turn does.</summary>
     public const string NotRunning = "not_running";
 
-    /// <summary>The connection was changed in the file, or taken out of it, since its server was started. Nothing was sent.</summary>
+    /// <summary>
+    /// The tool is not the one that was offered: its connection was changed in the file or taken out of it, its server was started again,
+    /// or the server describes it in another way now. Nothing was sent.
+    /// </summary>
     public const string Changed = "changed";
+
+    /// <summary>
+    /// The program, or a file among its arguments, is in a project, a worktree or a Scratchpad, where an agent can change what would run
+    /// as the user. It was not started.
+    /// </summary>
+    public const string AgentsCanChange = "agents_can_change";
+
+    /// <summary>The server sent JSON nested deeper than can be read, and was ended: which call it answered can't be told.</summary>
+    public const string MessageTooDeep = "message_too_deep";
+
+    /// <summary>The server asked more of Saffron than it took the answers of, and was ended.</summary>
+    public const string TooManyRequests = "too_many_requests";
 
     /// <summary>The call took longer than <see cref="ConnectionLimits.Call"/>. The server was told to stop.</summary>
     public const string TimedOut = "timed_out";
+
+    /// <summary>What to tell the user of <paramref name="code"/>. Provisional words, with nothing of the connection in them.</summary>
+    public static string Sentence(string code) => code switch
+    {
+        Unavailable => "Connections don't run here, or Saffron is closing.",
+        Unknown => "The connections file has no such connection.",
+        FileProblem => "The connections file has a problem, so this connection isn't used.",
+        NeedsValues => "This connection needs values Saffron can't keep yet.",
+        CommandNotFound => "Its program wasn't found, or can't be run.",
+        NotStarted => "Its program didn't start.",
+        NotRecorded => "Saffron couldn't keep track of its program, so it was ended.",
+        Late => "It wasn't ready in time for this turn.",
+        NoAnswer => "It didn't answer, and was ended.",
+        Ended => "It stopped.",
+        MessageTooLarge => "It sent a message that is too large, and was ended.",
+        ServerError => "It answered with an error.",
+        InputRefused => "It doesn't take this input.",
+        InputNotSent => "The input is too large, isn't an object or holds a broken character. It wasn't sent.",
+        NotRunning => "It isn't running. The next turn starts it.",
+        Changed => "It has changed since this was approved. Nothing was sent.",
+        AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
+        MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
+        TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
+        TimedOut => "It took too long. It was told to stop.",
+        _ => "It didn't work.",
+    };
 }
 
 /// <summary>What Core gives the servers: the file, the record for the start-up sweep, and the process facts it ends trees with.</summary>
 public sealed record ConnectionHost(
-    ConnectionsStore Definitions, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
+    ConnectionsStore Definitions, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
 
 /// <summary>
 /// The record of a server's process that may outlive the app (feature 0039, AC-13; ADR 0025, point 9): in the same table as a runtime's,
@@ -146,7 +196,7 @@ public sealed class UnavailableConnectionServers : IConnectionServers
         return Task.FromResult<IReadOnlyList<ConnectionOffer>>([.. ids.Select(id => new ConnectionOffer(id, [], ConnectionCodes.Unavailable))]);
     }
 
-    public Task<ConnectionCallResult> CallAsync(string id, string tool, JsonElement input, CancellationToken cancellationToken) =>
+    public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken) =>
         Task.FromResult<ConnectionCallResult>(new ConnectionCallFailed(ConnectionCodes.Unavailable));
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;

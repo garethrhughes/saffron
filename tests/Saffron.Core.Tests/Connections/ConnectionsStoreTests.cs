@@ -1,5 +1,6 @@
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
+using Saffron.Core.Definitions;
 using Saffron.Engine.Testing;
 using Saffron.Yaml;
 using Shouldly;
@@ -20,7 +21,11 @@ public sealed class ConnectionsStoreTests : IDisposable
 
     private string FilePath => Path.Combine(Folder, ConnectionsFile.FileName);
 
-    private ConnectionsStore Store => new(new YamlDotNetReader(), _home);
+    private readonly List<string> _agentFolders = [];
+
+    private AgentFolders Agents => field ??= new AgentFolders(() => _agentFolders);
+
+    private ConnectionsStore Store => new(new YamlDotNetReader(), _home, Agents);
 
     public void Dispose() => Directory.Delete(_home, recursive: true);
 
@@ -36,7 +41,7 @@ public sealed class ConnectionsStoreTests : IDisposable
     [Fact]
     public async Task No_file_no_folder_and_no_home_are_no_connection_and_no_problem()
     {
-        foreach (ConnectionsStore store in new[] { Store, new ConnectionsStore(new YamlDotNetReader(), homeDirectory: null) })
+        foreach (ConnectionsStore store in new[] { Store, new ConnectionsStore(new YamlDotNetReader(), homeDirectory: null, Agents) })
         {
             ConnectionsRead read = await store.ReadAsync(Token);
             (read.Connections.Count, read.Problems.Count).ShouldBe((0, 0));
@@ -109,6 +114,101 @@ public sealed class ConnectionsStoreTests : IDisposable
         (await changed.WaitAsync(Patience.Limit, Token)).ShouldBeTrue(how);
     }
 
+    /// <summary>Infosec over stream A, F-1: agents write in a project with no approval, so a file a project reaches starts nothing.</summary>
+    [Theory]
+    [InlineData(".")]
+    [InlineData("../..")]
+    [InlineData("inside")]
+    [InlineData("../../link")]
+    [InlineData("../../link/inside/not-there-yet")]
+    public async Task A_project_that_is_holds_or_is_inside_the_folder_takes_every_connection_away(string project)
+    {
+        string home = Path.Combine(_home, "home");
+        string folder = Path.Combine(home, AppIdentity.GlobalFolderName);
+        Directory.CreateDirectory(Path.Combine(folder, "inside"));
+        await File.WriteAllTextAsync(Path.Combine(folder, ConnectionsFile.FileName), Good, Token);
+        File.CreateSymbolicLink(Path.Combine(_home, "link"), folder);
+        ConnectionsStore store = new(new YamlDotNetReader(), home, Agents);
+        _agentFolders.Add(Path.Combine(_home, "elsewhere"));
+        ConnectionsRead before = await store.ReadAsync(Token);
+        (before.Connections.Count, before.AgentsCanWrite).ShouldBe((1, false));
+
+        _agentFolders.Add(Path.GetFullPath(Path.Combine(folder, project)));
+
+        ConnectionsRead read = await store.ReadAsync(Token);
+        read.Connections.ShouldBeEmpty();
+        read.AgentsCanWrite.ShouldBeTrue();
+        ConnectionProblem problem = read.Problems.ShouldHaveSingleItem();
+        (problem.Id, problem.Line).ShouldBe((null, null));
+        problem.Reason.ShouldContain("project");
+    }
+
+    /// <summary>The folder is reached through a link in the way to the home folder: the project is where the link leads.</summary>
     [Fact]
-    public void Where_there_is_no_folder_nothing_is_watched() => Store.Watch(() => { }).ShouldBeNull();
+    public async Task The_folder_is_looked_for_where_its_links_lead()
+    {
+        string real = Path.Combine(_home, "real");
+        Directory.CreateDirectory(Path.Combine(real, AppIdentity.GlobalFolderName));
+        await File.WriteAllTextAsync(Path.Combine(real, AppIdentity.GlobalFolderName, ConnectionsFile.FileName), Good, Token);
+        string home = Path.Combine(_home, "home");
+        Directory.CreateSymbolicLink(home, real);
+        _agentFolders.Add(real);
+
+        (await new ConnectionsStore(new YamlDotNetReader(), home, Agents).ReadAsync(Token)).Connections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Where_there_is_no_home_folder_nothing_is_watched() =>
+        new ConnectionsStore(new YamlDotNetReader(), Path.Combine(_home, "gone"), Agents).Watch(() => { }).ShouldBeNull();
+
+    /// <summary>The folder made after the watch began, and moved away and made again, as a tool that puts settings in place does.</summary>
+    [Fact]
+    public async Task A_folder_made_later_or_again_is_watched()
+    {
+        string home = Path.Combine(_home, "home");
+        string folder = Path.Combine(home, AppIdentity.GlobalFolderName);
+        Directory.CreateDirectory(home);
+        ConnectionsStore store = new(new YamlDotNetReader(), home, Agents);
+        SemaphoreSlim changed = new(0);
+        using IDisposable watch = store.Watch(() => changed.Release()).ShouldNotBeNull();
+
+        for (int time = 0; time < 2; time++)
+        {
+            Directory.CreateDirectory(folder);
+            await UntilAsync(() => Task.FromResult(Directory.Exists(folder)));
+            await File.WriteAllTextAsync(Path.Combine(folder, ConnectionsFile.FileName), Good, Token);
+            await UntilAsync(async () => (await store.ReadAsync(Token)).Connections.Count == 1);
+            await File.WriteAllTextAsync(Path.Combine(folder, ConnectionsFile.FileName), string.Empty, Token);
+            await UntilAsync(async () => (await store.ReadAsync(Token)).Connections.Count == 0);
+            Directory.Move(folder, folder + "-" + time);
+            await UntilAsync(() => Task.FromResult(!Directory.Exists(folder)));
+        }
+
+        // The next word of a change at which it is so.
+        async Task UntilAsync(Func<Task<bool>> so)
+        {
+            do
+            {
+                (await changed.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+            }
+            while (!await so());
+        }
+    }
+
+    /// <summary>Whatever goes wrong in a read is a problem of the file: the read that follows a change must go on to the next one.</summary>
+    [Fact]
+    public async Task A_read_that_fails_in_a_way_nobody_foresaw_is_a_problem()
+    {
+        Directory.CreateDirectory(Folder);
+        await File.WriteAllTextAsync(FilePath, Good, Token);
+
+        ConnectionsRead read = await new ConnectionsStore(new BrokenReader(), _home, Agents).ReadAsync(Token);
+
+        (read.Connections.Count, read.Problems.ShouldHaveSingleItem().Id).ShouldBe((0, null));
+    }
+
+    private sealed class BrokenReader : IYamlReader
+    {
+        public YamlNode Read(string yaml) => throw new NotSupportedException();
+    }
 }

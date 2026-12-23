@@ -47,12 +47,64 @@ public sealed class ServerMessagesTests
         static string Json(string text) => JsonSerializer.Serialize(new { content = new[] { new { type = "text", text } } });
     }
 
+    /// <summary>Infosec over stream A, F-4: 4 MB of the smallest parts grew to some 200 MB, each named by a sentence of Saffron's.</summary>
+    [Fact]
+    public void An_answer_of_a_million_parts_is_not_built_past_the_limit()
+    {
+        using JsonDocument document = JsonDocument.Parse("{\"content\":[" + string.Join(',', Enumerable.Repeat("7", 1_000_000)) + "]}");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+
+        ConnectionAnswer answer = ServerMessages.Answer(document.RootElement).ShouldNotBeNull();
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(4 * 1024 * 1024);
+        answer.Text.Length.ShouldBeLessThanOrEqualTo(ConnectionLimits.ResultLength);
+        answer.CutNotice.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void At_most_1000_parts_are_shown_and_the_rest_are_counted()
+    {
+        string json = "{\"content\":[" + string.Join(',', Enumerable.Repeat("{\"type\":\"text\",\"text\":\"a\\n\"}", 1500)) + "]}";
+
+        ConnectionAnswer answer = Answer(json)!;
+
+        answer.Text.ShouldBe(string.Join('\n', Enumerable.Repeat("a\n", 1000)));
+        answer.FullLength.ShouldBe((1500 * 3) - 1);
+    }
+
     [Theory]
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("\"text\"")]
     [InlineData("{\"content\":\"text\"}")]
     public void What_is_not_a_result_is_none(string json) => Answer(json).ShouldBeNull();
+
+    /// <summary>
+    /// What a thread's allowance is tied to: every part of what was approved, the end of a description that is cut included.
+    /// </summary>
+    [Fact]
+    public void A_definition_is_another_when_any_part_of_it_is()
+    {
+        string described = new('a', ConnectionLimits.DescriptionLength);
+        string first = DefinitionOf("n", described + "1", "{\"type\":\"object\"}", "server");
+
+        DefinitionOf("n", described + "1", "{\"type\":\"object\"}", "server").ShouldBe(first);
+        new[]
+        {
+            first,
+            DefinitionOf("m", described + "1", "{\"type\":\"object\"}", "server"),
+            DefinitionOf("n", described + "2", "{\"type\":\"object\"}", "server"),
+            DefinitionOf("n", described + "1", "{\"type\":\"object\",\"properties\":{}}", "server"),
+            DefinitionOf("n", described + "1", "{\"type\":\"object\"}", "other"),
+        }.ShouldBeUnique();
+        Digest.Of(["ab", "c"]).ShouldNotBe(Digest.Of(["a", "bc"]));
+    }
+
+    private static string DefinitionOf(string name, string description, string schema, string definedBy)
+    {
+        using JsonDocument document = JsonDocument.Parse($"{{\"tools\":[{{\"name\":\"{name}\",\"description\":\"{description}\",\"inputSchema\":{schema}}}]}}");
+        return ServerMessages.Page(document.RootElement, 1, definedBy).ShouldNotBeNull().Tools.ShouldHaveSingleItem().Definition;
+    }
 
     private static ConnectionAnswer? Answer(string json)
     {

@@ -13,6 +13,8 @@ import threading
 FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
+OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock"]
 answers = {}
 inside = most = 0
 
@@ -107,6 +109,8 @@ def call(number, name, given):
         raw("this is not JSON\n\n[1,2\n{}\n")
         text(number, "after garbage")
     elif name == "die":
+        if "child-at-list" in WORDS:
+            signal("child", listed_child)
         if "children" in WORDS:
             signal("child", child(session=False))
         os._exit(3)
@@ -116,6 +120,27 @@ def call(number, name, given):
         sys.stderr.write(given["text"] * given["times"])
         sys.stderr.flush()
         text(number, "written")
+    elif name == "asks-often":
+        for _ in range(500):
+            raw('{"jsonrpc":"2.0","id":"p","method":"ping"}\n')
+        text(number, "asked")
+    elif name == "ones":
+        raw('{"jsonrpc":"2.0","id":%s,"result":{"content":[%s]}}\n' % (json.dumps(number), ",".join(["1"] * given["count"])))
+    elif name == "half":
+        text(number, "ok \ud83d")
+    elif name == "deep":
+        raw('{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":%s}}\n' % (json.dumps(number), "[" * given["depth"] + "]" * given["depth"]))
+    elif name == "lock":
+        os.makedirs("kept/inside")
+        open("kept/inside/file", "w").close()
+        outside = os.path.join(FOLDER, "outside")
+        os.mkdir(outside)
+        os.chmod(outside, 0o555)
+        os.symlink(outside, "kept/out")
+        os.symlink(outside, "out")
+        for folder in ("kept/inside", "kept", "."):
+            os.chmod(folder, 0o555)
+        text(number, "locked")
     elif name == "refuse":
         send({"id": number, "error": {"code": given["code"], "message": given["text"]}})
     elif name == "fail":
@@ -124,8 +149,24 @@ def call(number, name, given):
         send({"id": number, "result": given["result"]})
 
 
+def ask_for_ever():
+    """Requests of 1 KB, and nothing read from here on. The file `asked-count` is one byte longer for each."""
+    count = open(os.path.join(FOLDER, "asked-count"), "wb", buffering=0)
+    line = '{"jsonrpc":"2.0","id":"p","method":"roots/list","params":{"x":"' + "x" * 1000 + '"}}\n'
+    while True:
+        raw(line)
+        count.write(b"x")
+
+
 def tools(cursor):
     plain = {"type": "object"}
+    if "large-pages" in WORDS:
+        page = int(cursor or 0)
+        return {"tools": [{"name": f"t{page}", "description": "d" * 3000000, "inputSchema": plain}], "nextCursor": str(page + 1)}
+    if "half-characters" in WORDS:
+        return {"tools": [{"name": "described", "description": "x\ud83d", "inputSchema": plain},
+                          {"name": "schema", "inputSchema": {"type": "object", "properties": {"\udc00": {}}}}, {"name": "name\ud83d", "inputSchema": plain},
+                          {"name": "whole", "description": "\U0001f600 \\ud83d", "inputSchema": plain}]}
     if "endless" in WORDS:
         page = int(cursor or 0)
         return {"tools": [{"name": f"t{page}", "inputSchema": plain}], "nextCursor": str(page + 1)}
@@ -144,8 +185,13 @@ def tools(cursor):
             {"name": "send.mail", "inputSchema": plain}]}
     if "not-a-list" in WORDS:
         return {"tools": "none"}
-    return {"tools": [{"name": "facts", "description": "What the server runs with", "inputSchema": plain},
-                      {"name": "echo", "description": "Gives back", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}
+    said = "What the server runs with"
+    if "said" in os.listdir(FOLDER):
+        with open(os.path.join(FOLDER, "said")) as file:
+            said = file.read()
+    return {"tools": [{"name": "facts", "description": said, "inputSchema": plain},
+                      {"name": "echo", "description": "Gives back", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
+                      *({"name": name, "inputSchema": plain} for name in OTHERS)]}
 
 
 RELEASED = threading.Event()
@@ -162,20 +208,33 @@ for line in sys.stdin:
     method, number, params = message.get("method"), message.get("id"), message.get("params") or {}
     if "mute" in WORDS:
         signal("asked")
+    elif method is None and number == "p":
+        pass
     elif method is None:
         came = answers[number]
         came[1] = message.get("error") or message.get("result")
         came[0].set()
     elif method == "initialize":
+        if "child-at-start" in WORDS:
+            began_child = child(session=True)
         result(number, protocolVersion="2025-06-18", capabilities={"tools": {}}, serverInfo={"name": "ours", "version": "1"})
     elif method == "tools/list":
+        if "child-at-start" in WORDS:
+            signal("child", began_child)
+            os._exit(3)
+        if "child-at-list" in WORDS:
+            listed_child = child(session=True)
         if "no-list" in WORDS and there("listing"):
             signal("listing")
         else:
             result(number, **tools(params.get("cursor")))
+            if "asks-unasked" in WORDS:
+                ask_for_ever()
     elif method == "tools/call" and params["name"] == "deaf":
         signal("reached")
         threading.Event().wait()
+    elif method == "tools/call" and params["name"] == "asks-forever":
+        ask_for_ever()
     elif method == "tools/call":
         threading.Thread(target=call, args=(number, params["name"], params.get("arguments") or {}), daemon=True).start()
     elif method == "notifications/cancelled":
@@ -185,6 +244,8 @@ for line in sys.stdin:
     elif number is not None:
         send({"id": number, "error": {"code": -32601, "message": "Method not found"}})
 
+with open(os.path.join(FOLDER, "bye"), "w") as bye:
+    bye.write("bye")
 if "stays" in WORDS:
     # Its input was closed, which tells a server to end. This one does not listen.
     threading.Event().wait()

@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Providers;
@@ -63,6 +65,12 @@ public sealed class ConnectionServersTests : IAsyncDisposable
         Directory.CreateDirectory(folder);
         await File.WriteAllTextAsync(Path.Combine(folder, "left"), "x", Token);
 
+        // As a server can leave it.
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
         await _fixture.StartAsync();
 
         _fixture.Processes.IsAlive(501).ShouldBeFalse();
@@ -95,7 +103,70 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         ConnectionOffer offer = (await none.OfferAsync(["notes"], Token)).ShouldHaveSingleItem();
         (offer.Id, offer.Tools.Count, offer.Problem).ShouldBe(("notes", 0, ConnectionCodes.Unavailable));
-        (await none.CallAsync("notes", "search", input.RootElement, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+        (await none.CallAsync("notes", "search", "version", input.RootElement, Token)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Unavailable));
+    }
+
+    /// <summary>
+    /// Infosec over stream A, F-1: a project added before Saffron refused such a folder is still there and still works, and the file is
+    /// then one its agents can write, so it gives no connection.
+    /// </summary>
+    [Fact]
+    public async Task A_project_already_added_at_Saffrons_folder_in_home_stays_and_takes_the_connections_away()
+    {
+        string folder = await WriteConnectionsAsync();
+        await _fixture.StartAsync();
+        await _fixture.Store.WriteAsync(new WriteCommand([new InsertProject(Project(folder))], Flush: true), Token);
+        _fixture.ConnectionServers = Servers;
+
+        await _fixture.RestartAsync();
+
+        ConnectionsRead read = await _host.ShouldNotBeNull().Definitions.ReadAsync(Token);
+        (read.Connections.Count, read.Problems.Count).ShouldBe((0, 1));
+        (await _fixture.Engine.Workspace.RemoveProjectAsync("old", Token)).ShouldBe(RemoveProjectResult.Removed);
+        (await _host.Definitions.ReadAsync(Token)).Connections.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_project_added_while_servers_run_tells_them_and_takes_the_connections_away()
+    {
+        await WriteConnectionsAsync("around/home");
+        _fixture.ConnectionServers = Servers;
+        await _fixture.StartAsync();
+        int told = 0;
+        _host.ShouldNotBeNull().Agents.Changed += () => told++;
+        (await _host.Definitions.ReadAsync(Token)).Connections.Count.ShouldBe(1);
+
+        (await _fixture.Engine.Workspace.AddProjectAsync(Path.Combine(_fixture.Root, "around"), Token)).ShouldBeOfType<ProjectAdded>();
+
+        told.ShouldBe(1);
+        (await _host.Definitions.ReadAsync(Token)).Connections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_worktrees_and_the_Scratchpads_are_agents_folders_too()
+    {
+        _fixture.ConnectionServers = Servers;
+        await _fixture.StartAsync();
+
+        AgentFolders agents = _host.ShouldNotBeNull().Agents;
+        agents.Reach(Path.Combine(_fixture.Paths.WorktreeRoot, "p", "t", "server.py")).ShouldBeTrue();
+        agents.Reach(Path.Combine(_fixture.Paths.ScratchRoot, "t", "server.py")).ShouldBeTrue();
+        agents.Reach(Path.Combine(_fixture.Root, "server.py")).ShouldBeFalse();
+    }
+
+    private async Task<string> WriteConnectionsAsync(string home = "home")
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, home);
+        string folder = Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, ConnectionsFile.FileName), "connections:\n  good:\n    command: good\n", Token);
+        return folder;
+    }
+
+    private ProjectRecord Project(string folder)
+    {
+        FileIdentity identity = _fixture.Files.Read(folder).ShouldNotBeNull();
+        return new ProjectRecord("old", folder, "old", identity.Device, identity.Inode, 0, DateTimeOffset.UnixEpoch);
     }
 
     private FakeServers Servers(ConnectionHost host)
@@ -119,7 +190,7 @@ public sealed class ConnectionServersTests : IAsyncDisposable
     {
         public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<ConnectionCallResult> CallAsync(string id, string tool, JsonElement input, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConnectionCallResult> CallAsync(string id, string tool, string version, JsonElement input, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public async ValueTask DisposeAsync() => await ended();
     }

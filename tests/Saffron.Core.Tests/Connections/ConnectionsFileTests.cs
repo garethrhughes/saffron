@@ -84,6 +84,7 @@ public sealed class ConnectionsFileTests
     [InlineData("  bad:\n    command: ''\n", 5, "bad")]
     [InlineData("  bad:\n    command: bin/x\n", 5, "bad")]
     [InlineData("  bad:\n    command: ./x\n", 5, "bad")]
+    [InlineData("  bad:\n    command: '.'\n", 5, "bad")]
     [InlineData("  bad:\n    command: ~/x\n", 5, "bad")]
     [InlineData("  bad:\n    command: '..'\n", 5, "bad")]
     [InlineData("  bad:\n    command: \"x\\0y\"\n", 5, "bad")]
@@ -169,6 +170,52 @@ public sealed class ConnectionsFileTests
         AfterAGoodOne(Tool(ConnectionLimits.ToolNameLength + 1)).Connections.ShouldBeEmpty();
 
         Parse("# " + new string('x', ConnectionsFile.MaxBytes)).Problems.ShouldHaveSingleItem();
+    }
+
+    [Theory]
+    [InlineData("tools", ConnectionsFile.MaxTools)]
+    [InlineData("agents", ConnectionsFile.MaxAgents)]
+    [InlineData("env", ConnectionsFile.MaxEnvironmentNames)]
+    [InlineData("an argument's length", ConnectionsFile.MaxArgumentLength)]
+    [InlineData("a command's length", ConnectionsFile.MaxCommandLength)]
+    public void Each_limit_of_one_connection_holds(string of, int most)
+    {
+        string Settings(int count) => of switch
+        {
+            "tools" => "    command: x\n    tools:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      t{index}: off\n")),
+            "agents" => "    command: x\n    agents:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      - home:a{index}\n")),
+            "env" => "    command: x\n    env:\n" + string.Concat(Enumerable.Range(0, count).Select(index => $"      - A{index}\n")),
+            "an argument's length" => "    command: x\n    args: [" + new string('a', count) + "]\n",
+            _ => "    command: " + new string('a', count) + "\n",
+        };
+
+        Parse("connections:\n  a:\n" + Settings(most)).Problems.ShouldBeEmpty();
+        ConnectionsRead over = Parse("connections:\n  a:\n" + Settings(most + 1));
+        (over.Connections.Count, over.Problems.ShouldHaveSingleItem().Id).ShouldBe((0, "a"));
+    }
+
+    [Fact]
+    public void An_agent_or_a_values_name_listed_twice_is_there_once()
+    {
+        ConnectionDefinition good = AfterAGoodOne("    agents: [assistant, 'home:a', assistant, 'home:a']\n    env: [B, B]\n").Connections.ShouldHaveSingleItem();
+
+        good.Agents.ShouldBe([ConnectionAgent.Assistant, new(DefinitionRootKind.Home, "a")]);
+        good.EnvironmentNames.ShouldBe(["B"]);
+    }
+
+    [Fact]
+    public void A_name_that_appears_twice_is_said_in_words_of_its_own()
+    {
+        Parse("connections:\n  a:\n    command: x\n  a:\n    command: y\n").Problems.ShouldHaveSingleItem().Reason.ShouldBe("A key appears twice.");
+    }
+
+    [Fact]
+    public void A_problem_explains_its_own_connection_and_one_of_the_whole_file_explains_every_one()
+    {
+        ConnectionsRead one = AfterAGoodOne("  bad:\n    command: ''\n");
+        (one.Explains("bad"), one.Explains("good"), one.Explains("absent")).ShouldBe((true, false, false));
+
+        Parse("connections: [\n").Explains("absent").ShouldBeTrue();
     }
 
     [Fact]

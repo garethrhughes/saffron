@@ -10,8 +10,9 @@ namespace Saffron.Core.Connections;
 /// anything of the file.
 /// </summary>
 /// <param name="homeDirectory">Null: there is no connection.</param>
+/// <param name="agents">Where agents write: with one of theirs around, at or in the folder, the file is an agent's to write and nothing in it counts.</param>
 /// <param name="openRegular">As <see cref="DefinitionStore"/>'s: opens a regular file without following a link or waiting; null where there is no such opener.</param>
-public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Func<string, string, FileOpening>? openRegular = null)
+public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, AgentFolders agents, Func<string, string, FileOpening>? openRegular = null)
 {
     private readonly string? _folder = homeDirectory is null ? null : Path.Combine(homeDirectory, AppIdentity.GlobalFolderName);
 
@@ -24,6 +25,15 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Fu
 
         try
         {
+            // Infosec over stream A, F-1: at each read, as a project added long ago is never looked at again.
+            if (agents.Touch(_folder))
+            {
+                return new ConnectionsRead([], [new ConnectionProblem(null, null, $"A project in Saffron is ~/{AppIdentity.GlobalFolderName}, holds it or is inside it, so an agent could change this file. No connection is used while that project is in Saffron.")])
+                {
+                    AgentsCanWrite = true,
+                };
+            }
+
             if (DefinitionStore.IsLink(_folder))
             {
                 throw new DefinitionFormatException(null, $"The folder ~/{AppIdentity.GlobalFolderName} is a symlink.");
@@ -40,8 +50,9 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Fu
         {
             return ConnectionsFile.Refused(refused);
         }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        catch (Exception failure) when (failure is not OperationCanceledException)
         {
+            // Whatever it was: the file is not to be used, and what reads it at each change goes on.
             return new ConnectionsRead([], [new ConnectionProblem(null, null, "The file could not be read.")]);
         }
     }
@@ -54,30 +65,6 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Fu
     public IDisposable? Watch(Action changed)
     {
         ArgumentNullException.ThrowIfNull(changed);
-        if (_folder is null || !Directory.Exists(_folder))
-        {
-            return null;
-        }
-
-        FileSystemWatcher? watcher = null;
-        try
-        {
-            watcher = new FileSystemWatcher(_folder, ConnectionsFile.FileName)
-            {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
-            };
-            watcher.Changed += (_, _) => changed();
-            watcher.Created += (_, _) => changed();
-            watcher.Deleted += (_, _) => changed();
-            watcher.Renamed += (_, _) => changed();
-            watcher.EnableRaisingEvents = true;
-            return watcher;
-        }
-        catch (Exception failure) when (failure is IOException or ArgumentException)
-        {
-            // The user's limit on watches is used up, or the folder has just gone.
-            watcher?.Dispose();
-            return null;
-        }
+        return _folder is null ? null : ConnectionsWatch.Begin(_folder, changed);
     }
 }
