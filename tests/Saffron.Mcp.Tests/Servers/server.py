@@ -52,6 +52,12 @@ def text(number, value, **fields):
     result(number, content=[{"type": "text", "text": value}], **fields)
 
 
+def given_environment():
+    """As this process was given it. os.environ also has what Python sets as it starts: LC_CTYPE, when the locale is not there (PEP 538)."""
+    with open("/proc/self/environ", "rb") as given:
+        return dict(os.fsdecode(one).split("=", 1) for one in given.read().split(b"\0") if one)
+
+
 def child(session):
     """A process that outlives its parent, tagged with the folder so the test can find it."""
     code = "import signal, sys; signal.pause()"
@@ -70,7 +76,7 @@ def ask(method, params):
 def call(number, name, given):
     global inside, most
     if name == "facts":
-        text(number, json.dumps({"environment": dict(os.environ), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
+        text(number, json.dumps({"environment": given_environment(), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
                                  "session": os.getsid(0), "group": os.getpgid(0), "arguments": sys.argv[2:]}))
     elif name == "echo":
         text(number, json.dumps(given, ensure_ascii=False))
