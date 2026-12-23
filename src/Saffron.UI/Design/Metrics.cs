@@ -237,6 +237,7 @@ public static class Metrics
         /// <summary>The frame's 640 for the fields, the values and the tools.</summary>
         public const double ColumnMaxWidth = 640;
         public const double FieldGap = 12;
+        public const double FieldMinWidth = 200;
         public const double FieldLabelGap = 6;
         public const double FieldRadius = 8;
         public const double FieldBorder = 1;
@@ -248,8 +249,8 @@ public static class Metrics
         public const double FieldHeight = FieldLine + (2 * (FieldPaddingVertical + FieldBorder));
 
         /// <summary>The arguments' field grows a line at a time up to this many, then scrolls.</summary>
-        public const int ArgumentLinesMost = 8;
-        public const double AddArgumentsHeight = (3 * FieldLine) + (2 * (FieldPaddingVertical + FieldBorder));
+        public const int ArgumentLinesMost = 12;
+        public const double AddArgumentsHeight = 3 * FieldLine;
 
         /// <summary>A variable's name wraps past this, so that its buttons stay on the row.</summary>
         public const double ValueNameMaxWidth = 260;

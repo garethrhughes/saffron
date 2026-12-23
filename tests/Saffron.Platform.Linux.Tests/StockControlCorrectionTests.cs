@@ -66,12 +66,13 @@ public sealed class StockControlCorrectionTests
     }
 
     [Theory]
-    [InlineData("Claude token", "Claude token")]
+    [InlineData("Remove notes", "Remove notes")]
     [InlineData("", null)]
     [InlineData(null, null)]
     public void The_accessible_name_is_the_description_when_there_is_one(string? description, string? name)
     {
         EntryAndEditorHaveNoAccessibleName.NameFor(description).ShouldBe(name);
+        ButtonIsNamedByItsTextAlone.NameFor(description).ShouldBe(name);
     }
 
     [Fact]

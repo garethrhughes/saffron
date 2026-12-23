@@ -1,0 +1,181 @@
+{
+ "frame": "ConnectionsFileProblemMinimum",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a file with a mistake, a locked keychain and a value nothing uses (DQ-316 to DQ-327, provisional).",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:MCP servers"
+  },
+  {
+   "id": "button:connection squirrel-notes"
+  },
+  {
+   "id": "div:leftovers"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "div:file problems"
+  },
+  {
+   "id": "button:Open the file"
+  },
+  {
+   "id": "div:keychain"
+  },
+  {
+   "id": "h2:name"
+  },
+  {
+   "id": "span:state"
+  },
+  {
+   "id": "button:Restart"
+  },
+  {
+   "id": "button:Remove"
+  },
+  {
+   "id": "label:Command"
+  },
+  {
+   "id": "input:command"
+  },
+  {
+   "id": "label:Arguments"
+  },
+  {
+   "id": "input:arguments"
+  },
+  {
+   "id": "span:Environment"
+  },
+  {
+   "id": "div:value NOTES_TOKEN"
+  },
+  {
+   "id": "h3:Tools it offers"
+  },
+  {
+   "id": "div:tool search_memory"
+  },
+  {
+   "id": "group:search_memory"
+  },
+  {
+   "id": "div:tool get_note"
+  },
+  {
+   "id": "group:get_note"
+  },
+  {
+   "id": "div:tool remember_memory"
+  },
+  {
+   "id": "group:remember_memory"
+  },
+  {
+   "id": "div:tool update_note"
+  },
+  {
+   "id": "group:update_note"
+  },
+  {
+   "id": "div:tool share_note"
+  },
+  {
+   "id": "group:share_note"
+  },
+  {
+   "id": "h3:Agents that can use it"
+  },
+  {
+   "id": "span:architect"
+  },
+  {
+   "id": "span:technical-writer"
+  },
+  {
+   "id": "span:reader"
+  },
+  {
+   "id": "button:Add"
+  }
+ ]
+}

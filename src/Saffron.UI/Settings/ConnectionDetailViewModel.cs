@@ -142,12 +142,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public partial string CommandText { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsCommandChanged), nameof(ArgumentLines))]
+    [NotifyPropertyChangedFor(nameof(IsCommandChanged))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommandCommand))]
     public partial string ArgumentsText { get; set; }
-
-    /// <summary>How many lines the arguments take, at least one: the field is as high.</summary>
-    public int ArgumentLines => ArgumentsText.Count(character => character == '\n') + 1;
 
     public bool CanEditCommand => Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
 

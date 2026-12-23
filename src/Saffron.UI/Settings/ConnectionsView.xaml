@@ -83,7 +83,7 @@
                                                                 <Label Grid.Column="2" Text="{Binding State}" Style="{StaticResource Text.Hint}" VerticalOptions="Center"
                                                                        TextColor="{DynamicResource Color.TextSecondary}" />
                                                                 <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Reason}" IsVisible="{Binding HasReason}"
-                                                                       Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                                                       Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextSecondary}" />
                                                             </Grid>
                                                         </Border>
                                                     </c:ContentButton>
@@ -125,7 +125,7 @@
 
             <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="0">
                 <!-- What holds for all of it, then what came of the last press: over what is open, so it is in sight wherever that is scrolled. -->
-                <VerticalStackLayout x:Name="Notices" Spacing="{x:Static d:Metrics+Connections.NoticeGap}" HorizontalOptions="Start"
+                <VerticalStackLayout x:Name="Notices" Spacing="{x:Static d:Metrics+Connections.NoticeGap}"
                                      IsVisible="{Binding HasNotices}" Margin="{x:Static d:Metrics+Connections.NoticesMargin}">
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding CannotRun}" d:DesignId.Id="div:cannot run">
                         <Label Text="{x:Static s:ConnectionSentences.CannotRun}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
@@ -137,7 +137,7 @@
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ReasonGap}" BindableLayout.ItemsSource="{Binding FileProblems}">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="s:ConnectionFileNotice">
-                                            <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionWrap}" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TitleInk}" />
+                                            <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TitleInk}" />
                                         </DataTemplate>
                                     </BindableLayout.ItemTemplate>
                                 </VerticalStackLayout>
@@ -159,7 +159,7 @@
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasProblem}" d:DesignId.Id="div:problem">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                            <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" StyleClass="no-hyphens" TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center" />
+                            <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center" />
                             <Button Grid.Column="1" Text="{x:Static s:ConnectionSentences.OpenFile}" IsVisible="{Binding ProblemIsInFile}" Style="{StaticResource Control.SmallTextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" Command="{Binding OpenFileCommand}" VerticalOptions="Center"
                                     SemanticProperties.Description="{x:Static s:ConnectionSentences.OpenFileName}" />
@@ -171,7 +171,7 @@
                        TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" VerticalOptions="Start" />
 
                 <VerticalStackLayout x:Name="None" Grid.Row="1" d:DesignId.Id="section:none" IsVisible="{Binding ShowsNone}" Padding="{x:Static d:Metrics+Connections.DetailPadding}"
-                                     Spacing="{x:Static d:Metrics+Connections.NoticeGap}" HorizontalOptions="Start">
+                                     Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                     <Label Text="{x:Static s:ConnectionSentences.NoneTitle}" Style="{StaticResource Text.StageTitle}" TextColor="{DynamicResource Color.TitleInk}"
                            SemanticProperties.HeadingLevel="Level2" />
                     <Label Text="{x:Static s:ConnectionSentences.NoneText}" Style="{StaticResource Text.BodyWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
@@ -179,7 +179,7 @@
 
                 <ScrollView Grid.Row="1" IsVisible="{Binding IsAdding}">
                     <VerticalStackLayout x:Name="AddForm" d:DesignId.Id="section:add" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}"
-                                         HorizontalOptions="Start" BindingContext="{Binding Add}" x:DataType="s:ConnectionAddViewModel">
+                                         BindingContext="{Binding Add}" x:DataType="s:ConnectionAddViewModel">
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                             <Label Text="{x:Static s:ConnectionSentences.AddTitle}" Style="{StaticResource Text.StageTitle}" TextColor="{DynamicResource Color.TitleInk}"
                                    SemanticProperties.HeadingLevel="Level2" />
@@ -205,14 +205,15 @@
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                             <Label Text="{x:Static s:ConnectionSentences.ArgumentsLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                             <Border StrokeThickness="{x:Static d:Metrics+Connections.FieldBorder}" Stroke="{DynamicResource Color.BorderColor}"
-                                    BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Connections.FieldPadding}"
-                                    HeightRequest="{x:Static d:Metrics+Connections.AddArgumentsHeight}">
+                                    BackgroundColor="{DynamicResource Color.SurfaceAlt}" Padding="{x:Static d:Metrics+Connections.FieldPadding}">
                                 <Border.StrokeShape>
                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.FieldRadius}" />
                                 </Border.StrokeShape>
-                                <Editor Text="{Binding Arguments, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" AutoSize="Disabled"
-                                        TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
-                                        c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{x:Static s:ConnectionSentences.ArgumentsField}" />
+                                <ScrollView MinimumHeightRequest="{x:Static d:Metrics+Connections.AddArgumentsHeight}">
+                                    <Editor Text="{Binding Arguments, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" AutoSize="TextChanges"
+                                            TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                            c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{x:Static s:ConnectionSentences.ArgumentsField}" />
+                                </ScrollView>
                             </Border>
                             <Label Text="{x:Static s:ConnectionSentences.ArgumentsHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                         </VerticalStackLayout>

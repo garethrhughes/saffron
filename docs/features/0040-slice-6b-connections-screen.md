@@ -232,3 +232,50 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
 same offered name, and `TurnConnections` then leaves both out: C decides. What is kept under a project's scope is not deleted with the project yet: the
 values (`ConnectionValues`), `connection_definition` and the allowances. The events' payloads still hold only the id. `ConnectionSettingsService` answers `Gone` for a project's
 connection, but for deleting a kept value.
+
+## As built: stream B
+
+2026-12-24. The page is `ConnectionsView` and `ConnectionDetailView` in `Saffron.UI/Settings`, over `ConnectionsViewModel`, `ConnectionDetailViewModel` and
+`ConnectionAddViewModel`; every sentence is in `ConnectionSentences`. It shows the user's file only. A second group in the list is one more heading and its rows.
+
+- **Changes go in order.** Each press waits for the one before and gives the version that one made. A state from before a change isn't drawn over it. A second press while
+  the first is being done is the same press. Buttons stay enabled meanwhile, as one that goes dead loses the keyboard's focus. After a change focus goes to what is there: the
+  new connection, the value's row, the Add button.
+- **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
+- **A new value ends the server** (its way of running has changed), so the page says Not running and offers Start; it does not start it by itself. The tools are listed again once it runs.
+- **Allow's meaning** (AC-7) is under the tool whose switch was set to Allow, the first time in each visit to the page, and is read out.
+- **Open the file** (AC-10) is `IFileOpener`: `Gtk4FileOpener` gives GTK's file launcher the path the engine gave, for a plain `.yml` file at a full path, never a link. There is no
+  command line and no shell. The log has the outcome only (2313, 2314). Windows and macOS answer that they can't, and the page then shows the path. `FileOpenerPlacementTests` holds it.
+- **Where connections don't run** the page says so and Start is off. Adding and changing still work.
+- **A narrow window.** Under 412 px of column the state goes under the name, Arguments under Command, and a value's state under its name.
+  The arguments' box is as high as their text, wrapped lines too, up to 12 lines: at first it counted arguments, and hid the last ones of a long command.
+  Space at the right of the column is a margin, not a width asked for: GTK measures a sentence at the width there is, and drew the last line of what a value can reach under the next label.
+- **Text from outside** breaks inside a long word, with no hyphen, everywhere on the page. The drive's server showed that a description of one long word was drawn over the switches beside it.
+- **Names for a screen reader.** On Linux a plain button was named by its text alone, so each Remove was only "Remove". `ButtonIsNamedByItsTextAlone` gives it its description, on every page.
+- **For stream C.** `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
+
+**Where it leaves the frame.** The frame wins on sizes; these are the brief's or DQ-328's: no Services group, no Import a config, no Transport field, so two fields side by side and not three. Arguments are one per line in
+a box that grows (AC-3), not one line. The list has the state in words where the frame has "stdio" (AC-1), with the reason on a second line. A chip has a × and its press takes the connection away. Each value has a row; the frame has one.
+
+**Provisional words, for the designer** (all in `ConnectionSentences`):
+
+| | |
+|---|---|
+| DQ-316 | The states: Running, Not running, Starting, Needs a value, Needs your answer, Can't be used, and what is under the last three |
+| DQ-317 | Nothing added yet; reading; couldn't be read; connections don't run on this system |
+| DQ-318 | A file with a mistake: its line, Open the file, nothing can be changed here until it is right |
+| DQ-319 | The Add form and its hints |
+| DQ-320 | Start, Restart, Remove, and the questions before Restart cuts off a call and before Remove |
+| DQ-321 | What changing the command does; a command that is changed in the file |
+| DQ-322 | A value's states, its entry, Use the kept values, the question before Delete |
+| DQ-323 | Project folders: Allow, Take back |
+| DQ-324 | The tools: whose words they are, not listed yet, no longer offered, a long description folded, what Allow means |
+| DQ-325 | The agents' list and where each comes from |
+| DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
+| DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
+| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? |
+
+**Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
+(it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
+keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file.
+**Not proven:** a real keychain and its prompt from this page, a real screen reader, the desktop's own program opening the file, Windows and macOS.

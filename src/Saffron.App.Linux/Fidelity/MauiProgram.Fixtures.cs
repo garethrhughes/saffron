@@ -35,6 +35,12 @@ public static partial class MauiProgram
     public const string EngineRuntimeMissingFixture = "engine-runtime-missing";
 
     /// <summary>
+    /// The scripted engine with the real connections' servers (scripts/fidelity/check-connections.sh): programs it starts are real. The home
+    /// folder it reads and writes is one of the run's own, inside its data folder, whatever HOME says.
+    /// </summary>
+    public const string EngineConnectionsFixture = "engine-connections";
+
+    /// <summary>
     /// The real composition (engine, CLI adapter, bridge, command sandbox, Saffron's git) on a throwaway data folder, with
     /// the CLI's existing login in place of a keychain token, an in-memory secret store and a set answer for Open folder
     /// (scripts/fidelity/check-live.sh). It spends model time.
@@ -48,7 +54,7 @@ public static partial class MauiProgram
     public const string FixturePickedFolder = "/fixture/projects/orchard";
 
     static partial void CheckFixture(string name, ref bool known) =>
-        known = name is EngineFixture or EngineRuntimeMissingFixture or LiveFixture || Fixtures.Create(name) is not null;
+        known = name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture or LiveFixture || Fixtures.Create(name) is not null;
 
     static partial void AddFixture(IServiceCollection services, LaunchOptions options, IAppPaths paths, ref bool added)
     {
@@ -57,9 +63,9 @@ public static partial class MauiProgram
             return;
         }
 
-        if (name is EngineFixture or EngineRuntimeMissingFixture)
+        if (name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture)
         {
-            AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture);
+            AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture, connections: name == EngineConnectionsFixture);
             added = true;
             return;
         }
@@ -87,6 +93,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
         services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<IRunSettings>(world.RunSettings);
+        services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
@@ -116,8 +123,25 @@ public static partial class MauiProgram
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = picked is { Length: > 0 } ? picked : null });
     }
 
+    // The home folder is the run's own, so no connections file, agent or program of the user's is read or written here.
+    private static EngineOptions WithConnections(EngineOptions engine, IAppPaths paths)
+    {
+        string home = Path.Combine(paths.DataDirectory, "home");
+        Directory.CreateDirectory(home);
+        IReadOnlyDictionary<string, string> environment = Saffron.Core.Connections.ConnectionEnvironment.Capture(
+            name => name == "HOME" ? home : Environment.GetEnvironmentVariable(name));
+        return engine with
+        {
+            HomeDirectory = home,
+            SaffronRoot = EngineOptions.InstalledSaffronRoot,
+            Files = new Saffron.Platform.Linux.Files.StatxFileIdentityReader(),
+            Processes = new Saffron.Platform.Linux.Processes.ProcFsProcessInspector(),
+            ConnectionServers = host => new Saffron.Mcp.McpConnectionServers(host, environment),
+        };
+    }
+
     // As Composition/EngineServices.cs composes it, but for the adapter and the keychain.
-    private static void AddScriptedEngine(IServiceCollection services, IAppPaths paths, bool runtimeMissing)
+    private static void AddScriptedEngine(IServiceCollection services, IAppPaths paths, bool runtimeMissing, bool connections)
     {
         ScriptedProvider scripted = new() { SpawnsChild = true };
         IProvider provider = runtimeMissing
@@ -129,6 +153,11 @@ public static partial class MauiProgram
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
             EngineOptions engine = new(paths, SaffronFileLogging.LogDirectory(new LoggingOptions(), paths)) { Yaml = new Saffron.Yaml.YamlDotNetReader() };
+            if (connections)
+            {
+                engine = WithConnections(engine, paths);
+            }
+
             return new SaffronEngine(engine, store, provider.GetRequiredService<IProvider>(), provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
         services.AddSingleton(provider);
@@ -146,5 +175,6 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
     }
 }

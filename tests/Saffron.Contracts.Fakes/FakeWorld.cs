@@ -13,6 +13,9 @@ public enum FixtureScreen
     /// <summary>Settings, General (feature 0037, AC-16).</summary>
     General,
 
+    /// <summary>Settings, Connections (feature 0040).</summary>
+    Connections,
+
     /// <summary>The Agents and skills destination (feature 0010).</summary>
     Agents,
 }
@@ -66,6 +69,9 @@ public sealed class FakeWorld
 
     /// <summary>The running cap and the notifications switch (feature 0037), joined to All threads' footer.</summary>
     public FakeRunSettings RunSettings { get; } = new();
+
+    /// <summary>The Connections page's side of the engine (feature 0040). Not joined to the others: a fixture or a test sets what it holds.</summary>
+    public FakeConnectionSettings Connections { get; } = new();
 
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();

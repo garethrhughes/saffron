@@ -146,6 +146,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public bool ShowsKeychainButton => HasKeychainProblem && Keychain != SecretStoreProblem.NotSupportedOnThisPlatform;
 
+    /// <summary>The window leaves the page too little width to have a value's name, state and buttons on one line. The view says so.</summary>
+    [ObservableProperty]
+    public partial bool IsNarrow { get; set; }
+
     /// <summary>What came of the last change, when it isn't what was asked for; empty otherwise.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasProblem), nameof(HasNotices))]

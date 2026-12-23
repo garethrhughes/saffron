@@ -110,7 +110,7 @@ public static class ConnectionSentences
     /// <summary>A heading as the frame draws it, in capitals; its accessible name is the words.</summary>
     public static string ToolsHeading { get; } = ToolsTitle.ToUpperInvariant();
     public const string ToolsFromOutside = "Names and descriptions are the server's own words.";
-    public const string ToolsNotListed = "The tools aren't known until it has started once.";
+    public const string ToolsNotListed = "The tools are listed once it has started.";
     public const string NoTools = "It offers no tools.";
     public const string NoLongerOffered = "The server doesn't offer this tool now.";
     public const string NoDescription = "The server doesn't describe it.";

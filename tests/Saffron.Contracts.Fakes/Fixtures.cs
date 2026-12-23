@@ -144,6 +144,7 @@ public static partial class Fixtures
         AllThreadsPaused,
         ThreadPaused,
         SettingsGeneral,
+        Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>
@@ -239,7 +240,7 @@ public static partial class Fixtures
             ThreadPaused => WithPausedThreadOpen(time),
             SettingsGeneral => Connected(time, FixtureScreen.General),
             FileViewLarge => WithFileView(time, new FileViewText(FileViewLargeText, IsMarkdown: false)),
-            _ => null,
+            _ => WithConnections(parts[0], time),
         };
         if (world is not null && parts.Length == 2)
         {

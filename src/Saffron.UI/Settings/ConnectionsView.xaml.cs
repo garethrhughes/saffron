@@ -27,6 +27,7 @@ public sealed partial class ConnectionsView : ContentView
         {
             _connections.Announced += OnAnnounced;
             _connections.FocusAsked += OnFocusAsked;
+            FitContent();
         }
     }
 
@@ -52,12 +53,19 @@ public sealed partial class ConnectionsView : ContentView
             return;
         }
 
-        double padded = column + (2 * Metrics.Connections.DetailPaddingHorizontal);
-        Notices.WidthRequest = column;
-        None.WidthRequest = padded;
-        AddForm.WidthRequest = padded;
-        DetailView.FitColumn(column);
+        // What is over goes in the space at the right. A width asked for would not do: the GTK backend measures what is inside at the width there
+        // is, not at the one asked for, and a sentence that wraps only at the smaller one then lies over what is under it.
+        double rest = Width - Metrics.Connections.ListWidth - (2 * Metrics.Connections.DetailPaddingHorizontal) - column;
+        Notices.Margin = WithRest(Metrics.Connections.NoticesMargin, rest);
+        None.Padding = AddForm.Padding = WithRest(Metrics.Connections.DetailPadding, rest);
+        DetailView.FitColumn(column, rest);
+        if (_connections is not null)
+        {
+            _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);
+        }
     }
+
+    private static Thickness WithRest(Thickness space, double rest) => new(space.Left, space.Top, space.Right + rest, space.Bottom);
 
     /// <summary>The width of the fields, the values and the tools in a page of <paramref name="width"/>.</summary>
     internal static double DetailColumn(double width) =>

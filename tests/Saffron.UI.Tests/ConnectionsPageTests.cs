@@ -357,7 +357,7 @@ public sealed class ConnectionsPageTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, 0, false, "The tools aren't known until it has started once.")]
+    [InlineData(false, 0, false, "The tools are listed once it has started.")]
     [InlineData(true, 0, false, "It offers no tools.")]
     [InlineData(true, 1, false, "1 more tool can't be used and isn't listed.")]
     [InlineData(true, 3, true, "3 more tools can't be used and aren't listed. It has more tools than Saffron lists.")]
@@ -561,10 +561,10 @@ public sealed class ConnectionsPageTests : IDisposable
     public async Task Another_command_is_saved_with_its_arguments_and_kept_values_wait_for_the_users_word()
     {
         await ShowAsync(Row() with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)] });
-        (Detail.IsCommandChanged, Detail.SaveCommandCommand.CanExecute(null), Detail.ArgumentLines).ShouldBe((false, false, 2));
+        (Detail.IsCommandChanged, Detail.SaveCommandCommand.CanExecute(null)).ShouldBe((false, false));
 
         _ui.Post(() => _page.Detail!.ArgumentsText = "--stdio\n--vault=work\n");
-        (Detail.IsCommandChanged, Detail.ArgumentLines).ShouldBe((true, 3));
+        Detail.IsCommandChanged.ShouldBeTrue();
         await PressAsync(Detail.SaveCommandCommand);
 
         _settings.Calls.ShouldBe(["command v0 notes /usr/bin/notes-mcp [--stdio|--vault=work]"]);

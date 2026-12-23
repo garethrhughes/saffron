@@ -19,6 +19,7 @@ using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Settings;
 using Saffron.UI.Shell;
 using Saffron.UI.Threads;
 
@@ -124,7 +125,7 @@ public static partial class MauiProgram
         CssClassOf: ControlClasses.GetClass,
         CssClassProperty: ControlClasses.ClassProperty.PropertyName,
         EditorKey: ComposerView.HandleKey,
-        EditorNaturalHeight: ComposerView.ApplyNaturalHeight,
+        EditorNaturalHeight: static (editor, natural) => ConnectionFields.ApplyNaturalHeight(editor, natural) ?? ComposerView.ApplyNaturalHeight(editor, natural),
         EditorGutter: GutterOf,
         EditorFrontMatter: FrontMatterOf,
         FinishesShortScrolls: VirtualList.FinishesShortScrolls);

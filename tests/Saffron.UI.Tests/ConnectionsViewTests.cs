@@ -124,7 +124,8 @@ public sealed class ConnectionsViewTests : IDisposable
 
         outside.Length.ShouldBe(2);
         _ui.Run(() => outside.All(label => label.TextType == TextType.Text && label.FormattedText is null && label.StyleClass.Contains(ControlClasses.NoHyphens))).ShouldBeTrue();
-        _ui.Run(() => outside[0].LineBreakMode).ShouldBe(LineBreakMode.CharacterWrap);
+        // A word longer than the line would be drawn over the switch beside it.
+        _ui.Run(() => outside.Select(label => label.LineBreakMode)).ShouldAllBe(mode => mode == LineBreakMode.CharacterWrap);
         PlaceOf(Texts(ConnectionSentences.ToolsFromOutside).Single()).ShouldBeLessThan(PlaceOf(outside[0]));
     }
 
@@ -248,9 +249,42 @@ public sealed class ConnectionsViewTests : IDisposable
     public void The_column_is_the_frames_or_what_the_window_leaves(double page, double column) => ConnectionsView.DetailColumn(page).ShouldBe(column);
 
     [Theory]
-    [InlineData(1, 34)]
-    [InlineData(2, 50)]
-    [InlineData(8, 146)]
-    [InlineData(40, 146)]
-    public void The_arguments_box_grows_with_its_lines_up_to_a_point(int lines, double height) => ConnectionDetailView.ArgumentsHeight(lines).ShouldBe(height);
+    [InlineData(640, 0, 1)]
+    [InlineData(276, 1, 0)]
+    public void In_a_narrow_column_the_state_and_the_arguments_go_under_what_they_were_beside(double column, int row, int place)
+    {
+        ConnectionDetailView detail = _ui.Run(() =>
+        {
+            ConnectionDetailView view = new();
+            view.FitColumn(column, rest: 30);
+            return view;
+        });
+
+        foreach (string part in (string[])["StateLine", "ArgumentsField"])
+        {
+            BindableObject moved = (BindableObject)detail.FindByName(part);
+            (Grid.GetRow(moved), Grid.GetColumn(moved)).ShouldBe((row, place), part);
+        }
+
+        ((View)detail.FindByName("Column")).Margin.ShouldBe(new Thickness(0, 0, 30, 0));
+    }
+
+    [Theory]
+    [InlineData(0, 16, true)]
+    [InlineData(16, 16, true)]
+    [InlineData(64, 64, true)]
+    [InlineData(192, 192, true)]
+    [InlineData(208, 192, false)]
+    public void The_arguments_box_is_as_high_as_its_wrapped_text_up_to_a_point(double natural, double height, bool fits)
+    {
+        Editor editor = _ui.Run(() => (Editor)new ConnectionDetailView().FindByName("ArgumentsEditor"));
+        editor.AutoSize.ShouldBe(EditorAutoSizeOption.TextChanges);
+
+        _ui.Run(() => ConnectionFields.ApplyNaturalHeight(editor, natural)).ShouldBe(fits);
+
+        ((ScrollView)editor.Parent).HeightRequest.ShouldBe(height);
+    }
+
+    [Fact]
+    public void Another_editor_is_not_the_connections_to_size() => _ui.Run(() => ConnectionFields.ApplyNaturalHeight(new Editor(), 40)).ShouldBeNull();
 }

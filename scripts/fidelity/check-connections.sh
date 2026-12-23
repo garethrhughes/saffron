@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Settings, Connections end to end from the keyboard (feature 0040, stream B): the real engine and the real connections' servers, with the
+# test server of tests/Saffron.Mcp.Tests behind one connection. The home folder and the data folder are the run's own and the keychain is in
+# memory, so nothing of the user's is read or written. In the isolated session run-headless.sh starts.
+#
+#   scripts/fidelity/check-connections.sh <empty out-dir> [Debug]
+#
+# Runs drive_connections.py's scenarios first and second, at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
+# that was typed is in no file, no log names the connection, its command or its folder, and no server is left running.
+# Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), ffmpeg. SIZES narrows what runs.
+set -u
+
+fail() { echo "check-connections: $*" >&2; exit 1; }
+
+[ $# -ge 1 ] || fail "usage: check-connections.sh <empty out-dir> [Debug]"
+HERE="$(dirname "$(readlink -f "$0")")"
+REPO="$(readlink -f "$HERE/../..")"
+mkdir -p "$1" || fail "cannot create $1"
+OUT="$(readlink -f "$1")"
+CONFIGURATION="${2:-Debug}"
+[ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
+export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
+export SERVER="$REPO/tests/Saffron.Mcp.Tests/Servers/server.py"
+export SECRET="keyb0ard-typed-secret"
+CHANNEL="${CHANNEL:-saffron-dev}"
+export SAFFRON_FOLDER=".$CHANNEL"
+STATUS=0
+
+bad() { echo "FAIL $1"; STATUS=1; }
+
+for SIZE in ${SIZES:-1440x900 960x640}; do
+  AT="$OUT/$SIZE"
+  DATA="$AT/data"
+  export SIGNALS="$AT/signals"
+  export DRIVE_HOME="$DATA/saffron-fixtures/$CHANNEL/home"
+  mkdir -p "$SIGNALS"
+  for SCENARIO in first second; do
+    if PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" SAFFRON_DATA_HOME="$DATA" \
+        AFTER_READY="python3 '$HERE/drive_connections.py' \"\$OUT\" $SCENARIO" \
+        "$HERE/run-headless.sh" "$AT/$SCENARIO" --fidelity-fixture engine-connections --theme dark > "$AT/$SCENARIO.log" 2>&1; then
+      echo "$SIZE $SCENARIO: $(tail -n 1 "$AT/$SCENARIO.log")"
+    else
+      echo "$SIZE $SCENARIO: FAILED (see $AT/$SCENARIO.log)"
+      STATUS=1
+    fi
+    grep '^FAIL ' "$AT/$SCENARIO.log"
+  done
+  LOGS="$DATA/saffron-fixtures/$CHANNEL/logs"
+  [ -n "$(ls -A "$LOGS" 2> /dev/null)" ] || bad "$SIZE: there is no log to look in"
+  if grep -r -a -q "$SECRET" "$DATA" "$AT/first/home" "$AT/second/home"; then bad "$SIZE: the typed value is in a file"; else echo "ok   $SIZE: the typed value is in no file"; fi
+  if grep -r -q -e "server.py" -e '"notes' -e "$SIGNALS" "$LOGS"; then bad "$SIZE: a log names the connection, its command or its folder"; else echo "ok   $SIZE: no log names the connection, its command or its folder"; fi
+  if pgrep -f "$SIGNALS" > /dev/null; then bad "$SIZE: a server is left running"; else echo "ok   $SIZE: no server is left running"; fi
+done
+exit "$STATUS"
