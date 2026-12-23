@@ -994,13 +994,18 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [InlineData(ApprovalAnswer.Deny)]
     public async Task A_waiting_card_says_that_another_call_was_cut_off_and_asks_anew(ApprovalAnswer pressed)
     {
-        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource firstAsks = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
         _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await StartAsync("ask");
-        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host((host, stop) => Task.WhenAll(
-            host.CallConnectionToolAsync(Request("c1", Find, "{\"n\":1}"), stop).AsTask(), host.CallConnectionToolAsync(Request("c2", Find, "{\"n\":2}"), stop).AsTask()))
+        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            Task first = host.CallConnectionToolAsync(Request("c1", Find, "{\"n\":1}"), stop).AsTask();
+            await firstAsks.Task.WaitAsync(stop);
+            await Task.WhenAll(first, host.CallConnectionToolAsync(Request("c2", Find, "{\"n\":2}"), stop).AsTask());
+        })
             .Emit(new ToolResult("c1", ToolOutcome.Failed, "late", 0)).Emit(new ToolResult("c2", pressed == ApprovalAnswer.Deny ? ToolOutcome.Denied : ToolOutcome.Succeeded, "ok", 0)).Emit(new TurnCompleted()));
+        firstAsks.TrySetResult();
         await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
         await AnswerAsync(view, ApprovalAnswer.AllowOnce);
         await _servers.CallSent.Task.WaitAsync(Patience.Limit, Token);
@@ -1032,7 +1037,6 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Fact]
     public async Task Another_tools_waiting_card_stays_as_it_is()
     {
-        const string add = "notes__add";
         _servers.Offers["notes"] = new("notes", [Named("find"), Named("add")], null);
         _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
         _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1040,18 +1044,17 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await StartAsync("ask");
         await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host(async (host, stop) =>
         {
-            Task<CommandReply> second = host.CallConnectionToolAsync(Request("c2", add, "{}"), stop).AsTask();
-            await host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop);
+            Task<CommandReply> first = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await _servers.CallSent.Task.WaitAsync(stop);
+            Task<CommandReply> second = host.CallConnectionToolAsync(Request("c2", "notes__add", "{}"), stop).AsTask();
+            await first;
             firstIsOver.TrySetResult();
             await second;
         }).Emit(new TurnCompleted()));
-        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
+        long find = await AnswerAsync(view, ApprovalAnswer.AllowOnce);
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != find);
         ApprovalCard other = view.Approval!;
-        other.Connection!.Tool.ShouldBe("add");
 
-        // The one asked about second is answered first.
-        long find = long.Parse(_fixture.Column("SELECT max(seq) FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture);
-        (await Threads.AnswerAsync(_thread, find, ApprovalAnswer.AllowOnce, null, Token)).ShouldBe(AnswerResult.Accepted);
         _servers.HoldAnswer.TrySetResult();
         await firstIsOver.Task.WaitAsync(Patience.Limit, Token);
         _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);

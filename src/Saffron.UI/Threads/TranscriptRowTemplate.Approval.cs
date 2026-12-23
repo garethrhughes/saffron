@@ -266,6 +266,7 @@ public sealed partial class TranscriptRowTemplate
         {
             label.StyleClass = ApprovalCardRow.Lines(text) > SelectableLines ? [ControlClasses.NoHyphens, ControlClasses.NoSelection] : [ControlClasses.NoHyphens];
             label.Text = text;
+            label.IsVisible = text.Length > 0;
         }
 
         /// <summary>The box a command, an input or a server's description is in: text that is not Saffron's.</summary>
