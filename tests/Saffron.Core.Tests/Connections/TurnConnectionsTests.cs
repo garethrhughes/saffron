@@ -233,7 +233,7 @@ public sealed class TurnConnectionsTests
         table.Drop(["a__one"]).LeftOut.ShouldBeEmpty();
     }
 
-    /// <summary>ADR 0083's amendment (owner, "Always ask me"): the table of a step of a project's workflow has no tool on Allow; one on Off is never on.</summary>
+    /// <summary>ADR 0083, amendment 2 (owner, "Always ask me"): the table of a step of a project's workflow has no tool on Allow; one on Off is never on.</summary>
     [Theory]
     [InlineData(true, ConnectionSwitch.Allow, ConnectionSwitch.Ask)]
     [InlineData(true, ConnectionSwitch.Ask, ConnectionSwitch.Ask)]

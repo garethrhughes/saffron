@@ -176,7 +176,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
                         return (run, null);
                     }
 
-                    if (!definition.RunsAs(run.Definition))
+                    if (!run.Serves(definition))
                     {
                         // The turn asks for the connection as it is now, and there is one server for each at most.
                         run.Retire();
@@ -250,7 +250,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             {
                 run.End(ConnectionCodes.FileProblem);
             }
-            else if (read.Find(id) is ConnectionDefinition now ? now.RunsAs(run.Definition) : read.Explains(id))
+            else if (read.Find(id) is ConnectionDefinition now ? run.Serves(now) : read.Explains(id))
             {
                 run.Hold(read.Find(id) is null ? ConnectionCodes.FileProblem : null);
             }
@@ -318,10 +318,11 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
             while (true)
             {
                 await _written.WaitAsync(_closing.Token).ConfigureAwait(false);
-                if ((await ReadInTurnAsync(retire: false).ConfigureAwait(false)).Count > 0)
+                IReadOnlyList<ServerRun> seen = await ReadInTurnAsync([]).ConfigureAwait(false);
+                while (seen.Count > 0)
                 {
                     await Task.Delay(ConnectionLimits.Settle, host.Time, _closing.Token).ConfigureAwait(false);
-                    await ReadInTurnAsync(retire: true).ConfigureAwait(false);
+                    seen = await ReadInTurnAsync(seen).ConfigureAwait(false);
                 }
             }
         }
@@ -331,22 +332,20 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         }
     }
 
-    /// <summary>The servers whose connection is gone or changed; with <paramref name="retire"/>, each told to end.</summary>
-    private async Task<IReadOnlyList<ServerRun>> ReadInTurnAsync(bool retire)
+    /// <summary>Tells each of <paramref name="seen"/> to end whose connection is still gone or changed.</summary>
+    /// <returns>The servers this read is the first to find so.</returns>
+    private async Task<IReadOnlyList<ServerRun>> ReadInTurnAsync(IReadOnlyList<ServerRun> seen)
     {
         await _reading.WaitAsync(_closing.Token).ConfigureAwait(false);
         try
         {
             (_, IReadOnlyList<ServerRun> changed) = await ReadAsync(_closing.Token).ConfigureAwait(false);
-            if (retire)
+            foreach (ServerRun run in changed.Intersect(seen))
             {
-                foreach (ServerRun run in changed)
-                {
-                    run.Retire();
-                }
+                run.Retire();
             }
 
-            return changed;
+            return [.. changed.Except(seen)];
         }
         finally
         {

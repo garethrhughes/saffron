@@ -14,9 +14,9 @@ FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later"]
 answers = {}
-inside = most = 0
+inside = most = listings = 0
 
 
 def there(name):
@@ -52,6 +52,12 @@ def text(number, value, **fields):
     result(number, content=[{"type": "text", "text": value}], **fields)
 
 
+def given_environment():
+    """As this process was given it. os.environ also has what Python sets as it starts: LC_CTYPE, when the locale is not there (PEP 538)."""
+    with open("/proc/self/environ", "rb") as given:
+        return dict(os.fsdecode(one).split("=", 1) for one in given.read().split(b"\0") if one)
+
+
 def child(session):
     """A process that outlives its parent, tagged with the folder so the test can find it."""
     code = "import signal, sys; signal.pause()"
@@ -70,7 +76,7 @@ def ask(method, params):
 def call(number, name, given):
     global inside, most
     if name == "facts":
-        text(number, json.dumps({"environment": dict(os.environ), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
+        text(number, json.dumps({"environment": given_environment(), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
                                  "session": os.getsid(0), "group": os.getpgid(0), "arguments": sys.argv[2:]}))
     elif name == "echo":
         text(number, json.dumps(given, ensure_ascii=False))
@@ -130,6 +136,10 @@ def call(number, name, given):
         text(number, "ok \ud83d")
     elif name == "deep":
         raw('{"jsonrpc":"2.0","id":%s,"result":{"content":[],"structuredContent":%s}}\n' % (json.dumps(number), "[" * given["depth"] + "]" * given["depth"]))
+    elif name == "child-later":
+        text(number, "later")
+        wait("start-child")
+        signal("child", child(session=True))
     elif name == "runs":
         text(number, subprocess.run([given["name"]], capture_output=True, text=True).stdout.strip())
     elif name == "lock":
@@ -226,7 +236,11 @@ for line in sys.stdin:
             os._exit(3)
         if "child-at-list" in WORDS:
             listed_child = child(session=True)
-        if "no-list" in WORDS and there("listing"):
+        listings += 1
+        if "second-list-late" in WORDS and listings == 2:
+            late = tools(params.get("cursor"))
+            threading.Thread(target=lambda n=number: (signal("listing"), wait("answer-list"), result(n, **late)), daemon=True).start()
+        elif "no-list" in WORDS and there("listing"):
             signal("listing")
         else:
             result(number, **tools(params.get("cursor")))

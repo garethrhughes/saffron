@@ -34,7 +34,38 @@ allowed and how to sign in were open.
    ([0024](0024-bridge-and-hub-protocol.md)).
 9. **Four parts:** 6a the engine and local servers, 6b the screen and project files, 6c web servers and import, 6d sign-in.
 
-## Amendment: a project's workflow always asks (2026-12-23)
+## Consequences
+
+- **Positive:** the switches hold for every provider; a cloned repository can start nothing.
+- **Negative / trade-offs:** a server the user adds can do anything they can; many questions until tools are set to Allow;
+  6d makes the slice larger.
+- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part. R-092 is accepted (owner, 2026-12-23).
+
+## Amendment 1 (owner, 2026-12-23): refuse programs, ask about folders
+
+Agents can change files in a project, a worktree or a Scratchpad without asking. Saffron refused any server that ran from one,
+and any that was given a folder in one to work on, such as a git server pointed at a repository. Asked how strict to be, the owner chose:
+"Refuse programs, ask about folders".
+
+1. **Refused, with no way round:** a program or script in such a folder or reached through a link there; an argument that names a file
+   there, or a path there that does not exist, which an agent could make.
+2. **An argument that names an existing folder there needs the user's word,** one folder and one connection at a time. In 6a that is an
+   absolute path in the connection's `project_folders:`; 6b's screen asks. Links are resolved first, and it is that folder only, not one
+   that holds it or is in it. A link that is itself in such a folder can never be allowed, as an agent can point it anywhere.
+3. **Saffron doesn't start a program it knows takes its code from the folder. The server may still run what it finds there.** A git server
+   runs `git status` in a repository an agent made there, whose own settings can name a program (`core.fsmonitor`); a link there can lead a
+   server to other files. The user is told so before they allow it. Of the interpreters and launchers Saffron knows, it reads only a few
+   plain forms, such as `npx -y <package> <folder>` and `node <script> <folder>`. Written in any other way, every folder in the command is
+   refused as a program is, and no entry allows it. One exception: a launcher's name that is the value of `--language` or `--lang` is taken
+   for a language.
+4. **It is checked at each start.** Taking a folder back ends a server that was started with it. New calls are refused at once; a call already
+   running is let finish, for at most ten minutes, and the server ends with it.
+
+**Confirmed (owner, 2026-12-23).** The question that led to this amendment did not say what point 3 does. Told that an agent working in the
+project could, through files it puts there, get the server to reach other files or run a program as the user outside the sandbox, and
+asked whether project folders should still be allowed, the owner answered: "Yes, when I approve". R-092 is accepted the same day ("Accept").
+
+## Amendment 2 (owner, 2026-12-23): a project's workflow always asks
 
 Decided by the owner (Gareth Hughes, 2026-12-23): "Always ask me". Found by infosec over stream B of 6a (M-1).
 
@@ -42,10 +73,3 @@ A workflow in a repository can name one of the user's own or Saffron's agents. T
 repository writes its task. So in such a workflow every call of a connection's tool asks and shows exactly what would be sent, also for a tool
 on Allow, and no allowance for the thread skips the question. Off stays off. A workflow whose origin can't be read counts as the project's.
 It adds to points 3 and 5.
-
-## Consequences
-
-- **Positive:** the switches hold for every provider; a cloned repository can start nothing.
-- **Negative / trade-offs:** a server the user adds can do anything they can; many questions until tools are set to Allow;
-  6d makes the slice larger.
-- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part.

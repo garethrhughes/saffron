@@ -40,7 +40,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     {
         foreach ((string name, string value) in new[]
         {
-            ("USER", "someone"), ("LANG", "en_GB.UTF-8"), ("TZ", "Europe/London"), ("ANTHROPIC_API_KEY", "x"), ("CLAUDE_CODE_OAUTH_TOKEN", "x"), ("HTTPS_PROXY", "x"),
+            ("USER", "someone"), ("LANG", "xx_YY.UTF-8"), ("TZ", "Europe/London"), ("ANTHROPIC_API_KEY", "x"), ("CLAUDE_CODE_OAUTH_TOKEN", "x"), ("HTTPS_PROXY", "x"),
             ("SAFFRON_BRIDGE_SOCKET", "x"), ("SSH_AUTH_SOCK", "x"), ("DBUS_SESSION_BUS_ADDRESS", "x"), ("LD_PRELOAD", ""),
         })
         {
@@ -56,13 +56,13 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         Dictionary<string, string> environment = facts.GetProperty("environment").Deserialize<Dictionary<string, string>>()!;
 
-        // Python adds LC_CTYPE itself when it finds the C locale; with LANG given it does not.
+        // The locale is one no machine has: a program may then set LC_CTYPE for itself, as Python does, and that is not what it was given.
         environment.ShouldBe(new Dictionary<string, string>
         {
             ["PATH"] = "/usr/bin:/bin",
             ["HOME"] = "/home/someone",
             ["USER"] = "someone",
-            ["LANG"] = "en_GB.UTF-8",
+            ["LANG"] = "xx_YY.UTF-8",
             ["TZ"] = "Europe/London",
         }, ignoreOrder: true);
         facts.GetProperty("folder").GetString().ShouldBe(folder);
@@ -349,6 +349,57 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         _fixture.Marks.Noted.ShouldBeEmpty();
     }
 
+    /// <summary>The owner, 2026-12-23: the user lets one server have one folder, and takes it back.</summary>
+    [Fact]
+    public async Task A_folder_agents_can_change_is_given_to_a_server_only_while_it_is_allowed()
+    {
+        string project = Path.Combine(_fixture.Home, "project");
+        string other = Path.Combine(_fixture.Home, "other");
+        Directory.CreateDirectory(project);
+        Directory.CreateDirectory(other);
+        _fixture.AgentFolderPaths.AddRange([project, other]);
+        string Allowing(params string[] folders) => _fixture.Connection("notes", project) + "    project_folders: [" + string.Join(", ", folders) + "]\n";
+        (await _fixture.StartAsync(project)).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+        _fixture.Marks.Noted.ShouldBeEmpty();
+
+        await _fixture.WriteAsync(Allowing(project, other));
+        (await _fixture.OfferAsync()).Problem.ShouldBeNull();
+        int pid = (await _fixture.FactsAsync()).GetProperty("pid").GetInt32();
+        using ProcessExitHandle server = await _fixture.WatchServerAsync();
+
+        // One it was not started with is nothing to it.
+        await _fixture.WriteAsync(Allowing(project));
+        (await _fixture.OfferAsync()).Problem.ShouldBeNull();
+        (await _fixture.FactsAsync()).GetProperty("pid").GetInt32().ShouldBe(pid);
+
+        await _fixture.WriteAsync(Allowing(other));
+        (await _fixture.CallAsync("facts")).ShouldBe(new ConnectionCallFailed(ConnectionCodes.Changed));
+        await server.EndedAsync(Patience.Limit);
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+    }
+
+    /// <summary>The user takes a folder back while the server is still being started: which folders it needs is not known yet.</summary>
+    [Fact]
+    public async Task A_folder_taken_back_while_a_server_starts_ends_it()
+    {
+        string project = Path.Combine(_fixture.Home, "project");
+        Directory.CreateDirectory(project);
+        _fixture.AgentFolderPaths.Add(project);
+        using StuckEnvironment held = new();
+        _fixture.EnvironmentAsRead = held;
+        await _fixture.WriteAsync(_fixture.Connection("notes", project) + $"    project_folders: [{project}]\n");
+        Task<ConnectionOffer> first = _fixture.OfferAsync();
+        await held.Asked.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.WriteAsync(_fixture.Connection("notes", project));
+        Task<ConnectionOffer> second = _fixture.OfferAsync();
+        held.Dispose();
+
+        (await second).Problem.ShouldBe(ConnectionCodes.FolderNotAllowed);
+        await first;
+        _fixture.Marks.There.ShouldBeEmpty();
+    }
+
     /// <summary>
     /// What a server starts by a name of its own is not Saffron's to check, so it finds none in a folder agents write in: <c>uvx</c>, at
     /// home in the user's own folder, took <c>python3</c> from a project's <c>.venv/bin</c>.
@@ -437,6 +488,24 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         now.Version.ShouldNotBe(approved.Version);
         (now.Definition != approved.Definition).ShouldBe(newDefinition);
         (await _fixture.CallAsync("facts", version: now.Version)).ShouldBeOfType<ConnectionAnswer>();
+    }
+
+    /// <summary>Two turns ask at once and the first one's answer comes last: what the later one was told stands.</summary>
+    [Fact]
+    public async Task A_listing_that_comes_late_does_not_take_the_place_of_a_later_one()
+    {
+        string listing = _fixture.Pipe("listing");
+        string answer = _fixture.Pipe("answer-list");
+        await _fixture.StartAsync("second-list-late");
+        Task<ConnectionOffer> early = _fixture.OfferAsync();
+        await NamedPipe.ReadAsync(listing, Token);
+        await File.WriteAllTextAsync(Path.Combine(_fixture.Signals, "said"), "Another", Token);
+        string version = (await _fixture.OfferAsync()).Tools.Single(tool => tool.Tool == "facts").Version;
+
+        await NamedPipe.WriteAsync(answer, "x", Token);
+        (await early).Tools.Single(tool => tool.Tool == "facts").Version.ShouldNotBe(version);
+
+        (await _fixture.CallAsync("facts", version: version)).ShouldBeOfType<ConnectionAnswer>();
     }
 
     [Fact]
@@ -861,6 +930,33 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         await server.EndedAsync(Patience.Limit);
     }
 
+    /// <summary>Each server is given the second read: one that only the second read found gone was gone for a moment, as far as anyone knows.</summary>
+    [Fact]
+    public async Task A_server_only_the_second_read_finds_gone_is_not_ended_by_it()
+    {
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        await _fixture.WriteAsync(_fixture.Connection("notes"), _fixture.Connection("other"));
+        await _fixture.OfferAsync();
+        await _fixture.OfferAsync("other");
+        using ProcessExitHandle notes = await _fixture.WatchServerAsync();
+        int other = (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32();
+
+        await _fixture.WriteAsync(_fixture.Connection("other"));
+        await time.ArmedAtAsync(ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        await _fixture.WriteAsync(_fixture.Connection("third"));
+        time.Advance(ConnectionLimits.Settle);
+        await notes.EndedAsync(Patience.Limit);
+
+        await _fixture.WriteAsync(_fixture.Connection("other"));
+        (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32().ShouldBe(other);
+
+        // It is given a second read of its own.
+        await time.ArmedAtAsync(2 * ConnectionLimits.Settle.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        time.Advance(ConnectionLimits.Settle);
+        (await _fixture.FactsAsync("other")).GetProperty("pid").GetInt32().ShouldBe(other);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -952,6 +1048,24 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
                 await left.EndedAsync(Patience.Limit);
             }
         }
+    }
+
+    /// <summary>One started between two calls is seen only if the server's processes are looked at before its input is closed.</summary>
+    [Fact]
+    public async Task A_child_started_after_the_last_call_is_ended_with_a_server_that_ends_by_itself()
+    {
+        string childPipe = _fixture.Pipe("child");
+        string start = _fixture.Pipe("start-child");
+        await _fixture.StartAsync();
+        (await _fixture.AnswerAsync("child-later")).ShouldBe("later");
+        await NamedPipe.WriteAsync(start, "x", Token);
+        string pid = await NamedPipe.ReadAsync(childPipe, Token);
+        using ProcessExitHandle child = ProcessExit.Watch(int.Parse(pid, System.Globalization.CultureInfo.InvariantCulture)).ShouldNotBeNull();
+
+        await _fixture.Servers.DisposeAsync().AsTask().WaitAsync(Patience.Limit, Token);
+
+        await child.EndedAsync(Patience.Limit);
+        File.Exists(Path.Combine(_fixture.Signals, "bye")).ShouldBeTrue();
     }
 
     /// <summary>One that could not be ended stays on record, for the next start's sweep.</summary>

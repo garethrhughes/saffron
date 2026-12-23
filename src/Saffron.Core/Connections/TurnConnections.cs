@@ -27,7 +27,7 @@ internal sealed record ConnectionToolNotTaken(string Connection, string Tool, st
 internal sealed record ConnectionGrant(ConnectionAgent Agent, bool FromProjectWorkflow)
 {
     /// <summary>
-    /// What a switch of the file's means for this turn. In a project's workflow every call asks (ADR 0083's amendment; owner, 2026-12-23,
+    /// What a switch of the file's means for this turn. In a project's workflow every call asks (ADR 0083, amendment 2; owner, 2026-12-23,
     /// "Always ask me"), so Allow is Ask there. For the switch as it was offered, and for each time it is read again.
     /// </summary>
     public ConnectionSwitch Effective(ConnectionSwitch set) => set == ConnectionSwitch.Allow && FromProjectWorkflow ? ConnectionSwitch.Ask : set;

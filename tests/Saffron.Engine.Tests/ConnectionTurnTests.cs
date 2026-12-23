@@ -415,7 +415,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// Infosec over stream B, L-2 and M-1 (ADR 0083's amendment, "Always ask me"): a call is decided on the agent whose turn was offered the
+    /// Infosec over stream B, L-2 and M-1 (ADR 0083, amendment 2, "Always ask me"): a call is decided on the agent whose turn was offered the
     /// tool, and a tool on Allow asks where the repository wrote the workflow, and so the agent's task. The log's line of the refusal says
     /// what the decision is given.
     /// </summary>

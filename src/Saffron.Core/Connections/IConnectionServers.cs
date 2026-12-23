@@ -142,6 +142,18 @@ public static class ConnectionCodes
     /// </summary>
     public const string AgentsCanChange = "agents_can_change";
 
+    /// <summary>
+    /// An argument names a folder in a project, a worktree or a Scratchpad that the user has not allowed for this connection
+    /// (<see cref="ConnectionDefinition.ProjectFolders"/>). It was not started.
+    /// </summary>
+    public const string FolderNotAllowed = "folder_not_allowed";
+
+    /// <summary>
+    /// A folder in a project, a worktree or a Scratchpad stands where the program may take its code from, or where Saffron cannot tell. The
+    /// user cannot allow it. It was not started.
+    /// </summary>
+    public const string FolderMayBeCode = "folder_may_be_code";
+
     /// <summary>The server sent JSON nested deeper than can be read, and was ended: which call it answered can't be told.</summary>
     public const string MessageTooDeep = "message_too_deep";
 
@@ -175,6 +187,8 @@ public static class ConnectionCodes
         Changed => "It has changed since this was approved. Nothing was sent.",
         NotAllowed => "It is no longer allowed. Nothing was sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
+        FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
+        FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
         TimedOut => "It took too long. It was told to stop.",

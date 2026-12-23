@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Connections;
 using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
@@ -71,9 +72,43 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         _fixture.Column("SELECT payload_json FROM event WHERE kind = 'connection_left_out'").ShouldBe(["""{"connection":"notes","code":"tools_left_out","tools":11}"""]);
     }
 
-    private void Connection(params string[] words) => WorkflowFiles.Write(
+    /// <summary>ADR 0083, amendment 1: a server given a project's folder is not started, and the thread says why with nothing of the folder.</summary>
+    [Theory]
+    [InlineData(ConnectionCodes.FolderNotAllowed, false)]
+    [InlineData(ConnectionCodes.FolderMayBeCode, true)]
+    public async Task A_connection_refused_for_its_folder_is_left_out_and_the_thread_says_why(string code, bool asCode)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The servers are for Linux.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        string project = Directory.CreateDirectory(Path.Combine(_fixture.Root, "projects", Mark)).FullName;
+        string script = Path.Combine(AppContext.BaseDirectory, "Servers", "server.py");
+        ConnectionWith(asCode ? [project, script, _signals] : ["-I", script, _signals, project]);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+        await _fixture.StartAsync();
+        (await _fixture.Engine.Workspace.AddProjectAsync(project, token)).ShouldBeOfType<ProjectAdded>();
+
+        ThreadId thread = await _fixture.RunThreadAsync();
+
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+            string said = view.Items.OfType<ConnectionLeftOutItem>().ShouldHaveSingleItem().Text;
+            said.ShouldBe("Connection notes left out. " + ConnectionCodes.Sentence(code));
+            said.ShouldNotContain(Mark);
+        }
+
+        await _fixture.CloseAsync();
+        _fixture.Provider.Requests.ShouldHaveSingleItem().ConnectionTools.ShouldBeEmpty();
+        File.Exists(Path.Combine(_signals, "seen")).ShouldBeFalse();
+        string payload = _fixture.Column("SELECT payload_json FROM event WHERE kind = 'connection_left_out'").ShouldHaveSingleItem()!;
+        payload.ShouldBe($$"""{"connection":"notes","code":"{{code}}"}""");
+    }
+
+    private void Connection(params string[] words) => ConnectionWith(["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals, .. words]);
+
+    private void ConnectionWith(string[] arguments) => WorkflowFiles.Write(
         Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName, ConnectionsFile.FileName),
-        $"connections:\n  notes:\n    command: /usr/bin/python3\n    args: {JsonSerializer.Serialize((string[])["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals, .. words])}\n    agents: [assistant]\n");
+        $"connections:\n  notes:\n    command: /usr/bin/python3\n    args: {JsonSerializer.Serialize(arguments)}\n    agents: [assistant]\n");
 
     /// <summary>Every message the server was sent.</summary>
     private IEnumerable<string?> Methods() => File.ReadLines(Path.Combine(_signals, "seen")).Select(line => JsonElement.Parse(line).GetProperty("method").GetString());

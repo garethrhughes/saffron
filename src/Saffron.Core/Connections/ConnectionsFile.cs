@@ -21,6 +21,7 @@ public static partial class ConnectionsFile
     public const int MaxTools = 500;
     public const int MaxAgents = 200;
     public const int MaxEnvironmentNames = 64;
+    public const int MaxProjectFolders = 64;
 
     private const int ShownLength = 64;
     private const string ConnectionsKey = "connections";
@@ -29,6 +30,7 @@ public static partial class ConnectionsFile
     private const string ToolsKey = "tools";
     private const string AgentsKey = "agents";
     private const string EnvironmentKey = "env";
+    private const string ProjectFoldersKey = "project_folders";
     private const string AssistantName = "assistant";
     private const string SaffronPrefix = "saffron:";
     private const string HomePrefix = "home:";
@@ -135,6 +137,7 @@ public static partial class ConnectionsFile
         IReadOnlyDictionary<string, ConnectionSwitch> tools = new Dictionary<string, ConnectionSwitch>();
         IReadOnlyList<ConnectionAgent> agents = [];
         IReadOnlyList<string> environment = [];
+        IReadOnlyList<string> folders = [];
         foreach ((YamlScalar key, YamlNode value) in map.Entries)
         {
             switch (key.Value)
@@ -154,14 +157,17 @@ public static partial class ConnectionsFile
                 case EnvironmentKey:
                     environment = [.. Texts(value, EnvironmentKey, MaxEnvironmentNames).Select(Environment).Distinct(StringComparer.Ordinal)];
                     break;
+                case ProjectFoldersKey:
+                    folders = [.. Texts(value, ProjectFoldersKey, MaxProjectFolders).Select(ProjectFolder).Distinct(StringComparer.Ordinal)];
+                    break;
                 default:
-                    throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known: a connection has command, args, tools, agents and env.");
+                    throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known: a connection has command, args, tools, agents, env and project_folders.");
             }
         }
 
         return command is null
             ? throw new DefinitionFormatException(map.Line, "The connection has no command:.")
-            : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment);
+            : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment) { ProjectFolders = folders };
     }
 
     private static string Command(YamlNode value)
@@ -236,6 +242,11 @@ public static partial class ConnectionsFile
         EnvironmentName().IsMatch(name.Value)
             ? name.Value
             : throw new DefinitionFormatException(name.Line, "env: lists the names of values, never the values: letters, digits and underscores.");
+
+    private static string ProjectFolder(YamlScalar folder) =>
+        folder.Value.Length <= MaxCommandLength && Path.IsPathFullyQualified(folder.Value) && !folder.Value.Any(char.IsControl)
+            ? folder.Value
+            : throw new DefinitionFormatException(folder.Line, "project_folders: holds something that is not a folder's full path. There is no shell, so ~ and a relative path are not understood.");
 
     /// <summary>A list of plain texts. The problem never repeats one: under <c>env</c> it may be a value.</summary>
     private static IEnumerable<YamlScalar> Texts(YamlNode value, string key, int most)

@@ -34,6 +34,9 @@ public sealed record ConnectionDefinition(
     IReadOnlyList<ConnectionAgent> Agents,
     IReadOnlyList<string> EnvironmentNames)
 {
+    /// <summary>The folders agents can change that the user lets this server be given, as absolute paths (ADR 0083, amendment 1).</summary>
+    public IReadOnlyList<string> ProjectFolders { get; init; } = [];
+
     /// <summary>What <paramref name="tool"/> is set to; <see cref="ConnectionSwitch.Ask"/> when the file does not name it.</summary>
     public ConnectionSwitch SwitchOf(string tool) => Tools.GetValueOrDefault(tool, ConnectionSwitch.Ask);
 

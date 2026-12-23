@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Hosting;
@@ -889,16 +890,21 @@ public sealed class EventLogViewModelTests
 
 public sealed class SubscriptionTests
 {
+    /// <summary>
+    /// The app has one <see cref="Subscription.Faulted"/>, and tests of the commit panel that run beside this one report to it too: it is
+    /// this stream's own exception that must be there, once.
+    /// </summary>
     [Fact]
     public async Task A_stream_that_throws_is_reported_and_ends_without_taking_the_caller_down()
     {
         TestDispatcher ui = new();
         List<int> applied = [];
-        Exception? reported = null;
-        Subscription.Faulted = exception => reported = exception;
+        InvalidOperationException failure = new("the store went away");
+        ConcurrentQueue<Exception> reported = new();
+        Subscription.Faulted = reported.Enqueue;
         try
         {
-            using Subscription subscription = Subscription.Start(_ => Broken(), ui, applied.Add);
+            using Subscription subscription = Subscription.Start(_ => Broken(failure), ui, applied.Add);
 
             await subscription.Completion;
         }
@@ -908,15 +914,15 @@ public sealed class SubscriptionTests
         }
 
         applied.ShouldBe([1]);
-        reported.ShouldBeOfType<InvalidOperationException>();
+        reported.Count(exception => ReferenceEquals(exception, failure)).ShouldBe(1);
     }
 
 #pragma warning disable CS1998 // An iterator that throws needs no await.
-    private static async IAsyncEnumerable<int> Broken()
+    private static async IAsyncEnumerable<int> Broken(Exception failure)
 #pragma warning restore CS1998
     {
         yield return 1;
-        throw new InvalidOperationException("the store went away");
+        throw failure;
     }
 }
 

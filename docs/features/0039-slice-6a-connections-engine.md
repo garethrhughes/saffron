@@ -41,6 +41,8 @@ connections:
   same name is another agent and gets nothing.
 - `env` lists the names of values the server needs. Until 6b there is nowhere to enter one, so such a connection does not start and
   says why.
+- `project_folders` lists the folders in a project, a worktree or a Scratchpad this server may be given, as absolute paths, 64 at most
+  (ADR 0083, amendment 1). Without it a server that is given one does not start, and says what to add.
 - Unknown keys, anchors and too much nesting are refused, as in every file of Saffron's. One bad connection does not stop the others.
 
 ## Acceptance criteria
@@ -49,7 +51,7 @@ connections:
 - **AC-1** An agent named in `agents` is offered the connection's tools that are not `off`; every other agent, the title and commit
   message calls and `command-finder` are offered none. In a workflow each step's own agent counts. In a workflow that comes from a
   project such an agent keeps its connections, but every call asks, also of a tool on `allow`; `off` stays off (owner, 2026-12-23, "Always ask
-  me"; ADR 0083's amendment).
+  me"; ADR 0083, amendment 2).
 - **AC-2** A repository's agent with the name of a granted one is offered nothing.
 - **AC-3** Tools are named by V6's rule (`<id>__<tool>`, 107 characters at most). The hub keeps the table; two that end up equal are
   both left out.
@@ -150,7 +152,7 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *JSON nested deeper than 64* ends the connection (`message_too_deep`), so a call does not wait 10 minutes.
 - *A listing* is followed to 4 MB in all.
 - *A mistake in the file* refuses calls (`file_problem`) and keeps the server. One whose connection is gone or differs is sent no call,
-  and ends when a second read half a second later says the same: an editor that writes in place empties the file first. Where agents can write the file, every server ends at once.
+  and ends when a second read of the file for it, half a second later, says the same: an editor that writes in place empties the file first. Where agents can write the file, every server ends at once.
 - *The end* is gentle when Saffron closes or a connection changes: the input is closed, the server has a second, then it is killed. Closing
   waits at most 5 seconds for all servers together; the system ends the rest.
 - *A folder* a server left without write rights is given them back before it is deleted; no link is followed.
@@ -168,6 +170,34 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *The library, 2.5.0*, read at the commit its assembly names: it connects a transport once for each client, also when it falls back to the
   older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
   room only for one that was written. `ServerTransportTests` holds this against the package.
+
+**Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1; confirmed the same day, once told what an agent could do
+through such a folder: "Yes, when I approve"):
+
+- *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
+  `folder_may_be_code` is for a folder no entry can allow, because of how the command is written. `agents_can_change` stays for a
+  program, a script, a file and a path that is not there.
+- *`Launchers`* names the interpreters, package runners and build tools, and the plain form of a few: `npx -y <package> …`,
+  `uvx --from <package> <command> …`, `node <script> …`, `python -m <module> …`. What follows the package or the script can be allowed.
+  `uv --directory <x> run …` is read too, with `<x>` as code, and `deno run --allow-read=<folder> <script>` can be allowed. With any other
+  option, every folder in the command is refused and can't be allowed: the command has to be written in a plain form. Refused on
+  purpose is `--registry=…`, which chooses where the code comes from. The same goes for a tool with no plain form: `npm`, `cargo`, `dotnet`, `dnx`,
+  `go`, `make`, `dx`, `pnx`, `pkgx`, and plain `uv`, `bun` and `deno`.
+- *A launcher named among another program's arguments* counts too, except as the value of `--language` or `--lang`. When it is in one
+  argument with more words (`--command "npx -y"`), every argument after it may be code. A folder is no launcher, whatever its name
+  (`~/code/go`).
+- *Where the entries come from:* each tool's own documentation, help or source. Not checked, as none was at hand: that `zsh`, `ksh`,
+  `mksh`, `ash` and `doas` run the file or command that is their first word. No option of theirs is read, so with one, everything is refused.
+- *A repository's address* (`git+file://…`) is decoded and read as the folder it names. One below a project with a revision after
+  it (`git+file:///project/repo@main`) is refused and can't be allowed. A path with a space in it is found inside a list too.
+- *An argument with several paths* (`/project:/data`) needs an entry for each folder. A path that is there is taken whole, with the spaces and
+  commas in it, up to 32 of them; one with more is refused. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
+  file of that name, the next start is refused.
+- *Taking a folder back* ends the server only if it was started with it. Writing the entry in another way counts as taking it back.
+  New calls are refused at once, and the server ends when a call already running does, within ten minutes.
+
+**What 6b must do** (from the security review): once a value can be entered for a name under `env:`, one that leads into a folder agents
+can change goes through `ProgramRule` as code, since `PYTHONPATH` or `NODE_OPTIONS` there would run an agent's file.
 
 **What streams B and C must do** (from the security review):
 
@@ -188,7 +218,7 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 
 **And, for C** (from the security review of stream B):
 
-- In a project's workflow every call asks (ADR 0083's amendment). The table gives the switch already worked out; a switch read again goes
+- In a project's workflow every call asks (ADR 0083, amendment 2). The table gives the switch already worked out; a switch read again goes
   through `ConnectionGrant.Effective` too. No thread allowance skips the question there, and none is offered on that card.
 - Read the grant again for `ConnectionGrant.Agent`, never for the thread's agent of the moment, which can be the next step's.
 - A connection's tool never goes in `granted` and never gets the effect Reads or Writes: `PermissionEngine` allows those without asking.
@@ -203,6 +233,11 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 (R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
+A flood of 4 MB messages costs 1 to 2 GB of memory while it is read; it is not a leak. A server's `PATH` is settled when it starts, so one
+that runs keeps it when a project is added afterwards. A link in your `PATH` that leads into a project is not looked for, and a server
+already running when you add a project is not checked again until it next starts. A tool `Launchers` does not name is not known to run code
+from a folder it is given (`docker build <folder>`). A server given a folder may run what it finds there, as git does. A folder below a project can be changed for a link after the check and before the
+server opens it. A folder that holds a project, as `~/code`, is not asked about.
 
 ## As built: stream B, the turn (2026-12-23)
 
@@ -261,4 +296,5 @@ server and the thread only says Working meanwhile. A server's descriptions and s
 
 ## Risks
 
-R-092 (a server runs as the user) and R-093 (a server's text can steer an agent), for the owner after infosec's review.
+R-092 (a server runs as the user): accepted by the owner, 2026-12-23. R-093 (a server's text can steer an agent): open, for the owner after
+infosec's review.
