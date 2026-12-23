@@ -29,7 +29,8 @@ allowed and how to sign in were open.
 6. **Secrets are in the keychain only.** A server's environment is a short fixed list plus its own values. A token is
    tied to the address it was given for.
 7. **One process per connection,** started by Saffron when first needed, shared by threads, ended with the app.
-8. **The official library, `ModelContextProtocol.Core`, is the client,** if spike V6 passes. The bridge stays hand-written
+8. **The official library, `ModelContextProtocol.Core`, is the client;** spike V6 passed
+   (`spikes/v6-connections/RESULT.md`). It caps nothing, so every limit is Saffron's. The bridge stays hand-written
    ([0024](0024-bridge-and-hub-protocol.md)).
 9. **Four parts:** 6a the engine and local servers, 6b the screen and project files, 6c web servers and import, 6d sign-in.
 

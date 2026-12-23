@@ -35,20 +35,23 @@ Not in this slice: Gmail and Google Calendar are slice 10. GitHub pull requests 
 
 Each part goes through `create-feature`, with a code review and a security review.
 
-**First, a short spike (V6)**, because four things are not proven: that the CLI takes a tool list that differs per turn
-and its `init` line names exactly that list; how long a tool name may be once the CLI adds its prefix; and that the
-official C# library publishes as native AOT and can talk over streams Saffron opened itself; and that its sign-in
-works with a store and a listener of Saffron's own.
+**Spike V6 passed** on 2026-12-23 (`spikes/v6-connections/RESULT.md`): the CLI takes a tool list that differs per turn; a name may
+be 128 characters in all; the official library publishes as native AOT, runs over streams Saffron opened, and signs in with a
+store and a listener of Saffron's own. Sections B, F and H hold what it changed. The CLI was run against a stand-in for the
+model, so what the real API accepts is not shown.
 
 ### B. How a call travels
 
 1. A turn starts. The hub works out which connections this agent was given, starts the ones not running, and asks each
-   for its tools. Tools set to Off are not offered.
-2. The bridge lists those tools beside its own, named by connection and tool. The adapter checks the CLI's `init` line
-   against that exact list, as it does today. The list is fixed for the turn.
+   for its tools, with a short limit and before the CLI starts. A late server is left out of that turn. Tools set to Off are not
+   offered, and a tool with a schema the CLI would refuse is left out.
+2. The bridge lists those tools beside its own, as `<connection>__<tool>`. The CLI's `init` line must name all of Saffron's own
+   tools and nothing that was not offered; a connection's tool it leaves out is dropped, not a failed turn. The list is fixed
+   for the turn. A server's `_meta` and `annotations` are never passed on, as the CLI acts on them.
 3. The agent calls one. The permission engine decides, in Saffron: Off refuses, Ask me shows the approval card, Allow
    runs it. The call and its decision are stored before anything is sent.
-4. The hub calls the server and returns the result, cut at a size limit, as text from outside.
+4. The hub calls the server and returns the result, cut at 30,000 characters, as text from outside. The library caps
+   nothing, so Saffron limits messages, tools and schemas too.
 
 The switch is read at each call, so turning a tool off works at once, in threads already running too. A server that is
 down gives the agent an error and the row says so; the thread goes on.
@@ -80,7 +83,7 @@ with no agent chosen can be added in the same list, and starts with none.
 
 ### F. Web servers
 
-https only, except to this computer. A redirect to another host is refused, so a key is never sent on. The key goes in a
+https only. http is allowed to this computer, and only for a connection that is itself on this computer. A redirect to another host is refused, so a key is never sent on. The key goes in a
 header read from the keychain. The library's client gets an `HttpClient` made by Saffron, which holds these rules.
 
 ### G. Import a config
@@ -95,10 +98,12 @@ with no agent given it.
   needs signing in again gives the agent an error and says so on the screen.
 - Saffron opens the server's sign-in page in the user's browser. While it waits it listens on this computer's own address
   (127.0.0.1) only, on a port the system picks. It stops at the first valid answer, on Cancel, or after five minutes.
-- An answer counts only if it carries the secret `state` of this sign-in. The library checks that, and uses PKCE, so a code
-  taken by another program is no use to it.
-- The sign-in page must be https. The screen shows which site is opened before it opens.
-- The tokens go in the keychain, tied to the address of the server they were given for, and Disconnect deletes them.
+- An answer counts only if it carries the secret `state` of this sign-in. Saffron's listener
+  ignores any other, so another program cannot end a sign-in. The library uses PKCE, so a code taken by another program is no
+  use to it.
+- The sign-in page must be https; Saffron checks it, as the library does not. The screen shows which site is opened before it opens.
+- The tokens go in the keychain, tied to the address of the server they were given for, and Disconnect deletes them. Signing in
+  again starts afresh. In a turn, a connection with no stored token is not contacted.
 
 ## Alternatives Considered
 
