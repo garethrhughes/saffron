@@ -33,8 +33,9 @@ public sealed class Program : GtkMauiApplication
     public static int Main(string[] args)
     {
         // Before anything else, so every child inherits it: no core file of Saffron or of the git it runs (feature 0005,
-        // Z2d-2). Git can die with SIGBUS under a snapshot, and a dump of it would hold file paths and content.
-        CoreFileLimitSet = CoreFileLimit.SetToZero();
+        // Z2d-2), nor its environment in the system's journal (feature 0040, AC-13). Git can die with SIGBUS under a snapshot, and a
+        // dump of it would hold file paths and content, and a connection's server has its values in its environment.
+        CoreFileLimitSet = CoreFileLimit.SetToLeast();
 
         // ADR 0068, point 10: Saffron started by its own sandbox to scope a network run and exec bwrap. Before anything but
         // the core-file limit: the mode touches no GTK, no settings and no lock, and the process becomes bwrap.
