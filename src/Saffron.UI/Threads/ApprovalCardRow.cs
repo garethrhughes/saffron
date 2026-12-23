@@ -121,7 +121,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>The lines over the buttons: how long a long input and the server's own text are, and what each lasting answer gives. Empty when there is nothing to say.</summary>
     public string Note => Card.Connection is not ConnectionAsk ask ? AllowanceSentence : string.Join('\n', new[]
     {
-        Card.Input.Length > LongCharacters ? RunSentences.LongInput(ask, Card.Input.Length) : null,
+        Card.Input.Length > LongCharacters ? RunSentences.LongInput(ask, Card.Input.Length, Lines(Card.Input)) : null,
         ServerTextLength(ask),
         OffersAcceptTool ? RunSentences.ToolFromNowOnGives : null,
         OffersToolInThread ? RunSentences.ToolInThreadGives : null,

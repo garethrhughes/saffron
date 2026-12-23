@@ -314,8 +314,8 @@ In a project's workflow every call asks, the card offers only Allow once and Den
   2026-12-23, "Keep the button"), which accepts the tool as it was when the card was made, for every thread: its description whole up to the 4,096 characters the agent gets, and the schema where it is shown. How many characters and lines there are is always said by the buttons, and three blank lines or more, or over 100 spaces in a row, are named in brackets, there and in the input. A tool that changed again meanwhile asks
   again. Allow once doesn't accept it. The description is on the card only: a card doesn't outlive Saffron, so nothing stores it. With another command, or once taken off Allow, a tool starts again.
 - *A thread's allowance* (AC-8) is in the list under Ask before commands with Remove. It ends when the tool or its connection changes or is gone.
-- *What the user sees:* the card has the connection, the tool and the whole input, hidden characters as codes. From 2,000 characters on it says how long
-  the input is, by the buttons. The row opens to the input and the server's answer, as text, whole: a line over 2,000 characters goes on in the next. No text from outside gets a hyphen where it wraps. One of over 2,000 lines can't be selected on the card: GTK needs seconds and gigabytes to select it, which it does when Tab reaches it. The agent gets the answer in a fence it can't close.
+- *What the user sees:* the card has the connection, the tool and the whole input, hidden characters as codes. Over 2,000 characters it says how long
+  the input is and its lines, by the buttons. The row opens to the input and the server's answer, as text, whole: a line over 2,000 characters goes on in the next. No text from outside gets a hyphen where it wraps. One of over 2,000 lines can't be selected on the card: GTK needs seconds and gigabytes to select it, which it does when Tab reaches it. The agent gets the answer in a fence it can't close.
 - *Rows* are made from what Saffron was asked, not from the CLI's copy. A call the bridge refused by itself has a row too.
 - *Deleting:* a thread's inputs, answers, allowances and marks go with it. What is kept of a deleted connection goes when Saffron next
   starts with a file that has no problem, not at once: an editor can leave the file empty for a moment while it saves.
@@ -332,6 +332,12 @@ lines. A store that refuses to forget a gone connection's tools no longer keeps 
 **Tooltips** (2026-12-23): the Linux head showed every accessible name as a native tooltip once it changed, which covered this card's words. Now only a
 button with nothing but an icon does, and whatever sets a tooltip on purpose. `check-slice2b.sh` rests the pointer on the card.
 
+**After the reviews of 8864107b:** what came of a call is known to the thread before its place is another call's, so one that waited is not sent when the
+one before it was cut off (security, L-5). Gaps of any horizontal white space, and of the empty Braille pattern, are marked like those of spaces. The line on a
+long input says its lines too. A button's accessible description now follows its name: the Linux head's button mapped a change of the name to its label only, so any
+button whose name was bound late kept the first, empty or half made. The footer's name is made once, whole, and says "connected", which its mark shows by
+colour alone. A text of thousands of lines is drawn whole and is read from end to end with Page Up (`connection-long`).
+
 **Known limits:** a server that says it did something and did not, or the other way round, is believed. A tool that changed its behaviour but not its description is not noticed. If
 Saffron dies between a server's answer and the write of it, the tool asks once more than it needs to.
 
@@ -341,7 +347,10 @@ DQ-300 to DQ-302 what the agent is told of an input too long, a call cut off and
 DQ-304 "Allow this tool in this thread"; DQ-305 "Allow from now on"; DQ-306 the line on a long input; DQ-307 the row's name "Tool", "Input",
 "Result" and "Cut here. There was more."; DQ-308 "The server describes it as:" and the lines about that description; DQ-309 "The server says:"
 before a server's own error in the row; DQ-308 also "What the tool takes, as the server gives it:", "[3 blank lines]" and "[101 spaces]"; DQ-310 the connection's and
-the tool's names in the lines on a long input and on the server's text; DQ-311 what the agent is told of a call not sent as another was cut off. No frame shows any of it; the guards `ConnectionApproval` and `ConnectionApprovalMinimum` hold the build's own boxes.
+the tool's names in the lines on a long input and on the server's text; DQ-311 what the agent is told of a call not sent as another was cut off; DQ-312 "connected" in the footer's accessible name. No frame shows any of it; the guards `ConnectionApproval` and `ConnectionApprovalMinimum` hold the build's own boxes.
+
+**Question for the designer, DQ-313:** a text of over 2,000 lines on the card can't be selected, as GTK takes seconds and gigabytes to select it. Should such a
+text have a Copy button?
 
 **Not proven:** a real model using a connection. The live scenarios S6a-1 to S6a-3 (`PHASES=connections`) wait for the owner's login.
 

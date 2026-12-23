@@ -176,6 +176,9 @@ internal sealed partial class ServerRun
         return listing;
     }
 
+    /// <summary>How many calls could be sent now without waiting for another's place. For tests.</summary>
+    internal int PlacesFree => _slots.CurrentCount;
+
     /// <summary>What a call of <paramref name="tool"/> must give back: this definition, from this start of the server.</summary>
     public string VersionOf(ReadTool tool) => Digest.Of([_secret, tool.Definition]);
 

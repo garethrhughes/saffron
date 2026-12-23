@@ -687,6 +687,19 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await _fixture.AnswerAsync("echo")).ShouldBe("{}");
     }
 
+    /// <summary>Security over 8864107b, L-5: an answered call, which the library is done with, still has its place while its outcome is told.</summary>
+    [Fact]
+    public async Task A_calls_place_is_not_free_until_its_outcome_is_told()
+    {
+        await _fixture.StartAsync();
+        List<(string Outcome, int Free)> told = [];
+
+        (await _fixture.CallAsync("echo", outcome: result => told.Add((result.GetType().Name, _fixture.Servers.PlacesFree(ServersFixture.Id))))).ShouldBeOfType<ConnectionAnswer>();
+
+        told.ShouldBe([(nameof(ConnectionAnswer), ConnectionLimits.CallsAtOnce - 1)]);
+        _fixture.Servers.PlacesFree(ServersFixture.Id).ShouldBe(ConnectionLimits.CallsAtOnce);
+    }
+
     /// <summary>Security over 8864107b, L-5: with every place taken, what came of a call is known before the call that gets its place is asked about.</summary>
     [Fact]
     public async Task What_came_of_a_call_is_known_before_another_has_its_place()

@@ -283,6 +283,66 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Composer!.ConnectionAllowancesNotSaved.Count == 0);
     }
 
+    /// <summary>Code review of 8864107b (E28): allowed again, the tool is no longer listed as one whose removal was not saved.</summary>
+    [Fact]
+    public async Task A_tool_allowed_again_is_not_said_to_be_taken_back_unsaved()
+    {
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        long first = await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        ConnectionAllowance held = view.Composer!.ConnectionAllowances.Single();
+        _store!.BeforeWrite = command => _store.FailWrite = command.Ops.Any(op => op is WithdrawConnectionAllowance) ? _ => true : null;
+        (await Threads.WithdrawConnectionAllowanceAsync(_thread, held, Token)).ShouldBeFalse();
+        _store.BeforeWrite = null;
+        _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
+
+        await Threads.SendAsync(_thread, "Again", Token);
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != first);
+        await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+
+        (view.Composer!.ConnectionAllowances, view.Composer.ConnectionAllowancesNotSaved.Count).ShouldSatisfyAllConditions(
+            composer => composer.ConnectionAllowances.ShouldBe([held]), composer => composer.Count.ShouldBe(0));
+    }
+
+    /// <summary>
+    /// Code review of 8864107b (E20): an answer on the last turn's card is still being saved when the next turn begins with the tool described in
+    /// another way. What it allows is the tool as it was, so the tool as it is now asks.
+    /// </summary>
+    [Fact]
+    public async Task An_allowance_saved_after_the_tool_changed_is_not_for_the_tool_as_it_is_now()
+    {
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TurnGate gate = new();
+        await StartAsync("ask");
+
+        Task<CommandReply>? asking = null;
+
+        // The runtime is ended at a stop, and doesn't wait for what it asked.
+        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host((host, _) =>
+        {
+            asking = host.CallConnectionToolAsync(Request("c1", Find, "{}"), CancellationToken.None).AsTask();
+            return Task.CompletedTask;
+        }).Wait(new TurnGate()).Emit(new TurnCompleted()));
+        long first = view.Approval!.RequestSeq;
+        _store!.HoldWrite = command => command.Ops.Any(op => op is GiveConnectionAllowance) ? save.Task : null;
+        Task<AnswerResult> pressed = Threads.AnswerAsync(_thread, first, ApprovalAnswer.AllowForThread, null, Token);
+        await Threads.PauseAsync(_thread, Token);
+        await view.WaitForStateAsync(ThreadState.Stopped);
+        _servers.Offers["notes"] = new("notes", [Named("find") with { Definition = "another" }], null);
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(gate).CallConnection("c2", Find, "{}", _replies).Emit(new TurnCompleted()));
+
+        await Threads.SendAsync(_thread, "Again", Token);
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+        save.TrySetResult();
+        await pressed;
+        gate.Release();
+
+        await view.WaitForAsync(
+            seen => seen.Approval is not null && seen.Approval.RequestSeq != first, refuted: _ => _servers.Sent.Count > 0 ? "It was sent." : null);
+    }
+
     /// <summary>AC-8: it is for the tool as it was described: described in another way, it is over, and gone from the thread.</summary>
     [Fact]
     public async Task An_allowance_ends_when_the_tool_changes()
@@ -607,6 +667,77 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         reply.Allowed.ShouldBeFalse();
         _servers.Refusals.ShouldBe([ConnectionCodes.NotAllowed]);
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+    }
+
+    /// <summary>Code review of 8864107b (E21): the thread is stopped while the decision is saved. The call is not even noted as one that may be sent.</summary>
+    [Fact]
+    public async Task A_call_whose_turn_ends_while_its_decision_is_saved_is_not_noted_as_sent()
+    {
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously), saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        System.Collections.Concurrent.ConcurrentQueue<WriteOp> written = new();
+        await StartAsync("allow");
+        _store!.HoldWrite = command =>
+        {
+            Array.ForEach([.. command.Ops], written.Enqueue);
+            if (!command.Ops.Any(op => op is AppendEvent { Event.Kind: "decision" }))
+            {
+                return null;
+            }
+
+            saving.TrySetResult();
+            return save.Task;
+        };
+
+        // The runtime ends only when the call has its reply, so the turn is stopping and not over when the decision is saved.
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            stop.Register(stopped.SetResult);
+            _replies.Add(await host.CallConnectionToolAsync(Request("c1", Find, "{}"), CancellationToken.None));
+        }).Emit(new TurnCompleted()));
+        await saving.Task.WaitAsync(Patience.Limit, Token);
+        Task pause = Threads.PauseAsync(_thread, Token);
+        await stopped.Task.WaitAsync(Patience.Limit, Token);
+        save.TrySetResult();
+        await pause;
+        await view.WaitForStateAsync(ThreadState.Stopped);
+
+        written.OfType<NoteConnectionCall>().ShouldBeEmpty();
+        _servers.Refusals.ShouldBeEmpty();
+        _replies.ShouldHaveSingleItem().Allowed.ShouldBeFalse();
+    }
+
+    /// <summary>Code review of 8864107b (E13): a step of a workflow ends, and the next begins, while a call of the first waits for its place.</summary>
+    [Fact]
+    public async Task A_call_that_waits_when_its_step_ends_is_not_sent()
+    {
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - { id: one, agent: reviewer }\n  - { id: two, agent: reviewer }\n");
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously), go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.BeforeLastQuestion = () =>
+        {
+            waits.TrySetResult();
+            return go.Task;
+        };
+        await StartAsync("allow");
+        TurnGate gate = new();
+        Task<CommandReply>? call = null;
+        FakeTurn second = new FakeTurn().Session().Wait(gate).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted());
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Host(async (host, _) =>
+        {
+            call = host.CallConnectionToolAsync(Request("c1", Find, "{}"), CancellationToken.None).AsTask();
+            await waits.Task;
+        }).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted()));
+        await using ThreadView view = await BegunAsync(second, "workflow:flow");
+        await gate.Reached.WaitAsync(Patience.Limit, Token);
+
+        go.TrySetResult();
+        CommandReply reply = await call!.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        reply.Allowed.ShouldBeFalse();
+        _servers.Refusals.ShouldBe([ConnectionCodes.NotAllowed]);
+        _servers.Sent.ShouldBeEmpty();
     }
 
     // --- AC-10: a tool on Allow that changed

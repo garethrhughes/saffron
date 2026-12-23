@@ -183,6 +183,7 @@ public sealed class ToolRowTests : IDisposable
     [Theory]
     [InlineData(ToolKind.File, "Color.Ok")]
     [InlineData(ToolKind.Command, "Color.Warn")]
+    [InlineData(ToolKind.Connection, "Color.Warn")]
     [InlineData(ToolKind.Other, "Color.TextSecondary")]
     public void The_names_colour_comes_from_the_kind_never_the_name(ToolKind kind, string role)
     {

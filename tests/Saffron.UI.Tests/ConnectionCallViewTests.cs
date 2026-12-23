@@ -115,8 +115,18 @@ public sealed class ConnectionCallViewTests : IDisposable
         string longest = new('a', 64 * 1024);
 
         Tree(Bound(Card(input: longest))).OfType<SelectableLabel>().First().Text.ShouldBe(longest);
-        Card(input: longest).Note.ShouldStartWith("The input to mail, send is 65,536 characters long. Read all of it before you allow it.\n");
+        Card(input: longest).Note.ShouldStartWith("The input to mail, send is 65,536 characters on 1 line. Read all of it before you allow it.\n");
         Card(input: new string('a', 2000)).Note.ShouldNotContain("characters");
+        Card(input: "a\n" + new string('b', 1000) + "\n" + new string('c', 998)).Note.ShouldStartWith("The input to mail, send is 2,001 characters on 3 lines. Read all of it before you allow it.\n");
+    }
+
+    /// <summary>Code review of 8864107b (U17): in a project's workflow, where the card offers nothing that lasts, the length is still said.</summary>
+    [Fact]
+    public void A_long_inputs_length_is_drawn_on_a_card_that_offers_no_allowance()
+    {
+        Label note = Part<Label>(Bound(Card(thread: false, input: new string('a', 2001))), TranscriptRowTemplate.CardAllowanceId);
+
+        (note.Text, note.IsVisible).ShouldBe(("The input to mail, send is 2,001 characters on 1 line. Read all of it before you allow it.", true));
     }
 
     /// <summary>Security, M-1: the server's words are in a box of their own under Saffron's line, as text, and whole.</summary>
@@ -320,6 +330,7 @@ public sealed class ConnectionCallViewTests : IDisposable
         await _harness.Ui.RunAsync(() => remove.ExecuteAsync(null));
 
         _harness.World.Threads.WithdrawnTools.ShouldBe([(id, send)]);
+        _harness.Ui.Run(() => thread.Composer.IsAllowanceListOpen).ShouldBeFalse();
         _harness.World.Threads.Withdrawn.ShouldBeEmpty();
     }
 

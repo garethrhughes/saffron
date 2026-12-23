@@ -66,6 +66,15 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         return result;
     }
 
+    /// <inheritdoc cref="ServerRun.PlacesFree"/>
+    internal int PlacesFree(string id)
+    {
+        lock (_gate)
+        {
+            return _runs[id].PlacesFree;
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         ServerRun[] runs;
