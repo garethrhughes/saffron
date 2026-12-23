@@ -107,13 +107,19 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>Feature 0039, AC-10: "Allow from now on", for a tool on Allow that has changed.</summary>
     public bool OffersAcceptTool => Card.Connection is { OffersAccept: true };
 
-    /// <summary>From here on an input may start above the window, so the lines by the buttons say how long it is.</summary>
-    private const int LongInputCharacters = 2_000;
+    /// <summary>Security, M-1: how the server describes a tool that is accepted here, in its own words; null when nothing is accepted.</summary>
+    public string? Description => Card.Connection?.Description;
 
-    /// <summary>The lines over the buttons: how long a long input is, and what each lasting answer gives. Empty when there is nothing to say.</summary>
+    public bool DescriptionIsCut => Card.Connection is { DescriptionIsCut: true };
+
+    /// <summary>From here on a text may start above the window, so the lines by the buttons say how long it is.</summary>
+    private const int LongCharacters = 2_000;
+
+    /// <summary>The lines over the buttons: how long a long input or description is, and what each lasting answer gives. Empty when there is nothing to say.</summary>
     public string Note => Card.Connection is null ? AllowanceSentence : string.Join('\n', new[]
     {
-        Card.Input.Length > LongInputCharacters ? RunSentences.LongInput(Card.Input.Length) : null,
+        Card.Input.Length > LongCharacters ? RunSentences.LongInput(Card.Input.Length) : null,
+        Description is { Length: > LongCharacters } description ? RunSentences.LongDescription(description.Length) : null,
         OffersAcceptTool ? RunSentences.ToolFromNowOnGives : null,
         OffersToolInThread ? RunSentences.ToolInThreadGives : null,
     }.OfType<string>());

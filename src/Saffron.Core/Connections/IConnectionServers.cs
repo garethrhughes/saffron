@@ -55,7 +55,20 @@ public sealed record ConnectionOffer(string Id, IReadOnlyList<ConnectionTool> To
 /// This definition from this start of the server: what an approval is for, and what a call must give back. Opaque. It does not outlive the
 /// server.
 /// </param>
-public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version);
+public sealed record ConnectionTool(string Connection, string Tool, string OfferedName, string Description, JsonElement InputSchema, string Definition, string Version)
+{
+    /// <summary>The server's own text as it came, hidden characters included: for the user, on a card. <see cref="Description"/> is what the model gets.</summary>
+    public string ServerDescription { get => field ?? Description; init; }
+
+    /// <summary>The server's description was longer than is kept.</summary>
+    public bool DescriptionIsCut { get; init; }
+
+    /// <summary>A digest of the whole description; with <see cref="SchemaDigest"/> it tells which part of a tool changed. <see cref="Definition"/> alone says whether it did.</summary>
+    public string DescriptionDigest { get; init; } = string.Empty;
+
+    /// <summary>A digest of the schema: what the tool takes.</summary>
+    public string SchemaDigest { get; init; } = string.Empty;
+}
 
 public abstract record ConnectionCallResult;
 

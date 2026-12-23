@@ -106,6 +106,42 @@ public sealed class ServerMessagesTests
         return ServerMessages.Page(document.RootElement, 1, definedBy).ShouldNotBeNull().Tools.ShouldHaveSingleItem().Definition;
     }
 
+    /// <summary>Security, L-2: a name is drawn beside Saffron's own words and is a key in the user's file, so only plain ones are offered.</summary>
+    [Theory]
+    [InlineData("a", true)]
+    [InlineData("Send_mail-2/v1.0", true)]
+    [InlineData("a b", false)]
+    [InlineData("find: allowed", false)]
+    [InlineData("n\u00F6tes", false)]
+    [InlineData("find\u200B", false)]
+    [InlineData("find\n", false)]
+    [InlineData("\u0430ppend", false)]
+    public void Only_a_tool_with_a_plain_name_is_offered(string name, bool offered)
+    {
+        ToolPage page = PageOf(new { name, inputSchema = new { type = "object" } });
+
+        (page.Tools.Count, page.LeftOut).ShouldBe(offered ? (1, 0) : (0, 1));
+    }
+
+    /// <summary>Security, M-1: what changed can be told apart, also past the cut of a long description.</summary>
+    [Fact]
+    public void A_description_and_what_a_tool_takes_have_digests_of_their_own()
+    {
+        ReadTool one = Read(new string('d', 4096) + "1", "object");
+        ReadTool described = Read(new string('d', 4096) + "2", "object");
+        ReadTool takes = Read(new string('d', 4096) + "1", "string");
+
+        (described.DescriptionDigest == one.DescriptionDigest, described.SchemaDigest == one.SchemaDigest).ShouldBe((false, true));
+        (takes.DescriptionDigest == one.DescriptionDigest, takes.SchemaDigest == one.SchemaDigest).ShouldBe((true, false));
+        (one.Description, one.DescriptionIsCut).ShouldBe((new string('d', 4096), true));
+        Read(new string('d', 4096), "object").DescriptionIsCut.ShouldBeFalse();
+
+        static ReadTool Read(string description, string type) => PageOf(new { name = "find", description, inputSchema = new { type } }).Tools.ShouldHaveSingleItem();
+    }
+
+    private static ToolPage PageOf(object tool) =>
+        ServerMessages.Page(JsonSerializer.SerializeToElement(new { tools = new[] { tool } }), 1, "by").ShouldNotBeNull();
+
     private static ConnectionAnswer? Answer(string json)
     {
         using JsonDocument document = JsonDocument.Parse(json);

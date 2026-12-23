@@ -1,6 +1,6 @@
 {
   "frame": "The card for a connection's tool at the minimum window (no frame)",
-  "note": "Feature 0039, on the waiting-connection fixture: a REGRESSION GUARD written from the build as DQ-303 to DQ-307 stand provisionally, not a designer frame. The connection and the tool a line each under the title, then the input's box, what each lasting answer gives, and the four buttons. Every y is judged from the names' top (anchor), as the transcript above sets the card's own y.",
+  "note": "Feature 0039, on the waiting-connection fixture: a REGRESSION GUARD written from the build as DQ-303 to DQ-308 stand provisionally, not a designer frame. The connection and the tool a line each under the title, then the input's box, the server's description in one of its own, what each lasting answer gives, and the four buttons. Every y is judged from the names' top (anchor), as the transcript above sets the card's own y.",
   "elements": [
     {
       "id": "span:card-connection",
@@ -28,6 +28,14 @@
     },
     {
       "id": "span:card-allowance",
+      "anchor": "span:card-connection"
+    },
+    {
+      "id": "span:card-description-lead",
+      "anchor": "span:card-connection"
+    },
+    {
+      "id": "div:card-description",
       "anchor": "span:card-connection"
     }
   ]

@@ -19,7 +19,7 @@
    "tag": "button",
    "label": "Allow once",
    "x": 343,
-   "y": 511.3,
+   "y": 584.3,
    "w": 93,
    "h": 32
   },
@@ -27,7 +27,7 @@
    "tag": "button",
    "label": "Allow from now on",
    "x": 444,
-   "y": 511.3,
+   "y": 584.3,
    "w": 139,
    "h": 32
   },
@@ -35,7 +35,7 @@
    "tag": "button",
    "label": "Allow this tool in this thread",
    "x": 591,
-   "y": 511.3,
+   "y": 584.3,
    "w": 197,
    "h": 32
   },
@@ -43,13 +43,29 @@
    "tag": "button",
    "label": "Deny",
    "x": 796,
-   "y": 511.3,
+   "y": 584.3,
    "w": 58,
    "h": 32
   },
   {
    "tag": "span",
    "label": "card-allowance",
+   "x": 343,
+   "y": 539.3,
+   "w": 1058,
+   "h": 35
+  },
+  {
+   "tag": "span",
+   "label": "card-description-lead",
+   "x": 343,
+   "y": 438.3,
+   "w": 1058,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "card-description",
    "x": 343,
    "y": 466.3,
    "w": 1058,

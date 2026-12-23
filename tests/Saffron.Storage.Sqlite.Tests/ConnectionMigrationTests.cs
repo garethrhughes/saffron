@@ -33,14 +33,14 @@ public sealed class ConnectionMigrationTests : IAsyncDisposable
     {
         await using (SqliteThreadStore first = await _fixture.OpenAsync())
         {
-            await WriteAsync(first, new KeepConnectionDefinition(new(Find, "run", "one"), At), new KeepConnectionDefinition(new(Send, "run", "one"), At));
-            await WriteAsync(first, new KeepConnectionDefinition(new(Find, "run2", "two"), At), new ForgetConnectionDefinition(Send));
+            await WriteAsync(first, new KeepConnectionDefinition(new(Find, "run", "one", "d1", "s1"), At), new KeepConnectionDefinition(new(Send, "run", "one", "d1", "s1"), At));
+            await WriteAsync(first, new KeepConnectionDefinition(new(Find, "run2", "two", "d2", "s2"), At), new ForgetConnectionDefinition(Send));
         }
 
         SqliteThreadStore again = _fixture.Create();
         (await again.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
 
-        (await again.ReadConnectionDefinitionsAsync(Token)).ShouldBe([new(Find, "run2", "two")]);
+        (await again.ReadConnectionDefinitionsAsync(Token)).ShouldBe([new(Find, "run2", "two", "d2", "s2")]);
     }
 
     [Fact]

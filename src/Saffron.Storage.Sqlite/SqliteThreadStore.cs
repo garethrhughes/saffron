@@ -291,8 +291,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
 
     public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
         ReadRows(
-            "SELECT connection, tool, runs_as, definition FROM connection_definition ORDER BY connection, tool", threadId: null,
-            reader => new KeptConnectionDefinition(new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2), reader.GetString(3)), cancellationToken);
+            "SELECT connection, tool, runs_as, definition, description, schema FROM connection_definition ORDER BY connection, tool", threadId: null,
+            reader => new KeptConnectionDefinition(new ConnectionToolKey(reader.GetString(0), reader.GetString(1)), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5)), cancellationToken);
 
     public Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken) =>
         ReadRows(
@@ -1245,8 +1245,8 @@ public sealed partial class SqliteThreadStore : IThreadStore
             case KeepConnectionDefinition { Kept: var kept } keep:
                 Execute(
                     transaction,
-                    "INSERT INTO connection_definition (connection, tool, runs_as, definition, kept_at) VALUES ($a, $b, $c, $d, $e) ON CONFLICT (connection, tool) DO UPDATE SET runs_as = excluded.runs_as, definition = excluded.definition, kept_at = excluded.kept_at",
-                    kept.Key.Connection, kept.Key.Tool, kept.RunsAs, kept.Definition, keep.At.ToUnixTimeMilliseconds());
+                    "INSERT INTO connection_definition (connection, tool, runs_as, definition, description, schema, kept_at) VALUES ($a, $b, $c, $d, $e, $f, $g) ON CONFLICT (connection, tool) DO UPDATE SET runs_as = excluded.runs_as, definition = excluded.definition, description = excluded.description, schema = excluded.schema, kept_at = excluded.kept_at",
+                    kept.Key.Connection, kept.Key.Tool, kept.RunsAs, kept.Definition, kept.Description, kept.Schema, keep.At.ToUnixTimeMilliseconds());
                 break;
             case ForgetConnectionDefinition { Key: var gone }:
                 Execute(transaction, "DELETE FROM connection_definition WHERE connection = $a AND tool = $b", gone.Connection, gone.Tool);

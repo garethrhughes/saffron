@@ -11,7 +11,7 @@
    "tag": "span",
    "label": "card-connection",
    "x": 343,
-   "y": 226.3,
+   "y": 117.3,
    "w": 578,
    "h": 35
   },
@@ -51,9 +51,25 @@
    "tag": "span",
    "label": "card-allowance",
    "x": 343,
-   "y": 397.3,
+   "y": 379.3,
    "w": 578,
-   "h": 35
+   "h": 53
+  },
+  {
+   "tag": "span",
+   "label": "card-description-lead",
+   "x": 343,
+   "y": 243.3,
+   "w": 578,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "card-description",
+   "x": 343,
+   "y": 271.3,
+   "w": 578,
+   "h": 53
   }
  ]
 }

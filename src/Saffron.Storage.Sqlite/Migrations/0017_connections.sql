@@ -2,13 +2,16 @@
 -- server's text. An applied script is never edited.
 
 -- AC-10: how a tool was described when it was first seen on Allow, or as the user accepted it since. runs_as is a digest of the
--- connection's command: with another command the tool is seen for the first time again.
+-- connection's command: with another command the tool is seen for the first time again. description and schema are digests of those
+-- parts of the definition, so the user can be told which of them changed.
 CREATE TABLE connection_definition (
-    connection TEXT    NOT NULL,
-    tool       TEXT    NOT NULL,
-    runs_as    TEXT    NOT NULL,
-    definition TEXT    NOT NULL,
-    kept_at    INTEGER NOT NULL,
+    connection  TEXT    NOT NULL,
+    tool        TEXT    NOT NULL,
+    runs_as     TEXT    NOT NULL,
+    definition  TEXT    NOT NULL,
+    description TEXT    NOT NULL,
+    schema      TEXT    NOT NULL,
+    kept_at     INTEGER NOT NULL,
     PRIMARY KEY (connection, tool)
 ) STRICT, WITHOUT ROWID;
 

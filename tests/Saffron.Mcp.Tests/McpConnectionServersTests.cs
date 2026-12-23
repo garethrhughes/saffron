@@ -639,6 +639,8 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         offer.Tools.Select(tool => tool.Tool).ShouldBe(["good", "send.mail"]);
         offer.Tools[0].Description.ShouldBe(new string('d', 4096));
         offer.Tools[0].InputSchema.GetRawText().ShouldBe("""{"type":"object","properties":{"q":{"type":"string"}}}""");
+        offer.Tools.SelectMany(tool => new[] { tool.Definition, tool.DescriptionDigest, tool.SchemaDigest }).Where(digest => digest.Length > 0).Distinct().Count().ShouldBe(6);
+        offer.Tools.Select(tool => tool.DescriptionIsCut).ShouldBe([true, false]);
         offer.Tools[1].OfferedName.ShouldBe(ConnectionToolNames.For("notes", "send.mail"));
     }
 

@@ -87,7 +87,7 @@ connections:
 - **AC-19** The row shows the connection, the tool and whether it worked; opened, the input and result, both shown as text.
 
 **Secrets and logs**
-- **AC-20** The log holds a number for the connection, a code, sizes and times: no id, tool name, input, result, command or error text. The
+- **AC-20** The log holds a code, sizes and times, and a number for the connection where the server is spoken to (event 9011; the engine's 1312 needs none): no id, tool name, input, result, command or error text. The
   library gets no logger. A mark put in each of these is looked for in every log.
 
 ## Streams
@@ -303,19 +303,25 @@ In a project's workflow every call asks, the card offers only Allow once and Den
   just before the call is sent. If either write fails, nothing is sent.
 - *Never twice* (AC-18): that row goes only when the server's answer has reached the agent, or when nothing was sent. If it stays (Stop, a time-out,
   a server that ended, a crash), the row in the thread says the call may have taken effect, and so does the card the tool's next call
-  asks with, until the user allows one. A code from a call that was sent is never told as "nothing was sent", unless the server itself
+  asks with, until the user allows one (owner, 2026-12-23: "Ask me"). A code from a call that was sent is never told as "nothing was sent", unless the server itself
   answered with an error. A call id is served once in a turn.
 - *A changed tool* (AC-10): how a tool on Allow was described when first seen is kept as a digest in Saffron's database (`connection_definition`),
-  never in the user's file. When it differs, the card says so and has one more button, **Allow from now on**, which keeps the new
-  description for every thread. Allow once doesn't. With another command, or once taken off Allow, a tool starts again.
+  never in the user's file. When it differs, the card says which changed, the description, what the tool takes, or both,
+  shows the server's description as it is now and as the server's words, and has one more button, **Allow from now on** (kept by the owner,
+  2026-12-23, "Keep the button"), which accepts exactly the tool the card showed, for every thread. A tool that changed again meanwhile asks
+  again. Allow once doesn't accept it. The description is on the card only: a card doesn't outlive Saffron, so nothing stores it. With another command, or once taken off Allow, a tool starts again.
 - *A thread's allowance* (AC-8) is in the list under Ask before commands with Remove. It ends when the tool or its connection changes or is gone.
 - *What the user sees:* the card has the connection, the tool and the whole input, hidden characters as codes. From 2,000 characters on it says how long
   the input is, by the buttons. The row opens to the input and the server's answer, as text. The agent gets the answer in a fence it can't close.
 - *Rows* are made from what Saffron was asked, not from the CLI's copy. A call the bridge refused by itself has a row too.
 - *Deleting:* a thread's inputs, answers, allowances and marks go with it. What is kept of a deleted connection goes when Saffron next
-  starts and the file has no problem, not at once: an editor can leave the file empty for a moment while it saves.
-- *Logs:* code, sizes and times (1312, 1314). A request's and an allowance's rows in the event log say `connection_tool`, never which. Unlike AC-20's
-  words, a call's line has no number for the connection.
+  starts with a file that has no problem, not at once: an editor can leave the file empty for a moment while it saves.
+- *Logs:* code, sizes and times (1312, 1314). A request's and an allowance's rows in the event log say `connection_tool`, never which.
+
+**After security's review of stream C** (622752d1, REQUIRES CHANGES): the description on the card (M-1); a server's error in the row begins with
+"The server says:" (L-1); only tools named with `A-Z a-z 0-9 _ - . /` are offered, the others are counted as left out (L-2). The CLI gives the
+model an answer of 30,000 characters whole, of any kind: it cuts past 50,000 characters, and reckons tokens as a quarter of the characters
+against a limit of 25,000 (2.1.355, `InstalledCliToolsTests`).
 
 **Known limits:** a server that says it did something and did not, or the other way round, is believed. A tool that changed its behaviour but not its description is not noticed. If
 Saffron dies between a server's answer and the write of it, the tool asks once more than it needs to.
@@ -324,7 +330,8 @@ Saffron dies between a server's answer and the write of it, the tool asks once m
 DQ-297 the sentence before an answer's fence; DQ-298 "Cut off. It may have taken effect."; DQ-299 "The server answered, but the agent didn't get it.";
 DQ-300 to DQ-302 what the agent is told of an input too long, a call cut off and a call id used twice; DQ-303 the card's title, names and input;
 DQ-304 "Allow this tool in this thread"; DQ-305 "Allow from now on"; DQ-306 the line on a long input; DQ-307 the row's name "Tool", "Input",
-"Result" and "Cut here. There was more." No frame shows any of it; the guards `ConnectionApproval` and `ConnectionApprovalMinimum` hold the build's own boxes.
+"Result" and "Cut here. There was more."; DQ-308 "The server describes it as:" and the lines about that description; DQ-309 "The server says:"
+before a server's own error in the row. No frame shows any of it; the guards `ConnectionApproval` and `ConnectionApprovalMinimum` hold the build's own boxes.
 
 **Not proven:** a real model using a connection. The live scenarios S6a-1 to S6a-3 (`PHASES=connections`) wait for the owner's login.
 
@@ -342,5 +349,6 @@ DQ-304 "Allow this tool in this thread"; DQ-305 "Allow from now on"; DQ-306 the 
 
 ## Risks
 
-R-092 (a server runs as the user): accepted by the owner, 2026-12-23. R-093 (a server's text can steer an agent): open, for the owner after
-infosec's review.
+R-092 (a server runs as the user): accepted by the owner, 2026-12-23. R-093 (a server's text can steer an agent): accepted by the owner, 2026-12-23
+("Accept"), with the advice to keep tools that write files, run commands or send things on Ask me. The card says so of Allow this tool in
+this thread; **6b's screen has to say it beside the switches**.

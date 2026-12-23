@@ -3,6 +3,9 @@ using Saffron.Core.Storage;
 
 namespace Saffron.Core.Connections;
 
+/// <summary>How a tool on Allow differs from when it was first seen so. Both false when it differs in neither way.</summary>
+internal sealed record ConnectionToolChange(bool Description, bool Schema);
+
 /// <summary>
 /// How each tool on Allow was described when it was first seen so, or as the user accepted it since (feature 0039, AC-10), in Saffron's own
 /// database: never in the user's file. With another command its connection is another program, and what is there then is the first again.
@@ -28,9 +31,9 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
         },
         cancellationToken);
 
-    /// <summary>Whether <paramref name="tool"/>, on Allow, is described as it was. One not seen before is seen now, and kept before this answers.</summary>
+    /// <summary>How <paramref name="tool"/>, on Allow, differs from what is kept of it; null when it does not. One not seen before is seen now, and kept before this answers.</summary>
     /// <param name="connection">The connection as it is in the file, whose command is the one the tool was offered by.</param>
-    public Task<bool> IsAsSeenAsync(ConnectionDefinition connection, ConnectionTool tool, CancellationToken cancellationToken) => AloneAsync(
+    public Task<ConnectionToolChange?> ChangeAsync(ConnectionDefinition connection, ConnectionTool tool, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
             if (FirstSeen(connection, tool) is WriteOp first)
@@ -38,7 +41,10 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
                 await WriteAsync([first]).ConfigureAwait(false);
             }
 
-            return string.Equals(_kept[KeyOf(tool)].Definition, tool.Definition, StringComparison.Ordinal);
+            KeptConnectionDefinition kept = _kept[KeyOf(tool)];
+            return string.Equals(kept.Definition, tool.Definition, StringComparison.Ordinal)
+                ? null
+                : new ConnectionToolChange(!string.Equals(kept.Description, tool.DescriptionDigest, StringComparison.Ordinal), !string.Equals(kept.Schema, tool.SchemaDigest, StringComparison.Ordinal));
         },
         cancellationToken);
 
@@ -56,12 +62,15 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
 
     public static ConnectionToolKey KeyOf(ConnectionTool tool) => new(tool.Connection, tool.Tool);
 
+    /// <summary>What is kept of <paramref name="tool"/> as it is now.</summary>
+    public static KeptConnectionDefinition Kept(ConnectionTool tool, string runsAs) => new(KeyOf(tool), runsAs, tool.Definition, tool.DescriptionDigest, tool.SchemaDigest);
+
     private KeepConnectionDefinition? FirstSeen(ConnectionDefinition connection, ConnectionTool tool)
     {
         string runsAs = connection.RunsAsDigest();
         return _kept.TryGetValue(KeyOf(tool), out KeptConnectionDefinition? kept) && string.Equals(kept.RunsAs, runsAs, StringComparison.Ordinal)
             ? null
-            : new KeepConnectionDefinition(new KeptConnectionDefinition(KeyOf(tool), runsAs, tool.Definition), time.GetUtcNow());
+            : new KeepConnectionDefinition(Kept(tool, runsAs), time.GetUtcNow());
     }
 
     /// <summary>What the store refuses is not kept here either.</summary>

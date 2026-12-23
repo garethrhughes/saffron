@@ -290,7 +290,17 @@ public sealed record ApprovalCard(
 /// The tool is on Allow but is described in another way than when it was first used so: <see cref="ApprovalAnswer.AlwaysAllow"/> accepts it as
 /// it is now (AC-10).
 /// </param>
-public sealed record ConnectionAsk(string Connection, string Tool, bool OffersThread, bool OffersAccept);
+public sealed record ConnectionAsk(string Connection, string Tool, bool OffersThread, bool OffersAccept)
+{
+    /// <summary>
+    /// With <see cref="OffersAccept"/>, how the server describes the tool now, which is what is accepted: the server's words, hidden characters
+    /// drawn as codes; empty when it gives none. Null when nothing is accepted. Never stored: a card does not outlive Saffron.
+    /// </summary>
+    public string? Description { get; init; }
+
+    /// <summary>The server's description was longer than Saffron keeps, for the agent too.</summary>
+    public bool DescriptionIsCut { get; init; }
+}
 
 /// <summary>
 /// Where a workflow's <c>run</c> step's command came from (feature 0016, section 6; infosec L-1, final review): the project's

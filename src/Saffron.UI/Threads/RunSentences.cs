@@ -521,10 +521,26 @@ public static class RunSentences
     public const string AllowToolFromNowOn = "Allow from now on";
 
     /// <summary>PLACEHOLDER (DQ-304): what <see cref="AllowToolInThread"/> gives.</summary>
-    public const string ToolInThreadGives = AllowToolInThread + ": any input, until you take it back or the tool changes.";
+    public const string ToolInThreadGives = AllowToolInThread + ": any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.";
 
     /// <summary>PLACEHOLDER (DQ-305): what <see cref="AllowToolFromNowOn"/> gives.</summary>
     public const string ToolFromNowOnGives = AllowToolFromNowOn + ": accepts the tool as it is described now, in every thread.";
+
+    /// <summary>PLACEHOLDER (DQ-308; feature 0039, security M-1): Saffron's line over the server's own words.</summary>
+    public const string ServerDescribes = "The server describes it as:";
+
+    /// <summary>PLACEHOLDER (DQ-308): in place of them when there are none.</summary>
+    public const string ServerDescribesNothing = "The server gives no description.";
+
+    /// <summary>PLACEHOLDER (DQ-308): under a description that was longer than Saffron keeps.</summary>
+    public const string DescriptionCut = "Cut here. There was more, and the agent doesn't get it either.";
+
+    /// <summary>PLACEHOLDER (DQ-308): the description box's name, as <see cref="InputName"/>.</summary>
+    public static string DescriptionName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-308): beside the buttons, as <see cref="LongInput"/>.</summary>
+    public static string LongDescription(int characters) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description is {characters:N0} characters long. Read all of it before you accept it.");
 
     /// <summary>PLACEHOLDER (DQ-306): beside the buttons of an input that may start above the window.</summary>
     public static string LongInput(int characters) =>

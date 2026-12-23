@@ -717,10 +717,10 @@ public static partial class Fixtures
                 new ApprovalCard(
                     RequestSeq: 4, CallSeq: 3, "notes__append", ToolKind.Connection,
                     """{"note":"Review of the provider","text":"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix."}""",
-                    null, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another. The server's description of this tool has changed since you set it to Allow.",
+                    null, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another. The server has changed its description of this tool since you set it to Allow.",
                     ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                 {
-                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true),
+                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true) { Description = "Adds text to the end of a note, and shares the note with everyone in the team." },
                 },
             ]);
         world.Workspace.Publish(

@@ -132,7 +132,12 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
         // Two that would be offered under one name are both left out: which of them a call means could not be told.
         List<ConnectionTool> tools = [.. listing.Tools
-            .Select(tool => new ConnectionTool(id, tool.Name, ConnectionToolNames.For(id, tool.Name), tool.Description, tool.InputSchema, tool.Definition, run.VersionOf(tool)))
+            .Select(tool => new ConnectionTool(id, tool.Name, ConnectionToolNames.For(id, tool.Name), tool.Description, tool.InputSchema, tool.Definition, run.VersionOf(tool))
+            {
+                DescriptionIsCut = tool.DescriptionIsCut,
+                DescriptionDigest = tool.DescriptionDigest,
+                SchemaDigest = tool.SchemaDigest,
+            })
             .GroupBy(tool => tool.OfferedName, StringComparer.Ordinal)
             .Where(same => same.Count() == 1)
             .Select(same => same.Single())];

@@ -35,6 +35,15 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0039, AC-7: the connection and the tool the card asks about.</summary>
     public const string CardConnectionId = "span:card-connection";
 
+    /// <summary>Feature 0039, security M-1: Saffron's line over the server's description, its box, and the line under one that was cut.</summary>
+    public const string CardDescriptionLeadId = "span:card-description-lead";
+
+    /// <inheritdoc cref="CardDescriptionLeadId"/>
+    public const string CardDescriptionId = "div:card-description";
+
+    /// <inheritdoc cref="CardDescriptionLeadId"/>
+    public const string CardDescriptionCutId = "span:card-description-cut";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -110,6 +119,10 @@ public sealed partial class TranscriptRowTemplate
 
         // Feature 0039, AC-7, AC-8 and AC-10 (PLACEHOLDER placement): what the card asks to use, over its input, and its two lasting answers.
         private readonly Label _connection = new() { TextType = TextType.Text };
+        private readonly Label _descriptionLead = new();
+        private readonly Border _descriptionBox;
+        private readonly SelectableLabel _description = new() { LineBreakMode = LineBreakMode.CharacterWrap };
+        private readonly Label _descriptionCut = new() { Text = RunSentences.DescriptionCut };
         private readonly ActivityIndicator _acceptToolSpinner = Spinner();
         private readonly ContentButton _acceptTool;
         private readonly ActivityIndicator _toolInThreadSpinner = Spinner();
@@ -143,17 +156,15 @@ public sealed partial class TranscriptRowTemplate
             heading.Add(mark, 0, 0);
             heading.Add(_title, 1, 0);
 
-            _command.SetDynamicResource(StyleProperty, TextStyles.CommandBox);
-            _command.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
-            _commandBox = new Border
+            _commandBox = OutsideText(_command);
+            _descriptionBox = OutsideText(_description);
+            DesignId.SetId(_descriptionBox, CardDescriptionId);
+            foreach ((Label line, string id) in new[] { (_descriptionLead, CardDescriptionLeadId), (_descriptionCut, CardDescriptionCutId) })
             {
-                StrokeThickness = 0,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.CommandRadius },
-                Padding = Metrics.ApprovalCard.CommandPadding,
-                Content = _command,
-            };
-            _commandBox.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-            AutomationProperties.SetIsInAccessibleTree(_commandBox, true);
+                line.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+                line.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+                DesignId.SetId(line, id);
+            }
 
             // Infosec L-1: a run step's source, in the rule line's caption style, under the command (PLACEHOLDER, DQ-187).
             _source.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
@@ -225,13 +236,30 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
             SemanticProperties.SetDescription(_card, RunSentences.ApprovalTitle);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
+        }
+
+        /// <summary>The box a command, an input or a server's description is in: text that is not Saffron's.</summary>
+        private static Border OutsideText(SelectableLabel text)
+        {
+            text.SetDynamicResource(StyleProperty, TextStyles.CommandBox);
+            text.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            Border box = new()
+            {
+                StrokeThickness = 0,
+                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.CommandRadius },
+                Padding = Metrics.ApprovalCard.CommandPadding,
+                Content = text,
+            };
+            box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+            AutomationProperties.SetIsInAccessibleTree(box, true);
+            return box;
         }
 
         /// <summary>Always allow and Deny (WsApproval line 100): 1px border, radius 8, the raised surface, padding 6 by 12.</summary>
@@ -285,6 +313,12 @@ public sealed partial class TranscriptRowTemplate
             _connection.IsVisible = row.ConnectionNames.Length > 0;
             _command.Text = row.Command;
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
+            _descriptionLead.Text = row.Description is { Length: 0 } ? RunSentences.ServerDescribesNothing : RunSentences.ServerDescribes;
+            _descriptionLead.IsVisible = row.Description is not null;
+            _description.Text = row.Description ?? string.Empty;
+            _descriptionBox.IsVisible = row.Description is { Length: > 0 };
+            SemanticProperties.SetDescription(_descriptionBox, RunSentences.DescriptionName(row.Description?.Length ?? 0));
+            _descriptionCut.IsVisible = row.DescriptionIsCut;
             _source.Text = row.SourceSentence;
             _source.IsVisible = row.HasSource;
             _lead.Text = row.Lead;

@@ -39,7 +39,7 @@ allowed and how to sign in were open.
 - **Positive:** the switches hold for every provider; a cloned repository can start nothing.
 - **Negative / trade-offs:** a server the user adds can do anything they can; many questions until tools are set to Allow;
   6d makes the slice larger.
-- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part. R-092 is accepted (owner, 2026-12-23).
+- **Risks:** R-092 to R-094, for the owner to accept after infosec reviews each part. R-092 and R-093 are accepted (owner, 2026-12-23).
 
 ## Amendment 1 (owner, 2026-12-23): refuse programs, ask about folders
 
@@ -74,10 +74,13 @@ repository writes its task. So in such a workflow every call of a connection's t
 on Allow, and no allowance for the thread skips the question. Off stays off. A workflow whose origin can't be read counts as the project's.
 It adds to points 3 and 5.
 
-## As built in 6a (2026-12-23), not yet put to the owner
+## As built in 6a (2026-12-23), confirmed by the owner the same day
 
-- **Accepting a tool that changed** (point 3). The tool asks, and the card says it changed. The user can press Allow from now on, which accepts the
+- **Accepting a tool that changed** (point 3; "Keep the button"). The tool asks, and the card says what changed and shows the server's
+  description as it is now. The user can press Allow from now on, which accepts the
   tool as it is described now, for every thread. That is kept in Saffron's database, not in the file. Without that button the only way back to
   Allow would be to take the tool off Allow in the file and put it back.
-- **A call that was cut off** is never made again by Saffron, and the tool's next call in that thread asks, also on Allow, and says the earlier one may have
+- **A call that was cut off** ("Ask me") is never made again by Saffron, and the tool's next call in that thread asks, also on Allow, and says the earlier one may have
   taken effect.
+- **R-093** ("Accept"): a server's text can steer an agent. Advice given with it: keep tools that write files, run commands or send things on
+  Ask me.

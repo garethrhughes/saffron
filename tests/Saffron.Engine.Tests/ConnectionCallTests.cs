@@ -582,6 +582,80 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _servers.Sent.Count.ShouldBe(5);
     }
 
+    /// <summary>
+    /// Security, M-1: the card that offers to accept a changed tool shows what is accepted, in the server's words and with nothing hidden, and
+    /// says which part changed as far as that is known.
+    /// </summary>
+    [Theory]
+    [InlineData("described", "takes", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.")]
+    [InlineData("described", "takes", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow. Its description is the same.")]
+    [InlineData("described", "takes", "described 2", "takes 2", "The server has changed its description of this tool, and what it takes, since you set it to Allow.")]
+    [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.")]
+    public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says)
+    {
+        _servers.Offers["notes"] = new("notes", [Named("find") with { DescriptionDigest = description, SchemaDigest = schema }], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        await _fixture.RestartAsync();
+        _servers.Offers["notes"] = new(
+            "notes", [Named("find") with { Description = "Finds\na note\u200B", DescriptionIsCut = true, Definition = "another", DescriptionDigest = descriptionNow, SchemaDigest = schemaNow }], null);
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+
+        view.Approval!.RuleSentence.ShouldBe(says);
+        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = "Finds\na note\\u{200B}", DescriptionIsCut = true });
+    }
+
+    [Fact]
+    public async Task A_card_that_accepts_nothing_shows_no_description()
+    {
+        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "Finds a note" }], null);
+        await StartAsync("ask");
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+
+        view.Approval!.Connection!.Description.ShouldBeNull();
+    }
+
+    /// <summary>What is accepted is what the card showed: a tool that changed again while it was open asks again, with the newer description.</summary>
+    [Fact]
+    public async Task A_tool_that_changed_again_while_its_card_was_open_asks_again()
+    {
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "second", Definition = "another" }], null);
+        await using (ThreadView second = await WaitingAsync(Turn(("c1", Find, "{}"))))
+        {
+            _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "third", Definition = "a third" }], null);
+            await AnswerAsync(second, ApprovalAnswer.AlwaysAllow);
+            await second.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.Column("SELECT definition FROM connection_definition").ShouldBe(["another"]);
+        await using ThreadView third = await WaitingAsync(Turn(("c1", Find, "{}")));
+        third.Approval!.Connection!.Description.ShouldBe("third");
+    }
+
+    /// <summary>The description is the server's text: it is on the card and to the model, and nowhere else.</summary>
+    [Fact]
+    public async Task A_changed_tools_description_is_kept_nowhere()
+    {
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "about " + Mark, Definition = "another", DescriptionDigest = "d", SchemaDigest = "s" }], null);
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        view.Approval!.Connection!.Description.ShouldBe("about " + Mark);
+        await AnswerAsync(view, ApprovalAnswer.AlwaysAllow);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _fixture.Notifier.Sent.ShouldNotBeEmpty();
+        _fixture.Notifier.Sent.ShouldNotContain(sent => sent.ToString()!.Contains(Mark, StringComparison.Ordinal));
+        _fixture.Column("SELECT description || schema FROM connection_definition").ShouldBe(["ds"]);
+        await _fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
+        _fixture.Column("SELECT count(*) FROM event WHERE payload_json LIKE '%" + Mark + "%'").ShouldBe(["0"]);
+    }
+
     /// <summary>AC-10: changing the connection in the file, or taking the tool off Allow and putting it back, starts again from what is there then.</summary>
     [Theory]
     [InlineData("command")]
@@ -651,7 +725,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         ThreadId thread = await RunAsync(Turn(("c1", Find, "{\"q\":\"a\u200Bb\"}")));
 
         ToolCallItem row = await RowAsync(thread);
-        (row.Status, row.Tail).ShouldBe((ToolCallStatus.Failed, "one\n[a](http://x)\\u{202E}\\u{001B}[2Ktwo\\u{000D}three"));
+        (row.Status, row.Tail).ShouldBe((ToolCallStatus.Failed, "The server says: one\n[a](http://x)\\u{202E}\\u{001B}[2Ktwo\\u{000D}three"));
         ToolOutput output = (await Threads.ReadToolOutputAsync(thread, row.Seq, Token)).ShouldNotBeNull();
         output.Lines.ShouldBe(["one", "[a](http://x)\\u{202E}\\u{001B}[2Ktwo\\u{000D}three"]);
         output.Input.ShouldBe(["{\"q\":\"a\\u{200B}b\"}"]);
@@ -730,9 +804,10 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _servers.Answer = new ConnectionCallFailed(code);
         await StartAsync("allow");
 
-        await RunAsync(Turn(("c1", Find, "{}")));
+        ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
 
         _replies.ShouldHaveSingleItem().Text.ShouldBe(ConnectionCodes.Sentence(code));
+        (await RowAsync(thread)).Tail.ShouldBe(ConnectionCodes.Sentence(code), "it is Saffron's own sentence, not the server's");
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
     }
 
@@ -825,7 +900,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         view.Approval!.RuleSentence.ShouldContain(MayHave);
         view.Approval.RuleSentence.ShouldContain("changed");
-        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true));
+        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = string.Empty });
     }
 
     // --- deletion, logs

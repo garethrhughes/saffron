@@ -56,16 +56,22 @@ public static class PermissionRules
     public const string ConnectionInputTooLong = "fixed:connection_input_too_long";
 
     /// <summary>The card's line for a connection's tool: every reason that holds, the weightiest first. Provisional, DQ-295 and DQ-296.</summary>
-    public static string ConnectionSentence(bool cutOff, bool changed, bool inProjectWorkflow) => (cutOff, changed) switch
+    internal static string ConnectionSentence(bool cutOff, Connections.ConnectionToolChange? changed, bool inProjectWorkflow) => (cutOff, changed) switch
     {
-        (true, true) => ConnectionCutOffSentence + " " + ConnectionChangedSentence,
-        (true, false) => ConnectionCutOffSentence,
-        (false, true) => ConnectionChangedSentence,
+        (true, not null) => ConnectionCutOffSentence + " " + ConnectionChangedSentence(changed),
+        (true, null) => ConnectionCutOffSentence,
+        (false, not null) => ConnectionChangedSentence(changed),
         _ => inProjectWorkflow ? "In a workflow from the project, a connection's tool asks every time." : "This connection's tool asks before it is used.",
     };
 
     private const string ConnectionCutOffSentence = "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.";
-    private const string ConnectionChangedSentence = "The server's description of this tool has changed since you set it to Allow.";
+    private static string ConnectionChangedSentence(Connections.ConnectionToolChange changed) => changed switch
+    {
+        { Description: true, Schema: true } => "The server has changed its description of this tool, and what it takes, since you set it to Allow.",
+        { Description: true } => "The server has changed its description of this tool since you set it to Allow.",
+        { Schema: true } => "The server has changed what this tool takes since you set it to Allow. Its description is the same.",
+        _ => "This tool has changed since you set it to Allow.",
+    };
 
     /// <summary>Feature 0039, AC-9: refused with one of the connections' own codes.</summary>
     public static string ConnectionRefused(string code) => "fixed:connection_" + code;

@@ -113,7 +113,7 @@ internal static partial class TurnConnections
             foreach (ConnectionTool listed in offer.Tools)
             {
                 // Its Definition stays: that of what the server said.
-                ConnectionTool tool = listed with { Description = Shown(listed.Description) };
+                ConnectionTool tool = listed with { Description = Shown(listed.Description), ServerDescription = listed.Description };
                 ConnectionSwitch set = connection.SwitchOf(tool.Tool);
                 if (set == ConnectionSwitch.Off)
                 {
