@@ -17,8 +17,11 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   no-offer    waiting-approval-no-offer: no Always allow is drawn
   connection  waiting-connection (feature 0039): the card for a connection's tool: its names, no tooltip over it, each button in order, Enter
               on Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
+  names       waiting-connection: every button's description is its name as it is now, the footer's says whether it is connected, and
+              neither an icon's button nor a heading shows its name as GTK's tooltip
   connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: each button is
-              reached with Tab and drawn inside the window, and Space on Deny answers
+              reached with Tab and drawn inside the window, Page Up from there draws the text's last line and then its first, and Space on
+              Deny, reached with Tab again, answers
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
 GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
@@ -51,6 +54,7 @@ ALLOW = "Allow once"
 ALWAYS = "Always allow this exact command"
 DENY = "Deny"
 COMPOSER = "Message this thread"
+FOOTER = "Anthropic, Claude token, connected. Open Providers"
 INSTALL = "npm install --save-dev msw"
 WAITING_ROW = f"Bash {INSTALL}, waiting for you"
 checks = []
@@ -276,6 +280,31 @@ def scenario_connection():
     check("Enter on it answers: the card goes", wait_for(lambda: named(in_thread, BUTTONS) is None))
 
 
+def button_names():
+    """Each button's name and description, as a screen reader gets them."""
+    return [(node.get_name() or "", node.get_description() or "") for node in walk()
+            if node.get_role_name() in BUTTONS and node.get_state_set().contains(Atspi.StateType.SHOWING)]
+
+
+def scenario_names():
+    time.sleep(1.0)
+    said = record["buttons"] = button_names()
+    footer = [pair for pair in said if pair[0].endswith("Open Providers")]
+    check("the footer says that it is connected", footer == [(FOOTER, FOOTER)], footer)
+    check("no button's description is another text than its name", [pair for pair in said if pair[1] not in ("", pair[0])] == [], [pair for pair in said if pair[1] not in ("", pair[0])])
+    check("an icon's button has no tooltip of GTK's beside the one Saffron draws", not tooltip_over("More", BUTTONS))
+    row = "Tool notes \u00b7 append, interrupted"
+    tab_to(row)
+    xinput.key("Return")
+    opened = f"{row}, input and result shown"
+    check("a button's description follows its name", wait_for(lambda: (opened, opened) in button_names()), [pair for pair in button_names() if pair[0].startswith(row)])
+    check("Tab reaches Agents and skills", tab_to("Agents and skills") >= 0)
+    xinput.key("Return")
+    heading = lambda: next((node.get_name() for node in walk() if node.get_role_name() == "heading" and re.fullmatch(r"Agents, \d+", node.get_description() or "")), None)
+    check("the agents' heading is read", wait_for(lambda: heading() is not None))
+    check("no tooltip lies over a heading", not tooltip_over(heading(), ("heading",)))
+
+
 def inside_window(name):
     """Whether the named button is drawn whole inside the window (AT-SPI's box, in the window's own coordinates)."""
     window = next(node for node in walk() if node.get_role_name() in ("frame", "window"))
@@ -283,6 +312,37 @@ def inside_window(name):
     box = next(node for node in walk() if node.get_name() == name and node.get_role_name() in BUTTONS).get_extents(Atspi.CoordType.WINDOW)
     record.setdefault("boxes", {})[name] = [box.x, box.y, box.width, box.height, size.width, size.height]
     return box.height > 0 and box.y >= 0 and box.y + box.height <= size.height and box.x >= 0 and box.x + box.width <= size.width
+
+
+def line_on_screen(last):
+    """Whether the first or last line of the server's long text is whole in the window and drawn there: its box, and ink in the picture of it."""
+    window = next(node for node in walk() if node.get_role_name() in ("frame", "window")).get_extents(Atspi.CoordType.WINDOW)
+    node = next(node for node in walk() if node.get_role_name() == "label" and (node.get_name() or "").startswith('{\n  "type"'))
+    text = node.get_extents(Atspi.CoordType.WINDOW)
+    height = text.height // (node.get_name().count("\n") + 1)
+    y = text.y + text.height - height if last else text.y
+    record.setdefault("lines", []).append([text.x, text.y, text.width, text.height, y, height])
+    above = next(node for node in walk() if node.get_name() == "More" and node.get_role_name() in BUTTONS).get_extents(Atspi.CoordType.WINDOW)
+    below = next(node for node in walk() if node.get_name() == COMPOSER).get_extents(Atspi.CoordType.WINDOW)
+    if height < 10 or y < above.y + above.height or y + height > min(below.y, window.height):
+        return False
+    path = f"{OUT}/line-{'last' if last else 'first'}.png"
+    xinput.capture(path)
+    left, top = corner()
+
+    # The line is one bracket, at the left.
+    crop = f"crop=20:{height}:{left + text.x}:{top + y},format=gray"
+    grey = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", crop, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    record["lines"][-1] += [min(grey), max(grey)]
+    return max(grey) - min(grey) > 60
+
+
+def page_up_to(last, limit):
+    for presses in range(limit):
+        if line_on_screen(last):
+            return presses
+        xinput.key("Prior")
+    return -1
 
 
 def scenario_connection_long():
@@ -293,6 +353,13 @@ def scenario_connection_long():
         check(f"Tab reaches {name}", tab_to(name) >= 0, focused_name())
         time.sleep(0.5)
         check(f"{name} is in the window", inside_window(name), record["boxes"][name])
+    check("Page Up from the buttons shows the last line of the server's text", page_up_to(last=True, limit=5) >= 0, record["lines"][-3:])
+    check("Page Up goes on to the first line", page_up_to(last=False, limit=600) >= 0, record["lines"][-3:])
+    xinput.capture(f"{OUT}/first.png")
+    xinput.key("Tab")
+    check("Tab goes round to Deny again", tab_to(DENY) >= 0, focused_name())
+    time.sleep(0.5)
+    check("Deny is in the window again", inside_window(DENY), record["boxes"][DENY])
     xinput.capture(f"{OUT}/deny.png")
     xinput.key(" ")
     check("Space on Deny answers: the card goes", wait_for(lambda: named(accept, BUTTONS) is None))
@@ -301,7 +368,7 @@ def scenario_connection_long():
 SCENARIOS = {
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
     "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
-    "connection-long": scenario_connection_long,
+    "connection-long": scenario_connection_long, "names": scenario_names,
 }
 
 Atspi.init()

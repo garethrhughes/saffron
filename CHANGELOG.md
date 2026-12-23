@@ -83,6 +83,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A screen reader gets a button's name as it is now.** On Linux, a button's description stayed as it was when the button was made, so it could be empty or out of date. The row at the foot of the side panel now also says that you are connected, not by colour alone.
 - **No tooltip over a card's words.** Resting the pointer on an approval card, a box or a row no longer covers it with a tooltip that repeats its name. A tooltip that says more, such as a cut command's whole text, still shows. Screen readers get the same names.
 - **A message to a waiting step gives it its round.** In a workflow loop, a message sent when a step had not begun, or had failed before its agent got the round, went to an agent that keeps its session without that round's values. They now go first, then your words, as with Retry.
 - **A retried review counts only for the files it saw.** A reviewer step you retry, or send a message, goes on in its session. If the files changed since it was given them, its pass no longer allows a commit: Commit says it passed an earlier version. One an older Saffron retried must review again.

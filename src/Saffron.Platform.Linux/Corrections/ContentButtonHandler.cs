@@ -195,6 +195,8 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         {
             Gtk4Accessibility.SetLabel(handler.PlatformView, name);
         }
+
+        AccessibleTextResetCrashes.MapTexts(handler, view);
     }
 
     private static void MapKeyShortcuts(ContentButtonHandler<TButton> handler, TButton view)

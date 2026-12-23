@@ -135,6 +135,32 @@ public sealed class SidePanelAnswersTests
         harness.Ui.Run(() => (workspace.FooterMark, workspace.FooterName, workspace.FooterDetail)).ShouldBe((mark, words, reason));
     }
 
+    /// <summary>
+    /// Feature 0039 (code review of 8864107b): the footer's name says the state, which its mark shows by colour alone, and is set once, whole: a
+    /// screen reader never gets one made before its parts were there.
+    /// </summary>
+    [Theory]
+    [InlineData(ProviderConnection.Connected, "Fake Provider, Fake token, connected. Open Providers")]
+    [InlineData(ProviderConnection.NotConnected, "Not connected, Add a token. Open Providers")]
+    [InlineData(ProviderConnection.CredentialRejected, "Not connected, Token rejected. Open Providers")]
+    public void The_footers_accessible_name_says_the_state_and_is_never_half_made(ProviderConnection connection, string name)
+    {
+        using Harness harness = new();
+        using WorkspaceViewModel workspace = Create(harness);
+        List<string> names = [];
+        harness.Ui.Run(() =>
+        {
+            names.Add(workspace.FooterAccessibleName);
+            workspace.PropertyChanged += (_, _) => names.Add(workspace.FooterAccessibleName);
+            return true;
+        });
+
+        harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch([new ProviderFooterChanged(new ProviderFooter("Fake Provider", "Fake token", connection))])));
+
+        harness.Ui.Run(() => workspace.FooterAccessibleName).ShouldBe(name);
+        names.Distinct().ShouldBe([string.Empty, name]);
+    }
+
     [Fact]
     public void A_missing_runtime_is_named_by_the_provider_in_the_footer()
     {

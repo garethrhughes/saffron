@@ -122,6 +122,33 @@ public static partial class AccessibleTextResetCrashes
             return;
         }
 
+        ApplyTexts(widget, semantics);
+        ShowTooltip(widget, view, isContentButton);
+    }
+
+    /// <summary>
+    /// The description and the hint as they are now, for a handler that maps a change of the name itself: that mapping stands in place of the one by
+    /// which MAUI maps the semantics again, and without this the widget keeps the texts it was made with, whatever has been bound since.
+    /// </summary>
+    public static void MapTexts(IViewHandler handler, IView view)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        ArgumentNullException.ThrowIfNull(view);
+        if (handler.PlatformView is not Gtk.Widget widget)
+        {
+            return;
+        }
+
+        ApplyTexts(widget, view.Semantics);
+        if (widget.GetTooltipText() is not null)
+        {
+            // One that shows the name follows it; a change of the name alone gives a button none.
+            ShowTooltip(widget, view, isContentButton: true);
+        }
+    }
+
+    private static void ApplyTexts(Gtk.Widget widget, Semantics? semantics)
+    {
         SetTexts written = Written.GetOrCreateValue(widget);
         if (Gtk.Functions.GetMinorVersion() >= FirstMinorWithHelpText)
         {
@@ -132,8 +159,6 @@ public static partial class AccessibleTextResetCrashes
         {
             written.Description = Apply(widget, DescriptionProperty, JoinedDescription(semantics?.Description, semantics?.Hint), written.Description);
         }
-
-        ShowTooltip(widget, view, isContentButton);
     }
 
     /// <summary>A view's tooltip after <c>ToolTipProperties.Text</c> changed, which can be after its name did.</summary>

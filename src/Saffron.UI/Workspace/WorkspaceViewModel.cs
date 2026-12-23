@@ -280,14 +280,14 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// <summary>The footer mark's accessible name.</summary>
     public string FooterMarkLabel => FooterMark == StatusMarkKind.Connected ? "Connected" : NotConnectedText;
 
-    /// <summary>The footer button's accessible name: what it says, and where it goes.</summary>
-    public string FooterAccessibleName => $"{FooterName}, {FooterDetail}. Open Providers";
+    /// <summary>
+    /// The footer button's accessible name: what it says, that it is connected, which the mark shows by colour alone (PLACEHOLDER, DQ-312), and
+    /// where it goes. Set whole, once its parts are there; empty before.
+    /// </summary>
+    [ObservableProperty]
+    public partial string FooterAccessibleName { get; private set; } = string.Empty;
 
     partial void OnFooterMarkChanged(StatusMarkKind value) => OnPropertyChanged(nameof(FooterMarkLabel));
-
-    partial void OnFooterNameChanged(string value) => OnPropertyChanged(nameof(FooterAccessibleName));
-
-    partial void OnFooterDetailChanged(string value) => OnPropertyChanged(nameof(FooterAccessibleName));
 
     public void Activate()
     {
@@ -878,21 +878,16 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     /// </summary>
     private void ApplyFooter(ProviderFooter? footer)
     {
-        HasFooter = footer is not null;
         if (footer is null)
         {
-            return;
-        }
-
-        if (footer.Connection == ProviderConnection.Connected)
-        {
-            (FooterMark, FooterName, FooterDetail) = (StatusMarkKind.Connected, footer.ProviderName, footer.CredentialLabel);
+            HasFooter = false;
             return;
         }
 
         ProviderWords words = _services.Providers.Words;
         (FooterMark, FooterName, FooterDetail) = footer.Connection switch
         {
+            ProviderConnection.Connected => (StatusMarkKind.Connected, footer.ProviderName, footer.CredentialLabel),
             ProviderConnection.CredentialRejected => (StatusMarkKind.Broken, NotConnectedText, "Token rejected"),
             ProviderConnection.RuntimeMissing => (StatusMarkKind.Broken, NotConnectedText, $"{words.Runtime} not found"),
 
@@ -903,6 +898,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
             ProviderConnection.SecretStoreLocked => (StatusMarkKind.Broken, NotConnectedText, "Keychain locked"),
             _ => (StatusMarkKind.Waiting, NotConnectedText, "Add a token"),
         };
+        string state = footer.Connection == ProviderConnection.Connected ? ", connected" : string.Empty;
+        FooterAccessibleName = $"{FooterName}, {FooterDetail}{state}. Open Providers";
+        HasFooter = true;
     }
 
     private void OnProvidersChanged() => ApplyFooter(_snapshot.Footer);
