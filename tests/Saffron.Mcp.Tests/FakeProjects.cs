@@ -49,7 +49,7 @@ internal sealed class FakeProjects : IProjectConnectionFiles
         return Task.FromResult(read);
     }
 
-    public IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionRef usersConnection) => [];
+    public IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionDefinition usersConnection) => [];
 
     public string? FolderOf(string projectId) => null;
 }

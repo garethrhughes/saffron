@@ -65,19 +65,19 @@ internal sealed class ProjectConnections(IYamlReader yaml, IThreadStore store, P
 
     /// <summary>
     /// Reads what is kept, at the engine's start: until then nothing is accepted. A connection the user took out of their own file is no projects'
-    /// agent's any more, as the agents the file named went with it: one of the same name added later starts without.
+    /// agent's any more, as the agents the file named went with it, and neither is one that is run in another way: that is another program.
     /// </summary>
     /// <param name="users">The user's own file. One with a mistake says nothing of what is gone.</param>
     public async Task LoadAsync(ConnectionsRead users, CancellationToken cancellationToken)
     {
         KeptProjectConnections kept = await store.ReadProjectConnectionsAsync(cancellationToken).ConfigureAwait(false);
-        ConnectionRef[] gone = users.Problems.Count > 0 ? [] : [.. kept.Agents.Select(given => given.Connection).Where(connection => connection.IsUsers && users.Find(connection) is null).Distinct()];
-        _kept = kept with { Agents = [.. kept.Agents.Where(given => !gone.Contains(given.Connection))] };
+        KeptConnectionAgent[] gone = users.Problems.Count > 0 ? [] : [.. kept.Agents.Where(given => given.Connection.IsUsers && users.Find(given.Connection)?.RunsAsDigest() != given.RunsAs)];
+        _kept = kept with { Agents = [.. kept.Agents.Except(gone)] };
         if (gone.Length > 0)
         {
             try
             {
-                await store.WriteAsync(new WriteCommand([.. gone.Select(connection => new ForgetConnectionAgents(connection))], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                await store.WriteAsync(new WriteCommand([.. gone.Select(given => new SetConnectionAgent(given, Given: false))], Flush: true), CancellationToken.None).ConfigureAwait(false);
             }
             catch (StoreWriteException)
             {
@@ -86,7 +86,12 @@ internal sealed class ProjectConnections(IYamlReader yaml, IThreadStore store, P
         }
     }
 
-    public IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionRef usersConnection) => [.. _kept.Agents.Where(given => given.Connection == usersConnection).Select(given => given.Agent)];
+    public IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionDefinition usersConnection)
+    {
+        ArgumentNullException.ThrowIfNull(usersConnection);
+        string runsAs = usersConnection.RunsAsDigest();
+        return [.. _kept.Agents.Where(given => given.Connection == usersConnection.Ref && given.RunsAs == runsAs).Select(given => given.Agent)];
+    }
 
     public string? FolderOf(string projectId) => projects.Find(projectId) is ProjectRecord project ? Path.Combine(project.Path, AppIdentity.ProjectFolderName) : null;
 

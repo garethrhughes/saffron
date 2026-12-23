@@ -26,7 +26,7 @@ public sealed record KeptConnectionFolder(ConnectionRef Connection, string RunsA
 }
 
 /// <summary>An agent the user gave a connection to, where the user's own file can't say it: any agent of a project's connection, or a project's agent of the user's own.</summary>
-/// <param name="RunsAs">Empty for the user's own connection: what they give of that stays with another command, as in their file.</param>
+/// <param name="RunsAs"><see cref="ConnectionDefinition.RunsAsDigest"/>: it counts for a connection run in exactly this way, the user's own too.</param>
 public sealed record KeptConnectionAgent(ConnectionRef Connection, string RunsAs, ConnectionAgent Agent)
 {
     public override string ToString() => nameof(KeptConnectionAgent);
@@ -62,6 +62,9 @@ public sealed record SetConnectionAgent(KeptConnectionAgent Kept, bool Given) : 
 
 /// <summary>The connection is gone: so is each agent's it was given to here.</summary>
 public sealed record ForgetConnectionAgents(ConnectionRef Connection) : WriteOp;
+
+/// <summary>The user changed how the connection is run, on the page: each agent they had given it to run as <paramref name="From"/> has it run as <paramref name="To"/>.</summary>
+public sealed record CarryConnectionAgents(ConnectionRef Connection, string From, string To) : WriteOp;
 
 /// <summary>No thread allows a tool of <paramref name="Connection"/> any more: it is another program under the same id, or nothing (feature 0040, AC-21).</summary>
 public sealed record ForgetConnectionAllowances(ConnectionRef Connection) : WriteOp;

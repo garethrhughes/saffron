@@ -68,10 +68,7 @@ internal sealed partial class ConnectionSettingsService
 
             await AnswerAsync(projectId, [], [new ForgetProjectConnections(projectId)], cancellationToken).ConfigureAwait(false);
             await EndServersOfAsync(projectId).ConfigureAwait(false);
-            SecretStoreProblem kept = deleteValues ? await DeleteValuesAsync(each => each.ProjectId == projectId).ConfigureAwait(false) : SecretStoreProblem.None;
-            bool forgotten = await forget(each => each.ProjectId == projectId, CancellationToken.None).ConfigureAwait(false);
-            return kept != SecretStoreProblem.None ? NotDeleted(kept)
-                : forgotten ? ConnectionChange.Done : NotSaved();
+            return await ClearAsync(each => each.ProjectId == projectId, deleteValues).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -242,7 +239,7 @@ internal sealed partial class ConnectionSettingsService
 
         if (given != now.IsGivenTo(agent))
         {
-            await projectFiles.WriteAsync(new SetConnectionAgent(new KeptConnectionAgent(now.Ref, now.Ref.IsUsers ? string.Empty : now.RunsAsDigest(), agent), given)).ConfigureAwait(false);
+            await projectFiles.WriteAsync(new SetConnectionAgent(new KeptConnectionAgent(now.Ref, now.RunsAsDigest(), agent), given)).ConfigureAwait(false);
         }
 
         return ConnectionChange.Done;

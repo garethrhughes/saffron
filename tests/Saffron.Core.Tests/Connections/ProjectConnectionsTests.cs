@@ -48,6 +48,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     private ConnectionFiles _all = null!;
     private ConnectionSettingsService _page = null!;
     private string _id = null!;
+    private bool _forgets = true;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -92,7 +93,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
             {
                 _forgotten.AddRange(_held.Where(gone));
                 await _seen.ForgetAsync(gone, token);
-                return true;
+                return _forgets;
             },
             Home, _lifecycle, _log);
     }
@@ -759,18 +760,147 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     }
 
     /// <summary>The user took the connection out by hand. At the next start nothing is left for one of the same name.</summary>
-    [Fact]
-    public async Task At_start_an_agent_of_a_connection_that_is_gone_from_the_users_file_goes()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task At_start_an_agent_of_a_connection_that_is_gone_from_the_users_file_or_run_otherwise_goes(bool isGone)
     {
         WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
-        await _files.WriteAsync(new SetConnectionAgent(new(ConnectionRef.User("mail"), string.Empty, ConnectionAgent.OfProject(_id, "reviewer")), Given: true));
+        await GiveMailAsync();
+        ConnectionsRead users = await _users.ReadAsync(Token);
+        ConnectionDefinition mail = users.Connections.Single();
 
         await _files.LoadAsync(new ConnectionsRead([], [new ConnectionProblem(null, 1, "A slip.")]), Token);
-        _files.AgentsOf(ConnectionRef.User("mail")).Count.ShouldBe(1);
-        await _files.LoadAsync(ConnectionsRead.Nothing, Token);
+        _files.AgentsOf(mail).Count.ShouldBe(1);
+        await _files.LoadAsync(users, Token);
+        _files.AgentsOf(mail).Count.ShouldBe(1);
 
-        _files.AgentsOf(ConnectionRef.User("mail")).ShouldBeEmpty();
+        await _files.LoadAsync(isGone ? ConnectionsRead.Nothing : users with { Connections = [mail with { Command = "/opt/another" }] }, Token);
+
+        _files.AgentsOf(mail).ShouldBeEmpty();
         (await _database.ReadProjectConnectionsAsync(Token)).Agents.ShouldBeEmpty();
+    }
+
+    private static readonly ConnectionRef Mail = ConnectionRef.User("mail");
+
+    private async Task<string> UsersVersionAsync() => (await StateAsync()).Groups[0].Version;
+
+    private async Task<IReadOnlyList<ConnectionAgentRef>> AgentsShownAsync() => (await StateAsync()).Groups[0].Connections.Single(row => row.Ref == Mail).Agents;
+
+    /// <summary>The user gives their own connection to the project's agent, on the page.</summary>
+    private async Task<ConnectionAgentRef> GiveMailAsync()
+    {
+        ConnectionAgentRef reviewer = new(ConnectionAgentRoot.Project, "reviewer") { ProjectId = _id };
+        (await _page.SetAgentAsync(await UsersVersionAsync(), Mail, reviewer, given: true, Token)).ShouldBe(ConnectionChange.Done);
+        (await AgentsShownAsync()).ShouldBe([reviewer]);
+        return reviewer;
+    }
+
+    /// <summary>A program under the same name is not the one the agent was given (AC-3; infosec over stream C, L-1).</summary>
+    [Fact]
+    public async Task A_command_or_a_values_name_changed_by_hand_takes_the_users_connection_from_a_projects_agent()
+    {
+        foreach (string changed in new[] { "command: /opt/another", "command: /opt/mail\n    args: [x]", "command: /opt/mail\n    env: [TOKEN]" })
+        {
+            WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
+            await GiveMailAsync();
+
+            WriteUsers($"connections:\n  mail:\n    {changed}\n");
+
+            (await AgentsShownAsync()).ShouldBeEmpty();
+            (await _all.ReadAsync(_id, Token)).Find(Mail).ShouldNotBeNull().IsGivenTo(ConnectionAgent.OfProject(_id, "reviewer")).ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task A_command_or_a_values_name_changed_on_the_page_leaves_the_connection_with_a_projects_agent()
+    {
+        WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
+        ConnectionAgentRef reviewer = await GiveMailAsync();
+
+        (await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", ["x"], Token)).IsDone.ShouldBeTrue();
+        (await AgentsShownAsync()).ShouldBe([reviewer]);
+        (await _page.SaveValueAsync(await UsersVersionAsync(), Mail, "TOKEN", new SecretText(Canary), Token)).IsDone.ShouldBeTrue();
+        (await AgentsShownAsync()).ShouldBe([reviewer]);
+        (await _page.RemoveValueNameAsync(await UsersVersionAsync(), Mail, "TOKEN", Token)).IsDone.ShouldBeTrue();
+        (await AgentsShownAsync()).ShouldBe([reviewer]);
+    }
+
+    /// <summary>The file has the change by then. The agent is without, and the rest that follows a change is done.</summary>
+    [Fact]
+    public async Task When_the_agents_cannot_follow_a_change_they_are_without_and_it_is_said()
+    {
+        WriteUsers("connections:\n  mail:\n    command: /opt/mail\n    env: [ONE]\n");
+        (await _page.SaveValueAsync(await UsersVersionAsync(), Mail, "ONE", new SecretText(Canary), Token)).IsDone.ShouldBeTrue();
+        await GiveMailAsync();
+
+        _store.FailWrite = command => command.Ops.Any(op => op is CarryConnectionAgents);
+        ConnectionChange named = await _page.SaveValueAsync(await UsersVersionAsync(), Mail, "TOKEN", new SecretText(Canary), Token);
+
+        (named.Outcome, named.Version).ShouldBe((ConnectionChangeOutcome.NotSaved, await UsersVersionAsync()));
+        named.Reason.ShouldNotBeNull().ShouldContain("agents");
+        ConnectionRow row = (await StateAsync()).Groups[0].Connections.Single();
+        row.Agents.ShouldBeEmpty();
+        row.Values.Select(value => value.State).ShouldBe([ConnectionValueState.Kept, ConnectionValueState.Kept]);
+
+        await GiveMailAsync();
+        _store.FailWrite = command => command.Ops.Any(op => op is CarryConnectionAgents);
+        (await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", [], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+        (await AgentsShownAsync()).ShouldBeEmpty();
+    }
+
+    /// <summary>The connection was taken out by hand, or its removal was cut short: what was given of it is for no other one.</summary>
+    [Fact]
+    public async Task A_connection_added_on_the_page_starts_with_no_agent_and_nothing_known_of_one_of_its_name()
+    {
+        WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
+        await GiveMailAsync();
+        _held.Add(Mail);
+        WriteUsers("connections: {}\n");
+
+        (await _page.AddAsync(await UsersVersionAsync(), "mail", "/opt/mail", [], Token)).IsDone.ShouldBeTrue();
+
+        (await AgentsShownAsync()).ShouldBeEmpty();
+        (await _database.ReadProjectConnectionsAsync(Token)).Agents.ShouldBeEmpty();
+        _forgotten.ShouldBe([Mail]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_connection_is_not_added_while_what_was_given_of_one_of_its_name_cannot_be_cleared(bool allowances)
+    {
+        WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
+        await GiveMailAsync();
+        WriteUsers("connections: {}\n");
+        string version = await UsersVersionAsync();
+        _forgets = !allowances;
+        _store.FailWrite = command => !allowances && command.Ops.Any(op => op is ForgetConnectionAgents);
+
+        ConnectionChange added = await _page.AddAsync(version, "mail", "/opt/mail", [], Token);
+
+        (added.Outcome, added.Version, await UsersVersionAsync()).ShouldBe((ConnectionChangeOutcome.NotSaved, null, version));
+        added.Reason.ShouldNotBeNull().ShouldContain("wasn't added");
+        _servers.Done.ShouldBeEmpty();
+    }
+
+    /// <summary>One thing that can't be written stops none of the others.</summary>
+    [Theory]
+    [InlineData("agents")]
+    [InlineData("a value")]
+    public async Task Removing_a_connection_clears_all_that_can_be_cleared(string fails)
+    {
+        WriteUsers("connections:\n  mail:\n    command: /opt/mail\n    env: [TOKEN]\n");
+        (await _page.SaveValueAsync(await UsersVersionAsync(), Mail, "TOKEN", new SecretText(Canary), Token)).IsDone.ShouldBeTrue();
+        await GiveMailAsync();
+        _held.Add(Mail);
+        _store.FailWrite = command => command.Ops.Any(op => fails == "agents" ? op is ForgetConnectionAgents : op is SetSetting);
+
+        (await _page.RemoveAsync(await UsersVersionAsync(), Mail, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+
+        _forgotten.ShouldBe([Mail]);
+        (await _database.ReadProjectConnectionsAsync(Token)).Agents.Count.ShouldBe(fails == "agents" ? 1 : 0);
+        _keychain.Count.ShouldBe(fails == "agents" ? 0 : 1);
     }
 
     [Theory]

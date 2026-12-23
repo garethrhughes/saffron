@@ -99,6 +99,12 @@ internal sealed partial class ConnectionSettingsService(
                 return NotShowable();
             }
 
+            // One of the same name was taken out by hand, or its removal was cut short: what was given of it is not this one's (AC-3).
+            if (!await SavedAsync(() => ForgetAgentsAsync(connection)).ConfigureAwait(false) || !await SavedAsync(() => forget(each => each == connection, CancellationToken.None)).ConfigureAwait(false))
+            {
+                return NotSaved() with { Reason = "Saffron couldn't write its own database, so the connection wasn't added." };
+            }
+
             ConnectionChange written = await WriteAsync(version, id, meant, cancellationToken).ConfigureAwait(false);
             if (written.IsDone && !servers.CanRun)
             {
@@ -136,12 +142,53 @@ internal sealed partial class ConnectionSettingsService(
 
         // The connection is gone from here on, so what is left of it goes too, whoever stops waiting.
         await servers.EndAsync(connection, forget: true, CancellationToken.None).ConfigureAwait(false);
-        SecretStoreProblem kept = await DeleteValuesAsync(each => each == connection).ConfigureAwait(false);
-        await projectFiles.WriteAsync(new ForgetConnectionAgents(connection)).ConfigureAwait(false);
-        bool forgotten = await forget(each => each == connection, CancellationToken.None).ConfigureAwait(false);
-        return kept != SecretStoreProblem.None ? NotDeleted(kept)
-            : forgotten ? ConnectionChange.Done : NotSaved();
+        bool agentsGone = await SavedAsync(() => ForgetAgentsAsync(connection)).ConfigureAwait(false);
+        ConnectionChange cleared = await ClearAsync(each => each == connection, deleteValues: true).ConfigureAwait(false);
+        return agentsGone || !cleared.IsDone ? cleared : NotSaved();
     }, cancellationToken);
+
+    /// <summary>Clears what is left of connections that are gone. Values that can't be deleted don't stop the rest.</summary>
+    private async Task<ConnectionChange> ClearAsync(Func<ConnectionRef, bool> gone, bool deleteValues)
+    {
+        SecretStoreProblem kept = SecretStoreProblem.None;
+        bool saved = !deleteValues || await SavedAsync(async () =>
+        {
+            kept = await DeleteValuesAsync(gone).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false);
+        saved &= await SavedAsync(() => forget(gone, CancellationToken.None)).ConfigureAwait(false);
+        return kept != SecretStoreProblem.None ? NotDeleted(kept)
+            : saved ? ConnectionChange.Done : NotSaved();
+    }
+
+    private static async Task<bool> SavedAsync(Func<Task<bool>> write)
+    {
+        try
+        {
+            return await write().ConfigureAwait(false);
+        }
+        catch (Exception refused) when (IsNotSaved(refused))
+        {
+            return false;
+        }
+    }
+
+    private async Task<bool> ForgetAgentsAsync(ConnectionRef connection)
+    {
+        await projectFiles.WriteAsync(new ForgetConnectionAgents(connection)).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>The user changed how their connection is run, on the page, and the file has it: the projects' agents they gave it to have it still (AC-25).</summary>
+    /// <returns><paramref name="written"/>; or that they are without it, when the store can't say so.</returns>
+    private async Task<ConnectionChange> WithAgentsAsync(ConnectionChange written, ConnectionDefinition before, ConnectionDefinition after) =>
+        before.ProjectAgents.Count == 0 || await SavedAsync(async () =>
+        {
+            await projectFiles.WriteAsync(new CarryConnectionAgents(before.Ref, before.RunsAsDigest(), after.RunsAsDigest())).ConfigureAwait(false);
+            return true;
+        }).ConfigureAwait(false)
+            ? written
+            : NotSaved() with { Reason = "The file was changed, but Saffron couldn't write its own database, so the projects' agents don't have this connection any more. Give it to them again." };
 
     /// <summary>Deletes every value of these connections that the keychain lets go.</summary>
     /// <returns>Why one is still there.</returns>
@@ -209,6 +256,7 @@ internal sealed partial class ConnectionSettingsService(
             if (written.IsDone)
             {
                 servers.ValuesChanged(connection);
+                return await WithAgentsAsync(written, now, meant).ConfigureAwait(false);
             }
 
             return written;
@@ -655,11 +703,13 @@ internal sealed partial class ConnectionSettingsService(
     private async Task<ConnectionChange> WithNamesAsync(string version, ConnectionDefinition before, ConnectionDefinition after, CancellationToken cancellationToken)
     {
         ConnectionChange written = await tools.CarryAsync(before, after, () => WriteAsync(version, before.Id, after, cancellationToken), cancellationToken).ConfigureAwait(false);
-        if (written.IsDone)
+        if (!written.IsDone)
         {
-            await values.FollowAsync(before, after, CancellationToken.None).ConfigureAwait(false);
+            return written;
         }
 
+        written = await WithAgentsAsync(written, before, after).ConfigureAwait(false);
+        await values.FollowAsync(before, after, CancellationToken.None).ConfigureAwait(false);
         return written;
     }
 

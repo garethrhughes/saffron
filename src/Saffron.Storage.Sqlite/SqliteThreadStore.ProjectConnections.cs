@@ -105,6 +105,11 @@ public sealed partial class SqliteThreadStore
             case ForgetConnectionAgents { Connection: var gone }:
                 Execute(transaction, "DELETE FROM connection_agent WHERE scope = $a AND connection = $b", ConnectionScope.Of(gone), gone.Id);
                 return true;
+            case CarryConnectionAgents { Connection: var changed } carried:
+                Execute(
+                    transaction, "UPDATE connection_agent SET runs_as = $d WHERE scope = $a AND connection = $b AND runs_as = $c",
+                    ConnectionScope.Of(changed), changed.Id, carried.From, carried.To);
+                return true;
             case ForgetConnectionAllowances { Connection: var another }:
                 Execute(transaction, "DELETE FROM thread_connection_allowance WHERE scope = $a AND connection = $b", ConnectionScope.Of(another), another.Id);
                 return true;

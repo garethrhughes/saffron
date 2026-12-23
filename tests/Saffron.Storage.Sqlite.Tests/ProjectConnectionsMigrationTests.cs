@@ -46,7 +46,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
         kept.Switches.ShouldBe([Set(Mail, "send", "m", ConnectionSwitch.Off), Set(Notes, "find", "n", ConnectionSwitch.Allow), Set(OthersNotes, "find", "n", ConnectionSwitch.Allow)]);
         kept.Folders.ShouldBe([new(Notes, "n", "/p/docs")]);
         kept.Agents.ShouldBe(
-            [new(Notes, "n", ConnectionAgent.Assistant), new(Notes, "n", Reviewer), new(Notes, "n", Theirs), new(ConnectionRef.User("notes"), string.Empty, Theirs)], ignoreOrder: true);
+            [new(Notes, "n", ConnectionAgent.Assistant), new(Notes, "n", Reviewer), new(Notes, "n", Theirs), new(ConnectionRef.User("notes"), "u", Theirs)], ignoreOrder: true);
     }
 
     /// <summary>AC-21: in the write that accepts the new content, and only for the connection that is run in another way.</summary>
@@ -61,7 +61,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
         kept.Files.Select(file => file.Digest).ShouldBe(["two", "other"]);
         kept.Switches.ShouldBe([Set(Mail, "send", "m", ConnectionSwitch.Off), Set(OthersNotes, "find", "n", ConnectionSwitch.Allow)]);
         kept.Folders.ShouldBeEmpty();
-        kept.Agents.ShouldBe([new(ConnectionRef.User("notes"), string.Empty, Theirs)]);
+        kept.Agents.ShouldBe([new(ConnectionRef.User("notes"), "u", Theirs)]);
     }
 
     /// <summary>One id that ends as another does, and one way of running that begins as another does, are not the same.</summary>
@@ -86,7 +86,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
         kept.Files.Select(file => file.ProjectId).ShouldBe(["p2"]);
         kept.Switches.Select(each => each.Key.Connection).ShouldBe([OthersNotes]);
         kept.Folders.ShouldBeEmpty();
-        kept.Agents.ShouldBe([new(ConnectionRef.User("notes"), string.Empty, Theirs)]);
+        kept.Agents.ShouldBe([new(ConnectionRef.User("notes"), "u", Theirs)]);
     }
 
     /// <summary>A press that comes after Stop, or for a project that is gone, sets nothing for a later acceptance to find.</summary>
@@ -98,7 +98,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
 
         await WriteAsync(
             store, new SetConnectionSwitch(Set(Notes, "find", "n", ConnectionSwitch.Allow)), new SetConnectionFolder(new(Notes, "n", "/p"), Allowed: true), new SetConnectionAgent(new(Notes, "n", Reviewer), Given: true),
-            new AcceptProjectConnections(new("p2", "other", new byte[] { 2 }), [], At), new SetConnectionAgent(new(ConnectionRef.User("mail"), string.Empty, ConnectionAgent.OfProject("p2", "reviewer")), Given: true));
+            new AcceptProjectConnections(new("p2", "other", new byte[] { 2 }), [], At), new SetConnectionAgent(new(ConnectionRef.User("mail"), "u", ConnectionAgent.OfProject("p2", "reviewer")), Given: true));
 
         KeptProjectConnections kept = await store.ReadProjectConnectionsAsync(Token);
         (kept.Files.Count, kept.Switches.Count, kept.Folders.Count, kept.Agents.Count).ShouldBe((0, 0, 0, 1));
@@ -116,7 +116,11 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
         KeptProjectConnections kept = await store.ReadProjectConnectionsAsync(Token);
         kept.Switches.ShouldBe([Set(Mail, "send", "m", ConnectionSwitch.Allow), Set(OthersNotes, "find", "n", ConnectionSwitch.Allow)]);
         kept.Folders.ShouldBeEmpty();
-        kept.Agents.ShouldBe([new(Notes, "n", Reviewer), new(ConnectionRef.User("notes"), string.Empty, Theirs)], ignoreOrder: true);
+        kept.Agents.ShouldBe([new(Notes, "n", Reviewer), new(ConnectionRef.User("notes"), "u", Theirs)], ignoreOrder: true);
+
+        // Changed on the page: what was given for another way of running stays behind.
+        await WriteAsync(store, new CarryConnectionAgents(ConnectionRef.User("notes"), "another", "x"), new CarryConnectionAgents(ConnectionRef.User("notes"), "u", "v"));
+        (await store.ReadProjectConnectionsAsync(Token)).Agents.ShouldBe([new(Notes, "n", Reviewer), new(ConnectionRef.User("notes"), "v", Theirs)], ignoreOrder: true);
 
         await WriteAsync(store, new ForgetConnectionAgents(ConnectionRef.User("notes")));
         (await store.ReadProjectConnectionsAsync(Token)).Agents.ShouldBe([new(Notes, "n", Reviewer)]);
@@ -150,7 +154,7 @@ public sealed class ProjectConnectionsMigrationTests : IAsyncDisposable
             new SetConnectionSwitch(Set(Notes, "find", "n", ConnectionSwitch.Allow)), new SetConnectionSwitch(Set(Mail, "send", "m", ConnectionSwitch.Off)), new SetConnectionSwitch(Set(OthersNotes, "find", "n", ConnectionSwitch.Allow)),
             new SetConnectionFolder(new(Notes, "n", "/p/docs"), Allowed: true),
             new SetConnectionAgent(new(Notes, "n", ConnectionAgent.Assistant), Given: true), new SetConnectionAgent(new(Notes, "n", Reviewer), Given: true), new SetConnectionAgent(new(Notes, "n", Theirs), Given: true),
-            new SetConnectionAgent(new(ConnectionRef.User("notes"), string.Empty, Theirs), Given: true));
+            new SetConnectionAgent(new(ConnectionRef.User("notes"), "u", Theirs), Given: true));
         return store;
     }
 

@@ -8,8 +8,8 @@ public interface IProjectConnectionFiles
     /// <summary>The project's connections that count: those of its file while the user has accepted exactly what it holds, each with what they set for it.</summary>
     Task<ConnectionsRead> ReadAsync(string projectId, CancellationToken cancellationToken);
 
-    /// <summary>The projects' agents the user gave one of their own connections to.</summary>
-    IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionRef usersConnection);
+    /// <summary>The projects' agents the user gave one of their own connections to, run in exactly this way.</summary>
+    IReadOnlyList<ConnectionAgent> AgentsOf(ConnectionDefinition usersConnection);
 
     /// <summary>The folder the project's file is in, to watch it; null for a project that is gone.</summary>
     string? FolderOf(string projectId);
@@ -35,7 +35,7 @@ public sealed class ConnectionFiles(ConnectionsStore users, IProjectConnectionFi
             return read;
         }
 
-        read = read with { Connections = [.. read.Connections.Select(connection => connection with { ProjectAgents = projects.AgentsOf(connection.Ref) })] };
+        read = read with { Connections = [.. read.Connections.Select(connection => connection with { ProjectAgents = projects.AgentsOf(connection) })] };
         foreach (string projectId in projectIds.OfType<string>().Distinct(StringComparer.Ordinal))
         {
             ConnectionsRead project = await projects.ReadAsync(projectId, cancellationToken).ConfigureAwait(false);
