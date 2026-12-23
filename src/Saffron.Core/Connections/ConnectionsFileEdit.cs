@@ -22,7 +22,7 @@ public static class ConnectionsFileEdit
     /// <summary>More than any one change of the page's takes: each step sets a tool, or adds or takes out one name.</summary>
     private const int MostSteps = 1024;
 
-    /// <param name="meant">The connection as it is to be, which may differ from what it is in its tools, agents, value names and folders; null to take it out.</param>
+    /// <param name="meant">The connection as it is to be; null to take it out.</param>
     public static ConnectionsEdit Change(IYamlReader reader, string text, string id, ConnectionDefinition? meant)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -123,6 +123,16 @@ public static class ConnectionsFileEdit
 
     private static string? Next(string text, YamlMap settings, ConnectionDefinition now, ConnectionDefinition meant)
     {
+        if (now.Command != meant.Command)
+        {
+            return WithText(text, settings.Find(ConnectionsFile.CommandKey), meant.Command);
+        }
+
+        if (!now.Arguments.SequenceEqual(meant.Arguments, StringComparer.Ordinal))
+        {
+            return WithArguments(text, settings, now.Arguments, meant.Arguments);
+        }
+
         foreach ((string tool, ConnectionSwitch set) in meant.Tools)
         {
             if (!now.Tools.TryGetValue(tool, out ConnectionSwitch old) || old != set)
@@ -138,15 +148,63 @@ public static class ConnectionsFileEdit
 
     private static string? WithSwitch(string text, YamlMap settings, string tool, ConnectionSwitch set)
     {
-        string word = Quoted(set switch { ConnectionSwitch.Off => "off", ConnectionSwitch.Allow => "allow", _ => "ask" });
-        string entry = Quoted(tool) + ": " + word;
+        string word = set switch { ConnectionSwitch.Off => "off", ConnectionSwitch.Allow => "allow", _ => "ask" };
+        string entry = Quoted(tool) + ": " + Quoted(word);
         return settings.Find(ConnectionsFile.ToolsKey) switch
         {
             null => WithEntry(text, settings, ConnectionsFile.ToolsKey + ": {" + entry + "}", [ConnectionsFile.ToolsKey + ":", "  " + entry]),
-            YamlMap tools when tools.Find(tool) is YamlScalar old => text[old.Start..old.End].Contains('\n', StringComparison.Ordinal) ? null : text[..old.Start] + word + text[old.End..],
+            YamlMap tools when tools.Find(tool) is YamlNode old => WithText(text, old, word),
             YamlMap tools => WithEntry(text, tools, entry, [entry]),
             _ => null,
         };
+    }
+
+    /// <summary>One value in the place of another; null when that one is written over several lines.</summary>
+    private static string? WithText(string text, YamlNode? old, string meant) =>
+        old is YamlScalar && !text[old.Start..old.End].Contains('\n', StringComparison.Ordinal) ? text[..old.Start] + Quoted(meant) + text[old.End..] : null;
+
+    /// <summary>The first argument that is another, put in its place, taken out or put in, so that what stays keeps what is written beside it.</summary>
+    private static string? WithArguments(string text, YamlMap settings, IReadOnlyList<string> now, IReadOnlyList<string> meant)
+    {
+        int at = settings.Entries.ToList().FindIndex(entry => entry.Key.Value == ConnectionsFile.ArgumentsKey);
+        if (at < 0)
+        {
+            string whole = $"{ConnectionsFile.ArgumentsKey}: [{string.Join(", ", meant.Select(Quoted))}]";
+            return WithEntry(text, settings, whole, [whole]);
+        }
+
+        (YamlScalar name, YamlNode value) = settings.Entries[at];
+        if (value is not YamlList list)
+        {
+            return null;
+        }
+
+        int first = now.Zip(meant).TakeWhile(pair => pair.First == pair.Second).Count();
+        if (first == now.Count)
+        {
+            return WithItem(text, list, Quoted(meant[first]));
+        }
+
+        int[,] common = InCommon(now, meant);
+        int most = first == meant.Count ? 0 : common[first, first];
+        return first < meant.Count && common[first + 1, first + 1] == most ? WithText(text, list.Items[first], meant[first])
+            : common[first + 1, first] == most ? WithoutItem(text, name, list, first)
+            : WithItemBefore(text, list, list.Items[first].Start, Quoted(meant[first]));
+    }
+
+    /// <summary>For each place in both, how many of the texts from there on can stay, in the order they are in: the longest common subsequence.</summary>
+    private static int[,] InCommon(IReadOnlyList<string> one, IReadOnlyList<string> other)
+    {
+        int[,] common = new int[one.Count + 1, other.Count + 1];
+        for (int row = one.Count - 1; row >= 0; row--)
+        {
+            for (int column = other.Count - 1; column >= 0; column--)
+            {
+                common[row, column] = one[row] == other[column] ? common[row + 1, column + 1] + 1 : Math.Max(common[row + 1, column], common[row, column + 1]);
+            }
+        }
+
+        return common;
     }
 
     /// <summary>The list under <paramref name="key"/> with the first difference between the two gone; null when there is none, or it can't be.</summary>
@@ -204,6 +262,12 @@ public static class ConnectionsFileEdit
         {
             // {} on the heading's line: nothing is in it, and lines can go under the heading instead.
             int from = LineEnd(text, value.End) == value.End ? key.End + 1 : value.Start;
+            if (text[from..value.End].Any(each => !char.IsWhiteSpace(each) && each is not ('{' or '}')))
+            {
+                // A comment by the braces or in them, which would go with them.
+                return null;
+            }
+
             text = text[..from] + text[value.End..];
         }
 
@@ -225,6 +289,12 @@ public static class ConnectionsFileEdit
     private static string? WithItem(string text, YamlList list, string item) =>
         list.IsFlow ? InBrackets(text, list.Start, list.Items.Count == 0 ? null : list.Items[^1].End, item)
         : Dash(text, list.Items[^1].Start) is string dash ? WithLines(text, AfterItsComments(text, list.End, dash.IndexOf('-', StringComparison.Ordinal)), [dash + item])
+        : null;
+
+    /// <param name="at">Where an item of the list begins.</param>
+    private static string? WithItemBefore(string text, YamlList list, int at, string item) =>
+        list.IsFlow ? text[..at] + item + ", " + text[at..]
+        : Dash(text, at) is string dash ? text[..LineStart(text, at)] + dash + item + NewLine(text) + text[LineStart(text, at)..]
         : null;
 
     private static string InBrackets(string text, int start, int? lastEnd, string added) =>

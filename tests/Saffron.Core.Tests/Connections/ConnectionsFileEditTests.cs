@@ -89,6 +89,42 @@ public sealed class ConnectionsFileEditTests
         Edited(Whole, "other", connection => connection with { EnvironmentNames = ["KEY"] }).ShouldBe(Whole.Replace("[assistant]}", "[assistant], env: [\"KEY\"]}", StringComparison.Ordinal));
     }
 
+    /// <summary>AC-29: each argument that is another changes where it stands, so what is written beside the others stays.</summary>
+    [Fact]
+    public void The_command_and_its_arguments_are_changed_one_by_one()
+    {
+        const string Lines = "connections:\n  n:\n    command: old  # why\n    args:\n      - one # first\n      # about two\n      - two\n      - 'three'   # last\n    agents: [assistant]\n";
+
+        Edited(Whole, "notes", connection => connection with { Command = "/opt/a b" }).ShouldBe(Whole.Replace("command: notes-server", "command: \"/opt/a b\"", StringComparison.Ordinal));
+        Edited(Whole, "other", connection => connection with { Command = "y", Arguments = ["-v"] }).ShouldBe(Whole.Replace("{command: \"x\", tools: {a: ask}, agents: [assistant]}", "{command: \"y\", tools: {a: ask}, agents: [assistant], args: [\"-v\"]}", StringComparison.Ordinal));
+        Edited(Whole, "notes", connection => connection with { Arguments = ["--stdio", "c"] }).ShouldBe(Whole.Replace("'a b' ]", "\"c\" ]", StringComparison.Ordinal));
+        Edited(Whole, "notes", connection => connection with { Arguments = ["first", "--stdio", "a b"] }).ShouldBe(Whole.Replace("[ --stdio", "[ \"first\", --stdio", StringComparison.Ordinal));
+        Edited(Whole, "notes", connection => connection with { Arguments = [] }).ShouldBe(Whole.Replace("[ --stdio , 'a b' ]", "[  ]", StringComparison.Ordinal));
+        Edited(Lines, "n", connection => connection with { Arguments = ["one", "2", "three"] }).ShouldBe(Lines.Replace("- two", "- \"2\"", StringComparison.Ordinal));
+        Edited(Lines, "n", connection => connection with { Arguments = ["one", "and", "two", "three", "four"] }).ShouldBe(
+            Lines.Replace("      - two\n", "      - \"and\"\n      - two\n", StringComparison.Ordinal).Replace("# last\n", "# last\n      - \"four\"\n", StringComparison.Ordinal));
+        Edited(Lines, "n", connection => connection with { Arguments = ["two", "three"] }).ShouldBe(Lines.Replace("      - one # first\n", string.Empty, StringComparison.Ordinal));
+        Edited(Lines, "n", connection => connection with { Arguments = [] }).ShouldBe("connections:\n  n:\n    command: old  # why\n    args: []\n      # about two\n    agents: [assistant]\n");
+        Edited("connections:\n  n:\n    command: old\n", "n", connection => connection with { Arguments = ["a", "b"] }).ShouldBe("connections:\n  n:\n    command: old\n    args: [\"a\", \"b\"]\n");
+    }
+
+    [Theory]
+    [InlineData("connections:\n  n:\n    command: >-\n      old\n")]
+    [InlineData("connections:\n  n:\n    command: 'old\n      er'\n")]
+    [InlineData("connections:\n  n:\n    command: old\n    args:\n      - |-\n        one\n")]
+    public void A_command_or_an_argument_written_over_several_lines_is_left_alone(string text) =>
+        ConnectionsFileEdit.Change(Yaml, text, "n", Of(text, "n") with { Command = "new", Arguments = ["b"] }).Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+
+    [Fact]
+    public void What_the_reader_would_not_take_as_a_command_or_an_argument_is_refused()
+    {
+        foreach (Func<ConnectionDefinition, ConnectionDefinition> change in new Func<ConnectionDefinition, ConnectionDefinition>[]
+            { now => now with { Command = string.Empty }, now => now with { Command = "./x" }, now => now with { Arguments = ["a\0b"] }, now => now with { Arguments = [.. Enumerable.Repeat("a", ConnectionsFile.MaxArguments + 1)] } })
+        {
+            ConnectionsFileEdit.Change(Yaml, Whole, "notes", change(Of(Whole))).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        }
+    }
+
     [Fact]
     public void The_first_of_its_kind_brings_its_heading()
     {
@@ -137,6 +173,8 @@ public sealed class ConnectionsFileEditTests
     [InlineData("connections:", "connections:\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]")]
     [InlineData("connections:   # none yet\n# end\n", "connections:   # none yet\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]\n# end\n")]
     [InlineData("connections: {}\n", "connections:\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]\n")]
+    [InlineData("connections: {\n}\n", "connections:\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]\n")]
+    [InlineData("connections: {}  # none yet\n", "connections:   # none yet\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]\n")]
     [InlineData("connections: {a: {command: y}}\n", "connections: {a: {command: y}, \"n\": {command: \"x\", args: [\"-y\", \"a b\"]}}\n")]
     [InlineData("connections:\r\n    a:\r\n      command: y", "connections:\r\n    a:\r\n      command: y\r\n    \"n\":\r\n      command: \"x\"\r\n      args: [\"-y\", \"a b\"]")]
     [InlineData("connections:\n  a:\n    command: y\n    # b: c\n\n# end\n", "connections:\n  a:\n    command: y\n    # b: c\n  \"n\":\n    command: \"x\"\n    args: [\"-y\", \"a b\"]\n\n# end\n")]
@@ -147,6 +185,29 @@ public sealed class ConnectionsFileEditTests
 
         Added(before, added).ShouldBe(after);
         Removed(after, "n");
+    }
+
+    /// <summary>To add under the heading the empty braces have to go, and a comment among them is the user's.</summary>
+    [Theory]
+    [InlineData("connections: {\n  # my note\n}")]
+    [InlineData("connections: { # my note\n}\n")]
+    [InlineData("connections:\n  # my note\n  {}\n")]
+    [InlineData("connections: # my note\n  {}\n")]
+    [InlineData("connections: {\n}  # my note\n")]
+    [InlineData("connections: {}  # my note\n")]
+    [InlineData("connections:\n  {}\n# my note\n")]
+    public void A_comment_by_the_empty_braces_is_never_lost(string text)
+    {
+        ConnectionsEdit edit = ConnectionsFileEdit.Change(Yaml, text, "n", New("n", "x"));
+
+        if (edit.Text is string written)
+        {
+            written.ShouldContain("# my note");
+        }
+        else
+        {
+            edit.Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+        }
     }
 
     /// <summary>Every name and text Saffron writes is quoted: one that YAML would read as something else is still itself.</summary>
@@ -245,6 +306,7 @@ public sealed class ConnectionsFileEditTests
                 [
                     null, Tool("one", ConnectionSwitch.Off)(connection), Tool("new: one", ConnectionSwitch.Allow)(connection), WithAgent(connection), WithoutAssistant(connection),
                     connection with { EnvironmentNames = [.. connection.EnvironmentNames, "ADDED"] }, connection with { EnvironmentNames = [.. connection.EnvironmentNames.Skip(1)] }, connection with { ProjectFolders = ["/a", .. connection.ProjectFolders.Skip(1)] },
+                    connection with { Command = "changed: it", Arguments = ["new", .. connection.Arguments, "# last"] }, connection with { Arguments = [.. connection.Arguments.Skip(1)] }, connection with { Arguments = [.. connection.Arguments.Take(1), "in place"] },
                 ];
                 foreach (ConnectionDefinition? meant in changes)
                 {
@@ -288,7 +350,7 @@ public sealed class ConnectionsFileEditTests
                 {
                     foreach (string line in new[] { "\n", "\r\n" })
                     {
-                        string one = $"  a:\n    command: x\n    agents:{list}\n    tools:{tool}\n    env: [K, L]\n";
+                        string one = $"  a:\n    command: x\n    args:{list.Replace("assistant", "one", StringComparison.Ordinal)}\n    agents:{list}\n    tools:{tool}\n    env: [K, L]\n";
                         string two = $"  b:\n    tools:{tool}\n    command: 'y'\n    agents:{list}";
                         yield return $"# keep first\nconnections:\n{one}\n  # keep between\n{two}{ending}".Replace("\n", line, StringComparison.Ordinal);
                     }
