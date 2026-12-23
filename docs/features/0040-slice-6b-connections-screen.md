@@ -172,7 +172,7 @@ A first. B and C's engine part can run side by side once A's contracts are commi
 - Tie saving a value, Use the kept values, Start and Allow folder to the accepted content; all are refused before the acceptance.
 - A mistake in one file doesn't touch the other's connections, tested both ways.
 - The warning about a package that can change (R-095) is in the question itself, and Accept isn't chosen beforehand.
-- R-092 goes to the owner again: an accepted project's server can read the keys of the user's other connections.
+- R-092 goes to the owner again: an accepted project's server can read the keys of the user's other connections. Accepted, 2026-12-24.
 
 **Live, by hand:** Squirrel Notes is added on the page and an agent searches it (needs the owner's login).
 
@@ -187,11 +187,11 @@ A first. B and C's engine part can run side by side once A's contracts are commi
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It stores what the user enters and answers |
 
 **Result:** PIA [0007](../privacy/0007-connections.md) covers the values. Stream A brings its rows up to what is built; stream C adds the
-acceptance, the project's switches and the grants, for the owner to confirm.
+acceptance, the project's switches and the grants, confirmed by the owner on 2026-12-24 (ADR 0083, amendment 5).
 
 ## Risks
 
-R-092 and R-093 (accepted for 6a; R-092's trigger is a project's servers, so it goes to the owner again with stream C). R-095: an accepted file stays
+R-092 and R-093 (accepted for 6a; R-092 also for a project's servers, by the owner on 2026-12-24, "Accept": ADR 0083, amendment 5). R-095: an accepted file stays
 the same while the package its command fetches changes. Accepted by the owner, 2026-12-23 ("Warn me, let me accept"). A value can be read by other programs
 of the user's, and repeated by its server (AC-13): accepted by the owner, the same day, "Yes, still fine" (ADR 0083, amendment 4).
 
