@@ -40,7 +40,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
     {
         foreach ((string name, string value) in new[]
         {
-            ("USER", "someone"), ("LANG", "en_GB.UTF-8"), ("TZ", "Europe/London"), ("ANTHROPIC_API_KEY", "x"), ("CLAUDE_CODE_OAUTH_TOKEN", "x"), ("HTTPS_PROXY", "x"),
+            ("USER", "someone"), ("LANG", "xx_YY.UTF-8"), ("TZ", "Europe/London"), ("ANTHROPIC_API_KEY", "x"), ("CLAUDE_CODE_OAUTH_TOKEN", "x"), ("HTTPS_PROXY", "x"),
             ("SAFFRON_BRIDGE_SOCKET", "x"), ("SSH_AUTH_SOCK", "x"), ("DBUS_SESSION_BUS_ADDRESS", "x"), ("LD_PRELOAD", ""),
         })
         {
@@ -56,13 +56,13 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         Dictionary<string, string> environment = facts.GetProperty("environment").Deserialize<Dictionary<string, string>>()!;
 
-        // Python adds LC_CTYPE itself when it finds the C locale; with LANG given it does not.
+        // The locale is one no machine has: a program may then set LC_CTYPE for itself, as Python does, and that is not what it was given.
         environment.ShouldBe(new Dictionary<string, string>
         {
             ["PATH"] = "/usr/bin:/bin",
             ["HOME"] = "/home/someone",
             ["USER"] = "someone",
-            ["LANG"] = "en_GB.UTF-8",
+            ["LANG"] = "xx_YY.UTF-8",
             ["TZ"] = "Europe/London",
         }, ignoreOrder: true);
         facts.GetProperty("folder").GetString().ShouldBe(folder);
