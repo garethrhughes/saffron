@@ -309,7 +309,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
         connection =>
         {
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = sql;
+            command.CommandText = sql; // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli (fixed text of the three callers above; the only value is a parameter)
             if (threadId is not null)
             {
                 command.Parameters.AddWithValue("$thread", threadId);
