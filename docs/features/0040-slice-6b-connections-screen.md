@@ -196,7 +196,9 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
 
 **Known limit:** another program's change to the user's file between Saffron's last compare and the move is lost.
 
-**For stream C to confirm:** whether a repository's skill can take the place of one that a user's own agent carries.
+**Asked of stream C:** can a repository's skill take the place of one that a user's own agent carries? No. An agent from the home folder, or Saffron's own, finds its
+skills in the home folder and then in Saffron's root, never in the project's (`DefinitionStore.SkillRootsFor`), and a thread runs from the copy it made
+(`AssistantSkillsTests.A_projects_skill_never_takes_the_place_of_one_the_users_own_agent_carries`).
 
 ## As built: stream A
 
@@ -228,7 +230,31 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
 - **Definitions of tools** now hold the scope and the value names, so a tool on Allow is asked about once more after the update, and a thread's allowance is dropped.
 - **Provisional words:** `ConnectionWords.ValueReach` (DQ-315; reworded after the owner's answer of 2026-12-23), the sentences in `ConnectionCodes`, the card's sentence for a tool nobody was shown (`PermissionRules`) and the reasons in `ConnectionSettingsService`.
 
-**For stream C.** Everything is keyed by `ConnectionRef` (`ConnectionScope` in the database: `user` or `project:<stored id>`). Two connections of one id in two files give their tools the
-same offered name, and `TurnConnections` then leaves both out: C decides. What is kept under a project's scope is not deleted with the project yet: the
-values (`ConnectionValues`), `connection_definition` and the allowances. The events' payloads still hold only the id. `ConnectionSettingsService` answers `Gone` for a project's
-connection, but for deleting a kept value.
+## As built: stream C, the engine side
+
+2026-12-24. The page's side is `IProjectConnections` (`SaffronEngine.ProjectConnections`) and what `IConnectionSettings` shows of a project's group. No page yet: until
+it is built, nobody can accept a file, so no project's connection runs.
+
+- **One reader** (AC-18, AC-20). `ProjectConnections.ReadFileAsync` reads the file once, and compares its bytes' digest with the accepted one. `ConnectionFiles` is what everything asks: the
+  watch, the turn, the last look before a start, the call, and the last question before it is sent. A mistake anywhere in a project's file takes the whole file out, as the question is about all of it.
+  A project whose `.saffron` touches the user's own folder, of any channel, has none.
+- **A changed file** ends its servers at once. A running call is cut off, and marked as one that may have taken effect. The user's own file still lets a call finish.
+- **The acceptance** (migration 0019) keeps the accepted bytes, so that the next question can show what changed. Switches, folders and agents are kept with the way of running,
+  and what no longer applies goes in the same write, with the seen definitions and the threads' allowances.
+- **The question** (AC-19) is `ConnectionQuestion`. `CommandCode` knows the launchers that fetch (`npx`, `uvx`, `pipx run`, `docker run`, `deno run` with an address and their kin) and the ones
+  that run code written in the command (`sh -c`, `python -c`, `node -e`); of anything else it says that Saffron can't tell. A fixed version is an exact one. Two ids are alike when they are drawn nearly
+  the same, differ by a letter or two, or one is the other with a word more. When the user's own file can't be read, the question says that nothing was compared.
+- **A turn** (AC-22). The user's own comes first: a project's connection of the same id is left out and said, and a project's tool that would be offered under the name of one
+  of the user's goes, never the user's. A worktree's copy of the file is never read. A thread says once that a file waits, or has a problem.
+- **A project's agent** (AC-25, AC-26) has the project's stored id with its name. A grant of the user's own connection to one is in Saffron's store and stays when that
+  connection's command changes, as the user's other agents do. When the user takes the connection out of the file by hand, it goes at the next start.
+- **Removing a project** (AC-23) closes its file, ends its servers, deletes the database's part in one write with the project, and then the values.
+  `RemoveProjectResult.RemovedValuesLeft` says that one is left, which is listed with the project's name. **Stop using this file** keeps the values unless the user asks for them to be deleted, and lists them.
+- **Events.** `scope` (`project:<stored id>`) is in a tool call, an allowance and what a turn went without; the last has the project's name too. Without it, it is the user's.
+- **Known limits.** `WhereIs` looks on the user's `PATH` and says where; a start may still refuse that program. A file changed between the last look and the process starting is
+  seen by the watch, which ends the server.
+- **Provisional words:** the sentences for `file_not_accepted` and `users_is_used`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
+  and the reasons in `ConnectionSettingsService.Projects`.
+
+**For the page.** Accept isn't chosen beforehand, and the warning about a package that can change (R-095) is the page's to draw, from `ConnectionQuestion`. After a changed command, `HasKeptValues` has
+the page offer **Use the kept values**, an answer of its own.
