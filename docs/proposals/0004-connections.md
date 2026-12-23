@@ -1,0 +1,150 @@
+# 0004 — Connections: MCP servers an agent can be given (slice 6)
+
+**Date:** 2026-12-23
+**Status:** Proposed. Questions C-1 to C-4 are for the owner; nothing is built until they are answered.
+**Author:** Claude (Opus 5.6)
+**Scope source:** [proposal 0001](0001-architecture-plan.md) section 16, slice 6: "MCP hub for stdio and http servers,
+per-tool Off/Ask/Allow, import a config". Its exit: an agent uses context7, Semgrep and Squirrel Notes through Saffron.
+**Related ADRs:** [0005](../decisions/0005-app-data-sqlite-and-saffron-files.md) (`connections.yml`, no secrets),
+[0007](../decisions/0007-secrets-keychain-store.md) (the keychain only), [0008](../decisions/0008-process-boundaries.md)
+and [0024](../decisions/0024-bridge-and-hub-protocol.md) (one bridge, one hub),
+[0025](../decisions/0025-slice-2b-permissions-and-approval.md) (approval),
+[0074](../decisions/0074-project-commands-with-no-wiring.md) (accept a repository's file once)
+**Frame:** `docs/design/Connections.dc.html`
+
+## Problem Statement
+
+An agent in Saffron has the file tools, `run`, and the check of Saffron's own files. It cannot look up a library's
+documentation, run a scan through a service, or read the user's notes. The user's agents were written for a setup where
+they can. Settled already: a connection is given to an agent by the user, each of its tools is Off, Ask me or Allow, its
+definition is a file without secrets, and the model's runtime still sees one MCP server, `saffron-bridge`.
+
+Not in this slice: Gmail and Google Calendar are slice 10. GitHub pull requests are built (5c) and stay as they are.
+
+## Proposed Solution
+
+### A. Three parts
+
+| Part | What it adds | Runs at the end |
+|---|---|---|
+| **6a, the engine** | `~/.saffron/connections.yml`, written by hand; local (stdio) servers; the hub offers their tools to an agent that was given them; Ask me and Allow; tool rows; stopping and restarting | An agent asks for a Semgrep scan, the user approves it, and the result comes back |
+| **6b, the screen** | Settings, Connections: add, remove, restart, the switches, "Agents that can use it", values kept in the keychain; a project's own `connections.yml`, accepted once | Squirrel Notes is added on the screen and an agent searches it |
+| **6c, web servers and import** | http servers with a key kept in the keychain; Import a config | context7 is imported and used. **The slice's exit** |
+
+Each part goes through `create-feature`, with a code review and a security review.
+
+**First, a short spike (V6)**, because three things are not proven: that the CLI takes a tool list that differs per turn
+and its `init` line names exactly that list; how long a tool name may be once the CLI adds its prefix; and that the
+official C# library publishes as native AOT and can talk over streams Saffron opened itself.
+
+### B. How a call travels
+
+1. A turn starts. The hub works out which connections this agent was given, starts the ones not running, and asks each
+   for its tools. Tools set to Off are not offered.
+2. The bridge lists those tools beside its own, named by connection and tool. The adapter checks the CLI's `init` line
+   against that exact list, as it does today. The list is fixed for the turn.
+3. The agent calls one. The permission engine decides, in Saffron: Off refuses, Ask me shows the approval card, Allow
+   runs it. The call and its decision are stored before anything is sent.
+4. The hub calls the server and returns the result, cut at a size limit, as text from outside.
+
+The switch is read at each call, so turning a tool off works at once, in threads already running too. A server that is
+down gives the agent an error and the row says so; the thread goes on.
+
+### C. The approval card
+
+It shows the connection, the tool, and the exact input, with hidden characters made visible as for commands. A tool's own
+description is the server's text, so it is never shown as Saffron's words. The answers are Allow once, Allow this tool in
+this thread, and Deny. The second is stored on the thread, shown on it and can be taken back, as in
+[ADR 0072](../decisions/0072-allow-reading-and-builds-for-a-thread.md).
+
+### D. Who can use a connection
+
+The grant is on the connection's side, in the user's own settings, as the frame draws it. An agent file cannot give itself
+a connection. This matters because a repository can carry agent files: one named `reader` must not get the user's notes
+because the user has a `reader` of their own. A grant therefore names the agent and where it comes from. The assistant
+with no agent chosen can be added in the same list, and starts with none.
+
+### E. A server's process
+
+- One process per connection, shared by threads, started when first needed and ended with the app.
+- Saffron starts it itself, with the same clean-up as an agent's process, so a crash leaves nothing running.
+- Its environment is a short fixed list plus the values the user gave it. It never gets the Claude token, the GitHub token
+  or another connection's values.
+- It starts in an empty folder of its own, not in the project.
+- Its error output is not logged: it can hold anything.
+- The library's client is used for the protocol only: requests from a server to use the model, ask the user or list
+  folders are refused.
+
+### F. Web servers
+
+https only, except to this computer. A redirect to another host is refused, so a key is never sent on. The key goes in a
+header read from the keychain. The library's client gets an `HttpClient` made by Saffron, which holds these rules.
+
+### G. Import a config
+
+The user picks a file; Saffron never looks for one. It lists the servers found and the user chooses. Each `${VAR}`, and
+each value that is written out in the file, is put in the keychain, never in `connections.yml`. An imported server starts
+with no agent given it.
+
+## Alternatives Considered
+
+- **Give the servers to the CLI directly.** Less to build, but the switches would hold for one provider only, and the keys
+  would go through the CLI. It changes ADR 0008. Rejected.
+- **Write the MCP client by hand,** as the bridge's server side was. The bridge speaks a few messages to one known client; a client must
+  speak to servers of every version, over two transports. The official library (`ModelContextProtocol.Core`, 2.5.0) is
+  used, if V6 passes.
+- **Name connections in the agent's file.** Easier to read, but section D's reason rules it out.
+- **One process per thread.** Cleaner separation, but many copies of each server, and the frame shows one state each.
+
+## Impact Assessment
+
+- **Data leaving the computer:** what an agent sends to a connection. For context7 that is a question about a library;
+  for a server that runs here it may be nothing. Saffron cannot know what a server does with what it receives.
+- **Text from outside reaches the agent.** A server's answers and tool descriptions can try to steer it, for example to
+  read a file and send it through another connection. Ask me is the guard: the user sees the exact input. Allow removes it.
+- **Settled decisions:** none is changed under the recommended answers. C-4's other answer would need a listening port, which ADR 0008
+  rules out.
+- **Spawn contract:** a new version, since the tool list now varies.
+- **New risks** for the register when the parts are planned: a server runs as the user (C-1); steering through a server's
+  text; a server that changes a tool's meaning after it was set to Allow.
+- **Windows and macOS:** the bridge is Linux only until slice 9, so connections are too.
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A connection's results, such as the user's notes, are stored in the thread; its keys go in the keychain |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | Agents see what a connection returns, and its server sees what they send |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Results are deleted with the thread, as tool output is; Remove deletes a connection's keys |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | Every server the user connects, and results go on to the model's provider |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It passes calls and results through |
+
+**Result:** A PIA is needed. It is written with 6a's brief, once C-1 to C-4 are answered, and confirmed by the owner.
+
+## Open Questions
+
+For the owner:
+
+- **C-1. Where does a local server run?** *Recommended:* as you, outside the sandbox, as git and the CLI do. Squirrel Notes
+  needs its own data and Semgrep its own login, which the sandbox hides. It is a security exception: a server can do
+  whatever you can. The other answer, in the sandbox, is safer and would stop many servers working.
+- **C-2. A repository's own `connections.yml`.** *Recommended:* nothing in it starts until you have seen the exact commands and
+  addresses and accepted them, and it asks again when the file changes. The other answer is to ignore it altogether.
+- **C-3. What is a new tool set to?** *Recommended:* Ask me, for every tool, and back to Ask me when the server changes a tool you
+  had set to Allow. The other answer lets tools that the server itself calls read-only start on Allow; that is the server's claim.
+- **C-4. Servers that need a browser sign-in.** *Recommended:* later, with Google sign-in in slice 10. The three servers of the
+  exit need a key at most. The sign-in answers to a port on this computer, which ADR 0008 rules out today.
+
+Accepted on record unless the owner says otherwise: sections B, D, E, F and G; the parts and their order.
+
+For the designer: a tool's approval card and row; a project's connections to accept; a server that is down; the frame's
+Gmail and Google Calendar entries, left out until slice 10.
+
+## Acceptance Criteria
+
+1. An agent is offered the tools of the connections it was given and that are not Off, and no others.
+2. A tool on Ask me runs only after the user's answer, given on a card with the exact input.
+3. A repository can neither start a server nor give an agent a connection without the user's press.
+4. No key appears in a file, a log, an event, a process argument or another server's environment.
+5. A server that fails, hangs or sends too much ends in an error on its row; the thread goes on, and no process is left.
+6. An agent uses context7, Semgrep and Squirrel Notes in a live thread.
