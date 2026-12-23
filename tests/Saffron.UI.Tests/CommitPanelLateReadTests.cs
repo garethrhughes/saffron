@@ -76,7 +76,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     public async Task A_read_that_ends_after_the_thread_works_again_offers_nothing()
     {
         _harness.World.Commits.Set(State());
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         (Task read, TaskCompletionSource end) = await BeginReadAsync();
 
         _harness.Ui.Post(_panel.Withdraw);
@@ -285,7 +285,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
             LastCommit = new CommitMade(Head, Head[..7], "saffron/x", "Put model calls behind a Provider", WithoutReview: false, [], DateTimeOffset.UnixEpoch),
             Push = State().Push with { SomethingToPush = false, UpstreamSet = true },
         });
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.Until(() => _panel.CanOfferOpen && _panel.CanSendPullRequest && !_panel.IsDraftingPullRequest);
         TaskCompletionSource opens = Hold();
         _harness.World.PullRequests.OpenHold = opens;
@@ -309,7 +309,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     public async Task A_draft_that_is_under_way_when_the_thread_works_again_is_cancelled()
     {
         _harness.World.CommitDrafts.Hold = Hold();
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(State());
         await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
         _harness.World.CommitDrafts.LastToken.IsCancellationRequested.ShouldBeFalse();
@@ -323,7 +323,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     public async Task A_draft_that_is_under_way_when_the_users_own_message_is_committed_is_cancelled()
     {
         _harness.World.CommitDrafts.Hold = Hold();
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(State() with { PushOn = false });
         await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
         _harness.Ui.Post(() => _panel.Message = "Mine");
@@ -339,7 +339,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     /// <summary>Shown with a message and a pull request text that can be sent.</summary>
     private async Task ReadyAsync(CommitState state)
     {
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(state);
         await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.WantsPullRequest && _panel.CanSendPullRequest);
     }
@@ -603,7 +603,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     [Fact]
     public async Task After_a_commit_only_a_read_begun_since_offers_or_drafts_the_next()
     {
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(State() with { PushOn = false });
         await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
         int drafts = _harness.World.CommitDrafts.Asked.Count;
@@ -726,7 +726,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     public async Task The_drafting_line_goes_when_the_user_typed_and_the_draft_is_dropped(bool threadWorks)
     {
         _harness.World.CommitDrafts.Hold = Hold();
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(State());
         await WithinAsync(_harness.World.CommitDrafts.FirstAsked.Task);
         _harness.Ui.Post(() => _panel.Message = "Mine");
@@ -747,7 +747,7 @@ public sealed class CommitPanelLateReadTests : IDisposable
     [Fact]
     public async Task A_panel_whose_last_read_failed_reads_again_when_it_is_next_shown()
     {
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await ShowAsync(State() with { PushOn = false });
         await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
         _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
@@ -757,14 +757,79 @@ public sealed class CommitPanelLateReadTests : IDisposable
         int reads = _harness.World.Commits.Reads;
 
         // Shown all along: nothing is read. Closed and opened: read once.
-        _harness.Ui.Post(() => _panel.SetShown(true));
-        _harness.World.Commits.Reads.ShouldBe(reads);
-        _harness.Ui.Post(() => _panel.SetShown(false));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        Task before = _harness.Ui.Run(() => _panel.ReadAgain);
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        _harness.Ui.Run(() => _panel.ReadAgain).ShouldBeSameAs(before);
+        _harness.Ui.Post(() => _panel.SetShown(false, open: false));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
-        _harness.Ui.Post(() => _panel.SetShown(false));
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(false, open: false));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
 
         _harness.World.Commits.Reads.ShouldBe(reads + 1);
+    }
+
+    /// <summary>Issue #65: the read after the commit failed, and then one that began before the commit ended well.</summary>
+    [Fact]
+    public async Task An_older_read_that_ends_after_the_failed_one_does_not_stop_the_panel_reading_again()
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        await ShowAsync(State() with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        (Task older, TaskCompletionSource end) = await BeginReadAsync();
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+        end.SetResult();
+        await WithinAsync(older);
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((false, CommitSentences.ReadAfterCommitFailed));
+        _harness.World.Commits.ReadFailure = null;
+        _harness.World.Commits.Set(State("tree-2") with { PushOn = false });
+        int reads = _harness.World.Commits.Reads;
+
+        // Still shown: nothing is read. Closed and opened: read once.
+        Task before = _harness.Ui.Run(() => _panel.ReadAgain);
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        _harness.Ui.Run(() => _panel.ReadAgain).ShouldBeSameAs(before);
+        _harness.Ui.Post(() => _panel.SetShown(false, open: false));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+
+        _harness.World.Commits.Reads.ShouldBe(reads + 1);
+        _harness.Ui.Run(() => (_panel.ReadFailedLine, _panel.ShowsReadFailed)).ShouldBe((string.Empty, false));
+    }
+
+    [Fact]
+    public async Task Why_commit_is_off_is_not_said_while_the_read_after_the_commit_is_on_its_way()
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        await ShowAsync(State() with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        TaskCompletionSource end = Hold();
+        _harness.World.Commits.ReadHold = end;
+        Task committing = _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+        await WithinAsync(_harness.World.Commits.ReadHeld.Task);
+
+        _harness.Ui.Run(() => (_panel.CommittedLine.Length > 0, _panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((true, false, string.Empty));
+
+        end.SetResult();
+        await WithinAsync(committing);
+    }
+
+    /// <summary>With no commit made, Commit stays on after a failed read; once the thread works, there is no Commit to explain.</summary>
+    [Fact]
+    public async Task Why_commit_is_off_is_said_only_after_a_commit_and_while_there_is_one_to_make()
+    {
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
+        await ShowAsync(State() with { PushOn = false });
+        await _harness.Ui.Until(() => !_panel.IsDrafting && _panel.CanCommit);
+        _harness.World.Commits.ReadFailure = new IOException("The fake was told to fail.");
+        await RefreshAsync();
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.ReadFailedLine)).ShouldBe((true, string.Empty));
+
+        await WithinAsync(_harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null)));
+        _harness.Ui.Run(() => _panel.ShowsReadFailed).ShouldBeTrue();
+        _harness.Ui.Post(_panel.Withdraw);
+
+        _harness.Ui.Run(() => _panel.ShowsReadFailed).ShouldBeFalse();
     }
 }

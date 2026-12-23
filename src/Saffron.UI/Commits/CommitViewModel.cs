@@ -78,8 +78,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     // A commit was made and no read begun since has ended well: what the panel has is from before it, so it offers no commit and drafts nothing.
     private bool _awaitsRead;
 
-    // The last read to end failed, so what the panel has may be old: it reads again when it is next shown.
+    // The last read to end that could say how things are now failed, so what the panel has may be old: it reads again when next opened.
     private bool _readFailed;
+
+    private bool _open;
+
+    /// <summary>The last read begun because the panel was opened. For tests.</summary>
+    internal Task ReadAgain { get; private set; } = Task.CompletedTask;
 
     /// <summary>What a read notes before it begins: its number, and how often each thing had changed.</summary>
     private readonly record struct ReadMark(int Read, int PullRequest, int Push, int PullRequestSwitch, int Draft, int Remove, int Hooks, int Token, int Rule);
@@ -408,7 +413,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The strip over the footer has something to say.</summary>
     public bool ShowsStatus => ShowsRuleLine || ShowsHooksLine || ShowsPrePushLine || ShowsAttributesWarning || ShowsCommandsWarning || ShowsRefusal
-        || ShowsRefusalDetail || ShowsCommitted || ShowsPushed || IsPushing || ShowsActionsWarning || ShowsOpenedLine || HasPullRequest;
+        || ShowsRefusalDetail || ShowsCommitted || ShowsReadFailed || ShowsPushed || IsPushing || ShowsActionsWarning || ShowsOpenedLine || HasPullRequest;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -579,6 +584,23 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool ShowsCommitted => CommittedLine.Length > 0;
 
+    /// <summary>Why nothing can be committed after a commit: the read that would say what is left failed (issue #65). Empty otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsReadFailed), nameof(ShowsStatus))]
+    public partial string ReadFailedLine { get; private set; } = string.Empty;
+
+    public bool ShowsReadFailed => ReadFailedLine.Length > 0;
+
+    private void FollowReadFailed()
+    {
+        bool before = ShowsReadFailed;
+        ReadFailedLine = _readFailed && _awaitsRead && HasChanges ? CommitSentences.ReadAfterCommitFailed : string.Empty;
+        if (ShowsReadFailed && !before)
+        {
+            Announced?.Invoke(ReadFailedLine);
+        }
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(CanAnswerPublish))]
     public partial bool IsBusy { get; private set; }
@@ -681,7 +703,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            _readFailed = state is null;
+            // A read from before the thread last worked or committed does not make up for a later one that failed (issue #65).
+            _readFailed = state is null || (_readFailed && mark.Read <= _outdatedRead);
+            FollowReadFailed();
             if (state is null)
             {
                 return;
@@ -696,6 +720,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             if (mark.Read > _outdatedRead)
             {
                 _awaitsRead = false;
+                FollowReadFailed();
                 NoteSwitchesSaved(state, mark);
                 Apply(WithNewer(state, mark));
             }
@@ -759,14 +784,20 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The thread shows the panel, or stops showing it (on the UI thread). The diff is sent for a draft only once the panel is shown
     /// with something to commit and an empty box, so opening a thread never sends it (reviewer, Major 1).
     /// </summary>
-    public void SetShown(bool shown)
+    /// <param name="open">
+    /// The thread's panel is open on Changes, whether or not there is a commit to show there: opening it reads again after a read that
+    /// failed (issue #65).
+    /// </param>
+    public void SetShown(bool shown, bool open)
     {
-        if (shown && !_shown && _readFailed)
+        if (_readFailed && ((shown && !_shown) || (open && !_open)))
         {
             _readFailed = false;
-            _ = RefreshAsync();
+            FollowReadFailed();
+            ReadAgain = RefreshAsync();
         }
 
+        _open = open;
         _shown = shown;
         StartDraftIfWanted();
         StartPullRequestDraftIfWanted();
@@ -812,6 +843,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         OpenedLine = string.Empty;
         DropDraft();
         Apply(CommitState.Without(_thread, CommitUnavailable.ThreadWorking));
+        FollowReadFailed();
     }
 
     /// <summary>

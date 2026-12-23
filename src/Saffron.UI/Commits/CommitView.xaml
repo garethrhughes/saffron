@@ -298,6 +298,8 @@
                 <!-- Feature 0036 (AC-17; DQ-258): the changes hold GitHub Actions files. -->
                 <Label d:DesignId.Id="span:commit actions line" Text="{Binding ActionsWarning}" IsVisible="{Binding ShowsActionsWarning}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label Text="{Binding CommittedLine}" IsVisible="{Binding ShowsCommitted}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
+                <!-- Placeholder (DQ-288): why Commit is off after a commit. -->
+                <Label d:DesignId.Id="span:commit read failed line" Text="{Binding ReadFailedLine}" IsVisible="{Binding ShowsReadFailed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Warn}" />
                 <Label Text="{Binding PushedLine}" IsVisible="{Binding ShowsPushed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />
                 <!-- Feature 0036 (DQ-254, DQ-255): the pull request opened or found, its link, opened through the engine (AC-14). -->
                 <Label d:DesignId.Id="span:pull request opened line" Text="{Binding OpenedLine}" IsVisible="{Binding ShowsOpenedLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Ok}" />

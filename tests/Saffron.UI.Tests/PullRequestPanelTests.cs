@@ -80,7 +80,7 @@ public sealed class PullRequestPanelTests : IDisposable
     private async Task ShowHeldAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.World.PullRequests.DraftStarted.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && _panel.IsDraftingPullRequest);
@@ -89,7 +89,7 @@ public sealed class PullRequestPanelTests : IDisposable
     private async Task ShowAsync(CommitState state)
     {
         _harness.World.Commits.Set(state);
-        _harness.Ui.Post(() => _panel.SetShown(true));
+        _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && !_panel.IsDraftingPullRequest);
     }
