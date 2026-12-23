@@ -203,6 +203,10 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public void Excuse(ConnectionRef connection, string code)
+        {
+        }
+
         public void ValuesChanged(ConnectionRef connection) => throw new NotSupportedException();
 
         public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken) => throw new NotSupportedException();

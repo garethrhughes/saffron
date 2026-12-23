@@ -115,7 +115,9 @@ is one more way an agent can switch recording off (R-047, infosec F-5). And the 
 keeps more of a crashed git than its command line (V2d-19): its environment, working directory,
 open files and memory map. The environment holds Saffron's config pairs and the private index's
 path; the command line names the work tree, the store and, for a diff, a file's path. The
-core-file limit of 0 keeps the memory's contents out, not that entry.
+core-file limit of 0 kept the memory's contents out, not that entry. Since 2026-12-23 the limit is one byte
+(feature 0040, AC-13), at which Linux starts no crash handler it pipes to, so there is no entry either. Two cases
+are left: a handler reached by a socket, and a hard limit that was already 0, which can't be raised.
 
 The exception holds only with the rest of 0031 and 0032 in place: the store in the 0700 data
 folder, the pinned git and environment of 0028, Saffron's own look at every path git stores (the

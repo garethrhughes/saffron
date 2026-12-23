@@ -52,10 +52,13 @@ public interface IConnectionServers : IAsyncDisposable
     Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The user entered a value of the connection's (AC-15): a server that has an old one takes no further call and ends when none runs, and why
-    /// an earlier one did not start is no longer so.
+    /// The user entered a value of the connection's (AC-15), or changed how it is run (AC-29): a server started before takes no further call and
+    /// ends when none runs, and why an earlier one did not start or stopped is no longer said. The tools it listed still are.
     /// </summary>
     void ValuesChanged(ConnectionRef connection);
+
+    /// <summary>Why the connection's last server ended is no longer said, if it was <paramref name="code"/>. One that runs is left alone.</summary>
+    void Excuse(ConnectionRef connection, string code);
 
     /// <summary>Ends the connection's server now, whatever runs in it. Completes once it is gone.</summary>
     /// <param name="forget">The connection is gone too: nothing of its server is remembered.</param>
@@ -311,6 +314,10 @@ public sealed class UnavailableConnectionServers : IConnectionServers
     public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => Task.FromResult(true);
 
     public void ValuesChanged(ConnectionRef connection)
+    {
+    }
+
+    public void Excuse(ConnectionRef connection, string code)
     {
     }
 

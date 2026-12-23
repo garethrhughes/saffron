@@ -145,7 +145,28 @@ public sealed class FakeConnectionServers : IConnectionServers
         return Task.FromResult(may && Did("start", connection));
     }
 
-    public void ValuesChanged(ConnectionRef connection) => Did("values", connection);
+    public void ValuesChanged(ConnectionRef connection)
+    {
+        ExcuseIf(connection, _ => true);
+        Did("values", connection);
+    }
+
+    public void Excuse(ConnectionRef connection, string code)
+    {
+        ExcuseIf(connection, problem => problem == code);
+        Changed?.Invoke();
+    }
+
+    private void ExcuseIf(ConnectionRef connection, Func<string?, bool> so)
+    {
+        lock (Standing)
+        {
+            if (Standing.GetValueOrDefault(connection) is { Stage: ConnectionServerStage.Gone } gone && so(gone.Problem))
+            {
+                Standing[connection] = gone with { Problem = null, Folders = [] };
+            }
+        }
+    }
 
     public Task EndAsync(ConnectionRef connection, bool forget, CancellationToken cancellationToken)
     {

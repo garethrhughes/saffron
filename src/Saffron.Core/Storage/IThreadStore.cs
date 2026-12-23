@@ -89,6 +89,7 @@ public sealed record ConnectionToolKey(ConnectionRef Connection, string Tool)
 }
 
 /// <summary>A row of <c>connection_definition</c> (feature 0039, AC-10): the digests of a tool as it was first seen on Allow, or accepted since, and of its connection's command.</summary>
+/// <param name="Definition">Empty when the digests of its parts are all that is known (feature 0040, AC-29 and AC-30), and are what is compared.</param>
 /// <param name="Description">A digest of the server's description, and <paramref name="Schema"/> one of what the tool takes: which of the two changed.</param>
 public sealed record KeptConnectionDefinition(ConnectionToolKey Key, string RunsAs, string Definition, string Description, string Schema);
 

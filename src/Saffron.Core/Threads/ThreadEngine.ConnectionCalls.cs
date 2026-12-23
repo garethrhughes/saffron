@@ -51,7 +51,7 @@ internal sealed partial class ThreadEngine
         {
             ToolStanding standing = await StandingAsync(table, call.Tool, either.Token).ConfigureAwait(false);
             ConnectionToolChange? changed = standing is { Refusal: null, Switch: ConnectionSwitch.Allow, Connection: ConnectionDefinition connection }
-                ? await _seenTools.ChangeAsync(connection, call.Tool, either.Token).ConfigureAwait(false)
+                ? await _seenTools.ChangeAsync(connection, call.Tool, ConnectionDefinitions!.ReadAsync, either.Token).ConfigureAwait(false)
                 : null;
             (LetThrough? through, string? refusal) = await LetThroughAsync(entry, turn, stepExecutionId, table, call, standing, changed, cancellationToken).ConfigureAwait(false);
             if (through is not LetThrough by)

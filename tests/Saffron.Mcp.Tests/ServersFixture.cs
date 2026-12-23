@@ -253,6 +253,9 @@ internal sealed class FakeMarks : IConnectionProcessMarks
 
     public Exception? Refusal { get; set; }
 
+    /// <summary>Done as a server's record is about to go, which is the last of its end.</summary>
+    public Func<Task>? BeforeForgotten { get; set; }
+
     public ValueTask NoteAsync(ProcessMark mark, CancellationToken cancellationToken)
     {
         Noted.Enqueue(mark);
@@ -265,15 +268,18 @@ internal sealed class FakeMarks : IConnectionProcessMarks
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask ForgetAsync(RunId run)
+    public async ValueTask ForgetAsync(RunId run)
     {
+        if (BeforeForgotten is Func<Task> before)
+        {
+            await before().ConfigureAwait(false);
+        }
+
         _there.TryRemove(run, out _);
         if (_there.IsEmpty)
         {
             Interlocked.Exchange(ref _whenNone, null)?.TrySetResult();
         }
-
-        return ValueTask.CompletedTask;
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Definitions;
@@ -16,7 +17,7 @@ namespace Saffron.Core.Connections;
 /// <param name="agents">Where agents write: with one of theirs around, at or in the folder, the file is an agent's to write and nothing in it counts.</param>
 /// <param name="openRegular">As <see cref="DefinitionStore"/>'s: opens a regular file without following a link or waiting; null where there is no such opener.</param>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore's wait handle is never asked for, so there is nothing to dispose.")]
-public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, AgentFolders agents, Func<string, string, FileOpening>? openRegular = null)
+public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirectory, AgentFolders agents, Func<string, string, FileOpening>? openRegular = null)
 {
     private readonly string? _folder = homeDirectory is null ? null : Path.Combine(homeDirectory, AppIdentity.GlobalFolderName);
 
@@ -29,6 +30,10 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
 
     /// <summary>For tests: done after the new file is written beside the old one, as another program could, before the last look.</summary>
     internal Action? BeforeMove { get; init; }
+
+    /// <summary>For tests: done once the folder was found to be no link, before the new file is made in it.</summary>
+    internal Action? BeforeCreate { get; init; }
+
 
     public async Task<ConnectionsRead> ReadAsync(CancellationToken cancellationToken) => (await ReadTextAsync(cancellationToken).ConfigureAwait(false)).Read;
 
@@ -55,7 +60,8 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
             }
 
             ConnectionsEdit edit = ConnectionsFileEdit.Change(yaml, text, id, meant);
-            return edit.Text is null || string.Equals(edit.Text, text, StringComparison.Ordinal) ? edit
+            return edit.Text is null ? edit
+                : string.Equals(edit.Text, text, StringComparison.Ordinal) ? edit with { Version = version }
                 : await WriteAsync(_folder, version, edit, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -97,6 +103,7 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
 
         string file = Path.Combine(folder, ConnectionsFile.FileName);
         string temporary = Path.Combine(folder, TemporaryPrefix + Guid.NewGuid().ToString("N"));
+        byte[] bytes = Encoding.UTF8.GetBytes(edit.Text!);
         bool made = false;
         try
         {
@@ -107,6 +114,7 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
                 options.UnixCreateMode = PrivateFiles.FileMode;
             }
 
+            BeforeCreate?.Invoke();
             FileStream stream = new(temporary, options);
             await using (stream.ConfigureAwait(false))
             {
@@ -116,7 +124,7 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
                     return NotWritten();
                 }
 
-                await stream.WriteAsync(Encoding.UTF8.GetBytes(edit.Text!), cancellationToken).ConfigureAwait(false);
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                 stream.Flush(flushToDisk: true);
             }
 
@@ -129,7 +137,7 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
 
             File.Move(temporary, file, overwrite: version != None);
             made = false;
-            return edit;
+            return edit with { Version = DefinitionStore.Hash(bytes) };
         }
         finally
         {
@@ -139,6 +147,38 @@ public sealed class ConnectionsStore(IYamlReader yaml, string? homeDirectory, Ag
             }
         }
     }
+
+    /// <summary>
+    /// At start, before anything is written: takes away what a crash left of a change, which can hold what the user had just taken out of the file. Only a file of a name
+    /// <see cref="WriteAsync"/> gives, in the folder itself. What can't be taken away stays, and stops nothing.
+    /// </summary>
+    /// <returns>How many went.</returns>
+    public int ClearLeft()
+    {
+        int cleared = 0;
+        try
+        {
+            if (_folder is null || !Directory.Exists(_folder) || DefinitionStore.IsLink(_folder) || agents.Touch(_folder))
+            {
+                return 0;
+            }
+
+            foreach (string path in Directory.EnumerateFiles(_folder, TemporaryPrefix + "*").Where(path => LeftName().IsMatch(Path.GetFileName(path)) && !DefinitionStore.IsLink(path)).ToList())
+            {
+                File.Delete(path);
+                cleared++;
+            }
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            // The next start tries again.
+        }
+
+        return cleared;
+    }
+
+    [GeneratedRegex(@"\A\.connections-[0-9a-f]{32}\z")]
+    private static partial Regex LeftName();
 
     /// <returns>The file as it is, and its text when it could be read; no version when it is not to be used whatever it says.</returns>
     private async Task<(ConnectionsRead Read, string Text)> ReadTextAsync(CancellationToken cancellationToken)

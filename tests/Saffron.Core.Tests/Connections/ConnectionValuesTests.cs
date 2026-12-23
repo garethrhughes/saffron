@@ -17,12 +17,11 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
 
     private static readonly ConnectionDefinition Notes = new("notes", "server", ["a"], new Dictionary<string, ConnectionSwitch>(), [], ["TOKEN", "OTHER"]);
 
-    private static readonly string[] Unreadable = ["[", "null", "{}", """{"scope":"someone","connection":"a","name":"B","runs_as":"","owed":false}"""];
-
     private readonly string _folder = Directory.CreateTempSubdirectory("saffron-values-").FullName;
     private readonly InMemorySecretStore _keychain = new();
     private SqliteThreadStore? _database;
     private InterceptingStore? _store;
+    private int _unreadable;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -51,7 +50,7 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
         (await _database.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
         _store = new InterceptingStore(_database);
         ConnectionValues values = new(_keychain, _store, TimeProvider.System);
-        await values.LoadAsync(Token);
+        _unreadable = await values.LoadAsync(Token);
         return values;
     }
 
@@ -89,15 +88,31 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
     public async Task Its_presence_is_known_without_its_being_read_and_no_prompt_is_asked_for_but_by_a_press()
     {
         ConnectionValues values = await OpenAsync();
-        await SaveAsync(values, Notes, "TOKEN");
-        int prompts = _keychain.Prompts.Count;
+        ConnectionDefinition one = Notes with { EnvironmentNames = ["TOKEN"] };
+        await SaveAsync(values, one, "TOKEN");
 
-        await StatesAsync(values, Notes);
+        await StatesAsync(values, one);
         _keychain.Reads.ShouldBe(0);
-        await values.ReadAsync(Notes with { EnvironmentNames = ["TOKEN"] }, SecretPrompt.Never, Token);
+        (await values.ReadAsync(one, SecretPrompt.Never, Token)).Problem.ShouldBeNull();
+        (await values.ReadAsync(one, SecretPrompt.Allowed, Token)).Problem.ShouldBeNull();
 
-        _keychain.Prompts.Skip(prompts).ShouldAllBe(prompt => prompt == SecretPrompt.Never);
-        _keychain.Prompts.Take(prompts).ShouldBe([SecretPrompt.Allowed]);
+        _keychain.Prompts.ShouldBe([SecretPrompt.Allowed, SecretPrompt.Never, SecretPrompt.Never, SecretPrompt.Allowed]);
+        _keychain.Reads.ShouldBe(2);
+    }
+
+    /// <summary>AC-15: a prompt can be open for minutes. What was taken back meanwhile is not given, though the keychain has answered with it.</summary>
+    [Fact]
+    public async Task A_value_that_is_deleted_while_it_is_read_is_not_given()
+    {
+        ConnectionValues values = await OpenAsync();
+        ConnectionDefinition one = Notes with { EnvironmentNames = ["TOKEN"] };
+        await SaveAsync(values, one, "TOKEN");
+        _keychain.AfterRead = () => values.WithdrawAsync(one.Ref, "TOKEN", Token);
+
+        ConnectionValuesRead read = await values.ReadAsync(one, SecretPrompt.Never, Token);
+
+        (read.Problem, read.Values.Count).ShouldBe((ConnectionCodes.NeedsValues, 0));
+        _keychain.Reads.ShouldBe(1);
     }
 
     [Fact]
@@ -212,7 +227,9 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
         values.All.ShouldHaveSingleItem().Owed.ShouldBeTrue();
         (await values.ReadAsync(one, SecretPrompt.Never, Token)).Problem.ShouldBe(ConnectionCodes.NeedsValues);
         (await StatesAsync(values, one)).ShouldBe([ConnectionValueState.Missing]);
-        await values.UseKeptAsync(one, Token);
+        string enteredFor = values.All.Single().RunsAs;
+        await values.UseKeptAsync(one with { Command = "curl" }, Token);
+        values.All.ShouldHaveSingleItem().ShouldSatisfyAllConditions(kept => kept.Owed.ShouldBeTrue(), kept => kept.RunsAs.ShouldBe(enteredFor));
         (await StatesAsync(values, one)).ShouldBe([ConnectionValueState.Missing]);
 
         (await values.DeleteAsync(one.Ref, "TOKEN", Token)).ShouldBe(SecretStoreProblem.None);
@@ -270,14 +287,58 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
         ConnectionValues.WhyNot(new SecretText(Canary + new string('x', ConnectionValues.MostCharacters))).ShouldNotBeNull().ShouldNotContain(Canary);
     }
 
-    [Fact]
-    public async Task What_cannot_be_read_in_the_database_is_passed_over()
+    /// <summary>
+    /// The keychain has an item for each row, whatever has become of what the row says, and Saffron knows of it by the row alone. Its key says whose it is,
+    /// so it is listed to be deleted, and is given to nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("[")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"scope":"someone","connection":"notes","name":"OTHER","runs_as":"","owed":false}""")]
+    [InlineData("""{"scope":"user","connection":"another","name":"OTHER","runs_as":"","owed":false}""")]
+    public async Task A_row_that_cannot_be_read_is_listed_by_its_key_and_can_be_deleted(string json)
     {
         ConnectionValues values = await OpenAsync();
         await SaveAsync(values, Notes, "TOKEN");
-        await _database!.WriteAsync(
-            new WriteCommand([.. Unreadable.Select((json, index) => new SetSetting(ConnectionValues.SettingPrefix + index, json, DateTimeOffset.UnixEpoch))], Flush: true), Token);
+        await SaveAsync(values, Notes, "OTHER");
+        await PutAsync(ConnectionValues.KeyOf(Notes.Ref, "OTHER").Id, json);
 
+        values = await OpenAsync();
+
+        values.All.OrderBy(kept => kept.Name, StringComparer.Ordinal).Select(kept => (kept.Connection, kept.Name, kept.Owed)).ShouldBe([(Notes.Ref, "OTHER", true), (Notes.Ref, "TOKEN", false)]);
+        (await StatesAsync(values, Notes)).ShouldBe([ConnectionValueState.Kept, ConnectionValueState.Missing]);
+        (await values.DeleteAsync(Notes.Ref, "OTHER", Token)).ShouldBe(SecretStoreProblem.None);
+        _keychain.Count.ShouldBe(1);
         (await OpenAsync()).All.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
     }
+
+    [Fact]
+    public async Task A_row_whose_key_says_nothing_either_is_counted()
+    {
+        ConnectionValues values = await OpenAsync();
+        await SaveAsync(values, Notes, "TOKEN");
+        await PutAsync("user/a/B", """{"scope":"user","connection":"a","name":"B","runs_as":"x","owed":false}""");
+        foreach (string key in new[] { "", "a", "user/B", "user/a/", "user//B", "someone/a/B", "user/Not an id/B" })
+        {
+            await PutAsync(key, "[");
+        }
+
+        values = await OpenAsync();
+
+        values.All.Select(kept => kept.Name).Order(StringComparer.Ordinal).ShouldBe(["B", "TOKEN"]);
+        _unreadable.ShouldBe(7);
+    }
+
+    /// <summary>A project's stored id is any text.</summary>
+    [Fact]
+    public async Task A_row_of_a_projects_value_is_known_by_its_key_whatever_the_projects_id_is()
+    {
+        await OpenAsync();
+        await PutAsync("project:a/b:c/notes/TOKEN", "[");
+
+        (await OpenAsync()).All.ShouldHaveSingleItem().ShouldSatisfyAllConditions(kept => kept.Connection.ShouldBe(new ConnectionRef("a/b:c", "notes")), kept => kept.Owed.ShouldBeTrue());
+    }
+
+    private async Task PutAsync(string key, string json) => await _database!.WriteAsync(new WriteCommand([new SetSetting(ConnectionValues.SettingPrefix + key, json, DateTimeOffset.UnixEpoch)], Flush: true), Token);
 }

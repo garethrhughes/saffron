@@ -72,15 +72,45 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     /// <summary>All that is kept, in no order.</summary>
     public IReadOnlyList<KeptConnectionValue> All => [.. _kept.Values];
 
-    /// <summary>Reads what is kept, at the engine's start. A row that can't be read is passed over: whose value it is can't be told.</summary>
-    public async Task LoadAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads what is kept, at the engine's start. The setting's key says whose a value is. When the row under it doesn't say the rest, or says it of
+    /// another, the value is listed to be deleted and is given to nothing: the keychain may have it still.
+    /// </summary>
+    /// <returns>How many rows say nothing at all.</returns>
+    public async Task<int> LoadAsync(CancellationToken cancellationToken)
     {
-        foreach (string json in (await store.ReadSettingsAsync(SettingPrefix, cancellationToken).ConfigureAwait(false)).Values)
+        int unreadable = 0;
+        foreach ((string setting, string json) in await store.ReadSettingsAsync(SettingPrefix, cancellationToken).ConfigureAwait(false))
         {
-            if (Parse(json) is KeptConnectionValue kept)
+            if (Named(setting[SettingPrefix.Length..]) is not (ConnectionRef connection, string name))
             {
-                _kept[KeyOf(kept.Connection, kept.Name)] = kept;
+                unreadable++;
+                continue;
             }
+
+            _kept[KeyOf(connection, name)] = Parse(json) is KeptConnectionValue kept && kept.Connection == connection && kept.Name == name ? kept : new KeptConnectionValue(connection, name, string.Empty, Owed: true);
+        }
+
+        return unreadable;
+    }
+
+    /// <summary>What <see cref="KeyOf"/> made <paramref name="id"/> of; null when it made no such thing. Only a project's stored id can have a '/' in it.</summary>
+    private static (ConnectionRef Connection, string Name)? Named(string id)
+    {
+        int name = id.LastIndexOf('/');
+        int connection = name <= 0 ? -1 : id.LastIndexOf('/', name - 1);
+        if (connection < 0 || name == id.Length - 1 || !ConnectionToolNames.IsId(id[(connection + 1)..name]))
+        {
+            return null;
+        }
+
+        try
+        {
+            return (ConnectionScope.Read(id[..connection], id[(connection + 1)..name]), id[(name + 1)..]);
+        }
+        catch (FormatException)
+        {
+            return null;
         }
     }
 

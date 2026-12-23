@@ -4,8 +4,9 @@ namespace Saffron.Contracts.Connections;
 
 /// <summary>
 /// The Connections page's side of the engine (feature 0040): the connections as they are, and the only way the UI changes one. Nothing here
-/// gives a value back, nor how long one is. Every change that reads the file carries the <see cref="ConnectionGroup.Version"/> the page showed; when the
-/// file is another by then nothing is written, and the next state shows it as it is.
+/// gives a value back, nor how long one is. Every change that reads the file carries the <see cref="ConnectionGroup.Version"/> the page showed, or the
+/// <see cref="ConnectionChange.Version"/> of Saffron's own change since; when the file is another by then nothing is written, and the next state
+/// shows it as it is.
 /// </summary>
 public interface IConnectionSettings
 {
@@ -36,8 +37,19 @@ public interface IConnectionSettings
     /// </summary>
     Task<ConnectionChange> RemoveAsync(string version, ConnectionRef connection, CancellationToken cancellationToken);
 
-    /// <summary>Sets a tool, by <see cref="ConnectionToolRow.Tool"/>. It counts from the next call, in running threads too.</summary>
-    Task<ConnectionChange> SetToolAsync(string version, ConnectionRef connection, string tool, ConnectionSwitch choice, CancellationToken cancellationToken);
+    /// <summary>
+    /// Sets a tool, by <see cref="ConnectionToolRow.Tool"/>. It counts from the next call, in running threads too. Allow is for the tool as the
+    /// page showed it: described in another way at a call, or when nobody had seen it described, that call asks first.
+    /// </summary>
+    /// <param name="definition"><see cref="ConnectionToolRow.Definition"/> of the row the user looked at, null included.</param>
+    Task<ConnectionChange> SetToolAsync(string version, ConnectionRef connection, string tool, ConnectionSwitch choice, string? definition, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Runs the connection by another command, with its tools' switches and its agents as they were. It is another program all the same: each tool on Allow
+    /// asks once before that counts again, the values wait for <see cref="UseKeptValuesAsync"/> or new ones, and a project's folder has to be
+    /// allowed again. The server takes no further call and ends when none runs; none is started. Only while <see cref="ConnectionRow.CanEditCommand"/>.
+    /// </summary>
+    Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
 
     /// <summary>Gives the connection to an agent, or takes it away. It counts from the next call, in running threads too.</summary>
     Task<ConnectionChange> SetAgentAsync(string version, ConnectionRef connection, ConnectionAgentRef agent, bool given, CancellationToken cancellationToken);
@@ -48,9 +60,13 @@ public interface IConnectionSettings
     /// </summary>
     Task<ConnectionChange> AllowFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken);
 
+    /// <summary>Takes back one of the connection's <see cref="ConnectionRow.AllowedFolders"/>, by its path, and ends at once a server that was started with it.</summary>
+    Task<ConnectionChange> TakeBackFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken);
+
     /// <summary>
-    /// Keeps a value in the keychain and nowhere else, in place of one that is there. A name the connection doesn't list yet is added to it. A server
-    /// with the old value takes no further call and ends when none runs; the next use starts it with the new one. May show the keychain's prompt.
+    /// Keeps a value in the keychain and nowhere else, in place of one that is there. A name the connection doesn't list yet is added to it, once the
+    /// keychain has the value. A server with the old value takes no further call and ends when none runs; the next use starts it with the new one.
+    /// May show the keychain's prompt. Cancelled while the keychain is asked, the value may have been replaced all the same.
     /// </summary>
     Task<ConnectionChange> SaveValueAsync(string version, ConnectionRef connection, string name, SecretText value, CancellationToken cancellationToken);
 
@@ -65,7 +81,10 @@ public interface IConnectionSettings
     /// </summary>
     Task<ConnectionChange> DeleteValueAsync(ConnectionRef connection, string name, CancellationToken cancellationToken);
 
-    /// <summary>As <see cref="DeleteValueAsync"/>, and then the connection no longer lists the name. When the value can't be deleted the name stays.</summary>
+    /// <summary>
+    /// Takes the name out of the connection, and then does as <see cref="DeleteValueAsync"/>. When the file can't be written the value stays; when the value
+    /// can't be deleted it is in <see cref="ConnectionsState.Leftovers"/>.
+    /// </summary>
     Task<ConnectionChange> RemoveValueNameAsync(string version, ConnectionRef connection, string name, CancellationToken cancellationToken);
 
     /// <summary>Asks the keychain anew which values are there. <paramref name="mayPrompt"/>, on the user's press only, lets it ask to be unlocked.</summary>
@@ -136,6 +155,12 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
     /// <summary>The code of <see cref="Problem"/>.</summary>
     public string? ProblemCode { get; init; }
 
+    /// <summary>
+    /// <see cref="Command"/> and <see cref="Arguments"/> are the file's own text, with nothing hidden in them, so what the user makes of them can be given
+    /// to <see cref="IConnectionSettings.SetCommandAsync"/>. When false they are changed in the file.
+    /// </summary>
+    public bool CanEditCommand { get; init; }
+
     /// <summary>How many calls run or wait in its server now: Restart and Remove would cut them off.</summary>
     public int CallsRunning { get; init; }
 
@@ -175,7 +200,11 @@ public enum ConnectionSwitch
 /// <param name="Shown">The name as drawn.</param>
 /// <param name="Description">The server's words, as drawn; empty when it gave none or the tool is not offered.</param>
 /// <param name="IsOffered">False for a tool the file names and the server did not list. Always true while <see cref="ConnectionRow.ToolsListed"/> is false, as nobody knows.</param>
-public sealed record ConnectionToolRow(string Tool, string Shown, string Description, ConnectionSwitch Switch, bool IsOffered);
+public sealed record ConnectionToolRow(string Tool, string Shown, string Description, ConnectionSwitch Switch, bool IsOffered)
+{
+    /// <summary>What this row shows of the tool, to give back with a switch. Opaque; null when the server hasn't described it.</summary>
+    public string? Definition { get; init; }
+}
 
 /// <summary>Where an agent that can have a connection comes from.</summary>
 public enum ConnectionAgentRoot
@@ -252,7 +281,7 @@ public enum ConnectionChangeOutcome
     /// <summary>The keychain could not delete a value (<see cref="ConnectionChange.Keychain"/>), which is still there and is listed.</summary>
     ValueNotDeleted,
 
-    /// <summary>Saffron's own database could not be written, so it did not go on.</summary>
+    /// <summary>Saffron's own database could not be written, so it did not go on: <see cref="ConnectionChange.Reason"/> says what may have been done.</summary>
     NotSaved,
 }
 
@@ -260,6 +289,12 @@ public enum ConnectionChangeOutcome
 public sealed record ConnectionChange(ConnectionChangeOutcome Outcome, string? Reason = null, SecretStoreProblem Keychain = SecretStoreProblem.None)
 {
     public static ConnectionChange Done { get; } = new(ConnectionChangeOutcome.Done);
+
+    /// <summary>
+    /// The file's version once this change was in it, whatever became of the rest: what the next press on the same page gives. Null when this
+    /// put nothing in the file, and the version the page has is still the one to give.
+    /// </summary>
+    public string? Version { get; init; }
 
     /// <summary>For <see cref="ConnectionChangeOutcome.FileHasProblem"/>, the line, counted from 1.</summary>
     public int? Line { get; init; }
@@ -274,5 +309,5 @@ public static class ConnectionWords
     public const string FolderRisk = "If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox.";
 
     /// <summary>Beside where a value is entered (feature 0040, AC-13). DQ-315.</summary>
-    public const string ValueReach = "Saffron keeps it in your keychain and gives it to this server only. The server can pass it on, and another program of yours can read it while the server runs.";
+    public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server. The server can pass it on, also to an agent. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";
 }

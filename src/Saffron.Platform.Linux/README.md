@@ -121,4 +121,5 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 (`setrlimit(RLIMIT_CORE, 1)`; feature 0005, Z2d-2; feature 0040, AC-13). `Program.Main` calls it first, so Saffron and every program it
 starts (git, the agent runtime) inherit it: git can die with SIGBUS under a snapshot, and a dump of it would hold
 file paths and content outside the data folder. At one byte, and not at zero, the kernel doesn't start a crash handler it
-pipes to either, which would write the dead program's environment in the system's journal. Behind no interface: it is one call at the head's start.
+pipes to either, which would write the dead program's environment in the system's journal. Where the hard limit is already
+0 it can't be raised to one, so that handler is still started; the head logs 2303. Behind no interface: it is one call at the head's start.

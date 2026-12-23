@@ -964,6 +964,204 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _servers.Sent.Count.ShouldBe(2);
     }
 
+    // --- feature 0040, AC-29 and AC-30: what Allow on the page is for
+
+    private const string NotSeen = "You haven't seen this tool as its server describes it now, so it asks before Allow counts for it.";
+
+    /// <summary>AC-30: the first call is of the tool the page showed, and goes; or it is of another, and asks.</summary>
+    [Theory]
+    [InlineData("definition", "described", "takes", null)]
+    [InlineData("another", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.")]
+    [InlineData("another", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow.")]
+    public async Task Allow_on_the_page_is_for_the_tool_as_the_page_showed_it(string definition, string description, string schema, string? says)
+    {
+        await StartAsync("ask");
+        ConnectionTool shown = Described("definition", "described", "takes");
+        await ListedAsync(shown);
+
+        (await PageAsync((page, version, notes) => page.SetToolAsync(version, notes, "find", ConnectionSwitch.Allow, "definition", Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described(definition, description, schema)], null);
+
+        await AsksAsync(says);
+    }
+
+    /// <summary>Allow for what the page didn't show, or no longer does, is for nothing yet: the first call shows it and asks, and an accepted one is asked about no more, after a restart too.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("an earlier one")]
+    public async Task Allow_for_a_tool_that_was_not_shown_asks_once(string? definition)
+    {
+        await StartAsync("ask");
+        await ListedAsync(Described("definition", "described", "takes"));
+
+        await PageAsync((page, version, notes) => page.SetToolAsync(version, notes, "find", ConnectionSwitch.Allow, definition, Token));
+        await _fixture.RestartAsync();
+
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await AsksAsync(NotSeen);
+        await AsksAsync(null);
+    }
+
+    /// <summary>AC-30: another name under env gives every tool another definition, so what is compared is what the server says of it.</summary>
+    [Theory]
+    [InlineData("described", "takes", null)]
+    [InlineData("described 2", "takes", "The server has changed its description of this tool since you set it to Allow.")]
+    [InlineData("described", "takes 2", "The server has changed what this tool takes since you set it to Allow.")]
+    public async Task Another_value_name_carries_over_how_each_tool_was_described(string description, string schema, string? says)
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+
+        (await PageAsync((page, version, notes) => page.SaveValueAsync(version, notes, "TOKEN", new Contracts.Common.SecretText("x"), Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("with a name", description, schema)], null);
+
+        await AsksAsync(says);
+        if (says is null)
+        {
+            (await PageAsync((page, version, notes) => page.RemoveValueNameAsync(version, notes, "TOKEN", Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+            _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "changed since")], null);
+            await AsksAsync("The server has changed what this tool takes since you set it to Allow.");
+        }
+    }
+
+    /// <summary>AC-29: another command is another program, whatever it says of its tools. Also for one on Allow that no turn has used.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_command_on_the_page_has_each_tool_on_allow_ask_once(bool used)
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        if (used)
+        {
+            await RunAsync(Turn(("c1", Find, "{}")));
+        }
+
+        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", ["-v"], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+
+        await AsksAsync(NotSeen);
+        await AsksAsync(null);
+        await _fixture.RestartAsync();
+        await AsksAsync(null);
+    }
+
+    /// <summary>A turn that read the file before the page's change goes on with what it read. It must not take what the page put down for the next one.</summary>
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("command")]
+    public async Task A_turn_that_began_before_the_pages_change_takes_nothing_of_it_away(string change)
+    {
+        await StartAsync(change == "allow" ? "ask" : "allow");
+        await ListedAsync(Described("definition", "described", "takes"));
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        _servers.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (ThreadView begun = await BegunAsync(FakeTurn.Reply("Hi.")))
+        {
+            await _servers.Waiting.Task.WaitAsync(Patience.Limit, Token);
+            ConnectionChange made = await PageAsync((page, version, notes) => change == "allow"
+                ? page.SetToolAsync(version, notes, "find", ConnectionSwitch.Allow, "definition", Token) : page.SetCommandAsync(version, notes, "/opt/other", [], Token));
+            made.Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+            _servers.Hold.SetResult();
+            _servers.Hold = null;
+            await begun.WaitForStateAsync(ThreadState.Done);
+        }
+
+        await AsksAsync(change == "allow" ? "The server has changed its description of this tool since you set it to Allow." : NotSeen);
+    }
+
+    /// <summary>A card shows a tool of the command it was asked under: accepting that one says nothing of the command there is by then.</summary>
+    [Fact]
+    public async Task Accepting_a_tool_of_the_old_command_does_not_accept_the_new_ones()
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        await using (ThreadView card = await WaitingAsync(Turn(("c1", Find, "{}"))))
+        {
+            await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", [], Token));
+            await AnswerAsync(card, ApprovalAnswer.AlwaysAllow);
+            await card.WaitForStateAsync(ThreadState.Done);
+        }
+
+        await _fixture.RestartAsync();
+        await AsksAsync(NotSeen);
+    }
+
+    /// <summary>What the page puts down first is taken back when the file isn't written: the command is still the old one, and so is what is known of its tools.</summary>
+    [Fact]
+    public async Task A_change_that_was_not_written_leaves_what_is_kept_of_the_tools()
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        List<string> before = _fixture.Column("SELECT runs_as || definition || description || schema FROM connection_definition");
+
+        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "./not a command", [], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+
+        _fixture.Column("SELECT runs_as || definition || description || schema FROM connection_definition").ShouldBe(before);
+        await AsksAsync(null);
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        await AsksAsync("The server has changed its description of this tool since you set it to Allow.");
+    }
+
+    /// <summary>At start: what a crash left of a change to the file goes, and a record of a value that says nothing is counted in the log, with nothing of it.</summary>
+    [Fact]
+    public async Task At_start_a_change_a_crash_left_is_cleared_and_a_value_that_cannot_be_listed_is_counted()
+    {
+        await StartAsync("ask");
+        string left = Path.Combine(HomeRoot, ".connections-0123456789abcdef0123456789abcdef");
+        await File.WriteAllTextAsync(left, "connections: {}", Token);
+        await _store!.WriteAsync(new WriteCommand([new SetSetting(ConnectionValues.SettingPrefix + Mark, "[", DateTimeOffset.UnixEpoch)], Flush: true), Token);
+
+        await _fixture.RestartAsync();
+
+        File.Exists(left).ShouldBeFalse();
+        await _fixture.CloseAsync();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "records of a connection").ShouldNotBeEmpty();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
+    }
+
+    private static ConnectionTool Described(string definition, string description, string schema) => Named("find") with { Definition = definition, DescriptionDigest = description, SchemaDigest = schema };
+
+    /// <summary>The server runs and listed <paramref name="tool"/>, for the page to show.</summary>
+    private async Task ListedAsync(ConnectionTool tool)
+    {
+        ConnectionsStore file = new(new Yaml.YamlDotNetReader(), _fixture.HomeDirectory, new AgentFolders(() => []));
+        ConnectionDefinition notes = (await file.ReadAsync(Token)).Find(ConnectionRef.User("notes")).ShouldNotBeNull();
+        _servers.Stand(new ConnectionServerStatus(notes, ConnectionServerStage.Running, 0) { Listed = new ConnectionOffer(notes.Ref, [tool], null) });
+    }
+
+    private async Task<ConnectionChange> PageAsync(Func<IConnectionSettings, string, ConnectionRef, Task<ConnectionChange>> change)
+    {
+        await foreach (ConnectionsState state in _fixture.Engine.Connections.ObserveAsync(Token))
+        {
+            return await change(_fixture.Engine.Connections, state.Groups[0].Version, ConnectionRef.User("notes"));
+        }
+
+        throw new InvalidOperationException("There is always a state.");
+    }
+
+    /// <summary>One turn with one call: it goes without a card for null, or a card says <paramref name="says"/>, and the user accepts the tool.</summary>
+    private async Task AsksAsync(string? says)
+    {
+        if (says is null)
+        {
+            int sent = _servers.Sent.Count;
+            await using ThreadView view = await BegunAsync(Turn(("c1", Find, "{}")));
+            await view.WaitForAsync(seen => seen.Header?.State == ThreadState.Done, refuted: seen => seen.Approval?.RuleSentence);
+            _servers.Sent.Count.ShouldBe(sent + 1);
+            return;
+        }
+
+        await using ThreadView asked = await WaitingAsync(Turn(("c1", Find, "{}")));
+        asked.Approval!.RuleSentence.ShouldBe(says);
+        asked.Approval.Connection!.ShouldSatisfyAllConditions(ask => ask.OffersAccept.ShouldBeTrue(), ask => ask.Description.ShouldNotBeNull());
+        await AnswerAsync(asked, ApprovalAnswer.AlwaysAllow);
+        await asked.WaitForStateAsync(ThreadState.Done);
+    }
+
     [Theory]
     [InlineData("connections: {}\n", "0")]
     [InlineData("connections: [\n", "1")]
@@ -1004,7 +1202,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
             break;
         }
 
-        (await page.RemoveAsync(version, ConnectionRef.User("notes"), Token)).ShouldBe(ConnectionChange.Done);
+        (await page.RemoveAsync(version, ConnectionRef.User("notes"), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         await view.WaitForAsync(seen => seen.Composer!.ConnectionAllowances.Count == 0);
         _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);

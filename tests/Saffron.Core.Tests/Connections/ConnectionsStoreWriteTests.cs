@@ -224,6 +224,104 @@ public sealed class ConnectionsStoreWriteTests : IDisposable
         Files().ShouldBe([ConnectionsFile.FileName]);
     }
 
+    /// <summary>Also when there would be nothing to write: the page showed a file that is not there any more, and is told so.</summary>
+    [Fact]
+    public async Task A_change_of_another_version_is_refused_before_it_is_worked_out()
+    {
+        ConnectionsStore store = await WrittenAsync();
+        ConnectionsRead shown = await store.ReadAsync(Token);
+        await File.WriteAllTextAsync(FilePath, Good + "# more\n", Token);
+
+        (await store.ChangeAsync(shown.Version, "good", shown.Connections[0], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
+        (await store.ChangeAsync(shown.Version, "Not A Name", New, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
+    }
+
+    /// <summary>The folder was looked at, and is a link by the time the new file is made in it: not a word is written where the link leads.</summary>
+    [Fact]
+    public async Task A_folder_that_becomes_a_link_is_not_written_through()
+    {
+        string elsewhere = Directory.CreateDirectory(Path.Combine(_home, "elsewhere")).FullName;
+        await WrittenAsync();
+        bool found = true;
+        ConnectionsStore store = new(new YamlDotNetReader(), _home, new AgentFolders(() => []))
+        {
+            BeforeCreate = () =>
+            {
+                Directory.Move(Folder, Path.Combine(_home, "moved"));
+                Directory.CreateSymbolicLink(Folder, elsewhere);
+            },
+            BeforeMove = () => found = false,
+        };
+
+        (await AddAsync(store)).Outcome.ShouldBe(ConnectionChangeOutcome.NotWritten);
+
+        found.ShouldBeTrue("the file was written before the link was found");
+        Directory.EnumerateFileSystemEntries(elsewhere).ShouldBeEmpty();
+        (await File.ReadAllTextAsync(Path.Combine(_home, "moved", ConnectionsFile.FileName), Token)).ShouldBe(Good);
+    }
+
+    [Fact]
+    public async Task A_change_says_which_content_it_left()
+    {
+        ConnectionsStore store = await WrittenAsync();
+
+        ConnectionsEdit edit = await AddAsync(store);
+
+        edit.Version.ShouldBe((await store.ReadAsync(Token)).Version);
+        (await store.ChangeAsync("another", "x", null, Token)).Version.ShouldBeNull();
+    }
+
+    private const string Left = ".connections-0123456789abcdef0123456789abcdef";
+
+    /// <summary>Saffron ended between making the new file and moving it: what it left is of that name exactly, and nothing else is touched.</summary>
+    [Fact]
+    public async Task What_a_crash_left_beside_the_file_is_cleared()
+    {
+        ConnectionsStore store = await WrittenAsync();
+        string elsewhere = Path.Combine(_home, "elsewhere");
+        await File.WriteAllTextAsync(elsewhere, "mine", Token);
+        string[] others = [Left + "0", Left[..^1], ".connections-0123456789ABCDEF0123456789ABCDEF", ".connections-", ".connections-01234567-89ab-cdef-0123-456789abcdef", "connections-0123456789abcdef0123456789abcdef", ".connections.yml"];
+        foreach (string name in others.Append(Left))
+        {
+            await File.WriteAllTextAsync(Path.Combine(Folder, name), "half", Token);
+        }
+
+        string link = Left[..^1] + "0";
+        File.CreateSymbolicLink(Path.Combine(Folder, link), elsewhere);
+        string folder = Left[..^1] + "1";
+        Directory.CreateDirectory(Path.Combine(Folder, folder));
+
+        store.ClearLeft().ShouldBe(1);
+
+        Files().Order(StringComparer.Ordinal).ShouldBe(others.Append(ConnectionsFile.FileName).Append(link).Append(folder).Order(StringComparer.Ordinal));
+        (await File.ReadAllTextAsync(elsewhere, Token)).ShouldBe("mine");
+    }
+
+    [Theory]
+    [InlineData("a link")]
+    [InlineData("a project")]
+    [InlineData("not there")]
+    public async Task Nothing_is_cleared_through_a_link_or_where_agents_write(string what)
+    {
+        string elsewhere = Directory.CreateDirectory(Path.Combine(_home, "elsewhere")).FullName;
+        string left = Path.Combine(elsewhere, Left);
+        if (what == "a link")
+        {
+            Directory.CreateSymbolicLink(Folder, elsewhere);
+        }
+        else if (what == "a project")
+        {
+            left = Path.Combine(Directory.CreateDirectory(Folder).FullName, Left);
+            _agentFolders.Add(_home);
+        }
+
+        await File.WriteAllTextAsync(left, "half", Token);
+
+        Store().ClearLeft().ShouldBe(0);
+
+        File.Exists(left).ShouldBeTrue();
+    }
+
     [Fact]
     public async Task What_has_nothing_to_change_is_not_written()
     {

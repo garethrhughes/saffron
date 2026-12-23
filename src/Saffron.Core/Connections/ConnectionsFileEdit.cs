@@ -8,7 +8,11 @@ namespace Saffron.Core.Connections;
 
 /// <param name="Text">The file's new text, the same as the old when there was nothing to do; null when it is not changed, and <paramref name="Outcome"/> says why.</param>
 /// <param name="Line">Of the mistake in the file, when that is why.</param>
-public sealed record ConnectionsEdit(string? Text, ConnectionChangeOutcome Outcome, string? Reason = null, int? Line = null);
+public sealed record ConnectionsEdit(string? Text, ConnectionChangeOutcome Outcome, string? Reason = null, int? Line = null)
+{
+    /// <summary>Of the file with this in it; null when nothing was done.</summary>
+    public string? Version { get; init; }
+}
 
 /// <summary>
 /// Changes one connection in the text of <c>connections.yml</c> (feature 0040, AC-9 and AC-10): the lines of that connection, or the words in

@@ -37,7 +37,7 @@ public sealed class CoreFileLimitTests
         CoreFileLimit.Report(wasSet: false, failed);
         CoreFileLimit.Report(wasSet: true, worked);
 
-        failed.Written.ShouldBe([(2303, LogLevel.Warning, "The core-file limit could not be set: were Saffron or a git it runs to crash, the system may keep a dump of its memory")]);
+        failed.Written.ShouldBe([(2303, LogLevel.Warning, "The core-file limit could not be set: were Saffron or a program it runs to crash, the system may keep a dump of its memory, or its environment with the values of a connection in it")]);
         worked.Written.ShouldBeEmpty();
     }
 

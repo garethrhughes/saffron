@@ -82,7 +82,7 @@ internal sealed partial class ThreadEngine
         await DropStaleAllowancesAsync(entry, read, tools).ConfigureAwait(false);
         if (!grant.FromProjectWorkflow)
         {
-            await _seenTools.OfferedAsync(granted, tools, turn.Token).ConfigureAwait(false);
+            await _seenTools.OfferedAsync(granted, tools, definitions.ReadAsync, turn.Token).ConfigureAwait(false);
         }
 
         return new ConnectionToolTable(tools, grant, left, granted);
@@ -119,6 +119,9 @@ internal sealed partial class ThreadEngine
 
         await NoteLeftOutAsync(entry, said => left.Any(each => each.Connection == said.Connection), left, stepExecutionId).ConfigureAwait(false);
     }
+
+    /// <summary>What Saffron's database holds of the tools on Allow, for the page's changes too (feature 0040, AC-29 and AC-30).</summary>
+    internal SeenConnectionTools SeenTools => _seenTools;
 
     /// <summary>What Saffron's database holds of the tools on Allow (AC-10).</summary>
     private readonly SeenConnectionTools _seenTools = new(store, time);

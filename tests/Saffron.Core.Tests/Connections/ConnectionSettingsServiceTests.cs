@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,9 +17,11 @@ using Xunit;
 namespace Saffron.Core.Tests.Connections;
 
 /// <summary>Feature 0040, AC-2 to AC-5, AC-9, AC-12, AC-14, AC-15, AC-17 and AC-28: the page's side of the engine over a real file and database, with servers that do as they are told.</summary>
+[SupportedOSPlatform("linux")]
 public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 {
     private const string Canary = "made-up-value-55e2";
+    private const string Named = "env: [TOKEN]";
     private const string File = "# mine\nconnections:\n  notes:\n    command: \"server\"\n    args: [\"a\"]\n    env: [TOKEN]\n    agents: [assistant]\n    tools:\n      send: ask\n  other:\n    command: x\n";
 
     private static readonly ConnectionRef Notes = ConnectionRef.User("notes");
@@ -30,6 +33,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     private readonly LogLines _log = new();
     private readonly List<ConnectionRef> _forgotten = [];
     private readonly List<string> _agentFolders = [];
+    private bool _forgets = true;
     private SqliteThreadStore _database = null!;
     private InterceptingStore _store = null!;
     private ConnectionValues _values = null!;
@@ -51,11 +55,11 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         AgentFolders agents = new(() => _agentFolders);
         _definitions = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
         _page = new ConnectionSettingsService(
-            _definitions, _servers, _values, agents,
+            _definitions, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
             (connection, _) =>
             {
                 _forgotten.Add(connection);
-                return Task.FromResult(true);
+                return Task.FromResult(_forgets);
             },
             _root, _lifecycle, _log);
         _lifecycle.MarkReady();
@@ -162,7 +166,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         group.CanChange.ShouldBeFalse();
         group.Problems.ShouldHaveSingleItem().ShouldSatisfyAllConditions(problem => problem.Id.ShouldBe("other"), problem => problem.Line.ShouldBe(12));
         group.Connections.ShouldHaveSingleItem().Ref.ShouldBe(Notes);
-        (await _page.SetToolAsync(group.Version, Notes, "send", ConnectionSwitch.Off, Token)).ShouldSatisfyAllConditions(change => change.Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem), change => change.Line.ShouldBe(12));
+        (await _page.SetToolAsync(group.Version, Notes, "send", ConnectionSwitch.Off, definition: null, Token)).ShouldSatisfyAllConditions(change => change.Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem), change => change.Line.ShouldBe(12));
     }
 
     [Fact]
@@ -184,7 +188,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     [Fact]
     public async Task Add_writes_the_connection_and_starts_it_once_with_no_agent()
     {
-        (await _page.AddAsync(await VersionAsync(), "new", "npx", ["-y", "a package"], Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.AddAsync(await VersionAsync(), "new", "npx", ["-y", "a package"], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         ConnectionDefinition added = await DefinitionAsync("new");
         (added.Command, added.Arguments, added.Agents.Count, added.EnvironmentNames.Count).ShouldBe(("npx", added.Arguments, 0, 0));
@@ -216,7 +220,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 
         ConnectionChange[] changes =
         [
-            await _page.AddAsync(old, "new", "x", [], Token), await _page.RemoveAsync(old, Notes, Token), await _page.SetToolAsync(old, Notes, "send", ConnectionSwitch.Off, Token),
+            await _page.AddAsync(old, "new", "x", [], Token), await _page.RemoveAsync(old, Notes, Token), await _page.SetCommandAsync(old, Notes, "y", [], Token), await _page.TakeBackFolderAsync(old, Notes, "/x", Token), await _page.SetToolAsync(old, Notes, "send", ConnectionSwitch.Off, definition: null, Token),
             await _page.SetAgentAsync(old, Notes, ConnectionAgentRef.Assistant, given: false, Token), await _page.AllowFolderAsync(old, Notes, "/x", Token),
             await _page.SaveValueAsync(old, Notes, "TOKEN", new SecretText("other"), Token), await _page.UseKeptValuesAsync(old, Notes, Token), await _page.RemoveValueNameAsync(old, Notes, "TOKEN", Token),
         ];
@@ -236,7 +240,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 
         (await _page.RestartAsync(Notes, cutOffCalls: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.CallsRunning);
         _servers.Done.ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         _servers.Done.ShouldBe(["start notes"]);
         (await _page.RestartAsync(ConnectionRef.User("gone"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
@@ -249,13 +253,26 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         await SaveAsync();
         _servers.Done.Clear();
 
-        (await _page.RemoveAsync(await VersionAsync(), Notes, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.RemoveAsync(await VersionAsync(), Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         (await TextAsync()).ShouldBe("# mine\nconnections:\n  other:\n    command: x\n");
         _servers.Done.ShouldBe(["forget notes"]);
         _keychain.Count.ShouldBe(0);
         _forgotten.ShouldBe([Notes]);
         (await StateAsync()).Leftovers.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Remove_says_when_what_is_kept_of_the_tools_was_not_all_forgotten()
+    {
+        await SaveAsync();
+        _forgets = false;
+
+        ConnectionChange removed = await _page.RemoveAsync(await VersionAsync(), Notes, Token);
+
+        removed.Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+        removed.Version.ShouldBe(await VersionAsync());
+        (_forgotten.Count, _keychain.Count).ShouldBe((1, 0));
     }
 
     /// <summary>What can't be deleted is said, listed after the connection is gone, and deleted when the keychain lets it.</summary>
@@ -273,7 +290,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
 
         _keychain.Problem = SecretStoreProblem.None;
-        (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         (await StateAsync()).Leftovers.ShouldBeEmpty();
         _keychain.Count.ShouldBe(0);
         (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
@@ -285,12 +302,75 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         await SaveAsync();
         _keychain.Problem = SecretStoreProblem.Failed;
 
-        (await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+        ConnectionChange removed = await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token);
 
-        (await TextAsync()).ShouldBe(File);
+        (removed.Outcome, removed.Version).ShouldBe((ConnectionChangeOutcome.ValueNotDeleted, await VersionAsync()));
         ConnectionsState state = await StateAsync();
         state.Leftovers.ShouldBe([new ConnectionLeftover(Notes, "TOKEN")]);
-        state.Groups[0].Connections[0].Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.Missing)]);
+        state.Groups[0].Connections[0].Values.ShouldBeEmpty();
+        _keychain.Count.ShouldBe(1);
+    }
+
+    /// <summary>The value is gone for good, so nothing that can still be refused comes after it.</summary>
+    [Fact]
+    public async Task When_the_file_cannot_be_written_removing_a_name_leaves_its_value()
+    {
+        await SaveAsync();
+        await StandAsync(ConnectionServerStage.Running);
+        _servers.Done.Clear();
+
+        ConnectionChange removed = await UnwritableAsync(async () => await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token));
+
+        (removed.Outcome, removed.Version).ShouldBe((ConnectionChangeOutcome.NotWritten, null));
+        _keychain.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBe(Canary);
+        (await RowAsync()).Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)]);
+        _servers.Done.ShouldBeEmpty();
+    }
+
+    /// <summary>A name the connection lists with no value would stop it: neither is there unless both can be.</summary>
+    [Fact]
+    public async Task A_value_of_a_new_name_that_is_not_kept_leaves_the_connection_as_it_was()
+    {
+        await SaveAsync();
+        _keychain.Problem = SecretStoreProblem.Locked;
+        (await SaveAsync("OTHER_KEY")).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotKept);
+        _keychain.Problem = SecretStoreProblem.None;
+        (await TextAsync()).ShouldBe(File);
+
+        (await UnwritableAsync(() => SaveAsync("OTHER_KEY"))).Outcome.ShouldBe(ConnectionChangeOutcome.NotWritten);
+
+        (await TextAsync()).ShouldBe(File);
+        _keychain.Count.ShouldBe(1);
+        ConnectionsState state = await StateAsync();
+        state.Leftovers.ShouldBeEmpty();
+        state.Groups[0].Connections[0].ShouldSatisfyAllConditions(row => row.State.ShouldBe(ConnectionRunState.NotRunning), row => row.Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)]));
+    }
+
+    /// <summary>The user isn't asked for the keychain for a name that couldn't be listed.</summary>
+    [Fact]
+    public async Task Where_a_name_cannot_be_added_the_keychain_is_not_asked()
+    {
+        const string held = "connections:\n  notes:\n    ? command\n    : server\n";
+        await System.IO.File.WriteAllTextAsync(FilePath, held, Token);
+
+        (await SaveAsync()).Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+
+        _keychain.Prompts.ShouldBeEmpty();
+    }
+
+    private async Task<ConnectionChange> UnwritableAsync(Func<Task<ConnectionChange>> change)
+    {
+        string folder = Path.GetDirectoryName(FilePath)!;
+        UnixFileMode mode = System.IO.File.GetUnixFileMode(folder);
+        System.IO.File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            return await change();
+        }
+        finally
+        {
+            System.IO.File.SetUnixFileMode(folder, mode);
+        }
     }
 
     [Fact]
@@ -329,17 +409,163 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     [Fact]
     public async Task A_tool_is_set_when_the_file_or_the_server_names_it()
     {
-        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
-        (await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         await StandAsync(ConnectionServerStage.Running, listed: new ConnectionOffer(Notes, [FakeConnectionServers.Tool("notes", "find", "Finds \u202e it.")], null, 3, Incomplete: true));
 
-        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Ask, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Ask, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         (await TextAsync()).ShouldNotContain("find");
-        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Allow, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         ConnectionRow row = await RowAsync();
-        row.Tools.ShouldBe([new ConnectionToolRow("find", "find", "Finds \ufffd it.", ConnectionSwitch.Allow, IsOffered: true), new ConnectionToolRow("send", "send", "", ConnectionSwitch.Off, IsOffered: false)]);
+        row.Tools.ShouldBe([new ConnectionToolRow("find", "find", "Finds \ufffd it.", ConnectionSwitch.Allow, IsOffered: true) { Definition = "definition" }, new ConnectionToolRow("send", "send", "", ConnectionSwitch.Off, IsOffered: false)]);
         (row.ToolsListed, row.ToolsLeftOut, row.HasMoreTools).ShouldBe((true, 3, true));
+    }
+
+    /// <summary>What another command's server listed is another program's.</summary>
+    [Fact]
+    public async Task A_tool_that_only_another_command_listed_cannot_be_set()
+    {
+        ConnectionOffer listed = new(Notes, [FakeConnectionServers.Tool("notes", "find")], null);
+        _servers.Stand(new ConnectionServerStatus(await DefinitionAsync() with { Command = "before" }, ConnectionServerStage.Gone, 0) { Listed = listed });
+
+        (await _page.SetToolAsync(await VersionAsync(), Notes, "find", ConnectionSwitch.Off, definition: null, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+
+        (await TextAsync()).ShouldBe(File);
+        (await RowAsync()).ShouldSatisfyAllConditions(row => row.ToolsListed.ShouldBeFalse(), row => row.Tools.Select(tool => tool.Tool).ShouldBe(["send"]));
+    }
+
+    /// <summary>The page need not wait for the next state: each change says which content it left.</summary>
+    [Fact]
+    public async Task A_second_press_goes_on_from_the_version_the_first_one_left()
+    {
+        ConnectionChange first = await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, definition: null, Token);
+        ConnectionChange second = await _page.SetAgentAsync(first.Version.ShouldNotBeNull(), Notes, ConnectionAgentRef.Assistant, given: false, Token);
+        ConnectionChange third = await _page.AddAsync(second.Version.ShouldNotBeNull(), "new", "x", [], Token);
+        ConnectionChange fourth = await _page.SaveValueAsync(third.Version.ShouldNotBeNull(), Notes, "OTHER_KEY", new SecretText("x"), Token);
+        ConnectionChange fifth = await _page.RemoveAsync(fourth.Version.ShouldNotBeNull(), Notes, Token);
+
+        new[] { first, second, third, fourth, fifth }.ShouldAllBe(change => change.IsDone);
+        fifth.Version.ShouldBe(await VersionAsync());
+        (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Version.ShouldBeNull();
+        (await _page.RestartAsync(ConnectionRef.User("new"), cutOffCalls: true, Token)).Version.ShouldBeNull();
+        (await _page.AddAsync(first.Version!, "late", "x", [], Token)).ShouldSatisfyAllConditions(late => late.Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged), late => late.Version.ShouldBeNull());
+    }
+
+    /// <summary>
+    /// The second is decided on what the first one left. A deletion of nothing has nothing to wait for but its turn, so it has ended when it returns
+    /// if it took none.
+    /// </summary>
+    [Fact]
+    public async Task One_change_waits_for_the_one_before_it()
+    {
+        TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource go = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _store.HoldWrite = _ =>
+        {
+            reached.TrySetResult();
+            return go.Task;
+        };
+        Task<ConnectionChange> first = SaveAsync();
+        await reached.Task.WaitAsync(Patience.Limit, Token);
+
+        Task<ConnectionChange> second = _page.DeleteValueAsync(ConnectionRef.User("nothing"), "NONE", Token);
+        bool early = second.IsCompleted;
+        go.SetResult();
+
+        (await first).IsDone.ShouldBeTrue();
+        (await second).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        early.ShouldBeFalse();
+        _log.All.Select(line => line.Split(':', ',')[1].Trim()).ShouldBe(["save value", "delete value"]);
+    }
+
+    [Fact]
+    public async Task An_agent_from_nowhere_is_no_agent_of_the_users()
+    {
+        string version = await VersionAsync();
+
+        await Should.ThrowAsync<ArgumentOutOfRangeException>(async () => await _page.SetAgentAsync(version, Notes, new ConnectionAgentRef((ConnectionAgentRoot)17, "writer"), given: true, Token));
+
+        (await TextAsync()).ShouldBe(File);
+    }
+
+    // AC-29
+
+    [Fact]
+    public async Task Another_command_keeps_the_switches_and_the_agents_and_the_rest_is_asked_for_again()
+    {
+        await SaveAsync();
+        string folders = File.Replace(Named, Named + "\n    project_folders: [/work/a]", StringComparison.Ordinal);
+        await System.IO.File.WriteAllTextAsync(FilePath, folders, Token);
+        await StandAsync(ConnectionServerStage.Running);
+        _servers.Done.Clear();
+
+        ConnectionChange changed = await _page.SetCommandAsync(await VersionAsync(), Notes, "/opt/other", ["a", "-v"], Token);
+
+        (changed.Outcome, changed.Version).ShouldBe((ConnectionChangeOutcome.Done, await VersionAsync()));
+        (await TextAsync()).ShouldBe(folders.Replace("\"server\"", "\"/opt/other\"", StringComparison.Ordinal).Replace("[\"a\"]", "[\"a\", \"-v\"]", StringComparison.Ordinal).Replace("[/work/a]", "[]", StringComparison.Ordinal));
+        _servers.Done.ShouldBe(["values notes"]);
+        ConnectionRow row = await RowAsync();
+        (row.Command, row.State, row.CanEditCommand, row.AllowedFolders.Count).ShouldBe(("/opt/other", ConnectionRunState.NeedsValue, true, 0));
+        row.Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.ForAnotherCommand)]);
+        row.Agents.ShouldBe([ConnectionAgentRef.Assistant]);
+        row.Tools.ShouldBe([new ConnectionToolRow("send", "send", "", ConnectionSwitch.Ask, IsOffered: true)]);
+        (await _page.UseKeptValuesAsync(changed.Version!, Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await RowAsync()).Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)]);
+    }
+
+    [Fact]
+    public async Task The_same_command_again_changes_nothing()
+    {
+        await SaveAsync();
+        _servers.Done.Clear();
+
+        (await _page.SetCommandAsync(await VersionAsync(), Notes, "server", ["a"], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+
+        (await TextAsync()).ShouldBe(File);
+        _servers.Done.ShouldBeEmpty();
+        (await RowAsync()).Values.ShouldBe([new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)]);
+    }
+
+    /// <summary>What the page draws of such a command is not what is in the file, so what comes back from it would put something else there.</summary>
+    [Theory]
+    [InlineData("a\\u202eb")]
+    [InlineData("a\\nb")]
+    public async Task A_command_with_something_hidden_in_it_is_changed_in_the_file_only(string argument)
+    {
+        string hidden = File.Replace("\"a\"", $"\"{argument}\"", StringComparison.Ordinal);
+        await System.IO.File.WriteAllTextAsync(FilePath, hidden, Token);
+        ConnectionRow row = await RowAsync();
+        row.CanEditCommand.ShouldBeFalse();
+
+        (await _page.SetCommandAsync(await VersionAsync(), Notes, row.Command, [.. row.Arguments, "b"], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+
+        (await TextAsync()).ShouldBe(hidden);
+    }
+
+    [Fact]
+    public async Task An_allowed_folder_is_taken_back_and_a_server_that_has_it_is_ended()
+    {
+        await SaveAsync();
+        await System.IO.File.WriteAllTextAsync(FilePath, File.Replace(Named, Named + "\n    project_folders: [/work/a, /work/b]", StringComparison.Ordinal), Token);
+        await StandAsync(ConnectionServerStage.Running, calls: 1);
+        _servers.Done.Clear();
+
+        (await _page.TakeBackFolderAsync(await VersionAsync(), Notes, "/work", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        _servers.Done.ShouldBeEmpty();
+        ConnectionChange taken = await _page.TakeBackFolderAsync(await VersionAsync(), Notes, "/work/a", Token);
+
+        (taken.Outcome, taken.Version).ShouldBe((ConnectionChangeOutcome.Done, await VersionAsync()));
+        (await DefinitionAsync()).ProjectFolders.ShouldBe(["/work/b"]);
+        _servers.Done.ShouldBe(["end notes"]);
+        (await RowAsync()).ShouldSatisfyAllConditions(row => row.AllowedFolders.ShouldBe([new ConnectionFolder("/work/b", "/work/b")]), row => row.Values[0].State.ShouldBe(ConnectionValueState.Kept));
+
+        // One started without it goes on.
+        await StandAsync(ConnectionServerStage.Running);
+        _servers.Stand(_servers.Standing[Notes] with { Definition = await DefinitionAsync() with { ProjectFolders = [] } });
+        _servers.Done.Clear();
+        await _page.TakeBackFolderAsync(await VersionAsync(), Notes, "/work/b", Token);
+        _servers.Done.ShouldBeEmpty();
     }
 
     [Fact]
@@ -348,9 +574,9 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         ConnectionAgentRef mine = new(ConnectionAgentRoot.Home, "writer");
         ConnectionAgentRef shipped = new(ConnectionAgentRoot.Saffron, "reviewer");
 
-        (await _page.SetAgentAsync(await VersionAsync(), Notes, mine, given: true, Token)).ShouldBe(ConnectionChange.Done);
-        (await _page.SetAgentAsync(await VersionAsync(), Notes, shipped, given: true, Token)).ShouldBe(ConnectionChange.Done);
-        (await _page.SetAgentAsync(await VersionAsync(), Notes, ConnectionAgentRef.Assistant, given: false, Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.SetAgentAsync(await VersionAsync(), Notes, mine, given: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await _page.SetAgentAsync(await VersionAsync(), Notes, shipped, given: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await _page.SetAgentAsync(await VersionAsync(), Notes, ConnectionAgentRef.Assistant, given: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         (await _page.SetAgentAsync(await VersionAsync(), Notes, new ConnectionAgentRef(ConnectionAgentRoot.Home, "not a name"), given: true, Token)).IsDone.ShouldBeFalse();
 
         (await RowAsync()).Agents.ShouldBe([mine, shipped]);
@@ -364,11 +590,44 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         await SaveAsync();
         _servers.Done.Clear();
 
-        (await SaveAsync(value: "new")).ShouldBe(ConnectionChange.Done);
+        (await SaveAsync(value: "new")).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         _servers.Done.ShouldBe(["values notes"]);
         _keychain.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBe("new");
         (await TextAsync()).ShouldBe(File);
+    }
+
+    /// <summary>The keychain has the new value from the moment it took it, whatever becomes of the rest: a server with the old one is told, and so is the user.</summary>
+    [Fact]
+    public async Task A_replaced_value_is_told_though_the_database_refuses_the_rest()
+    {
+        await SaveAsync();
+        _servers.Done.Clear();
+        _store.FailWrite = _ => true;
+
+        ConnectionChange saved = await SaveAsync(value: "new");
+
+        saved.Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+        saved.Reason.ShouldNotBeNull().ShouldContain("may have been replaced");
+        _servers.Done.ShouldBe(["values notes"]);
+        _keychain.Peek(ConnectionValues.KeyOf(Notes, "TOKEN")).ShouldBe("new");
+    }
+
+    [Fact]
+    public async Task A_replaced_value_is_told_though_the_user_stopped_waiting()
+    {
+        await SaveAsync();
+        _servers.Done.Clear();
+        using CancellationTokenSource stopped = new();
+        _keychain.AfterSet = () =>
+        {
+            stopped.Cancel();
+            stopped.Token.ThrowIfCancellationRequested();
+        };
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await _page.SaveValueAsync(await VersionAsync(), Notes, "TOKEN", new SecretText("new"), stopped.Token));
+
+        _servers.Done.ShouldBe(["values notes"]);
     }
 
     [Fact]
@@ -376,12 +635,12 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     {
         await SaveAsync();
 
-        (await SaveAsync("OTHER_KEY", "second")).ShouldBe(ConnectionChange.Done);
+        (await SaveAsync("OTHER_KEY", "second")).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         (await DefinitionAsync()).EnvironmentNames.ShouldBe(["TOKEN", "OTHER_KEY"]);
         (await RowAsync()).Values.ShouldAllBe(value => value.State == ConnectionValueState.Kept);
         (await TextAsync()).ShouldNotContain("second");
-        (await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.RemoveValueNameAsync(await VersionAsync(), Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         (await RowAsync()).Values.ShouldBe([new ConnectionValueRow("OTHER_KEY", ConnectionValueState.Kept)]);
         _keychain.Count.ShouldBe(1);
     }
@@ -433,6 +692,59 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _keychain.Reads.ShouldBe(0);
     }
 
+    /// <summary>It didn't start because the keychain was locked. Once that is not so, neither is the reason, whoever unlocked it.</summary>
+    [Theory]
+    [InlineData("look again")]
+    [InlineData("open the page")]
+    [InlineData("while it is open")]
+    public async Task Why_it_did_not_start_is_no_longer_said_once_the_keychain_is_unlocked(string how)
+    {
+        await SaveAsync();
+        await StandAsync(ConnectionServerStage.Gone, ConnectionCodes.NeedsValues);
+        _keychain.Problem = SecretStoreProblem.Locked;
+        await using IAsyncEnumerator<ConnectionsState> states = _page.ObserveAsync(Token).GetAsyncEnumerator(Token);
+        async Task<ConnectionRow> NextAsync()
+        {
+            (await states.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+            return states.Current.Groups[0].Connections[0];
+        }
+
+        if (how != "open the page")
+        {
+            (await NextAsync()).State.ShouldBe(ConnectionRunState.NeedsValue);
+        }
+
+        _keychain.UnlocksWhenPrompted = true;
+        if (how == "look again")
+        {
+            await _page.LookAgainAsync(mayPrompt: true, Token);
+        }
+        else
+        {
+            _keychain.Problem = SecretStoreProblem.None;
+            _servers.Stand(_servers.Standing[Notes]);
+        }
+
+        ConnectionRow row = await NextAsync();
+        (row.State, row.Problem, row.Values[0].State).ShouldBe((ConnectionRunState.NotRunning, null, ConnectionValueState.Kept));
+    }
+
+    /// <summary>The keychain says that the value is there and still doesn't give it: a start that failed for that is not passed over in silence.</summary>
+    [Fact]
+    public async Task A_start_that_was_not_given_a_value_that_is_there_says_so()
+    {
+        await SaveAsync();
+        await StateAsync();
+        await using IAsyncEnumerator<ConnectionsState> states = _page.ObserveAsync(Token).GetAsyncEnumerator(Token);
+        await states.MoveNextAsync();
+
+        await StandAsync(ConnectionServerStage.Gone, ConnectionCodes.NeedsValues);
+        (await states.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+
+        ConnectionRow row = states.Current.Groups[0].Connections[0];
+        (row.State, row.ProblemCode).ShouldBe((ConnectionRunState.Failed, ConnectionCodes.NeedsValues));
+    }
+
     [Fact]
     public async Task Kept_values_go_to_another_command_only_on_the_users_word()
     {
@@ -440,9 +752,11 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         await System.IO.File.WriteAllTextAsync(FilePath, File.Replace("\"server\"", "\"another\"", StringComparison.Ordinal), Token);
         (await RowAsync()).ShouldSatisfyAllConditions(row => row.State.ShouldBe(ConnectionRunState.NeedsValue), row => row.Values[0].State.ShouldBe(ConnectionValueState.ForAnotherCommand));
 
-        (await _page.UseKeptValuesAsync(await VersionAsync(), Notes, Token)).ShouldBe(ConnectionChange.Done);
+        _servers.Done.Clear();
+        (await _page.UseKeptValuesAsync(await VersionAsync(), Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         (await RowAsync()).Values[0].State.ShouldBe(ConnectionValueState.Kept);
+        _servers.Done.ShouldBe(["values notes"]);
     }
 
     [Fact]
@@ -456,7 +770,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         bool withdrawn = false;
         _servers.Changed += () => withdrawn |= _values.All.Single().Owed;
 
-        (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         _servers.Done.ShouldBe(["end notes"]);
         there.ShouldBe(1);
@@ -478,11 +792,26 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _servers.Done.Clear();
 
         (await _page.AllowFolderAsync(await VersionAsync(), Notes, "/work", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
-        (await _page.AllowFolderAsync(await VersionAsync(), Notes, "/work/a", Token)).ShouldBe(ConnectionChange.Done);
+        (await _page.AllowFolderAsync(await VersionAsync(), Notes, "/work/a", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         (await DefinitionAsync()).ProjectFolders.ShouldBe(["/work/a"]);
         _servers.Done.ShouldBe(["start notes"]);
         (await RowAsync()).ShouldSatisfyAllConditions(now => now.FoldersToAllow.Select(folder => folder.Path).ShouldBe(["/work/b"]), now => now.AllowedFolders.Select(folder => folder.Path).ShouldBe(["/work/a"]));
+    }
+
+    /// <summary>The start a new folder brings never ends what runs: only Restart asks about that.</summary>
+    [Fact]
+    public async Task Allowing_a_folder_cuts_off_no_call()
+    {
+        await SaveAsync();
+        await StandAsync(ConnectionServerStage.Gone, ConnectionCodes.FolderNotAllowed, calls: 1, folders: ["/work/a"]);
+        _servers.Done.Clear();
+
+        ConnectionChange allowed = await _page.AllowFolderAsync(await VersionAsync(), Notes, "/work/a", Token);
+
+        (allowed.Outcome, allowed.Version).ShouldBe((ConnectionChangeOutcome.CallsRunning, await VersionAsync()));
+        _servers.Done.ShouldBeEmpty();
+        (await DefinitionAsync()).ProjectFolders.ShouldBe(["/work/a"]);
     }
 
     [Theory]
@@ -531,7 +860,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     public async Task The_log_says_what_was_done_and_how_it_ended_and_nothing_of_the_connection()
     {
         await SaveAsync("SECRET_NAME");
-        await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, Token);
+        await _page.SetToolAsync(await VersionAsync(), Notes, "send", ConnectionSwitch.Off, definition: null, Token);
         await _page.SetAgentAsync(await VersionAsync(), Notes, new ConnectionAgentRef(ConnectionAgentRoot.Home, "writer"), given: true, Token);
         await _page.RemoveAsync(await VersionAsync(), Notes, Token);
 

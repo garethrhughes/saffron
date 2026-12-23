@@ -68,6 +68,7 @@ public static class PermissionRules
     private const string ConnectionCutOffSentence = "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.";
     private static string ConnectionChangedSentence(Connections.ConnectionToolChange changed) => changed switch
     {
+        { IsNew: true } => "You haven't seen this tool as its server describes it now, so it asks before Allow counts for it.",
         { Description: true, Schema: true } => "The server has changed its description of this tool, and what it takes, since you set it to Allow.",
         { Description: true } => "The server has changed its description of this tool since you set it to Allow.",
         { Schema: true } => "The server has changed what this tool takes since you set it to Allow.",

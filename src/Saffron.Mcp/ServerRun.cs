@@ -70,6 +70,7 @@ internal sealed partial class ServerRun
     private string? _held;
     private string? _retired;
     private string? _endCode;
+    private bool _excused;
 
     /// <param name="prompt">Whether the user just pressed for this start, so that the keychain may ask them to unlock it.</param>
     /// <param name="lastLook">Asked when all else is ready, just before the process is started: null, or the code why it is not to be after all.</param>
@@ -122,7 +123,7 @@ internal sealed partial class ServerRun
             lock (_gate)
             {
                 ConnectionServerStage stage = _endCode is not null ? ConnectionServerStage.Gone : _ready ? ConnectionServerStage.Running : ConnectionServerStage.Starting;
-                return new ConnectionServerStatus(Definition, stage, _calls) { Problem = _endCode, Folders = _notAllowed };
+                return new ConnectionServerStatus(Definition, stage, _calls) { Problem = _excused ? null : _endCode, Folders = _excused ? [] : _notAllowed };
             }
         }
     }
@@ -155,6 +156,34 @@ internal sealed partial class ServerRun
             if (_calls == 0)
             {
                 End(_retired);
+            }
+        }
+    }
+
+    /// <summary>The user changed what it was started with: one that runs is retired, and why one that ended did so is no longer said.</summary>
+    public void Outdate()
+    {
+        lock (_gate)
+        {
+            if (_endCode is null)
+            {
+                Retire();
+                return;
+            }
+
+            Excuse(_endCode);
+        }
+    }
+
+    /// <summary>Why it ended is no longer said, if it was <paramref name="code"/>.</summary>
+    public void Excuse(string code)
+    {
+        lock (_gate)
+        {
+            if (_endCode == code && !_excused)
+            {
+                _excused = true;
+                _changed();
             }
         }
     }

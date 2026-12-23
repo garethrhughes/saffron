@@ -214,6 +214,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
     private readonly Commits.ReviewRuleService _reviewRules;
     private readonly Connections.IConnectionServers _connections;
+    private readonly Connections.ConnectionsStore _connectionsFile;
     private readonly Connections.ConnectionValues _connectionValues;
     private readonly Connections.ConnectionSettingsService _connectionSettings;
     private readonly ILogger<SaffronEngine> _logger;
@@ -262,7 +263,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileOpener, time);
         Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
         projects.ProjectListed += agentFolders.TellChanged;
-        Connections.ConnectionsStore connections = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
+        Connections.ConnectionsStore connections = _connectionsFile = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
         _connectionValues = new Connections.ConnectionValues(logged, store, time);
         _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
             connections, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
@@ -297,7 +298,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ConnectionServers = _connections,
         };
         _connectionSettings = new Connections.ConnectionSettingsService(
-            connections, _connections, _connectionValues, agentFolders, _threads.ForgetConnectionAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
+            connections, _connections, _connectionValues, agentFolders, _threads.SeenTools, _threads.ForgetConnectionAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
@@ -468,7 +469,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         await _toolchains.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _registries.LoadAsync(cancellationToken).ConfigureAwait(false);
         await _runSettings.LoadAsync(cancellationToken).ConfigureAwait(false);
-        await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false);
+        await LoadConnectionsAsync(cancellationToken).ConfigureAwait(false);
         _registryRoutes?.SweepStale();
         await _settings.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
@@ -495,6 +496,18 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         return EngineStartOutcome.Ready;
     }
 
+    /// <summary>Feature 0040: which values are kept, and what a crash left of a change to the connections file (AC-11).</summary>
+    private async Task LoadConnectionsAsync(CancellationToken cancellationToken)
+    {
+        int unreadable = await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false);
+        if (unreadable > 0)
+        {
+            ConnectionValuesUnreadable(_logger, unreadable);
+        }
+
+        _connectionsFile.ClearLeft();
+    }
+
     /// <summary>
     /// Feature 0039, AC-12: what a connection's server left in its folder when the app last died. After the sweep of processes, so
     /// none is still in it. A folder that cannot be deleted stops nothing: its connection's next start empties it, or is refused.
@@ -510,6 +523,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ConnectionFoldersLeft(_logger, failure.GetType().Name);
         }
     }
+
+    [LoggerMessage(EventId = 1308, Level = LogLevel.Warning, Message = "{Count} records of a connection's value can't be read: the keychain may hold values Saffron doesn't list")]
+    private static partial void ConnectionValuesUnreadable(ILogger logger, int count);
 
     [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "What connections left behind could not be deleted: {Failure}")]
     private static partial void ConnectionFoldersLeft(ILogger logger, string failure);

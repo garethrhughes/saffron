@@ -196,6 +196,61 @@ public sealed class ConnectionSettingsServersTests : IAsyncDisposable
         _fixture.Servers.Statuses.ShouldHaveSingleItem().Calls.ShouldBe(0);
     }
 
+    /// <summary>AC-4: the old one is gone, its record too, before there is a new one or the press is answered.</summary>
+    [Fact]
+    public async Task Restart_is_answered_when_the_old_server_is_gone()
+    {
+        await _fixture.StartAsync();
+        TaskCompletionSource ending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource end = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Marks.BeforeForgotten = () =>
+        {
+            ending.TrySetResult();
+            return end.Task;
+        };
+
+        Task<bool> restart = _fixture.Servers.RestartAsync(Notes, cutOffCalls: false, Token);
+        await ending.Task.WaitAsync(Patience.Limit, Token);
+        bool early = restart.IsCompleted;
+        int started = _fixture.Marks.Noted.Count;
+        end.SetResult();
+
+        (await restart.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        (early, started).ShouldBe((false, 1));
+        await _fixture.OfferAsync();
+        _fixture.Marks.Noted.Count.ShouldBe(2);
+    }
+
+    /// <summary>A value entered while no server runs: why the last one didn't start is no longer so, and what it listed before is still there to be set.</summary>
+    [Fact]
+    public async Task A_value_entered_while_nothing_runs_takes_the_reason_away_and_leaves_the_tools()
+    {
+        _fixture.Values.There["TOKEN"] = "old";
+        await WriteAsync();
+        int tools = (await _fixture.OfferAsync()).Tools.Count;
+        await _fixture.Servers.EndAsync(Notes, forget: false, Token);
+        _fixture.Values.There.Clear();
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.NeedsValues);
+        await _fixture.StandsAsync(status => status.Problem is not null);
+
+        _fixture.Servers.ValuesChanged(Notes);
+
+        ConnectionServerStatus now = _fixture.Servers.Statuses.ShouldHaveSingleItem();
+        (now.Stage, now.Problem, now.Listed?.Tools.Count).ShouldBe((ConnectionServerStage.Gone, null, tools));
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.NeedsValues);
+        _fixture.Servers.Statuses.ShouldHaveSingleItem().Problem.ShouldBe(ConnectionCodes.NeedsValues);
+
+        // Excused for that reason only, and never one that runs.
+        _fixture.Servers.Excuse(Notes, ConnectionCodes.Ended);
+        _fixture.Servers.Statuses.ShouldHaveSingleItem().Problem.ShouldBe(ConnectionCodes.NeedsValues);
+        _fixture.Servers.Excuse(Notes, ConnectionCodes.NeedsValues);
+        _fixture.Servers.Statuses.ShouldHaveSingleItem().Problem.ShouldBeNull();
+        _fixture.Values.There["TOKEN"] = "new";
+        await _fixture.OfferAsync();
+        _fixture.Servers.Excuse(Notes, ConnectionCodes.NeedsValues);
+        (await _fixture.FactsAsync()).GetProperty("environment").GetProperty("TOKEN").GetString().ShouldBe("new");
+    }
+
     [Fact]
     public async Task A_folder_that_is_not_allowed_is_named_and_the_same_checks_hold_for_a_press()
     {

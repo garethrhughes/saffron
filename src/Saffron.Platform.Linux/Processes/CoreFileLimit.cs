@@ -23,7 +23,11 @@ public static unsafe partial class CoreFileLimit
     // RLIMIT_CORE in <sys/resource.h>: 4 on every Linux architecture.
     private const int CoreResource = 4;
 
-    /// <summary>True when the limit is now one byte. False changes nothing the caller can act on: the limit stays what it was.</summary>
+    /// <summary>
+    /// True when the limit is now one byte. False changes nothing the caller can act on: the limit stays what it was. That is so where the hard limit
+    /// was already 0 (a system's or a service's own setting), as only a privileged process may raise it: no core file is made there, but a crash handler the
+    /// kernel pipes to is started, and keeps the dead program's environment.
+    /// </summary>
     public static bool SetToLeast()
     {
         ResourceLimit least = new() { Soft = 1, Hard = 1 };
@@ -44,7 +48,7 @@ public static unsafe partial class CoreFileLimit
         }
     }
 
-    [LoggerMessage(EventId = 2303, Level = LogLevel.Warning, Message = "The core-file limit could not be set: were Saffron or a git it runs to crash, the system may keep a dump of its memory")]
+    [LoggerMessage(EventId = 2303, Level = LogLevel.Warning, Message = "The core-file limit could not be set: were Saffron or a program it runs to crash, the system may keep a dump of its memory, or its environment with the values of a connection in it")]
     private static partial void NotSet(ILogger logger);
 
     [LibraryImport(LibC, EntryPoint = "setrlimit", SetLastError = true)]
