@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-23
 **Status:** Planned. [PIA 0007](../privacy/0007-connections.md) confirmed by the owner, 2026-12-23. In build: stream A is built (see
-[As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)), not yet reviewed.
+[As built](#as-built-stream-a-the-file-and-the-server-2026-12-23)) and reviewed; stream B is built (see
+[As built](#as-built-stream-b-the-turn-2026-12-23)), not yet reviewed.
 **Decision:** [ADR 0083](../decisions/0083-connections.md) · **Proposal:** [0004](../proposals/0004-connections.md)
 **Evidence:** spike V6, `spikes/v6-connections/RESULT.md`
 **Builds on:** features 0003 (approval), 0006 (`run` through the bridge), 0031 (allowed for a thread), 0038 (a third bridge tool)
@@ -174,7 +175,7 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - B applies V6's schema rules and a limit on the total size (the policy argument holds at most 128 KB), and never sends
   `tools/list_changed`.
 - B: the hub refuses any name that is not in this turn's table.
-- B writes the changelog entry: until an agent is offered a tool there is nothing to see.
+- C writes the changelog entry: until a call can be made there is nothing to use.
 - C reads the grant and the switch again after the answer, just before sending, as `CallAsync`'s `refusal`; stores the call before it sends it; and sends exactly what
   the card showed.
 - C fences the whole result, with `CutNotice` outside the fence.
@@ -187,6 +188,42 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 (R-092). A folder on a network that does not answer holds up its own connection only. A tool a server changes is noticed when it is listed again, at the next turn, not before. a process a server puts in a session of its own is ended only if Saffron saw it as the server's child, looked for after
 the start, each listing and each call (as R-029 for the CLI). When Saffron is killed, the system ends the server; what the server had
 started is ended at Saffron's next start. The newest protocol's first question costs 5 of the 10 seconds with an old server that drops it.
+
+## As built: stream B, the turn (2026-12-23)
+
+A granted agent is offered its connections' tools. **No call reaches a server yet**: each is refused, whatever its switch, with one
+fixed sentence, until stream C.
+
+- *Who* (`ThreadEngine.Connections.cs`, `TurnConnections.GrantedTo`): an agent is its name and the root its copy came from. With no
+  agent it is the assistant. A project's agent, `command-finder` and an agent whose copy can't be read have none. The title and commit
+  message calls carry none.
+- *Before the CLI starts* (`TurnConnections.Choose`): `OfferAsync` for the granted ids only; without one no server is asked and the turn
+  is as before. Left out and counted: a schema or name no runtime takes, two equal names (one that is off counts for this), a name of the
+  bridge's own, a schema nested deeper than 32, and what is past 500 tools or 256 KiB of names, descriptions and schemas in a turn. 500 of the
+  longest names keep the policy argument under Linux's 128 KB. A tool that is off is left out and not counted.
+- *What the thread says* is an event, `connection_left_out` (the connection's id, a code, a number), and one row. A connection that was
+  late or failed is said every turn. Tools left out, and a file with a problem, are said once in a thread until that changes, or Saffron
+  is restarted. The file's line is only for an agent that could have a connection.
+- *Between Core and the provider:* `TurnRequest.ConnectionTools` (`OfferedTool`: name, description, schema), `ITurnHost.CallConnectionToolAsync`
+  and `DropConnectionTools`. Only the adapter knows the CLI's names.
+- *The bridge* gets the turn's tools in a frame of its own right after the welcome (frame protocol 3), before the CLI is answered at all.
+  It never sends `tools/list_changed`. The hub refuses a name that is not in the run's list; Core's table, `ConnectionToolTable`, does again, and says which
+  connection, tool, definition, version and switch a name is.
+- *Spawn contract 14:* the tools are allowed by name in the policy, never in `--tools`. `init` must list all of Saffron's own tools and
+  nothing that was not offered. A connection's tool it lacks is dropped from the turn. An agent with a connection and no tools of its own gets the
+  bridge. The preflight offers none: a tool the CLI does not take is dropped, not failed, so there is nothing to prove.
+- *An input* with a key twice, half a character, or that is not an object is refused before Core is asked.
+- *Logs:* counts, bytes, codes and times (events 1310 to 1312, 4027).
+
+**The seam for stream C:** `ThreadEngine.DecideConnectionCallAsync(ConnectionToolCall)`: the call's id, the `ConnectionTool` (connection,
+tool, definition, version), the switch as the turn began and the exact input. It is the only place that would call `CallAsync`.
+
+**Provisional words:** DQ-289 "Connection notes left out." and the code's sentence; DQ-290 "Connection notes: 2 of its tools aren't offered.";
+DQ-291 "The connections file has a problem, so a connection may be missing."; DQ-292 "Saffron can't use a connection's tools yet. Nothing was
+sent."; DQ-293 "Saffron could not read this request. Nothing was sent."; DQ-294 the row (the warn triangle, the sentence, the time).
+
+**Differs from the brief:** the changelog entry is held for stream C, as nothing can be used yet. A turn waits up to 10 seconds for a late
+server and the thread only says Working meanwhile. A server's descriptions and schemas go to the model's provider with the turn.
 
 ## Privacy screening
 

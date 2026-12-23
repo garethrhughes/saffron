@@ -43,8 +43,12 @@ public static class SpawnContract
     /// 12: issue #38 (ADR 0078): <c>init</c> may list only the CLI's own plugins, and the isolation canary plants two.
     /// 13: feature 0038 (ADR 0082): the bridge's <see cref="CheckTool"/>, allowed by name for a turn granted it and denied by name
     /// for any other.
+    /// 14: feature 0039 (ADR 0083): a turn may be offered tools of the user's connections, listed by the bridge beside its own and
+    /// allowed by name (<see cref="CliNamesOf"/>), never in <c>--tools</c>; <c>init</c> must hold all of Saffron's own tools and nothing that was
+    /// not offered, and a connection's tool it lacks is dropped from the turn. An agent with no tools of its own is bridged for them. The
+    /// preflight offers none: it proves what holds for every turn, and a connection's tool a CLI does not take stops no turn.
     /// </summary>
-    public const int Version = 13;
+    public const int Version = 14;
 
     /// <summary>
     /// The tool the CLI adds of its own when given <c>--json-schema</c>, also under <c>--tools ""</c> (V3b-1). The model
@@ -266,6 +270,23 @@ public static class SpawnContract
     /// <summary>As <see cref="CliBash"/>, for a tool of the CLI's own that has the name Core gives the check of Saffron's files.</summary>
     public const string CliCheck = "Check (CLI)";
 
+    /// <summary>What the CLI puts before the name of a tool of the bridge's (V6: 21 characters, of the 128 a whole name may have).</summary>
+    public const string BridgeToolPrefix = "mcp__" + BridgeServerName + "__";
+
+    /// <summary>
+    /// The CLI's names for the connection tools a turn offers (feature 0039), in their order. A name that is a tool's of the bridge's own,
+    /// or holds anything an allow rule could read as more than a name, has none: its tool is then not allowed, and an <c>init</c> that lists it fails.
+    /// </summary>
+    public static IReadOnlyList<string> CliNamesOf(IReadOnlyList<OfferedTool> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        return
+        [
+            .. connections.Select(tool => tool.Name).Where(name => name.Length > 0 && name.All(static character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-'))
+                .Select(name => BridgeToolPrefix + name).Where(name => name is not (PromptTool or RunTool or CheckTool)),
+        ];
+    }
+
     /// <summary>The name Core knows a CLI tool by: <see cref="RunTool"/> is Core's command tool, <see cref="CheckTool"/> its file check, the CLI's own Bash is <see cref="CliBash"/>; every other name is the CLI's own.</summary>
     public static string CoreName(string cliName) => cliName switch
     {
@@ -326,18 +347,20 @@ public static class SpawnContract
     /// False for a call whose session is never resumed (feature 0029: a thread's title): <c>--no-session-persistence</c>, so the CLI
     /// writes no transcript. The turn contract (<see cref="Version"/>) is unchanged: a turn always keeps its session.
     /// </param>
+    /// <param name="connections">The CLI's names for the connection tools offered (feature 0039): allowed in the policy and in no other argument, <c>--tools</c> being for the CLI's own. With one, the turn has the bridge whatever <paramref name="tools"/> is.</param>
     public static List<string> Arguments(
         string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null,
-        string? outputSchema = null, bool persistSession = true)
+        string? outputSchema = null, bool persistSession = true, IReadOnlyList<string>? connections = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
+        bool bridged = tools.Count > 0 || connections is { Count: > 0 };
         if (!IsSupportedToolSet(tools))
         {
             throw new NotSupportedException("This adapter runs with a subset of the five file tools, the command tool and the file check.");
         }
 
-        if (tools.Count > 0 && bridge is null)
+        if (bridged && bridge is null)
         {
             throw new ArgumentException("A turn with tools needs the bridge.", nameof(bridge));
         }
@@ -349,7 +372,7 @@ public static class SpawnContract
             "--setting-sources", string.Empty,
             "--strict-mcp-config",
         ];
-        if (tools.Count == 0)
+        if (!bridged)
         {
             arguments.AddRange(["--disable-slash-commands", "--tools", string.Empty, "--permission-prompts", "none", "--settings", outputSchema is null ? PolicySettings : StructuredPolicySettings]);
         }
@@ -361,7 +384,7 @@ public static class SpawnContract
                 "--disable-slash-commands",
                 "--tools", string.Join(',', FileToolsFor(tools)),
                 "--permission-prompt-tool", PromptTool,
-                "--settings", Policy(bridge.Paths, tools, structuredOutput: outputSchema is not null),
+                "--settings", Policy(bridge.Paths, tools, structuredOutput: outputSchema is not null, connections),
             ]);
             if (skillsDirectory is not null)
             {
@@ -420,12 +443,13 @@ public static class SpawnContract
         ArgumentNullException.ThrowIfNull(dataDirectory);
         ArgumentNullException.ThrowIfNull(pin);
         ArgumentNullException.ThrowIfNull(request);
-        bool bridged = request.GrantedTools.Count > 0;
+        IReadOnlyList<string> connections = CliNamesOf(request.ConnectionTools);
+        bool bridged = request.GrantedTools.Count > 0 || connections.Count > 0;
         return new ProcessStart(
             pin.ResolvedPath,
             Arguments(
                 request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null, request.OutputSchema,
-                persistSession),
+                persistSession, connections),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
                 : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
@@ -486,7 +510,8 @@ public static class SpawnContract
     /// </summary>
     /// <param name="granted">Core's granted tools (default every one): a file tool or the command tool not granted is denied by name, which removes it from the model's context.</param>
     /// <param name="structuredOutput">The turn has a schema: <see cref="StructuredOutputTool"/> is allowed by name (feature 0008, section 4).</param>
-    public static string Policy(PolicyPaths paths, IReadOnlyCollection<string>? granted = null, bool structuredOutput = false)
+    /// <param name="connections">The CLI's names for the connection tools offered: allowed by name, so the CLI asks no permission tool for them and the hub decides inside the call, as for <c>run</c>.</param>
+    public static string Policy(PolicyPaths paths, IReadOnlyCollection<string>? granted = null, bool structuredOutput = false, IReadOnlyList<string>? connections = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         granted ??= GrantedTools;
@@ -504,6 +529,11 @@ public static class SpawnContract
             writer.WriteEndArray();
             writer.WriteStartArray("allow");
             foreach (string tool in BridgeTools.Where(tool => granted.Contains(CoreName(tool))))
+            {
+                writer.WriteStringValue(tool);
+            }
+
+            foreach (string tool in connections ?? [])
             {
                 writer.WriteStringValue(tool);
             }

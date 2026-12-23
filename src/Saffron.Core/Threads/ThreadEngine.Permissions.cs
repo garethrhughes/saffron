@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Bridge;
+using Saffron.Core.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
@@ -959,7 +960,7 @@ internal sealed partial class ThreadEngine
         JsonSerializer.Serialize(new DecisionPayload(callId, requestSeq, outcome, by, rule, scope, note?.Length ?? 0, note, Network: network), EventJson.Default.DecisionPayload);
 
     /// <summary>The turn's run on the hub (section 2.4); a hub that refuses throws, and the adapter fails the turn closed.</summary>
-    private BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => hub.Open(run, handler);
+    private BridgeRun OpenBridge(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => hub.Open(run, handler, tools);
 
     private ValueTask NoteProcessAsync(ThreadEntry entry, ProcessMark mark)
     {
@@ -1022,14 +1023,14 @@ internal sealed partial class ThreadEngine
     /// What Core does for one running turn (feature 0003, section 8.2), bound to its thread: the turn's adapter asks
     /// through it, so every request lands on the thread it belongs to.
     /// </summary>
-    private sealed class TurnHost(ThreadEngine engine, ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, string stepExecutionId) : ITurnHost
+    private sealed class TurnHost(ThreadEngine engine, ThreadEntry entry, ActiveTurn turn, IReadOnlyList<string> granted, ConnectionToolTable connections, string stepExecutionId) : ITurnHost
     {
         public ValueTask<Secrets.SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken) => engine.ReadCredentialAsync(kind, cancellationToken);
 
         public ValueTask<PermissionDecision> RequestPermissionAsync(PermissionRequest request, CancellationToken cancellationToken) =>
             engine.DecideAsync(entry, turn, granted, stepExecutionId, request, cancellationToken);
 
-        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => engine.OpenBridge(run, handler);
+        public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => engine.OpenBridge(run, handler, connections.Offered);
 
         public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => engine.NoteProcessAsync(entry, mark);
 
@@ -1040,6 +1041,11 @@ internal sealed partial class ThreadEngine
 
         public ValueTask<CommandReply> CheckFileAsync(PermissionRequest request, string path, CancellationToken cancellationToken) =>
             engine.CheckFileAsync(entry, turn, granted, stepExecutionId, request, path, cancellationToken);
+
+        public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken) =>
+            engine.CallConnectionToolAsync(connections, request, cancellationToken);
+
+        public void DropConnectionTools(IReadOnlyCollection<string> names) => connections.Drop(names);
 
         public void NoteRuntimeStubs(IReadOnlyList<string> paths)
         {

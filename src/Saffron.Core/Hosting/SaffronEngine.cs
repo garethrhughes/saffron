@@ -142,7 +142,7 @@ internal sealed class NoFileIdentityReader : IFileIdentityReader
 /// <summary>The hub when the head gives none: every run is refused, so nothing is decided and a turn with tools fails closed.</summary>
 internal sealed class RefusingBridgeHub : IBridgeHub
 {
-    public BridgeRun Open(Providers.RunId run, IBridgeHandler handler) => throw new InvalidOperationException("No bridge hub is available on this platform.");
+    public BridgeRun Open(Providers.RunId run, IBridgeHandler handler, IReadOnlyList<Providers.OfferedTool>? tools = null) => throw new InvalidOperationException("No bridge hub is available on this platform.");
 }
 
 /// <summary>No process can be inspected: every check that needs one refuses, and the sweep kills nothing.</summary>
@@ -258,6 +258,12 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _runSettings = new RunSettingsService(store, time);
         Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
         _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileOpener, time);
+        Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
+        projects.ProjectListed += agentFolders.TellChanged;
+        Connections.ConnectionsStore connections = new(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener);
+        _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
+            connections, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
+            options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
@@ -284,12 +290,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Registries = _registries,
             SaffronRoot = options.SaffronRoot,
             Programs = options.Programs,
+            ConnectionDefinitions = connections,
+            ConnectionServers = _connections,
         };
-        Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
-        projects.ProjectListed += agentFolders.TellChanged;
-        _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
-            new Connections.ConnectionsStore(yaml, options.HomeDirectory, agentFolders, projects.RegularFileOpener), agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
-            options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
         _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }

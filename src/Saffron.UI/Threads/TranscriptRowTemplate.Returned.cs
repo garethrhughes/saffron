@@ -354,6 +354,43 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
+    /// A connection, or some of its tools, a turn went without (feature 0039; provisional, DQ-294): as the row below, but the sentence has the
+    /// rule's room and wraps, as some say what to look at.
+    /// </summary>
+    private sealed class ConnectionLeftOutRowView : ContentView
+    {
+        private readonly Label _text = DividerWords("Color.Warn");
+        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Start };
+
+        public ConnectionLeftOutRowView()
+        {
+            _text.LineBreakMode = LineBreakMode.WordWrap;
+            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
+            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            Padding = Metrics.Transcript.RowPadding;
+            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
+            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            line.Add(icon, 0, 0);
+            line.Add(_text, 1, 0);
+            line.Add(_time, 2, 0);
+            Content = line;
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            ConnectionLeftOutRow? row = BindingContext as ConnectionLeftOutRow;
+            _text.Text = row?.Text ?? string.Empty;
+            _time.Text = row?.Time ?? string.Empty;
+            SemanticProperties.SetDescription(this, row?.AccessibleName);
+        }
+    }
+
+    /// <summary>
     /// A turn whose changes weren't recorded (ChangesPanel, DQ-75): the warn triangle and the sentence in warn, Why drawn as
     /// a link (DQ-101), which opens the Changes panel; the rule; the time.
     /// </summary>

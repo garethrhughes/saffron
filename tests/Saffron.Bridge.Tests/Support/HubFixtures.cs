@@ -142,6 +142,19 @@ internal sealed class RecordingHandler : IBridgeHandler
         }
     }
 
+    /// <summary>The names of the calls that reached it, in order.</summary>
+    public List<string> Asked { get; } = [];
+
+    public ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            Asked.Add(forwarded.Tool);
+        }
+
+        return HandleAsync(forwarded.Arguments, cancellationToken);
+    }
+
     public async ValueTask<BridgeReply> HandleAsync(JsonElement arguments, CancellationToken cancellationToken)
     {
         List<TaskCompletionSource> reached;

@@ -8,7 +8,7 @@
 ## What changes
 
 An agent can call MCP servers the user connects. What it sends reaches that server, and what comes back is stored in the thread
-and goes to the model's provider. Nothing is built yet; the table is the design.
+and goes to the model's provider. In 6a's stream B the agent is offered the tools and no call is made yet; the rest of the table is the design.
 
 ## Data
 
@@ -16,6 +16,7 @@ and goes to the model's provider. Nothing is built yet; the table is the design.
 |---|---|---|---|---|---|---|---|
 | A call's input | confidential | the agent | to use the tool | the user; the server called, and whoever runs it | event in `saffron.db`; the server's own rules | with the thread; at the server, its own rules | Ask me shows the exact input first; never logged |
 | A call's result, such as the user's notes | confidential; can be pii | the server | the agent's work | the user; the agent; the model provider | event in `saffron.db` | with the thread | cut at a size limit; never logged |
+| A server's names, descriptions and schemas for its tools | confidential | the server | so the agent knows the tools | the user; the agent; the model provider | memory, for the turn | the turn; at the provider, its own rules | caps on size; never in a log or event but for the name of a tool that was called |
 | Connection definitions and switches | confidential | the user | to start a server and gate its tools | the user; for a project's file, anyone the project is shared with | `.saffron/connections.yml`, `~/.saffron/connections.yml` | until removed | no secret in them |
 | Keys, environment values, sign-in tokens | confidential | the user; the server's sign-in | to be let in | the user; the server they belong to | OS keychain | until Remove, Disconnect or Replace | never in a file, log, event or process argument |
 | The user's IP address and Saffron's name as a client | internal | the connection itself | needed to connect | a web server's operator | the server's own rules | the server's own rules | only servers the user added or accepted |

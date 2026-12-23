@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net.Sockets;
 using System.Text.Json;
 using Saffron.Bridge.Protocol;
+using Saffron.Bridge.Protocol.Mcp;
 using McpToolNames = Saffron.Bridge.Protocol.Mcp.McpResults;
 
 namespace Saffron.Bridge;
@@ -10,7 +11,8 @@ namespace Saffron.Bridge;
 public readonly record struct HubConnection(HubClient? Client, string? FailureCode);
 
 /// <summary>
-/// The bridge's end of the hub socket (feature 0003, section 2.4): a <c>hello</c> with the run's capability, then
+/// The bridge's end of the hub socket (feature 0003, section 2.4): a <c>hello</c> with the run's capability,
+/// answered by the welcome and the run's connection tools, then
 /// <c>call</c> and <c>cancel</c> out and <c>answer</c> back, concurrently, on the one connection.
 /// </summary>
 public sealed class HubClient : IHubLink, IAsyncDisposable
@@ -24,12 +26,15 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
     private readonly Task _reading;
     private long _nextId;
 
-    private HubClient(Socket socket, NetworkStream stream)
+    private HubClient(Socket socket, NetworkStream stream, IReadOnlyList<ToolDefinition> tools)
     {
+        Tools = tools;
         _socket = socket;
         _stream = stream;
         _reading = ReadAsync();
     }
+
+    public IReadOnlyList<ToolDefinition> Tools { get; }
 
     /// <summary>Completes when the hub's connection has ended, for whatever reason, after which every call fails <c>hub_lost</c>.</summary>
     public Task Gone => _gone.Task;
@@ -61,9 +66,10 @@ public sealed class HubClient : IHubLink, IAsyncDisposable
             timeout.CancelAfter(settings.HelloTimeout);
             await FrameCodec.WriteAsync(stream, new HelloFrame(FrameCodec.Version, settings.Capability), timeout.Token).ConfigureAwait(false);
             Frame? reply = await FrameCodec.ReadAsync(stream, FrameCodec.MaxHelloBytes, timeout.Token).ConfigureAwait(false);
-            if (reply is WelcomeFrame { V: FrameCodec.Version })
+            if (reply is WelcomeFrame { V: FrameCodec.Version }
+                && await FrameCodec.ReadAsync(stream, FrameCodec.MaxFrameBytes, timeout.Token).ConfigureAwait(false) is ToolsFrame { Tools: not null } offered)
             {
-                return new HubConnection(new HubClient(socket, stream), null);
+                return new HubConnection(new HubClient(socket, stream, offered.Tools), null);
             }
         }
         catch (Exception problem) when (problem is IOException or SocketException or BridgeProtocolException or OperationCanceledException)

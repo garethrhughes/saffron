@@ -18,7 +18,8 @@ namespace Saffron.Providers.ClaudeCode.Bridge;
 /// Slice 2e (feature 0006, section 3.6): it also serves the bridge's <c>run</c>, Saffron's command tool. The CLI calls
 /// it with the command's own fields and its tool-use id in <c>_meta</c>; Core decides it and runs it in Saffron's sandbox
 /// (<see cref="ITurnHost.RunCommandAsync"/>), and what it allowed is remembered for the tripwire as for any call. Feature 0038's
-/// <c>check_saffron_file</c> is served the same way (<see cref="ITurnHost.CheckFileAsync"/>).
+/// <c>check_saffron_file</c> is served the same way (<see cref="ITurnHost.CheckFileAsync"/>), and so is a connection's tool
+/// (feature 0039, <see cref="ITurnHost.CallConnectionToolAsync"/>).
 /// </summary>
 public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, TurnClock clock, ILogger logger, CancellationToken turn) : IBridgeHandler
 {
@@ -33,6 +34,9 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
 
     /// <summary>What the agent is told when a file check cannot be read: nothing was checked (feature 0038).</summary>
     public const string UnreadableCheckMessage = "Saffron could not read this request. It takes one path, as text. Nothing was checked.";
+
+    /// <summary>What the agent is told when a call of a connection's tool cannot be read: Core is not asked (feature 0039; DQ-293, provisional).</summary>
+    public const string UnreadableConnectionMessage = "Saffron could not read this request. Nothing was sent.";
 
     /// <summary>Feature 0024 (review round 1, suggestion): a <c>run</c> call whose <c>network</c> is there but not a JSON boolean.</summary>
     public const string NetworkNotBooleanMessage = "network must be true or false. Nothing ran.";
@@ -74,7 +78,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
     }
 
-    /// <summary>A call of one of the bridge's tools: <c>approve</c> as in slice 2b, <c>run</c> from 2e, <c>check_saffron_file</c> from feature 0038; any other is refused.</summary>
+    /// <summary>A call of one of the bridge's tools: <c>approve</c> as in slice 2b, <c>run</c> from 2e, <c>check_saffron_file</c> from feature 0038, the turn's connection tools from 0039; any other is refused.</summary>
     public ValueTask<BridgeReply> HandleAsync(BridgeCall forwarded, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(forwarded);
@@ -83,6 +87,7 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
             Saffron.Bridge.Protocol.Mcp.McpResults.ApproveTool => HandleAsync(forwarded.Arguments, cancellationToken),
             Saffron.Bridge.Protocol.Mcp.McpResults.RunTool => RunAsync(forwarded, cancellationToken),
             Saffron.Bridge.Protocol.Mcp.McpResults.CheckTool => CheckAsync(forwarded, cancellationToken),
+            _ when request.ConnectionTools.Any(offered => string.Equals(offered.Name, forwarded.Tool, StringComparison.Ordinal)) => CallConnectionAsync(forwarded, cancellationToken),
             _ => ValueTask.FromResult(BridgeReply.Error(BridgeHub.UnknownToolCode)),
         };
     }
@@ -159,6 +164,23 @@ public sealed partial class PermissionTool(ITurnHost host, TurnRequest request, 
         }
 
         return await ServedAsync(parsed.Request, token => host.CheckFileAsync(parsed.Request, parsed.Path, token), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Feature 0039: a connection's tool, by the name it was offered under, with the input to the byte as it came: what Core decides on and
+    /// shows is what it would send. One that two readers could read differently, or that cannot be tied to its call, is refused here.
+    /// </summary>
+    private async ValueTask<BridgeReply> CallConnectionAsync(BridgeCall forwarded, CancellationToken cancellationToken)
+    {
+        JsonElement input = forwarded.Arguments;
+        if (input.ValueKind != JsonValueKind.Object || !JsonText.IsReadable(input) || HasRepeatedKey(input) || CallIdOf(forwarded) is not string callId)
+        {
+            PermissionToolCall(logger, "unreadable", ToolEffect.Other, ToolVerdict.NotGranted, PermissionFlags.None);
+            return BridgeReply.Failure(UnreadableConnectionMessage);
+        }
+
+        PermissionRequest asked = new(callId, forwarded.Tool, ToolEffect.Other, Target: string.Empty, input.GetRawText(), ToolVerdict.Allowed, Command: null, Reason: null, PermissionFlags.None);
+        return await ServedAsync(asked, token => host.CallConnectionToolAsync(asked, token), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>A call Core decides and carries out inside the bridge's own call, its answer remembered for the tripwire.</summary>

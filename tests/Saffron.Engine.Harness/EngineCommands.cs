@@ -386,6 +386,11 @@ internal static class EngineCommands
                             Console.WriteLine($"tool row {call.Seq}: {call.Tool} {call.Target} {call.Status}");
                         }
 
+                        foreach (ConnectionLeftOutItem left in appended.Items.OfType<ConnectionLeftOutItem>())
+                        {
+                            Console.WriteLine($"left out: {left.Text}");
+                        }
+
                         // Feature 0008: what an agent returned, and a reply asked for again. A manual check's own output.
                         foreach (ThreadItem item in appended.Items.Where(item => item is AskedAgainItem or ReturnedItem))
                         {

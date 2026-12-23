@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 using Saffron.Bridge.Protocol;
+using Saffron.Bridge.Protocol.Mcp;
 using Saffron.Bridge.Tests.Support;
 using Saffron.Core.Bridge;
 using Saffron.Core.Diagnostics;
@@ -69,6 +70,32 @@ public sealed class HubTests : IAsyncLifetime
 
         // Feature 0004, section 7.3: the verified peer's pid, for the canary's environment check.
         run.PeerPid.ShouldBe(BridgePid);
+    }
+
+    /// <summary>Feature 0039, AC-3: the run's own list goes to its bridge right after the welcome, and a call of any other name reaches no handler.</summary>
+    [Fact]
+    public async Task A_runs_bridge_gets_its_tools_and_no_other_name_reaches_the_handler()
+    {
+        const string Schema = """{"type":"object","properties":{"q":{}}}""";
+        using BridgeRun run = _hub.Open(Run, _handler, [new OfferedTool("notes__find", "Finds", JsonElement.Parse(Schema))]);
+        run.ExpectParent(CliPid);
+        await using TestBridgeConnection bridge = await HelloAsync(run.FormatCapability());
+
+        (await bridge.ReadAsync()).ShouldBeOfType<WelcomeFrame>();
+        ToolDefinition listed = (await bridge.ReadAsync()).ShouldBeOfType<ToolsFrame>().Tools.ShouldHaveSingleItem();
+        (listed.Name, listed.Description, listed.InputSchema.GetRawText()).ShouldBe(("notes__find", "Finds", Schema));
+
+        foreach (string other in (string[])["notes__Find", "notes__send", string.Empty])
+        {
+            await bridge.WriteAsync(new CallFrame(1, JsonElement.Parse("{}"), other));
+            (await bridge.ReadAsync()).ShouldBeOfType<AnswerFrame>().Error.ShouldBe(BridgeHub.UnknownToolCode);
+        }
+
+        _handler.Asked.ShouldBeEmpty();
+        await bridge.WriteAsync(new CallFrame(2, JsonElement.Parse("{}"), "notes__find"));
+        (await bridge.ReadAsync()).ShouldBeOfType<AnswerFrame>();
+        _handler.Asked.ShouldBe(["notes__find"]);
+        _log.All.ShouldNotContain("notes__");
     }
 
     [Fact]
@@ -471,6 +498,7 @@ public sealed class HubTests : IAsyncLifetime
     {
         TestBridgeConnection bridge = await HelloAsync(run.FormatCapability());
         (await bridge.ReadAsync()).ShouldBeOfType<WelcomeFrame>();
+        (await bridge.ReadAsync()).ShouldBeOfType<ToolsFrame>();
         return bridge;
     }
 

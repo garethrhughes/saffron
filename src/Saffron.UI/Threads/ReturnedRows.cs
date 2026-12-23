@@ -144,6 +144,19 @@ public sealed class AskedAgainRow(long seq, string time) : TranscriptRow(seq)
 }
 
 /// <summary>
+/// A connection, or some of its tools, a turn went without (feature 0039, AC-6; provisional, DQ-294): the warn triangle, the whole
+/// sentence, which wraps as some are long, and the time.
+/// </summary>
+public sealed class ConnectionLeftOutRow(long seq, string text, string time) : TranscriptRow(seq)
+{
+    public string Text { get; } = text;
+
+    public string Time { get; } = time;
+
+    public string AccessibleName => Time.Length > 0 ? $"{Text} {Time}" : Text;
+}
+
+/// <summary>
 /// The end of a turn whose changes weren't recorded (DQ-75; ChangesPanel): a divider in warn with the triangle, the
 /// sentence, Why, which opens the Changes panel, a rule and the time.
 /// </summary>

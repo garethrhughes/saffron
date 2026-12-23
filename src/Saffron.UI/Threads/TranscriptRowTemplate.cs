@@ -45,6 +45,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(WritingRow) => new WritingRowView(),
         Type type when type == typeof(ReturnedRow) => new ReturnedRowView(),
         Type type when type == typeof(AskedAgainRow) => new AskedAgainRowView(),
+        Type type when type == typeof(ConnectionLeftOutRow) => new ConnectionLeftOutRowView(),
         Type type when type == typeof(ChangesNotRecordedRow) => new ChangesNotRecordedRowView(),
         Type type when type == typeof(CommitRow) => new CommitRowView(),
         Type type when type == typeof(PushRow) => new PushRowView(),

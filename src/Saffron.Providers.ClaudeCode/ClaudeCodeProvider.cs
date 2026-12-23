@@ -366,7 +366,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
             yield break;
         }
 
-        bool bridged = request.GrantedTools.Count > 0;
+        HashSet<string> connections = new(SpawnContract.CliNamesOf(request.ConnectionTools), StringComparer.Ordinal);
+        bool bridged = request.GrantedTools.Count > 0 || connections.Count > 0;
         TurnClock clock = new(_time);
         PermissionTool? tool = bridged ? new PermissionTool(host, request, clock, _logger, cancellationToken) : null;
         LeftoverRecord? leftovers = RecordLeftovers(request);
@@ -484,7 +485,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 switch (StreamLineParser.Parse(line))
                 {
                     case InitLine init:
-                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools, request.OutputSchema is not null));
+                        string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools, request.OutputSchema is not null), connections);
                         LogInit(init, mismatch);
                         if (mismatch is not null)
                         {
@@ -500,6 +501,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         {
                             verified = true;
                             deadline = Deadline.In(_time, request.Timeouts.Idle);
+                            DropMissing(init, connections, host);
                             yield return new SessionStarted(init.SessionId!, init.Version ?? string.Empty);
                         }
 
@@ -569,14 +571,17 @@ public sealed partial class ClaudeCodeProvider : IProvider
                             }
 
                             // Feature 0006, section 3.6: the bridge's run is Core's command tool; the CLI's own Bash is never granted.
-                            string name = SpawnContract.CoreName(use.Name);
-                            string inputJson = FolderToolPolicy.Narrowed(name, use.InputJson);
-                            ToolVerdict verdict = FolderToolPolicy.Verdict(name, inputJson, FolderPolicy.For(request), request.GrantedTools);
-                            ToolEffect effect = FolderToolPolicy.Effect(name);
+                            // Feature 0039: a connection's tool goes to Core by the name it was offered under; one that was not offered, or was dropped, is not granted.
+                            bool isConnection = connections.Contains(use.Name);
+                            string name = isConnection ? use.Name[SpawnContract.BridgeToolPrefix.Length..] : SpawnContract.CoreName(use.Name);
+                            string inputJson = isConnection ? use.InputJson : FolderToolPolicy.Narrowed(name, use.InputJson);
+                            ToolVerdict verdict = isConnection ? ToolVerdict.Allowed : FolderToolPolicy.Verdict(name, inputJson, FolderPolicy.For(request), request.GrantedTools);
+                            ToolEffect effect = isConnection ? ToolEffect.Other : FolderToolPolicy.Effect(name);
+                            string target = isConnection ? string.Empty : FolderToolPolicy.Target(inputJson, request.WorkingDirectory);
                             string loggedName = ToolNames.ForLog(name, KnownToolNames);
                             open.Add(new OpenCall(use.Id, name, loggedName, verdict, FolderToolPolicy.ListsPaths(name, inputJson), inputJson != use.InputJson ? inputJson : null, _time.GetTimestamp()));
                             ToolCallSeen(_logger, loggedName, effect, verdict, inputJson.Length);
-                            yield return new ToolCallStarted(use.Id, name, effect, FolderToolPolicy.Target(inputJson, request.WorkingDirectory), inputJson, verdict);
+                            yield return new ToolCallStarted(use.Id, name, effect, target, inputJson, verdict);
                         }
 
                         break;
@@ -1052,6 +1057,21 @@ public sealed partial class ClaudeCodeProvider : IProvider
     }
 
     /// <summary>
+    /// Feature 0039, AC-5: a connection's tool the CLI left out of <c>init</c> (its schema was not one it takes) is no tool of this turn, here
+    /// and in Core's table. The log has how many.
+    /// </summary>
+    private void DropMissing(InitLine init, HashSet<string> connections, ITurnHost host)
+    {
+        string[] missing = [.. connections.Where(name => !init.Tools!.Contains(name, StringComparer.Ordinal))];
+        if (missing.Length > 0)
+        {
+            connections.ExceptWith(missing);
+            host.DropConnectionTools([.. missing.Select(name => name[SpawnContract.BridgeToolPrefix.Length..])]);
+            ConnectionToolsDropped(_logger, missing.Length);
+        }
+    }
+
+    /// <summary>
     /// Every way a turn ends, ends here (section 4.5). After a result: close standard input and give the CLI
     /// five seconds to exit. When the turn is being stopped: ask it to interrupt, wait two seconds for its
     /// result, then the same. A process that broke the contract or stopped answering is not asked anything.
@@ -1327,6 +1347,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     // Feature 0004, section 10: counts and codes only, never a path or a name.
     [LoggerMessage(EventId = 4024, Level = LogLevel.Information, Message = "CLI leftovers tidied: {Count} entries removed, info/exclude {Outcome}")]
     private static partial void LeftoversTidied(ILogger logger, int count, ExcludeOutcome outcome);
+
+    [LoggerMessage(EventId = 4027, Level = LogLevel.Information, Message = "Connection tools the CLI did not take: {Dropped}")]
+    private static partial void ConnectionToolsDropped(ILogger logger, int dropped);
 
     [LoggerMessage(EventId = 4025, Level = LogLevel.Warning, Message = "Workspace check before spawn failed: {Code}")]
     private static partial void WorkspaceCheckFailed(ILogger logger, string code);

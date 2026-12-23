@@ -32,6 +32,18 @@ public static class ConnectionLimits
 
     public const int CallsAtOnce = 8;
 
+    /// <summary>
+    /// The most tools one turn is offered, all its connections together. A runtime may be told each by name on its command line, where
+    /// one argument holds 128 KB: 500 of the longest names are half of that (V6 saw 500 offered and sent).
+    /// </summary>
+    public const int TurnTools = 500;
+
+    /// <summary>The most bytes of names, descriptions and schemas one turn is offered: they are sent to the model with every request.</summary>
+    public const int TurnBytes = 256 * 1024;
+
+    /// <summary>How deep a tool's schema may nest: what carries it to the runtime adds levels of its own, and 64 is the most that can be read.</summary>
+    public const int SchemaDepth = 32;
+
     /// <summary>How long a turn waits for one connection to be ready with its tools, and how long one listing may take.</summary>
     public static TimeSpan Offer { get; } = TimeSpan.FromSeconds(10);
 

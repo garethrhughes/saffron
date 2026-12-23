@@ -48,6 +48,10 @@ public sealed record BridgeCall(string Tool, JsonElement Arguments, JsonElement?
 /// </summary>
 public interface IBridgeHub
 {
-    /// <summary>A fresh run for <paramref name="run"/>, with a new capability, answered by <paramref name="handler"/>.</summary>
-    BridgeRun Open(RunId run, IBridgeHandler handler);
+    /// <summary>
+    /// A fresh run for <paramref name="run"/>, with a new capability, answered by <paramref name="handler"/>. Its bridge lists
+    /// <paramref name="tools"/>, the turn's connection tools, beside its own, and a call of any other name does not reach the handler
+    /// (feature 0039, AC-3). None by default.
+    /// </summary>
+    BridgeRun Open(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null);
 }

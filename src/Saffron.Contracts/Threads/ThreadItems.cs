@@ -78,6 +78,13 @@ public sealed record AskedAgainItem(long Seq, DateTimeOffset? At = null) : Threa
 public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : ThreadItem(Seq);
 
 /// <summary>
+/// A connection, or some of its tools, a turn went without (feature 0039, AC-6): a divider in the transcript, before what the agent says.
+/// Keyed by the seq of its <c>connection_left_out</c> event.
+/// </summary>
+/// <param name="Text">The whole sentence, Saffron's own but for the user's name for the connection; nothing a server wrote.</param>
+public sealed record ConnectionLeftOutItem(long Seq, string Text, DateTimeOffset At) : ThreadItem(Seq);
+
+/// <summary>
 /// A commit Saffron made in the thread (feature 0020, AC-7): the commit row in the transcript. The message's first line is the
 /// user's own text, shown as it is; nothing else of the message is.
 /// </summary>

@@ -286,6 +286,12 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// </summary>
     public WorkflowCopyRecord? UnreadableWorkflow { get; set; }
 
+    /// <summary>
+    /// Feature 0039: what the thread was last told its turns go without for as long as nothing changes, so it is said once. In memory: a
+    /// thread opened again is told again. Under <see cref="Gate"/>.
+    /// </summary>
+    public IReadOnlyList<Connections.ConnectionLeftOut> ConnectionsSaid { get; set; } = [];
+
     /// <summary>The provider the thread was made with: its files are kept under this id, whichever provider is current.</summary>
     public string ProviderId { get; init; } = string.Empty;
 

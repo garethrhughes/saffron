@@ -172,7 +172,8 @@ connected; `sandbox_enabled` is no longer checked. The stream maps `mcp__saffron
 paths (`SandboxHelperFailure`, Z-3's `config.lock`) are gone.
 
 Amended 2026-12-23 (spawn contract 13, [feature 0038](0038-the-assistant-and-saffrons-own-files.md)): the bridge has a third tool,
-`check_saffron_file`, allowed for the threads that are given it and denied by name for the rest.
+`check_saffron_file`, allowed for the threads that are given it and denied by name for the rest. Spawn contract 14
+([feature 0039](0039-slice-6a-connections-engine.md)): beside them the bridge lists the tools of the user's connections a turn is offered.
 
 ### 3.7 Amended 2026-12-10: the rest of the work tree, and the deny list everywhere
 

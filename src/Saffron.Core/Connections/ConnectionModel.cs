@@ -68,6 +68,9 @@ public sealed record ConnectionsRead(IReadOnlyList<ConnectionDefinition> Connect
     /// <summary>The file is where agents write, so nothing it says or said counts (infosec over stream A, F-1).</summary>
     public bool AgentsCanWrite { get; init; }
 
+    /// <summary>With <see cref="AgentsCanWrite"/>: there is no file, so nobody misses a connection.</summary>
+    public bool IsMissing { get; init; }
+
     public static ConnectionsRead Nothing { get; } = new([], []);
 
     public ConnectionDefinition? Find(string id) => Connections.FirstOrDefault(connection => string.Equals(connection.Id, id, StringComparison.Ordinal));

@@ -42,6 +42,54 @@ public sealed class InstalledCliToolsTests
     [InlineData(false)]
     public async Task The_installed_cli_lists_exactly_the_contracts_tools_and_calls_the_check_when_it_has_it(bool check)
     {
+        string[] granted = [.. SpawnContract.GrantedTools.Where(tool => check || tool != SpawnContract.CoreCheckTool)];
+
+        Ran ran = await RunAsync(granted, [], check ? (SpawnContract.CheckTool, """{"path":".saffron/commands.yml"}""") : null);
+
+        ran.Init.ShouldBe(SpawnContract.CliToolsFor(granted), ignoreOrder: true);
+        ran.Offered.Where(name => name != Placeholder).ShouldBe(SpawnContract.CliToolsFor(granted), ignoreOrder: true);
+        ran.Host.Checked.ShouldBe(check ? [".saffron/commands.yml"] : []);
+        ran.ToolResults.ShouldBe(check ? [StandInHost.Reply] : []);
+    }
+
+    /// <summary>
+    /// Feature 0039, AC-3 to AC-5, under spawn contract 14: a connection's tools are in <c>init</c> and before the model, with and without
+    /// tools of Saffron's own; a call goes through the bridge, the hub and the permission tool to the host, whose refusal is what the model
+    /// gets. Every shape of schema <see cref="Core.Connections.TurnConnections"/> lets through is one the CLI takes; the last tool here is
+    /// one it does not, which the CLI drops without a word.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_installed_cli_lists_a_connections_tools_and_calls_them_through_the_bridge(bool own)
+    {
+        string[] granted = own ? [.. SpawnContract.GrantedTools] : [];
+        OfferedTool[] taken = [.. Schemas.Select((schema, at) => new OfferedTool($"notes__find-{at}", "Finds a note", JsonElement.Parse(schema)))];
+        taken.ShouldAllBe(tool => Core.Connections.TurnConnections.IsTakenSchema(tool.InputSchema));
+        OfferedTool dropped = new("notes__dropped", "Not an object", JsonElement.Parse("""{"type":"string"}"""));
+
+        Ran ran = await RunAsync(granted, [.. taken, dropped], ("mcp__saffron-bridge__notes__find-0", """{"q":"hello"}"""));
+
+        string[] expected = [.. SpawnContract.CliToolsFor(granted), .. taken.Select(tool => "mcp__saffron-bridge__" + tool.Name)];
+        ran.Init.ShouldBe(expected, ignoreOrder: true);
+        ran.Offered.Where(name => name != Placeholder).ShouldBe(expected, ignoreOrder: true);
+        ran.Host.Called.ShouldBe(["""notes__find-0 {"q":"hello"}"""]);
+        ran.ToolResults.ShouldHaveSingleItem().ShouldContain(StandInHost.Refusal);
+    }
+
+    private static readonly string[] Schemas =
+    [
+        """{"type":"object","properties":{"q":{"type":"string"}},"required":["q"]}""",
+        """{"type":"object"}""",
+        """{"type":"object","properties":{},"required":[],"additionalProperties":false,"$schema":"https://json-schema.org/draft/2020-12/schema"}""",
+        """{"type":"object","properties":{"a":{"type":["string","null"]},"b":{"$ref":"#/$defs/b"},"c":true,"d":{"anyOf":[{"type":"integer"},{"type":"boolean"}]}},"$defs":{"b":{"type":"array","items":{"type":"number"}}}}""",
+    ];
+
+    /// <summary>What the CLI said and did, and what the stand-in model was sent.</summary>
+    private sealed record Ran(IReadOnlyList<string> Init, IReadOnlyList<string> Offered, IReadOnlyList<string> ToolResults, StandInHost Host);
+
+    private static async Task<Ran> RunAsync(string[] granted, OfferedTool[] connections, (string Name, string Input)? call)
+    {
         string cliPath = Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_CLI") ?? string.Empty;
         Assert.SkipWhen(cliPath.Length == 0 || !File.Exists(BridgePath), "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
         string? run = Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_RUN");
@@ -52,13 +100,12 @@ public sealed class InstalledCliToolsTests
         string work = Directory.CreateDirectory(Path.Combine(data, "scratch", "t1")).FullName;
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(TimeSpan.FromMinutes(1));
-        await using StandInModel model = StandInModel.Start(check);
+        await using StandInModel model = StandInModel.Start(call);
         await using BridgeHub hub = new(
             HubEndpoint.InFolder(folder.Path, HubEndpointKind.DataFolder),
             new BridgeOptions(BridgePath, Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(BridgePath, limit.Token)))),
             new SoPeerCredReader(), new ProcFsProcessInspector(), new StatxFileIdentityReader(), NullLogger<BridgeHub>.Instance);
         hub.Start().ShouldBeNull();
-        string[] granted = [.. SpawnContract.GrantedTools.Where(tool => check || tool != SpawnContract.CoreCheckTool)];
         TurnRequest request = new()
         {
             RunId = new RunId("stand-in"),
@@ -69,16 +116,18 @@ public sealed class InstalledCliToolsTests
             ProviderStateDirectory = login,
             Credential = ClaudeCredentialScheme.Token,
             GrantedTools = granted,
+            ConnectionTools = connections,
         };
         StandInHost host = new();
         PermissionTool tool = new(host, request, new TurnClock(TimeProvider.System), NullLogger.Instance, limit.Token);
-        using BridgeRun opened = hub.Open(request.RunId, tool);
+        using BridgeRun opened = hub.Open(request.RunId, tool, connections);
         BridgeLaunch bridge = new(BridgePath, opened.Endpoint, opened.FormatCapability(), new PolicyPaths(data, login, work));
 
         ProcessStartInfo start = new(cliPath) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = work };
         foreach (string argument in SpawnContract.Arguments(
             request.ModelAlias, request.Session, granted, bridge, run is null ? null : Path.Combine(run, "instructions.md"),
-            run is null || !Directory.Exists(Path.Combine(run, "skills")) ? null : Path.Combine(run, "skills")))
+            run is null || !Directory.Exists(Path.Combine(run, "skills")) ? null : Path.Combine(run, "skills"),
+            connections: SpawnContract.CliNamesOf(connections)))
         {
             start.ArgumentList.Add(argument);
         }
@@ -132,14 +181,11 @@ public sealed class InstalledCliToolsTests
 
         if (Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_REPORT") is { Length: > 0 } report)
         {
-            await File.AppendAllLinesAsync(report, [$"check {check}; init {string.Join(',', tools)}; {result}; first request: {model.FirstSize}"], limit.Token);
+            await File.AppendAllLinesAsync(report, [$"granted {granted.Length}; init {string.Join(',', tools)}; {result}; first request: {model.FirstSize}"], limit.Token);
         }
 
         result.ShouldBe("success");
-        tools.ShouldBe(SpawnContract.CliToolsFor(granted), ignoreOrder: true);
-        model.Offered.Where(name => name != Placeholder).ShouldBe(SpawnContract.CliToolsFor(granted), ignoreOrder: true);
-        host.Checked.ShouldBe(check ? [".saffron/commands.yml"] : []);
-        model.ToolResults.ShouldBe(check ? [StandInHost.Reply] : []);
+        return new Ran(tools, model.Offered, model.ToolResults, host);
     }
 
     /// <summary>Core's side: answers a check as Core words it, and refuses everything else.</summary>
@@ -147,7 +193,11 @@ public sealed class InstalledCliToolsTests
     {
         public const string Reply = ".saffron/commands.yml loads.";
 
+        public const string Refusal = "Nothing was sent.";
+
         public List<string> Checked { get; } = [];
+
+        public List<string> Called { get; } = [];
 
         public ValueTask<SecretReadResult> ReadCredentialAsync(CredentialKind kind, CancellationToken cancellationToken) => throw new NotSupportedException();
 
@@ -159,6 +209,12 @@ public sealed class InstalledCliToolsTests
             return ValueTask.FromResult(new CommandReply(Reply, IsError: false, Allowed: true));
         }
 
+        public ValueTask<CommandReply> CallConnectionToolAsync(PermissionRequest request, CancellationToken cancellationToken)
+        {
+            Called.Add($"{request.Tool} {request.InputJson}");
+            return ValueTask.FromResult(new CommandReply(Refusal, IsError: true, Allowed: false));
+        }
+
         public BridgeRun OpenBridge(RunId run, IBridgeHandler handler) => throw new NotSupportedException();
 
         public ValueTask NoteProcessAsync(ProcessMark mark, CancellationToken cancellationToken) => ValueTask.CompletedTask;
@@ -166,16 +222,16 @@ public sealed class InstalledCliToolsTests
         public ValueTask ForgetProcessAsync(RunId run, CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
-    /// <summary>A Messages endpoint on the loopback address: calls the check once when it is offered, then ends the turn.</summary>
+    /// <summary>A Messages endpoint on the loopback address: makes the call it is given once, then ends the turn.</summary>
     private sealed class StandInModel : IAsyncDisposable
     {
         private readonly HttpListener _listener;
-        private readonly bool _calls;
+        private readonly (string Name, string Input)? _call;
         private readonly Task _serving;
 
-        private StandInModel(HttpListener listener, string address, bool calls)
+        private StandInModel(HttpListener listener, string address, (string Name, string Input)? call)
         {
-            (_listener, Address, _calls) = (listener, address, calls);
+            (_listener, Address, _call) = (listener, address, call);
             _serving = ServeAsync();
         }
 
@@ -187,7 +243,7 @@ public sealed class InstalledCliToolsTests
 
         public string FirstSize { get; private set; } = string.Empty;
 
-        public static StandInModel Start(bool calls)
+        public static StandInModel Start((string Name, string Input)? call)
         {
             using System.Net.Sockets.TcpListener free = new(IPAddress.Loopback, 0);
             free.Start();
@@ -197,7 +253,7 @@ public sealed class InstalledCliToolsTests
             HttpListener listener = new();
             listener.Prefixes.Add(address + "/");
             listener.Start();
-            return new StandInModel(listener, address, calls);
+            return new StandInModel(listener, address, call);
         }
 
         public async ValueTask DisposeAsync()
@@ -252,13 +308,13 @@ public sealed class InstalledCliToolsTests
                 ToolResults.AddRange(results.Select(result => result["content"] is JsonArray parts ? string.Concat(parts.Select(part => part!["text"]?.GetValue<string>())) : result["content"]?.GetValue<string>() ?? string.Empty));
             }
 
-            bool call = _calls && offered.Count > 0 && results.Count == 0;
-            string block = call
-                ? """{"type":"tool_use","id":"toolu_1","name":"NAME","input":{}}""".Replace("NAME", SpawnContract.CheckTool, StringComparison.Ordinal)
+            (string Name, string Input)? call = offered.Count > 0 && results.Count == 0 ? _call : null;
+            string block = call is (string name, _)
+                ? """{"type":"tool_use","id":"toolu_1","name":"NAME","input":{}}""".Replace("NAME", name, StringComparison.Ordinal)
                 : """{"type":"text","text":""}""";
-            string delta = call ? """{"type":"input_json_delta","partial_json":"{\"path\":\".saffron/commands.yml\"}"}""" : """{"type":"text_delta","text":"Done."}""";
+            string delta = call is (_, string input) ? """{"type":"input_json_delta","partial_json":INPUT}""".Replace("INPUT", JsonSerializer.Serialize(input), StringComparison.Ordinal) : """{"type":"text_delta","text":"Done."}""";
             string model = JsonSerializer.Serialize(body["model"]?.GetValue<string>() ?? "stand-in");
-            string stop = call ? "tool_use" : "end_turn";
+            string stop = call is not null ? "tool_use" : "end_turn";
             (string Event, string Data)[] events =
             [
                 ("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":" + model + ",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}"),

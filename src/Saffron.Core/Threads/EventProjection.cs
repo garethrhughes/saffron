@@ -102,6 +102,9 @@ public static class EventProjection
                     return PushOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.BranchPushedPayload)!, stored.At);
                 case EventKinds.PullRequestOpened:
                     return PullRequestOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!, stored.At);
+                case EventKinds.ConnectionLeftOut:
+                    ConnectionLeftOutPayload left = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConnectionLeftOutPayload)!;
+                    return new ConnectionLeftOutItem(stored.Seq, new Connections.ConnectionLeftOut(left.Connection, left.Code, left.Tools ?? 0).Sentence, stored.At);
                 case EventKinds.WorktreeRemovedAfterMerge:
                     return new MergeOutcomeItem(
                         stored.Seq, Contracts.Commits.MergeWatchStatus.Removed, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted, stored.At);
@@ -642,6 +645,16 @@ public static class EventProjection
                     {
                         // Feature 0031, AC-3: which allowance the card offered, by name.
                         fields.Add(new EventLogField("allowance", offered));
+                    }
+
+                    break;
+                case EventKinds.ConnectionLeftOut:
+                    // Feature 0039: not the connection's name, which the row says.
+                    ConnectionLeftOutPayload without = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConnectionLeftOutPayload)!;
+                    fields.Add(new EventLogField("code", without.Code));
+                    if (without.Tools is int tools)
+                    {
+                        fields.Add(Number("tools", tools));
                     }
 
                     break;

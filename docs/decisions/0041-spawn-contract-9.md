@@ -5,7 +5,7 @@
 ([feature 0006](../features/0006-slice-2e-command-sandbox.md), section 3.6).
 **Amends:** [0023](0023-slice-2b-spawn-contract.md), [0029](0029-slice-2c-spawn-contract-and-isolation-canary.md)
 (the contract's tools, policy and `init` check); supersedes 0023 point 7.
-**Amended by:** [0082](0082-the-assistant-knows-saffrons-own-files.md) (contract 13: a third bridge tool, `check_saffron_file`).
+**Amended by:** [0082](0082-the-assistant-knows-saffrons-own-files.md) (contract 13: a third bridge tool, `check_saffron_file`); [0083](0083-connections.md) (contract 14: the tools of the user's connections).
 
 ## Context
 

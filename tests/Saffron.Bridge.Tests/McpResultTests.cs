@@ -68,6 +68,27 @@ public sealed class McpResultTests
         McpResults.IsTool("check_saffron_file").ShouldBeTrue();
     }
 
+    /// <summary>Feature 0039, AC-3: a connection's tools come after the bridge's own, their schemas as the server wrote them; the bridge's names win.</summary>
+    [Fact]
+    public void Connection_tools_follow_the_bridges_own_and_never_replace_one()
+    {
+        const string Schema = """{"type":"object","properties":{"q":{"type":["string","null"],"x-y":1}},"additionalProperties":false}""";
+        ToolDefinition find = new("notes__find", "Finds a note", JsonElement.Parse(Schema));
+
+        string json = JsonSerializer.Serialize(McpResults.ToolsList(Server, [find with { Name = "approve" }, find]), McpJsonContext.Default.ToolsListResult);
+
+        JsonArray tools = JsonNode.Parse(json)!["tools"]!.AsArray();
+        tools.Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run", "check_saffron_file", "notes__find"]);
+        tools[0]!["description"]!.GetValue<string>().ShouldStartWith("Asks Saffron");
+        tools[3]!.ToJsonString().ShouldBe($$"""{"name":"notes__find","description":"Finds a note","inputSchema":{{Schema}}}""");
+    }
+
+    /// <summary>With no connection the list is to the byte what it was before there were any (AC-3).</summary>
+    [Fact]
+    public void With_no_connection_the_list_is_as_it_was() =>
+        JsonSerializer.Serialize(McpResults.ToolsList(Server), McpJsonContext.Default.ToolsListResult)
+            .ShouldContain("""{"name":"approve","description":"Asks Saffron whether a tool call may run.","inputSchema":{"type":"object","properties":{"tool_name":{"type":"string"},"input":{"type":"object"},"tool_use_id":{"type":"string"}},"required":["tool_name","input"]}},{"name":"run",""");
+
     [Fact]
     public void The_run_tool_says_a_command_may_ask_for_the_network_with_a_reason_the_user_approves_each_time()
     {

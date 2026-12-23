@@ -7,6 +7,8 @@ C and E) and **pending review by Gareth Hughes**.
 **Decided by:** Gareth Hughes accepted the brief on 2026-12-01: "Accept, run overnight-style". Two
 brief defaults were accepted with it: the bridge is a small separate AOT executable that only talks
 to the hub, and Bash is the only new tool. Everything else here is pending review.
+**Amended by:** feature [0039](../features/0039-slice-6a-connections-engine.md) (frame protocol 3: a `tools` frame after the welcome holds the tools of
+the user's connections the run was offered; the hub refuses any other name).
 **Amends / Supersedes:** refines [0008](0008-process-boundaries.md): gives its "user-only local
 pipe with a per-run capability" a concrete protocol, adds peer checks the capability alone did not
 have, and settles 0008's S3(b) risk (a request waits through the bridge).

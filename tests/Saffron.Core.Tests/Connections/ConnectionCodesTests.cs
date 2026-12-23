@@ -13,6 +13,8 @@ public sealed class ConnectionCodesTests
         string[] codes = [.. typeof(ConnectionCodes).GetFields(BindingFlags.Public | BindingFlags.Static).Where(field => field.IsLiteral).Select(field => (string)field.GetRawConstantValue()!)];
 
         codes.ShouldContain(ConnectionCodes.AgentsCanChange);
+        codes.ShouldAllBe(code => ConnectionCodes.IsKnown(code));
+        ConnectionCodes.IsKnown("not a code").ShouldBeFalse();
         codes.Append("not a code").Select(ConnectionCodes.Sentence).ShouldBeUnique();
     }
 }

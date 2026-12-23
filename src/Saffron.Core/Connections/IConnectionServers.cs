@@ -151,6 +151,9 @@ public static class ConnectionCodes
     /// <summary>The call took longer than <see cref="ConnectionLimits.Call"/>. The server was told to stop.</summary>
     public const string TimedOut = "timed_out";
 
+    /// <summary>Whether <paramref name="code"/> is one of these. Anything else is not kept or logged: it could be a server's words.</summary>
+    public static bool IsKnown(string code) => !string.Equals(Sentence(code), Sentence(string.Empty), StringComparison.Ordinal);
+
     /// <summary>What to tell the user of <paramref name="code"/>. Provisional words, with nothing of the connection in them.</summary>
     public static string Sentence(string code) => code switch
     {

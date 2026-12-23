@@ -1,7 +1,9 @@
 using System.IO.Pipelines;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Saffron.Bridge.Protocol;
+using Saffron.Bridge.Protocol.Mcp;
 using Saffron.Bridge.Tests.Support;
 using Saffron.Testing;
 using Shouldly;
@@ -28,6 +30,7 @@ public sealed class BridgeHostTests
         await hub.AcceptAsync();
         HelloFrame hello = (await hub.ReadAsync()).ShouldBeOfType<HelloFrame>();
         await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version));
+        await hub.WriteAsync(new ToolsFrame([]));
         await bridge.SendAsync(McpSession.ApproveCall("1", Arguments));
         CallFrame call = (await hub.ReadAsync()).ShouldBeOfType<CallFrame>();
         await hub.WriteAsync(new AnswerFrame(call.Id, """{"behavior":"allow"}""", null));
@@ -81,6 +84,35 @@ public sealed class BridgeHostTests
 
         (await bridge.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("hub_refused");
         watchdog.HasFired.ShouldBeFalse();
+    }
+
+    /// <summary>Feature 0039, AC-3: the hub's list, larger than a hello may be, is whole before the runtime is answered.</summary>
+    [Fact]
+    public async Task The_runs_connection_tools_are_listed_from_the_first_answer()
+    {
+        await using FakeHubSocket hub = new();
+        await using HostSession bridge = new(hub.Endpoint, Capability, new RecordingWatchdog(ownsSessionGroup: true));
+        await bridge.SendAsync(McpSession.Request("0", "tools/list"));
+
+        await WelcomeAsync(hub, new ToolDefinition("notes__find", new string('d', FrameCodec.MaxHelloBytes), JsonElement.Parse("""{"type":"object"}""")));
+
+        (await bridge.ReceiveAsync())["result"]!["tools"]!.AsArray().Select(tool => tool!["name"]!.GetValue<string>()).ShouldBe(["approve", "run", "check_saffron_file", "notes__find"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_hub_that_sends_anything_but_the_tools_after_the_welcome_is_refused(bool noList)
+    {
+        await using FakeHubSocket hub = new();
+        await using HostSession bridge = new(hub.Endpoint, Capability, new RecordingWatchdog(ownsSessionGroup: true));
+        await hub.AcceptAsync();
+        await hub.ReadAsync();
+        await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version));
+        await hub.WriteAsync(noList ? new ToolsFrame(null!) : new WelcomeFrame(FrameCodec.Version));
+        await bridge.SendAsync(McpSession.ApproveCall("1", Arguments));
+
+        (await bridge.ReceiveAsync())["error"]!["message"]!.GetValue<string>().ShouldBe("hub_refused");
     }
 
     [Fact]
@@ -236,11 +268,12 @@ public sealed class BridgeHostTests
 
     private static string[] Split(string args) => args.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
-    private static async Task WelcomeAsync(FakeHubSocket hub)
+    private static async Task WelcomeAsync(FakeHubSocket hub, params ToolDefinition[] tools)
     {
         await hub.AcceptAsync();
         await hub.ReadAsync();
         await hub.WriteAsync(new WelcomeFrame(FrameCodec.Version));
+        await hub.WriteAsync(new ToolsFrame(tools));
     }
 
     /// <summary>The whole bridge in process: the host on two pipes, as the runtime would see it.</summary>

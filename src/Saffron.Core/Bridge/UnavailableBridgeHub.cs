@@ -35,7 +35,7 @@ public sealed class UnavailableBridgeHub(string code = HubRefusals.Unavailable) 
 {
     public string Code { get; } = code;
 
-    public BridgeRun Open(RunId run, IBridgeHandler handler) => new UnavailableBridgeRun(run, "unavailable", Code);
+    public BridgeRun Open(RunId run, IBridgeHandler handler, IReadOnlyList<OfferedTool>? tools = null) => new UnavailableBridgeRun(run, "unavailable", Code);
 }
 
 /// <summary>A run that no bridge can claim: <see cref="Claimed"/> is already faulted with <see cref="BridgeUnavailableException"/>.</summary>
