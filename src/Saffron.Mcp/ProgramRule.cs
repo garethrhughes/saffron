@@ -92,7 +92,7 @@ internal static class ProgramRule
 
             if (next.Depth < MostScripts && FirstLine(next.Path, open) is string first)
             {
-                foreach (string named in PathsIn(first, folder, path))
+                foreach (string named in PathsIn(first, folder, path, agents))
                 {
                     pending.Enqueue((named, next.Depth + 1));
                 }
@@ -112,11 +112,11 @@ internal static class ProgramRule
         {
             if (AsPath(whole) is string named && named.Contains('/', StringComparison.Ordinal) && agents.FolderWithin(Path.Combine(folder, named)) is not null)
             {
-                return PathsIn(argument[..^whole.Length], folder, path).Append(Path.Combine(folder, named));
+                return PathsIn(argument[..^whole.Length], folder, path, agents).Append(Path.Combine(folder, named));
             }
         }
 
-        return PathsIn(argument, folder, path).SelectMany(named => FoldersOfAList(named, agents));
+        return PathsIn(argument, folder, path, agents).SelectMany(named => FoldersOfAList(named, agents));
     }
 
     /// <summary>
@@ -137,8 +137,20 @@ internal static class ProgramRule
         string.Join(Path.PathSeparator, path.Split(Path.PathSeparator).Where(folder => Path.IsPathFullyQualified(folder) && !agents.Reach(folder)));
 
     /// <summary>Every path <paramref name="text"/> can be read as: itself, what follows a first <c>=</c> or begins at a first slash, and each piece of it.</summary>
-    private static IEnumerable<string> PathsIn(string text, string folder, string? path)
+    private static IEnumerable<string> PathsIn(string text, string folder, string? path, AgentFolders agents)
     {
+        foreach ((string named, int pathEnd) in agents.NamedIn(text))
+        {
+            // A path with a space in it is whole only from here.
+            int end = named.IndexOfAny(Between, pathEnd);
+            yield return end < 0 ? named : named[..end];
+        }
+
+        foreach (string named in PathsOfAddress(text))
+        {
+            yield return named;
+        }
+
         IEnumerable<string> pieces = text.Split(Between, StringSplitOptions.RemoveEmptyEntries).Prepend(text).Append(AfterEquals(text));
         foreach (string piece in pieces.Distinct(StringComparer.Ordinal))
         {
@@ -164,6 +176,17 @@ internal static class ProgramRule
                 yield return named[slash..];
             }
         }
+    }
+
+    /// <summary>What a <c>file:</c> address in <paramref name="text"/> leads to, a repository's <c>git+file:</c> included: decoded, with and without what may follow the path.</summary>
+    private static IEnumerable<string> PathsOfAddress(string text)
+    {
+        const string Scheme = "file://";
+        int at = text.IndexOf(Scheme, StringComparison.OrdinalIgnoreCase);
+        string address = at < 0 ? string.Empty : FromSlash(text[(at + Scheme.Length)..]);
+        string bare = address.Split('#', '?')[0];
+        return new[] { address, bare, bare.LastIndexOf('@') is > 0 and int revision ? bare[..revision] : bare }
+            .Select(Uri.UnescapeDataString).Distinct(StringComparer.Ordinal).Where(one => AsPath(one) is not null);
     }
 
     private static string AfterEquals(string text) => text[(text.IndexOf('=', StringComparison.Ordinal) + 1)..];

@@ -52,7 +52,10 @@ and any that was given a folder in one to work on, such as a git server pointed 
 2. **An argument that names an existing folder there needs the user's word,** one folder and one connection at a time. In 6a that is an
    absolute path in the connection's `project_folders:`; 6b's screen asks. Links are resolved first, and it is that folder only, not one
    that holds it or is in it. A link that is itself in such a folder can never be allowed, as an agent can point it anywhere.
-3. **It lets the server be given the folder, never run code from it.** Where the program is an interpreter or launcher and the folder may
-   be where its code comes from (`node <folder>`, `npx <folder>`, `uvx --from <folder>`), it is refused as a program is. When that cannot
-   be told, it is refused.
+3. **Saffron doesn't start a program it knows takes its code from the folder. The server may still run what it finds there.** A git server
+   runs `git status` in a repository an agent made there, whose own settings can name a program (`core.fsmonitor`); a link there can lead a
+   server to other files. The user is told so before they allow it. Of the interpreters and launchers Saffron knows, it reads only a few
+   plain forms, such as `npx -y <package> <folder>` and `node <script> <folder>`. Written in any other way, every folder in the command is
+   refused as a program is, and no entry allows it. One exception: a launcher's name that is the value of `--language` or `--lang` is taken
+   for a language.
 4. **It is checked at each start.** Taking a folder back ends a server that was started with it.

@@ -178,7 +178,7 @@ public static class ConnectionCodes
         Changed => "It has changed since this was approved. Nothing was sent.",
         NotAllowed => "It is no longer allowed. Nothing was sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
-        FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where an agent can change what is in it. To allow that, add the folder's full path to a list named project_folders under this connection in the connections file. It wasn't started.",
+        FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
         TimedOut => "It took too long. It was told to stop.",

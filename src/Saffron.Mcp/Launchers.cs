@@ -5,278 +5,204 @@ namespace Saffron.Mcp;
 
 /// <summary>
 /// The programs that run code they are pointed at, and which of their arguments may say where that code is (ADR 0083, amendment 1). A
-/// folder there is an agent's code, not data, so <see cref="ProgramRule"/> lets no entry of the user's allow it. From each tool's own
-/// documentation: <c>node &lt;folder&gt;</c> runs its <c>index.js</c>, <c>python &lt;folder&gt;</c> its <c>__main__.py</c>, <c>npx</c>
-/// and <c>uvx</c> take a folder as a package, and all but <c>npm exec</c> hand on what follows the first word that is no option.
+/// folder there is an agent's code, not data, so <see cref="ProgramRule"/> lets no entry of the user's allow it: <c>node &lt;folder&gt;</c>
+/// runs its <c>index.js</c>, <c>python &lt;folder&gt;</c> its <c>__main__.py</c>, and <c>npx</c> and <c>uvx</c> take a folder as a package.
 ///
-/// Where it cannot be told, the answer is code: an option that is not known may take the word after it, so one word more counts. A tool
-/// that is not named here is not known to run what it is given (R-092).
+/// Only a few plain forms are read, such as <c>npx -y package …</c> and <c>node script …</c>: what follows the package or the script is
+/// its own. A launcher written in any other way, with an option that is not listed here above all, may take its code from every argument.
+/// So a missing entry refuses too much and never too little; only a wrong one could let code through, and each is from the tool's own
+/// documentation. A program that is not named here is not known to run what it is given (R-092).
 /// </summary>
 internal static partial class Launchers
 {
-    /// <summary>One tool's command line.</summary>
+    /// <summary>The plain form of one launcher: some of these options, then the word that names the code.</summary>
     private sealed record Launcher
     {
-        /// <summary>Words that take no other, and subcommands to pass over.</summary>
+        /// <summary>Options that take no other word.</summary>
         public string[] Flags { get; init; } = [];
 
-        /// <summary>Options that take the word after them.</summary>
+        /// <summary>Options that take the word after them, or have it after a <c>=</c>.</summary>
         public string[] Valued { get; init; } = [];
 
-        /// <summary>With one of these the command line itself is code, or all of it names code.</summary>
-        public string[] Inline { get; init; } = [];
-
-        /// <summary>Options whose value is the code: what follows is the code's own.</summary>
+        /// <summary>Options whose value names the code: nothing after it is the launcher's.</summary>
         public string[] Last { get; init; } = [];
 
-        /// <summary>Everything up to a <c>--</c> is the tool's own, or cannot be told from it.</summary>
-        public bool TakesAll { get; init; }
+        /// <summary>First words that are commands of the launcher's own, and not the code.</summary>
+        public string[] Commands { get; init; } = [];
 
-        /// <summary>The first word after that <c>--</c> is code as well.</summary>
-        public bool CodeAfterDashes { get; init; }
+        /// <summary>How many words there are up to the code; none when only <see cref="Last"/> can name it.</summary>
+        public int Words { get; init; } = 1;
 
-        /// <summary><c>NAME=value</c> before the first word sets the environment, which can say where code is.</summary>
+        /// <summary><c>NAME=value</c> may come before the first word.</summary>
         public bool Assigns { get; init; }
     }
 
+    /// <summary>Runs the file, or the command, that is its first word, when no option comes before it.</summary>
+    private static readonly Launcher First = new();
+
+    /// <summary>Has no plain form: every argument may say where code is.</summary>
+    private static readonly Launcher Never = new() { Words = 0 };
+
     private static readonly Launcher Node = new()
     {
-        Flags = ["inspect", "run", "--no-warnings", "--no-deprecation", "--enable-source-maps", "--trace-warnings", "--experimental-strip-types", "--inspect", "--watch", "--bun"],
-        Valued = ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--title", "--cwd", "--tsconfig", "-P", "--project"],
-        Inline = ["-e", "--eval", "-p", "--print", "-pe", "--test", "--run", "test", "install", "add", "link", "build", "create", "init", "exec"],
+        Flags = ["--no-warnings", "--no-deprecation", "--enable-source-maps"],
+        Valued = ["-r", "--require", "--import", "--env-file"],
+        Commands = ["inspect"],
     };
 
     private static readonly Launcher Python = new()
     {
-        Flags = ["-b", "-B", "-d", "-E", "-i", "-I", "-O", "-OO", "-P", "-q", "-s", "-S", "-u", "-v", "-x"],
-        Valued = ["-W", "-X", "--check-hash-based-pycs"],
-        Inline = ["-c"],
+        Flags = ["-b", "-B", "-E", "-I", "-O", "-OO", "-P", "-q", "-s", "-S", "-u"],
+        Valued = ["-W", "-X"],
         Last = ["-m"],
     };
 
-    private static readonly Launcher Shell = new() { Flags = ["-e", "-u", "-x", "-l", "-i", "--login", "--norc", "--noprofile"], Valued = ["-o", "-O", "--rcfile", "--init-file"], Inline = ["-c"] };
+    private static readonly Launcher Npx = new() { Flags = ["-y", "--yes"], Valued = ["-p", "--package"] };
+    private static readonly Launcher Bunx = new() { Flags = ["--bun"], Valued = ["-p", "--package"] };
+    private static readonly Launcher YarnDlx = new() { Flags = ["-q", "--quiet"], Valued = ["-p", "--package"] };
+    private static readonly Launcher PnpmDlx = new() { Flags = ["-s", "--silent"], Valued = ["--package"] };
+    private static readonly Launcher Uvx = new() { Flags = ["-q", "--quiet", "--isolated", "--offline"], Valued = ["--from", "-w", "--with", "--with-editable", "-p", "--python", "--directory", "--project"] };
 
-    private static readonly Launcher Npx = new()
+    private static readonly Launcher UvRun = new()
     {
-        Flags = ["-y", "--yes", "--no", "--no-install", "-q", "--quiet", "--silent", "--offline", "--prefer-offline", "--prefer-online", "--bun"],
-        Valued = ["-p", "--package", "--prefix", "--cache", "--registry", "--userconfig", "-w", "--workspace"],
-        Inline = ["-c", "--call"],
-    };
-
-    private static readonly Launcher Uvx = new()
-    {
-        Flags = ["--isolated", "-q", "--quiet", "-v", "--offline", "-n", "--no-cache", "--refresh", "--reinstall", "-U", "--upgrade", "--no-config", "--no-env-file", "--managed-python",
-            "--no-managed-python", "--no-progress", "--no-index", "--no-build", "--no-project", "--no-sync", "--frozen", "--locked", "--no-dev", "--all-extras", "--lfs", "-s", "--script"],
-        Valued = ["--from", "-w", "--with", "--with-editable", "--with-requirements", "-c", "--constraints", "-b", "--build-constraints", "--overrides", "--env-file", "-p", "--python", "--index",
-            "--default-index", "-i", "--index-url", "--extra-index-url", "-f", "--find-links", "--cache-dir", "--directory", "--project", "--config-file", "--package", "--extra", "--group", "--spec", "--pip-args"],
+        Flags = ["-q", "--quiet", "--isolated", "--offline", "--no-sync", "--locked", "--frozen", "--no-project", "-s", "--script"],
+        Valued = ["-w", "--with", "--with-editable", "--with-requirements", "--package", "-p", "--python", "--directory", "--project"],
         Last = ["-m", "--module"],
     };
-
-    private static readonly Launcher Java = new()
-    {
-        Valued = ["-cp", "-classpath", "--class-path", "-p", "--module-path", "--add-modules"],
-        Last = ["-jar", "-m", "--module"],
-    };
-
-    private static readonly Launcher Script = new()
-    {
-        Flags = ["-w", "-T", "-n", "run", "-A", "--allow-all", "--no-prompt"],
-        Valued = ["-I", "-r", "-M", "-d", "-c", "-z", "--config", "--import-map"],
-        Inline = ["-e", "-E", "--eval", "-S", "-B", "-R", "eval", "task", "test", "serve", "bench"],
-        Last = ["-f"],
-    };
-
-    private static readonly Launcher Environment = new() { Flags = ["-i", "-", "-0", "-v"], Valued = ["-u", "--unset", "-C"], Inline = ["-S", "--split-string"], Assigns = true };
-    private static readonly Launcher Tool = new() { TakesAll = true };
-    private static readonly Launcher PackageManager = new() { TakesAll = true, CodeAfterDashes = true };
 
     private static readonly Dictionary<string, Launcher> Known = new(StringComparer.Ordinal)
     {
         ["node"] = Node,
         ["nodejs"] = Node,
-        ["bun"] = Node,
-        ["tsx"] = Node,
-        ["ts-node"] = Node,
-        ["ts-node-esm"] = Node,
-        ["nodemon"] = Node,
-        ["electron"] = Node,
+        ["tsx"] = First with { Commands = ["watch"] },
         ["python"] = Python,
-        ["pypy"] = Python,
-        ["ipython"] = Python,
-        ["sh"] = Shell,
-        ["bash"] = Shell,
-        ["dash"] = Shell,
-        ["ash"] = Shell,
-        ["zsh"] = Shell,
-        ["ksh"] = Shell,
-        ["mksh"] = Shell,
-        ["fish"] = Shell,
         ["npx"] = Npx,
-        ["bunx"] = Npx,
-        ["pnpx"] = Npx,
-        ["pnpm dlx"] = Npx,
-        ["yarn dlx"] = Npx,
-        ["bun x"] = Npx,
+        ["bunx"] = Bunx,
+        ["bun x"] = Bunx,
+        ["bun run"] = First,
+        ["pnpx"] = PnpmDlx,
+        ["pnpm dlx"] = PnpmDlx,
+        ["yarn dlx"] = YarnDlx,
         ["uvx"] = Uvx,
         ["uv tool run"] = Uvx,
-        ["uv run"] = Uvx,
-        ["pipx run"] = Uvx,
-        ["java"] = Java,
-        ["ruby"] = Script,
-        ["perl"] = Script,
-        ["php"] = Script,
-        ["deno"] = Script,
-        ["env"] = Environment,
-        ["npm"] = PackageManager,
-        ["pnpm"] = PackageManager,
-        ["yarn"] = PackageManager,
-        ["uv"] = PackageManager,
-        ["pipx"] = PackageManager,
-        ["poetry"] = PackageManager,
-        ["pdm"] = PackageManager,
-        ["hatch"] = PackageManager,
-        ["rye"] = PackageManager,
-        ["pipenv"] = PackageManager,
-        ["make"] = Tool,
-        ["just"] = Tool,
-        ["go"] = Tool,
-        ["cargo"] = Tool,
-        ["dotnet"] = Tool,
-        ["gradle"] = Tool,
-        ["mvn"] = Tool,
+        ["uv run"] = UvRun,
+        ["pipx run"] = new() { Flags = ["-q", "--quiet", "--no-cache"], Valued = ["--spec", "--python"] },
+        ["deno run"] = new() { Flags = ["-A", "--allow-all", "--allow-read", "--allow-write", "--allow-net", "--allow-env"] },
+        ["java"] = new() { Valued = ["-cp", "-classpath", "--class-path", "-p", "--module-path"], Last = ["-jar", "-m", "--module"], Words = 0 },
+        ["env"] = new() { Flags = ["-i"], Assigns = true },
+        ["nice"] = new() { Valued = ["-n"] },
+        ["timeout"] = new() { Words = 2 },
     };
 
-    /// <summary>Programs that run the rest of their arguments as a command, after options of their own.</summary>
-    private static readonly HashSet<string> Wrappers = new(["sudo", "doas", "nice", "ionice", "nohup", "setsid", "stdbuf", "timeout", "time", "xvfb-run", "dbus-run-session"], StringComparer.Ordinal);
+    [GeneratedRegex("^(ba|da|a|z|k|mk|fi)?sh$|^(ruby|perl|php|ts-node|sudo|doas|nohup|setsid|time|stdbuf|ionice|xvfb-run|dbus-run-session)$", RegexOptions.CultureInvariant)]
+    private static partial Regex RunsItsFirstWord();
 
-    /// <summary>A version after a name, as in <c>python3.12</c>.</summary>
-    [GeneratedRegex(@"[-.\d]+\z", RegexOptions.CultureInvariant)]
-    private static partial Regex Version();
+    [GeneratedRegex("^(bun|deno|npm|pnpm|yarn|uv|pip|pipx|poetry|pdm|hatch|rye|pipenv|pypy|ipython|ts-node-esm|nodemon|electron|make|just|go|cargo|dotnet|gradle|mvn)$", RegexOptions.CultureInvariant)]
+    private static partial Regex HasNoPlainForm();
+
+    /// <summary>Options whose value is the name of a language and no program.</summary>
+    private static readonly string[] NamesALanguage = ["--language", "--lang"];
+
+    private static readonly char[] BetweenWords = [' ', '\t', '\r', '\n', '=', ';', '"', '\''];
+
+    /// <summary>A tool's name with a version after it, as <c>python3.13t</c>, <c>tsx@latest</c> or <c>ipython==8</c>.</summary>
+    [GeneratedRegex(@"^[a-z]+(?:-[a-z]+)*(?=$|[-.]?\d|[@=<>~!\[])", RegexOptions.CultureInvariant)]
+    private static partial Regex ToolName();
 
     /// <summary>For each argument, whether <paramref name="program"/>, or a launcher named among them, may take its code from it.</summary>
     public static bool[] CodeArguments(string program, IReadOnlyList<string> arguments)
     {
         bool[] code = new bool[arguments.Count];
-        string name = NameOf(program);
-        int own = 0;
-        foreach (string known in new[] { name, NameOf(FolderPaths.Resolved(program) ?? program) }.Distinct(StringComparer.Ordinal))
-        {
-            own = Math.Max(own, Mark(known, 0));
-        }
-
+        int own = Math.Max(Mark(program, 0), Mark(FolderPaths.Resolved(program) ?? program, 0));
         for (int index = 0; index < arguments.Count; index++)
         {
-            // The word after an option is most often its value, as in --language python, and not a command.
-            bool startsACommand = index < own || index == 0 || Wrappers.Contains(name) || arguments[index - 1] is "--" || !arguments[index - 1].StartsWith('-');
-            if (startsACommand)
+            string[] words = arguments[index].Split(BetweenWords, StringSplitOptions.RemoveEmptyEntries);
+            if (words.SkipLast(1).Any(word => Find(word, [], 0) is not null))
             {
-                own = Math.Max(own, Mark(NameOf(arguments[index]), index + 1));
+                // The launcher and what it runs are in one argument.
+                code[index] = true;
+            }
+
+            if (words.Length > 0 && !IsALanguage(index))
+            {
+                own = Math.Max(own, Mark(words[^1], index + 1));
             }
         }
 
         return code;
 
-        int Mark(string launcher, int from)
+        bool IsALanguage(int index) => NamesALanguage.Any(option =>
+            arguments[index].StartsWith(option + "=", StringComparison.Ordinal) || (index > 0 && arguments[index - 1] == option));
+
+        // The end of what may name code when the launcher's own arguments begin at from.
+        int Mark(string name, int from)
         {
-            if (Find(launcher, arguments, ref from) is not Launcher found)
+            if (Find(name, arguments, from) is not (Launcher launcher, int start))
             {
                 return 0;
             }
 
-            int end = EndOfCode(found, arguments, from);
+            int end = EndOfCode(launcher, arguments, start);
             Array.Fill(code, true, from, end - from);
             return end;
         }
     }
 
-    /// <summary>The launcher of that name, with the subcommands that make it another one passed over.</summary>
-    private static Launcher? Find(string name, IReadOnlyList<string> arguments, ref int from)
+    /// <summary>The launcher <paramref name="program"/> is, with the words that make it that one, and where its own arguments begin; null when it is none.</summary>
+    private static (Launcher Launcher, int Start)? Find(string program, IReadOnlyList<string> arguments, int from)
     {
-        for (int words = Math.Min(2, arguments.Count - from); words > 0; words--)
+        string name = ToolName().Match(Path.GetFileName(program)).Value;
+        for (int words = Math.Min(2, arguments.Count - from); words >= 0; words--)
         {
             if (Known.TryGetValue(string.Join(' ', arguments.Skip(from).Take(words).Prepend(name)), out Launcher? found))
             {
-                from += words;
-                return found;
+                return (found, from + words);
             }
         }
 
-        return Known.GetValueOrDefault(name);
+        return RunsItsFirstWord().IsMatch(name) ? (First, from) : HasNoPlainForm().IsMatch(name) ? (Never, from) : null;
     }
 
-    /// <summary>The first argument from <paramref name="from"/> on that is the code's own and no longer the launcher's.</summary>
+    /// <summary>Where the arguments of the code itself begin; the end of them all when the launcher is not written in its plain form.</summary>
     private static int EndOfCode(Launcher launcher, IReadOnlyList<string> arguments, int from)
     {
-        int words = 1;
+        int words = 0;
         bool options = true;
         for (int index = from; index < arguments.Count; index++)
         {
             string argument = arguments[index];
+            string name = argument.Split('=')[0];
+            bool hasValue = name.Length < argument.Length;
             if (options && argument == "--")
             {
                 options = false;
-                if (launcher.TakesAll && !launcher.CodeAfterDashes)
+            }
+            else if (options && (argument.StartsWith('-') || argument.StartsWith('+')))
+            {
+                if (launcher.Last.Contains(argument) && index + 1 < arguments.Count)
                 {
-                    return index + 1;
+                    return index + 2;
                 }
 
-                continue;
+                if (launcher.Valued.Contains(name))
+                {
+                    index += hasValue ? 0 : 1;
+                }
+                else if (!launcher.Flags.Contains(name))
+                {
+                    return arguments.Count;
+                }
             }
-
-            if (options && launcher.TakesAll)
-            {
-                continue;
-            }
-
-            if (options && (launcher.Inline.Contains(argument) || IsInlineCluster(launcher, argument)))
+            else if (launcher.Commands.Contains(argument))
             {
                 return arguments.Count;
             }
-
-            if (options && launcher.Last.Contains(argument))
-            {
-                return Math.Min(index + 2, arguments.Count);
-            }
-
-            if (options && launcher.Valued.Contains(argument))
-            {
-                index++;
-                continue;
-            }
-
-            if ((options && launcher.Flags.Contains(argument)) || (launcher.Assigns && argument.Contains('=', StringComparison.Ordinal)))
-            {
-                continue;
-            }
-
-            if (options && argument.Length > 1 && argument[0] == '-')
-            {
-                // Not known: it may take the next word, unless its value is in it.
-                words += argument.Contains('=', StringComparison.Ordinal) ? 0 : 1;
-                continue;
-            }
-
-            if (--words == 0)
+            else if (!(launcher.Assigns && hasValue) && ++words == launcher.Words)
             {
                 return index + 1;
             }
         }
 
         return arguments.Count;
-    }
-
-    /// <summary>Several one-letter options in one word, one of which says that code follows, as <c>-uc</c>.</summary>
-    private static bool IsInlineCluster(Launcher launcher, string argument) =>
-        argument.Length > 2 && argument[0] == '-' && argument[1] != '-' && launcher.Inline.Any(inline => inline.Length == 2 && inline[0] == '-' && argument.Contains(inline[1], StringComparison.Ordinal))
-        && !launcher.Valued.Contains(argument) && !launcher.Last.Contains(argument);
-
-    /// <summary>A program's name without its folder, and without the version after it or after an <c>@</c>.</summary>
-    private static string NameOf(string program)
-    {
-        string name = Path.GetFileName(program);
-        int at = name.IndexOf('@', StringComparison.Ordinal);
-        name = at > 0 ? name[..at] : name;
-        string bare = Version().Replace(name, string.Empty);
-        return bare.Length > 0 ? bare : name;
     }
 }

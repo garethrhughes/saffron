@@ -110,6 +110,7 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("--dir={0}/my project/a, b")]
     [InlineData("-d{0}/my project/a, b")]
     [InlineData("{0}/project/data:/data")]
+    [InlineData("git+file://{0}/project/data")]
     [InlineData("type=bind,source={0}/project/data,target=/data")]
     public void A_folder_among_the_arguments_is_refused_until_it_is_allowed(string argument)
     {
@@ -160,6 +161,8 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("{0}/project/data:{0}/project/not-there-yet")]
     [InlineData("tool")]
     [InlineData("tool={0}/project/data")]
+    [InlineData("/usr/lib:{0}/my project/lib")]
+    [InlineData("A=/usr/lib,{0}/my project/lib/x y")]
     [InlineData("{0}/project/data,x.js")]
     [InlineData("{0}/project/pipe")]
     public void A_file_or_what_is_not_there_yet_is_refused_whatever_is_allowed(string argument)
@@ -171,6 +174,29 @@ public sealed class ProgramRuleTests : IDisposable
 
         Check(_outside, [given], _root + "/project", _root + "/project/data", given).ShouldBe(ConnectionCodes.AgentsCanChange);
     }
+
+    /// <summary>A repository's address, as <c>uvx</c> and <c>npx</c> take one: decoded, and without the revision after it.</summary>
+    [Theory]
+    [InlineData("git+file://{0}/my%20project")]
+    [InlineData("--from=git+file://{0}/my%20project")]
+    [InlineData("git+file://{0}/my%20project@main")]
+    [InlineData("git+file://{0}/my%20project#subdirectory=x")]
+    [InlineData("git+file://localhost{0}/my%20project")]
+    [InlineData("GIT+FILE://{0}/project@v1.2")]
+    [InlineData("git+file://{0}/home/code@main")]
+    public void An_address_of_a_repository_in_one_is_a_folder_there(string argument)
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "my project"));
+        string address = argument.Replace("{0}", _root, StringComparison.Ordinal);
+
+        Check(_outside, [address]).ShouldBe(ConnectionCodes.FolderNotAllowed);
+        Check(_outside, [address], _root + "/project", _root + "/my project").ShouldBeNull();
+        Check(Script("home/bin/uvx", "#!/bin/sh"), ["--from", address, "x"], _root + "/project", _root + "/my project").ShouldBe(ConnectionCodes.AgentsCanChange);
+    }
+
+    /// <summary>A folder beside a project, whose name begins as the project's does, is not in it.</summary>
+    [Fact]
+    public void A_folder_with_a_longer_name_is_another_one() => Check(_outside, [$"/usr/lib:{_root}/my projects/x"]).ShouldBeNull();
 
     [Fact]
     public void A_program_or_a_script_in_an_allowed_folder_is_refused()
@@ -256,6 +282,29 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("deno", "run", "{0}")]
     [InlineData("deno", "task", "--cwd", "{0}", "x")]
     [InlineData("java", "-cp", "{0}", "Server")]
+    [InlineData("java", "@/usr/lib/args", "x", "{0}")]
+    [InlineData("php", "-r", "include $argv[1];", "x", "{0}")]
+    [InlineData("perl", "-f", "-I", "{0}", "x.pl")]
+    [InlineData("node", "--eval=require(process.argv[1])", "x", "{0}")]
+    [InlineData("fish", "--command=$argv[2]", "x", "{0}")]
+    [InlineData("bash", "+x", "-c", "$1", "{0}")]
+    [InlineData("tsx", "watch", "{0}")]
+    [InlineData("npx", "-y", "tsx", "watch", "{0}")]
+    [InlineData("nodemon", "--watch", "/usr", "{0}")]
+    [InlineData("python3.13t", "{0}")]
+    [InlineData("python3-dbg", "{0}")]
+    [InlineData("go", "run", "--", "{0}")]
+    [InlineData("npm", "install", "--", "x", "{0}")]
+    [InlineData("bun", "update", "x", "{0}")]
+    [InlineData("timeout", "5", "{0}")]
+    [InlineData("timeout", "5", "nice", "node", "{0}")]
+    [InlineData("env", "sudo", "-E", "node", "{0}")]
+    [InlineData("sudo", "-D", "{0}", "node", "server.js")]
+    [InlineData("mcp-proxy", "--pass-environment", "node", "{0}")]
+    [InlineData("fnm", "exec", "--using=22", "node", "{0}")]
+    [InlineData("mcp-proxy", "--command=node", "{0}")]
+    [InlineData("mcp-proxy", "--command", "node {0}")]
+    [InlineData("mcp-proxy", "--command=node {0}")]
     [InlineData("ruby", "-I", "{0}", "server.rb")]
     [InlineData("make", "-C", "{0}")]
     [InlineData("dotnet", "run", "--project", "{0}")]
@@ -289,13 +338,21 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("uvx", "--python", "3.12", "mcp-server-git", "{0}")]
     [InlineData("uv", "tool", "run", "mcp-server-git", "{0}")]
     [InlineData("uv", "run", "--directory", "/usr/lib", "server.py", "{0}")]
-    [InlineData("npm", "exec", "--", "server", "{0}")]
     [InlineData("pnpm", "dlx", "server", "{0}")]
     [InlineData("bunx", "server", "{0}")]
     [InlineData("bun", "run", "/usr/lib/server.ts", "{0}")]
     [InlineData("deno", "run", "-A", "/usr/lib/server.ts", "{0}")]
+    [InlineData("deno", "run", "--allow-read=/etc", "--allow-net", "/usr/lib/server.ts", "{0}")]
+    [InlineData("yarn", "dlx", "-q", "-p", "server", "server-bin", "{0}")]
+    [InlineData("npx", "tsx", "/usr/lib/server.ts", "{0}")]
+    [InlineData("bash", "/usr/lib/server.sh", "{0}")]
+    [InlineData("timeout", "5", "/usr/lib/server", "{0}")]
+    [InlineData("pipx", "run", "--spec", "server", "server-bin", "{0}")]
+    [InlineData("uv", "run", "python", "-m", "server", "{0}")]
+    [InlineData("mcp-proxy", "--pass-environment", "npx", "-y", "server", "{0}")]
+    [InlineData("mcp-server-code", "--language=python", "--project", "{0}")]
     [InlineData("node", "/usr/lib/server.js", "{0}")]
-    [InlineData("node", "--env-file=/etc/hostname", "/usr/lib/server.js", "--root={0}")]
+    [InlineData("node", "--env-file=/etc/server", "/usr/lib/server.js", "--root={0}")]
     [InlineData("python3", "-m", "mcp_server_git", "--repository", "{0}")]
     [InlineData("python3", "-I", "-X", "dev", "/usr/lib/server.py", "{0}")]
     [InlineData("java", "-jar", "/usr/lib/server.jar", "{0}")]
@@ -303,7 +360,6 @@ public sealed class ProgramRuleTests : IDisposable
     [InlineData("docker", "run", "-i", "-v", "{0}:/data", "image")]
     [InlineData("mcp-server-git", "--repository", "{0}")]
     [InlineData("mcp-server-code", "--language", "python", "--project", "{0}")]
-    [InlineData("cargo", "run", "--", "{0}")]
     public void A_folder_a_launcher_hands_on_can_be_allowed(string name, params string[] arguments)
     {
         string project = Path.Combine(_root, "project");

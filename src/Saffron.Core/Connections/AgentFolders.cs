@@ -38,6 +38,18 @@ public sealed class AgentFolders(Func<IReadOnlyList<string>> now)
         return met.Any(place => folders.Any(theirs => Inside(place, theirs)));
     }
 
+    /// <summary>What <paramref name="text"/> says from each place on where it names one of these folders, spaces in its path included, and where that path ends.</summary>
+    public IEnumerable<(string Text, int PathEnd)> NamedIn(string text)
+    {
+        foreach (string folder in Forms())
+        {
+            for (int at = text.IndexOf(folder, StringComparison.Ordinal); at >= 0; at = text.IndexOf(folder, at + 1, StringComparison.Ordinal))
+            {
+                yield return (text[at..], folder.Length);
+            }
+        }
+    }
+
     /// <summary>
     /// The real path of <paramref name="path"/> when it is a folder that is there and in one of theirs; null when it is not, and when a link
     /// followed on the way is in one of theirs: an agent can point that anywhere, so no answer about the folder would last.

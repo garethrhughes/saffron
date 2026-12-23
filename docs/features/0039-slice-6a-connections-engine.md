@@ -172,14 +172,21 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 
 - *`folder_not_allowed`* is the code for a folder that is not in `project_folders`; its sentence says what to add and repeats no path.
   `agents_can_change` stays for a program, a script, a file and a path that is not there.
-- *`Launchers`* says which arguments a known interpreter, package runner or build tool may take its code from. What follows its first word
-  that is no option is the package's own, so `npx -y <package> <folder>` can be allowed. An option it does not know may take the next word,
-  so one word more counts. A launcher named among the arguments counts too, unless it follows an option (`--language python`).
-  A folder refused in this way by mistake can't be allowed: the command has to be written in another way.
+- *`Launchers`* names the interpreters, package runners and build tools, and the plain form of a few: `npx -y <package> …`,
+  `uvx --from <package> <command> …`, `node <script> …`, `python -m <module> …`. What follows the package or the script can be allowed.
+  With any option not listed there, or for a tool with no plain form (`npm`, `cargo`, `dotnet`, `go`, `make`, plain `uv` and `bun`), every
+  folder in the command is refused and can't be allowed: the command has to be written in a plain form. `uv --directory <x> run` is
+  `uv run --directory <x>`. A launcher named among another program's arguments counts too, except as the value of `--language` or `--lang`.
+- *Where the entries come from:* each tool's own documentation, help or source. Not checked, as none was at hand: that `zsh`, `ksh`,
+  `mksh`, `ash` and `doas` run the file or command that is their first word. No option of theirs is read, so with one, everything is refused.
+- *A repository's address* (`git+file://…`) is decoded and read as the folder it names. A path with a space in it is found inside a list too.
 - *An argument with several paths* (`/project:/data`) needs an entry for each folder. One that ends in the path of a folder there, spaces
   included, is that folder. `/project/data,x`, when nothing has that name, is read as the folder `/project/data`; once an agent makes a
   file of that name, the next start is refused.
 - *Taking a folder back* ends the server only if it was started with it. Writing the entry in another way counts as taking it back.
+
+**What 6b must do** (from the security review): once a value can be entered for a name under `env:`, one that leads into a folder agents
+can change goes through `ProgramRule` as code, since `PYTHONPATH` or `NODE_OPTIONS` there would run an agent's file.
 
 **What streams B and C must do** (from the security review):
 
@@ -205,7 +212,7 @@ started is ended at Saffron's next start. The newest protocol's first question c
 A flood of 4 MB messages costs 1 to 2 GB of memory while it is read; it is not a leak. A server's `PATH` is settled when it starts, so one
 that runs keeps it when a project is added afterwards. A link in your `PATH` that leads into a project is not looked for, and a server
 already running when you add a project is not checked again until it next starts. A tool `Launchers` does not name is not known to run code
-from a folder it is given (`docker build <folder>`). A folder below a project can be changed for a link after the check and before the
+from a folder it is given (`docker build <folder>`). A server given a folder may run what it finds there, as git does. A folder below a project can be changed for a link after the check and before the
 server opens it. A folder that holds a project, as `~/code`, is not asked about.
 
 ## Privacy screening
