@@ -1,0 +1,58 @@
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Connections;
+using Saffron.Core.Definitions;
+using Saffron.Core.Git;
+using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
+
+namespace Saffron.Core.Connections;
+
+/// <summary>What the Connections page is made of.</summary>
+internal sealed record ConnectionsPageParts
+{
+    public required ConnectionsStore Definitions { get; init; }
+
+    public required ConnectionFiles Files { get; init; }
+
+    public required ProjectConnections ProjectFiles { get; init; }
+
+    public required ProjectService Projects { get; init; }
+
+    public required IGitTool Git { get; init; }
+
+    public required IConnectionServers Servers { get; init; }
+
+    public required ConnectionValues Values { get; init; }
+
+    public required AgentFolders Agents { get; init; }
+
+    public required SeenConnectionTools Tools { get; init; }
+
+    /// <summary>As <see cref="ConnectionClearing"/> takes it.</summary>
+    public required Func<Func<ConnectionRef, bool>, CancellationToken, Task<bool>> Forget { get; init; }
+
+    public required string? HomeDirectory { get; init; }
+
+    public required EngineLifecycle Lifecycle { get; init; }
+
+    public required ILogger<ConnectionSettingsService> Logger { get; init; }
+}
+
+/// <summary>The Connections page's side of the engine, put together: the settings of connections and the answers about projects' files take turns with each other.</summary>
+internal sealed class ConnectionsPage
+{
+    public ConnectionsPage(ConnectionsPageParts parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        ConnectionStates states = new(parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Agents, parts.HomeDirectory, parts.Lifecycle);
+        ConnectionChanges changes = new(states, parts.Lifecycle, parts.Logger);
+        ConnectionClearing clearing = new(parts.Values, parts.ProjectFiles, parts.Forget);
+        Settings = new ConnectionSettingsService(
+            states, changes, parts.Definitions, parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
+        Answers = new ProjectConnectionAnswers(changes, parts.ProjectFiles, parts.Projects, parts.Git, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
+    }
+
+    public ConnectionSettingsService Settings { get; }
+
+    public ProjectConnectionAnswers Answers { get; }
+}

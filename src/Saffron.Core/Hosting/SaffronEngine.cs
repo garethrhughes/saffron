@@ -217,7 +217,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Connections.ConnectionsStore _connectionsFile;
     private readonly Connections.ProjectConnections _projectConnections;
     private readonly Connections.ConnectionValues _connectionValues;
-    private readonly Connections.ConnectionSettingsService _connectionSettings;
+    private readonly Connections.ConnectionsPage _connectionsPage;
     private readonly ILogger<SaffronEngine> _logger;
     private Task _catchUp = Task.CompletedTask;
     private IDisposable? _lock;
@@ -300,10 +300,24 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ConnectionDefinitions = connectionFiles,
             ConnectionServers = _connections,
         };
-        _connectionSettings = new Connections.ConnectionSettingsService(
-            connections, connectionFiles, _projectConnections, projects, _git, _connections, _connectionValues, agentFolders, _threads.SeenTools, _threads.ForgetConnectionsAsync, options.HomeDirectory, _lifecycle, loggers.CreateLogger<Connections.ConnectionSettingsService>());
+        _connectionsPage = new Connections.ConnectionsPage(new Connections.ConnectionsPageParts
+        {
+            Definitions = connections,
+            Files = connectionFiles,
+            ProjectFiles = _projectConnections,
+            Projects = projects,
+            Git = _git,
+            Servers = _connections,
+            Values = _connectionValues,
+            Agents = agentFolders,
+            Tools = _threads.SeenTools,
+            Forget = _threads.ForgetConnectionsAsync,
+            HomeDirectory = options.HomeDirectory,
+            Lifecycle = _lifecycle,
+            Logger = loggers.CreateLogger<Connections.ConnectionSettingsService>(),
+        });
         _changes = new Changes.ChangesService(catalog, _git, options.Paths, time, options.Changes, loggers.CreateLogger<Changes.ChangesService>());
-        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _connectionSettings.RemoveProjectAsync, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
+        _workspace = new WorkspaceService(store, catalog, _settings, _threads, _projects, _connectionsPage.Answers.RemoveProjectAsync, _git, _notices, _lifecycle, time, loggers.CreateLogger<WorkspaceService>());
     }
 
     public IThreadService Threads => _threads;
@@ -342,10 +356,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     public IRunSettings RunSettings => _runSettings;
 
     /// <summary>Feature 0040: the Connections page's side.</summary>
-    public Contracts.Connections.IConnectionSettings Connections => _connectionSettings;
+    public Contracts.Connections.IConnectionSettings Connections => _connectionsPage.Settings;
 
     /// <summary>Feature 0040: the user's answer to a project's connections file.</summary>
-    public Contracts.Connections.IProjectConnections ProjectConnections => _connectionSettings;
+    public Contracts.Connections.IProjectConnections ProjectConnections => _connectionsPage.Answers;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;

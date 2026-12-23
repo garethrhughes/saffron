@@ -205,7 +205,7 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
         {
             await WriteAsync(ops).ConfigureAwait(false);
         }
-        catch (Exception refused) when (ConnectionSettingsService.IsNotSaved(refused))
+        catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
         {
             // What was there before stands, here and in the database.
         }

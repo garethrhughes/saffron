@@ -60,14 +60,26 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         AgentFolders agents = new(() => _agentFolders);
         _definitions = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
         (_projects, _projectFiles) = ProjectsFixture.Make(_store, _root, _git);
-        _page = new ConnectionSettingsService(
-            _definitions, new ConnectionFiles(_definitions, _projectFiles), _projectFiles, _projects, _git, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
-            (gone, _) =>
+        _page = new ConnectionsPage(new ConnectionsPageParts
+        {
+            Definitions = _definitions,
+            Files = new ConnectionFiles(_definitions, _projectFiles),
+            ProjectFiles = _projectFiles,
+            Projects = _projects,
+            Git = _git,
+            Servers = _servers,
+            Values = _values,
+            Agents = agents,
+            Tools = new SeenConnectionTools(_store, TimeProvider.System),
+            Forget = (gone, _) =>
             {
                 _forgotten.AddRange(new[] { Notes, ConnectionRef.User("other") }.Where(gone));
                 return Task.FromResult(_forgets);
             },
-            _root, _lifecycle, _log);
+            HomeDirectory = _root,
+            Lifecycle = _lifecycle,
+            Logger = _log,
+        }).Settings;
         _lifecycle.MarkReady();
     }
 

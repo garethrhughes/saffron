@@ -48,6 +48,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     private ProjectConnections _files = null!;
     private ConnectionFiles _all = null!;
     private ConnectionSettingsService _page = null!;
+    private ProjectConnectionAnswers _answers = null!;
     private string _id = null!;
     private bool _forgets = true;
 
@@ -88,15 +89,28 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         AgentFolders agents = new(() => [.. _projects.All().Select(project => project.Path)]);
         _users = new ConnectionsStore(new YamlDotNetReader(), Home, agents);
         _all = new ConnectionFiles(_users, _files, _time);
-        _page = new ConnectionSettingsService(
-            _users, _all, _files, _projects, _git, _servers, _values, agents, _seen,
-            async (gone, token) =>
+        ConnectionsPage page = new(new ConnectionsPageParts
+        {
+            Definitions = _users,
+            Files = _all,
+            ProjectFiles = _files,
+            Projects = _projects,
+            Git = _git,
+            Servers = _servers,
+            Values = _values,
+            Agents = agents,
+            Tools = _seen,
+            Forget = async (gone, token) =>
             {
                 _forgotten.AddRange(_held.Where(gone));
                 await _seen.ForgetAsync(gone, token);
                 return _forgets;
             },
-            Home, _lifecycle, _log);
+            HomeDirectory = Home,
+            Lifecycle = _lifecycle,
+            Logger = _log,
+        });
+        (_page, _answers) = (page.Settings, page.Answers);
     }
 
     private async Task<string> AddAsync(string folder)
@@ -136,7 +150,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         Write(text, project);
         string digest = DefinitionStore.Hash(Encoding.UTF8.GetBytes(text));
         string id = project is null ? _id : _projects.All().Single(each => each.Path == project).Id;
-        (await _page.AcceptAsync(id, digest, Token)).ShouldBe(ConnectionChange.Done);
+        (await _answers.AcceptAsync(id, digest, Token)).ShouldBe(ConnectionChange.Done);
         return digest;
     }
 
@@ -303,7 +317,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         string shown = (await QuestionAsync()).Digest;
         Write(Another);
 
-        (await _page.AcceptAsync(_id, shown, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
+        (await _answers.AcceptAsync(_id, shown, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
 
         (await UsableAsync()).ShouldBeEmpty();
         Write(One);
@@ -387,7 +401,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         string digest = (await QuestionAsync()).Digest;
         _store.FailWrite = command => command.Ops.Any(op => op is AcceptProjectConnections);
 
-        (await _page.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+        (await _answers.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
 
         (await UsableAsync()).ShouldBeEmpty();
     }
@@ -401,7 +415,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         Write(text);
         string digest = DefinitionStore.Hash(Encoding.UTF8.GetBytes(text));
 
-        (await _page.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
+        (await _answers.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
 
         (await UsableAsync()).ShouldBeEmpty();
         ConnectionGroup group = (await GroupAsync()).ShouldNotBeNull();
@@ -419,7 +433,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         // Each of the characters is one in the file, and eight as it is drawn.
         question.Characters.ShouldBeGreaterThan(ConnectionQuestion.MostCharacters);
         question.IsTooLong.ShouldBeTrue();
-        (await _page.AcceptAsync(_id, question.Digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await _answers.AcceptAsync(_id, question.Digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         (await UsableAsync()).ShouldBeEmpty();
     }
 
@@ -430,7 +444,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
 
         (await GroupAsync()).ShouldBeNull();
         (await _files.ReadAsync(_id, Token)).Waiting.ShouldBeEmpty();
-        (await _page.AcceptAsync(_id, DefinitionStore.Hash("connections: {}\n"u8), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _answers.AcceptAsync(_id, DefinitionStore.Hash("connections: {}\n"u8), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
     // --- AC-19: the question
@@ -529,12 +543,12 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _git.HeadUnreadable = committed == "no commit";
 
         string shown = (await QuestionAsync()).Digest;
-        (await _page.LastCommitAsync(_id, shown, Token)).ShouldBe(says);
+        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(says);
 
         // Of what isn't there any more nothing is said.
         Write(One + "# more\n");
-        (await _page.LastCommitAsync(_id, shown, Token)).ShouldBe(CommittedContent.Unknown);
-        (await _page.LastCommitAsync("gone", shown, Token)).ShouldBe(CommittedContent.Unknown);
+        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(CommittedContent.Unknown);
+        (await _answers.LastCommitAsync("gone", shown, Token)).ShouldBe(CommittedContent.Unknown);
     }
 
     /// <summary>The page is put together anew at each change, with every project's question in it: git is asked only for the one the user looks at.</summary>
@@ -1000,7 +1014,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _held.AddRange([Notes, ConnectionRef.User("notes"), new ConnectionRef("another", "notes")]);
         _servers.Done.Clear();
 
-        (await _page.StopUsingAsync(_id, deleteValues, Token)).ShouldBe(ConnectionChange.Done);
+        (await _answers.StopUsingAsync(_id, deleteValues, Token)).ShouldBe(ConnectionChange.Done);
 
         _servers.Done.ShouldBe(["forget project/notes"]);
         _forgotten.ShouldBe([Notes]);
@@ -1012,7 +1026,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         state.Leftovers.ShouldBe(deleteValues ? [] : [new ConnectionLeftover(Notes, "TOKEN") { ProjectName = "site" }]);
         ConnectionGroup group = state.Groups.Single(each => each.ProjectId == _id);
         (group.File.ShouldNotBeNull().State, group.File!.HasAcceptance, group.File.Question.ShouldNotBeNull().IsChanged).ShouldBe((ProjectFileState.Waiting, false, false));
-        (await _page.StopUsingAsync(_id, deleteValues, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _answers.StopUsingAsync(_id, deleteValues, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
 
         // Accepted again, it starts from nothing.
         await AcceptAsync(One);
@@ -1097,7 +1111,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         (await StateAsync()).Leftovers.ShouldBe([new ConnectionLeftover(Notes, "TOKEN") { ProjectName = "site" }]);
     }
 
-    private Task<RemoveProjectResult> RemoveAsync() => _page.RemoveProjectAsync(_id, () => _projects.RemoveAsync(_id, CancellationToken.None), Token);
+    private Task<RemoveProjectResult> RemoveAsync() => _answers.RemoveProjectAsync(_id, () => _projects.RemoveAsync(_id, CancellationToken.None), Token);
 
     // --- seen as it happens, and not told
 
@@ -1196,7 +1210,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         (read.Connections.Count, read.WhyNot(Notes)).ShouldBe((0, ConnectionCodes.FileProblem));
         read.Problems.ShouldHaveSingleItem().Reason.ShouldContain("hard link");
         (await GroupAsync()).ShouldNotBeNull().File.ShouldNotBeNull().Question.ShouldBeNull();
-        (await _page.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
+        (await _answers.AcceptAsync(_id, digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
     }
 
     [Fact]
@@ -1208,13 +1222,13 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
 
         await _page.SetAgentAsync(digest, Notes, ConnectionAgentRef.Assistant, given: true, Token);
         told.ShouldBe(1);
-        await _page.StopUsingAsync(_id, deleteValues: false, Token);
+        await _answers.StopUsingAsync(_id, deleteValues: false, Token);
         told.ShouldBe(2);
         await AcceptAsync(One);
         told.ShouldBe(3);
 
         follower.Dispose();
-        await _page.StopUsingAsync(_id, deleteValues: false, Token);
+        await _answers.StopUsingAsync(_id, deleteValues: false, Token);
         told.ShouldBe(3);
     }
 
@@ -1228,7 +1242,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         await _page.SaveValueAsync(digest, connection, "TOKEN", new SecretText(Canary), Token);
         Write($"{Canary}: [\n");
         await StateAsync();
-        await _page.StopUsingAsync(_id, deleteValues: true, Token);
+        await _answers.StopUsingAsync(_id, deleteValues: true, Token);
 
         _log.All.ShouldContain(line => line.Contains("stop using file, Done", StringComparison.Ordinal));
         _log.All.ShouldNotContain(line => line.Contains(Canary, StringComparison.Ordinal) || line.Contains(_id, StringComparison.Ordinal) || line.Contains("TOKEN", StringComparison.Ordinal));
