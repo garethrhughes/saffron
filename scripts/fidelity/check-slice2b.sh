@@ -8,7 +8,7 @@
 # Writes under <out-dir>:
 #   <scenario>/     AT-SPI roles and names of the waiting row, the approval card, its command box and buttons, and
 #                   each answer from the keyboard (drive.json): allow, always, deny-note, enter-empty, queue,
-#                   no-offer, connection (feature 0039) (scripts/fidelity/drive_slice2b.py says what each checks)
+#                   no-offer, connection and connection-long (feature 0039) (scripts/fidelity/drive_slice2b.py says what each checks)
 #   captures/       the slice 2b fixtures in every theme at 2x, for the review by eye against
 #                   docs/design/reference/WsApproval.*.png                               (<fixture>.<theme>.png)
 # The geometry of WsApproval is checked by check-geometry.sh. Needs: kwin_x11, at-spi2-core, python3 with gi
@@ -25,7 +25,7 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-allow always deny-note enter-empty queue no-offer connection captures}"
+PARTS="${PARTS:-allow always deny-note enter-empty queue no-offer connection connection-long captures}"
 STATUS=0
 
 has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
@@ -34,6 +34,7 @@ fixture_of() {
   case "$1" in
     queue) echo "two-waiting" ;;
     connection) echo "waiting-connection" ;;
+    connection-long) echo "waiting-connection-long" ;;
     no-offer) echo "waiting-approval-no-offer" ;;
     *) echo "waiting-approval" ;;
   esac
@@ -41,12 +42,15 @@ fixture_of() {
 }
 
 drive() {
-  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
+  # connection-long is drawn in the smallest window the app has, 960 by 640: a screen of that size.
+  local width=1700 height=1100
+  if [ "$1" = connection-long ]; then width=960 height=640; fi
+  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="$width" SCREEN_H="$height" \
     AFTER_READY="python3 '$HERE/drive_slice2b.py' \"\$OUT\" $1" \
     "$HERE/run-headless.sh" "$OUT/$1" --fidelity-fixture "$(fixture_of "$1")" --theme dark > "$OUT/$1.log" 2>&1
 }
 
-for SCENARIO in allow always deny-note enter-empty queue no-offer connection; do
+for SCENARIO in allow always deny-note enter-empty queue no-offer connection connection-long; do
   if has "$SCENARIO"; then
     if drive "$SCENARIO"; then
       echo "$SCENARIO: $(tail -n 1 "$OUT/$SCENARIO.log")"

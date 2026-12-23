@@ -11,7 +11,7 @@
    "tag": "span",
    "label": "card-connection",
    "x": 343,
-   "y": 117.3,
+   "y": -80.7,
    "w": 578,
    "h": 35
   },
@@ -51,15 +51,15 @@
    "tag": "span",
    "label": "card-allowance",
    "x": 343,
-   "y": 379.3,
+   "y": 362.3,
    "w": 578,
-   "h": 53
+   "h": 70
   },
   {
    "tag": "span",
    "label": "card-description-lead",
    "x": 343,
-   "y": 243.3,
+   "y": 45.3,
    "w": 578,
    "h": 18
   },
@@ -67,9 +67,25 @@
    "tag": "div",
    "label": "card-description",
    "x": 343,
-   "y": 271.3,
+   "y": 73.3,
    "w": 578,
    "h": 53
+  },
+  {
+   "tag": "span",
+   "label": "card-takes-lead",
+   "x": 343,
+   "y": 136.3,
+   "w": 578,
+   "h": 18
+  },
+  {
+   "tag": "div",
+   "label": "card-takes",
+   "x": 343,
+   "y": 164.3,
+   "w": 578,
+   "h": 143
   }
  ]
 }

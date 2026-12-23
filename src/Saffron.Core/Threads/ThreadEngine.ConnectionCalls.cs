@@ -7,6 +7,7 @@ using Saffron.Core.Connections;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
@@ -42,8 +43,8 @@ internal sealed partial class ThreadEngine
     {
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         long started = time.GetTimestamp();
-        ConnectionCall? made;
-        ConnectionCallResult result;
+        ConnectionCall? made = null;
+        ConnectionCallResult? result = null;
         try
         {
             ToolStanding standing = await StandingAsync(table, call.Tool, either.Token).ConfigureAwait(false);
@@ -71,12 +72,20 @@ internal sealed partial class ThreadEngine
         {
             return Refused(PermissionMessages.Stopped);
         }
+        finally
+        {
+            // Before anything is told of it: the agent may ask for the same again as soon as it has its reply, and long before the runtime
+            // gives us the call's result.
+            if (made is not null)
+            {
+                NoteOutcome(entry, made, result);
+            }
+        }
 
         CommandReply reply;
         string code;
         lock (entry.Gate)
         {
-            (made.Answer, made.Problem) = (result as ConnectionAnswer, (result as ConnectionCallFailed)?.Code);
             reply = made.Sent || made.Answer is not null
                 ? new CommandReply(ReplyText(made), IsError: made.Answer is not { IsError: false }, Allowed: true)
                 : Refused(result is ConnectionCallFailed failed ? NotSentText(failed.Code) : PermissionMessages.Stopped);
@@ -126,7 +135,7 @@ internal sealed partial class ThreadEngine
     {
         ConnectionToolKey key = SeenConnectionTools.KeyOf(call.Tool);
         bool inProjectWorkflow = table.Grant!.FromProjectWorkflow;
-        string shown = CommandRules.ForDisplay(call.InputJson);
+        string shown = ServerText.ForCard(call.InputJson);
         PermissionRequest request = new(call.CallId, call.Tool.OfferedName, ToolEffect.Other, ShownName(key), call.InputJson, ToolVerdict.Allowed, null, null, PermissionFlags.None);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
         BlobWrite? blob = WriteBlob(entry, request.InputJson);
@@ -193,13 +202,16 @@ internal sealed partial class ThreadEngine
                         Connection = new ConnectionAsk(OnOneLine(key.Connection), OnOneLine(key.Tool), OffersThread: !inProjectWorkflow, OffersAccept: accepts is not null)
                         {
                             // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
-                            Description = accepts is null ? null : CommandRules.ForDisplay(call.Tool.ServerDescription),
+                            Description = accepts is null ? null : ServerText.ForCard(call.Tool.ServerDescription),
                             DescriptionIsCut = accepts is not null && call.Tool.DescriptionIsCut,
+
+                            // The model reads the texts inside it too. Left out only when it is known not to have changed.
+                            Takes = changed is null or { Description: true, Schema: false } ? null : ServerText.Schema(call.Tool.InputSchema),
                         },
                     };
                     pending = new PendingApproval(asked.Seq, open.Seq, call.CallId, card, new CommandOffer(ApprovalOfferKind.None, null), command: null, time.GetTimestamp(), ToolEffect.Other)
                     {
-                        Connection = new PendingConnection(key, call.Tool.Definition, OffersThread: !inProjectWorkflow, accepts, AfterCutOff: cutOff),
+                        Connection = new PendingConnection(key, call.Tool.Definition, OffersThread: !inProjectWorkflow, accepts, changed, AfterCutOff: cutOff),
                     };
                     (row, owed, moved) = AskUser(entry, pending, asked, ops);
                 }
@@ -305,6 +317,12 @@ internal sealed partial class ThreadEngine
                 LetThrough.ThreadAllowance => !table.Grant!.FromProjectWorkflow && IsAllowedInThread(entry, made.Key, call.Tool.Definition),
                 _ => true,
             };
+            if (entry.CutOffConnectionCalls.ContainsValue(made.Key))
+            {
+                // Also for a call the user answered for: with no mark left by an answer to a card that told them of it, they were not told.
+                return ConnectionCodes.CutOff;
+            }
+
             if (!stands || cancellationToken.IsCancellationRequested || IsOver(entry, turn, stepExecutionId) || !IsCurrent(entry, call.CallId, made))
             {
                 return ConnectionCodes.NotAllowed;
@@ -345,26 +363,63 @@ internal sealed partial class ThreadEngine
             ? ConnectionCodes.Sentence(made.Problem) + " " + MayHaveTakenEffect
             : CutOffTail;
 
+    /// <summary>What came of the call. One that was sent and not answered is cut off from this moment, and the tool's waiting cards say so (AC-18).</summary>
+    private void NoteOutcome(ThreadEntry entry, ConnectionCall made, ConnectionCallResult? result)
+    {
+        using (entry.Enter())
+        {
+            (made.Answer, made.Problem) = (result as ConnectionAnswer, (result as ConnectionCallFailed)?.Code);
+            if (!made.Sent || IsAnswered(made) || made.IsCutOff || entry.Deleted)
+            {
+                return;
+            }
+
+            NoteCutOff(entry, made);
+            PendingApproval? shown = entry.Pending.FirstOrDefault();
+            foreach (PendingApproval waiting in entry.Pending)
+            {
+                if (waiting.Connection is { AfterCutOff: false } asked && asked.Key == made.Key)
+                {
+                    // A number of the thread's own, which no event has.
+                    waiting.AskAnew(asked, PermissionRules.ConnectionSentence(cutOff: true, asked.Changed, !asked.OffersThread), entry.NextSeq++);
+                }
+            }
+
+            if (shown?.Connection?.Key == made.Key)
+            {
+                PostCard(entry);
+            }
+        }
+    }
+
+    private static void NoteCutOff(ThreadEntry entry, ConnectionCall made)
+    {
+        made.IsCutOff = true;
+        entry.CutOffConnectionCalls[made.Seq] = made.Key;
+    }
+
+    private static bool IsAnswered(ConnectionCall made) => made.Answer is not null || (made.Problem is string code && IsAnswer(code));
+
     /// <summary>
     /// The call's result has come to the runtime. One the server answered is over; any other that was sent stays noted, here and in the store.
     /// Called under the thread's lock.
     /// </summary>
     private static void SettleConnectionCall(ThreadEntry entry, ConnectionCall made, bool delivered, List<WriteOp> ops)
     {
-        if (!made.Sent || (delivered && (made.Answer is not null || (made.Problem is string code && IsAnswer(code)))))
+        if (!made.Sent || (delivered && IsAnswered(made)))
         {
             ops.Add(new ForgetConnectionCall(entry.Id, made.Seq));
         }
-        else
+        else if (!made.IsCutOff)
         {
-            entry.CutOffConnectionCalls[made.Seq] = made.Key;
+            NoteCutOff(entry, made);
         }
     }
 
     /// <summary>The last lines of a call of a connection's tool that did not succeed, as text, marked as the server's when they are; that it may have taken effect when nothing says it did not.</summary>
     private static string? ConnectionTail(ToolResult result, ConnectionCall? made) =>
         result.Outcome == ToolOutcome.Succeeded ? null
-        : made is { Sent: true, Answer: null } && !(made.Problem is string code && IsAnswer(code)) ? NoAnswerTail(made)
+        : made is { Sent: true } && !IsAnswered(made) ? NoAnswerTail(made)
         : OutputText.TailOf(OutputText.Plain(result.Text)) is not string tail ? null
         : made is { Answer: not null } ? ServerSays + tail
         : tail;
@@ -455,7 +510,7 @@ internal sealed partial class ThreadEngine
 
         string input = call.Input ?? await BlobAsync(stored).ConfigureAwait(false);
         string output = result.Output ?? await BlobAsync(results[^1]).ConfigureAwait(false);
-        return new ToolOutput(OutputText.Lines(OutputText.Plain(output)), result.OutputTruncated || call.InputTruncated) { Input = OutputText.Lines(OutputText.Plain(input)) };
+        return new ToolOutput(OutputText.WholeLines(output), result.OutputTruncated || call.InputTruncated) { Input = OutputText.WholeLines(input) };
 
         async Task<string> BlobAsync(StoredEvent from) => from.BlobRef is string hash ? await blobs.ReadAsync(threadId, hash, cancellationToken).ConfigureAwait(false) ?? string.Empty : string.Empty;
     }
@@ -463,9 +518,19 @@ internal sealed partial class ThreadEngine
     /// <summary>At start: a tool's description is not kept for longer than its connection (AC-10). A file that can't be read says nothing of what is gone.</summary>
     private async Task ForgetGoneConnectionsAsync(CancellationToken cancellationToken)
     {
-        if (ConnectionDefinitions is not null && await ConnectionDefinitions.ReadAsync(cancellationToken).ConfigureAwait(false) is { Problems.Count: 0 } read)
+        if (ConnectionDefinitions is null || await ConnectionDefinitions.ReadAsync(cancellationToken).ConfigureAwait(false) is not { Problems.Count: 0 } read)
+        {
+            return;
+        }
+
+        try
         {
             await _seenTools.KeepOnlyAsync([.. read.Connections.Select(connection => connection.Id)], cancellationToken).ConfigureAwait(false);
+        }
+        catch (StoreWriteException refused)
+        {
+            // Nothing depends on it, so Saffron starts: what is kept stays kept, and the next start tries again.
+            StoreWriteFailed(logger, refused.ResultCode);
         }
     }
 

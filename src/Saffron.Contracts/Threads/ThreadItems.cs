@@ -298,6 +298,12 @@ public sealed record ConnectionAsk(string Connection, string Tool, bool OffersTh
     /// </summary>
     public string? Description { get; init; }
 
+    /// <summary>
+    /// With <see cref="OffersAccept"/>, what the tool takes now (its schema), as the server gives it; the model reads the texts in it. Null when
+    /// nothing is accepted, and when it is known not to have changed.
+    /// </summary>
+    public string? Takes { get; init; }
+
     /// <summary>The server's description was longer than Saffron keeps, for the agent too.</summary>
     public bool DescriptionIsCut { get; init; }
 }

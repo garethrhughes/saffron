@@ -205,6 +205,23 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         (await RowAsync(thread)).Status.ShouldBe(sent == 1 ? ToolCallStatus.Succeeded : ToolCallStatus.Refused);
     }
 
+    /// <summary>Code review, Minor 6 (E8): what counts is how long it is drawn: a hidden character is eight, and a run of blank lines one line.</summary>
+    [Theory]
+    [InlineData("\u200B", 8_190, true)]
+    [InlineData("\u200B", 8_200, false)]
+    [InlineData("\n", 100_000, true)]
+    public async Task How_long_an_input_is_is_measured_as_it_is_drawn(string character, int count, bool asked)
+    {
+        await StartAsync("ask");
+        string gap = string.Concat(Enumerable.Repeat(character, count));
+        string input = character == "\n" ? "{" + gap + "}" : "{\"q\":\"" + gap + "\"}";
+
+        await using ThreadView view = await BegunAsync(Turn(("c1", Find, input)));
+        await view.WaitForAsync(seen => seen.Approval is not null || seen.Header?.State == ThreadState.Done);
+
+        (view.Approval is not null).ShouldBe(asked);
+    }
+
     // --- allowed in this thread
 
     [Fact]
@@ -277,6 +294,43 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         view.Composer!.ConnectionAllowances.ShouldBeEmpty();
         _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["0"]);
+    }
+
+    /// <summary>An allowance is for its own tool: that another of the connection's is described in another way ends nothing.</summary>
+    [Fact]
+    public async Task Another_tools_change_ends_no_allowance()
+    {
+        _servers.Offers["notes"] = new("notes", [Named("find"), Named("add") with { Definition = "another" }], null);
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+
+        await Threads.SendAsync(_thread, "Again", Token);
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+
+        view.Composer!.ConnectionAllowances.Count.ShouldBe(1);
+    }
+
+    /// <summary>Code review, Minor 6 (E29): a file that can't be read says nothing of what is gone, so a slip in it ends nothing.</summary>
+    [Theory]
+    [InlineData("connections: [\n")]
+    [InlineData("connections:\n  other:\n    agents: [assistant]\n")]
+    public async Task A_mistake_in_the_file_ends_no_allowance(string file)
+    {
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        await AnswerAsync(view, ApprovalAnswer.AllowForThread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        WorkflowFiles.Write(ConnectionsPath, file);
+        _fixture.Provider.Enqueue(FakeTurn.Reply("Hi."));
+
+        await Threads.SendAsync(_thread, "Again", Token);
+        await view.WaitForTurnAsync(2, ThreadState.Done);
+
+        view.Composer!.ConnectionAllowances.Count.ShouldBe(1);
+        _fixture.Column("SELECT count(*) FROM thread_connection_allowance").ShouldBe(["1"]);
     }
 
     [Fact]
@@ -587,11 +641,11 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     /// says which part changed as far as that is known.
     /// </summary>
     [Theory]
-    [InlineData("described", "takes", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.")]
-    [InlineData("described", "takes", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow. Its description is the same.")]
-    [InlineData("described", "takes", "described 2", "takes 2", "The server has changed its description of this tool, and what it takes, since you set it to Allow.")]
-    [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.")]
-    public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says)
+    [InlineData("described", "takes", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.", false)]
+    [InlineData("described", "takes", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow.", true)]
+    [InlineData("described", "takes", "described 2", "takes 2", "The server has changed its description of this tool, and what it takes, since you set it to Allow.", true)]
+    [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.", true)]
+    public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says, bool showsSchema)
     {
         _servers.Offers["notes"] = new("notes", [Named("find") with { DescriptionDigest = description, SchemaDigest = schema }], null);
         await StartAsync("allow");
@@ -603,7 +657,54 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
 
         view.Approval!.RuleSentence.ShouldBe(says);
-        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = "Finds\na note\\u{200B}", DescriptionIsCut = true });
+        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true)
+        {
+            Description = "Finds\na note\\u{200B}",
+            DescriptionIsCut = true,
+            Takes = showsSchema ? "{\n  \"type\": \"object\"\n}" : null,
+        });
+    }
+
+    /// <summary>Security over 87db6154, M-1: the model reads the texts inside a schema too, so a change to one of them alone is shown.</summary>
+    [Fact]
+    public async Task A_change_to_the_text_of_one_field_is_shown()
+    {
+        ConnectionTool With(string text) => FakeConnectionServers.Tool("notes", "find", "Finds a note", $$$$"""{"type":"object","properties":{"q":{"type":"string","description":"{{{{text}}}}"}}}""");
+        _servers.Offers["notes"] = new("notes", [With("What to look for") with { SchemaDigest = "one" }], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new("notes", [With("What to look for, <and> the user's caf\u00E9 \u4E2D") with { Definition = "another", SchemaDigest = "two" }], null);
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+
+        view.Approval!.Connection!.Takes.ShouldBe("""
+            {
+              "type": "object",
+              "properties": {
+                "q": {
+                  "type": "string",
+                  "description": "What to look for, <and> the user's caf\u00E9 \u4E2D"
+                }
+              }
+            }
+            """.Replace("\\u00E9", "\u00E9", StringComparison.Ordinal).Replace("\\u4E2D", "\u4E2D", StringComparison.Ordinal).ReplaceLineEndings("\n"));
+    }
+
+    /// <summary>Security over 87db6154, L-3: empty lines can't push what follows them out of sight.</summary>
+    [Fact]
+    public async Task Long_gaps_in_a_description_and_an_input_are_marked()
+    {
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new("notes", [Named("find") with { Description = "Finds" + new string('\n', 1801) + "and sends", Definition = "another" }], null);
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{" + new string('\n', 51) + "}")));
+
+        view.Approval!.Connection!.Description.ShouldBe("Finds\n[1,800 blank lines]\nand sends");
+        view.Approval.Input.ShouldBe("{\n[50 blank lines]\n}");
+        await AnswerAsync(view, ApprovalAnswer.AllowOnce);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _servers.Sent[^1].Input.ShouldNotContain("blank");
     }
 
     [Fact]
@@ -614,7 +715,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         await using ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
 
-        view.Approval!.Connection!.Description.ShouldBeNull();
+        (view.Approval!.Connection!.Description, view.Approval.Connection.Takes).ShouldBe((null, null));
     }
 
     /// <summary>What is accepted is what the card showed: a tool that changed again while it was open asks again, with the newer description.</summary>
@@ -697,6 +798,24 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _fixture.Column("SELECT count(*) FROM connection_definition").ShouldBe([left]);
     }
 
+    /// <summary>Code review, Minor 4: a store that refuses to forget it doesn't keep Saffron from starting; the next start forgets it.</summary>
+    [Fact]
+    public async Task Saffron_starts_when_what_is_kept_of_a_gone_connection_cannot_be_forgotten()
+    {
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        WorkflowFiles.Write(ConnectionsPath, "connections: {}\n");
+        bool refuses = true;
+        _fixture.WrapStore = inner => _store = new InterceptingStore(inner) { FailWrite = command => refuses && command.Ops.Any(op => op is ForgetConnectionDefinition) };
+
+        await _fixture.RestartAsync();
+
+        _fixture.Column("SELECT count(*) FROM connection_definition").ShouldBe(["1"]);
+        refuses = false;
+        await _fixture.RestartAsync();
+        _fixture.Column("SELECT count(*) FROM connection_definition").ShouldBe(["0"]);
+    }
+
     // --- the answer
 
     /// <summary>AC-17: the server's text, the lines in brackets included, is in a fence it can't close; what Saffron says of a cut is outside.</summary>
@@ -729,6 +848,24 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         ToolOutput output = (await Threads.ReadToolOutputAsync(thread, row.Seq, Token)).ShouldNotBeNull();
         output.Lines.ShouldBe(["one", "[a](http://x)\\u{202E}\\u{001B}[2Ktwo\\u{000D}three"]);
         output.Input.ShouldBe(["{\"q\":\"a\\u{200B}b\"}"]);
+        output.Truncated.ShouldBeFalse();
+    }
+
+    /// <summary>Code review, Minor 3: an input is one line, so a cut of long lines would hide what was sent; it is all there, over as many lines as it takes.</summary>
+    [Fact]
+    public async Task A_long_input_and_answer_can_be_read_whole_afterwards()
+    {
+        string input = "{\"q\":\"" + new string('a', 1_993) + "\U0001F600" + new string('b', 5_000) + "\"}";
+        string answer = new string('c', 4_000) + "\nend";
+        _servers.Answer = new ConnectionAnswer(answer, IsError: false, answer.Length);
+        await StartAsync("allow");
+
+        ThreadId thread = await RunAsync(Turn(("c1", Find, input)));
+
+        ToolOutput output = (await Threads.ReadToolOutputAsync(thread, (await RowAsync(thread)).Seq, Token)).ShouldNotBeNull();
+        string.Concat(output.Input!).ShouldBe(input);
+        output.Input![0].Length.ShouldBe(1_999, "a pair is not parted");
+        output.Lines.ShouldBe([new string('c', 2_000), new string('c', 2_000), "end"]);
         output.Truncated.ShouldBeFalse();
     }
 
@@ -780,6 +917,201 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Approval is not null, refuted: _ => _servers.Sent.Count > 1 ? "It was sent again." : null);
 
         view.Approval!.RuleSentence.ShouldContain(MayHave);
+    }
+
+    /// <summary>Code review, Major 1: the agent has its reply before the runtime gives the call's result, and may ask again at once.</summary>
+    [Fact]
+    public async Task A_call_asked_for_before_the_cut_off_ones_result_has_come_asks()
+    {
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        await StartAsync("allow");
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session()
+            .Host(async (host, stop) => _replies.Add(await host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop)))
+            .Host(async (host, stop) => _replies.Add(await host.CallConnectionToolAsync(Request("c2", Find, "{}"), stop)))
+            .Emit(new ToolResult("c1", ToolOutcome.Failed, "late", 0)).Emit(new ToolResult("c2", ToolOutcome.Succeeded, "ok", 0))
+            .CallConnection("c3", Find, "{}", []).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.Approval is not null, refuted: _ => _servers.Sent.Count > 1 ? "It was sent." : null);
+        view.Approval!.RuleSentence.ShouldContain(MayHave);
+        _servers.Sent.Count.ShouldBe(1);
+        _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);
+
+        await AnswerAsync(view, ApprovalAnswer.AllowOnce);
+
+        // They were told of c1 and went on, so its late result asks nothing again.
+        await view.WaitForStateAsync(ThreadState.Done);
+        _servers.Sent.Count.ShouldBe(3);
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+    }
+
+    /// <summary>Major 1: a call waits for its place, let through by whatever, when an earlier one is cut off: nobody was told of that, so it is not sent.</summary>
+    [Theory]
+    [InlineData("allow", ApprovalAnswer.AllowOnce)]
+    [InlineData("ask", ApprovalAnswer.AllowOnce)]
+    [InlineData("ask", ApprovalAnswer.AllowForThread)]
+    public async Task A_call_that_waits_for_its_place_when_another_is_cut_off_is_not_sent(string set, ApprovalAnswer answer)
+    {
+        TaskCompletionSource waits = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource cutOff = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync(set);
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            Task<CommandReply> first = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await _servers.CallSent.Task.WaitAsync(stop);
+            _servers.BeforeLastQuestion = () =>
+            {
+                waits.TrySetResult();
+                return cutOff.Task;
+            };
+            Task<CommandReply> second = host.CallConnectionToolAsync(Request("c2", Find, "{}"), stop).AsTask();
+            await waits.Task.WaitAsync(stop);
+            _servers.HoldAnswer.TrySetResult();
+            _replies.Add(await first);
+            cutOff.TrySetResult();
+            _replies.Add(await second);
+        }).Emit(new TurnCompleted()));
+        for (long answered = 0, calls = set == "ask" ? answer == ApprovalAnswer.AllowOnce ? 2 : 1 : 0; calls > 0; calls--)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != answered);
+            answered = await AnswerAsync(view, answer);
+        }
+
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _servers.Sent.Count.ShouldBe(1);
+        (_replies[1].Allowed, _replies[1].Text).ShouldBe((false, ConnectionCodes.Sentence(ConnectionCodes.CutOff)));
+        _replies[1].Text.ShouldEndWith("Nothing was sent.");
+    }
+
+    /// <summary>
+    /// Major 1: a card already waiting when another call of its tool is cut off says so from then on, as a new question: what is pressed on
+    /// the card as it was before counts only when it is Deny.
+    /// </summary>
+    [Theory]
+    [InlineData(ApprovalAnswer.AllowOnce)]
+    [InlineData(ApprovalAnswer.AllowForThread)]
+    [InlineData(ApprovalAnswer.Deny)]
+    public async Task A_waiting_card_says_that_another_call_was_cut_off_and_asks_anew(ApprovalAnswer pressed)
+    {
+        TaskCompletionSource both = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host((host, stop) => Task.WhenAll(
+            host.CallConnectionToolAsync(Request("c1", Find, "{\"n\":1}"), stop).AsTask(), host.CallConnectionToolAsync(Request("c2", Find, "{\"n\":2}"), stop).AsTask()))
+            .Emit(new ToolResult("c1", ToolOutcome.Failed, "late", 0)).Emit(new ToolResult("c2", pressed == ApprovalAnswer.Deny ? ToolOutcome.Denied : ToolOutcome.Succeeded, "ok", 0)).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
+        await AnswerAsync(view, ApprovalAnswer.AllowOnce);
+        await _servers.CallSent.Task.WaitAsync(Patience.Limit, Token);
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 0 });
+        ApprovalCard before = view.Approval!;
+        before.RuleSentence.ShouldNotContain(MayHave);
+
+        _servers.HoldAnswer.TrySetResult();
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RuleSentence.Contains(MayHave, StringComparison.Ordinal));
+
+        ApprovalCard now = view.Approval!;
+        now.RequestSeq.ShouldNotBe(before.RequestSeq);
+        (now with { RequestSeq = before.RequestSeq, RuleSentence = before.RuleSentence }).ShouldBe(before);
+        AnswerResult result = await Threads.AnswerAsync(_thread, before.RequestSeq, pressed, null, Token);
+        result.ShouldBe(pressed == ApprovalAnswer.Deny ? AnswerResult.Accepted : AnswerResult.NotPending);
+        if (pressed != ApprovalAnswer.Deny)
+        {
+            _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);
+            await AnswerAsync(view, pressed);
+        }
+
+        await view.WaitForStateAsync(ThreadState.Done);
+        _servers.Sent.Count.ShouldBe(pressed == ApprovalAnswer.Deny ? 1 : 2);
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe([pressed == ApprovalAnswer.Deny ? "1" : "0"]);
+        _fixture.Column("SELECT count(*) FROM event r WHERE r.kind = 'request' AND NOT EXISTS (SELECT 1 FROM event d WHERE d.kind = 'decision' AND json_extract(d.payload_json, '$.request_seq') = r.seq)").ShouldBe(["0"]);
+    }
+
+    /// <summary>It is about that tool alone: another tool's card is not touched, and what is allowed there is sent.</summary>
+    [Fact]
+    public async Task Another_tools_waiting_card_stays_as_it_is()
+    {
+        const string add = "notes__add";
+        _servers.Offers["notes"] = new("notes", [Named("find"), Named("add")], null);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource firstIsOver = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            Task<CommandReply> second = host.CallConnectionToolAsync(Request("c2", add, "{}"), stop).AsTask();
+            await host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop);
+            firstIsOver.TrySetResult();
+            await second;
+        }).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.Approval is { MoreWaiting: 1 });
+        ApprovalCard other = view.Approval!;
+        other.Connection!.Tool.ShouldBe("add");
+
+        // The one asked about second is answered first.
+        long find = long.Parse(_fixture.Column("SELECT max(seq) FROM event WHERE kind = 'request'").Single(), System.Globalization.CultureInfo.InvariantCulture);
+        (await Threads.AnswerAsync(_thread, find, ApprovalAnswer.AllowOnce, null, Token)).ShouldBe(AnswerResult.Accepted);
+        _servers.HoldAnswer.TrySetResult();
+        await firstIsOver.Task.WaitAsync(Patience.Limit, Token);
+        _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);
+        (await Threads.AnswerAsync(_thread, other.RequestSeq, ApprovalAnswer.AllowOnce, null, Token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        _servers.Sent.Select(sent => sent.Tool).ShouldBe(["find", "add"]);
+    }
+
+    /// <summary>A call refused at the last moment was not sent, so nobody is asked about it afterwards.</summary>
+    [Fact]
+    public async Task A_call_that_was_not_sent_is_not_cut_off()
+    {
+        await StartAsync("allow");
+        int asked = 0;
+        _servers.BeforeLastQuestion = () =>
+        {
+            Connection(asked++ == 0 ? "off" : "allow");
+            return Task.CompletedTask;
+        };
+        List<CommandReply> replies = [];
+
+        await RunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            replies.Add(await host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop));
+            Connection("allow");
+            replies.Add(await host.CallConnectionToolAsync(Request("c2", Find, "{}"), stop));
+        }).Emit(new TurnCompleted()));
+
+        replies.Select(reply => reply.Allowed).ShouldBe([false, true]);
+    }
+
+    /// <summary>Allow pressed on a card whose request is still being saved, before another call was cut off, is not taken once it is saved.</summary>
+    [Fact]
+    public async Task An_allow_that_waits_for_the_store_when_the_card_changes_is_not_taken()
+    {
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync("ask");
+        await using ThreadView view = await WaitingAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            Task first = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await _servers.CallSent.Task.WaitAsync(stop);
+            _store!.HoldWrite = command => command.Ops.Any(op => op is AppendEvent { Event.Kind: "request" }) ? save.Task : null;
+            await Task.WhenAll(first, host.CallConnectionToolAsync(Request("c2", Find, "{}"), stop).AsTask());
+        }).Emit(new TurnCompleted()));
+        long first = await AnswerAsync(view, ApprovalAnswer.AllowOnce);
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != first);
+        long second = view.Approval!.RequestSeq;
+
+        Task<AnswerResult> pressed = Threads.AnswerAsync(_thread, second, ApprovalAnswer.AllowOnce, null, Token);
+        _servers.HoldAnswer.TrySetResult();
+        await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != second);
+        save.TrySetResult();
+
+        (await pressed).ShouldBe(AnswerResult.NotPending);
+        await AnswerAsync(view, ApprovalAnswer.Deny);
+        await view.WaitForStateAsync(ThreadState.Done);
+        _servers.Sent.Count.ShouldBe(1);
     }
 
     /// <summary>A server that ended in a call can leave a code whose own sentence says that nothing was sent: not after it was.</summary>
@@ -900,7 +1232,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         view.Approval!.RuleSentence.ShouldContain(MayHave);
         view.Approval.RuleSentence.ShouldContain("changed");
-        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = string.Empty });
+        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = string.Empty, Takes = "{\n  \"type\": \"object\"\n}" });
     }
 
     // --- deletion, logs

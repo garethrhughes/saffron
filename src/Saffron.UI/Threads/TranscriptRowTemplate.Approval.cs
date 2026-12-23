@@ -44,6 +44,12 @@ public sealed partial class TranscriptRowTemplate
     /// <inheritdoc cref="CardDescriptionLeadId"/>
     public const string CardDescriptionCutId = "span:card-description-cut";
 
+    /// <summary>Feature 0039, security M-1: Saffron's line over what the tool takes now, and its box.</summary>
+    public const string CardTakesLeadId = "span:card-takes-lead";
+
+    /// <inheritdoc cref="CardTakesLeadId"/>
+    public const string CardTakesId = "div:card-takes";
+
     /// <summary>
     /// A primary button whose face is one label on the primary fill: Retry (ThreadCards) and Allow once
     /// (WsApproval), both radius 8, padding 7 by 12, 13px semibold. With a spinner, it sits hidden before the label
@@ -123,6 +129,9 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _descriptionBox;
         private readonly SelectableLabel _description = new() { LineBreakMode = LineBreakMode.CharacterWrap };
         private readonly Label _descriptionCut = new() { Text = RunSentences.DescriptionCut };
+        private readonly Label _takesLead = new() { Text = RunSentences.ServerTakes };
+        private readonly Border _takesBox;
+        private readonly SelectableLabel _takes = new() { LineBreakMode = LineBreakMode.CharacterWrap };
         private readonly ActivityIndicator _acceptToolSpinner = Spinner();
         private readonly ContentButton _acceptTool;
         private readonly ActivityIndicator _toolInThreadSpinner = Spinner();
@@ -159,7 +168,9 @@ public sealed partial class TranscriptRowTemplate
             _commandBox = OutsideText(_command);
             _descriptionBox = OutsideText(_description);
             DesignId.SetId(_descriptionBox, CardDescriptionId);
-            foreach ((Label line, string id) in new[] { (_descriptionLead, CardDescriptionLeadId), (_descriptionCut, CardDescriptionCutId) })
+            _takesBox = OutsideText(_takes);
+            DesignId.SetId(_takesBox, CardTakesId);
+            foreach ((Label line, string id) in new[] { (_descriptionLead, CardDescriptionLeadId), (_descriptionCut, CardDescriptionCutId), (_takesLead, CardTakesLeadId) })
             {
                 line.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
                 line.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
@@ -218,6 +229,9 @@ public sealed partial class TranscriptRowTemplate
             _connection.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             _connection.IsVisible = false;
             DesignId.SetId(_connection, CardConnectionId);
+
+            // Names and paths among them: a hyphen where one wraps would read as part of it.
+            _connection.StyleClass = _allowanceNote.StyleClass = _startFolder.StyleClass = [ControlClasses.NoHyphens];
             _deny = RaisedButton(RunSentences.Deny, _denySpinner);
             _withNetwork = RaisedButton(RunSentences.AllowWithNetwork, _withNetworkSpinner);
             _withoutNetwork = PrimaryButton(RunSentences.RunWithoutNetwork, _withoutNetworkSpinner);
@@ -236,13 +250,22 @@ public sealed partial class TranscriptRowTemplate
                 StrokeThickness = Metrics.ApprovalCard.Border,
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
                 Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
+                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _takesLead, _takesBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
             SemanticProperties.SetDescription(_card, RunSentences.ApprovalTitle);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
+        }
+
+        /// <summary>The most lines of a text that can be selected: with more, the window hangs for seconds when Tab reaches it.</summary>
+        private const int SelectableLines = 2_000;
+
+        private static void Show(SelectableLabel label, string text)
+        {
+            label.StyleClass = ApprovalCardRow.Lines(text) > SelectableLines ? [ControlClasses.NoHyphens, ControlClasses.NoSelection] : [ControlClasses.NoHyphens];
+            label.Text = text;
         }
 
         /// <summary>The box a command, an input or a server's description is in: text that is not Saffron's.</summary>
@@ -311,14 +334,17 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _connection.Text = row.ConnectionNames;
             _connection.IsVisible = row.ConnectionNames.Length > 0;
-            _command.Text = row.Command;
+            Show(_command, row.Command);
             SemanticProperties.SetDescription(_commandBox, row.CommandName);
             _descriptionLead.Text = row.Description is { Length: 0 } ? RunSentences.ServerDescribesNothing : RunSentences.ServerDescribes;
             _descriptionLead.IsVisible = row.Description is not null;
-            _description.Text = row.Description ?? string.Empty;
+            Show(_description, row.Description ?? string.Empty);
             _descriptionBox.IsVisible = row.Description is { Length: > 0 };
             SemanticProperties.SetDescription(_descriptionBox, RunSentences.DescriptionName(row.Description?.Length ?? 0));
             _descriptionCut.IsVisible = row.DescriptionIsCut;
+            Show(_takes, row.Takes ?? string.Empty);
+            _takesLead.IsVisible = _takesBox.IsVisible = row.Takes is not null;
+            SemanticProperties.SetDescription(_takesBox, RunSentences.TakesName(row.Takes?.Length ?? 0));
             _source.Text = row.SourceSentence;
             _source.IsVisible = row.HasSource;
             _lead.Text = row.Lead;

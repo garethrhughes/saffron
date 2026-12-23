@@ -233,7 +233,7 @@ judge_of() {
     WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo " (REGRESSION GUARD: the pull request's editor, token dialog, link, checks and merge watch lines, feature 0036, DQ-249 to DQ-258 provisional; not a designer frame)" ;;
     CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
     NetworkApproval|NetworkApprovalMinimum) echo " (REGRESSION GUARD: the network card and a row with the network label, DQ-231 and DQ-232 provisional; not a designer frame)" ;;
-    ConnectionApproval|ConnectionApprovalMinimum) echo " (REGRESSION GUARD: the card for a connection's tool, DQ-303 to DQ-308 provisional; not a designer frame)" ;;
+    ConnectionApproval|ConnectionApprovalMinimum) echo " (REGRESSION GUARD: the card for a connection's tool, DQ-303 to DQ-310 provisional; not a designer frame)" ;;
     RegistryRow|RegistryRowMinimum) echo " (REGRESSION GUARD: a command row with its Reached and Refused lines, DQ-233 provisional; not a designer frame)" ;;
     RunRowSource|RunRowSourceMinimum) echo " (REGRESSION GUARD: a run row's project command source line above its Reached line, DQ-238 provisional; not a designer frame)" ;;
     RegistryCard|RegistryCardMinimum) echo " (REGRESSION GUARD: the Package registries card in Settings, DQ-234 provisional; not a designer frame)" ;;

@@ -41,6 +41,7 @@ public static class Gtk4Backend
         BorderStrokeIsWholePixels.Register(); // gap 2
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
+        SelectableLabelHandler.Register(); // a very long text is not selectable
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24

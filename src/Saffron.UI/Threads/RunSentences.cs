@@ -538,13 +538,20 @@ public static class RunSentences
     /// <summary>PLACEHOLDER (DQ-308): the description box's name, as <see cref="InputName"/>.</summary>
     public static string DescriptionName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description, {characters:N0} characters");
 
-    /// <summary>PLACEHOLDER (DQ-308): beside the buttons, as <see cref="LongInput"/>.</summary>
-    public static string LongDescription(int characters) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The server's description is {characters:N0} characters long. Read all of it before you accept it.");
+    /// <summary>PLACEHOLDER (DQ-308): over what the tool takes, when that is accepted anew.</summary>
+    public const string ServerTakes = "What the tool takes, as the server gives it:";
 
-    /// <summary>PLACEHOLDER (DQ-306): beside the buttons of an input that may start above the window.</summary>
-    public static string LongInput(int characters) =>
-        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The input is {characters:N0} characters long. Read all of it before you allow it.");
+    /// <summary>PLACEHOLDER (DQ-308): the name of that text's box, as <see cref="InputName"/>.</summary>
+    public static string TakesName(int characters) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"What the tool takes, {characters:N0} characters");
+
+    /// <summary>PLACEHOLDER (DQ-308, DQ-310): beside the buttons of a card that accepts a changed tool: how much of the server's text there is to read.</summary>
+    public static string ServerTextLength(ConnectionAsk ask, int characters, int lines) => string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"The server's text on {ask.Connection}, {ask.Tool} is {characters:N0} {(characters == 1 ? "character" : "characters")} on {lines:N0} {(lines == 1 ? "line" : "lines")}. Read all of it before you accept it.");
+
+    /// <summary>PLACEHOLDER (DQ-306, and DQ-310 for the names, which can be above the window too): beside the buttons of an input that may start above the window.</summary>
+    public static string LongInput(ConnectionAsk ask, int characters) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"The input to {ask.Connection}, {ask.Tool} is {characters:N0} characters long. Read all of it before you allow it.");
 
     /// <summary>PLACEHOLDER (DQ-307; feature 0039, AC-19): what a connection's call is called in its row; its connection and tool are the target.</summary>
     public const string ConnectionRowName = "Tool";

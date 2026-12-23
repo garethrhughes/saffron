@@ -149,6 +149,9 @@ public static class ConnectionCodes
     /// <summary>The user has turned the tool off, or taken the connection from the agent, since the call was made. Nothing was sent.</summary>
     public const string NotAllowed = "not_allowed";
 
+    /// <summary>Another call of the tool was cut off since this one was decided, and may have taken effect. Nothing was sent. (DQ-311.)</summary>
+    public const string CutOff = "cut_off";
+
     /// <summary>
     /// The program, or a file among its arguments, is in a project, a worktree or a Scratchpad, where an agent can change what would run
     /// as the user. It was not started.
@@ -199,6 +202,7 @@ public static class ConnectionCodes
         NotRunning => "It isn't running. The next turn starts it.",
         Changed => "It has changed since this was approved. Nothing was sent.",
         NotAllowed => "It is no longer allowed. Nothing was sent.",
+        CutOff => "Another call of this tool was cut off and may have taken effect. Check before you ask for it again. Nothing was sent.",
         AgentsCanChange => "Its program, or a file it is started with, is in a project, a worktree or a Scratchpad, where an agent can change it. It wasn't started.",
         FolderNotAllowed => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox. To allow it, add the folder's full path to project_folders under this connection in the connections file. It wasn't started.",
         FolderMayBeCode => "It is given a folder in a project, a worktree or a Scratchpad, where agents can change files without asking. It would run code from there, or Saffron can't tell whether it would. Try the command without extra options. It wasn't started.",

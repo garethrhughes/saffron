@@ -17,6 +17,8 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   no-offer    waiting-approval-no-offer: no Always allow is drawn
   connection  waiting-connection (feature 0039): the card for a connection's tool: its names, each button in order, Enter on
               Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
+  connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: each button is
+              reached with Tab and drawn inside the window, and Space on Deny answers
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
 GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
@@ -234,9 +236,32 @@ def scenario_connection():
     check("Enter on it answers: the card goes", wait_for(lambda: named(in_thread, BUTTONS) is None))
 
 
+def inside_window(name):
+    """Whether the named button is drawn whole inside the window (AT-SPI's box, in the window's own coordinates)."""
+    window = next(node for node in walk() if node.get_role_name() in ("frame", "window"))
+    size = window.get_extents(Atspi.CoordType.WINDOW)
+    box = next(node for node in walk() if node.get_name() == name and node.get_role_name() in BUTTONS).get_extents(Atspi.CoordType.WINDOW)
+    record.setdefault("boxes", {})[name] = [box.x, box.y, box.width, box.height, size.width, size.height]
+    return box.height > 0 and box.y >= 0 and box.y + box.height <= size.height and box.x >= 0 and box.x + box.width <= size.width
+
+
+def scenario_connection_long():
+    time.sleep(2.0)
+    accept = "Allow from now on"
+    check("the card says how much there is to read", any("on 8,0" in name and "Read all of it before you accept it." in name for name in labels()), [name[:120] for name in labels()])
+    for name in (ALLOW, accept, "Allow this tool in this thread", DENY):
+        check(f"Tab reaches {name}", tab_to(name) >= 0, focused_name())
+        time.sleep(0.5)
+        check(f"{name} is in the window", inside_window(name), record["boxes"][name])
+    xinput.capture(f"{OUT}/deny.png")
+    xinput.key(" ")
+    check("Space on Deny answers: the card goes", wait_for(lambda: named(accept, BUTTONS) is None))
+
+
 SCENARIOS = {
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
     "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
+    "connection-long": scenario_connection_long,
 }
 
 Atspi.init()

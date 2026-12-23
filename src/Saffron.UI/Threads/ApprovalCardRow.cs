@@ -110,19 +110,32 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>Security, M-1: how the server describes a tool that is accepted here, in its own words; null when nothing is accepted.</summary>
     public string? Description => Card.Connection?.Description;
 
+    /// <summary>Security, M-1: what a tool that is accepted here takes now; null when that is known not to have changed.</summary>
+    public string? Takes => Card.Connection?.Takes;
+
     public bool DescriptionIsCut => Card.Connection is { DescriptionIsCut: true };
 
     /// <summary>From here on a text may start above the window, so the lines by the buttons say how long it is.</summary>
     private const int LongCharacters = 2_000;
 
-    /// <summary>The lines over the buttons: how long a long input or description is, and what each lasting answer gives. Empty when there is nothing to say.</summary>
-    public string Note => Card.Connection is null ? AllowanceSentence : string.Join('\n', new[]
+    /// <summary>The lines over the buttons: how long a long input and the server's own text are, and what each lasting answer gives. Empty when there is nothing to say.</summary>
+    public string Note => Card.Connection is not ConnectionAsk ask ? AllowanceSentence : string.Join('\n', new[]
     {
-        Card.Input.Length > LongCharacters ? RunSentences.LongInput(Card.Input.Length) : null,
-        Description is { Length: > LongCharacters } description ? RunSentences.LongDescription(description.Length) : null,
+        Card.Input.Length > LongCharacters ? RunSentences.LongInput(ask, Card.Input.Length) : null,
+        ServerTextLength(ask),
         OffersAcceptTool ? RunSentences.ToolFromNowOnGives : null,
         OffersToolInThread ? RunSentences.ToolInThreadGives : null,
     }.OfType<string>());
+
+    /// <summary>Security, L-3: always said on a card that accepts a tool, as the start of the text can be above the window.</summary>
+    private static string? ServerTextLength(ConnectionAsk ask)
+    {
+        string[] texts = [.. new[] { ask.Description, ask.Takes }.OfType<string>().Where(text => text.Length > 0)];
+        return texts.Length == 0 ? null : RunSentences.ServerTextLength(ask, texts.Sum(text => text.Length), texts.Sum(Lines));
+    }
+
+    /// <summary>How many lines <paramref name="text"/> has, before any wraps.</summary>
+    public static int Lines(string text) => text.Count(character => character == '\n') + 1;
 
     /// <summary>The buttons the card draws, in order.</summary>
     public IReadOnlyList<string> ButtonLabels => OffersNetwork ? [RunSentences.AllowWithNetwork, RunSentences.RunWithoutNetwork, RunSentences.Deny]

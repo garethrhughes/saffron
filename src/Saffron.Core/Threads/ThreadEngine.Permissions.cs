@@ -58,10 +58,12 @@ internal sealed partial class ThreadEngine
             return AnswerResult.NotPending;
         }
 
+        // An allow is for the card as it is now; a Deny to the card it was before (PendingApproval.AskAnew) stands.
+        bool IsAsked(PendingApproval waiting) => waiting.Card.RequestSeq == requestSeq || (answer == ApprovalAnswer.Deny && waiting.RequestSeq == requestSeq);
         PendingApproval? pending;
         lock (entry.Gate)
         {
-            pending = entry.Pending.Find(waiting => waiting.RequestSeq == requestSeq);
+            pending = entry.Pending.Find(IsAsked);
         }
 
         if (pending is null || !await pending.Saved.Task.WaitAsync(cancellationToken).ConfigureAwait(false))
@@ -82,7 +84,7 @@ internal sealed partial class ThreadEngine
         string scope;
         using (entry.Enter())
         {
-            if (entry.Deleted || !entry.Pending.Remove(pending))
+            if (entry.Deleted || !IsAsked(pending) || !entry.Pending.Remove(pending))
             {
                 return AnswerResult.NotPending;
             }

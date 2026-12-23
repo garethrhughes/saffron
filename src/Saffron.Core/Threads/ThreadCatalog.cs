@@ -54,8 +54,11 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 
     public string CallId { get; } = callId;
 
-    /// <summary>The card as it shows when this request is the oldest; MoreWaiting is set when it is posted.</summary>
-    public ApprovalCard Card { get; } = card;
+    /// <summary>
+    /// The card as it shows when this request is the oldest; MoreWaiting is set when it is posted. Its number is the request's, until
+    /// <see cref="AskAnew"/>: an answer is to the card the user saw.
+    /// </summary>
+    public ApprovalCard Card { get; private set; } = card;
 
     public Permissions.CommandOffer Offer { get; } = offer;
 
@@ -79,7 +82,17 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public bool IsSaved => Saved.Task is { IsCompletedSuccessfully: true, Result: true };
 
     /// <summary>For a call of a connection's tool (feature 0039): what an answer to its card can give; null for any other.</summary>
-    public PendingConnection? Connection { get; init; }
+    public PendingConnection? Connection { get; set; }
+
+    /// <summary>
+    /// Another call of the tool was cut off while this one waits (AC-18): its card says so from now on, and is another card, so that an allow
+    /// pressed on the one before is not taken for one given with the warning. Under the thread's lock.
+    /// </summary>
+    public void AskAnew(PendingConnection connection, string ruleSentence, long cardSeq)
+    {
+        Connection = connection with { AfterCutOff = true };
+        Card = Card with { RequestSeq = cardSeq, RuleSentence = ruleSentence };
+    }
 
     /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
     public string? ClosedBy { get; set; }
@@ -88,8 +101,10 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
 /// <summary>The connection's tool a card asks about, as it was offered (feature 0039).</summary>
 /// <param name="OffersThread">The card can give the thread an allowance for it (AC-8). Never in a project's workflow.</param>
 /// <param name="Accepts">The tool as it is now, when it is on Allow but was described in another way (AC-10); null otherwise.</param>
+/// <param name="Changed">How that tool differs from what was seen; null when it does not.</param>
 /// <param name="AfterCutOff">An earlier call may have taken effect, so only the user's own answer lets this one through (AC-18).</param>
-internal sealed record PendingConnection(Storage.ConnectionToolKey Key, string Definition, bool OffersThread, Storage.KeptConnectionDefinition? Accepts, bool AfterCutOff);
+internal sealed record PendingConnection(
+    Storage.ConnectionToolKey Key, string Definition, bool OffersThread, Storage.KeptConnectionDefinition? Accepts, Connections.ConnectionToolChange? Changed, bool AfterCutOff);
 
 /// <summary>A call of a connection's tool that was let through (feature 0039), until its turn's step ends. Under the thread's lock.</summary>
 internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
@@ -103,6 +118,9 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
 
     /// <summary>The runtime has a result for it, so it is not sent any more if it was not yet.</summary>
     public bool HasResult { get; set; }
+
+    /// <summary>It is among the thread's calls that were cut off, or was until the user was told of it.</summary>
+    public bool IsCutOff { get; set; }
 
     /// <summary>What the server answered; null while it has not.</summary>
     public Connections.ConnectionAnswer? Answer { get; set; }

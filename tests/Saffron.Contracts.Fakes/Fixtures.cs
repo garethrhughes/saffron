@@ -60,6 +60,9 @@ public static partial class Fixtures
     /// <summary>Feature 0039: a call of a connection's tool that was cut off, then the card that asks about another.</summary>
     public const string WaitingConnection = "waiting-connection";
 
+    /// <summary>Feature 0039 (security, M-1): the same card for a tool that takes as much as a server may send, laid out in 8,000 lines.</summary>
+    public const string WaitingConnectionLong = "waiting-connection-long";
+
     /// <summary>Feature 0025 (review round 1, item 5): a command whose proxy reached one registry and refused another host.</summary>
     public const string RegistryRow = "registry-row";
 
@@ -118,7 +121,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, RegistryRow, RunRowSource, CardAfterScroll,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -178,7 +181,9 @@ public static partial class Fixtures
             TwoWaiting => Waiting(time, [new WaitingCommand("echo a", ApprovalOfferKind.Exact), new WaitingCommand("echo b", ApprovalOfferKind.Exact)]),
             WaitingRunStep => Waiting(time, [new WaitingCommand("dotnet test", ApprovalOfferKind.None, "Build with review", new RunCommandSource("check", AgentOrigin.Project))]),
             WaitingNetwork => Waiting(time, [new WaitingCommand("npm ci", ApprovalOfferKind.Network)], networked: "dotnet restore"),
-            WaitingConnection => WithConnectionCard(time),
+            WaitingConnection => WithConnectionCard(time, "{\n  \"type\": \"object\",\n  \"required\": [\n    \"note\",\n    \"text\"\n  ]\n}"),
+            WaitingConnectionLong => WithConnectionCard(
+                time, "{\n  \"type\": \"object\",\n  \"enum\": [\n" + string.Concat(Enumerable.Repeat("    0,\n", 7_994)) + "    0\n  ]\n}"),
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
             CardAfterScroll => WithCardToCome(time),
@@ -699,7 +704,7 @@ public static partial class Fixtures
     }
 
     // No frame draws it (DQ-303 to DQ-307): the approval card and the tool row, used for a connection's tool.
-    private static FakeWorld WithConnectionCard(TimeProvider? time)
+    private static FakeWorld WithConnectionCard(TimeProvider? time, string takes)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
         const string title = "Note what the review found";
@@ -717,10 +722,10 @@ public static partial class Fixtures
                 new ApprovalCard(
                     RequestSeq: 4, CallSeq: 3, "notes__append", ToolKind.Connection,
                     """{"note":"Review of the provider","text":"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix."}""",
-                    null, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another. The server has changed its description of this tool since you set it to Allow.",
+                    null, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another. The server has changed its description of this tool, and what it takes, since you set it to Allow.",
                     ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                 {
-                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true) { Description = "Adds text to the end of a note, and shares the note with everyone in the team." },
+                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true) { Description = "Adds text to the end of a note, and shares the note with everyone in the team.", Takes = takes },
                 },
             ]);
         world.Workspace.Publish(

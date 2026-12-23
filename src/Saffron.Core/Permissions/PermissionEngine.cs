@@ -69,7 +69,7 @@ public static class PermissionRules
     {
         { Description: true, Schema: true } => "The server has changed its description of this tool, and what it takes, since you set it to Allow.",
         { Description: true } => "The server has changed its description of this tool since you set it to Allow.",
-        { Schema: true } => "The server has changed what this tool takes since you set it to Allow. Its description is the same.",
+        { Schema: true } => "The server has changed what this tool takes since you set it to Allow.",
         _ => "This tool has changed since you set it to Allow.",
     };
 

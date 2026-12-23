@@ -97,6 +97,28 @@ public static class OutputText
         return Shown(text.Replace("\r\n", "\n", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// Text from outside as lines, whole: as <see cref="Plain"/>, but a line over <see cref="MaxLineCharacters"/> goes on in the next in place
+    /// of being cut. For what must be readable afterwards to its last character: an input is one line of JSON.
+    /// </summary>
+    public static IReadOnlyList<string> WholeLines(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        List<string> lines = [];
+        foreach (string line in Lines(CommandRules.ForDisplay(text.Replace("\r\n", "\n", StringComparison.Ordinal))))
+        {
+            string left = line;
+            for (; left.Length > MaxLineCharacters; left = left[Cut(left)..])
+            {
+                lines.Add(left[..Cut(left)]);
+            }
+
+            lines.Add(left);
+        }
+
+        return lines;
+    }
+
     /// <summary>Each line cut at <see cref="MaxLineCharacters"/>, then its hidden characters drawn as escapes.</summary>
     private static string Shown(string text)
     {
