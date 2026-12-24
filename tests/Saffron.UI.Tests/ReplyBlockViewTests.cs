@@ -329,6 +329,19 @@ public sealed class ReplyBlockViewTests : IDisposable
         view.Table!.OfType<Label>().Where(label => label.IsVisible).ShouldBe([.. view.Table!.CellsOf(0), .. view.Table.CellsOf(1)], ignoreOrder: true);
     }
 
+    /// <summary>D-28: a table not measured yet is taken to be as high as its rows, and one that was is as high as it was.</summary>
+    [Fact]
+    public void A_tables_height_is_guessed_from_its_rows_until_it_is_known()
+    {
+        AgentBlockRow row = new(2, 0, LongTable(200));
+        double gap = TranscriptRowTemplate.GapUnder(TextBlockKind.Table);
+
+        TranscriptRowTemplate.Instance.GuessHeight(row).ShouldBe((201 * Metrics.ReplyTable.RowGuess) + gap);
+        Show(new ReplyBlockView(TextBlockKind.Table), row);
+        TranscriptRowTemplate.Instance.GuessHeight(row).ShouldBe(row.TableLayout!.Height + gap);
+        TranscriptRowTemplate.Instance.GuessHeight(new AgentBlockRow(2, 1, Heading(1))).ShouldBeNull();
+    }
+
     /// <summary>AC-14: rows take the views of rows that went, and are still read from the first to the last.</summary>
     [Fact]
     public void A_long_tables_rows_are_read_in_order_whichever_way_they_came()
