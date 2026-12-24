@@ -255,24 +255,26 @@ public sealed class ConnectionCommandFormTests : IDisposable
         _settings.AskedForPrograms.ShouldHaveSingleItem();
     }
 
-    [Fact]
-    public async Task An_answer_about_another_text_is_dropped()
+    /// <summary>The first text is a line, the second one program; the engine's answer about the first comes after the second was typed.</summary>
+    [Theory]
+    [InlineData("npx")]
+    [InlineData("/opt/c")]
+    public async Task An_answer_about_another_text_is_dropped(string now)
     {
         TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _settings.HoldProgramLength = answer.Task;
-        _settings.Programs.Add("/opt/a b");
         await OpenAddAsync();
         Task looking = Task.CompletedTask;
         _ui.Post(() =>
         {
             Add.Command = "/opt/a b";
             looking = Form.RecogniseAsync();
-            Add.Command = "npx";
+            Add.Command = now;
         });
         answer.SetResult();
         await looking.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
-        Fields.Command.ShouldBe("npx");
+        Fields.Command.ShouldBe(now);
         _ui.Run(() => (Form.HasLine, Form.HasLineProblem)).ShouldBe((false, false));
     }
 
@@ -676,7 +678,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
     public async Task A_setting_moved_while_the_command_is_changed_is_asked_about_at_save()
     {
         await ShowAsync(Row(arguments: ["-y", $"TOKEN={Key}"]));
-        _ui.Post(() => Detail.ArgumentsText += "\n-v");
+        await TypeAsync(arguments: $"-y\nTOKEN={Key}\n-v");
         await PressAsync(_ui.Run(() => Detail.PlainSettings[0].MoveCommand));
         await _ui.Until(() => _page.Detail!.Values.Count == 1);
         Fields.Arguments.ShouldBe($"-y\nTOKEN={Key}\n-v", "what was typed stays");
