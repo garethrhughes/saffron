@@ -120,6 +120,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
     private readonly IWorkspaceService _workspace;
     private readonly ThreadServices _services;
+    private readonly DraftSaves _draftSaves = new();
     private readonly IFolderPicker _folders;
     private readonly IFileChooser? _files;
     private readonly RelayCommand<SidePanelEntry> _select;
@@ -854,7 +855,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
                 thread.Activate();
                 break;
             case NewThreadSelected fresh:
-                NewThreadViewModel form = new(_services, _workspace, fresh.Source) { OpenFolder = OpenFolderCommand };
+                NewThreadViewModel form = new(_services, _workspace, fresh.Source, _draftSaves) { OpenFolder = OpenFolderCommand };
                 form.ImportAgents = source => ImportAgentsAsync(form, source);
                 form.SetProjects(_snapshot.Projects);
                 if (!TryOwn(form))
