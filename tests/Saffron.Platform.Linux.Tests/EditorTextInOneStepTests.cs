@@ -58,6 +58,27 @@ public sealed class EditorTextInOneStepTests : IDisposable
         _told.ShouldBe([string.Empty]);
     }
 
+    /// <summary>GTK reads text up to its first NUL, so this one puts nothing in: the old text is gone, and that is told.</summary>
+    [Fact]
+    public void Replacing_text_that_puts_nothing_in_is_told_as_empty()
+    {
+        Set("one");
+        _told.Clear();
+
+        Set("\0two");
+
+        _told.ShouldBe([string.Empty]);
+        Text().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Replacing_text_that_puts_nothing_in_an_empty_buffer_is_not_told()
+    {
+        Set("\0two");
+
+        _told.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Text_the_user_deletes_after_a_replacement_is_told_as_empty()
     {

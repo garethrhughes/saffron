@@ -51,7 +51,8 @@ public sealed class EditorTextInOneStep : IDisposable
     {
         ArgumentNullException.ThrowIfNull(set);
         bool before = _textIsComing;
-        _textIsComing = !string.IsNullOrEmpty(text);
+        // GTK reads text up to its first NUL: one that starts with it puts nothing in, so the emptying is the end and is told.
+        _textIsComing = !string.IsNullOrEmpty(text) && text[0] != '\0';
         try
         {
             set();
