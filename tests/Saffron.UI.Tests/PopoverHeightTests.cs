@@ -25,7 +25,6 @@ public sealed class PopoverHeightTests
 
     internal static void Prepare()
     {
-        ManualDispatch.Install();
         lock (Preparing)
         {
             Application app = Application.Current ?? new Application();

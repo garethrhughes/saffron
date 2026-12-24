@@ -25,8 +25,6 @@ public sealed class VirtualListPagingTests
     private readonly List<double> _asked = [];
     private readonly VirtualRows<string> _rows = new();
 
-    public VirtualListPagingTests() => ManualDispatch.Install();
-
     public static TheoryData<ListKey> Keys => [ListKey.PageDown, ListKey.PageUp, ListKey.End, ListKey.Home, ListKey.LineDown, ListKey.LineUp];
 
     [Theory]
