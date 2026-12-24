@@ -531,7 +531,7 @@ public sealed class ConnectionsViewTests : IDisposable
         [
             "This file came with the project website, or an agent wrote it there. It asks Saffron to run the program below as you, outside the sandbox.",
             "This names version 1.2.3 of good. What that package fetches when it runs can still change.",
-            "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe.",
+            "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections.",
             "1 connection, 40 characters on 4 lines.",
         ];
         int[] places = [.. said.Select(text => PlaceOf(Texts(text).Single())), accept];
@@ -678,27 +678,38 @@ public sealed class ConnectionsViewTests : IDisposable
     [InlineData("gone", "Accept the Connections file of the project website", "Add connection")]
     [InlineData("gone", "Connections file of the project website, Needs your answer, selected", "Add connection")]
     [InlineData("gone", "Add connection", null)]
+    [InlineData("change mistake", "Show what it says now: Connections file of the project website", "Connections file of the project website, Can't be used, selected")]
+    [InlineData("change gone", "Show what it says now: Connections file of the project website", "Add connection")]
     public async Task The_keyboard_goes_from_what_goes_to_what_is_there(string what, string from, string? to)
     {
         await ShowAsync(Asking(Fetching));
+        string[] steps = what.Split(' ');
+        foreach (string earlier in steps[..^1])
+        {
+            _settings.Publish(After(earlier));
+            await _ui.Until(() => _page.File!.IsWithheld);
+        }
+
         IView has = Named<View>(from);
         has.IsFocused = true;
         List<string> asked = [];
         _ui.Post(() => Follow(asked));
 
-        _settings.Publish(what switch
-        {
-            "change" => Asking(Fetching with { Digest = "d2" }),
-            "mistake" => FakeConnectionSettings.WithProject(FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem))),
-            _ => FakeConnectionSettings.State(),
-        });
-        await _ui.Until(() => _page.File!.Group.File!.State != ProjectFileState.Waiting || _page.File.IsWithheld);
+        _settings.Publish(After(steps[^1]));
+        await _ui.Until(() => steps[^1] == "change" ? _page.File!.IsWithheld : _page.File!.Group.File!.State != ProjectFileState.Waiting);
         if (to is not null)
         {
             await _ui.Until(() => asked.Count > 0);
         }
 
         asked.ShouldBe(to is null ? [] : [to]);
+
+        static ConnectionsState After(string step) => step switch
+        {
+            "change" => Asking(Fetching with { Digest = "d2" }),
+            "mistake" => FakeConnectionSettings.WithProject(FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem))),
+            _ => FakeConnectionSettings.State(),
+        };
     }
 
     /// <summary>Each part that is asked to take the keyboard, by its name at that time.</summary>

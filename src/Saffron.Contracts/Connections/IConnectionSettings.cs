@@ -348,7 +348,7 @@ public static class ConnectionWords
     public static string Named(string connection, string? projectName) => projectName is null ? connection : $"{connection}, from the project {projectName}";
 
     /// <summary>Over Accept for a project's file: what an accepted program can reach, all that the owner was told (feature 0040, AC-19). DQ-331.</summary>
-    public const string ProgramReach = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe.";
+    public const string ProgramReach = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections.";
 
     /// <summary>Beside where a value is entered (feature 0040, AC-13). DQ-315.</summary>
     public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";

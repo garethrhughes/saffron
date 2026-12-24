@@ -431,6 +431,9 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         { "found", "This is new since you last looked. See what it says now before you answer.", 1 },
         { "gone found", "This is new since you last looked. See what it says now before you answer.", 1 },
         { "alike", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "removed", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "answered", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "long long-answered d2", "This has changed 3 times since you last looked. See what it says now before you answer.", 3 },
         { "accepted d2", "This is new since you last looked. See what it says now before you answer.", 1 },
     };
 
@@ -441,6 +444,11 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         "accepted" => With(Accepted()),
         "found" => With(Waiting(Asked("d1", Proposed(command: "notes-mcp") with { IsBareName = true, FoundAt = "/tmp/evil/notes-mcp" }))),
         "alike" => With(Waiting(Asked("d1") with { ComparedWithYours = false })),
+        "removed" => With(Waiting(Asked("d1") with { Removed = ["files"] })),
+        "answered" => With(Waiting(Asked("d1") with { IsChanged = true })),
+        // Of one that is too long no line is drawn, so nothing else there says that an earlier content was accepted.
+        "long" => With(Waiting(Asked("d9") with { Characters = ConnectionQuestion.MostCharacters + 1 })),
+        "long-answered" => With(Waiting(Asked("d9") with { Characters = ConnectionQuestion.MostCharacters + 1, IsChanged = true })),
         _ => With(Waiting(Asked(what))),
     };
 

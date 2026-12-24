@@ -1,7 +1,9 @@
 # 0040 — Slice 6b: connections on a screen, with their values, and a project's own
 
 **Date:** 2026-12-23
-**Status:** In build. Stream A (the page's engine side) is merged; stream B (the page) is built, in review; stream C's engine side is built, reviewed on 2026-12-24 (infosec REQUIRES CHANGES, code review BLOCK) and fixed, re-checked and joined; stream C's part of the page is built (2026-12-24), to be reviewed. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
+**Status:** Built (2026-12-24). Stream A, the engine side: merged (`1865f3d2`). Stream B, the page: merged (`3b74123c`). Stream C, a project's own file: the engine side (`45421374`, joined in `5aa2f5f1`) and the page (`9db396f7`, `206368e5`, `d0e543e9`, `e94da22f`), with the last points of its review.
+The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below). Stream C as built: infosec APPROVED WITH EXCEPTION (at `2837056b`), code review PASS WITH COMMENTS (at `32f12ac1`), both of 2026-12-24.
+**Not proven:** what the slice ends with, Squirrel Notes added on the screen and searched by an agent, with a real token; a real keychain and its prompt; a real screen reader; the desktop's own program opening the file; Windows and macOS, where the app has no Connections page yet.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -229,7 +231,7 @@ skills in the home folder and then in Saffron's root, never in the project's (`D
   Saffron sets 1 for itself and all it starts. `ServerCrashTests` tries it by hand on a machine with systemd-coredump. **Known limit:** a handler reached by a socket (`core_pattern`
   beginning with `@`) is not kept out, nor any where the hard limit was 0 before Saffron started: it can't be raised, and the log says so (2303).
 - **Definitions of tools** now hold the scope and the value names, so a tool on Allow is asked about once more after the update, and a thread's allowance is dropped.
-- **Provisional words:** `ConnectionWords.ValueReach` (DQ-315; reworded after the owner's answer of 2026-12-23), the sentences in `ConnectionCodes`, the card's sentence for a tool nobody was shown (`PermissionRules`) and the reasons in `ConnectionSettingsService`.
+- **Provisional words:** DQ-315, DQ-340 and DQ-341, in the list at the end.
 
 ## As built: stream C, the engine side
 
@@ -272,9 +274,7 @@ skills in the home folder and then in Saffron's root, never in the project's (`D
     No list of packages that fetch can be complete.
   - Of the words after a program, 64 are looked at for what it runs. Beyond that Saffron can't tell, and says so with what it had seen. For a file that is too long to accept nothing is worked out.
   - `CommandCode` reads words, not programs: a program with a known name that is another one, a package that takes code under an option Saffron doesn't know, and what a script does are not seen. It is a warning, and never says that something is safe.
-- **Provisional words:** the sentences for `file_not_accepted`, `users_is_used` and `users_has_problem`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
-  and the reasons in `ProjectConnectionAnswers`, `ConnectionChanges` and `ConnectionSettingsService`.
-
+- **Provisional words:** DQ-340 to DQ-342, in the list at the end.
 - **Classes.** `ConnectionStates` builds what the page shows, `ConnectionSettingsService` makes the user's changes, `ProjectConnectionAnswers` takes the answers about a project's file and its removal,
   `ConnectionChanges` has them take turns, and `ConnectionClearing` clears what is left. `ConnectionsPage` puts them together.
 
@@ -339,26 +339,6 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 **Where it leaves the frame.** The frame wins on sizes; these are the brief's or DQ-328's: no Services group, no Import a config, no Transport field, so two fields side by side and not three. Arguments are one per line in
 a box that grows (AC-3), not one line. The list has the state in words where the frame has "stdio" (AC-1), with the reason on a second line. A chip has a × and its press takes the connection away. Each value has a row; the frame has one.
 
-**Provisional words, for the designer** (all in `ConnectionSentences`):
-
-| | |
-|---|---|
-| DQ-316 | The states: Running, Not running, Starting, Needs a value, Needs your answer, Can't be used, and what is under the last three |
-| DQ-317 | Nothing added yet; reading; couldn't be read; connections don't run on this system |
-| DQ-318 | A file with a mistake: its line, Open the file, nothing can be changed here until it is right |
-| DQ-319 | The Add form and its hints |
-| DQ-320 | Start, Restart, Remove, and the questions before Restart cuts off a call and before Remove |
-| DQ-321 | What changing the command does; a command that is changed in the file |
-| DQ-322 | A value's states, its entry, Use the kept values, the question before Delete |
-| DQ-323 | Project folders: Allow, Take back |
-| DQ-324 | The tools: whose words they are, not listed yet, no longer offered, a long description folded, what Allow means |
-| DQ-325 | The agents' list and where each comes from |
-| DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
-| DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
-| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
-| DQ-329 | Under the arguments of a connection that is there: where a key goes |
-| DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
-
 **Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `FormScrollTests`, `TextFieldPlaceTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
 (it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
 keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file; the masked field's text is read as a screen reader reads it.
@@ -373,20 +353,22 @@ A project's connection has the page of the user's own. No frame draws any of it.
   question opens by itself; after Not now it doesn't, until the page is left.
 - **The question.** From the top: where the file came from and that it runs as the user outside the sandbox; the last commit; what changed; each connection with its command and arguments; what Saffron can and can't tell; what
   an accepted program can reach, all that the owner was told: "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and
-  the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe."; the counts; **Not now**, then **Accept**. The two look alike, and neither has the keyboard. Every warning has the same mark. When no statement of
+  the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program
+  itself changes. What its tools say can also steer an agent, for example into using your other connections."; the counts; **Not now**, then **Accept**. The two look alike, and neither has the keyboard. Every warning has the same mark. When no statement of
   `ConnectionCode` holds the page says it can't tell. A connection's name is in Geist Mono there, as a 0 looked like an O.
 - **A long file** is shown 100 lines at a time, and Accept comes only once all of it is on the page. One over 64 Ki characters has no Accept and isn't shown.
 - **A file that changes while its question is open** goes, and with it Accept: a press on its way, a click or a key, was meant for what stood there before. In its place, at the top of the page, is one line and
   **Show what it says now**, and only that press brings the question, from its beginning, and Accept. There is no timer. The rule is one for all of it: per project the page
   remembers what the user could answer last, the digest and every statement together, and withholds any other question, whatever came between: the file gone, a mistake in it, another content, or the same file of which something
   else is said now, such as where its program is found. So is a question that comes up by itself in the place of what the user looked at. Each further change withholds it again, says how many there were, and is announced.
-  That a statement changed holds on the page only: the engine compares the digest, which doesn't have it. Where a program is found is looked up only when the page gets a new state, so it
-  can be out of date on the page: what is accepted is the name. The keyboard goes from the question to that button, and after its press to the file's row in the list, where Enter once more answers nothing. The engine compares the digest that was drawn with the file
-  at an acceptance; that refuses an old answer to a new content, but not a press on a new question nobody read, which this is for.
+  Where a program is found is looked up only when the page gets a new state, so it
+  can be out of date on the page: what is accepted is the name. The keyboard goes from the question to that button, and after its press to the file's row in the list, where Enter once more answers nothing.
+  At an acceptance the engine compares the digest that was drawn with the file. That refuses an old answer to a new content, but neither a press on a new question nobody read, which this is for, nor one where only a statement
+  changed, as the digest doesn't have it.
 - **No other project's question takes a question's place.** When the open file goes, the page says so and stays; another project's file that waits is a row in the list. A question opens by itself only while nothing has been
   open since the page was, and not after Not now. A page that is come back to still shows what was open, so that counts as open. A question that wasn't shown since the page was opened says so, and not that it is new since the user looked. With nothing open beside such a file, the page says that it needs the user or can't be used, and not "No connections yet".
 - **The last commit** is asked for as the question is drawn, and again when the page is come back to. A commit made meanwhile isn't seen before that: a known limit, as the page isn't told of the window's focus or of HEAD.
-- **The question stands on whole pixels** (`WholePixelColumn`), as does all above it (the page's title is 27 high, not 27.3). and has a ground of its own. Under a fractional height GTK left lines of old text and rings behind when it was scrolled, and without the ground it left out the top row of some letters (gap 31). The drive
+- **The question stands on whole pixels** (`WholePixelColumn`), as does all above it (the page's title is 27 high, not 27.3), and has a ground of its own. Under a fractional height GTK left lines of old text and rings behind when it was scrolled, and without the ground it left out the top row of some letters (gap 31). The drive
   compares it with a full redraw at each notch of the wheel, and passes over nothing in it; lines of a ring left beside it are printed.
 - **After Accept** the page opens the file's first connection, and the keyboard goes to the file's row in the list: Enter once more starts nothing.
 - **When an accepted file changes** its question takes the place of its connection that was open, a value being typed is emptied, a screen reader is told, and the keyboard goes to the file's row if it was on what went.
@@ -417,16 +399,37 @@ A project's connection has the page of the user's own. No frame draws any of it.
 **Left out.** A project's file can't be opened from the page: its path is shown. The question about a file isn't in a thread, only the line that it waits. The Windows and macOS app has no Connections page yet.
 Known on Linux: a button's focus ring, or text that was scrolled, can leave a line 1 or 2 px high behind until that part is drawn again (the platform's gap 31, on every page but the question about a file).
 
-**Provisional words, for the designer:**
+## Provisional words, for the designer
+
+All of the slice, in one list. DQ-316 to DQ-339 are in `ConnectionSentences`, but for the two in `ConnectionWords` that are named; DQ-315 is in `ConnectionWords`; DQ-340 to DQ-342 come from the engine.
 
 | | |
 |---|---|
-| DQ-331 | A project's file that waits: its row, where it came from, the last commit, what an accepted program can reach, Accept and Not now, and the name in Geist Mono |
+| DQ-315 | Over the field for a value: what can read it (`ConnectionWords.ValueReach`) |
+| DQ-316 | The states: Running, Not running, Starting, Needs a value, Needs your answer, Can't be used, and what is under the last three |
+| DQ-317 | Nothing added yet; nothing open beside a project's file that needs an answer, or that can't be used; reading; couldn't be read; connections don't run on this system |
+| DQ-318 | A file with a mistake: its line, Open the file, nothing can be changed here until it is right |
+| DQ-319 | The Add form and its hints |
+| DQ-320 | Start, Restart, Remove, and the questions before Restart cuts off a call and before Remove |
+| DQ-321 | What changing the command does; a command that is changed in the file |
+| DQ-322 | A value's states, its entry, Use the kept values, the question before Delete |
+| DQ-323 | Project folders: Allow, Take back, and what allowing one can lead to (`ConnectionWords.FolderRisk`) |
+| DQ-324 | The tools: whose words they are, not listed yet, no longer offered, a long description folded, what Allow means |
+| DQ-325 | The agents' list and where each comes from |
+| DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
+| DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
+| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
+| DQ-329 | Under the arguments of a connection that is there: where a key goes |
+| DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
+| DQ-331 | A project's file that waits: its row, where it came from, the last commit, what an accepted program can reach (`ConnectionWords.ProgramReach`), Accept and Not now, and the name in Geist Mono |
 | DQ-332 | What a command runs: fetches, fixed or not, code in the command, can't tell |
 | DQ-333 | A bare name and where it was found, letters outside ASCII, a likeness, nothing to compare with, values asked for, values kept, what is ignored |
-| DQ-334 | What changed: New, Changed, Now, Before, what was removed, new since the user last looked and Show what it says now |
+| DQ-334 | What changed: New, Changed, As you accepted it, Now, Before, what was removed. A question that isn't the one seen last: "This is new since you last looked.", "This has changed 2 times since you last looked.", "This hasn't been shown since you opened the page." (and "has changed once meanwhile"), each with "See what it says now before you answer.", and Show what it says now |
 | DQ-335 | The counts, a file too long, Show more lines |
-| DQ-336 | A file in use, that can't be used or is gone; Stop using this file and its question |
+| DQ-336 | A file in use, that can't be used or is gone, also one gone before it was ever accepted; Stop using this file and its question |
 | DQ-337 | A project's connection: whose it is, a command only its file can change, what the kept values were entered for |
 | DQ-338 | What giving a connection to a project's agent means, in the list and under the agents |
 | DQ-339 | A removed project with a value left in the keychain |
+| DQ-340 | Why a connection can't be used, on the page and in a thread: the sentences of `ConnectionCodes`, with those for a project's file that isn't accepted, a name the user's own has, and a mistake in the user's own; the thread's lines for a project's file that waits or has a problem |
+| DQ-341 | On the approval card, why a tool asks: nobody was shown it before; "This agent comes from the project, so a connection's tool asks every time." (`PermissionRules`) |
+| DQ-342 | Why a change on the page wasn't made, or only in part: the reasons in `ConnectionSettingsService`, `ConnectionChanges`, `ProjectConnectionAnswers` and `ConnectionsFileEdit` |

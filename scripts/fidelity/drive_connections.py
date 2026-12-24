@@ -394,7 +394,7 @@ FILE = "Connections file of the project orchard"
 FILE_ROW = "Connections file of the project orchard, "
 THEIRS = "notes, from the project orchard"
 SHOW_NOW = f"Show what it says now: {FILE}"
-PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe."
+PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections."
 
 
 def write_project(*words):
