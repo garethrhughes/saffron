@@ -232,3 +232,69 @@ of the user's, and repeated by its server (AC-13): accepted by the owner, the sa
 same offered name, and `TurnConnections` then leaves both out: C decides. What is kept under a project's scope is not deleted with the project yet: the
 values (`ConnectionValues`), `connection_definition` and the allowances. The events' payloads still hold only the id. `ConnectionSettingsService` answers `Gone` for a project's
 connection, but for deleting a kept value.
+
+## As built: stream B
+
+2026-12-24. The page is `ConnectionsView` and `ConnectionDetailView` in `Saffron.UI/Settings`, over `ConnectionsViewModel`, `ConnectionDetailViewModel` and
+`ConnectionAddViewModel`; every sentence is in `ConnectionSentences`. It shows the user's file only. A second group in the list is one more heading and its rows.
+
+- **Changes go in order, each for what the user saw** (reviews of 2026-12-24). A press takes down the file's version and the command that is drawn (`SeenConnection`); a question takes them
+  when it is asked. Waiting behind others, it is taken on only by Saffron's own changes. When another program changed the file meanwhile, the engine gets the old version and answers that the
+  file changed; when the connection runs another command by then, the engine isn't asked at all. So a value typed for one program never goes to another. Restart is held to the command too; deleting a value isn't, as one the user wants gone goes.
+- **A command that changes under a value being entered** empties and closes its entry, and the page says why. The user's own new command doesn't.
+- **A late answer** touches only what it is about. A second press while the first is being done is the same press, unless the fields hold something else by then: that one waits its turn, and what was typed since stays. What failed is said with its connection's
+  name when another is open. Focus moves, and the question before a Restart comes, only while the user is still where the press was made. A state from before a change isn't drawn over it. Buttons stay enabled meanwhile, as one that goes dead loses the keyboard's focus.
+- **What was typed** as a command or in the Add form stays while another connection is looked at, and while the file has a mistake that hides the connection. It is gone once the page is left, by
+  another section or another place in Saffron. A value goes sooner: when its entry, its connection or the page is left.
+- **When the state stops coming** the page says so over what it last read and reads again by itself, once until something comes that no reading gave before; Try again does it by hand. It is said
+  to a screen reader the first time only. The same holds when the first reading fails.
+- **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s at once, now 0.2 s at most at a time while they are added
+  (seen here, Debug build). After the last ones the review saw it held for 0.4 s once and 0.2 s once, perhaps by the fidelity build's own list of boxes; that isn't measured without it.
+- **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
+- **The fields are drawn whole.** Under text of a fractional height the dots and letters typed were cut off, and the focus ring was left behind: GTK repaints too little there (the Linux platform's gap 31, confirmed: with every
+  field and its containers on whole pixels it is gone). `TextFieldRepaintsTooLittle` does that for every `Entry` and `Editor` of the app. The drive compares what is on screen with a full redraw at each step.
+- **The entry of a value comes into view whole** (`FormScroll`): what a value can reach, the fields, Save and Cancel, at 960 by 640 too. Where it doesn't fit it is shown from its top. Add a value is away while one is being added; it stays while a value the connection has is replaced.
+- **A new value ends the server** (its way of running has changed), so the page says Not running and offers Start; it does not start it by itself. The tools are listed again once it runs.
+- **Allow's meaning** (AC-7) is under the tool whose switch was set to Allow, the first time in each visit to the page, and is read out.
+- **Open the file** (AC-10) is `IFileOpener`: `Gtk4FileOpener` gives GTK's file launcher the path the engine gave, for a plain `.yml` file at a full path, never a link. There is no
+  command line and no shell. The log has the outcome only (2313, 2314). `FileOpenerPlacementTests` holds it. Without an
+  opener, or when it fails, the page shows the file's path. The Windows and macOS app has no Connections page yet.
+- **Where connections don't run** the page says so and Start is off. Adding and changing still work.
+- **A narrow window.** Under 412 px of column the state goes under the name, Arguments under Command, and a value's state under its name.
+  The arguments' box is as high as their text, wrapped lines too, up to 12 lines: at first it counted arguments, and hid the last ones of a long command.
+  Space at the right of the column is a margin, not a width asked for: GTK measures a sentence at the width there is, and drew the last line of what a value can reach under the next label.
+- **Text from outside** breaks inside a long word, with no hyphen, everywhere on the page. The drive's server showed that a description of one long word was drawn over the switches beside it.
+- **A description the server's limit cut** says so under it, folded or not, in the approval card's words (`ConnectionToolRow.DescriptionIsCut`).
+- **For a screen reader** what a value can reach is read out when its entry opens, and `FolderRisk` is the hint of the folder's Allow. The masked field gives it a dot for each character; to an input method it is a password
+  (`PasswordFieldSaysNoPurpose`: the backend said plain text).
+- **Names for a screen reader.** On Linux a plain button was named by its text alone, so each Remove was only "Remove". `ButtonIsNamedByItsTextAlone` gives it its description, on every page.
+- **For stream C.** `RestartAsync` takes no version, so the engine can't tell that the file changed after the page was drawn; the page checks the command itself, up to its own last state. For a project's server C's part gives it one (infosec, 2026-12-24).
+  `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
+
+**Where it leaves the frame.** The frame wins on sizes; these are the brief's or DQ-328's: no Services group, no Import a config, no Transport field, so two fields side by side and not three. Arguments are one per line in
+a box that grows (AC-3), not one line. The list has the state in words where the frame has "stdio" (AC-1), with the reason on a second line. A chip has a × and its press takes the connection away. Each value has a row; the frame has one.
+
+**Provisional words, for the designer** (all in `ConnectionSentences`):
+
+| | |
+|---|---|
+| DQ-316 | The states: Running, Not running, Starting, Needs a value, Needs your answer, Can't be used, and what is under the last three |
+| DQ-317 | Nothing added yet; reading; couldn't be read; connections don't run on this system |
+| DQ-318 | A file with a mistake: its line, Open the file, nothing can be changed here until it is right |
+| DQ-319 | The Add form and its hints |
+| DQ-320 | Start, Restart, Remove, and the questions before Restart cuts off a call and before Remove |
+| DQ-321 | What changing the command does; a command that is changed in the file |
+| DQ-322 | A value's states, its entry, Use the kept values, the question before Delete |
+| DQ-323 | Project folders: Allow, Take back |
+| DQ-324 | The tools: whose words they are, not listed yet, no longer offered, a long description folded, what Allow means |
+| DQ-325 | The agents' list and where each comes from |
+| DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
+| DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
+| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
+| DQ-329 | Under the arguments of a connection that is there: where a key goes |
+| DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
+
+**Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `FormScrollTests`, `TextFieldPlaceTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
+(it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
+keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file; the masked field's text is read as a screen reader reads it.
+**Not proven:** a real keychain and its prompt from this page, a real screen reader, the desktop's own program opening the file, Windows and macOS.

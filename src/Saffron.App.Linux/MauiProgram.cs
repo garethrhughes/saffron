@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.Hosting;
 using Microsoft.Maui.Hosting;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Hosting;
@@ -12,11 +13,13 @@ using Saffron.Platform.Linux;
 using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Input;
+using Saffron.Platform.Linux.Links;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Settings;
 using Saffron.UI.Shell;
 using Saffron.UI.Threads;
 
@@ -61,6 +64,8 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<Gtk4FolderPicker>();
         builder.Services.AddSingleton<IFolderPicker>(services => services.GetRequiredService<Gtk4FolderPicker>());
         builder.Services.AddSingleton<IClipboardWriter, Gtk4Clipboard>();
+        builder.Services.AddSingleton(services => new Gtk4FileOpener(services.GetService<IFileIdentityReader>() ?? new StatxFileIdentityReader(), services.GetRequiredService<ILogger<Gtk4FileOpener>>()));
+        builder.Services.AddSingleton<IFileOpener>(services => services.GetRequiredService<Gtk4FileOpener>());
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
         builder.Services.AddSingleton<Gtk4Shell>();
@@ -120,7 +125,7 @@ public static partial class MauiProgram
         CssClassOf: ControlClasses.GetClass,
         CssClassProperty: ControlClasses.ClassProperty.PropertyName,
         EditorKey: ComposerView.HandleKey,
-        EditorNaturalHeight: ComposerView.ApplyNaturalHeight,
+        EditorNaturalHeight: static (editor, natural) => ConnectionFields.ApplyNaturalHeight(editor, natural) ?? ComposerView.ApplyNaturalHeight(editor, natural),
         EditorGutter: GutterOf,
         EditorFrontMatter: FrontMatterOf,
         FinishesShortScrolls: VirtualList.FinishesShortScrolls);

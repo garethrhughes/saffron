@@ -58,6 +58,8 @@ public sealed partial class Gtk4Shell
         ("header:providers", "surface", palette => palette.Surface, -6, 6),
         ("header:all threads", "surface", palette => palette.Surface, -6, 6),
         ("header:general", "surface", palette => palette.Surface, -6, 6),
+        ("header:connections", "surface", palette => palette.Surface, -6, 6),
+        ("group:share_note", "surface-raised", palette => palette.SurfaceRaised, -44, 1),
         ("div:Filter", "surface-raised", palette => palette.SurfaceRaised, 120, 1),
         ("button:header New thread", "primary", palette => palette.Primary, 5, 5),
         ("mark:Model calls behind a Provider", "warn", palette => palette.Warn, 0, 0),
@@ -101,6 +103,15 @@ public sealed partial class Gtk4Shell
             {
                 shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.GeneralSection);
                 shell.SelectedDestination = RailDestination.Settings;
+            }
+            else if (world?.Screen == FixtureScreen.Connections)
+            {
+                shell.Settings?.Select(Saffron.UI.Settings.SettingsViewModel.ConnectionsSection);
+                shell.SelectedDestination = RailDestination.Settings;
+                if (shell.Settings?.Connections is { } connections)
+                {
+                    WhenConnectionsRead(connections, () => OpenPartOfConnections(connections, options.FidelityFixture));
+                }
             }
             else if (world?.Screen == FixtureScreen.Agents)
             {
@@ -212,6 +223,45 @@ public sealed partial class Gtk4Shell
         }
 
         clock.OnAfterPaint += OnAfterPaint;
+    }
+
+    private static void WhenConnectionsRead(Saffron.UI.Settings.ConnectionsViewModel connections, Action action)
+    {
+        if (connections.IsRead)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(connections.IsRead) && connections.IsRead)
+            {
+                connections.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        connections.PropertyChanged += OnChanged;
+    }
+
+    // What a press opens on the page (feature 0040): the field for a value, the question before a removal, the Add form.
+    private static void OpenPartOfConnections(Saffron.UI.Settings.ConnectionsViewModel connections, string? fixture)
+    {
+        switch (fixture)
+        {
+            case Fixtures.ConnectionsValue:
+                connections.Detail?.Values[0].EnterCommand.Execute(null);
+                break;
+            case Fixtures.ConnectionsRemoving:
+                connections.Detail?.RemoveCommand.Execute(null);
+                break;
+            case Fixtures.ConnectionsAdding:
+                connections.OpenAddCommand.Execute(null);
+                break;
+            default:
+                break;
+        }
     }
 
     private static void StartRefusedWorkflow(NewThreadViewModel form)
@@ -514,6 +564,12 @@ public sealed partial class Gtk4Shell
             if (Overlays.Any(overlay => overlay != id && boxes.TryGetValue(overlay, out Rect over) && over.Contains(pointX, pointY)))
             {
                 // Under the right panel where it overlays the thread (DQ-81): the capture shows the panel there.
+                continue;
+            }
+
+            if (boxes.TryGetValue("main", out Rect main) && pointY > main.Bottom)
+            {
+                // Scrolled out of the window: the capture has nothing there.
                 continue;
             }
 

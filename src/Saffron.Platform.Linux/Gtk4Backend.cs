@@ -38,6 +38,7 @@ public static class Gtk4Backend
     public static MauiAppBuilder UseSaffronGtk4Corrections(this MauiAppBuilder builder, IReadOnlyDictionary<string, PangoFont> fontsByAlias)
     {
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
+        builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, WholePixelEntryHandler>().AddHandler<Editor, WholePixelEditorHandler>()); // gap 31
         BorderStrokeIsWholePixels.Register(); // gap 2
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
@@ -46,6 +47,8 @@ public static class Gtk4Backend
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24
         EntryAndEditorHaveNoAccessibleName.Register(); // gap 26
+        PasswordFieldSaysNoPurpose.Register(); // feature 0040: an input method is told that a masked field is a password
+        ButtonIsNamedByItsTextAlone.Register(); // feature 0040: a stock button's description names it
         GenericContainersHaveNoAccessibleName.Register(); // gap 28: a named container is a group
         AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25

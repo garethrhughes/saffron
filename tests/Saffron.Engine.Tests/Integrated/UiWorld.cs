@@ -116,7 +116,9 @@ internal sealed class UiWorld : IAsyncDisposable
             PullRequests = engine.PullRequests,
         };
         return new SessionViewModels(
-            providers, new WorkspaceViewModel(engine.Workspace, threads, new TestFolderPicker()), new SettingsViewModel(providers, general: new GeneralSettingsViewModel(engine.RunSettings, Ui)));
+            providers, new WorkspaceViewModel(engine.Workspace, threads, new TestFolderPicker()), new SettingsViewModel(
+                providers, general: new GeneralSettingsViewModel(engine.RunSettings, Ui),
+                connections: new ConnectionsViewModel(new ConnectionsServices(engine.Connections, engine.Threads, threads.Dialogs, keyboard, Ui))));
     }
 
     /// <summary>The engine is made as the world starts it, with the pass every start makes over.</summary>

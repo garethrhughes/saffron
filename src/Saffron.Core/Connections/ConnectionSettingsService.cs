@@ -476,7 +476,7 @@ internal sealed partial class ConnectionSettingsService(
             ToolsListed = listed is not null,
             Tools =
             [
-                .. listed?.Tools.Select(tool => new ConnectionToolRow(tool.Tool, Drawn(tool.Tool), HiddenCharacters.Replace(tool.ServerDescription, keepLineBreaksAndTabs: true), connection.SwitchOf(tool.Tool), IsOffered: true) { Definition = tool.Definition }) ?? [],
+                .. listed?.Tools.Select(tool => new ConnectionToolRow(tool.Tool, Drawn(tool.Tool), HiddenCharacters.Replace(tool.ServerDescription, keepLineBreaksAndTabs: true), connection.SwitchOf(tool.Tool), IsOffered: true) { Definition = tool.Definition, DescriptionIsCut = tool.DescriptionIsCut }) ?? [],
                 .. connection.Tools.Where(tool => !offered.Contains(tool.Key)).Select(tool => new ConnectionToolRow(tool.Key, Drawn(tool.Key), string.Empty, tool.Value, IsOffered: listed is null)),
             ],
             ToolsLeftOut = listed?.LeftOut ?? 0,

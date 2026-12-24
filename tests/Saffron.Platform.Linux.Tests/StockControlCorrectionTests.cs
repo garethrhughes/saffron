@@ -66,12 +66,20 @@ public sealed class StockControlCorrectionTests
     }
 
     [Theory]
-    [InlineData("Claude token", "Claude token")]
+    [InlineData("Remove notes", "Remove notes")]
     [InlineData("", null)]
     [InlineData(null, null)]
     public void The_accessible_name_is_the_description_when_there_is_one(string? description, string? name)
     {
         EntryAndEditorHaveNoAccessibleName.NameFor(description).ShouldBe(name);
+        ButtonIsNamedByItsTextAlone.NameFor(description).ShouldBe(name);
+    }
+
+    [Fact]
+    public void Only_a_masked_field_is_a_password_to_an_input_method()
+    {
+        PasswordFieldSaysNoPurpose.PurposeFor(isPassword: true).ShouldBe(Gtk.InputPurpose.Password);
+        PasswordFieldSaysNoPurpose.PurposeFor(isPassword: false).ShouldBeNull();
     }
 
     [Fact]

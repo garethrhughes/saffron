@@ -199,6 +199,108 @@ public static class Metrics
     }
 
     /// <summary>
+    /// Settings, Connections (Connections; feature 0040). The header is the Providers page's with a button at its right; the list is 320 wide with
+    /// its 1 px right border inside; the connection beside it has 20 by 24 around it and its blocks 18 apart.
+    /// </summary>
+    public static class Connections
+    {
+        public const double HeaderGap = 12;
+        public const double HeaderIconSize = 14;
+        public const double HeaderIconStroke = 2.5;
+        public const double HeaderButtonGap = 6;
+        public const double HeaderButtonRadius = 8;
+
+        public const double ListWidth = 320;
+        public const double ListBorder = 1;
+        public const double ListPaddingVertical = 12;
+        public const double ListPaddingHorizontal = 10;
+        public const double ListGap = 2;
+        public const double HeadingMarginTop = 6;
+        public const double HeadingMarginBottom = 4;
+        public const double RowGap = 10;
+        public const double RowRadius = 7;
+        public const double RowPaddingVertical = 8;
+        public const double RowPaddingHorizontal = 10;
+        public const double ReasonGap = 2;
+        public const double FooterPadding = 10;
+
+        /// <summary>The frame's space over a second heading in the list.</summary>
+        public const double LeftoversMarginTop = 14;
+
+        public const double DetailPaddingVertical = 20;
+        public const double DetailPaddingHorizontal = 24;
+        public const double DetailGap = 18;
+        public const double DetailHeaderGap = 12;
+        public const double StateGap = 6;
+        public const double StateTickSize = 11;
+
+        /// <summary>The frame's 640 for the fields, the values and the tools.</summary>
+        public const double ColumnMaxWidth = 640;
+        public const double FieldGap = 12;
+        public const double FieldMinWidth = 200;
+        public const double FieldLabelGap = 6;
+        public const double FieldRadius = 8;
+        public const double FieldBorder = 1;
+        public const double FieldPaddingVertical = 8;
+        public const double FieldPaddingHorizontal = 10;
+
+        /// <summary>The Providers page's fields, drawn the same: a 16 px line in 8 and the border above and below, 34.</summary>
+        public const double FieldLine = 16;
+        public const double FieldHeight = FieldLine + (2 * (FieldPaddingVertical + FieldBorder));
+
+        /// <summary>The arguments' field grows a line at a time up to this many, then scrolls.</summary>
+        public const int ArgumentLinesMost = 12;
+        public const double AddArgumentsHeight = 3 * FieldLine;
+
+        /// <summary>A variable's name wraps past this, so that its buttons stay on the row.</summary>
+        public const double ValueNameMaxWidth = 260;
+
+        public const double ValueRowGap = 10;
+        public const double ValueRowsGap = 6;
+        public const double SectionLabelGap = 8;
+        public const double ToolRowGap = 12;
+        public const double ToolRowPaddingVertical = 8;
+        public const double ToolRule = 1;
+        public const double ToolTextGap = 1;
+        public const double SwitchGap = 2;
+        public const double SwitchPadding = 2;
+        public const double SwitchRadius = 8;
+        public const double SwitchButtonRadius = 6;
+        public const double SwitchButtonPaddingVertical = 3;
+        public const double SwitchButtonPaddingHorizontal = 9;
+
+        public const double ChipContentGap = 6;
+        public const double ChipIconSize = 10;
+        public const double ChipIconStroke = 2.5;
+        public const double AgentMenuWidth = 340;
+
+        public const double NoticeGap = 8;
+        public const double NoticePadding = 12;
+        public const double NoticeRadius = 8;
+        public const double NoticeBorder = 1;
+        public const double ButtonsGap = 8;
+
+        public static readonly Thickness HeaderButtonPadding = new(12, 7);
+        /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
+        public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
+        public static readonly Thickness ListInset = new(RowPaddingHorizontal, 0);
+        public static readonly Thickness LeftoversMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, 0);
+        public static readonly Thickness LeftoverPadding = new(RowPaddingHorizontal, HeadingMarginBottom);
+        public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
+        public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
+        public static readonly Thickness FooterMargin = new(ListPaddingHorizontal + FooterPadding, FooterPadding, ListPaddingHorizontal + FooterPadding + ListBorder, ListPaddingVertical + FooterPadding);
+        public static readonly Thickness DetailPadding = new(DetailPaddingHorizontal, DetailPaddingVertical);
+        public static readonly Thickness NoticesMargin = new(DetailPaddingHorizontal, DetailPaddingVertical, DetailPaddingHorizontal, 0);
+        public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);
+        public static readonly Thickness SectionLabelMargin = new(0, 0, 0, SectionLabelGap);
+        public static readonly Thickness ToolRowPadding = new(0, ToolRowPaddingVertical);
+        public static readonly Thickness SwitchGroupPadding = new(SwitchPadding);
+        public static readonly Thickness SwitchButtonPadding = new(SwitchButtonPaddingHorizontal, SwitchButtonPaddingVertical);
+        public static readonly Thickness NoticeInset = new(NoticePadding);
+        public static readonly Thickness NoticeMarkMargin = new(0, 5, 0, 0);
+    }
+
+    /// <summary>
     /// All threads (WsAll; feature 0037, AC-12). The list is 1040 wide at most inside its 12 px sides; a row is a 1 px line, then
     /// 10 px, its 27.4 px button and 10 px; its title, project and sentence share the width 2 : 1 : 2 over their own bases.
     /// </summary>
@@ -1422,6 +1524,11 @@ public static class Metrics
         public const double Border = 1;
         public const double FontSize = 13;
         public const double Gap = 8;
+
+        /// <summary>A connection's Restart and Remove (Connections): 12 px in 5 by 10.</summary>
+        public const double SmallPaddingVertical = 5;
+        public const double SmallPaddingHorizontal = 10;
+        public const double SmallFontSize = 12;
     }
 
     /// <summary>PLACEHOLDER (DQ-9): the minimum window size is not decided.</summary>

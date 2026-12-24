@@ -170,8 +170,8 @@ public sealed class VirtualList : ScrollView
     /// </summary>
     public bool FinishesClampedScrolls { get; set; }
 
-    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end.</summary>
-    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true };
+    /// <summary>True for a scroll view whose clamped scrolls the Linux head finishes: a marked list that follows its end, and a page of fields.</summary>
+    public static bool FinishesShortScrolls(BindableObject view) => view is VirtualList { FinishesClampedScrolls: true, FollowsTail: true } or FormScroll;
 
     /// <summary>True for the list that Page Up, Page Down, Home and End move while it is shown.</summary>
     public bool TakesPagingKeys { get; set; }

@@ -192,6 +192,7 @@ public static class TextStyles
 
     /// <summary>Style keys for stock controls that carry text: a text-only button, the token field, the composer's input.</summary>
     public const string TextButton = "Control.TextButton";
+    public const string SmallTextButton = "Control.SmallTextButton";
     public const string Field = "Control.Field";
     public const string ComposerEditor = "Control.ComposerEditor";
 
@@ -206,6 +207,9 @@ public static class TextStyles
 
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     public const double CommitEditorLineHeight = 1.6;
+
+    /// <summary>A line of a connection's arguments: 16 px, so that one line's box is as high as the field beside it.</summary>
+    public const double ConnectionArgumentsLineHeight = Metrics.Connections.FieldLine / FieldSize;
 
     public const double DefinitionEditorSize = 12.5;
     public const double DefinitionEditorLineHeight = 1.7;
@@ -313,6 +317,7 @@ public static class TextStyles
         }
 
         resources[TextButton] = ControlStyle(typeof(Button), Button.FontFamilyProperty, Fonts.Geist500, Button.FontSizeProperty, Metrics.TextButton.FontSize);
+        resources[SmallTextButton] = ControlStyle(typeof(Button), Button.FontFamilyProperty, Fonts.Geist500, Button.FontSizeProperty, Metrics.TextButton.SmallFontSize);
         resources[Field] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.GeistMono400, Entry.FontSizeProperty, FieldSize);
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
         resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);

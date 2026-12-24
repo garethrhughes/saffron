@@ -1,0 +1,148 @@
+{
+ "frame": "Connections.dc.html",
+ "note": "Feature 0040, slice 6b, stream B, on the Connections fixture. The render shows a service (Gmail), the page shows a local server: what both have is compared, each against its counterpart. A server's own block (its command, values and tools with descriptions) is in the frame's source but in no render, so its boxes are held by ConnectionsMinimum and the state guards. The vertical positions of the tools and of the two headings (Tools it offers, Agents that can use it) aren't compared with the render: what stands above them on a server's page isn't on a service's. The title's width differs because Import a config is not drawn (DQ-328).",
+ "elements": [
+  {
+   "id": "header:top-bar",
+   "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:Connections Services and MCP servers your agents"
+  },
+  {
+   "id": "header:connections",
+   "reference": "header:Connections Services and MCP servers your agents"
+  },
+  {
+   "id": "h1:Connections",
+   "compare": [
+    "x",
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "button:connection squirrel-notes",
+   "reference": "button:Gmailsign-in"
+  },
+  {
+   "id": "h2:name",
+   "reference": "h2:Gmail",
+   "compare": [
+    "x",
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "button:Remove",
+   "reference": "button:Disconnect",
+   "compare": [
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "h3:Tools it offers",
+   "reference": "h3:What agents may do",
+   "compare": [
+    "x",
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "group:search_memory",
+   "reference": "div:Read mail",
+   "textSized": true,
+   "compare": [
+    "x",
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "group:remember_memory",
+   "reference": "div:Write drafts",
+   "textSized": true,
+   "compare": [
+    "x",
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "group:share_note",
+   "reference": "div:Delete",
+   "textSized": true,
+   "compare": [
+    "x",
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "h3:Agents that can use it",
+   "compare": [
+    "x",
+    "w",
+    "h"
+   ]
+  },
+  {
+   "id": "button:Add",
+   "anchor": "h3:Agents that can use it",
+   "compare": [
+    "y",
+    "w",
+    "h"
+   ]
+  }
+ ]
+}
