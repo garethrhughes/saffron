@@ -61,8 +61,7 @@ public sealed class EditorRemeasure(int frames)
 /// handler at once and on each of the next three frames, and whenever the enclosing scrolled window's
 /// vertical adjustment changes, and when the editor's width changes. The head is handed the height and applies it (it clamps it and sets its
 /// scroll view's height); when it says everything fits, the scroller is put back at the top, at once and again
-/// after the next dispatch. The enclosing scrolled window also gets
-/// <see cref="Gtk4Stylesheet.EditorScrollerClass"/>, which is how the stylesheet finds its scroll bar.
+/// after the next dispatch.
 /// </para>
 /// <para>
 /// The editor needs <c>AutoSize="TextChanges"</c>: with the default, MAUI's <c>Editor</c> answers a measure at the same width with its first
@@ -216,7 +215,7 @@ public static class EditorDoesNotGrowWithItsText
             };
         }
 
-        /// <summary>Marks the scroller for the stylesheet and measures again whenever its extent or page changes.</summary>
+        /// <summary>Measures again whenever the scroller's extent or page changes.</summary>
         private Gtk.Adjustment? Watch(Gtk.ScrolledWindow? scroller)
         {
             if (scroller?.GetVadjustment() is not { } adjustment)
@@ -226,7 +225,6 @@ public static class EditorDoesNotGrowWithItsText
 
             if (_watched.TryClaim(adjustment))
             {
-                scroller.AddCssClass(Gtk4Stylesheet.EditorScrollerClass);
                 adjustment.OnChanged += (_, _) => Measure();
             }
 

@@ -191,7 +191,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                 InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
                 LineHeight: Factor(TextStyles.CommitEditorLineHeight)),
         ],
-        EditorScrollBar: new Gtk4ScrollBarStyle(Hex(palette.SurfaceRaised), Metrics.Composer.ScrollBarWidth, Metrics.Composer.ScrollBarRadius));
+        ScrollBar: new Gtk4ScrollBarStyle(Css(palette.ScrollThumb), Metrics.Composer.ScrollBarWidth, Metrics.Composer.ScrollBarRadius),
+        Selection: Selection(palette));
 
     /// <summary>
     /// A variant whose content draws its own fill changes that fill itself (<see cref="ContentButton.PointerState"/>),
