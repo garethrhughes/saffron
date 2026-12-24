@@ -35,11 +35,16 @@ dotnet build   $R/Saffron.slnx --no-restore
 dotnet test    --solution $R/Saffron.slnx --no-build
 dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
+H=$(mktemp -d) && env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$H dotnet test --solution $R/Saffron.slnx --no-build  # as CI: no display
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
 $R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
 $R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the app on the real engine, end to end; local only
 $R/scripts/fidelity/window-frame/check.sh $R/out/window-frame/$(date +%s) # nested headless KWin; local only
 ```
+
+Run the tests with the display hidden too, as CI's test job has none: a test that opens one passes on every desktop, and there GTK ends
+the whole test process (`Failed to open display`; found 2026-12-24, run on 3391145d). Unsetting `DISPLAY` is not enough, since GTK finds
+the Wayland socket through `XDG_RUNTIME_DIR`; hence the empty folder.
 
 The repository's `.tool-versions` names Node 24 (as CI), then 25.8.0, then `system`: Saffron's sandboxed `check`
 (`.saffron/commands.yml`) cannot see `~/.tool-versions`, so asdf needs one in the tree to find a Node for the privacy guard.
