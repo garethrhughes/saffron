@@ -73,6 +73,58 @@ public sealed class SelectableLabelTests
         }
     }
 
+    /// <summary>Review of feature 0041, m-1: a cell in a script higher than Latin, in a short table and in a long one.</summary>
+    [Theory]
+    [InlineData("\u0F56\u0F7C\u0F51\u0F0B\u0F61\u0F72\u0F42", 7)]
+    [InlineData("\u0F56\u0F7C\u0F51\u0F0B\u0F61\u0F72\u0F42", 90)]
+    [InlineData("\u0E17\u0E35\u0E48\u0E19\u0E35\u0E48", 7)]
+    [InlineData("\u0E17\u0E35\u0E48\u0E19\u0E35\u0E48", 90)]
+    public void A_line_of_a_tall_script_has_its_own_height_among_any_number_of_others(string tall, int lines)
+    {
+        SelectableLabelHandler alone = Handler(new Label { Text = tall });
+        SelectableLabelHandler column = Handler(new Label { Text = string.Join('\n', Enumerable.Range(0, lines).Select(line => line == 3 ? tall : "words")) });
+        LineHeightsRequest one = new(1000);
+        LineHeightsRequest all = new(1000);
+
+        alone.Invoke(LineHeightsRequest.Command, one);
+        column.Invoke(LineHeightsRequest.Command, all);
+
+        all.Heights!.Count.ShouldBe(lines);
+        all.Heights[3].ShouldBe(one.Heights!.Single(), 1);
+        all.Heights[3].ShouldBeGreaterThanOrEqualTo(all.Heights[2]);
+        all.Heights[4].ShouldBe(all.Heights[2], 1);
+    }
+
+    /// <summary>A screen reader takes a layout's views in the order of their widgets: a view used again asks for its new place.</summary>
+    [Fact]
+    public void A_view_used_again_is_put_before_the_one_it_comes_before_now()
+    {
+        ReusedViewsAreReadOutOfOrder.Register();
+        Gtk.Box layout = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
+        Label[] labels = [new Label { Text = "2" }, new Label { Text = "1" }, new Label { Text = "3" }];
+        SelectableLabelHandler[] handlers = [.. labels.Select(Handler)];
+        foreach (SelectableLabelHandler handler in handlers)
+        {
+            layout.Append(handler.PlatformView);
+        }
+
+        handlers[1].Invoke(SiblingOrder.Command, new SiblingOrder(labels[0]));
+        Order().ShouldBe(["1", "2", "3"]);
+        handlers[1].Invoke(SiblingOrder.Command, new SiblingOrder(null));
+        Order().ShouldBe(["2", "3", "1"]);
+
+        List<string> Order()
+        {
+            List<string> read = [];
+            for (Gtk.Widget? child = layout.GetFirstChild(); child is not null; child = child.GetNextSibling())
+            {
+                read.Add(((Gtk.Label)child).GetText());
+            }
+
+            return read;
+        }
+    }
+
     private static FormattedString Styled(string text) => new() { Spans = { new Span { Text = text, FontAttributes = FontAttributes.Bold, TextColor = Colors.Red } } };
 
     private static Gtk.Label Native(Label label) => Handler(label).PlatformView;

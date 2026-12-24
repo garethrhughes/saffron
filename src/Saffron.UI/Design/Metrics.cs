@@ -806,6 +806,9 @@ public static class Metrics
         /// <summary>No column whose text wants more is narrower; with too many of them the table scrolls sideways.</summary>
         public const double SmallestColumn = 120;
 
+        /// <summary>A row of one line, more or less: how high a table not yet measured is taken to be.</summary>
+        public const double RowGuess = 36;
+
         /// <summary>The room under a table that scrolls, for its bar.</summary>
         public const double BarRoom = 10;
 

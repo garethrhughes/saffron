@@ -1,4 +1,3 @@
-using Microsoft.Maui.Graphics;
 using Saffron.UI.Design;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -30,29 +29,45 @@ public sealed class ReplyTableLayoutTests
         ReplyTableLayout.Share(wanted, room).ShouldBe(widths);
 
     [Fact]
-    public void Only_a_column_narrower_than_its_text_or_uneven_is_measured_again()
+    public void A_row_is_as_high_as_its_highest_cell_at_the_width_its_column_got()
     {
-        Texts texts = new(rows: 3, new Size(50, 3 * Line), new Size(1000, 3 * Line), new Size(40, (3 * Line) + 5));
+        Texts texts = new(rows: 3, 50, 1000, 40);
         texts.Heights[(1, 1)] = 3 * Line;
         texts.Heights[(2, 2)] = Line + 5;
 
         ReplyTableLayout layout = new(3, 3, texts);
         layout.Fit(400, texts);
 
-        texts.Measured.ShouldBe([1, 2]);
+        texts.Measured.ShouldBe([0, 1, 2]);
         layout.Widths.ShouldBe([50 + Padding, 400 - (50 + Padding) - (40 + Padding), 40 + Padding]);
         Enumerable.Range(0, 3).Select(layout.HeightOf).ShouldBe([OneLineRow, OneLineRow + (2 * Line), OneLineRow + 5]);
         layout.Height.ShouldBe((3 * OneLineRow) + (2 * Line) + 5);
         layout.IsWide.ShouldBeFalse();
 
         layout.Fit(400, texts);
-        texts.Measured.Count.ShouldBe(2, "nothing is measured again at the same width");
+        texts.Measured.Count.ShouldBe(3, "nothing is measured again at the same width");
+    }
+
+    /// <summary>A Tibetan or Thai cell is a little higher than a line of words. In a long column that was lost among the others, and the cell ran into the next row.</summary>
+    [Theory]
+    [InlineData(8)]
+    [InlineData(91)]
+    public void A_cell_of_a_tall_script_makes_its_row_higher_however_long_the_table(int rows)
+    {
+        Texts texts = new(rows, 50, 60);
+        texts.Heights[(3, 1)] = Line + 4;
+        ReplyTableLayout layout = new(2, rows, texts);
+
+        layout.Fit(400, texts);
+
+        layout.HeightOf(3).ShouldBe(OneLineRow + 4);
+        layout.HeightOf(4).ShouldBe(OneLineRow);
     }
 
     [Fact]
     public void A_table_whose_columns_dont_fit_is_wide()
     {
-        Texts texts = new(rows: 2, [.. Enumerable.Repeat(new Size(500, 2 * Line), 4)]);
+        Texts texts = new(rows: 2, [.. Enumerable.Repeat(500d, 4)]);
         ReplyTableLayout layout = new(4, 2, texts);
 
         layout.Fit(300, texts);
@@ -72,14 +87,14 @@ public sealed class ReplyTableLayoutTests
     [InlineData(10 * OneLineRow, 5000, 0, -1)]
     public void The_rows_of_a_part_are_those_any_bit_of_which_is_in_it(double top, double bottom, int first, int last)
     {
-        Texts texts = new(rows: 10, new Size(50, 10 * Line));
+        Texts texts = new(rows: 10, 50);
         ReplyTableLayout layout = new(1, 10, texts);
         layout.Fit(400, texts);
 
         layout.RowsBetween(top, bottom).ShouldBe((first, last));
     }
 
-    private sealed class Texts(int rows, params Size[] columns) : ICellMeasure
+    private sealed class Texts(int rows, params double[] columns) : ICellMeasure
     {
         public Dictionary<(int Row, int Column), double> Heights { get; } = [];
 
@@ -87,7 +102,7 @@ public sealed class ReplyTableLayoutTests
 
         double ICellMeasure.Line() => Line;
 
-        public Size Column(int column) => columns[column];
+        public double WidthOf(int column) => columns[column];
 
         IReadOnlyList<double> ICellMeasure.Heights(int column, double width)
         {

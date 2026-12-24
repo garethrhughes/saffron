@@ -77,6 +77,7 @@ public static class ContainersAreNotKeyboardStops
                 handler.PlatformView?.SetOverlayScrolling(false);
                 handler.PlatformView?.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
                 handler.PlatformView?.AddCssClass(Corrections.Gtk4Stylesheet.LastingBarClass);
+                LeaveTheWheel(handler.PlatformView?.GetHscrollbar());
             }
         });
         BorderHandler.Mapper.AppendToMapping(ReadKey, (handler, view) =>
@@ -92,6 +93,26 @@ public static class ContainersAreNotKeyboardStops
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// GTK's bar takes a wheel that turns up or down for its own way, sideways, and keeps it at its end: the thread stood still under the pointer (review of
+    /// feature 0041, M-1). Without that controller the wheel goes on to the scroller round the bar, which takes what is sideways (a tilt, Shift) and leaves
+    /// the rest to the thread, as it does over the table itself. A drag is another controller's.
+    /// </summary>
+    internal static void LeaveTheWheel(Gtk.Widget? bar)
+    {
+        for (Gtk.Widget? part = bar?.GetFirstChild(); part is not null; part = part.GetNextSibling())
+        {
+            Gio.ListModel controllers = part.ObserveControllers();
+            for (uint index = 0; index < controllers.GetNItems(); index++)
+            {
+                if (controllers.GetObject(index) is Gtk.EventControllerScroll wheel)
+                {
+                    wheel.SetPropagationPhase(Gtk.PropagationPhase.None);
+                }
+            }
+        }
     }
 
     private static void TellFocus(Gtk.Widget widget, Func<BindableObject?> view, Action<BindableObject, bool> focusChanged)

@@ -119,6 +119,22 @@ public sealed class ThreadViewModelTests : IDisposable
         int[] Joins() => _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Select(row => row.JoinsNext).ToArray());
     }
 
+    /// <summary>A message shown again (its answer rebuilt) keeps the rows that are the same, and they learn what the new ones share with them.</summary>
+    [Fact]
+    public void A_row_kept_as_its_message_is_replaced_learns_what_the_next_shares()
+    {
+        TextBlock quote = Paragraph("a") with { Within = [TextContainer.Quote] };
+        ThreadViewModel thread = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => thread.Apply(Reset(new AgentMessageItem(2, [quote, Paragraph("b")], IsStreaming: false, WasInterrupted: false))));
+        AgentBlockRow first = _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().First());
+        first.JoinsNext.ShouldBe(0);
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [quote, quote with { Spans = [new TextSpan("c")] }], IsStreaming: false, WasInterrupted: false)))));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().First()).ShouldBeSameAs(first);
+        first.JoinsNext.ShouldBe(1);
+    }
+
     /// <summary>Feature 0041: what comes after a list keeps the ordinary gap from it, the same while it streams, closed, and when the thread is opened again.</summary>
     [Fact]
     public void The_block_after_a_list_knows_that_the_list_ended()

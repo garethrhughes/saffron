@@ -89,6 +89,13 @@ def text(string, pause=0.05):
         key(ch, pause=pause)
 
 
+def hold(name, down):
+    """Presses a modifier, or lets it go: for a wheel or a drag made with it."""
+    _t.XTestFakeKeyEvent(_d, _x.XKeysymToKeycode(_d, KEYSYMS[name]), 1 if down else 0, 0)
+    _sync()
+    time.sleep(0.05)
+
+
 def key(name, modifiers=(), pause=0.12):
     sym = KEYSYMS.get(name, ord(name) if len(name) == 1 else None)
     code = _x.XKeysymToKeycode(_d, sym)

@@ -9,11 +9,12 @@
 #   drive/        input and AT-SPI: roles and names, Tab order, composer keys, token entry, start, pause,
 #                 follow-up, delete, button states, drag, maximise, close        (drive.json, captures)
 #   minimise/     the Minimise button
+#   tables/       a reply's wide and long tables: the wheel over the bar, the order cells are read in (feature 0041)
 #   perf/         frame time while the 5,000-item fixture streams at 100 tokens a second  (perf.json)
 #   perf-reply/   the same while a reply of 20 tables and 200 links streams at 400 tokens a second (feature 0041, AC-17)
 #   captures/     every screen and scripted state in every theme at 2x            (<fixture>.<theme>.png)
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi) and Pillow, xwininfo, ffmpeg.
-# Environment: PARTS narrows what runs (space-separated: drive minimise perf captures).
+# Environment: PARTS narrows what runs (space-separated: drive minimise tables perf captures).
 set -u
 
 fail() { echo "check-slice1: $*" >&2; exit 1; }
@@ -26,14 +27,14 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-drive minimise perf captures}"
+PARTS="${PARTS:-drive minimise tables perf captures}"
 PERF_SECONDS="${PERF_SECONDS:-10}"
 FRAME_BUDGET_MS="16.7"
 STATUS=0
 
 has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
-if has drive || has minimise; then
+if has drive || has minimise || has tables; then
   for tool in kwin_x11 xwininfo python3; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
   done
@@ -42,7 +43,7 @@ fi
 drive() {
   GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
     AFTER_READY="python3 '$HERE/drive_slice1.py' \"\$OUT\" $1" \
-    "$HERE/run-headless.sh" "$OUT/$2" --fidelity-fixture first-run --theme dark > "$OUT/$2.log" 2>&1
+    "$HERE/run-headless.sh" "$OUT/$2" --fidelity-fixture "${3:-first-run}" --theme dark > "$OUT/$2.log" 2>&1
 }
 
 if has drive; then
@@ -51,6 +52,10 @@ fi
 
 if has minimise; then
   if drive minimise minimise; then echo "minimise: $(tail -n 1 "$OUT/minimise.log")"; else echo "minimise: FAILED"; grep '^FAIL' "$OUT/minimise.log"; STATUS=1; fi
+fi
+
+if has tables; then
+  if drive tables tables reply-tables; then echo "tables: $(tail -n 1 "$OUT/tables.log")"; else echo "tables: FAILED"; grep '^FAIL' "$OUT/tables.log"; STATUS=1; fi
 fi
 
 perf() { # fixture, folder
@@ -63,9 +68,9 @@ budget = float(sys.argv[2])
 # AC-24: a closed row is measured once and never again. A streamed block that is still open is the tail; every
 # other measure must be a row's first: one as each streamed block closes, plus any row loaded with the thread
 # that had not been in range before.
-# (the last added row may still be the open one).
+# The last added row may still be the open one, and only then is one fewer measured.
 added = perf["rowsAtEnd"] - perf["rowsAtStart"]
-frozen = perf["closedRowRemeasures"] == 0 and perf["otherRowMeasures"] == perf["closingMeasures"] and perf["closingMeasures"] >= added - 1 and perf["tailRowMeasures"] > 0
+frozen = perf["closedRowRemeasures"] == 0 and perf["otherRowMeasures"] == perf["closingMeasures"] and perf["closingMeasures"] >= added - (1 if perf["lastRowIsOpen"] else 0) and perf["tailRowMeasures"] > 0
 ok = perf["frameMsP95"] <= budget and perf["atBottom"] and perf["frames"] > 0 and frozen
 print(f"{sys.argv[3]}: {perf['frames']} frames in {perf['seconds']:g} s at {perf['tokensPerSecond']:g} tokens/s over {perf['rowsAtStart']} rows; "
       f"p50 {perf['frameMsP50']} ms, p95 {perf['frameMsP95']} ms, max {perf['frameMsMax']} ms, {perf['framesOverBudget']} over {budget} ms; "

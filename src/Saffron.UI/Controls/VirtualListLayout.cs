@@ -117,6 +117,16 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         }
     }
 
+    /// <summary>A better height than the estimate for a row not measured yet, which stays so.</summary>
+    public void Guess(int index, double height)
+    {
+        if (_dirty[index])
+        {
+            SetHeight(index, height);
+            _dirty[index] = true;
+        }
+    }
+
     public bool IsDirty(int index) => _dirty[index];
 
     public void SetHeight(int index, double height)

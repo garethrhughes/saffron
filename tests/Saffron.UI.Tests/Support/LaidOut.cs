@@ -98,6 +98,12 @@ internal static class LaidOut
 
         public void Invoke(string command, object? args = null)
         {
+            // A view added to a layout that has a handler gets one, as a platform's layout handler gives it.
+            if (args is Microsoft.Maui.Handlers.LayoutHandlerUpdate { View: View added })
+            {
+                Attach(added, Focused);
+            }
+
             // A focus request waits for an answer: the stand-in takes the focus.
             if (args is FocusRequest request)
             {

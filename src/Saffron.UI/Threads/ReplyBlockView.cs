@@ -139,6 +139,13 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
 
     private void ShowOpen()
     {
+        if (_kind == TextBlockKind.Heading)
+        {
+            // Its level is known only as it closes: until then, a heading of the thread's own size and of no level.
+            _text.SetDynamicResource(StyleProperty, TextStyles.ThreadHeading);
+            SemanticProperties.SetHeadingLevel(_text, SemanticHeadingLevel.None);
+        }
+
         PutWithin([]);
         _marker?.Text = string.Empty;
         _marker?.IsVisible = false;

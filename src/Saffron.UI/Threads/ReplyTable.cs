@@ -97,6 +97,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
             if (!_shown.ContainsKey(row))
             {
                 _shown.Add(row, Take(table, row));
+                PutInOrder(row);
                 added = true;
             }
         }
@@ -119,17 +120,16 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     double ICellMeasure.Line() => Math.Max(Measure(_headerMeasure, EveryStyle).Height, Measure(ColumnMeasure(0), EveryStyle).Height);
 
-    Size ICellMeasure.Column(int column)
+    double ICellMeasure.WidthOf(int column)
     {
-        Size header = Measure(_headerMeasure, CellAt(0, column));
+        double header = Measure(_headerMeasure, CellAt(0, column)).Width;
         if (_table!.Rows.Count == 0)
         {
             return header;
         }
 
         ShowColumn(column);
-        Size body = MeasureNow(ColumnMeasure(column), double.PositiveInfinity);
-        return new Size(Math.Max(header.Width, body.Width), header.Height + body.Height);
+        return Math.Max(header, MeasureNow(ColumnMeasure(column), double.PositiveInfinity).Width);
     }
 
     IReadOnlyList<double> ICellMeasure.Heights(int column, double width)
@@ -184,9 +184,8 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     private void AddMeasure(SelectableLabel measure)
     {
-        AutomationProperties.SetIsInAccessibleTree(measure, false);
-        measure.Opacity = 0;
-        measure.InputTransparent = true;
+        // Not shown, it is in no screen reader's way, takes no press and is never drawn.
+        measure.IsVisible = false;
         Add(measure);
     }
 
@@ -196,7 +195,9 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         return MeasureNow(label, width);
     }
 
-    private static Size MeasureNow(SelectableLabel label, double width) => ((IView)label).Measure(width, double.PositiveInfinity);
+    // By its handler: MAUI says that what isn't shown has no size.
+    private static Size MeasureNow(SelectableLabel label, double width) =>
+        label.Handler is IViewHandler handler ? handler.GetDesiredSize(width, double.PositiveInfinity) : Size.Zero;
 
     private IReadOnlyList<TextSpan> CellAt(int row, int column) => (row == 0 ? _table!.Header : _table!.Rows[row - 1])[column].Spans;
 
@@ -242,6 +243,20 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         return views;
     }
 
+    /// <summary>
+    /// A view used again is still where its last row was among the others, and a screen reader takes them as they come: the row's cells go before those of the
+    /// next row that has views, or to the end.
+    /// </summary>
+    private void PutInOrder(int row)
+    {
+        int next = _shown.Keys.Where(other => other > row).DefaultIfEmpty(-1).Min();
+        SelectableLabel? before = next < 0 ? null : _shown[next].Cells[0];
+        foreach (SelectableLabel cell in _shown[row].Cells)
+        {
+            cell.Handler?.Invoke(SiblingOrder.Command, new SiblingOrder(before));
+        }
+    }
+
     private static void Clear(SelectableLabel label)
     {
         label.FormattedText = null;
@@ -283,12 +298,6 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
         public Size ArrangeChildren(Rect bounds)
         {
-            // The labels that measure are kept out of sight, above the table.
-            foreach (SelectableLabel measure in view.Measuring)
-            {
-                ((IView)measure).Arrange(new Rect(0, -1, 1, 1));
-            }
-
             if (view._layout is not { } layout)
             {
                 return bounds.Size;

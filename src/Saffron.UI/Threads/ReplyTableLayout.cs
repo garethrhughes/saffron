@@ -1,4 +1,3 @@
-using Microsoft.Maui.Graphics;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
@@ -11,9 +10,8 @@ internal sealed class ReplyTableLayout
 {
     private readonly double _line;
 
-    // By column: what its widest cell wants, and whether a cell of it is higher than one line of words (an emoji of another font).
+    // What the widest cell of each column wants.
     private readonly double[] _wanted;
-    private readonly bool[] _isUneven;
 
     /// <summary>Where each row starts; one more than there are rows, so the last is the table's height.</summary>
     private readonly double[] _tops;
@@ -25,12 +23,9 @@ internal sealed class ReplyTableLayout
     {
         _line = measure.Line();
         _wanted = new double[columns];
-        _isUneven = new bool[columns];
         for (int column = 0; column < columns; column++)
         {
-            Size text = measure.Column(column);
-            _wanted[column] = Math.Ceiling(text.Width) + (2 * Metrics.ReplyTable.CellPaddingHorizontal);
-            _isUneven[column] = text.Height > (rows * _line) + 1;
+            _wanted[column] = Math.Ceiling(measure.WidthOf(column)) + (2 * Metrics.ReplyTable.CellPaddingHorizontal);
         }
 
         _tops = new double[rows + 1];
@@ -55,7 +50,7 @@ internal sealed class ReplyTableLayout
 
     public double HeightOf(int row) => _tops[row + 1] - _tops[row];
 
-    /// <summary>Lays the table out in <paramref name="room"/>. Only a column that is narrower than its text, or uneven, is measured again.</summary>
+    /// <summary>Lays the table out in <paramref name="room"/>. Every row's height is measured, as a line of another script or an emoji is higher than one of words.</summary>
     public void Fit(double room, ICellMeasure measure)
     {
         if (room == Room)
@@ -68,8 +63,7 @@ internal sealed class ReplyTableLayout
         Width = Widths.Sum();
         IReadOnlyList<double>[] heights =
         [
-            .. Enumerable.Range(0, Widths.Count).Where(column => Widths[column] < _wanted[column] || _isUneven[column])
-                .Select(column => measure.Heights(column, Widths[column] - (2 * Metrics.ReplyTable.CellPaddingHorizontal))),
+            .. Enumerable.Range(0, Widths.Count).Select(column => measure.Heights(column, Widths[column] - (2 * Metrics.ReplyTable.CellPaddingHorizontal))),
         ];
         for (int row = 0; row < Rows; row++)
         {
@@ -127,8 +121,8 @@ internal interface ICellMeasure
     /// <summary>The height of one line with every kind of text on it.</summary>
     double Line();
 
-    /// <summary>The size of a column's cells, the header's too, each on a line of its own.</summary>
-    Size Column(int column);
+    /// <summary>The width of a column's widest cell, the header's too, with none of them wrapped.</summary>
+    double WidthOf(int column);
 
     /// <summary>The height of each of a column's cells at a width, the header's first.</summary>
     IReadOnlyList<double> Heights(int column, double width);

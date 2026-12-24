@@ -167,6 +167,54 @@ public sealed class ReplyBlockViewTests : IDisposable
         view.OfType<Label>().Where(label => label.IsVisible).Select(TextOf).ShouldBe(["x"]);
     }
 
+    [Theory]
+    [InlineData(1, TextStyles.ReplyHeading1, SemanticHeadingLevel.Level1)]
+    [InlineData(2, TextStyles.ReplyHeading2, SemanticHeadingLevel.Level2)]
+    [InlineData(3, TextStyles.ThreadHeading, SemanticHeadingLevel.Level3)]
+    [InlineData(6, TextStyles.ThreadHeading, SemanticHeadingLevel.Level6)]
+    public void A_heading_has_the_size_and_the_level_the_reply_gave_it(int level, string style, SemanticHeadingLevel said)
+    {
+        ReplyBlockView view = Shown(Heading(level));
+
+        TextIn(view).ShouldSatisfyAllConditions(
+            _ => StyleOf(view).ShouldBe(style),
+            text => SemanticProperties.GetHeadingLevel(text).ShouldBe(said),
+            text => text.FormattedText!.Spans.Single(span => span.Text == "code").FontSize.ShouldBe(Metrics.Reply.CodeSizeInHeading(level)));
+    }
+
+    /// <summary>A view used again must not say or draw the last heading's level while the next one streams.</summary>
+    [Fact]
+    public void A_heading_still_open_has_no_level_and_the_size_of_the_thread()
+    {
+        ReplyBlockView view = Shown(Heading(1));
+
+        Show(view, new AgentBlockRow(2, 1, TextBlockKind.Heading));
+
+        StyleOf(view).ShouldBe(TextStyles.ThreadHeading);
+        SemanticProperties.GetHeadingLevel(TextIn(view)).ShouldBe(SemanticHeadingLevel.None);
+    }
+
+    /// <summary>D-24: an address or a path longer than the thread is wide wraps inside itself, with no hyphen of ours in it.</summary>
+    [Theory]
+    [InlineData(TextBlockKind.Paragraph)]
+    [InlineData(TextBlockKind.ListItem)]
+    [InlineData(TextBlockKind.Code)]
+    public void A_long_word_wraps_inside_itself_and_gains_no_hyphen(TextBlockKind kind)
+    {
+        Label text = TextIn(Shown(new TextBlock(kind, [new TextSpan(new string('a', 500))])));
+
+        text.LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
+        text.StyleClass.ShouldContain(ControlClasses.NoHyphens);
+    }
+
+    [Fact]
+    public void Emphasis_is_in_italics_and_nothing_else_is()
+    {
+        Label label = TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("a", SpanStyle.Emphasis), new TextSpan("b", SpanStyle.Strong), new TextSpan("c")])));
+
+        label.FormattedText!.Spans.Select(span => span.FontAttributes.HasFlag(FontAttributes.Italic)).ShouldBe([true, false, false]);
+    }
+
     /// <summary>AC-9a: what a card and a button have, no form of a reply has.</summary>
     [Theory]
     [InlineData(TextBlockKind.Paragraph)]
@@ -252,7 +300,69 @@ public sealed class ReplyBlockViewTests : IDisposable
 
         Label[] labels = [.. ((IVisualTreeElement)view.Table!).GetVisualTreeDescendants().OfType<Label>()];
         labels.Length.ShouldBeGreaterThan(4);
+        view.Table!.ShownRows.ShouldBeEmpty();
+        view.OfType<ReplyTableFrame>().Single().ShouldSatisfyAllConditions(frame => SemanticProperties.GetDescription(frame).ShouldBeEmpty());
         labels.ShouldAllBe(label => TextOf(label).Length == 0 && SemanticProperties.GetDescription(label) == null);
+    }
+
+    /// <summary>D-22: a table is worked out once for its row, whichever view shows it, and no label that measured keeps its text.</summary>
+    [Fact]
+    public void A_table_that_comes_back_is_not_worked_out_again()
+    {
+        AgentBlockRow row = new(2, 0, Table());
+        Show(new ReplyBlockView(TextBlockKind.Table), row);
+        ReplyTableLayout layout = row.TableLayout.ShouldNotBeNull();
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
+
+        row.TableLayout.ShouldBeSameAs(layout);
+        view.ShowPart(0, 5000);
+        view.Table!.OfType<Label>().Where(label => !label.IsVisible).ShouldAllBe(label => TextOf(label).Length == 0);
+    }
+
+    /// <summary>AC-14: what measures is no part of the table for a screen reader.</summary>
+    [Fact]
+    public void Only_a_tables_cells_are_shown()
+    {
+        ReplyBlockView view = Shown(Table());
+        view.ShowPart(0, 5000);
+
+        view.Table!.OfType<Label>().Where(label => label.IsVisible).ShouldBe([.. view.Table!.CellsOf(0), .. view.Table.CellsOf(1)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void A_centred_column_is_centred()
+    {
+        TextTable table = new([ColumnAlignment.Center, ColumnAlignment.Left], [Cell("a"), Cell("b")], [[Cell("c"), Cell("d")]]);
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Table, [new TextSpan("source")]) { Table = table });
+        view.ShowPart(0, 5000);
+
+        view.Table!.CellsOf(1).Select(cell => cell.HorizontalTextAlignment).ShouldBe([TextAlignment.Center, TextAlignment.Start]);
+    }
+
+    [Fact]
+    public void Only_a_wide_table_has_room_under_it_for_its_bar()
+    {
+        AgentBlockRow wide = new(2, 0, WideTable());
+        AgentBlockRow narrow = new(2, 1, Table());
+        double gap = TranscriptRowTemplate.GapUnder(TextBlockKind.Table);
+
+        Show(new ReplyBlockView(TextBlockKind.Table), wide).Frame.Height.ShouldBe(wide.TableLayout!.Height + Metrics.ReplyTable.BarRoom + gap);
+        Show(new ReplyBlockView(TextBlockKind.Table), narrow).Frame.Height.ShouldBe(narrow.TableLayout!.Height + gap);
+    }
+
+    /// <summary>A view used again for another table starts at that table's left.</summary>
+    [Fact]
+    public void The_next_table_starts_at_its_left()
+    {
+        ReplyBlockView view = Shown(WideTable());
+        ScrollView scroller = (ScrollView)view.OfType<ReplyTableFrame>().Single().Content!;
+        ((IScrollViewController)scroller).SetScrolledPosition(300, 0);
+        List<double> asked = [];
+        ((IScrollViewController)scroller).ScrollToRequested += (_, args) => asked.Add(args.ScrollX);
+
+        Show(view, new AgentBlockRow(2, 1, WideTable()));
+
+        asked.ShouldBe([0]);
     }
 
     [Fact]
@@ -318,6 +428,19 @@ public sealed class ReplyBlockViewTests : IDisposable
     private static TextBlock Paragraph(string text, params TextContainer[] within) => new(TextBlockKind.Paragraph, [new TextSpan(text)]) { Within = within };
 
     private static TextBlock ListItem(string marker, params TextContainer[] within) => new(TextBlockKind.ListItem, [new TextSpan("words")], Marker: marker) { Within = within };
+
+    private static TextBlock Heading(int level) => new(TextBlockKind.Heading, [new TextSpan("Words and "), new TextSpan("code", SpanStyle.Code)], Level: level);
+
+    /// <summary>Which of the thread's styles the block's text follows.</summary>
+    private static string StyleOf(ReplyBlockView view)
+    {
+        foreach (string name in new[] { TextStyles.ReplyHeading1, TextStyles.ReplyHeading2, TextStyles.ThreadHeading })
+        {
+            view.Resources[name] = new Style(typeof(Label));
+        }
+
+        return view.Resources.Single(resource => ReferenceEquals(resource.Value, TextIn(view).Style)).Key;
+    }
 
     private static TableCell Cell(string text) => new([new TextSpan(text)]);
 

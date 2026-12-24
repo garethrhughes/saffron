@@ -129,6 +129,59 @@ public sealed class VirtualListPlaceTests
         view.Part.Value.Bottom.ShouldBeInRange(3200, 3200 + SomeMore);
     }
 
+    /// <summary>
+    /// Feature 0041: a row not measured yet counts as a line or two, so forty tall tables seemed to be in view as a thread opened, and all were measured
+    /// at once. Rows are measured outwards from where the view is and no further than it is full.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_list_of_tall_rows_measures_only_those_it_needs(bool followsTail)
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 80).Select(_ => new Tall(1000)));
+        List<Action> posted = [];
+        List<double> asked = [];
+        List<int> measured = [];
+        VirtualList list = new() { RowTemplate = new TallRows(), RowEstimate = 60, FollowsTail = followsTail, Source = rows, Post = posted.Add };
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+        list.RowMeasured += measured.Add;
+
+        ((IView)list).Arrange(new Rect(0, 0, 400, 900));
+        if (followsTail)
+        {
+            // What the platform still shows until the scroll lands, at the top, and the end it is going to.
+            measured.Order().ShouldBe([0, 1, 78, 79]);
+            Run(posted);
+            asked[^1].ShouldBe(list.Extent - 900);
+            ((IScrollViewController)list).SetScrolledPosition(0, asked[^1]);
+        }
+
+        measured.Count.ShouldBe(followsTail ? 4 : 2, "nothing is measured as the scroll lands");
+        measured.Clear();
+        ((IScrollViewController)list).SetScrolledPosition(0, 2500);
+        Run(posted);
+
+        // In the middle of rows not measured yet: the ones above and below the view's top, no others.
+        measured.Count.ShouldBeInRange(1, 4);
+        measured.ShouldBeUnique();
+    }
+
+    /// <summary>A template that can say how high a row will be, without a view of it, is asked before the row is measured.</summary>
+    [Fact]
+    public void A_row_is_as_high_as_its_template_guesses_until_it_is_measured()
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 80).Select(_ => new Tall(1000)));
+        VirtualList list = new() { RowTemplate = new TallRows { Guess = 990 }, RowEstimate = 60, FollowsTail = false, Source = rows };
+
+        ((IView)list).Arrange(new Rect(0, 0, 400, 900));
+
+        list.Extent.ShouldBe((2 * 1000) + (78 * 990));
+        rows.Add(new Tall(1000));
+        list.Extent.ShouldBe((2 * 1000) + (79 * 990));
+    }
+
     private const double SomeMore = 1000;
 
     private sealed record Tall(double Height)
@@ -140,7 +193,11 @@ public sealed class VirtualListPlaceTests
 
     private sealed class TallRows : IVirtualRowTemplate
     {
+        public double? Guess { get; init; }
+
         public object KeyOf(object row) => "tall";
+
+        public double? GuessHeight(object row) => Guess;
 
         public View Create(object key) => new TallView();
     }

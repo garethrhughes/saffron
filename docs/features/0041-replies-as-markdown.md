@@ -221,8 +221,8 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 - **D-20** A list that follows its end works from the end, not from its anchor: as a reply streamed, closed rows were measured again (issue #90).
 - **D-21** A table is measured whole and drawn in part. A view for each cell took 0.6 s for 1,000 cells, so only rows near what is shown have
   views, which are used again. `VirtualList` tells a row that asks for it (`IPartlyShown`) which part that is; no other row is told anything.
-- **D-22** Each column is measured as one text, and once more, still as one text, where it is narrower than its text or holds something higher than a
-  line: Pango says where each line of it starts. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
+- **D-22** Each column is measured as one text, for its width and once more for its rows' heights: Pango says where each line of it starts. Every
+  column is, as a line of a tall script (Tibetan, Thai) was lost among a long column's others and its row came out too low. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
   first wraps a label as narrow as it can be, which doubled the time.
 - **D-23** Cells are no stops. They take the focus from a press, which copying needs, and lose it as it leaves. The table's scroller is the same,
   as GTK makes one a stop of its own.
@@ -231,6 +231,14 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   is never measured again. An open block doesn't say yet whether it is inside the item, so it has the gap unless it is an item too.
 - **D-26** The bar under a wide table is GTK's own, not drawn over the table, so that it is there without the pointer. The scroller has none for up and
   down, so the wheel can never stop in it.
+- **D-27** A wheel that turns up or down over a wide table's bar moves the thread. GTK's bar took it for its own way, sideways, and stopped the thread
+  at the table's end. Its own wheel controller is off, so the scroller round it decides, as it does over the cells: a tilt or Shift is the table's.
+- **D-28** `VirtualList` measures outwards from where the view is, the end or the reader's row, and looks up after each row what is still near it. Before,
+  every row that a 60 px guess put in view was measured, seventeen tables for one that fills the window. A table says how high it will be, about, from its
+  number of rows. While a scroll is on its way the rows at the old place are drawn too, so opening a thread at its end measures its top as well.
+- **D-29** A view used again asks for its place among the others (`SiblingOrder`), rows of the thread and of a table alike: a screen reader takes them in the
+  widgets' order. The labels that only measure are not shown, so they are in no tree.
+- A heading's level is known as it closes. Until then it has the thread's heading size and no level, whatever its view showed before.
 - An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had, a
   table's cells and their descriptions included.
 
@@ -238,13 +246,17 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 
 | What | Time |
 |---|---|
-| 995 ordinary cells, 12 characters each, a third of them code | 18 ms |
-| 995 cells of 30 characters, every one styled: at both of AC-7's limits, the worst | 131 to 135 ms |
-| 980 of the same in 20 columns, which wrap | 73 ms |
-| 300 cells of 100 characters, and 400 of 75, every one styled and wrapped | 66 ms and 47 ms |
+| 995 ordinary cells, 12 characters each, one in three code | 103 ms (80 ms before every column's rows were measured) |
+| 995 cells of 30 characters, every one styled: at both of AC-7's limits, the worst | 138 to 142 ms (135 to 138 ms before) |
+| 980 of the same in 20 columns, which wrap | 124 ms |
+| 300 cells of 100 characters, every one styled and wrapped | 78 to 81 ms |
 | 995 cells of 60 characters, twice the limit | 153 ms, once: beyond this it is the number of styled cells that costs, not their text |
 | Before each column was measured in one go: 996 cells of 100 characters, styled and wrapped | 340 ms (790 ms one by one through GTK) |
+| Opening a thread of 40 tables, 294 styled cells each: longest stall | 660 to 680 ms (1.3 s before D-28); about half of it makes the first cells' views |
+| Switching back to it, its tables measured again as their rows are new | 100 to 135 ms (580 to 690 ms before) |
+| The same with 40 plain tables of 24 rows and 4 columns, opened | 280 to 320 ms (350 to 390 ms before) |
+| The same with 40 pairs of short paragraphs, opened | 150 ms, before and after |
 | `check-slice1.sh`'s performance step, 5,000 items at 100 tokens a second | p95 5.3 to 6.9 ms, longest 32 ms, no closed row measured again |
 | The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.9 ms, longest 41 ms, no closed row measured again |
 
-The step now runs both. Its rule that every added row was measured once leaves out the last one, which may still be open.
+The step now runs both. Its rule that every added row was measured once leaves out the last one only when the app says it is still open.

@@ -49,6 +49,7 @@ public static class Gtk4Backend
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
         SelectableLabelHandler.Register(); // a very long text is not selectable
+        ReusedViewsAreReadOutOfOrder.Register(); // feature 0041: a list's rows and a table's cells, for a screen reader
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24
