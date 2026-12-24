@@ -227,6 +227,8 @@ public static class Metrics
         /// <summary>The frame's space over a second heading in the list.</summary>
         public const double LeftoversMarginTop = 14;
 
+        /// <summary>The page's title: 21 px at 1.3 is 27.3, whole here, so that all that is under the header stands on whole pixels (the Linux platform's gap 31).</summary>
+        public const double TitleHeight = 27;
         public const double DetailPaddingVertical = 20;
         public const double DetailPaddingHorizontal = 24;
         public const double DetailGap = 18;

@@ -50,13 +50,12 @@
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
         <Grid Grid.Row="0" d:DesignId.Id="header:connections" Padding="{x:Static d:Metrics+Providers.HeaderPadding}" ColumnDefinitions="*,Auto"
               ColumnSpacing="{x:Static d:Metrics+Connections.HeaderGap}">
-            <!-- Whole, and the notices too: what is under them is then drawn on whole pixels (the Linux platform's gap 31). -->
-            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
-                <Label d:DesignId.Id="h1:Connections" Text="{Binding Title}" Style="{StaticResource Text.PageTitle}"
+            <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
+                <Label d:DesignId.Id="h1:Connections" Text="{Binding Title}" Style="{StaticResource Text.PageTitle}" HeightRequest="{x:Static d:Metrics+Connections.TitleHeight}"
                        TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level1" />
                 <Label d:DesignId.Id="p:subtitle" Text="{x:Static s:ConnectionSentences.Subtitle}" Style="{StaticResource Text.BodyWrap}"
                        TextColor="{DynamicResource Color.TextSecondary}" />
-            </c:WholePixelColumn>
+            </VerticalStackLayout>
             <c:ContentButton Grid.Column="1" x:Name="AddButton" Variant="Primary" d:DesignId.Id="button:Add connection" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static s:ConnectionSentences.AddConnection}"
                              IsEnabled="{Binding CanChange}" Command="{Binding OpenAddCommand}">
