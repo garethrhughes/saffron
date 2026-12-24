@@ -91,8 +91,13 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         _row = BindingContext as AgentBlockRow;
         if (_row is null)
         {
-            // Let go: a table's text and its layout belong to its row.
+            // Let go: the text, a table's layout and what a screen reader is told belong to the row.
             _table?.Show(null);
+            foreach (SelectableLabel label in new[] { _text, _marker, _info }.OfType<SelectableLabel>())
+            {
+                ReplyText.Clear(label);
+            }
+
             return;
         }
 

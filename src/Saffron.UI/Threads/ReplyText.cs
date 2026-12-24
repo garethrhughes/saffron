@@ -29,6 +29,14 @@ internal static class ReplyText
         label.FormattedText = formatted;
     }
 
+    /// <summary>Nothing of a reply is kept in a label that shows none of it.</summary>
+    public static void Clear(Label label)
+    {
+        label.FormattedText = null;
+        label.Text = string.Empty;
+        SemanticProperties.SetDescription(label, null);
+    }
+
     private static Span Run(TextSpan span, double codeSize)
     {
         Span run = new() { Text = span.Text };

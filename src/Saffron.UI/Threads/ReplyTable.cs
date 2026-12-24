@@ -69,7 +69,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         _layout.Fit(room, this);
         foreach (SelectableLabel measure in Measuring)
         {
-            Clear(measure);
+            ReplyText.Clear(measure);
         }
 
         _columnsShown.Clear();
@@ -257,22 +257,14 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         }
     }
 
-    private static void Clear(SelectableLabel label)
-    {
-        label.FormattedText = null;
-        label.Text = string.Empty;
-    }
-
     private void LetGo(int row)
     {
         _shown.Remove(row, out RowViews? views);
         views!.Line.IsVisible = false;
         foreach (SelectableLabel cell in views.Cells)
         {
-            // Nothing of a reply is kept in a view that shows none of it.
             cell.IsVisible = false;
-            Clear(cell);
-            SemanticProperties.SetDescription(cell, null);
+            ReplyText.Clear(cell);
         }
 
         (row == 0 ? _freeHeaders : _freeRows).Push(views);

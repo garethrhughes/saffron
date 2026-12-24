@@ -305,6 +305,34 @@ public sealed class ReplyBlockViewTests : IDisposable
         labels.ShouldAllBe(label => TextOf(label).Length == 0 && SemanticProperties.GetDescription(label) == null);
     }
 
+    /// <summary>The same for the labels of every other kind of block, closed or still open: words, marker, language, and what a task says of its box.</summary>
+    [Theory]
+    [InlineData(TextBlockKind.Paragraph)]
+    [InlineData(TextBlockKind.Heading)]
+    [InlineData(TextBlockKind.ListItem)]
+    [InlineData(TextBlockKind.Code)]
+    [InlineData(TextBlockKind.Table)]
+    public void A_view_let_go_keeps_nothing_of_its_block(TextBlockKind kind)
+    {
+        AgentBlockRow open = new(2, 1, kind);
+        open.Append("still streaming");
+        TextBlock closed = new(kind, [new TextSpan("plain "), new TextSpan("strong", SpanStyle.Strong)], Level: kind == TextBlockKind.Heading ? 1 : 0, Marker: "sh")
+        {
+            IsDone = kind == TextBlockKind.ListItem ? true : null,
+        };
+
+        foreach (AgentBlockRow row in new[] { new AgentBlockRow(2, 0, closed), open })
+        {
+            ReplyBlockView view = Show(new ReplyBlockView(kind), row);
+            Label[] labels = [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>()];
+            labels.ShouldContain(label => TextOf(label).Length > 0);
+
+            view.BindingContext = null;
+
+            labels.ShouldAllBe(label => TextOf(label).Length == 0 && string.IsNullOrEmpty(SemanticProperties.GetDescription(label)));
+        }
+    }
+
     /// <summary>D-22: a table is worked out once for its row, whichever view shows it, and no label that measured keeps its text.</summary>
     [Fact]
     public void A_table_that_comes_back_is_not_worked_out_again()
