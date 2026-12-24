@@ -423,7 +423,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 **A command line in Command**
 - **AC-35** A line that is understood is offered as its parts: the program, then each argument by its number, drawn as text from outside, and the settings by name. **Split it** puts the program into Command and the arguments into Arguments, one on each line,
   before what was typed there already. It adds nothing: the user still presses Add. **Put it back** gives the field the line as it was typed.
-- **AC-36** Add with a line in Command, understood or not, adds nothing, says why, and takes the keyboard to the offer or to the field. So a command with a space in it is accepted only when that file exists; one that doesn't exist yet can be written in the file by hand.
+- **AC-36** Add with a line in Command, understood or not, adds nothing, says why, and takes the keyboard to the offer or to the field. So a command with a space in it is accepted only when that file exists; one that doesn't exist yet can be written in the file by hand. The page says both: what to do with the line, and what to do when it is one program.
 
 **A setting**
 - **AC-37** Settings are looked for before the program of a line (also after `env` with no option), among its arguments, and in Arguments, where a whole line has to be one. As soon as one is recognised its text is out of the plain field and its value is in a
@@ -451,7 +451,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 **A program that wasn't found**
 - **AC-47** On the connection's page the reason shows the command that was looked for, drawn as text from outside. For a bare name it says that the program was looked for in the folders of the `PATH` Saffron was started with, which on a desktop can be other ones than in a terminal. That `PATH` isn't shown.
 - **AC-48** For a bare name of the user's own connection the engine looks, in this order, in `~/.asdf/shims`, `~/.local/share/mise/shims`, `~/.volta/bin`, `~/.local/bin`, `~/.cargo/bin` and `~/.bun/bin`. The list is fixed. A program there that can be run is offered by its full path, unless agents can write there.
-  Looking runs nothing. **Use this program** changes the command as the page's own Save does (AC-29): it starts nothing, and values that were entered wait for **Use the kept values**. The start then has every check it has today. It can still fail, as such a program can need others that aren't on the `PATH`.
+  Looking runs nothing. **Use this program** changes the command as the page's own Save does (AC-29): it starts nothing, and values that were entered wait for **Use the kept values**, which the page says right there, before the press and after it. The start then has every check it has today. It can still fail, as such a program can need others that aren't on the `PATH`.
 - **AC-49** The thread's line, what the agent is told and the log keep today's words, without the command. The command is in no announcement.
 
 **A plain setting that is there already**
@@ -461,6 +461,11 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 - **AC-52** The change is Saffron's and takes out only what the user saw, so the values kept for the connection before stay for it, as when a name is added. It is another way of running all the same: each tool on Allow asks once, and an allowed folder has to be allowed again (AC-29). The server ends and isn't started by itself.
 - **AC-53** After it the page says that the old value was in a plain file, and could be seen by any program on this computer while the server ran, so it should be replaced at the service it is for, and the new one entered here. That stands there until the value is replaced or the page is left.
 - **AC-54** For a project's connection the page says the same of its plain settings and that Saffron doesn't change the project's file. There is no button.
+
+**A connection's own page**
+- **AC-58** Command and Arguments of the user's own connection recognise the same, in the same way (AC-31 to AC-42), and Save stands where Add does: with a line that isn't split or a setting without an answer it writes nothing. An argument the file has already
+  isn't asked about: that is AC-50's. A setting whose name the connection has already can't be kept in its place: the page says to press Replace at that value. Save carries the new values with the command, in AC-44's order but for the start, and all or nothing (AC-45): after a refusal the file, the values it had and what was typed as the command are as before, and the new values are asked for again.
+  The new values are for the new command. The ones it had wait for **Use the kept values**, tools on Allow ask once and folders go, as with every changed command (AC-29). Cancel, another connection and leaving the page empty the new values.
 
 **Everywhere**
 - **AC-55** What was typed or pasted is in no log, exception, crash record, dump of the page's types (`ToString`) or announcement: an announcement says what happened in Saffron's words only, without a name, a word or the sign. The masked field's own reading is as today.
@@ -473,14 +478,14 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 | | |
 |---|---|
-| DQ-345 | "This is a whole command line. Saffron needs the program and its arguments apart." · Split it · Put it back · "Split the command line first, or put it back and change it." |
+| DQ-345 | "This is a whole command line. Saffron needs the program and its arguments apart." · Split it · Put it back · "Split the command line first, or put it back and change it." · "Saffron can't use this as it is. Enter the program alone and put its arguments under Arguments. If it is one program with a space in its path, that file isn't there: install it first, or write the connection in the file by hand." |
 | DQ-346 | "Saffron can't split this line: it has a sign that only a shell understands:" and the sign · "…: a quote isn't closed." · "…: an argument is empty or has a line break. That can be written in the file by hand." |
 | DQ-347 | "TOKEN looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain." · Keep it in the keychain · Leave it as an argument · Take it out · "The quotes around it are left out." · "Choose first what to do with each setting." |
 | DQ-348 | "This line sets a name that can change how programs load or whom they talk to. Saffron gives a server no value of that name. Take it out of the line." |
 | DQ-349 | "The connection wasn't added, and no value was kept. Enter the values again." · "The connection wasn't added. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses." · "There are two values of one name. Take one out." · "The values were emptied when you left the form. Enter them again." |
 | DQ-350 | "Looked for:" and the command · "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal." |
-| DQ-351 | "There is a program of that name here:" and its path · Use this program |
-| DQ-352 | "1 argument looks like a setting. It is in your connections file as plain text:" · Move it to the keychain · "There is a value of this name already." · for a project: "It is in the project's file as plain text, where everyone who has the project can read it. Saffron doesn't change that file." |
+| DQ-351 | "There is a program of that name here:" and its path · Use this program · "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started." |
+| DQ-352 | "1 argument looks like a setting. It is in your connections file as plain text:" · Move it to the keychain · "There is a value of this name already. To change it, press Replace there." · for a project: "It is in the project's file as plain text, where everyone who has the project can read it. Saffron doesn't change that file." |
 | DQ-353 | "TOKEN is in the keychain now. Its old value was in a plain file, and other programs could read it. Replace it at the service it is for, then enter the new one here." |
 
 ### Decided here
@@ -499,7 +504,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 ### Where it goes, and tests
 
-Contracts: `AddAsync` takes the values; new are the question about a program's length, the move of one argument, and on a row the program looked for, the one that could be used and the plain settings. Core: the order of AC-44 and AC-51 beside `KeepNewAsync`. `Saffron.Mcp`: the fixed list beside `CommandPath`.
+Contracts: `AddAsync` and `SetCommandAsync` take the values; new are the question about a program's length, the move of one argument, and on a row the program looked for, the one that could be used and the plain settings. Core: the order of AC-44 and AC-51 beside `KeepNewAsync`. `Saffron.Mcp`: the fixed list beside `CommandPath`.
 UI: a pure splitter, and one row for a value in the form. No migration, no new package.
 
 Each criterion has a test. Besides those: a canary value in every path, looked for in the log, the announcements, the exceptions and the files; a failure put in at each step of AC-44 and AC-51, with the keychain, the file and the list of kept values looked at after it; the splitter against `sh` itself for lines it understands, and never a split for one it doesn't;
@@ -507,11 +512,9 @@ the drive pastes `npx`-like lines and a key at both sizes, looks for the key in 
 
 **Privacy.** The screening stays as it is. PIA [0007](../privacy/0007-connections.md) gets, with the build, that a value can be entered in the Add form, and that a plain setting stays in `connections.yml` when the user leaves it there.
 
-### Questions, before the build
+### Answered before the build
 
-1. **The same on a connection's own page?** Its Command and Arguments can be changed there, and a key pasted into them is saved in plain text as well; only AC-50 would say so afterwards. The issue and the task name the Add form. Proposed: the same recognising there, before Save.
-2. **A path with a space that doesn't exist yet** is accepted today and fails at the start. AC-36 refuses it. Proposed as written.
-3. **Use this program leaves entered values waiting** for one more press (AC-48), as every changed command does. Proposed as written: another program gets a key only by a word of its own.
+By the coordinating session, 2026-12-24, each as proposed: a connection's own page recognises the same (AC-58); a path with a space that doesn't exist is refused, with words that say what to do (AC-36); **Use this program** leaves entered values waiting, and says so there (AC-48).
 
 ## Provisional words, for the designer
 
