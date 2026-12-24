@@ -583,10 +583,11 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         _ui.Run(() => _page.ShowsNone).ShouldBeTrue();
 
         _ui.Post(_page.Hide);
+        _settings.Publish(With(Waiting(Asked("d2"))));
         _ui.Post(_page.Show);
 
         await _ui.Until(() => _page.ShowsFile);
-        File.ProjectId.ShouldBe("p1");
+        (File.ProjectId, File.Group.Version, File.IsWithheld).ShouldBe(("p1", "d2", false), "the page is opened anew, and what was seen before is forgotten");
     }
 
     [Fact]
