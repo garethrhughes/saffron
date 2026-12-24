@@ -175,6 +175,57 @@ public sealed class ThreadViewModelTests : IDisposable
         bool[] Ends(ThreadViewModel of, long seq) => _harness.Ui.Run(() => of.Rows.Rows.OfType<AgentBlockRow>().Where(row => row.Seq == seq).Select(row => row.EndsList).ToArray());
     }
 
+    /// <summary>What followed the list was read as a paragraph until its second line made it a table: the row that takes its place keeps the gap.</summary>
+    [Fact]
+    public void A_table_that_began_as_a_paragraph_keeps_the_gap_from_the_list_before_it()
+    {
+        ThreadViewModel thread = Streaming(out _);
+        TextBlock item = new(TextBlockKind.ListItem, [new TextSpan("x")], Marker: "\u2022") { Within = [TextContainer.ListItem] };
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockOpened(2, 1, TextBlockKind.ListItem), new BlockClosed(2, 1, item), new BlockOpened(2, 2, TextBlockKind.Paragraph))));
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 2, new TextBlock(TextBlockKind.Table, [new TextSpan("| a |")])))));
+
+        AgentBlockRow table = _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Last());
+        (table.Kind, table.EndsList).ShouldBe((TextBlockKind.Table, true));
+    }
+
+    [Fact]
+    public void A_reply_after_one_that_ended_in_a_list_is_not_what_ended_it()
+    {
+        ThreadViewModel thread = Streaming(out _);
+        TextBlock item = new(TextBlockKind.ListItem, [new TextSpan("x")], Marker: "\u2022") { Within = [TextContainer.ListItem] };
+        TextBlock words = new(TextBlockKind.Paragraph, [new TextSpan("y")]);
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockOpened(2, 1, TextBlockKind.ListItem), new BlockClosed(2, 1, item), new MessageClosed(2, WasInterrupted: false))));
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(3, [], IsStreaming: true, WasInterrupted: false)]), new BlockOpened(3, 0, TextBlockKind.Paragraph))));
+        bool open = _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Last().EndsList);
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(3, 0, words))));
+
+        AgentBlockRow last = _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Last());
+        (last.Seq, open, last.EndsList).ShouldBe((3, false, false));
+    }
+
+    /// <summary>D-31: a heading's level is known as it closes. One drawn larger gets a row of its own, and so a view made in that size, as when it is loaded.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(6, false)]
+    public void A_heading_that_closes_larger_than_it_streamed_gets_another_view(int level, bool isAnother)
+    {
+        ThreadViewModel thread = Streaming(out _);
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockOpened(2, 1, TextBlockKind.Heading), new TailTextAppended(2, 1, "Title"))));
+        object streamed = _harness.Ui.Run(() => thread.Rows[2]);
+        TextBlock heading = new(TextBlockKind.Heading, [new TextSpan("Title")], Level: level);
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 1, heading))));
+
+        AgentBlockRow closed = _harness.Ui.Run(() => (AgentBlockRow)thread.Rows[2]);
+        ReferenceEquals(closed, streamed).ShouldBe(!isAnother);
+        closed.Block.ShouldBeSameAs(heading);
+        TranscriptRowTemplate.Instance.KeyOf(closed).ShouldBe(TranscriptRowTemplate.Instance.KeyOf(new AgentBlockRow(5, 0, heading)));
+    }
+
     /// <summary>Feature 0041: Ctrl+C on a table reaches the clipboard from a row that streamed, one that took its place, and one opened with the thread.</summary>
     [Fact]
     public void Every_blocks_row_can_copy()

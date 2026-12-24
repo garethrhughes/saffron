@@ -95,6 +95,32 @@ public sealed class SelectableLabelTests
         all.Heights[4].ShouldBe(all.Heights[2], 1);
     }
 
+    /// <summary>Every label of a reply has a line height of its own, which Pango shares out over and under a line: equal lines are equally high, the first and the last too.</summary>
+    [Theory]
+    [InlineData("words")]
+    [InlineData("words that go on for more than one line of the column")]
+    [InlineData("\u0F56\u0F7C\u0F51\u0F0B\u0F61\u0F72\u0F42")]
+    public void Equal_lines_are_equally_high_at_the_line_height_of_the_thread(string line)
+    {
+        const double Width = 120;
+        // What the thread's 1.6 comes to: a factor of the font's own height, 1.3 of its size.
+        const double LineHeight = 1.6 / 1.3;
+        SelectableLabelHandler alone = Handler(Lines(1));
+        SelectableLabelHandler column = Handler(Lines(5));
+        LineHeightsRequest one = new(Width);
+        LineHeightsRequest all = new(Width);
+
+        alone.Invoke(LineHeightsRequest.Command, one);
+        column.Invoke(LineHeightsRequest.Command, all);
+
+        all.Heights!.Count.ShouldBe(5);
+        all.Heights.ShouldAllBe(height => height == all.Heights[0]);
+        all.Heights[0].ShouldBe(one.Heights!.Single(), 1);
+        all.Heights[0].ShouldBeGreaterThanOrEqualTo(alone.GetDesiredSize(Width, double.PositiveInfinity).Height - 1);
+
+        Label Lines(int count) => new() { LineBreakMode = LineBreakMode.CharacterWrap, LineHeight = LineHeight, Text = string.Join('\n', Enumerable.Repeat(line, count)) };
+    }
+
     /// <summary>A screen reader takes a layout's views in the order of their widgets: a view used again asks for its new place.</summary>
     [Fact]
     public void A_view_used_again_is_put_before_the_one_it_comes_before_now()

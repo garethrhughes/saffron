@@ -22,8 +22,14 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     /// <summary>The pool key of the tool row of a command (feature 0022) and of a connection's call (feature 0039): its view is a button, a file call's is not; off while it cannot open.</summary>
     private static readonly object CommandToolKey = new();
 
+    private static readonly object Heading1Key = new();
+    private static readonly object Heading2Key = new();
+
     public object KeyOf(object row) => row switch
     {
+        // Drawn larger than the thread's text: a view keeps the size it is made in (feature 0041, D-31).
+        AgentBlockRow { Kind: TextBlockKind.Heading, Block.Level: 1 } => Heading1Key,
+        AgentBlockRow { Kind: TextBlockKind.Heading, Block.Level: 2 } => Heading2Key,
         AgentBlockRow block => block.Kind,
         ToolCallRow { Kind: ToolKind.Command or ToolKind.Connection } => CommandToolKey,
         _ => row.GetType(),
@@ -32,6 +38,8 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     public View Create(object key) => key switch
     {
         TextBlockKind kind => new ReplyBlockView(kind),
+        _ when ReferenceEquals(key, Heading1Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading1),
+        _ when ReferenceEquals(key, Heading2Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading2),
         _ when ReferenceEquals(key, CommandToolKey) => new ToolRowView(opens: true),
         Type type when type == typeof(UserMessageRow) => new UserRowView(),
         Type type when type == typeof(RunErrorRow) => new ErrorRowView(),

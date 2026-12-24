@@ -92,15 +92,19 @@ public sealed class SelectableLabelHandler : LabelHandler
         {
             layout.SetWidth((int)(width * Pango.Constants.SCALE));
             layout.GetSize(out _, out int whole);
-            string text = layout.GetText();
-            List<double> tops = [0];
-            int at = 0;
-            for (int end = text.IndexOf('\n', StringComparison.Ordinal), from = 0; end >= 0; from = end + 1, end = text.IndexOf('\n', from))
+            byte[] text = Encoding.UTF8.GetBytes(layout.GetText());
+            List<double> tops = [];
+            Pango.LayoutIter line = layout.GetIter();
+            do
             {
-                at += Encoding.UTF8.GetByteCount(text.AsSpan(from, end + 1 - from));
-                layout.IndexToPos(at, out Pango.Rectangle place);
-                tops.Add(place.Y);
+                // The line's own top: what stands for a place in the text is lower, by half of what the line height adds.
+                if (line.GetIndex() is var at && (at == 0 || text[at - 1] == '\n'))
+                {
+                    line.GetLineYrange(out int top, out _);
+                    tops.Add(top);
+                }
             }
+            while (line.NextLine());
 
             tops.Add(whole);
             return [.. tops.Zip(tops.Skip(1), (top, next) => Math.Ceiling((next - top) / Pango.Constants.SCALE))];

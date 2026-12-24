@@ -547,11 +547,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     }
 
                     AgentBlockRow? before = closedIndex > 0 ? BlockBefore(closedIndex, closed.Seq) : null;
-                    if (closed.Block.Kind != closedRow.Kind)
+                    AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText };
+                    if (!TranscriptRowTemplate.Instance.KeyOf(other).Equals(TranscriptRowTemplate.Instance.KeyOf(closedRow)))
                     {
-                        // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
-                        // one kind, so the row is replaced.
-                        AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText };
+                        // It turned out to be another kind (a paragraph that was a table's header), or a heading drawn larger than
+                        // it streamed: a row's view is made for one, so the row is replaced.
                         Follow(before, other, closed.Block);
                         Rows.Replace(closedIndex, other);
                         if (closedIndex + 1 < Rows.Count && Rows[closedIndex + 1] is WritingRow dots)
@@ -1871,7 +1871,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         int after = IndexAfter(opened.Seq);
-        Follow(BlockBefore(after, opened.Seq), block, null);
         InsertRows(after, [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
     }
 

@@ -34,7 +34,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     private IReadOnlyList<TextContainer> _within = [];
     private AgentBlockRow? _row;
 
-    public ReplyBlockView(TextBlockKind kind)
+    /// <param name="headingStyle">
+    /// The text style of a heading, for good: GTK takes a font given to a label in use only after the row was measured, at its new line height and its old size.
+    /// </param>
+    public ReplyBlockView(TextBlockKind kind, string headingStyle = TextStyles.ThreadHeading)
     {
         _kind = kind;
         switch (kind)
@@ -66,7 +69,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         }
 
         // A table whose cells can't be had is its source, as code is.
-        _ = Styled(_text, kind is TextBlockKind.Code or TextBlockKind.Table ? TextStyles.Code : kind == TextBlockKind.Heading ? TextStyles.ThreadHeading : TextStyles.ThreadText, kind == TextBlockKind.Heading ? "Color.TitleInk" : "Color.TextPrimary");
+        _ = Styled(_text, kind is TextBlockKind.Code or TextBlockKind.Table ? TextStyles.Code : kind == TextBlockKind.Heading ? headingStyle : TextStyles.ThreadText, kind == TextBlockKind.Heading ? "Color.TitleInk" : "Color.TextPrimary");
         Add(_text);
     }
 
@@ -146,8 +149,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     {
         if (_kind == TextBlockKind.Heading)
         {
-            // Its level is known only as it closes: until then, a heading of the thread's own size and of no level.
-            _text.SetDynamicResource(StyleProperty, TextStyles.ThreadHeading);
+            // Its level is known only as it closes: until then, a heading of no level.
             SemanticProperties.SetHeadingLevel(_text, SemanticHeadingLevel.None);
         }
 
@@ -181,8 +183,6 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         switch (_kind)
         {
             case TextBlockKind.Heading:
-                string style = block.Level switch { 1 => TextStyles.ReplyHeading1, 2 => TextStyles.ReplyHeading2, _ => TextStyles.ThreadHeading };
-                _text.SetDynamicResource(StyleProperty, style);
                 SemanticProperties.SetHeadingLevel(_text, (SemanticHeadingLevel)block.Level);
                 ReplyText.Show(_text, block.Spans, Metrics.Reply.CodeSizeInHeading(block.Level));
                 break;

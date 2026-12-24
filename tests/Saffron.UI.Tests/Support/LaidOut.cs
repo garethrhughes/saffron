@@ -19,13 +19,17 @@ internal static class LaidOut
 
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
     /// <param name="focused">Told of each element that asks for the keyboard's focus.</param>
-    public static void Attach(View root, Action<VisualElement>? focused = null)
+    /// <param name="lineHeights">What the platform says of the lines of a label at a width (<see cref="LineHeightsRequest"/>); none where it can't say.</param>
+    public static void Attach(View root, Action<VisualElement>? focused = null, Func<Label, double, IReadOnlyList<double>>? lineHeights = null)
     {
         foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
         {
-            element.Handler ??= new StandInHandler { Focused = focused };
+            element.Handler ??= new StandInHandler { Focused = focused, LineHeights = lineHeights };
         }
     }
+
+    /// <summary>How often <paramref name="view"/> has told its platform that it is to be measured again.</summary>
+    public static int MeasuresAsked(View view) => ((StandInHandler)view.Handler!).MeasuresAsked;
 
     /// <summary>The views of <paramref name="layout"/> in the order a platform has them: as they were added, but for those that asked for another place.</summary>
     public static IReadOnlyList<View> ReadOrder(Layout layout)
@@ -58,6 +62,10 @@ internal static class LaidOut
     private sealed class StandInHandler : IViewHandler
     {
         public Action<VisualElement>? Focused { get; init; }
+
+        public Func<Label, double, IReadOnlyList<double>>? LineHeights { get; init; }
+
+        public int MeasuresAsked { get; private set; }
 
         public bool HasContainer { get; set; }
 
@@ -120,7 +128,17 @@ internal static class LaidOut
             // A view added to a layout that has a handler gets one, as a platform's layout handler gives it.
             if (args is Microsoft.Maui.Handlers.LayoutHandlerUpdate { View: View added })
             {
-                Attach(added, Focused);
+                Attach(added, Focused, LineHeights);
+            }
+
+            if (command == nameof(IView.InvalidateMeasure))
+            {
+                MeasuresAsked++;
+            }
+
+            if (command == LineHeightsRequest.Command && args is LineHeightsRequest lines)
+            {
+                lines.Heights = LineHeights?.Invoke((Label)VirtualView!, lines.Width);
             }
 
             if (command == SiblingOrder.Command && args is SiblingOrder place)

@@ -122,6 +122,19 @@ public sealed class ReplyBlockViewTests : IDisposable
         TextIn(view).Frame.Y.ShouldBe(0);
     }
 
+    /// <summary>An open block is taken to end the list; that it goes on is known as it closes, when the row is on screen.</summary>
+    [Fact]
+    public void A_row_on_screen_is_measured_again_when_its_list_turns_out_to_go_on()
+    {
+        AgentBlockRow row = new(2, 1, Paragraph("q")) { EndsList = true };
+        ReplyBlockView view = Show(ViewFor(row), row);
+        int asked = LaidOut.MeasuresAsked(view);
+
+        row.EndsList = false;
+
+        LaidOut.MeasuresAsked(view).ShouldBe(asked + 1);
+    }
+
     [Fact]
     public void A_table_after_a_list_shows_the_rows_that_are_in_view()
     {
@@ -186,12 +199,36 @@ public sealed class ReplyBlockViewTests : IDisposable
     [Fact]
     public void A_heading_still_open_has_no_level_and_the_size_of_the_thread()
     {
-        ReplyBlockView view = Shown(Heading(1));
+        AgentBlockRow open = new(2, 1, TextBlockKind.Heading);
+        TranscriptRowTemplate.Instance.KeyOf(open).ShouldBe(TranscriptRowTemplate.Instance.KeyOf(new AgentBlockRow(2, 0, Heading(3))));
+        ReplyBlockView view = Shown(Heading(3));
 
-        Show(view, new AgentBlockRow(2, 1, TextBlockKind.Heading));
+        Show(view, open);
 
         StyleOf(view).ShouldBe(TextStyles.ThreadHeading);
         SemanticProperties.GetHeadingLevel(TextIn(view)).ShouldBe(SemanticHeadingLevel.None);
+    }
+
+    /// <summary>
+    /// D-31: a label given another style is measured at its new line height with its old font, so a view has one style from the start: it is used again only for
+    /// rows of the same one.
+    /// </summary>
+    [Fact]
+    public void A_headings_view_is_made_in_its_size_and_never_changes_it()
+    {
+        AgentBlockRow[] rows = [new(2, 9, TextBlockKind.Heading), .. Enumerable.Range(1, 6).Select(level => new AgentBlockRow(2, level, Heading(level)))];
+        string[] expected = [TextStyles.ThreadHeading, TextStyles.ReplyHeading1, TextStyles.ReplyHeading2, .. Enumerable.Repeat(TextStyles.ThreadHeading, 4)];
+
+        for (int index = 0; index < rows.Length; index++)
+        {
+            ReplyBlockView view = ViewFor(rows[index]);
+            StyleOf(view).ShouldBe(expected[index]);
+            object key = TranscriptRowTemplate.Instance.KeyOf(rows[index]);
+            foreach (AgentBlockRow row in rows.Where(row => TranscriptRowTemplate.Instance.KeyOf(row).Equals(key)))
+            {
+                StyleOf(Show(view, row)).ShouldBe(expected[index]);
+            }
+        }
     }
 
     /// <summary>D-24: an address or a path longer than the thread is wide wraps inside itself, with no hyphen of ours in it.</summary>
@@ -331,6 +368,58 @@ public sealed class ReplyBlockViewTests : IDisposable
 
             labels.ShouldAllBe(label => TextOf(label).Length == 0 && string.IsNullOrEmpty(SemanticProperties.GetDescription(label)));
         }
+    }
+
+    /// <summary>A view used again measures the next table's words, not what is left of the last one's; the same for a table in a room of another width.</summary>
+    [Fact]
+    public void The_next_table_and_the_next_width_are_measured_from_their_own_words()
+    {
+        TextBlock first = TableOf(3, "a", new string('b', 30));
+        TextBlock second = TableOf(3, new string('c', 200), "d");
+        AgentBlockRow alone = new(2, 0, second);
+        Show(ViewFor(alone), alone);
+        AgentBlockRow after = new(2, 1, second);
+        ReplyBlockView view = Shown(first);
+
+        Show(view, after);
+
+        HeightsOf(after).ShouldBe(HeightsOf(alone));
+        after.TableLayout!.Widths.ShouldBe(alone.TableLayout!.Widths);
+
+        LayOut(view, Width / 2);
+        AgentBlockRow narrow = new(2, 2, second);
+        ReplyBlockView other = ViewFor(narrow);
+        other.BindingContext = narrow;
+        LayOut(other, Width / 2);
+        HeightsOf(after).ShouldBe(HeightsOf(narrow));
+        after.TableLayout.Widths.ShouldBe(narrow.TableLayout!.Widths);
+        after.TableLayout.Height.ShouldBeGreaterThan(alone.TableLayout.Height);
+    }
+
+    /// <summary>A column is measured as one text: the platform says how high each line is, and the rows are as high as that.</summary>
+    [Fact]
+    public void A_tables_rows_are_as_high_as_the_platform_says_their_lines_are()
+    {
+        AgentBlockRow row = new(2, 0, LongTable(4));
+        ReplyBlockView view = ViewFor(row);
+        LaidOut.Attach(view, lineHeights: (_, _) => [20, 50, 20, 30]);
+
+        Show(view, row);
+
+        HeightsOf(row).ShouldBe([LaidOut.LineHeight + Extra, 20 + Extra, 50 + Extra, 20 + Extra, 30 + Extra]);
+    }
+
+    /// <summary>A cell with a break of its own is more than one line of its column, so whose line is whose isn't known: each cell is measured by itself.</summary>
+    [Fact]
+    public void Heights_that_dont_match_the_rows_are_not_used()
+    {
+        AgentBlockRow row = new(2, 0, TableOf(3, "one\ntwo"));
+        ReplyBlockView view = ViewFor(row);
+        LaidOut.Attach(view, lineHeights: (label, _) => [.. Enumerable.Repeat(90d, TextOf(label).Split('\n').Length)]);
+
+        Show(view, row);
+
+        HeightsOf(row).ShouldBe([LaidOut.LineHeight + Extra, .. Enumerable.Repeat((2 * LaidOut.LineHeight) + Extra, 3)]);
     }
 
     /// <summary>D-22: a table is worked out once for its row, whichever view shows it, and no label that measured keeps its text.</summary>
@@ -515,7 +604,24 @@ public sealed class ReplyBlockViewTests : IDisposable
         Table = new TextTable([ColumnAlignment.None], [Cell("Name")], [.. Enumerable.Range(1, rows).Select(row => (IReadOnlyList<TableCell>)[Cell($"row {row}")])]),
     };
 
-    private static ReplyBlockView Shown(TextBlock block) => Show(new ReplyBlockView(block.Kind), new AgentBlockRow(2, 0, block));
+    private static ReplyBlockView Shown(TextBlock block)
+    {
+        AgentBlockRow row = new(2, 0, block);
+        return Show(ViewFor(row), row);
+    }
+
+    /// <summary>The view the thread makes for a row, or one it uses again.</summary>
+    private static ReplyBlockView ViewFor(AgentBlockRow row) => (ReplyBlockView)TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+
+    /// <summary>What a row of a table has over the height of its words.</summary>
+    private const double Extra = (2 * Metrics.ReplyTable.CellPaddingVertical) + Metrics.ReplyTable.Line;
+
+    private static double[] HeightsOf(AgentBlockRow table) => [.. Enumerable.Range(0, table.Block!.Table!.Rows.Count + 1).Select(table.TableLayout!.HeightOf)];
+
+    private static TextBlock TableOf(int rows, params string[] cells) => new(TextBlockKind.Table, [new TextSpan("source")])
+    {
+        Table = new TextTable([.. cells.Select(_ => ColumnAlignment.None)], [.. cells.Select(_ => Cell("h"))], [.. Enumerable.Repeat((IReadOnlyList<TableCell>)[.. cells.Select(Cell)], rows)]),
+    };
 
     private static ReplyBlockView Show(ReplyBlockView view, AgentBlockRow row)
     {
@@ -524,11 +630,11 @@ public sealed class ReplyBlockViewTests : IDisposable
         return view;
     }
 
-    private static void LayOut(ReplyBlockView view)
+    private static void LayOut(ReplyBlockView view, double width = Width)
     {
         LaidOut.Attach(view);
-        double height = ((IView)view).Measure(Width, double.PositiveInfinity).Height;
-        ((IView)view).Arrange(new Rect(0, 0, Width, height));
+        double height = ((IView)view).Measure(width, double.PositiveInfinity).Height;
+        ((IView)view).Arrange(new Rect(0, 0, width, height));
     }
 
     private static Label TextIn(ReplyBlockView view) => view.OfType<Label>().Last();

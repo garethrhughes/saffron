@@ -221,7 +221,8 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 - **D-20** A list that follows its end works from the end, not from its anchor: as a reply streamed, closed rows were measured again (issue #90).
 - **D-21** A table is measured whole and drawn in part. A view for each cell took 0.6 s for 1,000 cells, so only rows near what is shown have
   views, which are used again. `VirtualList` tells a row that asks for it (`IPartlyShown`) which part that is; no other row is told anything.
-- **D-22** Each column is measured as one text, for its width and once more for its rows' heights: Pango says where each line of it starts. Every
+- **D-22** Each column is measured as one text, for its width and once more for its rows' heights: Pango says where each line of it starts,
+  the top of the line itself, as the line height goes half over the words. Every
   column is, as a line of a tall script (Tibetan, Thai) was lost among a long column's others and its row came out too low. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
   first wraps a label as narrow as it can be, which doubled the time.
 - **D-23** Cells are no stops. They take the focus from a press, which copying needs, and lose it as it leaves. The table's scroller is the same,
@@ -241,7 +242,9 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 - **D-30** GTK scrolls what takes the focus into view, and of something higher than the view showed the far end: Tab to a table of a hundred rows went to its end,
   and past any link before it. The thread now shows such a thing from the side it was reached from, and leaves it when it fills the view. For that, the rows after and before
   one higher than the view have views too, as Tab goes only to what has one.
-- A heading's level is known as it closes. Until then it has the thread's heading size and no level, whatever its view showed before.
+- **D-31** A heading's level is known as it closes. Until then it has the thread's heading size and no level. One that closes as level 1 or 2 is drawn larger, by a view
+  made in that size: its row is replaced, as in D-19. A label given another style was measured at its new line height with its old font, 2 to 5 px off, so no view
+  changes its size. A heading is as high streamed, loaded and scrolled back to.
 - An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had, a
   table's cells and their descriptions included.
 
