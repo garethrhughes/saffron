@@ -48,8 +48,14 @@ public enum ConnectionsFocus
     /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
     NotNow,
 
+    /// <summary>Show what it says now, which takes the place of a question, if the keyboard is in that question.</summary>
+    ShowNow,
+
     /// <summary>The row of the project's file that is the item, if the keyboard is on what is about to go: a connection of that project, open or in the list.</summary>
     Replaced,
+
+    /// <summary>Something that stays, if the keyboard is on what is about to go: any part of the project that is the item, open or in the list.</summary>
+    ProjectGone,
 }
 
 /// <summary>
@@ -78,12 +84,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private ConnectionsState? _withheld;
     private ConnectionRef? _wanted;
 
-    // Projects whose question the user put off: it isn't opened again by itself while the page is on screen.
-    private readonly HashSet<string> _putOff = new(StringComparer.Ordinal);
-
     // Counts what the user opened and left: an answer from before belongs to a page that isn't there any more.
     private int _moves;
     private readonly ReadingsOfConnections _readings = new();
+
+    /// <summary>Nothing is drawn yet since the page was opened: what comes first takes nothing's place.</summary>
+    private bool _opening = true;
+
+    /// <summary>Something was open since the page was: no question opens by itself in its place, or after it.</summary>
+    private bool _hadSomething;
 
     public ConnectionsViewModel(ConnectionsServices services)
     {
@@ -147,6 +156,15 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public bool ShowsNone => !IsAdding && IsRead && File is null && Detail is null;
 
+    /// <summary>What the user could answer last.</summary>
+    internal SeenQuestions Seen { get; } = new();
+
+    private bool AnyFile(ProjectFileState state) => Groups.Any(group => group.FileRows.Any(row => row.Group.File!.State == state));
+
+    public string NoneTitle => AnyFile(ProjectFileState.Waiting) ? ConnectionSentences.WaitingTitle : AnyFile(ProjectFileState.HasProblem) ? ConnectionSentences.UnusableTitle : ConnectionSentences.NoneTitle;
+
+    public string NoneText => AnyFile(ProjectFileState.Waiting) ? ConnectionSentences.WaitingText : AnyFile(ProjectFileState.HasProblem) ? ConnectionSentences.UnusableText : ConnectionSentences.NoneText;
+
     public bool ShowsWaiting => !IsRead && !IsUnread;
 
     /// <summary>The user's file has no mistake, so it can be changed.</summary>
@@ -206,6 +224,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         IsUnread = false;
+        _opening = true;
+        _hadSomething = false;
         _readings.Asked();
         File?.Return();
         Read();
@@ -238,7 +258,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         _subscription = null;
         CloseAdd();
         File?.Leave();
-        _putOff.Clear();
+        Seen.KeepOnly(File?.ProjectId);
         _opened.Clear();
         if (Detail is { } detail)
         {
@@ -328,6 +348,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             AskFocus(ConnectionsFocus.Replaced, at);
         }
 
+        foreach (string gone in Groups.Select(group => group.ProjectId).OfType<string>().Where(id => state.Groups.All(group => group.ProjectId != id || group.File is null)).ToArray())
+        {
+            AskFocus(ConnectionsFocus.ProjectGone, gone);
+        }
+
         // A project that is renamed is another heading.
         ConnectionGroup[] groups = [users, .. state.Groups.Where(group => group.File is not null).OrderBy(group => group.ProjectName, StringComparer.CurrentCultureIgnoreCase).ThenBy(group => group.ShownPath, StringComparer.Ordinal)];
         Listed.Sync(Groups, groups, (group, now) => group.ProjectId == now.ProjectId && (now.ProjectId is null || group.Heading == now.ProjectName), now => new ConnectionListGroup(now, Select, SelectFile));
@@ -359,6 +384,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ConnectionGroup? file = wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
         ConnectionRow? shown = wanted ?? (file is null && Detail is { } detail ? rows.FirstOrDefault(row => row.Ref == detail.Ref) : null);
 
+        // What was open is gone altogether: that is said, and nothing else comes in its place under a press that is on its way.
+        if (wanted is null && file is null && !_opening && File is { } left)
+        {
+            file = left.Group with { File = new ProjectConnectionsFile(ProjectFileState.Gone), Version = string.Empty, Connections = [], Problems = [] };
+        }
+
         // Its file changed, or isn't used any more: what the user looked at is for the file to say now.
         if (shown is null && file is null && Detail is { Ref.ProjectId: string project })
         {
@@ -366,9 +397,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         shown ??= file is null ? rows.FirstOrDefault() : null;
-        if (shown is null && file is null && !IsAdding)
+        if (shown is null && file is null && !IsAdding && !_hadSomething)
         {
-            file = groups.FirstOrDefault(group => group.File?.Question is not null && !_putOff.Contains(group.ProjectId!));
+            file = groups.FirstOrDefault(group => group.File?.Question is not null);
         }
 
         if (wanted is not null)
@@ -378,7 +409,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         if (file is not null)
         {
-            OpenFile(file);
+            OpenFile(file, byItself: !_opening);
         }
         else
         {
@@ -387,6 +418,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         IsUnread = false;
         IsRead = true;
+        _opening = false;
+        _hadSomething |= File is not null || Detail is not null;
+        OnPropertyChanged(nameof(NoneTitle));
+        OnPropertyChanged(nameof(NoneText));
     }
 
     private void Open(ConnectionRow? row)
@@ -419,20 +454,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         MarkSelection();
     }
 
-    private void OpenFile(ConnectionGroup group)
+    /// <param name="byItself">Not by a press of the user's: it takes the place of what they looked at.</param>
+    private void OpenFile(ConnectionGroup group, bool byItself)
     {
         if (File?.ProjectId == group.ProjectId)
         {
-            File!.Show(group);
+            File!.Show(group, byItself);
         }
         else
         {
             bool replaces = Detail?.Ref is { } open && open.ProjectId == group.ProjectId && group.Connections.All(row => row.Ref != open);
             LeaveFile();
             Detail?.Leave();
-            File = new ConnectionFileViewModel(this, group);
+            File = new ConnectionFileViewModel(this, group, byItself);
             Detail = null;
-            if (replaces)
+            if (byItself && File.IsWithheld)
+            {
+                File.AnnounceNew();
+            }
+            else if (replaces)
             {
                 ConnectionFileRow row = Groups.SelectMany(each => each.FileRows).Single(each => each.ProjectId == group.ProjectId);
                 Announce($"{File.Title}: {row.State}" + (row.Reason.Length > 0 ? $". {row.Reason}" : string.Empty));
@@ -481,7 +521,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Moved();
         IsAdding = false;
         Say(null);
-        OpenFile(row.Group);
+        OpenFile(row.Group, byItself: false);
     }
 
     /// <summary>Not now: the question goes, and stays in the list.</summary>
@@ -489,7 +529,6 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         Moved();
         Say(null);
-        _putOff.Add(file.ProjectId);
         Open(Groups.SelectMany(group => group.Rows).FirstOrDefault()?.Row);
         FocusAsked?.Invoke(ConnectionsFocus.FileRow, file.ProjectId);
     }

@@ -334,9 +334,10 @@ public sealed class ConnectionsViewTests : IDisposable
         await ShowAsync(Full with { Values = [new ConnectionValueRow("NOTES_KEY", ConnectionValueState.ForAnotherCommand)] });
 
         Label said = Texts("Values marked so were entered when notes was run in another way. It is run like this now:").Single();
-        Label command = Texts("/usr/bin/notes-mcp\n--stdio\n--vault=home").Single();
-        PlaceOf(said).ShouldBeLessThan(PlaceOf(command));
-        PlaceOf(command).ShouldBeLessThan(PlaceOf(Named<Button>("Use the kept values for notes")));
+        Label[] words = [.. ((string[])["Command", "/usr/bin/notes-mcp", "1", "--stdio", "2", "--vault=home"]).Select(text => Tree(_view).OfType<Label>().Last(label => label.Text == text))];
+        int[] places = [PlaceOf(said), .. words.Select(PlaceOf)];
+        places.ShouldBe(places.Order());
+        PlaceOf(words[^1]).ShouldBeLessThan(PlaceOf(Named<Button>("Use the kept values for notes")));
     }
 
     [Fact]
@@ -530,7 +531,7 @@ public sealed class ConnectionsViewTests : IDisposable
         [
             "This file came with the project website, or an agent wrote it there. It asks Saffron to run the program below as you, outside the sandbox.",
             "This names version 1.2.3 of good. What that package fetches when it runs can still change.",
-            "What you accept runs as you. It can reach your files, your SSH keys and your logins and, while your keychain is unlocked, the keys of your other connections. Saffron can't tell whether it is safe.",
+            "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe.",
             "1 connection, 40 characters on 4 lines.",
         ];
         int[] places = [.. said.Select(text => PlaceOf(Texts(text).Single())), accept];
@@ -544,7 +545,7 @@ public sealed class ConnectionsViewTests : IDisposable
         ConnectionCode all = new() { CannotTell = true, Fetches = true, HasCode = true };
         await ShowAsync(Asking(Fetching with { Connections = [Fetching.Connections[0] with { Code = all, Likeness = ConnectionLikeness.Equal, LikeId = "notes", Letters = [new ProposedLetter(2, "о", "U+043E")] }], ComparedWithYours = false }));
 
-        foreach (string warning in (string[])[ConnectionSentences.FetchesUnknown, ConnectionSentences.HasCode, ConnectionSentences.CannotTell, ConnectionSentences.LettersText, ConnectionSentences.LikeYours(ConnectionLikeness.Equal, "notes"), ConnectionSentences.NotCompared, ConnectionSentences.Reach])
+        foreach (string warning in (string[])[ConnectionSentences.FetchesUnknown, ConnectionSentences.HasCode, ConnectionSentences.CannotTell, ConnectionSentences.LettersText, ConnectionSentences.LikeYours(ConnectionLikeness.Equal, "notes"), ConnectionSentences.NotCompared, ConnectionWords.ProgramReach])
         {
             Label said = Texts(warning).Single();
             _ui.Run(() => ((Grid)said.Parent).Children.OfType<StatusMark>().Single().Kind).ShouldBe(StatusMarkKind.Caution, warning);
@@ -628,5 +629,133 @@ public sealed class ConnectionsViewTests : IDisposable
             _ui.Run(() => _view.AfterReplaced("p1")).ShouldBe(goes ? Named<ContentButton>(file) : null, name);
             has.IsFocused = false;
         }
+    }
+
+    /// <summary>A press that would go to Accept, or to what shows more, goes to Not now; the keyboard anywhere else stays there.</summary>
+    [Theory]
+    [InlineData("Accept the Connections file of the project website", true)]
+    [InlineData("Show the last line of the Connections file of the project website", true)]
+    [InlineData("Not now: Connections file of the project website", false)]
+    [InlineData("Add connection", false)]
+    public async Task The_keyboard_leaves_what_answers_for_not_now(string name, bool goes)
+    {
+        ConnectionQuestion question = name.StartsWith("Show", StringComparison.Ordinal)
+            ? Fetching with { Connections = [new ProposedConnection("notes", "x", [.. Enumerable.Range(1, 98).Select(each => $"{each}")])] }
+            : Fetching;
+        await ShowAsync(Asking(question));
+        await _ui.Until(() => _page.File!.CanAccept || _page.File.Lines.Count == ConnectionFileViewModel.LinesShown);
+        ConnectionFileView file = Tree(_view).OfType<ConnectionFileView>().Single();
+        IView has = Named<View>(name);
+
+        has.IsFocused = true;
+
+        _ui.Run(file.AfterAccept).ShouldBe(goes ? Named<Button>("Not now: Connections file of the project website") : null);
+    }
+
+    [Fact]
+    public async Task A_change_puts_one_button_where_the_question_was_and_the_keyboard_on_it()
+    {
+        await ShowAsync(Asking(Fetching));
+        ConnectionFileView file = Tree(_view).OfType<ConnectionFileView>().Single();
+        IView accept = Named<Button>("Accept the Connections file of the project website");
+        accept.IsFocused = true;
+        _ui.Run(() => file.IsInQuestion).ShouldBeTrue();
+
+        _settings.Publish(Asking(Fetching with { Digest = "d2" }));
+        await _ui.Until(() => _page.File!.IsWithheld);
+
+        Names().ShouldBe(["Add connection", "Connections file of the project website, Needs your answer, selected", "Show what it says now: Connections file of the project website"]);
+        Texts(ConnectionSentences.WithheldText(1)).Length.ShouldBe(1);
+        accept.IsFocused = false;
+        _ui.Run(() => file.IsInQuestion).ShouldBeFalse();
+    }
+
+    /// <summary>What the page asks the keyboard to go to, by the wiring itself: the parts are asked for it.</summary>
+    [Theory]
+    [InlineData("change", "Accept the Connections file of the project website", "Show what it says now: Connections file of the project website")]
+    [InlineData("change", "Connections file of the project website, Needs your answer, selected", null)]
+    [InlineData("mistake", "Not now: Connections file of the project website", "Connections file of the project website, Can't be used, selected")]
+    [InlineData("gone", "Accept the Connections file of the project website", "Add connection")]
+    [InlineData("gone", "Connections file of the project website, Needs your answer, selected", "Add connection")]
+    [InlineData("gone", "Add connection", null)]
+    public async Task The_keyboard_goes_from_what_goes_to_what_is_there(string what, string from, string? to)
+    {
+        await ShowAsync(Asking(Fetching));
+        IView has = Named<View>(from);
+        has.IsFocused = true;
+        List<string> asked = [];
+        _ui.Post(() => Follow(asked));
+
+        _settings.Publish(what switch
+        {
+            "change" => Asking(Fetching with { Digest = "d2" }),
+            "mistake" => FakeConnectionSettings.WithProject(FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem))),
+            _ => FakeConnectionSettings.State(),
+        });
+        await _ui.Until(() => _page.File!.Group.File!.State != ProjectFileState.Waiting || _page.File.IsWithheld);
+        if (to is not null)
+        {
+            await _ui.Until(() => asked.Count > 0);
+        }
+
+        asked.ShouldBe(to is null ? [] : [to]);
+    }
+
+    /// <summary>Each part that is asked to take the keyboard, by its name at that time.</summary>
+    private void Follow(List<string> asked)
+    {
+        foreach (VisualElement part in Tree(_view).OfType<VisualElement>().Where(part => part is Button or ContentButton))
+        {
+            Watch(part);
+        }
+
+        _view.DescendantAdded += (_, added) =>
+        {
+            if (added.Element is VisualElement part and (Button or ContentButton))
+            {
+                Watch(part);
+            }
+        };
+
+#pragma warning disable CS0618 // Without a platform it is what says that a part was asked.
+        // What is asked has it from then on.
+        void Watch(VisualElement part) => part.FocusChangeRequested += (_, request) =>
+        {
+            request.Result = true;
+            asked.Add(SemanticProperties.GetDescription(part) ?? "(none)");
+            foreach (IView had in Tree(_view).OfType<VisualElement>().Where(other => other.IsFocused))
+            {
+                had.IsFocused = false;
+            }
+
+            ((IView)part).IsFocused = true;
+        };
+#pragma warning restore CS0618
+    }
+
+    [Fact]
+    public async Task The_last_press_of_show_more_gives_the_keyboard_to_not_now_and_each_new_question_is_read_from_its_beginning()
+    {
+        await ShowAsync(Asking(Fetching with { Connections = [new ProposedConnection("notes", "x", [.. Enumerable.Range(1, 98).Select(each => $"{each}")])] }));
+        await _ui.Until(() => _page.File!.Lines.Count == ConnectionFileViewModel.LinesShown);
+        List<string> asked = [];
+        List<double> scrolled = [];
+        ScrollView page = _ui.Run(() => Tree(Tree(_view).OfType<ConnectionFileView>().Single()).OfType<ScrollView>().Single());
+        _ui.Post(() =>
+        {
+            Follow(asked);
+            page.ScrollToRequested += (_, request) => scrolled.Add(request.ScrollY);
+        });
+        Button more = Named<Button>("Show the last line of the Connections file of the project website");
+        ((IView)more).IsFocused = true;
+
+        _ui.Post(() => more.Command!.Execute(null));
+        await _ui.Until(() => _page.File!.CanAccept);
+
+        asked.ShouldBe(["Not now: Connections file of the project website"]);
+        scrolled.ShouldBeEmpty("what the user reads stays where it is");
+        _settings.Publish(Asking(Fetching with { Digest = "d2" }));
+        await _ui.Until(() => _page.File!.IsWithheld);
+        scrolled.ShouldBe([0]);
     }
 }

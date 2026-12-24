@@ -66,7 +66,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(Mark), nameof(StateMark), nameof(IsRunning), nameof(IsFailed), nameof(State), nameof(Reason), nameof(HasReason), nameof(StartText), nameof(StartName), nameof(CanStart), nameof(CanEditCommand), nameof(HoldsCommand), nameof(CommandLines),
-        nameof(IsCommandChanged), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders))]
+        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(SaveCommandCommand))]
     public partial ConnectionRow Row { get; private set; }
 
@@ -278,6 +278,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public bool CanAddValueHere => !IsProjects && CanAddValue;
 
     public string KeptFor => ConnectionSentences.KeptFor(Called);
+
+    /// <summary>The command that is run now, as the question about a file shows one: numbered, so that no argument passes for two.</summary>
+    public IReadOnlyList<QuestionLine> KeptForLines => ConnectionQuestionLines.OfCommand(Row.Command, Row.Arguments);
 
     /// <summary>Some were entered for another command: the user can say that they are for this one.</summary>
     public bool OffersKeptValues => Row.Values.Any(value => value.State == ConnectionValueState.ForAnotherCommand);

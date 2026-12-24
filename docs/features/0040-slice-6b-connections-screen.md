@@ -233,8 +233,8 @@ skills in the home folder and then in Saffron's root, never in the project's (`D
 
 ## As built: stream C, the engine side
 
-2026-12-24. The page's side is `IProjectConnections` (`SaffronEngine.ProjectConnections`) and what `IConnectionSettings` shows of a project's group. No page yet: until
-it is built, nobody can accept a file, so no project's connection runs.
+2026-12-24. The page's side is `IProjectConnections` (`SaffronEngine.ProjectConnections`) and what `IConnectionSettings` shows of a project's group. The page came after it
+("As built: stream C, the page").
 
 - **One reader** (AC-18, AC-20). `ProjectConnections.ReadFileAsync` reads the file once, and compares its bytes' digest with the accepted one. `ConnectionFiles` is what everything asks: the
   watch, the turn, the last look before a start, the call, and the last question before it is sent. A mistake anywhere in a project's file takes the whole file out, as the question is about all of it.
@@ -291,7 +291,7 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 6. **Letters outside plain ASCII** in a command, an argument or a package are pointed out (`Letters`; a package is a part of an argument).
 7. The likeness to one of the user's own (`Likeness`, `LikeId`), and that **no comparison could be made** (`ComparedWithYours`).
 8. What is ignored (`Ignored`), what changed, before and after (`Change`, `Before`), and what was removed (`Removed`).
-9. **The digest that was drawn is what is sent back.** When the file changes while the question is open it is drawn anew, and needs a new press.
+9. **The digest that was drawn is what is sent back.** When the file changes while the question is open, Accept is withheld until the user asks to see what it says now.
 10. **Use the kept values** is an answer of its own (`HasKeptValues`), which names the connection and the new command.
     The version and the way of running it goes with are taken at the press, not when the page was drawn. A value entry that is open closes when the command changes.
 11. Where a project's agent is picked: the project can rewrite that agent at any time, and every call asks. A project's agent that lost the connection by a change made by hand is shown as not given.
@@ -372,17 +372,27 @@ A project's connection has the page of the user's own. No frame draws any of it.
 - **The list.** After the user's own comes each project by its name. The first row under a project is its **Connections file**, with how it stands; its connections follow. With nothing of the user's own to show, the
   question opens by itself; after Not now it doesn't, until the page is left.
 - **The question.** From the top: where the file came from and that it runs as the user outside the sandbox; the last commit; what changed; each connection with its command and arguments; what Saffron can and can't tell; what
-  an accepted program can reach, in the substance the owner accepted; the counts; **Not now**, then **Accept**. The two look alike, and neither has the keyboard. Every warning has the same mark. When no statement of
+  an accepted program can reach, all that the owner was told: "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and
+  the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe."; the counts; **Not now**, then **Accept**. The two look alike, and neither has the keyboard. Every warning has the same mark. When no statement of
   `ConnectionCode` holds the page says it can't tell. A connection's name is in Geist Mono there, as a 0 looked like an O.
 - **A long file** is shown 100 lines at a time, and Accept comes only once all of it is on the page. One over 64 Ki characters has no Accept and isn't shown.
-- **A file that changes while its question is open** is drawn anew from its top. The keyboard goes from Accept to Not now, so a press on its way is not the answer to what nobody read. A mouse press isn't held back: it finds
-  no Accept, or another place under it, but that is luck and not a guard. The engine compares the digest that was drawn in any case.
+- **A file that changes while its question is open** goes, and with it Accept: a press on its way, a click or a key, was meant for what stood there before. In its place, at the top of the page, is one line and
+  **Show what it says now**, and only that press brings the question, from its beginning, and Accept. There is no timer. The rule is one for all of it: per project the page
+  remembers what the user could answer last, the digest and every statement together, and withholds any other question, whatever came between: the file gone, a mistake in it, another content, or the same file of which something
+  else is said now, such as where its program is found. So is a question that comes up by itself in the place of what the user looked at. Each further change withholds it again, says how many there were, and is announced.
+  That a statement changed holds on the page only: the engine compares the digest, which doesn't have it. The keyboard goes from the question to that button, and after its press to the file's row in the list, where Enter once more answers nothing. The engine compares the digest that was drawn with the file
+  at an acceptance; that refuses an old answer to a new content, but not a press on a new question nobody read, which this is for.
+- **No other project's question takes a question's place.** When the open file goes, the page says so and stays; another project's file that waits is a row in the list. A question opens by itself only while nothing has been
+  open since the page was, and not after Not now. With nothing open beside such a file, the page says that it needs the user or can't be used, and not "No connections yet".
+- **The last commit** is asked for as the question is drawn, and again when the page is come back to. A commit made meanwhile isn't seen before that: a known limit, as the page isn't told of the window's focus or of HEAD.
+- **The question stands on whole pixels** (`WholePixelColumn`), as do the page's header and notices above it. and has a ground of its own. Under a fractional height GTK left lines of old text and rings behind when it was scrolled, and without the ground it left out the top row of some letters (gap 31). The drive
+  compares it with a full redraw at each notch of the wheel, and passes over nothing in it; lines of a ring left beside it are printed.
 - **After Accept** the page opens the file's first connection, and the keyboard goes to the file's row in the list: Enter once more starts nothing.
 - **When an accepted file changes** its question takes the place of its connection that was open, a value being typed is emptied, a screen reader is told, and the keyboard goes to the file's row if it was on what went.
   The drive found that it went to the window's first button, and that MAUI doesn't know where it is on Linux: `KeyboardFocus` asks GTK.
 - **Restart and Start** give the engine the version of the user's file, or the accepted digest of the project's. Between that comparison and the start itself there is still a moment; a project's file is
   compared again just before the start (AC-20), the user's own is read again.
-- **Use the kept values** shows the connection's name and the command as it is now, right over the button.
+- **Use the kept values** shows the connection's name and the command as it is now, each argument by its number as in the question, right over the button.
 - **A project's agent** says in place of its own description that the project can rewrite it and that every call asks. A project's connection goes to that project's agents, or to the user's.
 - **Removing a project** that leaves a value in the keychain shows a dialog that says so, and where to delete it.
 
@@ -396,7 +406,7 @@ A project's connection has the page of the user's own. No frame draws any of it.
 | 4, 5 | P `Each_statement_of_what_the_command_runs_is_a_warning`, `A_fixed_version_is_named_…`; V `Every_warning_has_the_mark_…` |
 | 6, 7 | P `Letters_outside_ascii_…`, `A_name_like_one_of_the_users_is_said`, `That_nothing_could_be_compared_is_said`; V as above |
 | 8 | P `What_is_ignored_…`, `A_changed_file_shows_before_and_now_…`; V `A_changed_file_is_drawn_…` |
-| 9 | P `Accept_gives_the_digest_that_is_drawn_…`, `A_file_that_changes_while_it_is_open_…`, `An_acceptance_of_what_the_file_no_longer_holds_…`; D |
+| 9 | P `Accept_gives_the_digest_that_is_drawn_…`, `A_file_that_changes_while_it_is_open_…`, `Each_further_change_withholds_accept_…`, `A_question_that_comes_by_itself_…`, `An_acceptance_of_what_the_file_no_longer_holds_…`; D |
 | 10 | P `The_kept_values_are_an_answer_of_their_own_…`, `A_file_that_changes_brings_the_question_back_…`; V `What_the_kept_values_were_entered_for_…` |
 | 11 | P `The_users_connection_can_go_to_any_projects_agent_…`, `A_projects_agent_that_lost_the_connection_…`; V `A_projects_connection_is_drawn_…` |
 | 12 | P `A_projects_connection_says_whose_it_is_everywhere` |
@@ -404,7 +414,7 @@ A project's connection has the page of the user's own. No frame draws any of it.
 | 14 | `ConnectionsPageTests.An_origin_nobody_placed_is_not_guessed` |
 
 **Left out.** A project's file can't be opened from the page: its path is shown. The question about a file isn't in a thread, only the line that it waits. The Windows and macOS app has no Connections page yet.
-Known on Linux: a button's focus ring, or text that was scrolled, can leave a line 1 or 2 px high behind until that part is drawn again (the platform's gap 31, on every page).
+Known on Linux: a button's focus ring, or text that was scrolled, can leave a line 1 or 2 px high behind until that part is drawn again (the platform's gap 31, on every page but the question about a file).
 
 **Provisional words, for the designer:**
 
@@ -413,7 +423,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 | DQ-331 | A project's file that waits: its row, where it came from, the last commit, what an accepted program can reach, Accept and Not now, and the name in Geist Mono |
 | DQ-332 | What a command runs: fetches, fixed or not, code in the command, can't tell |
 | DQ-333 | A bare name and where it was found, letters outside ASCII, a likeness, nothing to compare with, values asked for, values kept, what is ignored |
-| DQ-334 | What changed: New, Changed, Now, Before, what was removed, changed while it was open |
+| DQ-334 | What changed: New, Changed, Now, Before, what was removed, new since the user last looked and Show what it says now |
 | DQ-335 | The counts, a file too long, Show more lines |
 | DQ-336 | A file in use, that can't be used or is gone; Stop using this file and its question |
 | DQ-337 | A project's connection: whose it is, a command only its file can change, what the kept values were entered for |

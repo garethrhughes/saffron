@@ -5,6 +5,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
              xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:k="clr-namespace:Saffron.Contracts.Connections;assembly=Saffron.Contracts"
              xmlns:s="clr-namespace:Saffron.UI.Settings"
              x:Class="Saffron.UI.Settings.ConnectionFileView"
              x:DataType="s:ConnectionFileViewModel">
@@ -15,32 +16,20 @@
             <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
         </Style>
         <DataTemplate x:Key="NameLine" x:DataType="s:QuestionLine">
-            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" Margin="{x:Static d:Metrics+Connections.QuestionNameMargin}">
+            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}" Margin="{x:Static d:Metrics+Connections.QuestionNameMargin}">
                 <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.WordGap}">
                     <Label Text="{Binding Text}" Style="{StaticResource Text.ProposedName}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                            TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
                     <Label Grid.Column="1" Text="{Binding Tag}" IsVisible="{Binding HasTag}" Style="{StaticResource Text.CaptionMedium}" VerticalOptions="Center" TextColor="{DynamicResource Color.TextSecondary}" />
                 </Grid>
-            </VerticalStackLayout>
+            </c:WholePixelColumn>
         </DataTemplate>
         <DataTemplate x:Key="HeadingLine" x:DataType="s:QuestionLine">
             <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level4" />
         </DataTemplate>
         <DataTemplate x:Key="WordLine" x:DataType="s:QuestionLine">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.WordGap}">
-                <Label Text="{Binding Label}" WidthRequest="{x:Static d:Metrics+Connections.WordLabelWidth}" Style="{StaticResource Text.Caption}" VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}" />
-                <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}">
-                    <Label.Triggers>
-                        <DataTrigger TargetType="Label" Binding="{Binding IsEmpty}" Value="True">
-                            <Setter Property="Style" Value="{StaticResource Text.CaptionWrap}" />
-                            <Setter Property="FontAttributes" Value="Italic" />
-                            <Setter Property="TextColor" Value="{DynamicResource Color.TextSecondary}" />
-                        </DataTrigger>
-                    </Label.Triggers>
-                </Label>
-                <Label Grid.Column="2" Text="{Binding Tag}" IsVisible="{Binding HasTag}" Style="{StaticResource Text.CaptionMedium}" VerticalOptions="Start" TextColor="{DynamicResource Color.TitleInk}" />
-            </Grid>
+            <s:QuestionWordView />
         </DataTemplate>
         <DataTemplate x:Key="WarningLine" x:DataType="s:QuestionLine">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
@@ -55,8 +44,9 @@
     </ContentView.Resources>
 
     <ScrollView x:Name="Page">
-        <VerticalStackLayout x:Name="Column" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
-            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+        <!-- With a ground of its own: under scrolled text alone GTK leaves out the top row of some letters (the Linux platform's gap 31; check-connections.sh). -->
+        <c:WholePixelColumn x:Name="Column" BackgroundColor="{DynamicResource Color.Surface}" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                 <Label d:DesignId.Id="h2:file" Text="{Binding Title}" Style="{StaticResource Text.StageTitleWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                        TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level2" />
                 <HorizontalStackLayout d:DesignId.Id="span:file state" Spacing="{x:Static d:Metrics+Connections.StateGap}">
@@ -64,15 +54,22 @@
                     <Label Text="{Binding State}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
                 </HorizontalStackLayout>
                 <Label d:DesignId.Id="p:file path" Text="{Binding ShownPath}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
-            </VerticalStackLayout>
+            </c:WholePixelColumn>
 
-            <VerticalStackLayout IsVisible="{Binding HasExplanation}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <c:WholePixelColumn IsVisible="{Binding HasExplanation}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                 <Label d:DesignId.Id="p:file problems" Text="{Binding ProblemLines}" IsVisible="{Binding HasProblems}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                 <Label d:DesignId.Id="p:file explained" Text="{Binding Explanation}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
-            </VerticalStackLayout>
+            </c:WholePixelColumn>
 
-            <VerticalStackLayout x:Name="Question" d:DesignId.Id="section:question" IsVisible="{Binding IsWaiting}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
-                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <!-- In the place of a question whose content changed, or that came by itself: at the top, never where Accept is. -->
+            <c:WholePixelColumn x:Name="Withheld" d:DesignId.Id="section:withheld" IsVisible="{Binding IsWithheld}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                <Label Text="{Binding WithheldText}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
+                <Button x:Name="ShowNowButton" Text="{x:Static s:ConnectionSentences.ShowNow}" Command="{Binding ShowNowCommand}" HorizontalOptions="Start" Style="{StaticResource Control.TextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" SemanticProperties.Description="{Binding ShowNowName}" />
+            </c:WholePixelColumn>
+
+            <c:WholePixelColumn x:Name="Question" d:DesignId.Id="section:question" IsVisible="{Binding ShowsQuestion}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+                <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                     <Label d:DesignId.Id="p:came from" Text="{Binding Origin}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     <Label d:DesignId.Id="p:commit" Text="{Binding Commit}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     <Label Text="{x:Static s:ConnectionSentences.ChangedSince}" IsVisible="{Binding IsChanged}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
@@ -81,20 +78,20 @@
                         <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
                         <Label Grid.Column="1" Text="{x:Static s:ConnectionSentences.NotCompared}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     </Grid>
-                </VerticalStackLayout>
+                </c:WholePixelColumn>
 
-                <VerticalStackLayout x:Name="LineRows" Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding Lines}" BindableLayout.ItemTemplateSelector="{StaticResource Lines}" />
+                <c:WholePixelColumn x:Name="LineRows" Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding Lines}" BindableLayout.ItemTemplateSelector="{StaticResource Lines}" />
 
-                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                    <VerticalStackLayout IsVisible="{Binding HasMore}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                    <c:WholePixelColumn IsVisible="{Binding HasMore}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                         <Label Text="{Binding LeftText}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                         <Button x:Name="MoreButton" Text="{Binding MoreText}" Command="{Binding ShowMoreCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
                                 c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoreName}" />
-                    </VerticalStackLayout>
+                    </c:WholePixelColumn>
                     <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
                         <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
-                        <Label Grid.Column="1" d:DesignId.Id="p:reach" Text="{x:Static s:ConnectionSentences.Reach}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
+                        <Label Grid.Column="1" d:DesignId.Id="p:reach" Text="{x:Static k:ConnectionWords.ProgramReach}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     </Grid>
                     <Label Text="{Binding TooLongText}" IsVisible="{Binding IsTooLong}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     <Label Text="{x:Static s:ConnectionSentences.AcceptStartsNothing}" IsVisible="{Binding CanAccept}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
@@ -105,11 +102,11 @@
                         <Button x:Name="AcceptButton" d:DesignId.Id="button:Accept" Text="{x:Static s:ConnectionSentences.Accept}" IsVisible="{Binding CanAccept}" Command="{Binding AcceptCommand}" Style="{StaticResource Control.TextButton}"
                                 c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" SemanticProperties.Description="{Binding AcceptName}" />
                     </HorizontalStackLayout>
-                </VerticalStackLayout>
-            </VerticalStackLayout>
+                </c:WholePixelColumn>
+            </c:WholePixelColumn>
 
             <Button d:DesignId.Id="button:Stop using" Text="{x:Static s:ConnectionSentences.StopUsing}" IsVisible="{Binding ShowsStop}" Command="{Binding StopUsingCommand}" HorizontalOptions="Start"
                     Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" SemanticProperties.Description="{Binding StopName}" />
-        </VerticalStackLayout>
+        </c:WholePixelColumn>
     </ScrollView>
 </ContentView>

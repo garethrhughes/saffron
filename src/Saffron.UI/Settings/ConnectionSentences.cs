@@ -35,6 +35,10 @@ public static class ConnectionSentences
     public const string ReadAgainName = "Try again: your connections";
     public const string NoneTitle = "No connections yet";
     public const string NoneText = "Add a local MCP server. Saffron starts it so that you can see its tools, and no agent can use it until you say so.";
+    public const string WaitingTitle = "A project's file needs your answer";
+    public const string WaitingText = "Choose it in the list to see what it asks for.";
+    public const string UnusableTitle = "A project's file can't be used";
+    public const string UnusableText = "Choose it in the list to see why.";
     public const string CannotRun = "Connections don't run on this system yet. You can set them up here, but nothing is started.";
 
     // DQ-318: a file with a mistake, or a form Saffron doesn't change.
@@ -155,7 +159,6 @@ public static class ConnectionSentences
     public const string CommitUnknown = "Saffron can't tell whether the project's last commit has this content.";
     public const string CommitSame = "The project's last commit has exactly this content. That doesn't say who wrote it, or that it is safe.";
     public const string CommitDifferent = "The project's last commit doesn't have this content: it was written or changed since.";
-    public const string Reach = "What you accept runs as you. It can reach your files, your SSH keys and your logins and, while your keychain is unlocked, the keys of your other connections. Saffron can't tell whether it is safe.";
     public const string AcceptStartsNothing = "Accept starts nothing. A connection starts when you press Start, or when an agent you gave it to needs it.";
     public const string Accept = "Accept";
     public const string NotNow = "Not now";
@@ -189,7 +192,10 @@ public static class ConnectionSentences
     public const string Before = "Before, as you accepted it";
     public const string WordNew = "new";
     public const string WordGone = "gone";
-    public const string ChangedWhileOpen = "The file changed while it was open here. This is how it is now.";
+    public const string ShowNow = "Show what it says now";
+
+    public static string WithheldText(int changes) =>
+        (changes < 2 ? "This is new since you last looked." : string.Create(CultureInfo.CurrentCulture, $"This has changed {changes:N0} times since you last looked.")) + " See what it says now before you answer.";
 
     // DQ-336: a project's file that has its answer, can't be used, or is gone.
     public const string InUse = "In use";
@@ -197,6 +203,7 @@ public static class ConnectionSentences
     public const string AcceptedText = "You accepted this file as it is. If it changes, what runs from it ends at once and Saffron asks you again.";
     public const string ProblemText = "Until it is right nothing in this file is used.";
     public const string GoneText = "The file isn't there any more, or lists nothing. If the same content comes back, Saffron uses it without asking again.";
+    public const string NeverUsedGoneText = "The file isn't there any more, or lists nothing.";
     public const string StopUsing = "Stop using this file";
     public const string StopUsingTitle = "Stop using this file?";
     public const string StopUsingBody = ": every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.";

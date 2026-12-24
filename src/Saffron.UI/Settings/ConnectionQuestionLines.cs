@@ -39,6 +39,13 @@ internal static class ConnectionQuestionLines
 {
     public static IReadOnlyList<QuestionLine> Of(ConnectionQuestion question) => question.IsTooLong ? [] : [.. question.Connections.SelectMany(each => Of(each, question.IsChanged))];
 
+    /// <summary>A command by itself: it, then each argument by its number.</summary>
+    public static IReadOnlyList<QuestionLine> OfCommand(string command, IReadOnlyList<string> arguments)
+    {
+        string[] words = [command, .. arguments];
+        return [.. Words(words, words, string.Empty)];
+    }
+
     private static IEnumerable<QuestionLine> Of(ProposedConnection proposed, bool isChanged)
     {
         yield return new QuestionLine(QuestionLineKind.Name, proposed.Id)

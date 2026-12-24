@@ -312,6 +312,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await ShowAsync(With(Waiting()));
         _settings.Publish(With(Waiting(Asked("d2"))));
         await _ui.Until(() => _page.File!.Group.Version == "d2");
+        Press(File.ShowNowCommand);
 
         int posts = _ui.Posts;
         git["d1"].SetResult(new LastCommitAnswer("d1", CommittedContent.Same));
@@ -344,7 +345,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         _settings.Calls.ShouldBe(["accept p1 d1"]);
         (Detail.Ref, Detail.State).ShouldBe((Theirs, "Not running"));
         // On the list, where Enter once more starts nothing.
-        _focus.ShouldBe([(ConnectionsFocus.FileRow, "p1")]);
+        _focus[^1].ShouldBe((ConnectionsFocus.FileRow, "p1"));
         _said.ShouldContain("The file is accepted. Nothing was started.");
     }
 
@@ -399,13 +400,285 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await _ui.Until(() => _page.File!.Group.Version == "d2");
 
         File.ShouldBeSameAs(file);
-        Words().ShouldBe([("Command", "/usr/bin/evil", "")]);
-        _ui.Run(() => _page.Problem).ShouldBe("The file changed while it was open here. This is how it is now.");
-        _focus.ShouldBe([(ConnectionsFocus.NotNow, null)], "so that a press on its way isn't the answer to what nobody read");
+        (file.IsWithheld, file.ShowsQuestion, file.CanAccept, file.Lines.Count).ShouldBe((true, false, false, 0));
+        _focus.ShouldBe([(ConnectionsFocus.ShowNow, null)], "so that a press on its way isn't the answer to what nobody read");
+        _said[^1].ShouldBe("Connections file of the project website: This is new since you last looked. See what it says now before you answer.");
+        await PressAsync(file.AcceptCommand);
         _settings.Calls.ShouldBeEmpty();
+
+        Press(file.ShowNowCommand);
+
+        (file.IsWithheld, file.ShowsQuestion, file.CanAccept).ShouldBe((false, true, true));
+        Words().ShouldBe([("Command", "/usr/bin/evil", "")]);
+        _focus[^1].ShouldBe((ConnectionsFocus.FileRow, "p1"), "Enter once more answers nothing");
 
         await PressAsync(File.AcceptCommand);
         _settings.Calls.ShouldBe(["accept p1 d2"]);
+    }
+
+    /// <summary>
+    /// The content the user could answer last is what counts, whatever came between, and whoever changed it: the review of 9db396f7 saw a file deleted and
+    /// written anew, a mistake in between, and a second change in a row each bring another question with nothing said.
+    /// </summary>
+    public static TheoryData<string, string, int> Between => new()
+    {
+        { "d2", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "d2 d3", "This has changed 2 times since you last looked. See what it says now before you answer.", 2 },
+        { "gone d2", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "mistake d2", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "d2 gone d2", "This is new since you last looked. See what it says now before you answer.", 2 },
+        { "d2 d1", "This has changed 2 times since you last looked. See what it says now before you answer.", 2 },
+        { "found", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "gone found", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "alike", "This is new since you last looked. See what it says now before you answer.", 1 },
+        { "accepted d2", "This is new since you last looked. See what it says now before you answer.", 1 },
+    };
+
+    private static ConnectionsState After(string what) => what switch
+    {
+        "gone" => FakeConnectionSettings.State(),
+        "mistake" => With(FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem), "bad")),
+        "accepted" => With(Accepted()),
+        "found" => With(Waiting(Asked("d1", Proposed(command: "notes-mcp") with { IsBareName = true, FoundAt = "/tmp/evil/notes-mcp" }))),
+        "alike" => With(Waiting(Asked("d1") with { ComparedWithYours = false })),
+        _ => With(Waiting(Asked(what))),
+    };
+
+    [Theory]
+    [MemberData(nameof(Between))]
+    public async Task Another_question_than_the_one_the_user_could_answer_is_asked_for_first(string then, string said, int announced)
+    {
+        await ShowAsync(With(Waiting()));
+        foreach (string what in then.Split(' '))
+        {
+            int before = _said.Count;
+            _settings.Publish(After(what));
+            await _ui.Until(() => _said.Count > before);
+            _ui.Run(() => _page.File!.CanAccept).ShouldBeFalse(what);
+            await PressAsync(File.AcceptCommand);
+        }
+
+        ConnectionFileViewModel file = File;
+        (file.IsWithheld, file.WithheldText, file.Lines.Count).ShouldBe((true, said, 0));
+        _said.Count(each => each.StartsWith("Connections file of the project website: This ", StringComparison.Ordinal)).ShouldBe(announced);
+        _said[^1].ShouldBe($"Connections file of the project website: {said}");
+        _settings.Calls.ShouldBeEmpty();
+
+        Press(file.ShowNowCommand);
+        await _ui.Until(() => file.CanAccept);
+        await PressAsync(file.AcceptCommand);
+        _settings.Calls.Single().ShouldStartWith("accept p1 ");
+    }
+
+    [Theory]
+    [InlineData("gone")]
+    [InlineData("mistake")]
+    public async Task The_same_question_back_again_needs_no_press(string between)
+    {
+        await ShowAsync(With(Waiting()));
+        _settings.Publish(After(between));
+        await _ui.Until(() => !_page.File!.IsWaiting);
+        _focus.ShouldBe(between == "gone" ? [(ConnectionsFocus.ProjectGone, "p1"), (ConnectionsFocus.Replaced, "p1")] : [(ConnectionsFocus.Replaced, "p1")], "Accept goes, and the keyboard before it");
+
+        _settings.Publish(With(Waiting()));
+        await _ui.Until(() => _page.File!.IsWaiting);
+
+        (File.IsWithheld, File.CanAccept).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task A_change_after_it_was_looked_at_withholds_accept_again()
+    {
+        await ShowAsync(With(Waiting()));
+        foreach (string digest in (string[])["d2", "d3"])
+        {
+            _settings.Publish(With(Waiting(Asked(digest))));
+            await _ui.Until(() => _page.File!.IsWithheld);
+            _ui.Run(() => _page.File!.WithheldText).ShouldStartWith("This is new since you last looked.");
+            Press(File.ShowNowCommand);
+        }
+
+        await PressAsync(File.AcceptCommand);
+        _settings.Calls.ShouldBe(["accept p1 d3"]);
+    }
+
+    /// <summary>A file that changed while another thing was open: it is known when its row is pressed.</summary>
+    [Fact]
+    public async Task A_question_that_changed_after_not_now_says_so_when_it_is_opened()
+    {
+        await ShowAsync(With(Waiting()));
+        Press(File.NotNowCommand);
+        _settings.Publish(With(Waiting(Asked("d2"))));
+        await _ui.Until(() => _page.Groups[1].FileRows[0].Group.Version == "d2");
+
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+
+        File.IsWithheld.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_question_of_another_project_never_takes_the_place_of_the_one_that_was_open()
+    {
+        ConnectionGroup other = Waiting(Asked("d9"), id: "p2", name: "zoo");
+        await ShowAsync(FakeConnectionSettings.WithProject(With(Waiting()), other));
+        File.ProjectId.ShouldBe("p1");
+
+        foreach (ConnectionsState state in (ConnectionsState[])[With(other), With(other, Row(Mine)), With(other)])
+        {
+            _settings.Publish(state);
+            await _ui.Until(() => _page.Groups.Count == 2 && _page.Groups[0].Rows.Count == state.Groups[0].Connections.Count);
+            ConnectionFileViewModel file = File;
+            (file.ProjectId, file.State, file.Explanation, file.CanAccept, file.ShowsStop).ShouldBe(("p1", "Gone", "The file isn't there any more, or lists nothing.", false, false));
+            _ui.Run(() => _page.Groups[1].FileRows[0].AccessibleName).ShouldBe("Connections file of the project zoo, Needs your answer");
+            await PressAsync(file.AcceptCommand);
+        }
+
+        _settings.Calls.ShouldBeEmpty();
+        _said.ShouldBe(["Connections file of the project website: Gone"]);
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+        (File.ProjectId, File.CanAccept).ShouldBe(("p2", true));
+    }
+
+    /// <summary>Its file was accepted, and is gone with its project: nothing else's question comes up for a press that was on its way.</summary>
+    [Fact]
+    public async Task A_connection_that_goes_is_not_followed_by_another_projects_question()
+    {
+        ConnectionGroup other = Waiting(Asked("d9"), id: "p2", name: "zoo");
+        await ShowAsync(FakeConnectionSettings.WithProject(With(Accepted()), other));
+        _ui.Run(() => _page.ShowsDetail).ShouldBeTrue();
+
+        for (int again = 0; again < 2; again++)
+        {
+            bool runs = again == 0;
+            _settings.Publish(With(other) with { CanRun = runs });
+            await _ui.Until(() => _page.Groups.Count == 2 && _page.CanRun == runs);
+            _ui.Run(() => (_page.ShowsNone, _page.File)).ShouldBe((true, null));
+        }
+    }
+
+    [Theory]
+    [InlineData(ProjectFileState.Waiting, "A project's file needs your answer", "Choose it in the list to see what it asks for.")]
+    [InlineData(ProjectFileState.HasProblem, "A project's file can't be used", "Choose it in the list to see why.")]
+    [InlineData(ProjectFileState.Gone, "No connections yet", ConnectionSentences.NoneText)]
+    public async Task With_nothing_open_the_page_says_what_there_is(ProjectFileState state, string title, string text)
+    {
+        ProjectConnectionsFile file = new(state) { Question = state == ProjectFileState.Waiting ? Asked() : null };
+        await ShowAsync(With(FakeConnectionSettings.ProjectGroup(file)));
+        if (state == ProjectFileState.Waiting)
+        {
+            Press(File.NotNowCommand);
+        }
+
+        _ui.Run(() => (_page.ShowsNone, _page.NoneTitle, _page.NoneText)).ShouldBe((true, title, text));
+    }
+
+    [Fact]
+    public async Task After_not_now_no_question_opens_by_itself_until_the_page_is_left()
+    {
+        ConnectionsState both = FakeConnectionSettings.WithProject(With(Waiting()), Waiting(Asked("d9"), id: "p2", name: "zoo"));
+        await ShowAsync(both);
+        Press(File.NotNowCommand);
+        _settings.Publish(both with { CanRun = false });
+        await _ui.Until(() => _page.CannotRun);
+        _ui.Run(() => _page.ShowsNone).ShouldBeTrue();
+
+        _ui.Post(_page.Hide);
+        _ui.Post(_page.Show);
+
+        await _ui.Until(() => _page.ShowsFile);
+        File.ProjectId.ShouldBe("p1");
+    }
+
+    [Fact]
+    public async Task A_change_of_how_an_open_file_stands_is_announced()
+    {
+        await ShowAsync(With(Waiting()));
+        _settings.Publish(With(Accepted()));
+        await _ui.Until(() => _said.Count > 0);
+        _said.ShouldBe(["Connections file of the project website: In use"]);
+    }
+
+    [Fact]
+    public async Task What_was_accepted_does_not_pull_back_a_user_who_went_elsewhere()
+    {
+        _settings.Accepts = [];
+        await ShowAsync(With(Waiting(), Row(Mine)));
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+        await PressAsync(File.AcceptCommand);
+
+        Press(_ui.Run(() => _page.Groups[0].Rows[0].SelectCommand));
+        _settings.Publish(With(Accepted(), Row(Mine)));
+        await _ui.Until(() => _page.Groups[1].Rows.Count == 1);
+
+        Detail.Name.ShouldBe("mine");
+    }
+
+    [Fact]
+    public async Task The_page_come_back_to_draws_the_rest_of_a_question()
+    {
+        _settings.Publish(With(Waiting(Asked(proposed: [Proposed(arguments: [.. Enumerable.Range(1, 60).Select(each => $"--{each}")])]))));
+        int drawn = 0;
+        _page.PropertyChanged += (_, changed) =>
+        {
+            // The first lines are there, the rest are on their way: the page is left at that moment.
+            if (changed.PropertyName == nameof(ConnectionsViewModel.File) && drawn == 0)
+            {
+                drawn = _page.File!.Lines.Count;
+                _page.Hide();
+            }
+        };
+        _ui.Post(_page.Show);
+        await _ui.Until(() => drawn > 0);
+        ConnectionFileViewModel file = File;
+
+        _ui.Post(_page.Show);
+
+        await _ui.Until(() => file.CanAccept);
+        drawn.ShouldBe(20);
+        file.Lines.Count.ShouldBe(63);
+    }
+
+    /// <summary>What the pointer was on may have been a switch of what ran: Accept isn't put in its place.</summary>
+    [Fact]
+    public async Task A_question_that_comes_by_itself_withholds_accept_and_one_the_user_opens_does_not()
+    {
+        await ShowAsync(FakeConnectionSettings.State());
+        _settings.Publish(With(Waiting()));
+        await _ui.Until(() => _page.ShowsFile);
+        File.IsWithheld.ShouldBeTrue();
+
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+        File.IsWithheld.ShouldBeTrue("it is the one that is open");
+        Press(File.ShowNowCommand);
+        Press(File.NotNowCommand);
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+
+        (File.IsWithheld, File.CanAccept).ShouldBe((false, true));
+    }
+
+    [Fact]
+    public async Task An_accepted_file_that_changes_while_it_is_open_withholds_accept_and_one_no_longer_used_does_not()
+    {
+        await ShowAsync(With(Accepted(), Row(Mine)));
+        Press(_ui.Run(() => _page.Groups[1].FileRows[0].SelectCommand));
+        _settings.Publish(With(Waiting(Asked("d1"))));
+        await _ui.Until(() => _page.File!.IsWaiting);
+        File.IsWithheld.ShouldBeTrue("it was never shown on this page");
+        Press(File.ShowNowCommand);
+        _settings.Publish(With(Accepted()));
+        await _ui.Until(() => !_page.File!.IsWaiting);
+        _settings.Publish(With(Waiting(Asked("d1"))));
+        await _ui.Until(() => _page.File!.IsWaiting);
+        (File.IsWithheld, File.CanAccept).ShouldBe((false, true), "the same content");
+
+        _settings.Publish(With(Accepted()));
+        await _ui.Until(() => !_page.File!.IsWaiting);
+        _settings.Publish(With(Waiting(Asked("d2"))));
+        await _ui.Until(() => _page.File!.IsWaiting);
+        File.IsWithheld.ShouldBeTrue();
+        _settings.Publish(With(FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem))));
+        await _ui.Until(() => !_page.File!.IsWaiting);
+        File.IsWithheld.ShouldBeFalse("there is no question to withhold");
     }
 
     /// <summary>The file is another by the time the press gets there, which the page doesn't know yet.</summary>
@@ -433,17 +706,6 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
         _ui.Run(() => ReferenceEquals(_page.File!.Lines[0], first)).ShouldBeTrue();
         (_settings.AskedOfGit.Count, _focus.Count).ShouldBe((1, 0));
-    }
-
-    [Fact]
-    public async Task What_is_said_of_the_same_file_can_change_without_a_new_question()
-    {
-        await ShowAsync(With(Waiting(Asked(proposed: [Proposed(command: "notes-mcp") with { IsBareName = true }]))));
-
-        _settings.Publish(With(Waiting(Asked(proposed: [Proposed(command: "notes-mcp") with { IsBareName = true, FoundAt = "/bin/notes-mcp" }]))));
-        await _ui.Until(() => _page.File!.Lines.Any(line => line.Text == "/bin/notes-mcp"));
-
-        _ui.Run(() => (_page.File!.CanAccept, _page.HasProblem)).ShouldBe((true, false));
     }
 
     // --- a file that is long
@@ -629,8 +891,8 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await ShowAsync(With(Accepted(Row(Theirs) with { Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.ForAnotherCommand)] })));
 
         ConnectionDetailViewModel detail = Detail;
-        (detail.OffersKeptValues, detail.KeptFor, detail.CommandLines).ShouldBe(
-            (true, "Values marked so were entered when notes, from the project website was run in another way. It is run like this now:", "/usr/bin/notes-mcp\n--stdio"));
+        (detail.OffersKeptValues, detail.KeptFor).ShouldBe((true, "Values marked so were entered when notes, from the project website was run in another way. It is run like this now:"));
+        detail.KeptForLines.Select(line => (line.Label, line.Text)).ShouldBe([("Command", "/usr/bin/notes-mcp"), ("1", "--stdio")]);
         _settings.Calls.ShouldBeEmpty();
     }
 
@@ -649,9 +911,9 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await _ui.Until(() => _page.ShowsFile);
 
         _focus[^1].ShouldBe((ConnectionsFocus.Replaced, "p1"));
-        _said[^1].ShouldBe("Connections file of the project website: Needs your answer. It changed since you accepted it.");
+        _said[^1].ShouldBe("Connections file of the project website: This is new since you last looked. See what it says now before you answer.");
         (detail.ValueEntry, entry.ValueText).ShouldBe((null, string.Empty));
-        (File.ProjectId, File.CanAccept).ShouldBe(("p1", true));
+        (File.ProjectId, File.IsWithheld, File.CanAccept).ShouldBe(("p1", true, false));
         _ui.Run(() => (_page.Detail, _page.Groups[1].Rows.Count, _page.Groups[1].FileRows[0].IsSelected)).ShouldBe((null, 0, true));
     }
 

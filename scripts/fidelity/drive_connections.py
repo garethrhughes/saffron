@@ -31,6 +31,7 @@ ALLOW_MEANS = "Allow: agents that have this connection use the tool without aski
 REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
 PROJECT, PROJECT_SIGNALS = os.environ["PROJECT"], os.environ["PROJECT_SIGNALS"]
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
+QUESTION_LEFT, QUESTION_TOP = 624, 128  # where the pane of a question begins: right of the list, under the page's header
 SHADE = 32  # of 255, in one colour
 checks = []
 passed = []
@@ -94,14 +95,19 @@ def text_of(name):
 
 def edges_of(name):
     """The top and bottom of the part `name` in the window; None when it isn't there."""
+    box = box_of(name)
+    return box and (box.y, box.y + box.height)
+
+
+def box_of(name):
+    """Where the part `name` is in the window; None when it isn't there."""
     desktop = Atspi.get_desktop(0)
     for index in range(desktop.get_child_count()):
         child = desktop.get_child_at_index(index)
         for node in walk(child) if child is not None and "affron" in (child.get_name() or "") else ():
             try:
                 if node.get_name() == name:
-                    box = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
-                    return box.y, box.y + box.height
+                    return Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
             except Exception:  # noqa: BLE001
                 continue
     return None
@@ -156,15 +162,17 @@ def only_lines(rows):
     return not any(row + 1 in rows and row + 2 in rows for row in rows)
 
 
-def drawn_whole(what, buttons=False):
+def drawn_whole(what, buttons=False, ring=False):
     """What is on the screen is what a redraw of everything puts there: nothing cut off, nothing left behind (the platform's gap 31).
 
     Only the caret, which blinks, may differ: a box at most 2 px wide. A shade of a letter's soft edge that no eye sees is none either.
 
-    With `buttons`, for a page of buttons without a field: the platform's gap 31 still leaves a line behind, 1 px or 2 high, of a button's ring or of
-    what was scrolled, which is known and passed over here; and GTK takes a ring away by itself some seconds after the last key, which is waited for."""
+    With `buttons`, for the page of a connection without a field: the platform's gap 31 still leaves a line behind, 1 px or 2 high, of a button's ring or
+    of what was scrolled, which is known and passed over here; and GTK takes a ring away by itself some seconds after the last key, which is waited for.
+    With `ring`, for a question, only outside the question itself: that stands on whole pixels, and no point of it may be left. What is passed over is
+    printed."""
     xinput.move(1, 1)
-    time.sleep(6.5 if buttons else 2.5)  # the scroll bar has faded away, and with it the ring
+    time.sleep(6.5 if buttons or ring else 2.5)  # the scroll bar has faded away, and with it the ring
     shot = os.path.join(OUT, "drawn-" + what.replace(" ", "-") + ".png")
     xinput.capture(shot)
     width, _, before = xinput.pixels()
@@ -174,8 +182,15 @@ def drawn_whole(what, buttons=False):
     redrawn = shot.replace(".png", "-redrawn.png")
     xinput.capture(redrawn)
     points = [(x, row) for row in rows for x in range(width) if any(abs(before[row][x * 3 + c] - after[row][x * 3 + c]) > SHADE for c in range(3))]
+    beside = [(x, row) for x, row in points if ring and (x < QUESTION_LEFT or row < QUESTION_TOP)]
+    if beside and only_lines({row for _, row in beside}):
+        print(f"passed over beside the question, {what}: {len(beside)} px in the rows {sorted({row for _, row in beside})}")
+        points = [point for point in points if point not in set(beside)]
+    if buttons and points and only_lines({row for _, row in points}):
+        print(f"passed over, {what}: {len(points)} px in the rows {sorted({row for _, row in points})}")
+        points = []
     box = (min(x for x, _ in points), points[0][1], max(x for x, _ in points), points[-1][1]) if points else None
-    check(f"nothing is cut off or left behind: {what}", box is None or box[2] - box[0] < 2 or (buttons and only_lines({row for _, row in points})), f"{len(points)} px differ in {box}, see {shot}")
+    check(f"nothing is cut off or left behind: {what}", box is None or box[2] - box[0] < 2, f"{len(points)} px differ in {box}, see {shot}")
 
 
 def seen(method, signals=SIGNALS):
@@ -362,7 +377,8 @@ def scenario_second():
 FILE = "Connections file of the project orchard"
 FILE_ROW = "Connections file of the project orchard, "
 THEIRS = "notes, from the project orchard"
-PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your logins and, while your keychain is unlocked, the keys of your other connections. Saffron can't tell whether it is safe."
+SHOW_NOW = f"Show what it says now: {FILE}"
+PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe."
 
 
 def write_project(*words):
@@ -393,6 +409,47 @@ def in_view(*named):
     return None not in edges and all(edge[0] >= 80 and edge[1] <= xinput.height() for edge in edges), edges
 
 
+def scrolled_whole(what):
+    """The question from its beginning to its end, a notch of the wheel at a time: each step is what a redraw of everything draws."""
+    _, _, last = xinput.pixels()
+    for step in range(1, 40):
+        xinput.move(700, xinput.height() - 60)
+        xinput.scroll(1)
+        time.sleep(0.5)
+        xinput.move(1, 1)
+        time.sleep(0.5)
+        drawn_whole(f"{what} scrolled {step}", ring=step == 1)
+        _, _, now = xinput.pixels()
+        if now == last:
+            return check(f"{what} was scrolled to its end", in_view(f"Accept the {FILE}")[0], in_view(f"Accept the {FILE}"))
+        last = now
+    check(f"{what} was scrolled to its end", False)
+
+
+def clicks_as_it_changes(*words, goes=False):
+    """With the pointer on Accept, which was in view, the file becomes another while the user clicks: nobody has read what it says now.
+
+    With `goes` it is deleted first, and written anew once the page says so."""
+    accept = box_of(f"Accept the {FILE}")
+    x, y = accept.x + accept.width // 2, accept.y + accept.height // 2
+    xinput.move(x, y)
+    if goes:
+        os.remove(os.path.join(PROJECT, ".saffron", "connections.yml"))
+        check("the file goes: it is said, and nothing can be accepted", wait_for(lambda: says("The file isn't there any more")) and f"Accept the {FILE}" not in names(), names())
+        xinput.click(x, y)
+    write_project(*words)
+    for _ in range(25):
+        xinput.click(x, y)
+        time.sleep(0.04)
+    what = f"clicks on Accept as the file becomes {words[-1]}"
+    check(f"{what}: what it says now is to be asked for", wait_for(lambda: SHOW_NOW in names()), names())
+    xinput.click(x, y)
+    time.sleep(0.5)
+    check(f"{what}: it isn't accepted", any(name.startswith(FILE_ROW + "Needs your answer") for name in names()) and SHOW_NOW in names(), names())
+    button = box_of(SHOW_NOW)
+    check(f"{what}: the button is elsewhere", button.y + button.height < y - 20 or button.y > y + 20, (button.y, button.height, y))
+
+
 def scenario_project():
     write_project("odd")
     time.sleep(1.0)
@@ -407,11 +464,12 @@ def scenario_project():
     check("that no commit is known is said", wait_for(lambda: says("Saffron can't tell whether the project's last commit has this content.")), names())
     check("focus isn't on Accept", focused() != f"Accept the {FILE}", focused())
     xinput.capture(os.path.join(OUT, "question.png"))
-    drawn_whole("the question", buttons=True)
+    drawn_whole("the question", ring=True)
+    scrolled_whole("the question")
     check("Tab reaches Not now", tab_to(f"Not now: {FILE}"), passed)
     check("and before it nothing of Accept", f"Accept the {FILE}" not in passed, passed)
     check("both answers are in view then", wait_for(lambda: in_view(f"Not now: {FILE}", f"Accept the {FILE}")[0], 4.0), in_view(f"Not now: {FILE}", f"Accept the {FILE}"))
-    drawn_whole("the answers", buttons=True)
+    drawn_whole("the answers", ring=True)
     for _ in range(6):
         xinput.key("Prior")
     check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(FILE)[0], 4.0), in_view(FILE))
@@ -436,15 +494,43 @@ def scenario_project():
     write_project("odd", "--more")
     check("the file changes: the server ends", wait_for(lambda: not project_servers()[0]), project_servers())
     check("and the question is back", wait_for(lambda: any(name.startswith(FILE_ROW + "Needs your answer") for name in names())), names())
-    check("with what is new in it", wait_for(lambda: "--more" in names() and "new" in names() and "Before, as you accepted it" in names()), names())
     settles_on(FILE_ROW + "Needs your answer, selected. It changed since you accepted it.", "focus goes from what is gone to the file's row")
+    check("it came by itself: there is no Accept yet, and why is said", SHOW_NOW in names() and says("This is new since you last looked.") and f"Accept the {FILE}" not in names(), names())
+    drawn_whole("a question that came by itself", ring=True)
+    press(SHOW_NOW, "Show what it says now")
+    check("with what is new in it", wait_for(lambda: "--more" in names() and "new" in names() and "Before, as you accepted it" in names()), names())
+    settles_on(FILE_ROW + "Needs your answer, selected. It changed since you accepted it.", "focus goes to the file's row, where Enter answers nothing")
     xinput.capture(os.path.join(OUT, "changed.png"))
-    drawn_whole("the changed question", buttons=True)
+    drawn_whole("the changed question", ring=True)
+    scrolled_whole("the changed question")
     check("Tab reaches Accept", tab_to(f"Accept the {FILE}"), passed)
     write_project("odd", "--other")
-    check("the file changes under it: it is drawn anew", wait_for(lambda: "--other" in names() and "--more" not in names()), names())
-    settles_on(f"Not now: {FILE}", "and the keyboard is on Not now, no longer on Accept")
-    check("that it changed is said", says("The file changed while it was open here."), names())
+    settles_on(SHOW_NOW, "the file changes under it: the keyboard goes from Accept to Show what it says now")
+    check("that it changed is said, and nothing can be accepted", says("This is new since you last looked.") and f"Accept the {FILE}" not in names(), names())
+    xinput.capture(os.path.join(OUT, "withheld.png"))
+    drawn_whole("Accept withheld", ring=True)
+    xinput.key("Return")
+    check("it is drawn anew", wait_for(lambda: "--other" in names() and "--more" not in names()), names())
+    tab_to(f"Accept the {FILE}")
+    wait_for(lambda: in_view(f"Accept the {FILE}")[0], 4.0)
+    clicks_as_it_changes("odd", "--third")
+    write_project("odd", "--fourth")
+    time.sleep(1.0)
+    check("one more change withholds it still", SHOW_NOW in names() and f"Accept the {FILE}" not in names(), names())
+    press(SHOW_NOW, "Show what it says now again")
+    check("the last content is drawn", wait_for(lambda: "--fourth" in names() and "--third" not in names()), names())
+    tab_to(f"Accept the {FILE}")
+    wait_for(lambda: in_view(f"Accept the {FILE}")[0], 4.0)
+    clicks_as_it_changes("odd", "--fifth")
+    press(SHOW_NOW, "Show what it says now once more")
+    wait_for(lambda: "--fifth" in names())
+    tab_to(f"Accept the {FILE}")
+    wait_for(lambda: in_view(f"Accept the {FILE}")[0], 4.0)
+    clicks_as_it_changes("odd", "--sixth", goes=True)
+    write_project("odd", "--seventh")
+    check("a second change in a row says so anew", wait_for(lambda: says("This has changed 2 times since you last looked.")), names())
+    press(SHOW_NOW, "Show what it says now after the file went")
+    wait_for(lambda: "--seventh" in names())
     check("nothing was started again", seen("initialize", PROJECT_SIGNALS) == 1, seen("initialize", PROJECT_SIGNALS))
     press(f"Accept the {FILE}", "Accept again")
     check("it is listed again", wait_for(lambda: any(name.startswith(THEIRS + ", ") for name in names())), names())

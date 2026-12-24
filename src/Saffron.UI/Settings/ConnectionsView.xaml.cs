@@ -45,7 +45,13 @@ public sealed partial class ConnectionsView : ContentView
         // At once, while what is about to go still has the keyboard.
         if (focus == ConnectionsFocus.NotNow)
         {
-            FileView.LeaveAccept();
+            FileView.AfterAccept()?.Focus();
+            return;
+        }
+
+        if (focus == ConnectionsFocus.ShowNow)
+        {
+            FileView.KeepKeyboard();
             return;
         }
 
@@ -55,15 +61,34 @@ public sealed partial class ConnectionsView : ContentView
             return;
         }
 
+        if (focus == ConnectionsFocus.ProjectGone)
+        {
+            AfterGone((string)item!)?.Focus();
+            return;
+        }
+
         Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
     }
 
     /// <summary>What gets the keyboard when the connections of <paramref name="project"/> go; null when it is on none of them, and stays.</summary>
     internal VisualElement? AfterReplaced(string project) =>
         KeyboardFocus.IsIn(DetailView)
+        || FileView.IsInWhatWaits
         || List.GetVisualTreeDescendants().OfType<ContentButton>().Any(button => button.BindingContext is ConnectionListRow row && row.Ref.ProjectId == project && KeyboardFocus.IsIn(button))
             ? TargetOf(ConnectionsFocus.FileRow, project)
             : null;
+
+    /// <summary>What gets the keyboard when all of <paramref name="project"/> leaves the list; null when it is on none of it, and stays.</summary>
+    internal VisualElement? AfterGone(string project)
+    {
+        ContentButton[] rows = [.. List.GetVisualTreeDescendants().OfType<ContentButton>()];
+        return (_connections?.File?.ProjectId == project && KeyboardFocus.IsIn(FileView)) || rows.Any(row => IsOf(row, project) && KeyboardFocus.IsIn(row))
+            ? AddButton.IsEnabled ? AddButton : rows.FirstOrDefault(row => !IsOf(row, project)) ?? (VisualElement)AddButton
+            : null;
+    }
+
+    private static bool IsOf(ContentButton row, string project) =>
+        row.BindingContext is ConnectionListRow connection && connection.Row.Ref.ProjectId == project || row.BindingContext is ConnectionFileRow file && file.ProjectId == project;
 
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch

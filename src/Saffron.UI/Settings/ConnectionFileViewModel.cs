@@ -21,19 +21,23 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     private readonly Once _accept = new();
     private readonly Once _stop = new();
     private IReadOnlyList<QuestionLine> _lines = [];
+    private ShownQuestion? _shown;
     private int _most = LinesShown;
     private int _drawing;
 
-    internal ConnectionFileViewModel(ConnectionsViewModel page, ConnectionGroup group)
+    /// <param name="byItself">Not by a press of the user's, nor as the page opens.</param>
+    internal ConnectionFileViewModel(ConnectionsViewModel page, ConnectionGroup group, bool byItself)
     {
         _page = page;
         Group = group;
-        Draw(group.File!.Question);
+        ShownQuestion? question = group.File!.Question is { } asked ? new ShownQuestion(asked) : null;
+        Changes = question is null ? 0 : page.Seen.Changes(ProjectId, question, byItself);
+        Draw(question);
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
-        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(ShownPath),
+        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsQuestion), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(ShownPath),
         nameof(IsChanged), nameof(HasRemoved), nameof(RemovedText), nameof(IsNotCompared), nameof(Counts), nameof(ProblemLines), nameof(HasProblems))]
     public partial ConnectionGroup Group { get; private set; }
 
@@ -56,12 +60,27 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     public bool IsWaiting => Question is not null;
 
+    /// <summary>How many times the question has changed since the user could answer it, counted while the page is on screen.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWithheld), nameof(WithheldText), nameof(ShowsQuestion), nameof(CanAccept))]
+    private partial int Changes { get; set; }
+
+    /// <summary>
+    /// The question is another than the one the user could answer last, or came up by itself. A press on its way, a click too, was meant for something
+    /// else, so there is nothing to press but <see cref="ShowNowCommand"/>, at the top of the page, until the user has asked to see it.
+    /// </summary>
+    public bool IsWithheld => Changes > 0;
+
+    public string WithheldText => ConnectionSentences.WithheldText(Changes);
+
+    public bool ShowsQuestion => IsWaiting && !IsWithheld;
+
     /// <summary>What an answered file, or one that can't be, means.</summary>
     public string Explanation => File.State switch
     {
         ProjectFileState.Accepted => ConnectionSentences.AcceptedText,
         ProjectFileState.HasProblem => ConnectionSentences.ProblemText,
-        ProjectFileState.Gone => ConnectionSentences.GoneText,
+        ProjectFileState.Gone => File.HasAcceptance ? ConnectionSentences.GoneText : ConnectionSentences.NeverUsedGoneText,
         _ => string.Empty,
     };
 
@@ -110,7 +129,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     public string LeftText => ConnectionSentences.LinesLeft(Left);
 
     /// <summary>Only what is on the page whole can be accepted.</summary>
-    public bool CanAccept => Question is { IsTooLong: false } && Lines.Count == _lines.Count;
+    public bool CanAccept => !IsWithheld && Question is { IsTooLong: false } && Lines.Count == _lines.Count;
 
     public string AcceptName => $"{ConnectionSentences.Accept} the {Title}";
 
@@ -120,6 +139,25 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     /// <summary>A content of it was accepted, this one or an earlier one.</summary>
     public bool ShowsStop => File.HasAcceptance;
+
+    public string ShowNowName => $"{ConnectionSentences.ShowNow}: {Title}";
+
+    /// <summary>The user asks to see what it says now: from here on it can be answered.</summary>
+    [RelayCommand]
+    private void ShowNow()
+    {
+        if (!IsWithheld)
+        {
+            return;
+        }
+
+        _page.Seen.Looked(ProjectId);
+        Changes = 0;
+        Draw(_shown);
+
+        // The list again, where Enter once more answers nothing, and the question is read from its beginning.
+        _page.AskFocus(ConnectionsFocus.FileRow, ProjectId);
+    }
 
     [RelayCommand]
     private void ShowMore()
@@ -206,39 +244,49 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     // --- as it is now
 
-    internal void Show(ConnectionGroup group)
+    /// <param name="byItself">Not by a press of the user's, nor as the page opens.</param>
+    internal void Show(ConnectionGroup group, bool byItself)
     {
-        ConnectionQuestion? before = Question;
         ProjectFileState was = File.State;
-        bool another = before?.Digest != group.File!.Question?.Digest;
-        if (another && before is not null && group.File.Question is not null && _page.ShowsFile)
+        ShownQuestion? now = group.File!.Question is { } question ? new ShownQuestion(question) : null;
+        int changes = now is null ? 0 : _page.Seen.Changes(ProjectId, now, byItself);
+        bool isNew = changes > Changes;
+        if (_page.ShowsFile && ShowsQuestion && changes > 0)
         {
-            // Before Accept goes away under the keyboard: the next press must not be the answer to what nobody has read.
-            _page.AskFocus(ConnectionsFocus.NotNow);
-            _page.Say(ConnectionSentences.ChangedWhileOpen);
+            // While what is about to go still has the keyboard.
+            _page.AskFocus(ConnectionsFocus.ShowNow);
+        }
+        else if (_page.ShowsFile && IsWaiting && now is null)
+        {
+            _page.AskFocus(ConnectionsFocus.Replaced, ProjectId);
         }
 
+        // Before the content is another, so that there is no moment at which it could be accepted.
+        Changes = changes;
         Group = group;
-        if (another)
+        if (now is null ? _shown is not null : !now.IsSameAs(_shown))
         {
-            Draw(Question);
-        }
-        else if (Question is { } same && ConnectionQuestionLines.Of(same) is var lines && !lines.SequenceEqual(_lines))
-        {
-            // The same file, of which something else is to be said: where its program is found, or what the user's own file has.
-            Put(lines);
+            Draw(now);
         }
 
-        if (was != File.State && _page.ShowsFile)
+        if (_page.ShowsFile && isNew)
+        {
+            AnnounceNew();
+        }
+        else if (_page.ShowsFile && was != File.State)
         {
             _page.Announce($"{Title}: {State}");
         }
     }
 
-    private void Draw(ConnectionQuestion? question)
+    /// <summary>Tells a screen reader that there is another question.</summary>
+    internal void AnnounceNew() => _page.Announce($"{Title}: {WithheldText}");
+
+    private void Draw(ShownQuestion? question)
     {
+        _shown = question;
         _most = LinesShown;
-        Put(question is null ? [] : ConnectionQuestionLines.Of(question));
+        Put(question is null || IsWithheld ? [] : question.Lines);
         AskGit();
     }
 
@@ -285,7 +333,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     /// <summary>Asks git about the content that is drawn (AC-19). An answer about another one is dropped.</summary>
     internal void AskGit()
     {
-        if (Question is not { } question)
+        if (IsWithheld || Question is not { } question)
         {
             return;
         }

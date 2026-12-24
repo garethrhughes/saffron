@@ -181,8 +181,13 @@
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding OffersKeptValues}">
                             <Label Text="{Binding KeptFor}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
                             <Border Style="{StaticResource Box}">
-                                <Label Text="{Binding CommandLines}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
-                                       TextColor="{DynamicResource Color.TitleInk}" />
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding KeptForLines}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="s:QuestionLine">
+                                            <s:QuestionWordView />
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
                             </Border>
                             <Label Text="{x:Static s:ConnectionSentences.UseKeptText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
                             <Button Text="{x:Static s:ConnectionSentences.UseKept}" Command="{Binding UseKeptValuesCommand}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
