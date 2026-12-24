@@ -12,6 +12,9 @@ public sealed partial class ConnectionDetailView : ContentView
 
     public ConnectionDetailView() => InitializeComponent();
 
+    /// <summary>The fields of a value, just opened, come into view with what is said over them and their buttons.</summary>
+    internal void BringEntry() => Page.Bring(ValueEntryBox, Metrics.Connections.NoticeGap);
+
     internal static bool IsNarrow(double width) => width < NarrowWidth;
 
     /// <param name="width">The column's width.</param>

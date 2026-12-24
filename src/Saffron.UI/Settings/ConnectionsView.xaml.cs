@@ -35,7 +35,15 @@ public sealed partial class ConnectionsView : ContentView
     private static void OnAnnounced(string text) => ScreenReader.Announce(text);
 
     // Once the bindings have drawn what the focus goes to.
-    private void OnFocusAsked(ConnectionsFocus focus, object? item) => Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
+    private void OnFocusAsked(ConnectionsFocus focus, object? item)
+    {
+        if (focus == ConnectionsFocus.ValueField)
+        {
+            DetailView.BringEntry();
+        }
+
+        Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
+    }
 
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch

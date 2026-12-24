@@ -44,7 +44,7 @@
     </ContentView.Resources>
 
     <Grid>
-        <ScrollView>
+        <c:FormScroll x:Name="Page">
             <VerticalStackLayout Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
                 <!-- The name, the state in words, Start or Restart, Remove. -->
                 <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="0" ColumnSpacing="{x:Static d:Metrics+Connections.DetailHeaderGap}">
@@ -183,7 +183,7 @@
                         </VerticalStackLayout>
 
                         <!-- A value being entered. What can read it stands over the field, whole (AC-13). -->
-                        <Border d:DesignId.Id="div:value entry" Style="{StaticResource Box}" IsVisible="{Binding IsEnteringValue}">
+                        <Border x:Name="ValueEntryBox" d:DesignId.Id="div:value entry" Style="{StaticResource Box}" IsVisible="{Binding IsEnteringValue}">
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" BindingContext="{Binding ValueEntry}" x:DataType="s:ConnectionValueEntry">
                                 <Label Text="{Binding Title}" Style="{StaticResource Text.CaptionMedium}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
                                 <Label d:DesignId.Id="p:value reach" Text="{Binding Reach}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
@@ -212,7 +212,7 @@
                                 </HorizontalStackLayout>
                             </VerticalStackLayout>
                         </Border>
-                        <c:ContentButton x:Name="AddValueButton" Variant="Link" HorizontalOptions="Start" IsEnabled="{Binding Page.CanChange}" Command="{Binding AddValueCommand}"
+                        <c:ContentButton x:Name="AddValueButton" Variant="Link" HorizontalOptions="Start" IsVisible="{Binding CanAddValue}" IsEnabled="{Binding Page.CanChange}" Command="{Binding AddValueCommand}"
                                          SemanticProperties.Description="{Binding AddValueName}">
                             <Label Text="{x:Static s:ConnectionSentences.AddValue}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                         </c:ContentButton>
@@ -351,7 +351,7 @@
                     </VerticalStackLayout>
                 </VerticalStackLayout>
             </VerticalStackLayout>
-        </ScrollView>
+        </c:FormScroll>
 
         <!-- The list of agents, over the page beside the chips. -->
         <c:Popover Side="Above" Anchor="{x:Reference AgentsBlock}" List="{Binding AgentMenu}" IsOpen="{Binding IsAgentMenuOpen}" DismissCommand="{Binding CloseAgentMenuCommand}" />

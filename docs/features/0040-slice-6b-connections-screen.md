@@ -248,6 +248,9 @@ connection, but for deleting a kept value.
 - **When the state stops coming** the page says so over what it last read and reads again by itself, once until something new comes; Try again does it by hand.
 - **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s, now 0.2 s at most with the page itself (seen here, Debug build).
 - **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
+- **The fields are drawn whole.** Under text of a fractional height the dots and letters typed were cut off, and the focus ring was left behind: GTK repaints too little there (the Linux platform's gap 31, confirmed: with every
+  field and its containers on whole pixels it is gone). `TextFieldRepaintsTooLittle` does that for every `Entry` and `Editor` of the app. The drive compares what is on screen with a full redraw at each step.
+- **The entry of a value comes into view whole** (`FormScroll`): what a value can reach, the fields, Save and Cancel, at 960 by 640 too. Where it doesn't fit it is shown from its top. Add a value is away while one is being added; it stays while a value the connection has is replaced.
 - **A new value ends the server** (its way of running has changed), so the page says Not running and offers Start; it does not start it by itself. The tools are listed again once it runs.
 - **Allow's meaning** (AC-7) is under the tool whose switch was set to Allow, the first time in each visit to the page, and is read out.
 - **Open the file** (AC-10) is `IFileOpener`: `Gtk4FileOpener` gives GTK's file launcher the path the engine gave, for a plain `.yml` file at a full path, never a link. There is no
@@ -287,7 +290,7 @@ a box that grows (AC-3), not one line. The list has the state in words where the
 | DQ-329 | Under the arguments of a connection that is there: where a key goes |
 | DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
 
-**Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
+**Evidence.** `ConnectionsPageTests`, `ConnectionsViewTests`, `FormScrollTests`, `TextFieldPlaceTests`, `Gtk4FileOpenerTests`, `FileOpenerPlacementTests`. `check-geometry.sh`: Connections against the designer's render where the two pages have the same parts
 (it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
 keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file; the masked field's text is read as a screen reader reads it.
 **Not proven:** a real keychain and its prompt from this page, a real screen reader, the desktop's own program opening the file, Windows and macOS.

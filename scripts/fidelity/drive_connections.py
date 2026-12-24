@@ -2,7 +2,8 @@
 """Drives Settings, Connections from the keyboard on the real engine and a real MCP server (feature 0040, stream B).
 
 Run by check-connections.sh, never directly. No key or click but the keyboard's is sent. Scenarios, on one data folder:
-  first    open Settings and Connections, add the test server, see its tools, enter a value it is started again with, put a tool on Allow
+  first    open Settings and Connections, add the test server, see its tools, enter a value it is started again with (what is drawn is compared
+           with a redraw of everything at each step), put a tool on Allow
            and read what that means, give it to an agent and take it back again, restart it, and leave it there
   second   after a relaunch: what was set is there, the value is not asked for; then remove it, Cancel first
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
@@ -27,6 +28,7 @@ SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNAL
 ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
 REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
+SHADE = 32  # of 255, in one colour
 checks = []
 passed = []
 
@@ -87,6 +89,21 @@ def text_of(name):
     return None
 
 
+def edges_of(name):
+    """The top and bottom of the part `name` in the window; None when it isn't there."""
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        for node in walk(child) if child is not None and "affron" in (child.get_name() or "") else ():
+            try:
+                if node.get_name() == name:
+                    box = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+                    return box.y, box.y + box.height
+            except Exception:  # noqa: BLE001
+                continue
+    return None
+
+
 def focused():
     return next((entry["name"] for entry in entries() if entry["focused"] and entry["role"] not in ("frame", "window")), None)
 
@@ -129,6 +146,25 @@ def line(text):
     """Types it as a person does, with Shift for a capital: a key by itself types the small letter."""
     for character in text:
         xinput.key(character, ("Shift",) if character.isupper() or character in SHIFTED else (), pause=0.02)
+
+
+def drawn_whole(what):
+    """What is on the screen is what a redraw of everything puts there: nothing cut off, nothing left behind (the platform's gap 31).
+
+    Only the caret, which blinks, may differ: a box at most 2 px wide. A shade of a letter's soft edge that no eye sees is none either."""
+    xinput.move(1, 1)
+    time.sleep(2.5)  # the scroll bar has faded away
+    shot = os.path.join(OUT, "drawn-" + what.replace(" ", "-") + ".png")
+    xinput.capture(shot)
+    width, _, before = xinput.pixels()
+    xinput.expose()
+    _, _, after = xinput.pixels()
+    rows = [row for row in range(len(before)) if before[row] != after[row]]
+    redrawn = shot.replace(".png", "-redrawn.png")
+    xinput.capture(redrawn)
+    points = [(x, row) for row in rows for x in range(width) if any(abs(before[row][x * 3 + c] - after[row][x * 3 + c]) > SHADE for c in range(3))]
+    box = (min(x for x, _ in points), points[0][1], max(x for x, _ in points), points[-1][1]) if points else None
+    check(f"nothing is cut off or left behind: {what}", box is None or box[2] - box[0] < 2, f"{len(points)} px differ in {box}, see {shot}")
 
 
 def seen(method):
@@ -187,8 +223,20 @@ def value():
     press("Add a value for notes", "Add a value")
     check("what a value can reach is said before it is entered", wait_for(lambda: says(REACH)), names())
     settles_on("Name of the variable for notes", "focus goes to the variable's name")
+    drawn_whole("the entry opened")
+    header, reach, cancel = (edges_of(name) for name in ("Connections", REACH, "Cancel entering a value for notes"))
+    check("what a value can reach, Save and Cancel are all in view", None not in (header, reach, cancel) and 80 < reach[0] and cancel[1] <= xinput.height(),
+          (header, reach, cancel, xinput.height()))
+    check("Add a value is away while one is entered", "Add a value for notes" not in names(), names())
+    xinput.capture(os.path.join(OUT, "entering.png"))
+    press("Cancel entering a value for notes", "Cancel", limit=5)
+    settles_on("Add a value for notes", "focus is back on Add a value, which is there again")
+    xinput.key("Return")
+    settles_on("Name of the variable for notes", "focus goes to the variable's name again")
     line("NOTES_TOKEN")
+    drawn_whole("the name typed")
     check("Tab reaches the hidden value", tab_to("Value for notes, hidden", 3), focused())
+    drawn_whole("on to the value")
     line("a")
     hidden = text_of("Value for notes, hidden")
     check("the field gives a screen reader a dot for what is typed, never the letter", hidden is not None and len(hidden) == 1 and hidden != "a", repr(hidden))
@@ -198,6 +246,19 @@ def value():
     check("and as many dots as were typed", hidden is not None and len(hidden) == len(SECRET) and len(set(hidden)) == 1, repr(hidden))
     check("the name's field does give its text, so the look is a real one", text_of("Name of the variable for notes") == "NOTES_TOKEN", repr(text_of("Name of the variable for notes")))
     check("the value is not in the tree a screen reader reads", not says(SECRET))
+    drawn_whole("the value typed")
+    check("Shift and Tab go back to the name", tab_to("Name of the variable for notes", 3, back=True), focused())
+    drawn_whole("back to the name")
+    xinput.key("End")
+    xinput.key("BackSpace")
+    line("N")
+    drawn_whole("the name changed")
+    check("Tab reaches the hidden value again", tab_to("Value for notes, hidden", 3), focused())
+    drawn_whole("on to the value again")
+    xinput.key("End")
+    xinput.key("BackSpace")
+    line(SECRET[-1])
+    drawn_whole("the value changed")
     xinput.capture(os.path.join(OUT, "value.png"))
     xinput.key("Return")
     check("Enter saves it: the row says where it is kept", wait_for(lambda: says("value kept in your system keychain")), names())

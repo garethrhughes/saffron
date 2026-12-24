@@ -129,6 +129,32 @@ public sealed class ConnectionsViewTests : IDisposable
         PlaceOf(Texts(ConnectionSentences.ToolsFromOutside).Single()).ShouldBeLessThan(PlaceOf(outside[0]));
     }
 
+    [Fact]
+    public async Task Add_a_value_is_away_while_one_is_being_added_and_back_for_the_focus_after()
+    {
+        await ShowAsync(Full);
+        ContentButton add = Named<ContentButton>("Add a value for notes");
+
+        _ui.Post(() => add.Command!.Execute(null));
+
+        Names().ShouldNotContain("Add a value for notes");
+
+        _ui.Post(() => _page.Detail!.ValueEntry!.CancelCommand.Execute(null));
+
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.Value, null)).ShouldBeSameAs(Named<ContentButton>("Add a value for notes"));
+    }
+
+    [Fact]
+    public async Task Add_a_value_stays_while_another_value_is_being_replaced()
+    {
+        await ShowAsync(Full);
+        ContentButton replace = Named<ContentButton>("Replace the value of NOTES_KEY for notes");
+
+        _ui.Post(() => replace.Command!.Execute(null));
+
+        Names().ShouldContain("Add a value for notes");
+    }
+
     [Theory]
     [InlineData("Replace the value of NOTES_KEY for notes", "Value of NOTES_KEY for notes, hidden", null)]
     [InlineData("Enter the value of NOTES_URL for notes", "Value of NOTES_URL for notes, hidden", null)]

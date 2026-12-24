@@ -234,10 +234,13 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     /// <summary>The value being entered; null while none is.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEnteringValue))]
+    [NotifyPropertyChangedFor(nameof(IsEnteringValue), nameof(CanAddValue))]
     public partial ConnectionValueEntry? ValueEntry { get; private set; }
 
     public bool IsEnteringValue => ValueEntry is not null;
+
+    /// <summary>Another can be added: not while one is, which is what the button does. It stays while a value the connection has is entered.</summary>
+    public bool CanAddValue => ValueEntry is not { AsksName: true };
 
     public string AddValueName => $"{ConnectionSentences.AddValue} for {Name}";
 

@@ -38,6 +38,7 @@ public static class Gtk4Backend
     public static MauiAppBuilder UseSaffronGtk4Corrections(this MauiAppBuilder builder, IReadOnlyDictionary<string, PangoFont> fontsByAlias)
     {
         builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Border, SizedBorderHandler>()); // gap 1, and the S6 stroke offset
+        builder.ConfigureMauiHandlers(handlers => handlers.AddHandler<Entry, WholePixelEntryHandler>().AddHandler<Editor, WholePixelEditorHandler>()); // gap 31
         BorderStrokeIsWholePixels.Register(); // gap 2
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();

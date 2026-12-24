@@ -21,6 +21,16 @@ _t.XTestFakeMotionEvent.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
 _t.XTestFakeButtonEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
 _t.XTestFakeKeyEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_ulong]
 
+_x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+_x.XDefaultRootWindow.restype = ctypes.c_ulong
+_x.XDisplayWidth.argtypes = _x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
+_x.XClearArea.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_int]
+_x.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+_x.XFree.argtypes = [ctypes.c_void_p]
+# An input-only window can't be cleared, and a window can go away while the tree is read: neither ends the drive.
+_ignore = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda _display, _error: 0)
+_x.XSetErrorHandler.argtypes = [ctypes.c_void_p]
+
 _d = _x.XOpenDisplay(None)
 if not _d:
     raise SystemExit("cannot open X display")
@@ -91,6 +101,34 @@ def key(name, modifiers=(), pause=0.12):
         _t.XTestFakeKeyEvent(_d, m, 0, 0)
     _sync()
     time.sleep(pause)
+
+
+def expose():
+    """Tells every window that its contents are lost, so each draws all of itself again and not only what it thinks has changed."""
+    def tell(window):
+        _x.XClearArea(_d, window, 0, 0, 0, 0, 1)
+        root, parent, children, count = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+        if _x.XQueryTree(_d, window, ctypes.byref(root), ctypes.byref(parent), ctypes.byref(children), ctypes.byref(count)):
+            for index in range(count.value):
+                tell(children[index])
+            if count.value:
+                _x.XFree(children)
+
+    _x.XSetErrorHandler(_ignore)
+    tell(_x.XDefaultRootWindow(_d))
+    _sync()
+    time.sleep(0.6)
+
+
+def height():
+    return _x.XDisplayHeight(_d, 0)
+
+
+def pixels():
+    """The screen as (width, height, rows), each row its RGB bytes."""
+    grab = subprocess.run("xwd -root -silent | ffmpeg -loglevel error -f xwd_pipe -i - -f rawvideo -pix_fmt rgb24 -", shell=True, check=True, capture_output=True).stdout
+    width, height = _x.XDisplayWidth(_d, 0), _x.XDisplayHeight(_d, 0)
+    return width, height, [grab[row * width * 3:(row + 1) * width * 3] for row in range(height)]
 
 
 def capture(path):
