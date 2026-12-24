@@ -8,85 +8,106 @@ namespace Saffron.Core.Connections;
 /// code written in the command, or nothing Saffron can tell. Read from the words alone: nothing is looked at, on the disk or the network, as nobody
 /// has accepted the file yet.
 ///
-/// What it says is a warning, and what it can't read it says it can't tell. A package is named only when what fetches it is the command itself, or
-/// follows one of a few plain wrappers, and is written in a plain form: with an option that isn't listed here, which could name another source, only
-/// that something is fetched. A package is one fixed version only when nothing else in the command fetches or is code (infosec over stream C, M-1).
+/// What it says is a warning, and what it can't read it says it can't tell. The one assurance, that a package is one fixed version, is given only for
+/// a command in one of the exact shapes listed here for each tool, each from that tool's own documentation, with nothing after the package that is
+/// code or fetches (infosec over stream C, M-1). In any other shape it says that something is fetched, and names nothing: a tool that takes the word
+/// after an option as that option's value runs another word than the one that looks like the package.
 /// Not the rule for what may be started: that is <c>ProgramRule</c>'s, at each start.
 /// </summary>
 internal static partial class CommandCode
 {
-    /// <summary>One program that fetches what it runs, in its plain form: some of these options, then the word that names what is fetched.</summary>
+    /// <summary>A program that fetches what it runs.</summary>
     private sealed record Fetcher
     {
-        /// <summary>Whether a package, as this program names one, is one exact version. Null when no plain form is read: it fetches, and what isn't said.</summary>
-        public Func<string, bool>? IsFixed { get; init; }
-
-        /// <summary>Options that take no other word.</summary>
-        public string[] Flags { get; init; } = [];
-
-        /// <summary>Options that take the word after them, or have it after a <c>=</c>, and don't name what is fetched.</summary>
-        public string[] Valued { get; init; } = [];
-
-        /// <summary>Options whose value is what is fetched, in place of the first word.</summary>
-        public string[] Packages { get; init; } = [];
-
-        /// <summary>Options whose value is fetched beside it.</summary>
-        public string[] Beside { get; init; } = [];
+        /// <summary>The one shape in which its package is named. Null when there is none: it fetches, and what isn't said.</summary>
+        public Shape? Shape { get; init; }
 
         /// <summary>Options whose value is code it runs.</summary>
         public string[] Code { get; init; } = [];
 
-        /// <summary>It takes its own options after the first word too, up to a <c>--</c>: with one there nothing is named.</summary>
-        public bool ReadsOptionsLater { get; init; }
+        /// <summary>What it is told to run can be a path on this computer: then it is no program of the package's.</summary>
+        public bool RunsPaths { get; init; }
 
         /// <summary>It fetches only when the word that names what it runs is so; otherwise it runs what is there.</summary>
         public Func<string, bool>? OnlyIf { get; init; }
+
+        /// <summary>Options that can stand before that word.</summary>
+        public string[] Before { get; init; } = [];
 
         /// <summary>A word that means this only as the command itself, or in code: anywhere else it can be any program's own word.</summary>
         public bool IsPlainWord { get; init; }
     }
 
-    private static readonly Fetcher Npm = new() { IsFixed = IsFixedNpm, Flags = ["-y", "--yes", "-q", "--quiet", "-s", "--silent", "--prefer-offline", "--prefer-online", "--bun"], Packages = ["-p", "--package"], Code = ["-c", "--call"] };
-
-    private static readonly Fetcher NpmExec = Npm with { ReadsOptionsLater = true };
-
-    private static readonly Fetcher Python = new()
+    /// <summary>
+    /// An exact shape: some of <paramref name="Options"/> as they are written here, then the package, then words for the program in it. Only what the
+    /// tool's documentation, or its source, says is here: with a shape that is missing the user is told less, with one that is wrong something false.
+    /// </summary>
+    /// <param name="IsFixed">Whether a package, as this tool names one, is one exact version.</param>
+    private sealed record Shape(Func<string, bool> IsFixed, params string[] Options)
     {
-        IsFixed = IsFixedPython,
-        Flags = ["-q", "--quiet", "--isolated", "--refresh", "--no-cache"],
-        Valued = ["-p", "--python"],
-        Packages = ["--from", "--spec"],
-        Beside = ["-w", "--with"],
+        /// <summary>A <c>--</c> stands before the package, as the tool reads its own options after it too.</summary>
+        public bool AfterDashes { get; init; }
+
+        /// <summary>That what follows the package is never the tool's own option isn't documented, so none may follow.</summary>
+        public bool NoOptionsLater { get; init; }
+    }
+
+    private static readonly Fetcher NodePackage = new() { Code = ["-c", "--call", "--shell-mode"], RunsPaths = true };
+
+    // docs.npmjs.com/cli/v11/commands/npx: "npx -- <pkg>[@<version>] [args...]", and "-y"/"--yes" under "yes". npm 11's bin/npx-cli.js puts a "--"
+    // before the first word that is no option, and takes the word after an option it doesn't know as its value.
+    private static readonly Fetcher Npx = NodePackage with { Shape = new Shape(ExactNpm, "-y", "--yes") };
+
+    // docs.npmjs.com/cli/v11/commands/npm-exec: "npm exec -- <pkg>[@<version>] [args...]"; "alias: x".
+    private static readonly Fetcher NpmExec = NodePackage with { Shape = new Shape(ExactNpm, "-y", "--yes") { AfterDashes = true } };
+
+    // bun.com/docs/pm/bunx: "bunx [flags] <package>[@version] [flags and arguments for the package]"; "bunx is an alias for bun x".
+    private static readonly Fetcher Bunx = NodePackage with { Shape = new Shape(ExactNpm) };
+
+    // pnpm.io/cli/dlx: "pnx yarn@4 install"; "Aliases: pnpm dlx, pnpx". Which options pnpm takes after the package isn't said.
+    private static readonly Fetcher PnpmDlx = NodePackage with { Shape = new Shape(ExactNpm) { NoOptionsLater = true } };
+
+    // yarnpkg.com/cli/dlx: "yarn dlx <command> ...". Its source (plugin-dlx) has the rest as Option.Proxy, which reads no option after the command.
+    private static readonly Fetcher YarnDlx = NodePackage with { Shape = new Shape(ExactNpm) };
+
+    // docs.astral.sh/uv/reference/cli, uv tool run: "uv tool run [OPTIONS] [COMMAND]", "an exact version in the format <package>@<version>", "their
+    // behavior is identical" of uvx; docs.astral.sh/uv/concepts/tools: "uvx ruff@0.6.0 --version". That name==1.2.3 is read too is in its source
+    // (commands/tool/run.rs, Target::Unspecified), and that python and its like are the interpreter, no package.
+    private static readonly Fetcher UvTool = new() { Shape = new Shape(ExactUv), RunsPaths = true };
+
+    // pipx run --help: "pipx run [options] app ...", "app/package name and any arguments to be passed to it". Its source (commands/run.py, main.py)
+    // reads app as a requirement, and everything after it as the app's.
+    private static readonly Fetcher PipxRun = new() { Shape = new Shape(ExactPipx), RunsPaths = true };
+
+    // docs.docker.com/reference/cli/docker/container/run: "docker container run [OPTIONS] IMAGE [COMMAND] [ARG...]", alias "docker run"; "-i,
+    // --interactive" and "--rm" take no word. The same in docs.podman.io, podman-run(1), and in nerdctl's docs/command-reference.md.
+    private static readonly Fetcher Image = new() { Shape = new Shape(ExactImage, "-i", "--interactive", "--rm") };
+
+    // go help run: "go run [build flags] [-exec xprog] package [arguments...]"; with a version suffix, "ignoring the go.mod file".
+    private static readonly Fetcher GoRun = new() { Shape = new Shape(ExactGo), RunsPaths = true, OnlyIf = word => word.Contains('@', StringComparison.Ordinal) };
+
+    private static readonly Fetcher DenoServe = new()
+    {
+        OnlyIf = word => DenoRemote().IsMatch(word),
+        Before = ["-A", "--allow-all", "--allow-read", "--allow-write", "--allow-net", "--allow-env", "--no-prompt", "-q", "--quiet"],
     };
 
-    private static readonly Fetcher Image = new()
-    {
-        IsFixed = IsFixedImage,
-        Flags = ["-i", "-t", "-it", "-ti", "--interactive", "--tty", "--rm", "--init", "--read-only", "--privileged"],
-        Valued = ["-e", "--env", "-v", "--volume", "--mount", "--name", "--network", "--net", "-p", "--publish", "-w", "--workdir", "-u", "--user", "--env-file", "--pull"],
-    };
-
-    /// <summary>With no word of its own, it runs any name as a package's.</summary>
-    private static readonly Fetcher DenoPackage = new()
-    {
-        IsFixed = IsFixedDeno,
-        Flags = ["-A", "--allow-all", "--allow-read", "--allow-write", "--allow-net", "--allow-env", "--no-prompt", "-q", "--quiet"],
-    };
-
-    private static readonly Fetcher Deno = DenoPackage with { OnlyIf = word => DenoRemote().IsMatch(word) };
+    // docs.deno.com/runtime/fundamentals/node: "deno run -R -E npm:cowsay@1.5.0 "Hello there!""; /runtime/reference/cli/run: "deno run -A", and "the
+    // run subcommand is optional"; /runtime/getting_started/command_line_interface: "Anything passed after the script name is a script argument".
+    private static readonly Fetcher DenoRun = DenoServe with { Shape = new Shape(ExactDeno, "-A", "--allow-all") };
 
     private static readonly Fetcher Unread = new();
     private static readonly Fetcher UnreadPlainWord = new() { IsPlainWord = true };
 
     private static readonly Dictionary<string, Fetcher> Fetchers = new(StringComparer.Ordinal)
     {
-        ["npx"] = Npm,
-        ["bunx"] = Npm,
-        ["pnpx"] = Npm,
-        ["pnx"] = Npm,
-        ["bun x"] = Npm,
-        ["pnpm dlx"] = Npm,
-        ["yarn dlx"] = Npm,
+        ["npx"] = Npx,
+        ["bunx"] = Bunx,
+        ["pnpx"] = PnpmDlx,
+        ["pnx"] = PnpmDlx,
+        ["bun x"] = Bunx,
+        ["pnpm dlx"] = PnpmDlx,
+        ["yarn dlx"] = YarnDlx,
         ["npm exec"] = NpmExec,
         ["npm x"] = NpmExec,
         ["npm init"] = Unread,
@@ -107,9 +128,9 @@ internal static partial class CommandCode
         ["bun i"] = Unread,
         ["bun add"] = Unread,
         ["bun create"] = Unread,
-        ["uvx"] = Python,
-        ["uv tool run"] = Python,
-        ["pipx run"] = Python,
+        ["uvx"] = UvTool,
+        ["uv tool run"] = UvTool,
+        ["pipx run"] = PipxRun,
         ["uv run"] = Unread,
         ["uv sync"] = Unread,
         ["uv add"] = Unread,
@@ -134,13 +155,13 @@ internal static partial class CommandCode
         ["podman create"] = Unread,
         ["podman pull"] = Unread,
         ["nerdctl run"] = Image,
-        ["go run"] = new() { IsFixed = IsFixedGo, OnlyIf = word => word.Contains('@', StringComparison.Ordinal) },
+        ["go run"] = GoRun,
         ["go install"] = Unread,
         ["go get"] = Unread,
-        ["deno"] = Deno,
-        ["deno run"] = Deno,
-        ["deno serve"] = Deno,
-        ["deno x"] = DenoPackage,
+        ["deno"] = DenoRun,
+        ["deno run"] = DenoRun,
+        ["deno serve"] = DenoServe,
+        ["deno x"] = Unread,
         ["deno install"] = Unread,
         ["deno add"] = Unread,
         ["cargo install"] = Unread,
@@ -258,31 +279,56 @@ internal static partial class CommandCode
     [GeneratedRegex(@"^[a-z]+(?:-[a-z]+)*(?=$|[-.]?\d|[@:=<>~!\[]|\.(exe|cmd|bat|js|mjs|cjs)$)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ProgramName();
 
-    // One exact version by each tool's own rules: no range, no tag, no part left out.
-    [GeneratedRegex(@"^(@[a-z0-9._~-]+/)?[a-z0-9._~-]+@=?v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex ExactNpm();
+    // One exact version by each tool's own rules, in ASCII alone: no range, no tag, no part left out. npm takes what isn't a right version for a tag,
+    // which can be moved, and a name that begins with a dot or anything that ends as an archive for a file (npm-package-arg).
+    [GeneratedRegex(@"^(@[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*@" + SemVer + @"\z", RegexOptions.CultureInvariant)]
+    private static partial Regex NpmVersion();
 
-    [GeneratedRegex(@"^[a-z0-9._-]+(\[[a-z0-9._,-]*\])?(==|===|@)v?(\d+!)?\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?(\+[a-z0-9.]+)?$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex ExactPython();
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*(\[[A-Za-z0-9._,-]*\])?==" + PythonVersion + @"\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PythonRequirement();
 
-    [GeneratedRegex("@sha256:[0-9a-f]{64}$", RegexOptions.CultureInvariant)]
-    private static partial Regex ExactImage();
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9._-]*@" + PythonVersion + @"\z", RegexOptions.CultureInvariant)]
+    private static partial Regex UvVersion();
 
-    [GeneratedRegex(@"@v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$", RegexOptions.CultureInvariant)]
-    private static partial Regex ExactGo();
+    [GeneratedRegex(@"^(c?python|pypy|graalpy|pyodide)w?[0-9.]*[@=\[]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PythonItself();
+
+    // A name with a tag, or with a word and a colon before it as podman's "oci:" and "dir:", isn't one of these.
+    [GeneratedRegex(@"^(([a-z0-9-]+(\.[a-z0-9-]+)+|localhost)(:[0-9]+)?/)?[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*@sha256:[0-9a-f]{64}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ImageDigest();
+
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+(/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*@v" + SemVer + @"(\+incompatible)?\z", RegexOptions.CultureInvariant)]
+    private static partial Regex GoVersion();
+
+    [GeneratedRegex(@"\.(tgz|tar|gz|zip|whl)(?=[@=\[]|\z)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Archive();
+
+    private const string WholePart = "(0|[1-9][0-9]{0,8})";
+    private const string SemVerWord = "(0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+    private const string SemVer = WholePart + @"\." + WholePart + @"\." + WholePart + "(-" + SemVerWord + @"(\." + SemVerWord + ")*)?";
+    private const string PythonVersion = @"[0-9]{1,9}(\.[0-9]{1,9})*((a|b|rc)[0-9]{1,9})?(\.post[0-9]{1,9})?(\.dev[0-9]{1,9})?";
+
+    /// <summary>A longer word is no version: npm takes none of more than 256 characters.</summary>
+    private const int MostOfAPackage = 200;
 
     [GeneratedRegex("^(https?|npm|jsr):", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex DenoRemote();
 
-    private static bool IsFixedNpm(string package) => ExactNpm().IsMatch(package);
+    private static bool Exact(Regex form, string package) => package.Length <= MostOfAPackage && form.IsMatch(package) && !Archive().IsMatch(package);
 
-    private static bool IsFixedPython(string package) => ExactPython().IsMatch(package);
+    private static bool ExactNpm(string package) => Exact(NpmVersion(), package);
 
-    private static bool IsFixedImage(string image) => ExactImage().IsMatch(image);
+    private static bool ExactPipx(string package) => Exact(PythonRequirement(), package);
 
-    private static bool IsFixedGo(string package) => ExactGo().IsMatch(package);
+    private static bool ExactUv(string package) => (Exact(PythonRequirement(), package) || Exact(UvVersion(), package)) && !PythonItself().IsMatch(package);
 
-    private static bool IsFixedDeno(string module) => !module.StartsWith("http", StringComparison.OrdinalIgnoreCase) && ExactNpm().IsMatch(module[(module.IndexOf(':', StringComparison.Ordinal) + 1)..].TrimStart('/'));
+    private static bool ExactImage(string image) => Exact(ImageDigest(), image);
+
+    private static bool ExactGo(string package) => Exact(GoVersion(), package);
+
+    private static bool ExactDeno(string module) => module.StartsWith(NpmAddress, StringComparison.Ordinal) && ExactNpm(module[NpmAddress.Length..]);
+
+    private const string NpmAddress = "npm:";
 
     /// <summary>What <paramref name="command"/> runs with <paramref name="arguments"/>. The packages are the file's own text, not made fit to draw.</summary>
     public static ConnectionCode Of(string command, IReadOnlyList<string> arguments)
@@ -292,7 +338,7 @@ internal static partial class CommandCode
         string[] words = [command, .. arguments];
         int at = AfterWrappers(words);
         string name = at < words.Length ? NameOf(words[at]) : string.Empty;
-        if (at < words.Length && FetcherAt(name, words, at) is (Fetcher fetcher, int from) && IsTheProgram(words[at], name, orAVersion: fetcher.IsFixed is null))
+        if (at < words.Length && FetcherAt(name, words, at) is (Fetcher fetcher, int from) && IsTheProgram(words[at], name, orAVersion: fetcher.Shape is null))
         {
             return Fetched(fetcher, words, from);
         }
@@ -328,7 +374,11 @@ internal static partial class CommandCode
         return at;
     }
 
-    private static string NameOf(string word) => ProgramName().Match(word[(word.LastIndexOfAny(['/', '\\']) + 1)..]).Value.ToLowerInvariant();
+    private static string NameOf(string word)
+    {
+        string name = word[(word.LastIndexOfAny(['/', '\\']) + 1)..];
+        return ProgramName().Match(name.StartsWith(NpmAddress, StringComparison.OrdinalIgnoreCase) ? name[NpmAddress.Length..] : name).Value.ToLowerInvariant();
+    }
 
     /// <summary><paramref name="word"/> is that program: its bare name, or that in one of the system's own folders.</summary>
     /// <param name="orAVersion">A version straight after the name, as <c>python3.13</c>, is right too.</param>
@@ -413,7 +463,7 @@ internal static partial class CommandCode
     private static bool NamesOne(Fetcher fetcher, string[] words, int from)
     {
         int first = from;
-        while (first < words.Length && fetcher.Flags.Contains(words[first].Split('=')[0]))
+        while (first < words.Length && fetcher.Before.Contains(words[first].Split('=')[0]))
         {
             first++;
         }
@@ -440,59 +490,46 @@ internal static partial class CommandCode
 
     private static ConnectionCode Fetched(Fetcher fetcher, string[] words, int from)
     {
-        List<string> named = [];
-        List<string> with = [];
-        int next = from;
-        bool isPlain = fetcher.IsFixed is not null;
-        bool hasCode = false;
-        bool ended = false;
-        for (; isPlain && next < words.Length; next++)
+        int? package = fetcher.Shape is Shape shape ? PackageIn(shape, words, from) : null;
+        (bool hasCode, bool fetches) = Found(words, package ?? from, plainWords: true);
+        if (package is int at && !(fetcher.RunsPaths && BeginsAsAPath(words[at])))
         {
-            string word = words[next];
-            if (ended || !word.StartsWith('-'))
-            {
-                break;
-            }
-
-            if (word == "--")
-            {
-                ended = true;
-                continue;
-            }
-
-            string name = word.Split('=')[0];
-            bool takes = fetcher.Packages.Contains(name) || fetcher.Beside.Contains(name) || fetcher.Valued.Contains(name);
-            hasCode |= fetcher.Code.Contains(name);
-            if (!takes && !fetcher.Flags.Contains(name))
-            {
-                isPlain = false;
-                break;
-            }
-
-            string? value = name.Length < word.Length ? word[(name.Length + 1)..] : takes ? words.ElementAtOrDefault(++next) : null;
-            if (takes && value is null)
-            {
-                isPlain = false;
-                break;
-            }
-
-            (fetcher.Packages.Contains(name) ? named : fetcher.Beside.Contains(name) ? with : []).AddRange(value is null ? [] : [value]);
+            return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode, Packages = [words[at]], IsFixed = !hasCode && !fetches && fetcher.Shape!.IsFixed(words[at]) };
         }
 
-        if (named.Count == 0 && next < words.Length)
+        // Which word runs isn't known, so each counts as if it were the one.
+        IEnumerable<string> rest = words.Skip(from);
+        return new ConnectionCode
         {
-            named.Add(words[next++]);
+            CannotTell = fetcher.RunsPaths && rest.Any(MayBeAPath),
+            Fetches = true,
+            HasCode = hasCode || rest.Any(word => fetcher.Code.Contains(word.Split('=')[0])),
+        };
+    }
+
+    /// <summary>Where the package stands when the words from <paramref name="from"/> on have that shape exactly; null when they don't.</summary>
+    private static int? PackageIn(Shape shape, string[] words, int from)
+    {
+        int at = from;
+        while (at < words.Length && shape.Options.Contains(words[at]))
+        {
+            at++;
         }
 
-        (bool code, bool more) = Found(words, Math.Min(next, words.Length), plainWords: true);
-        hasCode |= code;
-        if (!isPlain || named.Count == 0 || (fetcher.ReadsOptionsLater && !ended && words.Skip(next).TakeWhile(word => word != "--").Any(word => word.StartsWith('-'))))
+        if (shape.AfterDashes && (at == words.Length || words[at++] != "--"))
         {
-            return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode };
+            return null;
         }
 
-        // The package can be a program that takes code itself. Its words are what comes after it.
-        hasCode |= named.Any(package => CodeAt(NameOf(package.StartsWith("npm:", StringComparison.OrdinalIgnoreCase) ? package[4..] : package), [package, .. words.Skip(next)], 0) != Written.No);
-        return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode, Packages = [.. named, .. with], IsFixed = !hasCode && !more && named.Concat(with).All(fetcher.IsFixed!) };
+        return at < words.Length && words[at] is not (['-', ..] or []) && !(shape.NoOptionsLater && words.Skip(at + 1).Any(word => word.StartsWith('-'))) ? at : null;
+    }
+
+    private static bool BeginsAsAPath(string word) => word is ['/' or '\\' or '.' or '~', ..] or [_, ':', '\\' or '/', ..];
+
+    /// <summary>A path, or an option with one behind its <c>=</c>. A package's own slash follows a scope, and an address has a colon.</summary>
+    private static bool MayBeAPath(string word)
+    {
+        string value = word.StartsWith('-') ? word[(word.IndexOf('=', StringComparison.Ordinal) + 1)..] : word;
+        return !value.StartsWith('-') && (BeginsAsAPath(value) || (value.AsSpan().ContainsAny('/', '\\') && !value.StartsWith('@') && !value.Contains(':', StringComparison.Ordinal)));
     }
 }

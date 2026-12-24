@@ -19,39 +19,129 @@ public sealed class CommandCodeTests
     [InlineData("npx|server@1.2.x", "server@1.2.x", false)]
     [InlineData("npx|server@npm:other@1.2.3", "server@npm:other@1.2.3", false)]
     [InlineData("npx|github:someone/server", "github:someone/server", false)]
-    [InlineData("npx|-p|one@1.0.0|--package=two@2.0.0|run-it", "one@1.0.0,two@2.0.0", true)]
-    [InlineData("npx|-p|one@1.0.0|--package=two|run-it", "one@1.0.0,two", false)]
     [InlineData("npm|exec|--|server@1.2.3", "server@1.2.3", true)]
     [InlineData("pnpm|dlx|server@1.2.3", "server@1.2.3", true)]
     [InlineData("yarn|dlx|server", "server", false)]
-    [InlineData("bunx|--bun|server@1.2.3-beta.1", "server@1.2.3-beta.1", true)]
     [InlineData("uvx|mcp-server-git==2025.1.14", "mcp-server-git==2025.1.14", true)]
     [InlineData("uvx|mcp-server-git@latest", "mcp-server-git@latest", false)]
-    [InlineData("uvx|--from|pkg>=1.0|tool", "pkg>=1.0", false)]
-    [InlineData("uvx|--with|other|pkg==1.0", "pkg==1.0,other", false)]
     [InlineData("uv|tool|run|pkg==1.*", "pkg==1.*", false)]
-    [InlineData("pipx|run|--spec|pkg==1.0|tool", "pkg==1.0", true)]
-    [InlineData("docker|run|-i|--rm|-e|KEY|vendor/server:1.2.3", "vendor/server:1.2.3", false)]
     [InlineData("docker|run|-i|vendor/server@sha256:" + Sha, "vendor/server@sha256:" + Sha, true)]
     [InlineData("go|run|example.com/server@v1.2.3", "example.com/server@v1.2.3", true)]
     [InlineData("go|run|example.com/server@latest", "example.com/server@latest", false)]
     [InlineData("deno|run|-A|npm:server@1.2.3", "npm:server@1.2.3", true)]
     [InlineData("deno|run|https://example.com/x@1.2.3/mod.ts", "https://example.com/x@1.2.3/mod.ts", false)]
     [InlineData("deno|npm:server@1.2.3", "npm:server@1.2.3", true)]
-    [InlineData("deno|x|npm:server", "npm:server", false)]
-    [InlineData("deno|x|server@1.2.3", "server@1.2.3", true)]
-    [InlineData("deno|serve|npm:server@1.2.3", "npm:server@1.2.3", true)]
-    [InlineData("npm|exec|--yes|server@1.2.3|one", "server@1.2.3", true)]
-    [InlineData("npm|exec|server@1.2.3|--|--package=other", "server@1.2.3", true)]
     [InlineData("npx|server@1.2.3|--registry=http://example.com", "server@1.2.3", true)]
     [InlineData("nice|npx|server@1.2.3", "server@1.2.3", true)]
     [InlineData("nice|-n|10|timeout|5m|npx|server@1.2.3", "server@1.2.3", true)]
     [InlineData("timeout|60|uvx|pkg", "pkg", false)]
+    [InlineData("npx|--yes|server@1.2.3", "server@1.2.3", true)]
+    [InlineData("npm|exec|-y|--|server@1.2.3|--package=other", "server@1.2.3", true)]
+    [InlineData("npm|x|--|server@1.2.3", "server@1.2.3", true)]
+    [InlineData("bun|x|server@1.2.3|--bun", "server@1.2.3", true)]
+    [InlineData("yarn|dlx|server@1.2.3|-p|other", "server@1.2.3", true)]
+    [InlineData("pnx|server@1.2.3|one", "server@1.2.3", true)]
+    [InlineData("uvx|mcp-server-git@2025.1.14|--repository|/x", "mcp-server-git@2025.1.14", true)]
+    [InlineData("uv|tool|run|pkg==1.2", "pkg==1.2", true)]
+    [InlineData("uvx|python@3.13.1", "python@3.13.1", false)]
+    [InlineData("uvx|pypy@3.11.1", "pypy@3.11.1", false)]
+    [InlineData("pipx|run|pkg==1.0|one", "pkg==1.0", true)]
+    [InlineData("pipx|run|pkg@1.0", "pkg@1.0", false)]
+    [InlineData("docker|run|-i|--rm|vendor/server:1.2.3", "vendor/server:1.2.3", false)]
+    [InlineData("docker|container|run|--rm|-i|vendor/server@sha256:" + Sha + "|/bin/server", "vendor/server@sha256:" + Sha, true)]
+    [InlineData("podman|run|-i|registry.example.com:5000/a/b@sha256:" + Sha, "registry.example.com:5000/a/b@sha256:" + Sha, true)]
+    [InlineData("deno|run|-A|npm:@scope/server@1.2.3|--port|1", "npm:@scope/server@1.2.3", true)]
+    [InlineData("deno|run|jsr:@scope/server@1.2.3", "jsr:@scope/server@1.2.3", false)]
     public void What_is_fetched_is_named_and_whether_it_can_change(string command, string packages, bool isFixed)
     {
         ConnectionCode code = Of(command);
 
         (Said(code), string.Join(',', code.Packages), code.IsFixed).ShouldBe(("fetches", packages, isFixed));
+    }
+
+    /// <summary>What a tool reads as something else than one version of a package by that name: a file, a tag that can be moved, another image store.</summary>
+    [Theory]
+    [InlineData("npx|good@1.2.3-x.tgz")]
+    [InlineData("npx|good.tgz@1.2.3")]
+    [InlineData("npx|@scope/good@1.2.3-x.tar.gz")]
+    [InlineData("npx|_good@1.2.3")]
+    [InlineData("npx|good@=1.2.3")]
+    [InlineData("npx|good@01.2.3")]
+    [InlineData("npx|good@1.2.3-01")]
+    [InlineData("npx|good@99999999999999999999.0.0")]
+    [InlineData("npx|good@1.2.3\n")]
+    [InlineData("npx|good@1.2.\u0663")]
+    [InlineData("npx|\u212aood@1.2.3")]
+    [InlineData("npx|good@1.2.3 || *")]
+    [InlineData("uvx|good==1.0,>0")]
+    [InlineData("uvx|good.whl==1.0")]
+    [InlineData("go|run|./x@v1.2.3")]
+    [InlineData("go|run|example.com/../x@v1.2.3")]
+    [InlineData("podman|run|oci:good@sha256:" + Sha)]
+    [InlineData("podman|run|dir:5/x@sha256:" + Sha)]
+    [InlineData("nerdctl|run|oci-archive:///x@sha256:" + Sha)]
+    [InlineData("docker|run|image@sha256:0123")]
+    [InlineData("deno|run|npm:good@1.2.3/other")]
+    public void What_only_looks_like_one_exact_version_is_not_fixed(string command) => Of(command).IsFixed.ShouldBeFalse();
+
+    /// <summary>
+    /// The word that runs is a path, so it is no program of the package's. With an option before it, which word runs isn't known, so any path counts.
+    /// </summary>
+    [Theory]
+    [InlineData("npx|-p|good@1.2.3|/opt/x")]
+    [InlineData("npx|-p|good@1.2.3|bin/x")]
+    [InlineData("npx|--package=./local|x")]
+    [InlineData("npx|./local")]
+    [InlineData("npm|exec|--package=good@1.2.3|--|../x")]
+    [InlineData("uvx|--from|good==1.0|/opt/x")]
+    [InlineData("uvx|--python|/x|good==1.0")]
+    [InlineData("pipx|run|--spec|good==1.0|~/x")]
+    [InlineData("pipx|run|/opt/x.py")]
+    [InlineData("bunx|C:\\x")]
+    [InlineData("go|run|-exec|/opt/x|example.com/server@v1.2.3")]
+    public void A_path_that_a_fetcher_runs_is_something_it_cannot_tell(string command)
+    {
+        ConnectionCode code = Of(command);
+
+        (Said(code), code.Packages.Count, code.IsFixed).ShouldBe(("can't tell, fetches", 0, false));
+    }
+
+    public static TheoryData<string> Shapes() =>
+    [
+        "npx|good@1.2.3|one", "npx|-y|good@1.2.3|one", "npx|--yes|good@1.2.3|one",
+        "npm|exec|--|good@1.2.3|one", "npm|exec|-y|--|good@1.2.3|one", "npm|exec|--yes|--|good@1.2.3|one", "npm|x|--yes|--|good@1.2.3|one",
+        "bunx|good@1.2.3|one", "bun|x|good@1.2.3|one", "pnpm|dlx|good@1.2.3|one", "pnpx|good@1.2.3|one", "pnx|good@1.2.3|one", "yarn|dlx|good@1.2.3|one",
+        "uvx|good==1.2.3|one", "uvx|good@1.2.3|one", "uv|tool|run|good==1.2.3|one", "pipx|run|good==1.2.3|one",
+        "docker|run|good@sha256:" + Sha + "|one", "docker|run|-i|--rm|good@sha256:" + Sha + "|one", "docker|run|--rm|--interactive|good@sha256:" + Sha + "|one",
+        "docker|container|run|-i|--rm|good@sha256:" + Sha + "|one", "podman|run|-i|--rm|good@sha256:" + Sha + "|one", "podman|container|run|-i|--rm|good@sha256:" + Sha + "|one",
+        "nerdctl|run|-i|--rm|good@sha256:" + Sha + "|one", "go|run|example.com/good@v1.2.3|one",
+        "deno|run|npm:good@1.2.3|one", "deno|run|-A|npm:good@1.2.3|one", "deno|run|--allow-all|npm:good@1.2.3|one", "deno|npm:good@1.2.3|one",
+    ];
+
+    /// <summary>
+    /// The assurance is for these shapes only. A tool that takes the word after an option it doesn't know as that option's value runs another one
+    /// (infosec over stream C, M-1, second round): so is every option, at every place, and with or without a value.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Shapes))]
+    public void An_option_anywhere_before_the_package_leaves_nothing_fixed(string shape)
+    {
+        Of(shape).IsFixed.ShouldBeTrue();
+        string[] words = shape.Split('|');
+        int package = Array.FindIndex(words, word => word.Contains("good", StringComparison.Ordinal));
+        string[] options = ["--unheard-of", "-Z", "--unheard-of=x", "--bun", "--registry=http://example.com", "-p", "--package", "--from", "--spec", "--python", "--with", "-q", "--no-cache", "-e", "--", "-"];
+        foreach (string option in options)
+        {
+            for (int at = 1; at <= package; at++)
+            {
+                foreach (string[] put in new[] { [option], new[] { option, "other" } })
+                {
+                    string[] changed = [.. words[..at], .. put, .. words[at..]];
+                    ConnectionCode code = CommandCode.Of(changed[0], changed[1..]);
+                    (code.IsFixed, code.Packages.Contains(words[package])).ShouldBe((false, false), string.Join(' ', changed));
+                }
+            }
+        }
     }
 
     /// <summary>With an option Saffron doesn't know, the word it would name could be the wrong one, or come from another place.</summary>
@@ -65,6 +155,26 @@ public sealed class CommandCodeTests
     [InlineData("npm|exec|--yes|good@1.0.0|--registry=http://example.com")]
     [InlineData("npm|x|good@1.0.0|one|-p|other")]
     [InlineData("npm|exec|-p|good@1.0.0|good|--registry=http://example.com")]
+    [InlineData("npx|--bun|a@1.2.3|b")]
+    [InlineData("npm|exec|--bun|a@1.2.3|--|b")]
+    [InlineData("npx|-q|good@1.2.3")]
+    [InlineData("npx|-y|--|good@1.2.3")]
+    [InlineData("npx|-p|one@1.0.0|--package=two@2.0.0|run-it")]
+    [InlineData("npx|-p|good@1.2.3|npx|other")]
+    [InlineData("npm|exec|good@1.2.3")]
+    [InlineData("npm|exec|--yes|server@1.2.3|one")]
+    [InlineData("npm|exec|server@1.2.3|--|--package=other")]
+    [InlineData("bunx|--bun|good@1.2.3")]
+    [InlineData("pnpm|dlx|good@1.2.3|--registry=http://example.com")]
+    [InlineData("uvx|--from|pkg==1.0|tool")]
+    [InlineData("uvx|--with|other|pkg==1.0")]
+    [InlineData("uvx|--python|3.12|pkg==1.0")]
+    [InlineData("pipx|run|--spec|pkg==1.0|tool")]
+    [InlineData("pipx|run|--python|3.12|pkg==1.0")]
+    [InlineData("docker|run|-i|--rm|-e|KEY|image@sha256:" + Sha)]
+    [InlineData("deno|x|npm:server@1.2.3")]
+    [InlineData("deno|x|server@1.2.3")]
+    [InlineData("deno|serve|npm:server@1.2.3")]
     [InlineData("npm|ci")]
     [InlineData("uvx|--index-url|http://example.com|pkg==1.0")]
     [InlineData("uv|run|server.py")]
@@ -119,9 +229,6 @@ public sealed class CommandCodeTests
     /// <summary>What comes after the package can be a program of its own, or code for the package's.</summary>
     [Theory]
     [InlineData("npx|tsx@4.0.0|-e|x", "tsx@4.0.0", "fetches, code")]
-    [InlineData("npx|-p|tsx@4.0.0|tsx|-e|x", "tsx@4.0.0", "fetches, code")]
-    [InlineData("npx|-p|good@1.2.3|sh|-c|x", "good@1.2.3", "fetches, code")]
-    [InlineData("npx|-p|good@1.2.3|npx|other", "good@1.2.3", "fetches")]
     [InlineData("npx|good@1.2.3|--run|npx other", "good@1.2.3", "fetches")]
     [InlineData("uvx|python@3.13.1|-c|x", "python@3.13.1", "fetches, code")]
     [InlineData("docker|run|image@sha256:" + Sha + "|sh|-c|curl https://example.com/x", "image@sha256:" + Sha, "fetches, code")]
@@ -164,6 +271,11 @@ public sealed class CommandCodeTests
     [InlineData("pwsh|-Command|x", "code")]
     [InlineData("pwsh|-NoProfile|-ExecutionPolicy|Bypass|-enc|x", "code")]
     [InlineData("npx|-c|x", "fetches, code")]
+    [InlineData("npx|-p|tsx@4.0.0|tsx|-e|x", "fetches, code")]
+    [InlineData("npx|-q|tsx@4.0.0|-e|x", "fetches, code")]
+    [InlineData("npx|-p|good@1.2.3|sh|-c|x", "fetches, code")]
+    [InlineData("deno|x|npm:tsx@4.0.0|-e|x", "fetches, code")]
+    [InlineData("docker|run|-t|vendor/python@sha256:0|-c|x", "fetches, code")]
     [InlineData("npx|--call=x", "fetches, code")]
     public void Code_that_is_written_in_the_command_is_told_apart(string command, string said)
     {
