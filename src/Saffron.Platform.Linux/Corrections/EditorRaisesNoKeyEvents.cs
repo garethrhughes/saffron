@@ -23,24 +23,27 @@ public static class EditorRaisesNoKeyEvents
 
     /// <param name="onKey">Given the editor and the chord pressed in it; true swallows the key.</param>
     public static void Register(Func<BindableObject, KeyChord, bool> onKey) =>
-        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) =>
-        {
-            if (handler.PlatformView is not { } native || !Attached.TryClaim(native))
-            {
-                return;
-            }
+        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView, handler, onKey));
 
-            Gtk.EventControllerKey controller = Gtk.EventControllerKey.New();
-            controller.SetPropagationPhase(Gtk.PropagationPhase.Capture);
-            controller.OnKeyPressed += (_, args) =>
-            {
-                KeyChord? chord = Gtk4KeyMap.ToChord(
-                    args.Keyval,
-                    args.State.HasFlag(Gdk.ModifierType.ControlMask),
-                    args.State.HasFlag(Gdk.ModifierType.ShiftMask),
-                    args.State.HasFlag(Gdk.ModifierType.AltMask));
-                return chord is not null && ((IElementHandler)handler).VirtualView is BindableObject editor && onKey(editor, chord);
-            };
-            native.AddController(controller);
-        });
+    internal static void Attach(Gtk.Widget? native, IElementHandler handler, Func<BindableObject, KeyChord, bool> onKey)
+    {
+        if (native is null || !Attached.TryClaim(native))
+        {
+            return;
+        }
+
+        Func<BindableObject?> field = FieldOfHandler.Of(handler);
+        Gtk.EventControllerKey controller = Gtk.EventControllerKey.New();
+        controller.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        controller.OnKeyPressed += (_, args) =>
+        {
+            KeyChord? chord = Gtk4KeyMap.ToChord(
+                args.Keyval,
+                args.State.HasFlag(Gdk.ModifierType.ControlMask),
+                args.State.HasFlag(Gdk.ModifierType.ShiftMask),
+                args.State.HasFlag(Gdk.ModifierType.AltMask));
+            return chord is not null && field() is { } editor && onKey(editor, chord);
+        };
+        native.AddController(controller);
+    }
 }
