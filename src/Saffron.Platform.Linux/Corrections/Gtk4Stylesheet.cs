@@ -69,8 +69,8 @@ public sealed record Gtk4TextAreaStyle(
     double LineHeight,
     double? PaddingLeft = null);
 
-/// <summary>The scroll bar of the scroller around an editor (<see cref="Gtk4Stylesheet.EditorScrollerClass"/>).</summary>
-public sealed record Gtk4ScrollBarStyle(string ThumbHex, double Width, double CornerRadius);
+/// <summary>The scroll bar of everything that scrolls in the window: a thumb of one colour, a CSS colour, and no track.</summary>
+public sealed record Gtk4ScrollBarStyle(string ThumbColour, double Width, double CornerRadius);
 
 /// <summary>
 /// Everything the stylesheet draws, handed over by the head from the generated tokens and <c>Metrics</c>, so
@@ -90,7 +90,8 @@ public sealed record Gtk4StylesheetSpec(
     IReadOnlyList<Gtk4TextButtonStyle>? TextButtons = null,
     IReadOnlyList<Gtk4FieldStyle>? Fields = null,
     IReadOnlyList<Gtk4TextAreaStyle>? TextAreas = null,
-    Gtk4ScrollBarStyle? EditorScrollBar = null);
+    Gtk4ScrollBarStyle? ScrollBar = null,
+    Gtk4SelectionStyle? Selection = null);
 
 /// <summary>
 /// The one application stylesheet (spike S6): it removes GTK's own chrome from the widgets Saffron restyles
@@ -109,9 +110,6 @@ public static class Gtk4Stylesheet
 
     /// <summary>On a stock editor's text view the head gives a class.</summary>
     public const string TextViewClass = "sf";
-
-    /// <summary>On the scrolled window around an editor, put there by <see cref="EditorDoesNotGrowWithItsText"/>.</summary>
-    public const string EditorScrollerClass = "sf-editor-scroller";
 
     /// <summary>On the window when the app draws its own frame.</summary>
     public const string WindowClass = "sf-window";
@@ -179,9 +177,14 @@ public static class Gtk4Stylesheet
             AppendTextArea(css, area);
         }
 
-        if (spec.EditorScrollBar is { } bar)
+        if (spec.ScrollBar is { } bar)
         {
-            AppendEditorScrollBar(css, bar);
+            AppendScrollBar(css, bar);
+        }
+
+        if (spec.Selection is { } selection)
+        {
+            AppendSelection(css, selection);
         }
 
         return css.ToString();
@@ -251,14 +254,28 @@ public static class Gtk4Stylesheet
         }
     }
 
-    /// <summary>At its maximum height an editor's scroller shows the theme's light thumb in a trough (spike S6).</summary>
-    private static void AppendEditorScrollBar(StringBuilder css, Gtk4ScrollBarStyle bar)
+    /// <summary>
+    /// The one scroll bar of every pane (DELTA-2026-12-01-design-answers.md, item 6). Breeze draws its thumb as an image with a shadow and a
+    /// negative margin, over the colour given here, so those are taken away too. In Saffron's own window only: a dialog of GTK's own (the
+    /// folder picker without a portal) keeps the theme's bars beside the theme's colours.
+    /// </summary>
+    private static void AppendScrollBar(StringBuilder css, Gtk4ScrollBarStyle bar)
     {
         CultureInfo invariant = CultureInfo.InvariantCulture;
-        string scrollBar = $"scrolledwindow.{EditorScrollerClass} > scrollbar";
-        css.Append(invariant, $"{scrollBar}, {scrollBar} > range > trough {{ background: none; border: none; }}\n");
-        css.Append(invariant, $"{scrollBar} > range > trough > slider {{ min-width: {bar.Width}px; border: none; border-radius: {bar.CornerRadius}px; background-color: {bar.ThumbHex}; }}\n");
+        string scrollBar = $"window.{WindowClass} scrolledwindow > scrollbar";
+        const string Slider = "> range > trough > slider";
+        css.Append(invariant, $"{scrollBar}, {scrollBar} > range > trough {{ background: none; border: none; box-shadow: none; }}\n");
+        css.Append(invariant, $"{scrollBar} {Slider} {{ margin: 0; border: none; border-radius: {bar.CornerRadius}px; background-image: none; background-color: {bar.ThumbColour}; box-shadow: none; }}\n");
+        css.Append(invariant, $"{scrollBar}.vertical {Slider} {{ min-width: {bar.Width}px; }}\n");
+        css.Append(invariant, $"{scrollBar}.horizontal {Slider} {{ min-height: {bar.Width}px; }}\n");
     }
+
+    /// <summary>
+    /// Selected text wherever it is, a label's most of all: without this the theme's own colour is drawn behind Saffron's ink (Breeze's pale
+    /// blue behind grey text). In Saffron's own window only, as the scroll bars. Text whose colour is in its markup keeps that colour.
+    /// </summary>
+    private static void AppendSelection(StringBuilder css, Gtk4SelectionStyle selection) =>
+        css.Append(CultureInfo.InvariantCulture, $"window.{WindowClass} selection {{ background-image: none; {SelectionDeclarations(selection)} text-shadow: none; }}\n");
 
     private static string SelectionDeclarations(Gtk4SelectionStyle selection) => string.Create(
         CultureInfo.InvariantCulture,

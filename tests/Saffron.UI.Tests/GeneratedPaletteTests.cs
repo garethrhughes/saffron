@@ -72,6 +72,19 @@ public sealed class GeneratedPaletteTests
         Hex(palette.SaffronGold).ShouldBe("#fbbf24ff");
     }
 
+    /// <summary>Selected text is the title ink on the selection's colour, over each surface that has text to select; WCAG AA for text is 4.5.</summary>
+    [Theory]
+    [MemberData(nameof(ThemeNames))]
+    public void Selected_text_can_be_read_on_every_surface_that_has_it(string theme)
+    {
+        SaffronPalette palette = Themes.Find(theme)!;
+
+        foreach (Color surface in (Color[])[palette.Surface, palette.SurfaceAlt, palette.PanelBg, palette.TermBg])
+        {
+            Contrast(palette.TitleInk, Over(palette.SelectionBg, surface)).ShouldBeGreaterThanOrEqualTo(4.5, $"{theme}, on {Hex(surface)}");
+        }
+    }
+
     [Fact]
     public void Applying_a_theme_replaces_the_previous_theme_dictionary()
     {
@@ -90,6 +103,22 @@ public sealed class GeneratedPaletteTests
     {
         Themes.Find("solarized").ShouldBeNull();
     }
+
+    private static Color Over(Color top, Color under) => new(
+        Mix(top.Red, under.Red, top.Alpha), Mix(top.Green, under.Green, top.Alpha), Mix(top.Blue, under.Blue, top.Alpha));
+
+    private static float Mix(float top, float under, float alpha) => (top * alpha) + (under * (1 - alpha));
+
+    /// <summary>WCAG 2's contrast ratio.</summary>
+    private static double Contrast(Color one, Color other)
+    {
+        (double a, double b) = (Luminance(one), Luminance(other));
+        return (Math.Max(a, b) + 0.05) / (Math.Min(a, b) + 0.05);
+    }
+
+    private static double Luminance(Color color) => (0.2126 * Linear(color.Red)) + (0.7152 * Linear(color.Green)) + (0.0722 * Linear(color.Blue));
+
+    private static double Linear(double channel) => channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
 
     private static string Pascal(string cssName) =>
         string.Concat(cssName.Split('-').Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
