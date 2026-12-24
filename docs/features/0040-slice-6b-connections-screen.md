@@ -3,7 +3,8 @@
 **Date:** 2026-12-23
 **Status:** Built (2026-12-24). Stream A, the engine side: merged (`1865f3d2`). Stream B, the page: merged (`3b74123c`). Stream C, a project's own file: the engine side (`45421374`, joined in `5aa2f5f1`) and the page (`9db396f7`, `206368e5`, `d0e543e9`, `e94da22f`), with the last points of its review.
 The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below). Stream C as built: infosec APPROVED WITH EXCEPTION (at `2837056b`), code review PASS WITH COMMENTS (at `32f12ac1`), both of 2026-12-24.
-**Not proven:** what the slice ends with, Squirrel Notes added on the screen and searched by an agent, with a real token; a real keychain and its prompt; a real screen reader; the desktop's own program opening the file; Windows and macOS, where the app has no Connections page yet.
+**Proven live by the owner (2026-12-24, on 0.1.0+202612240531):** Squirrel Notes added on the screen as a local server, given to an agent, and used in a Scratchpad thread with a real model; Saffron asked before each tool call. That is what the slice ends with. The Add form was hard to fill in from a pasted command line (issue #86).
+**Not proven:** a real keychain's prompt (not reported either way); a project's own file with a real server; a real screen reader; the desktop's own program opening the file; Windows and macOS, where the app has no Connections page yet.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
