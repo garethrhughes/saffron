@@ -456,9 +456,10 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 **A plain setting that is there already**
 - **AC-50** The page of a connection with plain settings says how many arguments look like settings, names each, and that they stand in the file as plain text. It is said for as long as it is so, and is no state of the connection.
-- **AC-51** For the user's own, each has **Move it to the keychain**. The press carries the version, the argument's place and its name, never the value: the engine reads that from the file it checked. First whether the file can take the change, then the keychain, then one write that takes the argument out (or leaves the name, AC-41) and lists the name;
+- **AC-51** For the user's own, each has **Move it to the keychain**. The press carries the version, and each argument's place and name, never a value: the engine reads that from the file it checked. First whether the file can take the change, then the keychain, then one write that takes the argument out (or leaves the name, AC-41) and lists the name;
   when that write fails the value is deleted again and the file is as it was. A name the connection has already, or has twice among its arguments, isn't offered, and the page says why.
-- **AC-52** The change is Saffron's and takes out only what the user saw, so the values kept for the connection before stay for it, as when a name is added. It is another way of running all the same: each tool on Allow asks once, and an allowed folder has to be allowed again (AC-29). The server ends and isn't started by itself.
+- **AC-52** It is another way of running, so all of AC-29 holds: the connection's other values wait for **Use the kept values**, each tool on Allow asks once, and an allowed folder has to be allowed again. The page says so before the press. What was just moved is for the new command at once, as the user has just answered for it with this command.
+  With more than one, **Move all of them to the keychain** does it in one change, all or nothing, so that moving the second doesn't make the first wait. The server ends and isn't started by itself.
 - **AC-53** After it the page says that the old value was in a plain file, and could be seen by any program on this computer while the server ran, so it should be replaced at the service it is for, and the new one entered here. That stands there until the value is replaced or the page is left.
 - **AC-54** For a project's connection the page says the same of its plain settings and that Saffron doesn't change the project's file. There is no button.
 
@@ -485,7 +486,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 | DQ-349 | "The connection wasn't added, and no value was kept. Enter the values again." · "The connection wasn't added. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses." · "There are two values of one name. Take one out." · "The values were emptied when you left the form. Enter them again." |
 | DQ-350 | "Looked for:" and the command · "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal." |
 | DQ-351 | "There is a program of that name here:" and its path · Use this program · "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started." |
-| DQ-352 | "1 argument looks like a setting. It is in your connections file as plain text:" · Move it to the keychain · "There is a value of this name already. To change it, press Replace there." · for a project: "It is in the project's file as plain text, where everyone who has the project can read it. Saffron doesn't change that file." |
+| DQ-352 | "1 argument looks like a setting. It is in your connections file as plain text:" · Move it to the keychain · Move all of them to the keychain · "This changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again." · "There is a value of this name already. To change it, press Replace there." · for a project: "It is in the project's file as plain text, where everyone who has the project can read it. Saffron doesn't change that file." |
 | DQ-353 | "TOKEN is in the keychain now. Its old value was in a plain file, and other programs could read it. Replace it at the service it is for, then enter the new one here." |
 
 ### Decided here
@@ -504,7 +505,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 ### Where it goes, and tests
 
-Contracts: `AddAsync` and `SetCommandAsync` take the values; new are the question about a program's length, the move of one argument, and on a row the program looked for, the one that could be used and the plain settings. Core: the order of AC-44 and AC-51 beside `KeepNewAsync`. `Saffron.Mcp`: the fixed list beside `CommandPath`.
+Contracts: `AddAsync` and `SetCommandAsync` take the values; new are the question about a program's length, the move of one or more arguments, and on a row the program looked for, the one that could be used and the plain settings. Core: the order of AC-44 and AC-51 beside `KeepNewAsync`. `Saffron.Mcp`: the fixed list beside `CommandPath`.
 UI: a pure splitter, and one row for a value in the form. No migration, no new package.
 
 Each criterion has a test. Besides those: a canary value in every path, looked for in the log, the announcements, the exceptions and the files; a failure put in at each step of AC-44 and AC-51, with the keychain, the file and the list of kept values looked at after it; the splitter against `sh` itself for lines it understands, and never a split for one it doesn't;
@@ -514,7 +515,7 @@ the drive pastes `npx`-like lines and a key at both sizes, looks for the key in 
 
 ### Answered before the build
 
-By the coordinating session, 2026-12-24, each as proposed: a connection's own page recognises the same (AC-58); a path with a space that doesn't exist is refused, with words that say what to do (AC-36); **Use this program** leaves entered values waiting, and says so there (AC-48).
+By the coordinating session, 2026-12-24, each as proposed: a connection's own page recognises the same (AC-58); a path with a space that doesn't exist is refused, with words that say what to do (AC-36); **Use this program** leaves entered values waiting, and says so there (AC-48). Moving a plain setting takes the stricter form, with nothing looser than AC-29 (AC-52).
 
 ## Provisional words, for the designer
 
