@@ -92,6 +92,26 @@ public sealed class EditorTextInOneStepTests : IDisposable
         _told.ShouldBe([string.Empty]);
     }
 
+    /// <summary>A kept draft that arrives late is put before what was typed: the user goes on typing where they were.</summary>
+    [Theory]
+    [InlineData("typed", 2, "kept\n\ntyped", 8)]
+    [InlineData("h\u00e9 \U0001F600 there", 4, "\U0001F600\n\nh\u00e9 \U0001F600 there", 7)]
+    [InlineData("typed", 2, "typed", 2)]
+    [InlineData("typed", 2, "other", 5)]
+    [InlineData("typed", 2, "typed on", 8)]
+    public void Text_put_before_what_is_there_leaves_the_caret_in_it(string there, int caret, string text, int expected)
+    {
+        Set(there);
+        _buffer.GetIterAtOffset(out Gtk.TextIter at, caret);
+        _buffer.PlaceCursor(at);
+
+        Set(text);
+
+        _buffer.GetIterAtMark(out Gtk.TextIter now, _buffer.GetInsert());
+        now.GetOffset().ShouldBe(expected);
+        _buffer.GetHasSelection().ShouldBeFalse();
+    }
+
     [Fact]
     public void Once_let_go_it_holds_nothing_back()
     {
@@ -104,7 +124,14 @@ public sealed class EditorTextInOneStepTests : IDisposable
         _told.ShouldBe([string.Empty, "two"]);
     }
 
-    private void Set(string text) => _step.Set(text, () => _buffer.SetText(text, -1));
+    private void Set(string text) => _step.Set(text, () =>
+    {
+        // As the backend does: text that is there already is not set again.
+        if (Text() != text)
+        {
+            _buffer.SetText(text, -1);
+        }
+    });
 
     private string Text()
     {

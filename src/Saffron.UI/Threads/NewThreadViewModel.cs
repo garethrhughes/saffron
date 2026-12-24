@@ -40,7 +40,16 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private Subscription? _subscription;
     private ITimer? _draftTimer;
     private string? _pendingDraft;
+
+    // False until the stored draft has been put with what was typed, on the UI thread. Until then nothing is saved: the store may hold a
+    // draft the user has not seen.
     private bool _draftSettled;
+
+    // A message sent before that: the form waits for how the start ends, and its text is told from a stored draft that equals it.
+    private bool _startingUnsettled;
+    private string? _sentUnsettled;
+    private string? _arrivedWhileStarting;
+    private bool _disposed;
     private bool _applyingDraft;
     private CancellationTokenSource? _startCancel;
     private ITimer? _slowTimer;
@@ -244,13 +253,56 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.Apply(state.Composer);
         OnPropertyChanged(nameof(StatusLine));
         OnPropertyChanged(nameof(HasStatusLine));
-        if (!_draftSettled)
+        if (_startingUnsettled)
         {
-            // The stored draft fills the form once, and only if nothing was typed before it came; after that the form is what the user is typing.
-            _draftSettled = true;
-            _applyingDraft = true;
-            Composer.Text = state.DraftText;
-            _applyingDraft = false;
+            _arrivedWhileStarting = state.DraftText;
+        }
+        else if (!_draftSettled)
+        {
+            SettleDraft(state.DraftText);
+        }
+    }
+
+    /// <summary>
+    /// Puts the stored draft in the form, once. Typing can begin before it arrives, and neither text is lost: the stored one, an empty line,
+    /// then what was typed, which is saved as it then is. After this the form is what the user is typing.
+    /// </summary>
+    private void SettleDraft(string stored)
+    {
+        _draftSettled = true;
+        string typed = Composer.Text;
+        string text = WithStored(stored == _sentUnsettled ? string.Empty : stored, typed);
+        _applyingDraft = true;
+        Composer.Text = text;
+        _applyingDraft = false;
+        if (typed.Length > 0 && text != stored)
+        {
+            SaveDraftSoon(text);
+        }
+    }
+
+    private static string WithStored(string stored, string typed) =>
+        stored.Length == 0 || stored == typed ? typed : typed.Length == 0 ? stored : $"{stored}\n\n{typed}";
+
+    /// <summary>The stored draft as it is now, which the first state carries.</summary>
+    private async Task<string> ReadStoredDraftAsync(CancellationToken cancellationToken)
+    {
+        await foreach (NewThreadState state in _workspace.ObserveNewThreadAsync(Source, cancellationToken).ConfigureAwait(false))
+        {
+            return state.DraftText;
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>The form is left before the stored draft was seen: it is read, and what was typed is kept after it.</summary>
+    private async Task KeepWithStoredAsync(string typed)
+    {
+        string stored = await ReadStoredDraftAsync(CancellationToken.None).ConfigureAwait(false);
+        string text = WithStored(stored, typed);
+        if (text != stored)
+        {
+            await _workspace.SaveDraftAsync(Source, text, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -302,7 +354,16 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         CancelStarting();
         Composer.PropertyChanged -= OnComposerChanged;
         _subscription?.Dispose();
-        FlushDraft();
+        _disposed = true;
+        if (_draftSettled)
+        {
+            FlushDraft();
+        }
+        else if (!_startingUnsettled)
+        {
+            KeepTyped();
+        }
+
         Composer.Detach();
     }
 
@@ -703,11 +764,26 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // Typed, or typed and deleted: a stored draft that arrives later is no longer wanted.
-        _draftSettled = true;
+        if (_draftSettled)
+        {
+            SaveDraftSoon(Composer.Text);
+        }
+    }
+
+    /// <summary>What was typed in a form that is let go before the stored draft was seen.</summary>
+    private void KeepTyped()
+    {
+        if (Composer.Text is { Length: > 0 } typed)
+        {
+            DraftSave = Task.Run(() => KeepWithStoredAsync(typed));
+        }
+    }
+
+    private void SaveDraftSoon(string text)
+    {
         lock (_draftGate)
         {
-            _pendingDraft = Composer.Text;
+            _pendingDraft = text;
             _draftTimer?.Dispose();
             _draftTimer = _services.Time.CreateTimer(_ => FlushDraft(), null, DraftDebounce, Timeout.InfiniteTimeSpan);
         }
@@ -763,11 +839,24 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         // Review 0001, 3a m-2: the agent is started from the folder it was chosen in, not whichever has the name first.
         AgentChoice? agent = ChosenAgent;
         AgentProblem = null;
-        Task<StartThreadResult> call = Task.Run(() => agent is not null
+
+        // The engine clears the stored draft as it starts the thread. One the user has not seen yet is read first, and kept.
+        bool unsettled = _startingUnsettled = !_draftSettled;
+        string unseen = string.Empty;
+        Task<StartThreadResult> call = Task.Run(async () =>
+        {
+            if (unsettled)
+            {
+                unseen = await ReadStoredDraftAsync(cancel.Token).ConfigureAwait(false);
+            }
+
+            return await StartThreadAsync().ConfigureAwait(false);
+        });
+        Task<StartThreadResult> StartThreadAsync() => agent is not null
             ? _services.Threads.StartAsync(Source, text, placement, agent.Key, agent.Origin, placement is null ? CancellationToken.None : cancel.Token)
             : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
-            : _services.Threads.StartAsync(Source, text, placement, cancel.Token));
+            : _services.Threads.StartAsync(Source, text, placement, cancel.Token);
         StartThreadResult result;
         try
         {
@@ -786,6 +875,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             _services.Ui.Post(() => EndMakingWorktree(cancel));
         }
 
+        if (unsettled)
+        {
+            await EndUnsettledStartAsync(text, unseen, result is ThreadStarted).ConfigureAwait(false);
+        }
+
         if (result is ThreadStarted)
         {
             // The thread now holds the text. The engine has cleared the stored draft and selected the thread
@@ -794,9 +888,10 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             _services.Ui.Post(() =>
             {
                 MarkStarted();
-                _applyingDraft = true;
-                Composer.Text = string.Empty;
-                _applyingDraft = false;
+                if (!unsettled)
+                {
+                    EmptyForm();
+                }
             });
         }
         else if (result is ThreadRefused { Reason: SendBlock.WorktreeFailed or SendBlock.WorktreeHooks or SendBlock.WorktreeFilters or SendBlock.WorktreeSettings or SendBlock.WorktreeProgramLeftOut or SendBlock.BaseBranchGone } placeRefused && placement?.Kind == WorkspaceKind.Worktree)
@@ -814,6 +909,47 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             // Nothing was created; the draft is kept and the composer says why.
             _services.Ui.Post(() => Composer.Block = refused.Reason);
         }
+    }
+
+    /// <summary>
+    /// A message sent before the stored draft was seen has ended. Started: that draft, <paramref name="unseen"/>, is saved again, unless it
+    /// is what was sent, and shown in the emptied form. Refused or cancelled: the form settles with it as it does when it arrives.
+    /// </summary>
+    private async Task EndUnsettledStartAsync(string sent, string unseen, bool started)
+    {
+        bool kept = started && unseen.Length > 0 && unseen != sent;
+        if (kept)
+        {
+            Task save = _workspace.SaveDraftAsync(Source, unseen, CancellationToken.None);
+            DraftSave = save;
+            await save.ConfigureAwait(false);
+        }
+
+        _services.Ui.Post(() =>
+        {
+            _startingUnsettled = false;
+            if (started)
+            {
+                _sentUnsettled = sent;
+                EmptyForm();
+            }
+
+            if (_disposed)
+            {
+                KeepTyped();
+            }
+            else if ((unseen.Length > 0 ? unseen : _arrivedWhileStarting) is { } stored)
+            {
+                SettleDraft(stored);
+            }
+        });
+    }
+
+    private void EmptyForm()
+    {
+        _applyingDraft = true;
+        Composer.Text = string.Empty;
+        _applyingDraft = false;
     }
 
     private void BeginMakingWorktree(CancellationTokenSource cancel)

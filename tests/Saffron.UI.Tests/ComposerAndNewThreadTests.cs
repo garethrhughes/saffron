@@ -236,35 +236,133 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => form.LocationLabel).ShouldBe("Scratchpad");
     }
 
-    /// <summary>The first state can arrive after the user began to type: what they typed is theirs, and is what is kept.</summary>
+    /// <summary>
+    /// The first state can arrive after the user began to type. Neither text is lost: the stored draft comes first, then what was typed; and
+    /// nothing is written before the stored draft was seen.
+    /// </summary>
     [Theory]
-    [InlineData("stored", "typed")]
-    [InlineData("", "typed")]
-    [InlineData("stored", "")]
-    public async Task What_was_typed_before_the_stored_draft_arrived_stays_and_is_what_is_saved(string stored, string left)
+    [InlineData("stored", "typed", "stored\n\ntyped")]
+    [InlineData("", "typed", "typed")]
+    [InlineData("typed", "typed", null)]
+    [InlineData("stored", "", null)]
+    public async Task A_stored_draft_that_arrives_after_typing_began_is_put_before_what_was_typed(string stored, string left, string? saved)
     {
         using NewThreadViewModel form = Create();
         _harness.Ui.Post(() => form.Composer.Text = "typed");
         _harness.Ui.Post(() => form.Composer.Text = left);
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+        _harness.World.Workspace.Drafts.ShouldBeEmpty();
 
         _harness.Ui.Post(() => form.Apply(State(draft: stored)));
 
-        _harness.Ui.Run(() => form.Composer.Text).ShouldBe(left);
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe(saved ?? stored);
         _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
         await _harness.Ui.RunAsync(() => form.DraftSave);
-        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, left)]);
+        _harness.World.Workspace.Drafts.ShouldBe(saved is null ? [] : [new DraftCall(Source, saved)]);
+    }
+
+    /// <summary>The form is left with no first state yet: the stored draft is read before anything is written, and both texts are kept.</summary>
+    [Fact]
+    public async Task Leaving_before_the_stored_draft_arrived_keeps_both_texts()
+    {
+        _harness.World.Workspace.SetNewThread(State(draft: "stored"));
+        NewThreadViewModel form = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => form.Composer.Text = "typed");
+
+        _harness.Ui.Post(() => form.Dispose());
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "stored\n\ntyped")]);
+    }
+
+    /// <summary>
+    /// Sent before the first state came: the engine clears the stored draft as it starts the thread, but the user never saw that one, so it is
+    /// read first and kept again, in the emptied form and in the store.
+    /// </summary>
+    [Theory]
+    [InlineData("stored", "stored")]
+    [InlineData("sent", "")]
+    [InlineData("", "")]
+    public async Task A_stored_draft_that_was_not_seen_when_the_first_message_was_sent_is_kept(string stored, string kept)
+    {
+        _harness.World.Workspace.SetNewThread(State(draft: stored));
+        using NewThreadViewModel form = Create();
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
+        await _harness.Ui.Until(() => form.Composer.Text == kept);
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(Source, "sent")]);
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBe(kept);
+        _harness.World.Workspace.Drafts.ShouldBe(kept.Length == 0 ? [] : [new DraftCall(Source, kept)]);
+    }
+
+    /// <summary>The engine shows the new thread, and so lets this form go, before the start has ended here.</summary>
+    [Fact]
+    public async Task A_stored_draft_that_was_not_seen_is_kept_when_the_form_is_let_go_as_the_thread_starts()
+    {
+        _harness.World.Workspace.SetNewThread(State(draft: "stored"));
+        NewThreadViewModel form = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+
+        await _harness.Ui.RunAsync(() =>
+        {
+            Task sent = form.Composer.SubmitAsync();
+            form.Dispose();
+            return sent;
+        });
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "stored")]);
     }
 
     [Fact]
-    public void An_agent_chosen_before_the_first_state_stays_chosen_and_the_stored_draft_still_arrives()
+    public async Task A_first_message_that_is_refused_before_the_stored_draft_arrived_stays_after_it()
+    {
+        _harness.World.Workspace.SetNewThread(State(draft: "stored"));
+        _harness.World.Threads.StartBlock = SendBlock.CredentialMissing;
+        using NewThreadViewModel form = Create();
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
+        await _harness.Ui.Until(() => form.Composer.Text == "stored\n\nsent");
+    }
+
+    /// <summary>The first state comes while the message is on its way, and says nothing is stored: a refused message is still a draft to keep.</summary>
+    [Fact]
+    public async Task A_first_message_that_is_refused_as_the_first_state_arrives_is_saved_as_the_draft()
+    {
+        _harness.World.Threads.StartBlock = SendBlock.CredentialMissing;
+        using NewThreadViewModel form = Create();
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+
+        await _harness.Ui.RunAsync(() =>
+        {
+            Task sent = form.Composer.SubmitAsync();
+            form.Apply(State());
+            return sent;
+        });
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe("sent");
+        _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "sent")]);
+    }
+
+    [Theory]
+    [InlineData(AgentChoiceKind.Agent)]
+    [InlineData(AgentChoiceKind.Workflow)]
+    public void An_agent_or_workflow_chosen_before_the_first_state_stays_chosen_and_the_stored_draft_still_arrives(AgentChoiceKind kind)
     {
         using NewThreadViewModel form = Create();
-        AgentChoice reviewer = new("reviewer", "Reads a change.", AgentOrigin.EveryProject, null);
-        _harness.Ui.Post(() => form.ChooseAgent(reviewer));
+        AgentChoice chosen = new("review", "Reads a change.", AgentOrigin.EveryProject, null) { Kind = kind };
+        _harness.Ui.Post(() => form.ChooseAgent(chosen));
 
         _harness.Ui.Post(() => form.Apply(State(draft: "stored")));
 
-        _harness.Ui.Run(() => form.ChosenAgent).ShouldBe(reviewer);
+        _harness.Ui.Run(() => form.ChosenAgent).ShouldBe(chosen);
         _harness.Ui.Run(() => form.Composer.Text).ShouldBe("stored");
     }
 
