@@ -40,7 +40,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private Subscription? _subscription;
     private ITimer? _draftTimer;
     private string? _pendingDraft;
-    private bool _draftLoaded;
+    private bool _draftSettled;
     private bool _applyingDraft;
     private CancellationTokenSource? _startCancel;
     private ITimer? _slowTimer;
@@ -244,10 +244,10 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.Apply(state.Composer);
         OnPropertyChanged(nameof(StatusLine));
         OnPropertyChanged(nameof(HasStatusLine));
-        if (!_draftLoaded)
+        if (!_draftSettled)
         {
-            // The stored draft fills the form once; after that the form is what the user is typing.
-            _draftLoaded = true;
+            // The stored draft fills the form once, and only if nothing was typed before it came; after that the form is what the user is typing.
+            _draftSettled = true;
             _applyingDraft = true;
             Composer.Text = state.DraftText;
             _applyingDraft = false;
@@ -703,6 +703,8 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
+        // Typed, or typed and deleted: a stored draft that arrives later is no longer wanted.
+        _draftSettled = true;
         lock (_draftGate)
         {
             _pendingDraft = Composer.Text;

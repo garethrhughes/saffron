@@ -236,6 +236,38 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => form.LocationLabel).ShouldBe("Scratchpad");
     }
 
+    /// <summary>The first state can arrive after the user began to type: what they typed is theirs, and is what is kept.</summary>
+    [Theory]
+    [InlineData("stored", "typed")]
+    [InlineData("", "typed")]
+    [InlineData("stored", "")]
+    public async Task What_was_typed_before_the_stored_draft_arrived_stays_and_is_what_is_saved(string stored, string left)
+    {
+        using NewThreadViewModel form = Create();
+        _harness.Ui.Post(() => form.Composer.Text = "typed");
+        _harness.Ui.Post(() => form.Composer.Text = left);
+
+        _harness.Ui.Post(() => form.Apply(State(draft: stored)));
+
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe(left);
+        _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, left)]);
+    }
+
+    [Fact]
+    public void An_agent_chosen_before_the_first_state_stays_chosen_and_the_stored_draft_still_arrives()
+    {
+        using NewThreadViewModel form = Create();
+        AgentChoice reviewer = new("reviewer", "Reads a change.", AgentOrigin.EveryProject, null);
+        _harness.Ui.Post(() => form.ChooseAgent(reviewer));
+
+        _harness.Ui.Post(() => form.Apply(State(draft: "stored")));
+
+        _harness.Ui.Run(() => form.ChosenAgent).ShouldBe(reviewer);
+        _harness.Ui.Run(() => form.Composer.Text).ShouldBe("stored");
+    }
+
     [Fact]
     public async Task Loading_the_stored_draft_does_not_save_it_back()
     {
