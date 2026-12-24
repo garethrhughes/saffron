@@ -60,7 +60,7 @@ internal static class NamedHosts
             if (length == 0)
             {
                 isInPath &= !char.IsWhiteSpace(seen[at]);
-                at++;
+                at += Math.Max(DotsLength(seen, at), 1);
                 continue;
             }
 
@@ -71,6 +71,7 @@ internal static class NamedHosts
             bool isAsHost = at > lastLetter || AfterHost.Contains(seen[at]);
             if (name.Contains('.', StringComparison.Ordinal) && (isWww || (isAsHost && !isInPath && !files.IsFile(seen, start, length))))
             {
+                // Not a full check of a name that is no host: only www. and a replaced character warn then. Any other is prose (1.2.3).
                 string? named = LinkAddress.HostOf(name);
                 if (named is null ? isWww || name.Contains(HiddenCharacters.Replacement) : WithoutWww(named) != host)
                 {
@@ -131,13 +132,24 @@ internal static class NamedHosts
         return last;
     }
 
-    /// <summary>How long the name at <paramref name="start"/> is, its dots with it. An address that begins inside it ends it.</summary>
+    /// <summary>How long the name at <paramref name="start"/> is, its dots with it. An address that begins inside it ends it, and so do two dots in a row (<c>to...good.example</c>).</summary>
     private static int NameLength(string text, int start)
     {
         int at = start;
-        while (at < text.Length && Rune.TryGetRuneAt(text, at, out Rune rune) && IsInName(rune) && LinkAddress.SchemeLength(text, at) == 0)
+        while (at < text.Length && Rune.TryGetRuneAt(text, at, out Rune rune) && IsInName(rune) && DotsLength(text, at) < 2 && LinkAddress.SchemeLength(text, at) == 0)
         {
             at += rune.Utf16SequenceLength;
+        }
+
+        return at - start;
+    }
+
+    private static int DotsLength(string text, int start)
+    {
+        int at = start;
+        while (at < text.Length && text[at] == '.')
+        {
+            at++;
         }
 
         return at - start;

@@ -154,17 +154,18 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
   U+FFFB and U+E0100 to U+E01EF (S-4). The last pick a written form of some Japanese and Chinese characters: such a character is kept,
   with U+FFFD after it. A soft hyphen stays.
 - **D-15** For AC-12 a link's text is read as it is shown, full-width letters as plain ones. Looked for anywhere in it: what follows
-  `http://` or `https://`, and a name that begins with `www.`. A dotted name counts at the text's end or before `/`, `:`, `?`, `#` or a
-  sign that looks like a slash, but not in the path of an address. Something after `https://` that can't be read as a host counts as
-  another host, and so does a name with a replaced character in it. A text that is the address itself never does. **What is quiet**
-  (infosec's rule at `100de695`): whoever writes the link also chooses its path, so a name the path ends in is quiet only when no site can
-  have it or nobody reads it as one. That is (a) an extension that is no top-level domain, by a list in `NamedFiles` checked against
-  IANA's version 2026122400, so never `md`, `rs`, `py` or `sh`; (b) fourteen well-known names, such as `README.md` and `main.rs`; (c) an
-  underscore in the label before the extension; (d) a relative path as the whole text, with a folder first that has no dot or colon. For
-  (a) to (c) the name is the whole last part of the path, and for (d) the path ends in the whole text at a `/`: case-sensitive, as written
-  or percent-decoded once, never in the query or fragment. A name before `/`, `?`, `\` or a sign that looks like a slash isn't quiet, nor
-  is one with `http://`, `https://`, `www.` or a replaced character. A line number or `#` after it is fine. The rest of the text is still
-  looked at: `README.md https://good.com` warns. So `guide.md` alone warns too, as it can't be told from a site.
+  `http://` or `https://`, and a name that begins with `www.`. Two dots in a row end a name. A dotted name counts at the text's end or
+  before `/`, `:`, `?`, `#` or a sign that looks like a slash, but not in the path of an address. Something after `https://` that can't be
+  read as a host counts as another host, and so does a name with a replaced character in it. A text that is the address itself never does.
+  **What is quiet** (infosec's rule at `100de695`): whoever writes the link also chooses its path, so a name the path ends in is quiet
+  only when no site can have it or nobody reads it as one. That is (a) an extension that is no top-level domain, by a list in `NamedFiles`
+  checked against IANA's version 2026122400, so never `md`, `rs`, `py` or `sh`; (b) sixteen well-known names, such as `README.md` and
+  `main.rs`; (c) a name of two labels with an underscore inside the first (`block_parser.rs`, not `_good.com` or `good.com.sign_in.rs`);
+  (d) a relative path as the whole text, with a folder first that has no dot or colon. For (a) to (c) the name is the whole last part of
+  the path, and for (d) the path ends in the whole text at a `/`: case-sensitive, as written or percent-decoded once, never in the query
+  or fragment. A name before `/`, `?`, `\` or a sign that looks like a slash isn't quiet, nor is one with `http://`, `https://`, `www.` or
+  a replaced character. A line number or `#` after it is fine. The rest of the text is still looked at: `README.md https://good.com`
+  warns. So `guide.md` alone warns too, as it can't be told from a site.
 - **D-16** "On this computer or the local network" also takes in `*.localhost`, `0.0.0.0`, `::`, `fc00::/7` and IPv4 addresses inside IPv6.
 - **D-17** Beyond 5,000 blocks in a message the lines that follow are one plain paragraph of source, live and stored, at any cut (review,
   s-1). A reply of 5,000 blocks is about 100 KB of short list items, past what a model writes in one answer. No line is cut in two, so

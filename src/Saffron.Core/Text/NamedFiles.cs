@@ -26,7 +26,7 @@ internal sealed class NamedFiles(string address)
     private static readonly FrozenSet<string> WellKnown = FrozenSet.Create(
         StringComparer.OrdinalIgnoreCase,
         "README.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE.md", "SECURITY.md", "CODE_OF_CONDUCT.md", "AGENTS.md", "CLAUDE.md",
-        "SKILL.md", "main.rs", "lib.rs", "mod.rs", "main.py", "setup.py");
+        "SKILL.md", "main.rs", "lib.rs", "mod.rs", "main.py", "setup.py", "__init__.py", "__main__.py");
 
     /// <summary>After a name these make it a host with a path or a query. A colon and a hash don't: a line number follows them.</summary>
     private static readonly SearchValues<char> AfterSite = SearchValues.Create("/?\\\u2044\u2215\u29f8");
@@ -46,9 +46,15 @@ internal sealed class NamedFiles(string address)
         string name = text.Substring(start, length).TrimEnd('.');
         string[] labels = name.Split('.');
         return labels.Length > 1 && !(end < text.Length && AfterSite.Contains(text[end])) && !name.Contains(HiddenCharacters.Replacement)
-            && (Extensions.Contains(labels[^1]) || WellKnown.Contains(name) || labels[^2].Contains('_', StringComparison.Ordinal))
+            && (Extensions.Contains(labels[^1]) || WellKnown.Contains(name) || IsNoDomain(labels))
             && EndsIn([name]);
     }
+
+    /// <summary>
+    /// A name of two labels with an underscore inside the first (<c>block_parser.rs</c>) can't be registered. One at its edge is easily
+    /// overlooked (<c>_good.com</c>), and before more labels a site could stand (<c>good.com.sign_in.rs</c>).
+    /// </summary>
+    private static bool IsNoDomain(string[] labels) => labels.Length == 2 && labels[0].Trim('_').Contains('_', StringComparison.Ordinal);
 
     /// <summary>How much of <paramref name="text"/> is a relative path that the address ends in, a line number after it left out; 0 when the whole text isn't one.</summary>
     public int PathLength(string text)
