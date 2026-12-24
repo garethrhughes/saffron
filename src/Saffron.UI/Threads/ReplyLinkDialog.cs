@@ -23,6 +23,9 @@ internal static class ReplyLinkSentences
     /// <summary>The most characters shown of the link's text, its title and another host its text names: the agent's words, beside the address that counts.</summary>
     public const int LongestWords = 100;
 
+    /// <summary>What is shown of the other site's name: one line of the dialog.</summary>
+    public const int LongestName = 70;
+
     public const int CancelButton = 0;
     public const int CopyButton = 1;
     public const int OpenButton = 2;
@@ -39,7 +42,7 @@ internal static class ReplyLinkSentences
         if (link.OtherHost is { } other)
         {
             // At the end of its row: a name in another script can run from right to left.
-            warnings.Add([new DialogRun(OtherHost), new DialogRun(Cut(other), DialogRunStyle.Mono)]);
+            warnings.Add([new DialogRun(OtherHost), new DialogRun(Cut(other, LongestName), DialogRunStyle.Mono)]);
         }
 
         if (!link.IsEncrypted)
@@ -54,7 +57,7 @@ internal static class ReplyLinkSentences
             [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Copy, DialogButtonKind.Raised), new DialogButton(Open, DialogButtonKind.Filled)],
             FocusedButton: CancelButton,
             CancelButton,
-            DialogWidth.Wide,
+            DialogWidth.Link,
             Link: new DialogLink(
                 link.Address,
                 link.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{link.Host}:{port}") : link.Host,
@@ -66,15 +69,15 @@ internal static class ReplyLinkSentences
     }
 
     /// <summary>On one line's worth of words: a line break in them would make the dialog longer, and is no part of a name.</summary>
-    private static string Cut(string words)
+    private static string Cut(string words, int longest = LongestWords)
     {
         string line = words.ReplaceLineEndings(" ");
-        if (line.Length <= LongestWords)
+        if (line.Length <= longest)
         {
             return line;
         }
 
-        int end = LongestWords - 1;
+        int end = longest - 1;
         return string.Concat(line.AsSpan(0, char.IsHighSurrogate(line[end - 1]) ? end - 1 : end), "…");
     }
 }

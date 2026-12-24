@@ -81,6 +81,9 @@ public sealed partial class AgentBlockRow : TranscriptRow
     /// <summary>Puts text on the clipboard, for a table's Ctrl+C; null where there is none.</summary>
     public Action<string>? CopyText { get; init; }
 
+    /// <summary>What a press on one of its links does, told the link and its words; null where links can't be opened, and are text with their address.</summary>
+    public Action<TextLink, string>? OpenLink { get; init; }
+
     /// <summary>What a table's view worked out for it, kept while the row is: no cell is measured again as the row comes and goes.</summary>
     internal ReplyTableLayout? TableLayout { get; set; }
 

@@ -245,6 +245,42 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => _harness.Copied.ToArray()).ShouldBe(["2.0", "2.1", "3.0"]);
     }
 
+    /// <summary>
+    /// Feature 0041, AC-11 and AC-13b: a link of any block's row opens its dialog, and the address is the one that was pressed, whatever the reply streams after.
+    /// </summary>
+    [Fact]
+    public void Every_blocks_row_opens_its_links_through_the_dialog()
+    {
+        TextLink link = new("https://one.example/a", "one.example") { IsEncrypted = true };
+        ThreadViewModel thread = Streaming(out _);
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, new TextBlock(TextBlockKind.Paragraph, [new TextSpan("a", Link: link)])), new BlockOpened(2, 1, TextBlockKind.Table))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(3, [Paragraph("c")], IsStreaming: false, WasInterrupted: false)]))));
+
+        AgentBlockRow[] rows = _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().ToArray());
+        rows.Length.ShouldBe(3);
+        rows.ShouldAllBe(row => row.OpenLink != null);
+        foreach (AgentBlockRow row in rows)
+        {
+            _harness.Ui.Post(() => row.OpenLink!(link, "a"));
+            _harness.Ui.Post(() => thread.Apply(Batch(new TailTextAppended(2, 1, "[a](https://other.example/)"))));
+            _harness.Ui.Run(() => _harness.Dialogs.Current)!.Link!.Address.ShouldBe(link.Address);
+            _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
+        }
+
+        _harness.Links.Opened.ShouldBeEmpty();
+    }
+
+    /// <summary>A head that opens no link shows them as text with their address.</summary>
+    [Fact]
+    public void Without_a_browser_no_link_can_be_pressed()
+    {
+        ThreadViewModel thread = _harness.Ui.Run(() => new ThreadViewModel(_harness.Services with { LinkOpener = null }, Fixtures.ScriptedThread));
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(3, [Paragraph("c")], IsStreaming: false, WasInterrupted: false)]))));
+
+        _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Single().OpenLink).ShouldBeNull();
+    }
+
     [Fact]
     public void A_closed_block_is_the_same_object_and_unchanged_after_later_batches()
     {

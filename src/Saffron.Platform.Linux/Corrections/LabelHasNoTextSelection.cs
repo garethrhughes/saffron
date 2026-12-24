@@ -82,6 +82,12 @@ public sealed class SelectableLabelHandler : LabelHandler
             return;
         }
 
+        if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest parts)
+        {
+            parts.Boxes = PlatformView?.GetLayout().Copy() is { } layout ? LabelPartsCannotBePressed.Boxes(layout, parts.Width, parts.Parts) : null;
+            return;
+        }
+
         base.Invoke(command, args);
     }
 
@@ -115,7 +121,8 @@ public sealed class SelectableLabelHandler : LabelHandler
     /// Keeps Tab from <paramref name="native"/> and what is in it, a label or a scroller, until it is pressed. Not by <c>focusable</c>: GTK's selectable label
     /// and its scroller answer Tab all the same, take no focus, and the keyboard is stuck before them.
     /// </summary>
-    internal static void PassBy(Gtk.Widget? native)
+    /// <param name="holdsStops">Whether there is a stop in it now, to which the keyboard must come through it; null for a label, which has none.</param>
+    internal static void PassBy(Gtk.Widget? native, Func<bool>? holdsStops = null)
     {
         if (native is null || !Passed.TryClaim(native))
         {
@@ -129,7 +136,7 @@ public sealed class SelectableLabelHandler : LabelHandler
         press.OnPressed += (sender, _) => sender.GetWidget()?.SetCanFocus(true);
         native.AddController(press);
         Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
-        focus.OnLeave += (sender, _) => sender.GetWidget()?.SetCanFocus(false);
+        focus.OnLeave += (sender, _) => sender.GetWidget()?.SetCanFocus(holdsStops?.Invoke() == true);
         native.AddController(focus);
     }
 

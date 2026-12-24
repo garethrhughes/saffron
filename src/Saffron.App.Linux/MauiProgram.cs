@@ -120,7 +120,8 @@ public static partial class MauiProgram
         FocusVisibleChanged: static (button, visible) => button.KeyboardFocusVisible = visible,
         KeyShortcuts: Tooltip.GetKeyShortcuts,
         KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName,
-        KeyboardActivate: button => button.ActivateFromKeyboard());
+        KeyboardActivate: button => button.ActivateFromKeyboard(),
+        IsLink: static button => button.IsLink);
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(

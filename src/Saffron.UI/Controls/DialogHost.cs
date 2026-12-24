@@ -157,6 +157,9 @@ public sealed class DialogHost : ContentView
         _restoreFocus = CaptureFocus?.Invoke();
         Build(request);
         IsVisible = true;
+
+        // GTK measures nothing in what is hidden.
+        FitAddress();
         SemanticProperties.SetDescription(_box, request.Title);
         ScreenReader.Announce(request.Title);
 
@@ -184,6 +187,7 @@ public sealed class DialogHost : ContentView
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
             DialogWidth.Import => Metrics.ImportDialog.Width,
             DialogWidth.File => Metrics.FileView.Width,
+            DialogWidth.Link => Metrics.LinkDialog.Width,
             _ => Metrics.Dialog.Width,
         };
 
@@ -248,7 +252,6 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
-        FitAddress();
     }
 
     private void AddWarnings(DialogRequest request)
@@ -265,10 +268,10 @@ public sealed class DialogHost : ContentView
     /// </summary>
     private void AddLink(DialogRequest request, DialogLink link)
     {
-        _parts.Add(Named("Site", Literal(link.Host, TextStyles.FileViewTitle, "Color.TitleInk")));
+        _parts.Add(Named("Site", Literal(link.Host, TextStyles.ProposedName, "Color.TitleInk")));
         if (link.ReadableHost is { } readable)
         {
-            _parts.Add(Named("Reads as", Literal(readable, TextStyles.FileViewTitle, "Color.TitleInk")));
+            _parts.Add(Named("Reads as", Literal(readable, TextStyles.ProposedName, "Color.TitleInk")));
         }
 
         if (link.Note is { } note)
@@ -278,8 +281,9 @@ public sealed class DialogHost : ContentView
 
         AddWarnings(request);
         _address = Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary");
-        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Padding = Metrics.LinkDialog.AddressPadding, Content = _address };
-        Border area = new() { StrokeThickness = 0, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
+        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { _address } } };
+        Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
         area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         _addressCount = Caption(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"));
         _addressCount.IsVisible = false;
@@ -289,12 +293,12 @@ public sealed class DialogHost : ContentView
         _parts.Add(Paragraph(request.Body));
         if (link.Text is { } text)
         {
-            _parts.Add(Named("Link text", Paragraph([new DialogRun(text)])));
+            _parts.Add(Beside("Link text", text));
         }
 
         if (link.Title is { } title)
         {
-            _parts.Add(Named("Title", Paragraph([new DialogRun(title)])));
+            _parts.Add(Beside("Title", title));
         }
     }
 
@@ -303,6 +307,17 @@ public sealed class DialogHost : ContentView
         VerticalStackLayout named = new() { Spacing = Metrics.LinkDialog.CaptionGap };
         named.Add(Caption(caption));
         named.Add(what);
+        return named;
+    }
+
+    /// <summary>What matters least here has one line, with its caption on it: the longest address there is must leave the buttons in the smallest window.</summary>
+    private static Grid Beside(string caption, string words)
+    {
+        Label text = Paragraph([new DialogRun(words)]);
+        text.LineBreakMode = LineBreakMode.TailTruncation;
+        Grid named = new() { ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)] };
+        named.Add(Caption(caption), 0);
+        named.Add(text, 1);
         return named;
     }
 
@@ -333,7 +348,7 @@ public sealed class DialogHost : ContentView
         }
 
         double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
-        double needed = HeightOf(_address, inner - Metrics.LinkDialog.AddressPadding.HorizontalThickness) + Metrics.LinkDialog.AddressPadding.VerticalThickness;
+        double needed = HeightOf(_address, inner - Metrics.LinkDialog.AddressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + Metrics.LinkDialog.AddressPadding.VerticalThickness;
         count.IsVisible = true;
         area.HeightRequest = 0;
         double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
@@ -444,7 +459,7 @@ public sealed class DialogHost : ContentView
         _ = _fileList?.HandleKey(move);
         if (AddressArea is { } area)
         {
-            double page = area.HeightRequest - Metrics.LinkDialog.AddressPadding.VerticalThickness;
+            double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
             double most = Math.Max(0, area.ContentSize.Height - area.Height);
             double to = move switch
             {
@@ -772,9 +787,11 @@ public sealed class DialogHost : ContentView
 
     private static Label Paragraph(IReadOnlyList<DialogRun> runs)
     {
-        Label label = new();
+        // A name longer than its line, an address's host or a title, goes on in the next one: it never runs out of the dialog.
+        Label label = new() { StyleClass = [ControlClasses.NoHyphens] };
         label.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
         label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+        label.LineBreakMode = LineBreakMode.CharacterWrap;
         FormattedString text = new();
         foreach (DialogRun run in runs)
         {

@@ -178,6 +178,13 @@ internal static class LaidOut
                 Put((View)VirtualView!, (View?)place.Next);
             }
 
+            if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest boxes)
+            {
+                // Of each part, what is on its first line.
+                int fits = (int)Math.Max(1, boxes.Width / CharacterWidth);
+                boxes.Boxes = [.. boxes.Parts.Select(part => new TextPartBox(part.Start % fits * CharacterWidth, part.Start / fits * LineHeight, Math.Min(part.Length, fits - (part.Start % fits)) * CharacterWidth, LineHeight))];
+            }
+
             // A focus request waits for an answer: the stand-in takes the focus.
             if (args is FocusRequest request)
             {

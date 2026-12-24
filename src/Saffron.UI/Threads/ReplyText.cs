@@ -1,19 +1,24 @@
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
 
-/// <summary>Puts a block's or a cell's spans on a label (feature 0041). A link is its text with its address after it: nothing here can be pressed.</summary>
+/// <summary>
+/// Puts a block's or a cell's spans on a label (feature 0041). A link that can be pressed is its words, underlined, which nothing else is; where links can't be opened
+/// it is its words with its address after them, and looks like the text it is.
+/// </summary>
 internal static class ReplyText
 {
     public static string Plain(IReadOnlyList<TextSpan> spans) => string.Concat(spans.Select(span => span.Text));
 
+    /// <param name="canPress">Whether its links can be pressed.</param>
     /// <param name="codeSize">The size of code among the words.</param>
-    public static void Show(Label label, IReadOnlyList<TextSpan> spans, double codeSize = Metrics.Transcript.InlineCodeSize)
+    public static void Show(Label label, IReadOnlyList<TextSpan> spans, bool canPress, double codeSize = Metrics.Transcript.InlineCodeSize)
     {
-        IReadOnlyList<TextSpan> shown = WithAddresses(spans);
-        if (shown.All(span => span.Style == SpanStyle.None))
+        IReadOnlyList<TextSpan> shown = canPress ? spans : WithAddresses(spans);
+        if (shown.All(span => span.Style == SpanStyle.None && (span.Link is null || !canPress)))
         {
             label.FormattedText = null;
             label.Text = Plain(shown);
@@ -23,7 +28,7 @@ internal static class ReplyText
         FormattedString formatted = new();
         foreach (TextSpan span in shown)
         {
-            formatted.Spans.Add(Run(span, codeSize));
+            formatted.Spans.Add(Run(span, canPress && span.Link is not null, codeSize));
         }
 
         label.FormattedText = formatted;
@@ -37,7 +42,35 @@ internal static class ReplyText
         SemanticProperties.SetDescription(label, null);
     }
 
-    private static Span Run(TextSpan span, double codeSize)
+    /// <summary>The links of <paramref name="spans"/>, each once, by the characters they have in what <see cref="Show"/> puts on a label where they can be pressed.</summary>
+    public static IReadOnlyList<ReplyLink> LinksIn(IReadOnlyList<TextSpan> spans)
+    {
+        List<ReplyLink> links = [];
+        int at = 0;
+        for (int index = 0; index < spans.Count; index++)
+        {
+            if (spans[index].Link is { } link)
+            {
+                bool goesOn = index > 0 && ReferenceEquals(spans[index - 1].Link, link);
+                string text = goesOn ? links[^1].Text + spans[index].Text : spans[index].Text;
+                ReplyLink whole = new(link, text, new TextPart(goesOn ? links[^1].Part.Start : at, text.Length));
+                if (goesOn)
+                {
+                    links[^1] = whole;
+                }
+                else
+                {
+                    links.Add(whole);
+                }
+            }
+
+            at += spans[index].Text.Length;
+        }
+
+        return links;
+    }
+
+    private static Span Run(TextSpan span, bool isLink, double codeSize)
     {
         Span run = new() { Text = span.Text };
         if (span.Style.HasFlag(SpanStyle.Code))
@@ -59,6 +92,13 @@ internal static class ReplyText
         if (span.Style.HasFlag(SpanStyle.Strikethrough))
         {
             run.TextDecorations = Microsoft.Maui.TextDecorations.Strikethrough;
+        }
+
+        if (isLink)
+        {
+            // Infosec: code is in a colour of its own too, so it is the line that says what can be pressed.
+            run.TextDecorations |= Microsoft.Maui.TextDecorations.Underline;
+            run.SetDynamicResource(Span.TextColorProperty, "Color.Link");
         }
 
         return run;

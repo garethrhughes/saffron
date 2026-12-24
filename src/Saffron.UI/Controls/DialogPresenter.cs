@@ -34,7 +34,7 @@ public sealed record DialogButton(string Text, DialogButtonKind Kind);
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
-/// (DQ-87), 720 for the file view (DQ-193).
+/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional).
 /// </summary>
 public enum DialogWidth
 {
@@ -42,6 +42,7 @@ public enum DialogWidth
     Wide,
     Import,
     File,
+    Link,
 }
 
 /// <summary>

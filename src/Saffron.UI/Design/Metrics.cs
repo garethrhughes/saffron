@@ -1706,6 +1706,9 @@ public static class Metrics
     /// </summary>
     public static class LinkDialog
     {
+        public const double Width = 600;
+        public const double CaptionWidth = 72;
+        public const double AddressBorder = 1;
         public const double CaptionGap = 2;
         public const double AddressRadius = 8;
         public const double AddressPaddingVertical = 8;

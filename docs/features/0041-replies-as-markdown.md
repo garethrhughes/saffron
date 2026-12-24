@@ -1,7 +1,7 @@
 # 0041 — Replies drawn as Markdown
 
 **Date:** 2026-12-25
-**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is built. Stream B's drawing is built, with links as text and address; pressing them, the dialog and the opener are not.
+**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is built. Stream B is built: the drawing, then the links, their dialog and the opener. The links wait for the owner's answers on R-096 and PIA 0008 before they are merged, and for their review.
 **Source:** Issue #87; the owner, 2026-12-24.
 **Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md) · **Privacy:** PIA [0008](../privacy/0008-links-in-replies.md) · **Risk:** R-096
 **Builds on:** feature 0001, section 6.5 (the subset, the splitter), feature 0033 (the virtual list), feature 0036 (the link opener)
@@ -128,6 +128,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - A table is a keyboard stop, and its cells' lines follow their column's alignment, on Linux only.
 - Text is selected in one cell or one block at a time, as it was in one block. Ctrl+C on a table's stop copies all of it.
 - A table that wraps is measured again for each new width while the window is resized.
+- A link that wraps has its focus ring on its first line only, and a pressed one gives no sign but the dialog.
+- Links can be pressed on Linux only; on Windows and macOS they stay text with their address.
 - Joiners, variation selectors and soft hyphens stay in a table copied with Ctrl+C, as in prose, also where a code cell shows U+FFFD for one.
 
 ## Provisional words and looks, for the designer (from DQ-360)
@@ -144,7 +146,10 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
 | DQ-365 Code | `term-bg` with square corners and no edge, so that it isn't a tool box (until now it had a border and a 10 px radius), and what the reply calls it in 11 px mono above |
 | DQ-366 Tables | A bold header, a 1 px line under each row, no edge or fill; cells padded 10 by 6 px; columns share the width, none under 120 px unless its text is; a wider one scrolls sideways, with the thread's thin bar under it, in 10 px of its own, always there |
 | DQ-367 A table's focus | One stop with the focus ring round it, named "Table, 3 columns, 12 rows: File, Why, Risk" (200 characters at most). Left and Right scroll a wide one 60 px, Ctrl+C copies its Markdown; nothing says that it was copied |
-| DQ-368 Links, until they can be pressed | The text, then the address and the title in brackets |
+| DQ-368 Links that can't be pressed (one that is refused, or a head with no opener) | The text, then the address in brackets, with the title for a head with no opener |
+| DQ-369 Links | The words in `link`, underlined; code never is underlined unless it is in a link. Pointing at one shows a hand. The focus ring is round what is on its first line |
+| DQ-370 The link's dialog | 600 wide, "Open this link?". Site, then Reads as, the local network note, the warnings with the Dialogs frame's mark, Address in `term-bg` with 10 lines at most and "2,048 characters" under one that scrolls, the sentence, then Link text and Title, one line each. Cancel, Copy address, Open in browser |
+| DQ-371 The browser can't be opened | The dialog comes back with "Your browser couldn't be opened. You can copy the address instead." |
 
 ## Decisions
 
@@ -266,3 +271,23 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 | The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.9 ms, longest 41 ms, no closed row measured again |
 
 The step now runs both. Its rule that every added row was measured once leaves out the last one only when the app says it is still open.
+
+## As built, stream B: the links
+
+`LinkStops` holds a label's links, `ReplyLinkDialog` the dialog and its words, `DialogHost` draws it, `Gtk4ReplyLinkOpener` opens. On Linux
+`LabelPartsCannotBePressed` finds the link under the pointer. Fixture: `reply-links`; no fixture opens a page, each writes the address to a file.
+
+- **D-32** A press counts when it begins and ends on the same link within 8 px. The label isn't told to give the press up, so text is selected across links.
+- **D-33** The keyboard has a stop for each link: a button with no look but its ring, named with the link's text, that a screen reader is told is a link. They
+  are in a layout as large as their label and right after it, so Tab and a screen reader come to them in reading order, in a table cell by cell.
+- **D-34** The native label is given no address, only which characters can be pressed. The link is the object the row held when it was pressed (AC-13b).
+- **D-35** A view that is let go hides its stops, calls them "Link" and drops their links.
+- **D-36** In a long table the row of the next link and of the one before have views, wherever they are, and so has the row that holds the focus.
+- **D-37** Open in browser takes no press until 400 ms after the dialog was drawn, as a card's buttons (AC-13b), by pointer or key.
+- **D-38** The dialog's whole worst case fits 960x640: the longest host, its readable form, every warning and 2,048 characters. The address gives way first,
+  down to two lines.
+- **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.
+- **D-40** The opener's answer is true when the desktop took the address. False brings the dialog back (DQ-371).
+
+`check-slice1.sh`'s `links` part drives it: the pointer, Tab and Shift+Tab through a table's rows far apart, Enter, the context menu, a quick second press,
+and what was opened; and the dialog's worst case at 960x640.

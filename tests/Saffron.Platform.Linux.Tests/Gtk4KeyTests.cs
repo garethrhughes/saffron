@@ -162,7 +162,10 @@ public sealed class Gtk4KeyTests
         // DQ-7 (2026-12-07): the scope group's ring is 2px outside, as a button's is; the lists' stays inside.
         string css = ContainersAreNotKeyboardStops.BuildCss("#61afef", 2, 2);
 
-        css.ShouldEndWith(".sf-key-stop.sf-ring-outside:focus-visible { outline-offset: 2px; }\n");
+        css.ShouldContain(".sf-key-stop.sf-ring-outside:focus-visible { outline-offset: 2px; }\n");
+
+        // Feature 0041: GTK says focus-visible of all that what has the focus is in, so a table had a ring while a link in it did.
+        css.ShouldEndWith(".sf-key-stop.sf-holds-stops:focus-visible:not(:focus) { outline: none; }\n");
     }
 
     [Fact]

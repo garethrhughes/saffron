@@ -286,10 +286,24 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // focused side-panel row deletes its thread after asking (DQ-23).
     private void AttachDialogs(Gtk.Window window)
     {
-        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => widget.GrabFocus() : null;
+        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => GiveFocusBack(widget) : null;
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Delete), ContentButton.OfferDelete);
+    }
+
+    // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.
+    private static void GiveFocusBack(Gtk.Widget widget)
+    {
+        if (widget is not Gtk.Label label)
+        {
+            widget.GrabFocus();
+            return;
+        }
+
+        bool selected = label.GetSelectionBounds(out int start, out int end);
+        label.GrabFocus();
+        label.SelectRegion(selected ? start : 0, selected ? end : 0);
     }
 
     private static void AttachDragRegions(Page page, Gtk.Window window)

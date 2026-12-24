@@ -127,7 +127,7 @@ public static partial class Fixtures
     public static IReadOnlyList<string> Names { get; } =
     [
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
-        Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLong, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
+        Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplyLong, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
@@ -180,6 +180,7 @@ public static partial class Fixtures
             ReplyForms => Replied(time, FormsReply),
             ReplyTables => Replied(time, TablesReply),
             ReplyNested => Replied(time, NestedReply),
+            ReplyLinks => Replied(time, LinksReply),
             ReplyLong => LongMarkdown(time),
             MigrationFailed => new FakeWorld(time, new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, FakeEngineHost.FixtureLogDirectory)),
             DatabaseNewer => new FakeWorld(time, new EngineStart(EngineStartOutcome.DatabaseNewerThanApp, FakeEngineHost.FixtureLogDirectory)),

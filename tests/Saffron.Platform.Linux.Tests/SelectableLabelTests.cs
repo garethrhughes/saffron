@@ -175,6 +175,123 @@ public sealed class SelectableLabelTests
         }
     }
 
+    /// <summary>Feature 0041, AC-14: a link's stop is on its words, and a press there finds it, with wide characters before it and wherever the text is put.</summary>
+    [Theory]
+    [InlineData(TextAlignment.Start)]
+    [InlineData(TextAlignment.Center)]
+    [InlineData(TextAlignment.End)]
+    public void A_part_of_a_text_is_found_where_it_is_drawn(TextAlignment alignment)
+    {
+        const int width = 400;
+        const string before = "d\u00e9j\u00e0 \U0001F600 ";
+        const string link = "the plan";
+        Label label = new() { LineBreakMode = LineBreakMode.CharacterWrap, HorizontalTextAlignment = alignment };
+        SelectableLabelHandler handler = Handler(label);
+        label.FormattedText = new FormattedString { Spans = { new Span { Text = before }, new Span { Text = link, FontAttributes = FontAttributes.Bold }, new Span { Text = " after" } } };
+        Gtk.Label native = handler.PlatformView;
+        Allocate(native, width);
+
+        TextPartBox box = Boxes(handler, width, new TextPart(before.Length, link.Length)).Single();
+
+        box.Width.ShouldBeInRange(20, 200);
+        double middle = box.Y + (box.Height / 2);
+        LabelPartsCannotBePressed.IndexAt(native, box.X + 2, middle).ShouldBe(before.Length);
+        LabelPartsCannotBePressed.IndexAt(native, box.X + box.Width - 1, middle).ShouldBe(before.Length + link.Length - 1);
+        LabelPartsCannotBePressed.IndexAt(native, box.X - 1, middle).ShouldBe(before.Length - 1);
+        LabelPartsCannotBePressed.IndexAt(native, box.X + box.Width + 1, middle).ShouldBe(before.Length + link.Length);
+        LabelPartsCannotBePressed.IndexAt(native, box.X, box.Y + 500).ShouldBe(-1, "nothing is under the text");
+        LabelPartsCannotBePressed.IndexAt(native, alignment == TextAlignment.End ? 1 : width - 1, middle).ShouldBe(-1, "nor beside it");
+    }
+
+    [Fact]
+    public void A_part_that_wraps_is_where_it_starts()
+    {
+        const int width = 160;
+        string link = string.Concat(Enumerable.Repeat("0123456789", 20));
+        Label label = new() { LineBreakMode = LineBreakMode.CharacterWrap, Text = "to " + link + " end" };
+        SelectableLabelHandler handler = Handler(label);
+        handler.PlatformView.SetWrap(true);
+        handler.PlatformView.SetWrapMode(Pango.WrapMode.Char);
+        Allocate(handler.PlatformView, width);
+
+        IReadOnlyList<TextPartBox> boxes = Boxes(handler, width, new TextPart(3, link.Length), new TextPart(4 + link.Length, 3));
+
+        (boxes[0].X > 0, boxes[0].Y).ShouldBe((true, 0));
+        (boxes[0].X + boxes[0].Width).ShouldBeLessThanOrEqualTo(width);
+        boxes[1].Y.ShouldBeGreaterThan(3 * boxes[0].Height);
+        LabelPartsCannotBePressed.IndexAt(handler.PlatformView, boxes[0].X + 1, boxes[0].Y + 2).ShouldBe(3);
+    }
+
+    /// <summary>A reply's text is never markup unescaped, a link's words neither (AC-13a), and GTK has no link of its own to open.</summary>
+    [Fact]
+    public void An_underlined_link_is_text_that_gtk_knows_no_link_in()
+    {
+        Label label = new();
+        Gtk.Label native = Native(label);
+
+        label.FormattedText = new FormattedString { Spans = { new Span { Text = LooksLikeALink, TextDecorations = TextDecorations.Underline } } };
+
+        native.GetText().ShouldBe(LooksLikeALink);
+        native.GetLabel().ShouldContain("underline=\"single\"");
+        native.GetLabel().ShouldNotContain("<a ");
+        native.GetCurrentUri().ShouldBeNull();
+    }
+
+    /// <summary>A reply's table: Tab goes through its scroller only when there is a link in it to stop at.</summary>
+    [Fact]
+    public void A_scroller_that_is_no_stop_lets_the_keyboard_in_while_it_holds_some()
+    {
+        Input.ContainersAreNotKeyboardStops.Register(_ => false);
+        Holder scroller = new() { StyleClass = [SelectableLabelHandler.NoStopClass] };
+        Microsoft.Maui.Platforms.Linux.Gtk4.Handlers.ScrollViewHandler handler = new();
+        handler.SetMauiContext(new NoServices());
+        scroller.Handler = handler;
+        handler.PlatformView.GetCanFocus().ShouldBeFalse();
+
+        scroller.HoldsStops = true;
+        handler.PlatformView.GetCanFocus().ShouldBeTrue();
+
+        scroller.HoldsStops = false;
+        handler.PlatformView.GetCanFocus().ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_screen_reader_is_told_which_buttons_are_links(bool isLink)
+    {
+        ContentButtonHandler<ContentView> handler = new(new ContentButtonAdapter<ContentView>(_ => { }, _ => "x", [], IsLink: _ => isLink));
+        handler.SetMauiContext(new NoServices());
+        ContentView button = new() { Handler = handler };
+
+        button.Handler.ShouldNotBeNull();
+        handler.PlatformView.GetAccessibleRole().ShouldBe(isLink ? Gtk.AccessibleRole.Link : Gtk.AccessibleRole.Button);
+    }
+
+    private sealed class Holder : ScrollView, IHoldsStops
+    {
+        private static readonly BindableProperty HoldsStopsProperty = BindableProperty.Create(nameof(HoldsStops), typeof(bool), typeof(Holder), false);
+
+        public bool HoldsStops
+        {
+            get => (bool)GetValue(HoldsStopsProperty);
+            set => SetValue(HoldsStopsProperty, value);
+        }
+    }
+
+    private static void Allocate(Gtk.Label native, int width)
+    {
+        native.Measure(Gtk.Orientation.Vertical, width, out int height, out _, out _, out _);
+        native.Allocate(width, height, -1, null);
+    }
+
+    private static IReadOnlyList<TextPartBox> Boxes(SelectableLabelHandler handler, double width, params TextPart[] parts)
+    {
+        TextPartBoxesRequest request = new(width, parts);
+        handler.Invoke(TextPartBoxesRequest.Command, request);
+        return request.Boxes.ShouldNotBeNull();
+    }
+
     private static FormattedString Styled(string text) => new() { Spans = { new Span { Text = text, FontAttributes = FontAttributes.Bold, TextColor = Colors.Red } } };
 
     private static Gtk.Label Native(Label label) => Handler(label).PlatformView;
