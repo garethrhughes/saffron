@@ -345,10 +345,26 @@ def restart():
     check("focus is still on Restart", wait_for(lambda: focused() in ("Restart notes", "Start notes"), 4.0), focused())
 
 
+ARGUMENTS = "Arguments of notes, one on each line"
+
+
+def cancel():
+    """Changed arguments that are taken back: the app hung as one text of the field took the place of another (issue #84)."""
+    before = text_of(ARGUMENTS)
+    check("the arguments are there", before is not None and SERVER in before, before)
+    check("Tab reaches the arguments", tab_to(ARGUMENTS), passed)
+    line("more")
+    check("they are changed", wait_for(lambda: text_of(ARGUMENTS) not in (before, None)), text_of(ARGUMENTS))
+    press("Cancel changing the command of notes", "Cancel")
+    check("the app still answers, with the old arguments", wait_for(lambda: text_of(ARGUMENTS) == before), text_of(ARGUMENTS))
+    check("and nothing more to save", wait_for(lambda: "Save the command of notes" not in names()), names())
+
+
 def scenario_first():
     open_page()
     check("nothing is there yet", says("No connections yet"), names())
     add()
+    cancel()
     value()
     tool()
     agent()
