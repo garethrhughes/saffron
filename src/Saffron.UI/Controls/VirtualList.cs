@@ -473,7 +473,10 @@ public sealed class VirtualList : ScrollView
             RowAnchor anchor = _restore ?? _layout.AnchorAt(offset);
             for (int pass = 0; pass < SettlePasses; pass++)
             {
-                double at = _layout.StickToBottom ? _layout.BottomOffset(Viewport) : _layout.OffsetOf(anchor);
+
+                // In the rows' space, as offset is: the scroll view's end less the space above the first row. A range reckoned
+                // anywhere else lets go a row that _reached then brings back, to be measured again (issue #90).
+                double at = _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor);
                 RowRange range = _layout.Range(at, Height);
                 RowRange reached = IsScrollOutstanding() ? _layout.Range(offset, Height) : RowRange.Empty;
                 reached = range.First <= reached.First && reached.Last <= range.Last ? RowRange.Empty : reached;

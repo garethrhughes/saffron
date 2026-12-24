@@ -125,8 +125,8 @@ public sealed class VirtualListPagingTests
     [Fact]
     public void A_list_that_follows_its_tail_keeps_only_its_range_realised_at_its_bottom()
     {
-        // Review of 2bad7b9, item 1. 202 rows of 22 px, 300 high, 12 and 16 px insets: the bottom is at 4172 in the rows' space
-        // (4444 less the 272 px viewport), so with the 300 px overscan rows 176 to 201 are realised, 26 of them; none kept for
+        // Review of 2bad7b9, item 1. 202 rows of 22 px, 300 high, 12 and 16 px insets: the end is at 4172 in the scroll
+        // view's space, 4160 in the rows', so with the 300 px overscan rows 175 to 201 are realised, 27 of them; none kept for
         // where the view was, since it is there.
         VirtualList list = Long(lines: 200, height: 300, estimate: LineHeight, followsTail: true);
         Press(list, ListKey.PageUp, Platform.Moves);
@@ -135,7 +135,25 @@ public sealed class VirtualListPagingTests
         _rows.AddRange(["one more", "and another"]);
         Settle(list, Platform.Moves);
 
-        list.RealisedCount.ShouldBe(26);
+        list.RealisedCount.ShouldBe(27);
+    }
+
+    [Fact]
+    public void A_list_that_follows_its_tail_measures_each_row_once_as_rows_are_added()
+    {
+        // Issue #90: the range at the bottom was reckoned a top inset too far down, so a row the view still needed was let go,
+        // and brought back and measured again while the scroll to the next row was outstanding.
+        VirtualList list = Long(lines: 200, height: 300, estimate: LineHeight, followsTail: true);
+        List<int> measured = [];
+        list.RowMeasured += measured.Add;
+
+        for (int line = 0; line < 5; line++)
+        {
+            _rows.AddRange(["added " + line]);
+            Settle(list, Platform.Moves);
+        }
+
+        measured.ShouldBe([200, 201, 202, 203, 204]);
     }
 
     [Fact]
