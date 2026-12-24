@@ -47,6 +47,9 @@ public static class PermissionRules
     /// <summary>ADR 0083, amendment 2: a project's repository wrote the workflow, and so the agent's task.</summary>
     public const string ConnectionAsksInProjectWorkflow = "ask:connection_project_workflow";
 
+    /// <summary>Feature 0040, AC-26: an agent the project's repository brings asks every time, a tool on Allow too.</summary>
+    public const string ConnectionAsksForProjectAgent = "ask:connection_project_agent";
+
     /// <summary>Feature 0039, AC-10: on Allow, but described in another way than when it was first seen so.</summary>
     public const string ConnectionChanged = "ask:connection_changed";
 
@@ -57,12 +60,14 @@ public static class PermissionRules
     public const string ConnectionInputTooLong = "fixed:connection_input_too_long";
 
     /// <summary>The card's line for a connection's tool: every reason that holds, the weightiest first. Provisional, DQ-295 and DQ-296.</summary>
-    internal static string ConnectionSentence(bool cutOff, Connections.ConnectionToolChange? changed, bool inProjectWorkflow) => (cutOff, changed) switch
+    internal static string ConnectionSentence(bool cutOff, Connections.ConnectionToolChange? changed, Connections.ConnectionGrant? grant) => (cutOff, changed) switch
     {
         (true, not null) => ConnectionCutOffSentence + " " + ConnectionChangedSentence(changed),
         (true, null) => ConnectionCutOffSentence,
         (false, not null) => ConnectionChangedSentence(changed),
-        _ => inProjectWorkflow ? "In a workflow from the project, a connection's tool asks every time." : "This connection's tool asks before it is used.",
+        _ => grant is { FromProjectWorkflow: true } ? "In a workflow from the project, a connection's tool asks every time."
+            : grant is { AlwaysAsks: true } ? "This agent comes from the project, so a connection's tool asks every time."
+            : "This connection's tool asks before it is used.",
     };
 
     private const string ConnectionCutOffSentence = "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.";

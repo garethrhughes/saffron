@@ -40,7 +40,7 @@ internal sealed class ReadingsOfConnections
         }
     }
 
-    /// <summary>A reading ended. True the first time: it may be tried once more, and is to be said.</summary>
+    /// <summary>A reading ended. True the first time: it may be tried once more.</summary>
     public bool Failed()
     {
         bool first = !_tried;
@@ -50,14 +50,29 @@ internal sealed class ReadingsOfConnections
 
     /// <summary>The same in every part. The records compare their lists by identity, and the engine makes new ones each time; what isn't a list is compared by the record itself.</summary>
     internal static bool IsSame(ConnectionsState one, ConnectionsState other) =>
-        one with { Groups = other.Groups, Leftovers = other.Leftovers } == other
+        one with { Groups = other.Groups, Leftovers = other.Leftovers, Projects = other.Projects } == other
+        && one.Projects.SequenceEqual(other.Projects)
         && one.Leftovers.SequenceEqual(other.Leftovers)
         && AreSame(one.Groups, other.Groups, IsSame);
 
     private static bool IsSame(ConnectionGroup one, ConnectionGroup other) =>
-        one with { Connections = other.Connections, Problems = other.Problems } == other
+        one with { Connections = other.Connections, Problems = other.Problems, File = other.File } == other
+        && IsSame(one.File, other.File)
         && one.Problems.SequenceEqual(other.Problems)
         && AreSame(one.Connections, other.Connections, IsSame);
+
+    /// <summary>Of a question, all that is drawn of it.</summary>
+    private static bool IsSame(ProjectConnectionsFile? one, ProjectConnectionsFile? other) =>
+        ReferenceEquals(one, other)
+        || (one is not null && other is not null
+            && one with { Question = other.Question } == other
+            && (one.Question is null || other.Question is null ? ReferenceEquals(one.Question, other.Question) : IsSame(one.Question, other.Question)));
+
+    private static bool IsSame(ConnectionQuestion one, ConnectionQuestion other) =>
+        one with { Connections = other.Connections, Removed = other.Removed } == other
+        && one.Connections.Count == other.Connections.Count
+        && one.Removed.SequenceEqual(other.Removed)
+        && ConnectionQuestionLines.Of(one).SequenceEqual(ConnectionQuestionLines.Of(other));
 
     private static bool IsSame(ConnectionRow one, ConnectionRow other) =>
         one with

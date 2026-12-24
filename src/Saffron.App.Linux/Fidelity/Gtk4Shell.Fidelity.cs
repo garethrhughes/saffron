@@ -262,6 +262,12 @@ public sealed partial class Gtk4Shell
             case Fixtures.ConnectionsAdding:
                 connections.OpenAddCommand.Execute(null);
                 break;
+            case Fixtures.ConnectionsQuestion or Fixtures.ConnectionsQuestionUnclear or Fixtures.ConnectionsQuestionChanged:
+                connections.Groups[1].FileRows[0].SelectCommand.Execute(null);
+                break;
+            case Fixtures.ConnectionsProject:
+                connections.Groups[1].Rows[0].SelectCommand.Execute(null);
+                break;
             default:
                 break;
         }

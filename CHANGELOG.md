@@ -7,6 +7,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Added
 
 - **Agents can use your MCP servers.** Settings, Connections adds a local server, keeps the keys it needs in your keychain, sets each tool to Off, Ask me or Allow, and picks the agents. A project's workflow always asks. A server runs as you, outside the sandbox.
+- **A project can bring its own MCP servers.** Settings, Connections shows what a project's `.saffron/connections.yml` would run, with warnings, and starts nothing until you accept it. If the file changes, its servers end and you are asked again. They run as you, outside the sandbox.
 - **The assistant knows Saffron's own files.** With no agent chosen it can explain, write and fix agents, skills, workflows and `commands.yml`, and check that Saffron would load them, with the line and reason if not. The check changes nothing. New threads only; the workflow author has it too.
 - **A note with One more round.** When a workflow loop stops and asks, type in the message box and press One more round or Send: the next round's first agent gets your words after its task. Accept as it is and Stop leave them in the box. A loop that begins with a command can now go another round.
 - **Two threads at a time.** A new thread past the limit waits in Queued and starts by itself, oldest first, when one finishes, stops or needs you. Start now begins it at once. Threads queued when you close Saffron stay paused until you press Resume. A message, Retry or answer never waits.
@@ -83,6 +84,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.
+- **Saffron no longer closes when it can't watch your connections file.** If the system's limit on watched files was used up, or `.saffron` couldn't be read, the whole app ended. Saffron now goes on, tries again every 30 seconds, and reads the file itself at each turn and call.
 - **Selected text and scroll bars no longer take the desktop theme's colours.** On Breeze, selected text was pale blue behind grey and could hardly be read, and scroll bars were light or an 18 px blue block. Both are Saffron's own now, in every theme.
 - **A new thread keeps both your draft and what you type first.** If you began to type before a kept draft had loaded, the draft replaced your words. Now it is put before them, with an empty line between, and a draft you had not seen yet is kept when you send.
 - **The message box grows as you type.** On Linux it stayed one line high, or three for a new thread, and hid the line you were on. It now grows to six lines, then scrolls. Cancelling a change to a connection's arguments, or anything else that replaces a box's text, no longer hangs Saffron.

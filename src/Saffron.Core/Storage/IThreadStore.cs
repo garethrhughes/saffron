@@ -451,6 +451,9 @@ public interface IThreadStore : IAsyncDisposable
     /// <summary>What is kept of connections' tools (feature 0039, AC-10).</summary>
     Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken);
 
+    /// <summary>What the user accepted of projects' connections files and set for their connections, and the projects' agents they gave a connection to (feature 0040, AC-18 to AC-26).</summary>
+    Task<KeptProjectConnections> ReadProjectConnectionsAsync(CancellationToken cancellationToken);
+
     /// <summary>The connections' tools allowed in a thread, each with the definition it was allowed as (feature 0039, AC-8), in the order given.</summary>
     Task<IReadOnlyList<(ConnectionToolKey Key, string Definition)>> ReadConnectionAllowancesAsync(string threadId, CancellationToken cancellationToken);
 

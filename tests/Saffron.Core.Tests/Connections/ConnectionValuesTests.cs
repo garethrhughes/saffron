@@ -54,7 +54,7 @@ public sealed class ConnectionValuesTests : IAsyncDisposable
         return values;
     }
 
-    private static Task<SecretStoreProblem> SaveAsync(ConnectionValues values, ConnectionDefinition connection, string name, string value = Canary) => values.SaveAsync(connection, name, new SecretText(value), Token);
+    private static Task<SecretStoreProblem> SaveAsync(ConnectionValues values, ConnectionDefinition connection, string name, string value = Canary) => values.SaveAsync(connection, name, new SecretText(value), connection.ProjectId is null ? null : "web\u202esite", Token);
 
     private static async Task<ConnectionValueState[]> StatesAsync(ConnectionValues values, ConnectionDefinition connection)
     {

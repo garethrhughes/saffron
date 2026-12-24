@@ -42,6 +42,9 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 
+    /// <summary>What each value that was stored is called in the keychain's own list, in order.</summary>
+    public List<string> Labels { get; } = [];
+
     /// <summary>Called once a value is stored, before the call returns: a test can act at the moment the keychain has taken it.</summary>
     public Action? AfterSet { get; set; }
 
@@ -125,6 +128,7 @@ public sealed class InMemorySecretStore : ISecretStore
                 return Task.FromResult(problem);
             }
 
+            Labels.Add(label);
             _items[key] = value.Reveal();
             AfterSet?.Invoke();
             return Task.FromResult(SecretStoreProblem.None);

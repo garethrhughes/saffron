@@ -105,7 +105,7 @@ public static class EventProjection
                     return PullRequestOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.PullRequestOpenedPayload)!, stored.At);
                 case EventKinds.ConnectionLeftOut:
                     ConnectionLeftOutPayload left = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ConnectionLeftOutPayload)!;
-                    return new ConnectionLeftOutItem(stored.Seq, new Connections.ConnectionLeftOut(left.Connection is string id ? ConnectionRef.User(id) : null, left.Code, left.Tools ?? 0).Sentence, stored.At);
+                    return new ConnectionLeftOutItem(stored.Seq, Connections.ConnectionLeftOut.Of(left).Sentence(left.Project), stored.At);
                 case EventKinds.WorktreeRemovedAfterMerge:
                     return new MergeOutcomeItem(
                         stored.Seq, Contracts.Commits.MergeWatchStatus.Removed, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.WorktreeRemovedPayload)!.BranchDeleted, stored.At);

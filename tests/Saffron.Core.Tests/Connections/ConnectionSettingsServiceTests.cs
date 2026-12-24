@@ -7,6 +7,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -39,6 +40,9 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     private InterceptingStore _store = null!;
     private ConnectionValues _values = null!;
     private ConnectionsStore _definitions = null!;
+    private readonly FakeGitTool _git = new();
+    private ProjectService _projects = null!;
+    private ProjectConnections _projectFiles = null!;
     private ConnectionSettingsService _page = null!;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -55,14 +59,27 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _values = new ConnectionValues(_keychain, _store, TimeProvider.System);
         AgentFolders agents = new(() => _agentFolders);
         _definitions = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
-        _page = new ConnectionSettingsService(
-            _definitions, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
-            (connection, _) =>
+        (_projects, _projectFiles) = ProjectsFixture.Make(_store, _root, _git);
+        _page = new ConnectionsPage(new ConnectionsPageParts
+        {
+            Definitions = _definitions,
+            Files = new ConnectionFiles(_definitions, _projectFiles),
+            ProjectFiles = _projectFiles,
+            Projects = _projects,
+            Git = _git,
+            Servers = _servers,
+            Values = _values,
+            Agents = agents,
+            Tools = new SeenConnectionTools(_store, TimeProvider.System),
+            Forget = (gone, _) =>
             {
-                _forgotten.Add(connection);
+                _forgotten.AddRange(new[] { Notes, ConnectionRef.User("other") }.Where(gone));
                 return Task.FromResult(_forgets);
             },
-            _root, _lifecycle, _log);
+            HomeDirectory = _root,
+            Lifecycle = _lifecycle,
+            Logger = _log,
+        }).Settings;
         _lifecycle.MarkReady();
     }
 
@@ -180,7 +197,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 
         state.Groups[0].ShouldSatisfyAllConditions(group => group.CanChange.ShouldBeFalse(), group => group.Connections.ShouldBeEmpty());
         state.Leftovers.ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
         _servers.Done.ShouldNotContain("start notes");
     }
 
@@ -217,10 +234,10 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _servers.CanRun = false;
 
         (await StateAsync()).CanRun.ShouldBeFalse();
-        ConnectionChange started = await _page.RestartAsync(Notes, cutOffCalls: true, Token);
+        ConnectionChange started = await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token);
         started.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         started.Reason.ShouldNotBeNull().ShouldContain("on this system");
-        (await _page.RestartAsync(ConnectionRef.User("nothing"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("nothing"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
 
         // It is in the file: that was done, and what was not is said beside it.
         ConnectionChange added = await _page.AddAsync(await VersionAsync(), "new", "npx", [], Token);
@@ -283,6 +300,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
             await _page.AddAsync(old, "new", "x", [], Token), await _page.RemoveAsync(old, Notes, Token), await _page.SetCommandAsync(old, Notes, "y", [], Token), await _page.TakeBackFolderAsync(old, Notes, "/x", Token), await _page.SetToolAsync(old, Notes, "send", ConnectionSwitch.Off, definition: null, Token),
             await _page.SetAgentAsync(old, Notes, ConnectionAgentRef.Assistant, given: false, Token), await _page.AllowFolderAsync(old, Notes, "/x", Token),
             await _page.SaveValueAsync(old, Notes, "TOKEN", new SecretText("other"), Token), await _page.UseKeptValuesAsync(old, Notes, Token), await _page.RemoveValueNameAsync(old, Notes, "TOKEN", Token),
+            await _page.RestartAsync(old, Notes, cutOffCalls: true, Token),
         ];
 
         changes.ShouldAllBe(change => change.Outcome == ConnectionChangeOutcome.FileChanged);
@@ -298,11 +316,11 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     {
         await StandAsync(ConnectionServerStage.Running, calls: 1);
 
-        (await _page.RestartAsync(Notes, cutOffCalls: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.CallsRunning);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.CallsRunning);
         _servers.Done.ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         _servers.Done.ShouldBe(["start notes"]);
-        (await _page.RestartAsync(ConnectionRef.User("gone"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("gone"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
     // AC-5
@@ -482,6 +500,15 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         (row.ToolsListed, row.ToolsLeftOut, row.HasMoreTools).ShouldBe((true, 3, true));
     }
 
+    /// <summary>A carriage return that ends no line can hide what was before it, so it is still drawn as a character that can't be seen.</summary>
+    [Fact]
+    public async Task A_description_with_Windows_line_ends_is_drawn_in_lines()
+    {
+        await StandAsync(ConnectionServerStage.Running, listed: new ConnectionOffer(Notes, [FakeConnectionServers.Tool("notes", "find", "Finds it.\r\nFast.\rSlow.\r\r\n")], null));
+
+        (await RowAsync()).Tools.Single(tool => tool.Tool == "find").Description.ShouldBe("Finds it.\nFast.\ufffdSlow.\ufffd\n");
+    }
+
     /// <summary>What another command's server listed is another program's.</summary>
     [Fact]
     public async Task A_tool_that_only_another_command_listed_cannot_be_set()
@@ -508,7 +535,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         new[] { first, second, third, fourth, fifth }.ShouldAllBe(change => change.IsDone);
         fifth.Version.ShouldBe(await VersionAsync());
         (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Version.ShouldBeNull();
-        (await _page.RestartAsync(ConnectionRef.User("new"), cutOffCalls: true, Token)).Version.ShouldBeNull();
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("new"), cutOffCalls: true, Token)).Version.ShouldBeNull();
         (await _page.AddAsync(first.Version!, "late", "x", [], Token)).ShouldSatisfyAllConditions(late => late.Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged), late => late.Version.ShouldBeNull());
     }
 
@@ -916,7 +943,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _lifecycle.MarkStopped();
 
         await Should.ThrowAsync<InvalidOperationException>(StateAsync);
-        await Should.ThrowAsync<InvalidOperationException>(() => _page.RestartAsync(Notes, cutOffCalls: true, Token));
+        await Should.ThrowAsync<InvalidOperationException>(() => _page.RestartAsync(string.Empty, Notes, cutOffCalls: true, Token));
         _servers.Done.ShouldBeEmpty();
     }
 
@@ -936,17 +963,5 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         {
             whole.ShouldNotContain(never);
         }
-    }
-
-    private sealed class LogLines : ILogger<ConnectionSettingsService>
-    {
-        public List<string> All { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => All.Add($"{eventId.Id} {formatter(state, exception)}{exception}");
     }
 }

@@ -11,15 +11,38 @@ public sealed class FormScroll : ScrollView
 {
     private VisualElement? _opened;
     private View? _watched;
+    private VisualElement? _placed;
     private double _gap;
 
-    /// <summary>Scrolls no more than is needed to show <paramref name="form"/>, with <paramref name="gap"/> around it, once it has its place.</summary>
-    /// <param name="form">Part of the content; it has just been shown, so the content is about to be laid out anew.</param>
+    public FormScroll() => Scrolled += OnScrolled;
+
+    /// <summary>A form was asked for that has no place yet.</summary>
+    internal bool IsAwaitingPlace => _opened is not null;
+
+    /// <summary>Done once the scroll for the form that got its place last is on its way.</summary>
+    internal Task Placing { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// Scrolls no more than is needed to show <paramref name="form"/>, with <paramref name="gap"/> around it: at once when it is open and has
+    /// its place, otherwise when the content is laid out with it.
+    /// </summary>
+    /// <param name="form">Part of the content.</param>
     /// <param name="gap">The space to leave over and under it.</param>
     public void Bring(VisualElement form, double gap)
     {
-        _opened = form;
         _gap = gap;
+        if (ReferenceEquals(_placed, form))
+        {
+            // Nothing changes size for it: kept, it would take the page away at some later change.
+            ScrollTo(form);
+            return;
+        }
+
+        _opened?.PropertyChanged -= OnFormChanged;
+        _placed?.PropertyChanged -= OnFormChanged;
+        _placed = null;
+        _opened = form;
+        form.PropertyChanged += OnFormChanged;
         if (!ReferenceEquals(_watched, Content))
         {
             _watched?.SizeChanged -= OnContentSizeChanged;
@@ -39,8 +62,32 @@ public sealed class FormScroll : ScrollView
         if (_opened is { } form)
         {
             _opened = null;
-            _ = Task.Run(() => Dispatcher.Dispatch(() => ScrollTo(form)));
+            _placed = form;
+            Placing = Task.Run(() => Dispatcher.Dispatch(() => ScrollTo(form)));
         }
+    }
+
+    // The user went elsewhere before the form had its place: they stay there.
+    private void OnScrolled(object? sender, ScrolledEventArgs e)
+    {
+        if (_opened is { } form)
+        {
+            Forget(form);
+        }
+    }
+
+    private void OnFormChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(IsVisible) && sender is VisualElement { IsVisible: false } form)
+        {
+            Forget(form);
+        }
+    }
+
+    private void Forget(VisualElement form)
+    {
+        form.PropertyChanged -= OnFormChanged;
+        (_opened, _placed) = (null, null);
     }
 
     private void ScrollTo(VisualElement form)

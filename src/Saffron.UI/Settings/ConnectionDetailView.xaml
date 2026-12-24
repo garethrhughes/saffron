@@ -35,7 +35,7 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
                     <Label Text="{Binding Path}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" VerticalOptions="Center"
                            TextColor="{DynamicResource Color.TitleInk}" />
-                    <c:ContentButton Grid.Column="1" Variant="Link" IsEnabled="{Binding Page.CanChange}" Command="{Binding ActCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ActionName}" SemanticProperties.Hint="{Binding Hint}">
+                    <c:ContentButton Grid.Column="1" Variant="Link" IsEnabled="{Binding Connection.CanChange}" Command="{Binding ActCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ActionName}" SemanticProperties.Hint="{Binding Hint}">
                         <Label Text="{Binding Action}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                     </c:ContentButton>
                 </Grid>
@@ -68,12 +68,14 @@
                             Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}"
                             SemanticProperties.Description="{Binding StartName}" />
                     <Button x:Name="RemoveButton" Grid.Column="4" d:DesignId.Id="button:Remove" Text="{x:Static s:ConnectionSentences.Remove}" Command="{Binding RemoveCommand}" VerticalOptions="Center"
-                            IsEnabled="{Binding Page.CanChange}"
+                            IsVisible="{Binding IsUsers}" IsEnabled="{Binding CanChange}"
                             Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}"
                             SemanticProperties.Description="{Binding RemoveName}" />
                 </Grid>
 
                 <VerticalStackLayout x:Name="Column" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+                    <Label d:DesignId.Id="p:origin" Text="{Binding Origin}" IsVisible="{Binding IsProjects}" Style="{StaticResource Text.BodyWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
+                           TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
                     <Label d:DesignId.Id="p:reason" Text="{Binding Reason}" IsVisible="{Binding HasReason}" Style="{StaticResource Text.BodyWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
                            TextColor="{DynamicResource Color.TitleInk}" />
 
@@ -84,7 +86,7 @@
                                 <Label d:DesignId.Id="label:Command" Text="{x:Static s:ConnectionSentences.CommandLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                 <Grid d:DesignId.Id="input:command" HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
                                     <Entry Text="{Binding CommandText, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
-                                           IsEnabled="{Binding Page.CanChange}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                           IsEnabled="{Binding CanChange}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                            c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}" ReturnCommand="{Binding SaveCommandCommand}"
                                            SemanticProperties.Description="{Binding CommandName}" />
                                 </Grid>
@@ -94,7 +96,7 @@
                                 <Border d:DesignId.Id="input:arguments" Style="{StaticResource Box}">
                                     <ScrollView MinimumHeightRequest="{x:Static d:Metrics+Connections.FieldLine}">
                                         <Editor x:Name="ArgumentsEditor" Text="{Binding ArgumentsText, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" AutoSize="TextChanges"
-                                                IsEnabled="{Binding Page.CanChange}" TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
+                                                IsEnabled="{Binding CanChange}" TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                                 c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{Binding ArgumentsName}" />
                                     </ScrollView>
                                 </Border>
@@ -116,8 +118,8 @@
                                 <Label Text="{Binding CommandLines}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
                                        TextColor="{DynamicResource Color.TitleInk}" />
                             </Border>
-                            <Label Text="{x:Static s:ConnectionSentences.CommandHeld}" Style="{StaticResource Small}" />
-                            <Button Text="{x:Static s:ConnectionSentences.OpenFile}" Command="{Binding Page.OpenFileCommand}" Style="{StaticResource Control.SmallTextButton}" HorizontalOptions="Start"
+                            <Label Text="{Binding HeldText}" Style="{StaticResource Small}" />
+                            <Button IsVisible="{Binding IsUsers}" Text="{x:Static s:ConnectionSentences.OpenFile}" Command="{Binding Page.OpenFileCommand}" Style="{StaticResource Control.SmallTextButton}" HorizontalOptions="Start"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{x:Static s:ConnectionSentences.OpenFileName}" />
                         </VerticalStackLayout>
                     </VerticalStackLayout>
@@ -163,11 +165,11 @@
                                                     </DataTrigger>
                                                 </Label.Triggers>
                                             </Label>
-                                            <c:ContentButton Grid.Column="2" Variant="Link" IsEnabled="{Binding Page.CanChange}" Command="{Binding EnterCommand}" VerticalOptions="Center"
+                                            <c:ContentButton Grid.Column="2" Variant="Link" IsEnabled="{Binding Connection.CanChange}" Command="{Binding EnterCommand}" VerticalOptions="Center"
                                                              SemanticProperties.Description="{Binding EnterName}">
                                                 <Label Text="{Binding EnterText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                                             </c:ContentButton>
-                                            <c:ContentButton Grid.Column="3" Variant="Link" IsEnabled="{Binding CanDrop}" Command="{Binding DropCommand}" VerticalOptions="Center"
+                                            <c:ContentButton Grid.Column="3" Variant="Link" IsVisible="{Binding OffersDrop}" IsEnabled="{Binding CanDrop}" Command="{Binding DropCommand}" VerticalOptions="Center"
                                                              SemanticProperties.Description="{Binding DropName}">
                                                 <Label Text="{Binding DropText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                                             </c:ContentButton>
@@ -177,8 +179,18 @@
                             </BindableLayout.ItemTemplate>
                         </VerticalStackLayout>
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding OffersKeptValues}">
+                            <Label Text="{Binding KeptFor}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Border Style="{StaticResource Box}">
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding KeptForLines}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="s:QuestionLine">
+                                            <s:QuestionWordView />
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </VerticalStackLayout>
+                            </Border>
                             <Label Text="{x:Static s:ConnectionSentences.UseKeptText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Button Text="{x:Static s:ConnectionSentences.UseKept}" Command="{Binding UseKeptValuesCommand}" IsEnabled="{Binding Page.CanChange}" HorizontalOptions="Start"
+                            <Button Text="{x:Static s:ConnectionSentences.UseKept}" Command="{Binding UseKeptValuesCommand}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
                                     Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding UseKeptName}" />
                         </VerticalStackLayout>
 
@@ -212,7 +224,7 @@
                                 </HorizontalStackLayout>
                             </VerticalStackLayout>
                         </Border>
-                        <c:ContentButton x:Name="AddValueButton" Variant="Link" HorizontalOptions="Start" IsVisible="{Binding CanAddValue}" IsEnabled="{Binding Page.CanChange}" Command="{Binding AddValueCommand}"
+                        <c:ContentButton x:Name="AddValueButton" Variant="Link" HorizontalOptions="Start" IsVisible="{Binding CanAddValueHere}" IsEnabled="{Binding CanChange}" Command="{Binding AddValueCommand}"
                                          SemanticProperties.Description="{Binding AddValueName}">
                             <Label Text="{x:Static s:ConnectionSentences.AddValue}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                         </c:ContentButton>
@@ -251,7 +263,7 @@
                                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.SwitchRadius}" />
                                                 </Border.StrokeShape>
                                                 <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.SwitchGap}">
-                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Page.CanChange}" Command="{Binding OffCommand}" SemanticProperties.Description="{Binding OffName}">
+                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Connection.CanChange}" Command="{Binding OffCommand}" SemanticProperties.Description="{Binding OffName}">
                                                         <Border Style="{StaticResource Switch}">
                                                             <Border.Triggers>
                                                                 <DataTrigger TargetType="Border" Binding="{Binding IsOff}" Value="True">
@@ -267,7 +279,7 @@
                                                             </Label>
                                                         </Border>
                                                     </c:ContentButton>
-                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Page.CanChange}" Command="{Binding AskCommand}" SemanticProperties.Description="{Binding AskName}">
+                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Connection.CanChange}" Command="{Binding AskCommand}" SemanticProperties.Description="{Binding AskName}">
                                                         <Border Style="{StaticResource Switch}">
                                                             <Border.Triggers>
                                                                 <DataTrigger TargetType="Border" Binding="{Binding IsAsk}" Value="True">
@@ -283,7 +295,7 @@
                                                             </Label>
                                                         </Border>
                                                     </c:ContentButton>
-                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Page.CanChange}" Command="{Binding AllowCommand}" SemanticProperties.Description="{Binding AllowName}">
+                                                    <c:ContentButton Variant="Segment" IsEnabled="{Binding Connection.CanChange}" Command="{Binding AllowCommand}" SemanticProperties.Description="{Binding AllowName}">
                                                         <Border Style="{StaticResource Switch}">
                                                             <Border.Triggers>
                                                                 <DataTrigger TargetType="Border" Binding="{Binding IsAllow}" Value="True">
@@ -313,11 +325,12 @@
                         <Label d:DesignId.Id="h3:Agents that can use it" Text="{x:Static s:ConnectionSentences.AgentsHeading}" Style="{StaticResource Text.SectionLabel}"
                                TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.Description="{x:Static s:ConnectionSentences.AgentsTitle}" SemanticProperties.HeadingLevel="Level3" />
                         <Label Text="{x:Static s:ConnectionSentences.NoAgents}" IsVisible="{Binding HasNoAgents}" Style="{StaticResource Small}" />
+                        <Label Text="{x:Static s:ConnectionSentences.ProjectAgentsText}" IsVisible="{Binding HasProjectAgent}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
                         <FlexLayout x:Name="AgentChips" Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding AgentChips}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionChip">
                                     <ContentView Padding="{x:Static d:Metrics+Skills.ChipMargin}">
-                                        <c:ContentButton Variant="SmallToggle" d:DesignId.Id="{Binding DesignId}" IsEnabled="{Binding Page.CanChange}" Command="{Binding Command}"
+                                        <c:ContentButton Variant="SmallToggle" d:DesignId.Id="{Binding DesignId}" IsEnabled="{Binding Connection.CanChange}" Command="{Binding Command}"
                                                          SemanticProperties.Description="{Binding ActionName}">
                                             <Border StrokeThickness="{x:Static d:Metrics+Skills.ChipBorder}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Skills.ChipPadding}">
                                                 <Border.StrokeShape>

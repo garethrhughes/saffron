@@ -1114,6 +1114,30 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await AsksAsync(null);
     }
 
+    /// <summary>The answer is stored by then: whatever goes wrong with what is kept of the tool, the call is not left waiting for it.</summary>
+    [Fact]
+    public async Task An_accepted_tool_that_fails_in_an_unforeseen_way_still_answers_the_call()
+    {
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("definition", "described", "takes")], null);
+        await StartAsync("allow");
+        await RunAsync(Turn(("c1", Find, "{}")));
+        _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Described("another", "described 2", "takes")], null);
+        int sent = _servers.Sent.Count;
+        await using ThreadView card = await WaitingAsync(Turn(("c1", Find, "{}")));
+        _store!.BeforeWrite = command =>
+        {
+            if (command.Ops.OfType<KeepConnectionDefinition>().Any())
+            {
+                throw new NotSupportedException("The test's own.");
+            }
+        };
+
+        await Should.ThrowAsync<NotSupportedException>(() => Threads.AnswerAsync(card.Header!.Id, card.Approval!.RequestSeq, ApprovalAnswer.AlwaysAllow, null, Token));
+        await card.WaitForStateAsync(ThreadState.Done);
+
+        _servers.Sent.Count.ShouldBe(sent + 1);
+    }
+
     /// <summary>What the page puts down first is taken back when the file isn't written: the command is still the old one, and so is what is known of its tools.</summary>
     [Fact]
     public async Task A_change_that_was_not_written_leaves_what_is_kept_of_the_tools()

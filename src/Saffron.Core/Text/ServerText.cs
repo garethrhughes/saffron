@@ -37,6 +37,14 @@ internal static partial class ServerText
         return CommandRules.ForDisplay(Spaces().Replace(lines, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
     }
 
+    /// <summary>As <see cref="ForCard"/>, on one line: a line break and a tab are codes too, so that no part of it can pass for a line of Saffron's own (feature 0040, AC-19).</summary>
+    public static string OnOneLine(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        string shown = CommandRules.ForDisplay(Spaces().Replace(text, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
+        return shown.Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
+    }
+
     /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>
     public static string Schema(JsonElement schema)
     {

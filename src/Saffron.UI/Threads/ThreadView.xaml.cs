@@ -106,8 +106,9 @@ public sealed partial class ThreadView : ContentView
         }
 
         _panelWasOpen = open;
-        bool focusInside = (ChangesPanel.IsVisible && ChangesPanel.HasKeyboardFocus) || (EventsPanel.IsVisible && EventsPanel.HasKeyboardFocus)
-            || (CommitPanel.IsVisible && (CommitPanel.HasFocusedInput || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel))));
+        bool focusInside = (ChangesPanel.IsVisible && (ChangesPanel.HasKeyboardFocus || Controls.KeyboardFocus.IsIn(ChangesPanel)))
+            || (EventsPanel.IsVisible && (EventsPanel.HasKeyboardFocus || Controls.KeyboardFocus.IsIn(EventsPanel)))
+            || (CommitPanel.IsVisible && (Controls.KeyboardFocus.IsIn(CommitPanel) || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel))));
         if (focusInside && !open && _thread is not null)
         {
             // Closed from inside it (the chord): focus goes back to the control that opened it (DQ-114).
@@ -183,7 +184,8 @@ public sealed partial class ThreadView : ContentView
         }
     }
 
-    // What had focus outside the panel as it opened: a keyboard stop, the composer's input or a header button; null otherwise.
+    // What had focus outside the panel as it opened: a keyboard stop, the composer's input or a header button; null otherwise. A button is asked for
+    // through KeyboardFocus: MAUI doesn't know of a button's focus on Linux.
     private View? FocusedOutsidePanel()
     {
         if (Controls.KeyboardStop.Focused is { } stop && !IsInside(stop, ChangesPanel) && !IsInside(stop, EventsPanel) && !IsInside(stop, CommitPanel))
@@ -196,7 +198,7 @@ public sealed partial class ThreadView : ContentView
             return null;
         }
 
-        return new View[] { ChangesButton, MoreButton, PauseButton }.FirstOrDefault(button => button.IsFocused);
+        return new View[] { ChangesButton, MoreButton, PauseButton }.FirstOrDefault(Controls.KeyboardFocus.IsIn);
     }
 
     private static bool IsInside(Element element, Element panel)

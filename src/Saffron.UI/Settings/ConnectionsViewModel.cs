@@ -13,9 +13,10 @@ using Saffron.UI.Infrastructure;
 namespace Saffron.UI.Settings;
 
 /// <summary>What the Connections page is given by its head.</summary>
+/// <param name="Projects">Takes the user's answers about a project's file.</param>
 /// <param name="Threads">Where the agents to choose from come from.</param>
 /// <param name="Files">Opens the connections file; null when the head can't, and the page then says where the file is.</param>
-public sealed record ConnectionsServices(IConnectionSettings Settings, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null);
+public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectConnections Projects, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null);
 
 /// <summary>Where the page's focus goes after a press took away what had it.</summary>
 public enum ConnectionsFocus
@@ -40,6 +41,21 @@ public enum ConnectionsFocus
 
     /// <summary>Delete of the kept value that is the item; with none, what is there in place of the last one.</summary>
     Leftover,
+
+    /// <summary>The row of a project's file in the list; the item is the project's id.</summary>
+    FileRow,
+
+    /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
+    NotNow,
+
+    /// <summary>Show what it says now, which takes the place of a question, if the keyboard is in that question.</summary>
+    ShowNow,
+
+    /// <summary>The row of the project's file that is the item, if the keyboard is on what is about to go: a connection of that project, open or in the list.</summary>
+    Replaced,
+
+    /// <summary>Something that stays, if the keyboard is on what is about to go: any part of the project that is the item, open or in the list.</summary>
+    ProjectGone,
 }
 
 /// <summary>
@@ -72,6 +88,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private int _moves;
     private readonly ReadingsOfConnections _readings = new();
 
+    /// <summary>The page was opened with nothing drawn, and nothing is yet: what comes first takes nothing's place.</summary>
+    private bool _opening = true;
+
+    /// <summary>Something was open since the page was: no question opens by itself in its place, or after it.</summary>
+    private bool _hadSomething;
+
     public ConnectionsViewModel(ConnectionsServices services)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -89,7 +111,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public ConnectionAddViewModel Add { get; }
 
-    /// <summary>The user's own first, then a project's under its name (feature 0040, stream C).</summary>
+    /// <summary>The user's own first, then each project's, by the project's name.</summary>
     public ObservableCollection<ConnectionListGroup> Groups { get; } = [];
 
     /// <summary>What is wrong in the files, each with its line.</summary>
@@ -105,9 +127,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsNone))]
     public partial ConnectionDetailViewModel? Detail { get; private set; }
 
+    /// <summary>The project's file on the page, in place of a connection; null when there is none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone))]
+    public partial ConnectionFileViewModel? File { get; private set; }
+
     /// <summary>The Add form is on the page, in place of a connection.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsNone))]
+    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone))]
     public partial bool IsAdding { get; private set; }
 
     /// <summary>The engine has said how things stand.</summary>
@@ -123,9 +150,20 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>What is on the page, if anything, was read before, and may be old by now.</summary>
     public bool HasStopped => IsUnread;
 
-    public bool ShowsDetail => !IsAdding && Detail is not null;
+    public bool ShowsDetail => !IsAdding && File is null && Detail is not null;
 
-    public bool ShowsNone => !IsAdding && IsRead && Detail is null;
+    public bool ShowsFile => !IsAdding && File is not null;
+
+    public bool ShowsNone => !IsAdding && IsRead && File is null && Detail is null;
+
+    /// <summary>What the user could answer last.</summary>
+    internal SeenQuestions Seen { get; } = new();
+
+    private bool AnyFile(ProjectFileState state) => Groups.Any(group => group.FileRows.Any(row => row.Group.File!.State == state));
+
+    public string NoneTitle => AnyFile(ProjectFileState.Waiting) ? ConnectionSentences.WaitingTitle : AnyFile(ProjectFileState.HasProblem) ? ConnectionSentences.UnusableTitle : ConnectionSentences.NoneTitle;
+
+    public string NoneText => AnyFile(ProjectFileState.Waiting) ? ConnectionSentences.WaitingText : AnyFile(ProjectFileState.HasProblem) ? ConnectionSentences.UnusableText : ConnectionSentences.NoneText;
 
     public bool ShowsWaiting => !IsRead && !IsUnread;
 
@@ -186,7 +224,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         IsUnread = false;
+
+        // What was open when the page was left is still drawn, and pressed at: only an empty page has no place to take.
+        _opening = File is null && Detail is null;
+        _hadSomething = !_opening;
         _readings.Asked();
+        File?.Return();
         Read();
     }
 
@@ -216,6 +259,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         _subscription?.Dispose();
         _subscription = null;
         CloseAdd();
+        File?.Leave();
+        Seen.KeepOnly(File?.ProjectId);
         _opened.Clear();
         if (Detail is { } detail)
         {
@@ -261,10 +306,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (state is null)
         {
-            IsUnread = true;
+            if (!IsUnread)
+            {
+                IsUnread = true;
+                Announce(ConnectionSentences.CouldNotRead);
+            }
+
             if (_readings.Failed())
             {
-                Announce(ConnectionSentences.CouldNotRead);
                 Read();
             }
 
@@ -295,9 +344,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         CanChange = users.CanChange;
         Keychain = state.Keychain;
 
-        // The user's only: a project's group and its question are stream C's.
-        Listed.Sync(Groups, [users], (group, now) => group.ProjectId == now.ProjectId, now => new ConnectionListGroup(now.ProjectId, Select));
-        Groups[0].Show(users);
+        // Before any of it is redrawn, while what is about to go still has the keyboard.
+        if (Detail is { Ref.ProjectId: string at } shownNow && state.Groups.All(group => group.Connections.All(row => row.Ref != shownNow.Ref)))
+        {
+            AskFocus(ConnectionsFocus.Replaced, at);
+        }
+
+        foreach (string gone in Groups.Select(group => group.ProjectId).OfType<string>().Where(id => state.Groups.All(group => group.ProjectId != id || group.File is null)).ToArray())
+        {
+            AskFocus(ConnectionsFocus.ProjectGone, gone);
+        }
+
+        // A project that is renamed is another heading.
+        ConnectionGroup[] groups = [users, .. state.Groups.Where(group => group.File is not null).OrderBy(group => group.ProjectName, StringComparer.CurrentCultureIgnoreCase).ThenBy(group => group.ShownPath, StringComparer.Ordinal)];
+        Listed.Sync(Groups, groups, (group, now) => group.ProjectId == now.ProjectId && (now.ProjectId is null || group.Heading == now.ProjectName), now => new ConnectionListGroup(now, Select, SelectFile));
+        foreach ((ConnectionListGroup group, ConnectionGroup now) in Groups.Zip(groups))
+        {
+            group.Show(now);
+        }
+
         Listed.Sync(FileProblems, users.Problems, (notice, problem) => notice.Problem == problem, problem => new ConnectionFileNotice(problem, ConnectionSentences.FileProblem(users.ShownPath, problem)));
         Listed.Sync(Leftovers, state.Leftovers, (row, left) => row.Leftover == left, left => new ConnectionLeftoverRow(left, DeleteLeftoverAsync));
         OnPropertyChanged(nameof(HasFileProblems));
@@ -306,32 +371,64 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         // A file with a mistake may list nothing for a moment: what was typed waits for it to be right again, and so does what was open.
         bool lists = users.Problems.Count == 0;
-        if (!lists && Detail is { } open && users.Connections.All(row => row.Ref != open.Ref))
+        ConnectionRow[] rows = [.. groups.SelectMany(group => group.Connections)];
+        if (!lists && Detail is { Ref.IsUsers: true } open && users.Connections.All(row => row.Ref != open.Ref))
         {
             _wanted ??= open.Ref;
         }
 
-        foreach (ConnectionRef gone in _opened.Keys.Where(connection => lists && users.Connections.All(row => row.Ref != connection)).ToArray())
+        foreach (ConnectionRef gone in _opened.Keys.Where(connection => (lists || !connection.IsUsers) && rows.All(row => row.Ref != connection)).ToArray())
         {
             _opened.Remove(gone);
         }
 
-        ConnectionRow? wanted = _wanted is { } just ? users.Connections.FirstOrDefault(row => row.Ref == just) : null;
-        ConnectionRow? shown = wanted
-            ?? (Detail is { } detail ? users.Connections.FirstOrDefault(row => row.Ref == detail.Ref) : null)
-            ?? (users.Connections is [ConnectionRow first, ..] ? first : null);
+        ConnectionRow? wanted = _wanted is { } just ? rows.FirstOrDefault(row => row.Ref == just) : null;
+        ConnectionGroup? file = wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
+        ConnectionRow? shown = wanted ?? (file is null && Detail is { } detail ? rows.FirstOrDefault(row => row.Ref == detail.Ref) : null);
+
+        // What was open is gone altogether: that is said, and nothing else comes in its place under a press that is on its way.
+        if (wanted is null && file is null && !_opening && File is { } left)
+        {
+            file = left.Group with { File = new ProjectConnectionsFile(ProjectFileState.Gone), Version = string.Empty, Connections = [], Problems = [] };
+        }
+
+        // Its file changed, or isn't used any more: what the user looked at is for the file to say now.
+        if (shown is null && file is null && Detail is { Ref.ProjectId: string project })
+        {
+            file = groups.FirstOrDefault(group => group.ProjectId == project);
+        }
+
+        shown ??= file is null ? rows.FirstOrDefault() : null;
+        if (shown is null && file is null && !IsAdding && !_hadSomething)
+        {
+            file = groups.FirstOrDefault(group => group.File?.Question is not null);
+        }
+
         if (wanted is not null)
         {
             _wanted = null;
         }
 
-        Open(shown);
+        if (file is not null)
+        {
+            OpenFile(file, byItself: !_opening);
+        }
+        else
+        {
+            Open(shown);
+        }
+
         IsUnread = false;
         IsRead = true;
+        _opening = false;
+        _hadSomething |= File is not null || Detail is not null;
+        OnPropertyChanged(nameof(NoneTitle));
+        OnPropertyChanged(nameof(NoneText));
     }
 
     private void Open(ConnectionRow? row)
     {
+        LeaveFile();
         if (row is null)
         {
             Detail?.Leave();
@@ -359,11 +456,50 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         MarkSelection();
     }
 
+    /// <param name="byItself">Not by a press of the user's: it takes the place of what they looked at.</param>
+    private void OpenFile(ConnectionGroup group, bool byItself)
+    {
+        if (File?.ProjectId == group.ProjectId)
+        {
+            File!.Show(group, byItself);
+        }
+        else
+        {
+            bool replaces = Detail?.Ref is { } open && open.ProjectId == group.ProjectId && group.Connections.All(row => row.Ref != open);
+            LeaveFile();
+            Detail?.Leave();
+            File = new ConnectionFileViewModel(this, group, byItself);
+            Detail = null;
+            if (byItself && File.IsWithheld)
+            {
+                File.AnnounceNew();
+            }
+            else if (replaces)
+            {
+                ConnectionFileRow row = Groups.SelectMany(each => each.FileRows).Single(each => each.ProjectId == group.ProjectId);
+                Announce($"{File.Title}: {row.State}" + (row.Reason.Length > 0 ? $". {row.Reason}" : string.Empty));
+            }
+        }
+
+        MarkSelection();
+    }
+
+    private void LeaveFile()
+    {
+        File?.Leave();
+        File = null;
+    }
+
     private void MarkSelection()
     {
         foreach (ConnectionListRow row in Groups.SelectMany(group => group.Rows))
         {
-            row.IsSelected = !IsAdding && row.Ref == Detail?.Ref;
+            row.IsSelected = ShowsDetail && row.Ref == Detail?.Ref;
+        }
+
+        foreach (ConnectionFileRow row in Groups.SelectMany(group => group.FileRows))
+        {
+            row.IsSelected = ShowsFile && row.ProjectId == File?.ProjectId;
         }
     }
 
@@ -381,6 +517,48 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         Say(null);
         Open(row.Row);
     }
+
+    private void SelectFile(ConnectionFileRow row)
+    {
+        Moved();
+        IsAdding = false;
+        Say(null);
+        OpenFile(row.Group, byItself: false);
+    }
+
+    /// <summary>Not now: the question goes, and stays in the list.</summary>
+    internal void CloseFile(ConnectionFileViewModel file)
+    {
+        Moved();
+        Say(null);
+        Open(Groups.SelectMany(group => group.Rows).FirstOrDefault()?.Row);
+        FocusAsked?.Invoke(ConnectionsFocus.FileRow, file.ProjectId);
+    }
+
+    /// <summary>The file is accepted: the page goes to its first connection, now or when the engine tells of it. The keyboard goes to the list, where a second press starts nothing.</summary>
+    internal void Accepted(string projectId, string? first)
+    {
+        FocusAsked?.Invoke(ConnectionsFocus.FileRow, projectId);
+        Announce(ConnectionSentences.Accepted);
+        ConnectionRef? connection = first is null ? null : new ConnectionRef(projectId, first);
+        if (_state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == connection) is { } there)
+        {
+            Open(there);
+        }
+        else
+        {
+            _wanted = connection;
+        }
+    }
+
+    /// <summary>What a connection is called: with its project's name, when it is one's.</summary>
+    internal string Called(ConnectionRef connection) => ConnectionSentences.Called(connection, ProjectNameOf(connection.ProjectId));
+
+    /// <summary>As drawn; null when it isn't known.</summary>
+    internal string? ProjectNameOf(string? projectId) => projectId is null ? null
+        : _state?.Groups.FirstOrDefault(group => group.ProjectId == projectId)?.ProjectName ?? _state?.Projects.FirstOrDefault(project => project.Id == projectId)?.Name;
+
+    internal IReadOnlyList<ConnectionProject> Projects => _state?.Projects ?? [];
 
     // --- adding
 
@@ -497,7 +675,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
         bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Detail?.Ref != about);
-        Problem = named ? $"{about!.Id}: {problem}" : problem ?? string.Empty;
+        Problem = named ? $"{Called(about!)}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
         if (HasProblem && _subscription is not null)
         {
@@ -512,7 +690,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         string said = ConnectionSentences.Of(change);
         if (said.Length > 0)
         {
-            Say(more.Length > 0 ? $"{said} {more}" : said, change.Outcome is ConnectionChangeOutcome.FormNotChangeable or ConnectionChangeOutcome.FileHasProblem, about);
+            Say(more.Length > 0 ? $"{said} {more}" : said, change.Outcome is ConnectionChangeOutcome.FormNotChangeable or ConnectionChangeOutcome.FileHasProblem && about is null or { IsUsers: true }, about);
         }
     }
 
@@ -535,9 +713,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// </summary>
     /// <param name="about">The connection the change is about, if one that is there.</param>
     /// <param name="row">As it is drawn; null where it doesn't matter what it runs, as for a value's deletion.</param>
-    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null)
+    /// <param name="project">For a change of a project's file itself, the project.</param>
+    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null, string? project = null)
     {
-        SeenConnection seen = new(about, _version, row, _moves);
+        string? file = about?.ProjectId ?? project;
+        SeenConnection seen = new(about, file, file is null ? _version : _state?.Groups.FirstOrDefault(group => group.ProjectId == file)?.Version ?? string.Empty, row, _moves);
         _waiting.Add(seen);
         return seen;
     }
@@ -583,7 +763,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private string? TakeUp(SeenConnection seen)
     {
         _waiting.Remove(seen);
-        ConnectionRow? now = seen.Command is null ? null : _state?.Groups[0].Connections.FirstOrDefault(row => row.Ref == seen.Connection);
+        ConnectionRow? now = seen.Command is null ? null : _state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == seen.Connection);
         return now is null || seen.Runs(now) ? seen.Version : null;
     }
 
@@ -640,24 +820,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void Took(ConnectionChange answer, SeenConnection seen, bool quiet)
     {
+        // A project's file is never written, so its version is only ever what the engine tells.
         string given = seen.Version;
-        if (answer.Version is string made && made != given)
+        if (seen.File is null && answer.Version is string made && made != given)
         {
-            foreach (SeenConnection other in _waiting.Where(other => other.Version == given))
+            foreach (SeenConnection other in _waiting.Where(other => other.File is null && other.Version == given))
             {
                 other.Version = made;
             }
         }
 
         // With another version drawn since, the engine has told the page of this change or a later one already.
-        if (answer.Version is string version && version != given && _version == given)
+        if (seen.File is null && answer.Version is string version && version != given && _version == given)
         {
             _superseded.Add(given);
             _superseded.Remove(version);
             _version = version;
         }
 
-        if (answer.Outcome == ConnectionChangeOutcome.FileChanged)
+        if (seen.File is null && answer.Outcome == ConnectionChangeOutcome.FileChanged)
         {
             // What was held back for being older than Saffron's own change is what the file is again.
             _superseded.Clear();
@@ -685,9 +866,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
         else
         {
-            await OnUiAsync(() => _waiting.Remove(seen)).ConfigureAwait(false);
+            await OnUiAsync(() =>
+            {
+                LetGo(seen);
+                return true;
+            }).ConfigureAwait(false);
         }
     }
+
+    /// <summary>The press comes to nothing.</summary>
+    internal void LetGo(SeenConnection seen) => _waiting.Remove(seen);
 
     internal Task<T> OnUiAsync<T>(Func<T> act)
     {
@@ -713,9 +901,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 /// What the user saw of a connection at a press: the file's version, and the command it ran. A press can wait behind others; only Saffron's own
 /// changes take what was seen on, so that what another program did to the file meanwhile is never taken for it. Used on the UI thread only.
 /// </summary>
-internal sealed class SeenConnection(ConnectionRef? connection, string version, ConnectionRow? row, int moves)
+internal sealed class SeenConnection(ConnectionRef? connection, string? file, string version, ConnectionRow? row, int moves)
 {
     public ConnectionRef? Connection { get; } = connection;
+
+    /// <summary>The project whose file it is; null for the user's own.</summary>
+    public string? File { get; } = file;
 
     public string Version { get; set; } = version;
 

@@ -31,6 +31,18 @@ public static partial class Fixtures
     /// <summary>The Add form.</summary>
     public const string ConnectionsAdding = "connections-adding";
 
+    /// <summary>A project's file waits: it fetches a package whose version isn't fixed (AC-18 to AC-20).</summary>
+    public const string ConnectionsQuestion = "connections-question";
+
+    /// <summary>One whose command says nothing of what it runs, with letters that look like others, too close to one of the user's.</summary>
+    public const string ConnectionsQuestionUnclear = "connections-question-unclear";
+
+    /// <summary>A file that was accepted and changed since.</summary>
+    public const string ConnectionsQuestionChanged = "connections-question-changed";
+
+    /// <summary>An accepted project's connection, beside the user's own of the same name.</summary>
+    public const string ConnectionsProject = "connections-project";
+
     private static readonly ConnectionRow NotesServer = new(ConnectionRef.User("squirrel-notes"), "npx", ["-y", "@squirrelnotes.app/mcp@1.4.2"], ConnectionRunState.Running)
     {
         CanEditCommand = true,
@@ -79,6 +91,12 @@ public static partial class Fixtures
                 FoldersToAllow = [new ConnectionFolder("/home/me/code/orchard", "/home/me/code/orchard")],
             }),
             ConnectionsFileProblem => Broken(FakeConnectionSettings.State(NotesServer)),
+            ConnectionsQuestion => Asks(FetchesOrchard),
+            ConnectionsQuestionUnclear => Asks(UnclearOrchard),
+            ConnectionsQuestionChanged => Asks(ChangedOrchard),
+            ConnectionsProject => FakeConnectionSettings.WithProject(
+                FakeConnectionSettings.State(NotesServer),
+                FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: "orchard", rows: OrchardServer)),
             _ => null,
         };
         if (state is null)
@@ -88,8 +106,62 @@ public static partial class Fixtures
 
         FakeWorld world = Connected(time, FixtureScreen.Connections);
         world.Connections.Publish(state);
+        world.Connections.LastCommit = (_, digest) => Task.FromResult(new LastCommitAnswer(digest, name == ConnectionsQuestion ? CommittedContent.Same : CommittedContent.Different));
         return world;
     }
+
+    private static ConnectionsState Asks(ConnectionQuestion question) => FakeConnectionSettings.WithProject(
+        FakeConnectionSettings.State(NotesServer),
+        FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Waiting) { Question = question, HasAcceptance = question.IsChanged }, question.Digest, name: "orchard"));
+
+    private static readonly ConnectionQuestion FetchesOrchard = new("d1",
+    [
+        new ProposedConnection("orchard-db", "npx", ["-y", "@orchard/database-mcp", "--read-only"])
+        {
+            Values = ["ORCHARD_TOKEN"],
+            IsBareName = true,
+            FoundAt = "/usr/bin/npx",
+            Code = new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["@orchard/database-mcp"] },
+        },
+    ])
+    { Characters = 214, Lines = 9 };
+
+    private static readonly ConnectionQuestion UnclearOrchard = new("d2",
+    [
+        new ProposedConnection("squirrel-n0tes", "./tools/start.sh", ["--profile", "аdmin"])
+        {
+            Code = new ConnectionCode(),
+            Letters = [new ProposedLetter(2, "а", "U+0430")],
+            Likeness = ConnectionLikeness.Similar,
+            LikeId = "squirrel-notes",
+        },
+    ])
+    { Characters = 131, Lines = 5 };
+
+    private static readonly ConnectionQuestion ChangedOrchard = new("d3",
+    [
+        new ProposedConnection("orchard-db", "npx", ["-y", "@orchard/database-mcp@2.0.1", "--allow-writes"])
+        {
+            Values = ["ORCHARD_TOKEN"],
+            IsBareName = true,
+            FoundAt = "/usr/bin/npx",
+            Change = ProposedChange.Changed,
+            Before = new ProposedBefore("npx", ["-y", "@orchard/database-mcp@1.9.0", "--read-only"], ["ORCHARD_TOKEN"]),
+            HasKeptValues = true,
+            Code = new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["@orchard/database-mcp@2.0.1"], IsFixed = true },
+        },
+    ])
+    { Characters = 220, Lines = 9, IsChanged = true, Removed = ["orchard-mail"] };
+
+    private static readonly ConnectionRow OrchardServer = NotesServer with
+    {
+        Ref = new ConnectionRef("p1", "squirrel-notes"),
+        State = ConnectionRunState.NotRunning,
+        CanEditCommand = false,
+        Values = [new ConnectionValueRow("NOTES_TOKEN", ConnectionValueState.ForAnotherCommand)],
+        Tools = [ServerTool("search_memory", "Finds memories by what they say.", ConnectionSwitch.Ask), ServerTool("share_note", "Makes a link that anyone can read a note by.", ConnectionSwitch.Off)],
+        Agents = [new ConnectionAgentRef(ConnectionAgentRoot.Project, "builder") { ProjectId = "p1" }],
+    };
 
     private static ConnectionsState Broken(ConnectionsState state) => state with
     {

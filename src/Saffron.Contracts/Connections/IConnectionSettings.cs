@@ -7,6 +7,9 @@ namespace Saffron.Contracts.Connections;
 /// gives a value back, nor how long one is. Every change that reads the file carries the <see cref="ConnectionGroup.Version"/> the page showed, or the
 /// <see cref="ConnectionChange.Version"/> of Saffron's own change since; when the file is another by then nothing is written, and the next state
 /// shows it as it is.
+/// A project's connection is changed here too, once its file is accepted (<see cref="IProjectConnections"/>): its tools, agents, folders and the
+/// values it lists. All of that is kept by Saffron and never written into the project's file. What only the file says, its command, its
+/// values' names and that it is there, gives <see cref="ConnectionChangeOutcome.NotAccepted"/>.
 /// </summary>
 public interface IConnectionSettings
 {
@@ -26,9 +29,9 @@ public interface IConnectionSettings
     /// <summary>
     /// Start and Restart: ends the server if one runs, and starts it. Returns once the old one is gone, without waiting for the new one. With
     /// a call running and <paramref name="cutOffCalls"/> false nothing is done: <see cref="ConnectionChangeOutcome.CallsRunning"/>.
-    /// May show the keychain's prompt.
+    /// May show the keychain's prompt. It writes nothing, and carries the version all the same: what starts is what the user looked at.
     /// </summary>
-    Task<ConnectionChange> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
+    Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
 
     /// <summary>
     /// Takes the connection out of the file, ends its server whatever runs in it, and deletes its values, what Saffron keeps of its tools, and
@@ -111,7 +114,14 @@ public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IRe
 {
     /// <summary>False where Saffron can start no server on this system. Everything can be changed all the same, and no connection runs.</summary>
     public bool CanRun { get; init; } = true;
+
+    /// <summary>Every project there is, with a connections file or without: its agents can be given a connection.</summary>
+    public IReadOnlyList<ConnectionProject> Projects { get; init; } = [];
 }
+
+/// <param name="Id">The project's stored id.</param>
+/// <param name="Name">As drawn.</param>
+public sealed record ConnectionProject(string Id, string Name);
 
 /// <summary>One file's connections.</summary>
 /// <param name="ProjectId">Null for the user's own file.</param>
@@ -121,10 +131,17 @@ public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IRe
 /// <param name="Problems">Why the file, or one connection in it, can't be used. While there is one, nothing here can be changed.</param>
 public sealed record ConnectionGroup(string? ProjectId, string ShownPath, string? Path, string Version, IReadOnlyList<ConnectionRow> Connections, IReadOnlyList<ConnectionFileProblem> Problems)
 {
+    /// <summary>The project's name as drawn; null for the user's own.</summary>
     public string? ProjectName { get; init; }
 
-    /// <summary>Whether Saffron writes this file at all as it is now: it has no mistake and is not where agents can write.</summary>
-    public bool CanChange => Problems.Count == 0;
+    /// <summary>How the project's file stands, and what the user is asked about it; null for the user's own.</summary>
+    public ProjectConnectionsFile? File { get; init; }
+
+    /// <summary>
+    /// Whether the user can change anything here now: for their own file, that it has no mistake and is not where agents can write; for a project's,
+    /// that they accepted what it holds. Saffron never writes a project's file: what the user sets for its connections is Saffron's own to keep.
+    /// </summary>
+    public bool CanChange => Problems.Count == 0 && File is null or { State: ProjectFileState.Accepted };
 }
 
 /// <param name="Id">The connection; null when it is the whole file, or the connection's own name is what is wrong.</param>
@@ -224,12 +241,18 @@ public enum ConnectionAgentRoot
 
     /// <summary>One of the user's, for every project.</summary>
     Home,
+
+    /// <summary>One a project's repository brings (<see cref="ConnectionAgentRef.ProjectId"/>). Every call it makes asks, a tool on Allow too.</summary>
+    Project,
 }
 
 /// <param name="Name">Empty for the assistant.</param>
 public sealed record ConnectionAgentRef(ConnectionAgentRoot Root, string Name)
 {
     public static ConnectionAgentRef Assistant { get; } = new(ConnectionAgentRoot.Assistant, string.Empty);
+
+    /// <summary>For <see cref="ConnectionAgentRoot.Project"/>, the project's stored id: another project's agent of the same name is another. Null for any other.</summary>
+    public string? ProjectId { get; init; }
 }
 
 public enum ConnectionValueState
@@ -251,7 +274,11 @@ public enum ConnectionValueState
 public sealed record ConnectionValueRow(string Name, ConnectionValueState State);
 
 /// <summary>A value that is kept with nothing to use it: its connection is gone, or its deletion failed.</summary>
-public sealed record ConnectionLeftover(ConnectionRef Connection, string Name);
+public sealed record ConnectionLeftover(ConnectionRef Connection, string Name)
+{
+    /// <summary>For a project's connection, the project's name as drawn, also once the project is gone; null for the user's own, or when it isn't known.</summary>
+    public string? ProjectName { get; init; }
+}
 
 /// <param name="Path">To give back.</param>
 /// <param name="Shown">To draw.</param>
@@ -314,6 +341,14 @@ public static class ConnectionWords
 {
     /// <summary>What an agent could do through an allowed folder, as the owner confirmed it (ADR 0083, amendment 1).</summary>
     public const string FolderRisk = "If you allow it, an agent could use this server to reach your other files or run programs as you, outside the sandbox.";
+
+    /// <summary>A connection as Saffron names it anywhere (AC-22): a project's says whose it is.</summary>
+    /// <param name="connection">Its id as drawn.</param>
+    /// <param name="projectName">As drawn; null for the user's own.</param>
+    public static string Named(string connection, string? projectName) => projectName is null ? connection : $"{connection}, from the project {projectName}";
+
+    /// <summary>Over Accept for a project's file: what an accepted program can reach, all that the owner was told (feature 0040, AC-19). DQ-331.</summary>
+    public const string ProgramReach = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections.";
 
     /// <summary>Beside where a value is entered (feature 0040, AC-13). DQ-315.</summary>
     public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";

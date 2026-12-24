@@ -7,56 +7,124 @@ using Saffron.UI.Controls;
 namespace Saffron.UI.Settings;
 
 /// <summary>One file's connections in the page's list, under a heading: the user's own, or a project's (feature 0040, AC-1).</summary>
-public sealed class ConnectionListGroup(string? projectId, Action<ConnectionListRow> select) : ObservableObject
+public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<ConnectionListRow> select, Action<ConnectionFileRow> selectFile) : ObservableObject
 {
-    public string? ProjectId { get; } = projectId;
+    private readonly bool _isUsers = group.ProjectId is null;
 
-    /// <summary>The heading as the frame draws it, in capitals.</summary>
-    public string Heading { get; } = ConnectionSentences.Servers.ToUpperInvariant();
+    public string? ProjectId { get; } = group.ProjectId;
+
+    public bool IsProjects => !_isUsers;
+
+    /// <summary>The heading as the frame draws it, in capitals; a project's is its name, as it is.</summary>
+    public string Heading { get; } = group.ProjectName ?? ConnectionSentences.Servers.ToUpperInvariant();
 
     /// <summary>The heading's accessible name.</summary>
-    public string HeadingName { get; } = ConnectionSentences.Servers;
+    public string HeadingName { get; } = group.ProjectId is null ? ConnectionSentences.Servers : ConnectionSentences.FromProject(group.ProjectName);
+
+    public string DesignId { get; } = $"p:{group.ProjectName ?? ConnectionSentences.Servers}";
+
+    /// <summary>The project's file itself, over its connections; none for the user's own, which needs no answer.</summary>
+    public ObservableCollection<ConnectionFileRow> FileRows { get; } = [];
 
     public ObservableCollection<ConnectionListRow> Rows { get; } = [];
 
-    internal void Show(ConnectionGroup group) =>
-        Listed.Sync(Rows, group.Connections, (row, now) => row.Ref == now.Ref, now => new ConnectionListRow(now, select), (row, now) => row.Row = now);
+    internal void Show(ConnectionGroup now)
+    {
+        Listed.Sync<ConnectionFileRow, ConnectionGroup>(FileRows, _isUsers ? [] : [now], (_, _) => true, file => new ConnectionFileRow(file, selectFile), (row, file) => row.Group = file);
+        Listed.Sync(Rows, now.Connections, (row, there) => row.Ref == there.Ref, there => new ConnectionListRow(there, now.ProjectName, select), (row, there) => row.Row = there);
+    }
 }
 
-/// <summary>One connection in the list: its mark, its name, its state in words and, when it can't be used, why.</summary>
-public sealed partial class ConnectionListRow : ObservableObject
+/// <summary>A row of the list: its mark, its name, its state in words and, when there is more to say, why.</summary>
+public abstract partial class ConnectionsRow : ObservableObject
 {
-    public ConnectionListRow(ConnectionRow row, Action<ConnectionListRow> select)
+    public abstract string Name { get; }
+
+    public abstract string DesignId { get; }
+
+    public abstract IRelayCommand SelectCommand { get; }
+
+    public abstract StatusMarkKind Mark { get; }
+
+    public abstract string State { get; }
+
+    public abstract string Reason { get; }
+
+    public bool HasReason => Reason.Length > 0;
+
+    /// <summary>What it is called where its heading isn't read with it.</summary>
+    protected abstract string Called { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    public partial bool IsSelected { get; set; }
+
+    public string AccessibleName => $"{Called}, {State}" + (IsSelected ? ", selected" : string.Empty) + (HasReason ? $". {Reason}" : string.Empty);
+}
+
+/// <summary>One connection in the list.</summary>
+public sealed partial class ConnectionListRow : ConnectionsRow
+{
+    private readonly string? _project;
+
+    public ConnectionListRow(ConnectionRow row, string? project, Action<ConnectionListRow> select)
     {
+        _project = project;
         Row = row;
         SelectCommand = new RelayCommand(() => select(this));
     }
 
     public ConnectionRef Ref => Row.Ref;
 
-    public string Name => Row.Ref.Id;
+    public override string Name => Row.Ref.Id;
 
-    public string DesignId => $"button:connection {Name}";
+    public override string DesignId => $"button:connection {Called}";
 
-    public IRelayCommand SelectCommand { get; }
+    public override IRelayCommand SelectCommand { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Mark), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
     public partial ConnectionRow Row { get; set; }
 
+    public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row.State);
+
+    public override string State => ConnectionSentences.StateOf(Row.State);
+
+    public override string Reason => Row.State == ConnectionRunState.Failed ? Row.Problem ?? string.Empty : string.Empty;
+
+    protected override string Called => ConnectionSentences.Called(Row.Ref, _project);
+}
+
+/// <summary>A project's connections file in the list: whether it waits for the user, is used, or can't be (AC-19).</summary>
+public sealed partial class ConnectionFileRow : ConnectionsRow
+{
+    public ConnectionFileRow(ConnectionGroup group, Action<ConnectionFileRow> select)
+    {
+        Group = group;
+        SelectCommand = new RelayCommand(() => select(this));
+    }
+
+    public string ProjectId => Group.ProjectId!;
+
+    public override string Name => ConnectionSentences.ProjectFile;
+
+    public override string DesignId => $"button:{Called}";
+
+    public override IRelayCommand SelectCommand { get; }
+
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AccessibleName))]
-    public partial bool IsSelected { get; set; }
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
+    public partial ConnectionGroup Group { get; set; }
 
-    public StatusMarkKind Mark => ConnectionSentences.MarkOf(Row.State);
+    private ProjectConnectionsFile File => Group.File!;
 
-    public string State => ConnectionSentences.StateOf(Row.State);
+    public override StatusMarkKind Mark => ConnectionSentences.MarkOf(File.State);
 
-    public string Reason => Row.State == ConnectionRunState.Failed ? Row.Problem ?? string.Empty : string.Empty;
+    public override string State => ConnectionSentences.StateOf(File.State);
 
-    public bool HasReason => Reason.Length > 0;
+    public override string Reason => File is { State: ProjectFileState.Waiting, HasAcceptance: true } ? ConnectionSentences.WaitsAgain : string.Empty;
 
-    public string AccessibleName => $"{Name}, {State}" + (IsSelected ? ", selected" : string.Empty) + (HasReason ? $". {Reason}" : string.Empty);
+    protected override string Called => ConnectionSentences.FileOf(Group.ProjectName ?? string.Empty);
 }
 
 /// <summary>One mistake in a connections file, as the page says it.</summary>
@@ -71,8 +139,9 @@ public sealed class ConnectionLeftoverRow
     {
         ArgumentNullException.ThrowIfNull(left);
         Leftover = left;
-        Text = $"{left.Connection.Id}: {left.Name}";
-        DeleteName = $"Delete the kept value {left.Name} of {left.Connection.Id}";
+        string called = ConnectionSentences.Called(left.Connection, left.ProjectName);
+        Text = $"{called}: {left.Name}";
+        DeleteName = $"Delete the kept value {left.Name} of {called}";
         DeleteCommand = new AsyncRelayCommand(() => _delete.Run(() => delete(this)), AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
 

@@ -157,11 +157,28 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
         },
         cancellationToken);
 
-    /// <summary>Forgets what is kept of <paramref name="connection"/>, which the user removed.</summary>
-    public Task ForgetAsync(ConnectionRef connection, CancellationToken cancellationToken) => AloneAsync(
+    /// <summary>
+    /// The user answered about a project's file, with <paramref name="write"/>: in the same write goes what is kept of its connections' tools, but for
+    /// those of <paramref name="standing"/>, which are run as they were (feature 0040, AC-21).
+    /// </summary>
+    /// <param name="write">Given what to write besides its own.</param>
+    public Task AnsweredAsync(string projectId, IReadOnlyCollection<(string Id, string RunsAs)> standing, Func<IReadOnlyList<WriteOp>, Task> write, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
-            await WriteAsync([.. _kept.Keys.Where(key => key.Connection == connection).Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
+            ConnectionToolKey[] gone = [.. _kept.Values
+                .Where(kept => kept.Key.Connection.ProjectId == projectId && !standing.Any(each => each.Id == kept.Key.Connection.Id && (each.RunsAs == kept.RunsAs || kept.RunsAs == NotShown)))
+                .Select(kept => kept.Key)];
+            await write([.. gone.Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
+            Array.ForEach(gone, key => _kept.Remove(key));
+            return true;
+        },
+        cancellationToken);
+
+    /// <summary>Forgets what is kept of the connections that are <paramref name="gone"/>.</summary>
+    public Task ForgetAsync(Func<ConnectionRef, bool> gone, CancellationToken cancellationToken) => AloneAsync(
+        async () =>
+        {
+            await WriteAsync([.. _kept.Keys.Where(key => gone(key.Connection)).Select(key => new ForgetConnectionDefinition(key))]).ConfigureAwait(false);
             return true;
         },
         cancellationToken);
@@ -188,7 +205,7 @@ internal sealed class SeenConnectionTools(IThreadStore store, TimeProvider time)
         {
             await WriteAsync(ops).ConfigureAwait(false);
         }
-        catch (Exception refused) when (ConnectionSettingsService.IsNotSaved(refused))
+        catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
         {
             // What was there before stands, here and in the database.
         }

@@ -35,6 +35,10 @@ public static class ConnectionSentences
     public const string ReadAgainName = "Try again: your connections";
     public const string NoneTitle = "No connections yet";
     public const string NoneText = "Add a local MCP server. Saffron starts it so that you can see its tools, and no agent can use it until you say so.";
+    public const string WaitingTitle = "A project's file needs your answer";
+    public const string WaitingText = "Choose it in the list to see what it asks for.";
+    public const string UnusableTitle = "A project's file can't be used";
+    public const string UnusableText = "Choose it in the list to see why.";
     public const string CannotRun = "Connections don't run on this system yet. You can set them up here, but nothing is started.";
 
     // DQ-318: a file with a mistake, or a form Saffron doesn't change.
@@ -94,7 +98,7 @@ public static class ConnectionSentences
     public const string ValueLabel = "Value";
     public const string ReplaceText = "A call that is running finishes with the old value. Delete or Restart ends it at once.";
     public const string UseKept = "Use the kept values";
-    public const string UseKeptText = "You entered these for the command as it was. Use the kept values only if you trust the command as it is now.";
+    public const string UseKeptText = "Use the kept values only if you trust it.";
     public const string ValueNameMissing = "Enter the variable's name first.";
     public const string ValueTextMissing = "Enter a value first.";
     public const string ValueCleared = "For your safety the field was emptied: enter the value again.";
@@ -149,6 +153,160 @@ public static class ConnectionSentences
     public const string Gone = "That is no longer there, so nothing was done.";
     public const string NotDone = "That couldn't be done.";
 
+    // DQ-331: a project's file that waits for an answer: where it came from, and what the last commit has.
+    public const string ProjectFile = "Connections file";
+    public const string AskingGit = "Asking git whether the last commit has this content…";
+    public const string CommitUnknown = "Saffron can't tell whether the project's last commit has this content.";
+    public const string CommitSame = "The project's last commit has exactly this content. That doesn't say who wrote it, or that it is safe.";
+    public const string CommitDifferent = "The project's last commit doesn't have this content: it was written or changed since.";
+    public const string AcceptStartsNothing = "Accept starts nothing. A connection starts when you press Start, or when an agent you gave it to needs it.";
+    public const string Accept = "Accept";
+    public const string NotNow = "Not now";
+    public const string Accepted = "The file is accepted. Nothing was started.";
+
+    // DQ-332: what a command runs. Each that holds is said, all with the same mark.
+    public const string FetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later. This file stays the same then, so Saffron wouldn't ask you again.";
+    public const string FetchesUnknown = "It fetches code from the network when it starts, and runs it. Saffron can't tell what is fetched. That can change later while this file stays the same, so Saffron wouldn't ask you again.";
+    public const string FetchesFixed = "It fetches this from the network when it starts, and runs it.";
+    public const string HasCode = "It runs code that is written in the command itself.";
+    public const string CannotTell = "Saffron can't tell what this program runs, so there can be more than is said here.";
+    public const string PackageLabel = "Package";
+
+    // DQ-333: what else there is to see in it.
+    public const string NameOnly = "The command is a name only. Looked for on your PATH, it is this program now:";
+    public const string FoundLabel = "Found at";
+    public const string NotFound = "The command is a name only, and no program of that name was found on your PATH.";
+    public const string LettersText = "Look closely: these characters are outside plain ASCII, and can look like others.";
+    public const string NotCompared = "Your own connections file can't be read whole, so Saffron couldn't compare these names with yours.";
+    public const string ValuesAsked = "It asks for these values. Each one you enter is given to this program:";
+    public const string ValueWord = "Name";
+    public const string KeptForAnother = "You entered values for this name when it ran something else. Accept doesn't give them to this program: you are asked about that on its own page.";
+    public const string EmptyArgument = "(empty)";
+
+    // DQ-334: what changed since the content that was accepted before.
+    public const string ChangedSince = "You accepted this file before, and it has changed since. What it lists now needs a new answer, and runs only after that.";
+    public const string TagNew = "New";
+    public const string TagSame = "As you accepted it";
+    public const string TagChanged = "Changed";
+    public const string Now = "Now";
+    public const string Before = "Before, as you accepted it";
+    public const string WordNew = "new";
+    public const string WordGone = "gone";
+    public const string ShowNow = "Show what it says now";
+
+    /// <param name="wasShown">The user could answer an earlier question of this file, since the page was opened.</param>
+    public static string WithheldText(int changes, bool wasShown)
+    {
+        string said = (wasShown, changes) switch
+        {
+            (true, < 2) => "This is new since you last looked.",
+            (true, _) => string.Create(CultureInfo.CurrentCulture, $"This has changed {changes:N0} times since you last looked."),
+            (false, < 2) => "This hasn't been shown since you opened the page.",
+            (false, 2) => "This hasn't been shown since you opened the page, and has changed once meanwhile.",
+            _ => string.Create(CultureInfo.CurrentCulture, $"This hasn't been shown since you opened the page, and has changed {changes - 1:N0} times meanwhile."),
+        };
+        return said + " See what it says now before you answer.";
+    }
+
+    // DQ-336: a project's file that has its answer, can't be used, or is gone.
+    public const string InUse = "In use";
+    public const string FileGone = "Gone";
+    public const string AcceptedText = "You accepted this file as it is. If it changes, what runs from it ends at once and Saffron asks you again.";
+    public const string ProblemText = "Until it is right nothing in this file is used.";
+    public const string GoneText = "The file isn't there any more, or lists nothing. If the same content comes back, Saffron uses it without asking again.";
+    public const string NeverUsedGoneText = "The file isn't there any more, or lists nothing.";
+    public const string StopUsing = "Stop using this file";
+    public const string StopUsingTitle = "Stop using this file?";
+    public const string StopUsingBody = ": every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.";
+    public const string DeleteValuesToo = "Delete its kept values too";
+    public const string DeleteValuesDetail = "Otherwise they stay in your keychain, are given to nothing, and are listed on this page.";
+    public const string WaitsAgain = "It changed since you accepted it.";
+
+    // DQ-337: a project's connection.
+    public const string CommandIsTheProjects = "Only the project's file can change this.";
+
+    // DQ-338: a project's agents.
+    public const string ProjectAgentWarning = "The project can rewrite this agent at any time. Every call it makes asks you.";
+    public const string ProjectAgentsText = "A project's agent has it. The project can rewrite that agent at any time, so every call it makes asks you, a tool on Allow too.";
+
+    // DQ-339: a project that was removed, with a value of it left.
+    public const string ValuesLeftTitle = "The project was removed";
+    public const string ValuesLeftText = "Saffron couldn't delete every value of its connections from your keychain. What is left is given to nothing. It is listed in Settings, under Connections, where you can delete it.";
+    public const string Close = "Close";
+
+    /// <summary>"From the project website"; without its name when nobody knows it any more.</summary>
+    public static string FromProject(string? name) => name is null ? "From a project" : $"From the project {name}";
+
+    /// <summary>A connection as every control and message names it: a project's says whose it is (AC-22).</summary>
+    public static string Called(ConnectionRef connection, string? projectName)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.IsUsers || projectName is not null ? ConnectionWords.Named(connection.Id, projectName) : $"{connection.Id}, from a project";
+    }
+
+    public static string FileOf(string project) => $"{ProjectFile} of the project {project}";
+
+    /// <summary>Where the file came from and what an answer would have it run (AC-19).</summary>
+    public static string CameFrom(string project, int programs) => programs == 1
+        ? $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to run the program below as you, outside the sandbox."
+        : string.Create(CultureInfo.CurrentCulture, $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to run the {programs:N0} programs below as you, outside the sandbox.");
+
+    /// <summary>Of a package named with one exact version (R-095). It promises nothing more.</summary>
+    public static string FixedVersion(string package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        int python = package.IndexOf("==", StringComparison.Ordinal);
+        int at = python > 0 ? python : package.LastIndexOf('@');
+        int after = at + (python > 0 ? 2 : 1);
+        string names = at > 0 && after < package.Length ? $"This names version {package[after..]} of {package[..at]}." : $"This names one fixed version: {package}.";
+        return names + " What that package fetches when it runs can still change.";
+    }
+
+    public static string LikeYours(ConnectionLikeness likeness, string? yours) => likeness == ConnectionLikeness.Equal
+        ? $"You have a connection named {yours} too. This is another one, and in a thread with both yours is used."
+        : $"This name is easily taken for {yours}, a connection of yours. This is another one.";
+
+    public static string IgnoredText(IReadOnlyList<string> keys) => $"The file also sets {string.Join(", ", keys)} for it. Saffron ignores that: you decide it here.";
+
+    public static string RemovedText(IReadOnlyList<string> ids) => $"No longer in the file: {string.Join(", ", ids)}.";
+
+    // DQ-335: how much there is, beside the buttons.
+    public static string Counts(int connections, int characters, int lines) =>
+        string.Create(CultureInfo.CurrentCulture, $"{Of(connections, "connection")}, {Of(characters, "character")} on {Of(lines, "line")}.");
+
+    private static string Of(int count, string what) => string.Create(CultureInfo.CurrentCulture, $"{count:N0} {what}{(count == 1 ? string.Empty : "s")}");
+
+    public static string TooLong(int characters) => string.Create(
+        CultureInfo.CurrentCulture, $"This file has {characters:N0} characters. One of more than {ConnectionQuestion.MostCharacters:N0} can't be accepted, as nobody could read it before the answer, and isn't shown here.");
+
+    public static string ShowMore(int lines) => string.Create(CultureInfo.CurrentCulture, $"Show {(lines == 1 ? "the last line" : $"{lines:N0} more lines")}");
+
+    public static string LinesLeft(int lines) => string.Create(CultureInfo.CurrentCulture, $"{Of(lines, "line")} of this {(lines == 1 ? "is" : "are")} not shown yet. You can accept once all of it is.");
+
+    public static string StateOf(ProjectFileState state) => state switch
+    {
+        ProjectFileState.Waiting => NeedsAnswer,
+        ProjectFileState.Accepted => InUse,
+        ProjectFileState.HasProblem => Failed,
+        ProjectFileState.Gone => FileGone,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a project's file has."),
+    };
+
+    public static StatusMarkKind MarkOf(ProjectFileState state) => state switch
+    {
+        ProjectFileState.Waiting => StatusMarkKind.NeedsYou,
+        ProjectFileState.HasProblem => StatusMarkKind.Broken,
+        ProjectFileState.Accepted or ProjectFileState.Gone => StatusMarkKind.Waiting,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a project's file has."),
+    };
+
+    public static string CommitOf(CommittedContent content) => content switch
+    {
+        CommittedContent.Same => CommitSame,
+        CommittedContent.Different => CommitDifferent,
+        _ => CommitUnknown,
+    };
+
     public static string StateOf(ConnectionRunState state) => state switch
     {
         ConnectionRunState.NotRunning => NotRunning,
@@ -188,26 +346,29 @@ public static class ConnectionSentences
         _ => KeychainUnreachable,
     };
 
-    /// <summary>
-    /// An agent of the agent chip's menu, as a connection's file can name it; null for a project's, which this page gives nothing (feature 0040,
-    /// stream C). A new origin has to be placed here.
-    /// </summary>
-    public static ConnectionAgentRef? AgentOf(AgentOrigin origin, string name) => origin switch
+    /// <summary>An agent of the agent chip's menu, as a connection can be given to it. A new origin has to be placed here.</summary>
+    /// <param name="projectId">Whose agents were asked for; null for the Scratchpad's, which has none of a project's.</param>
+    public static ConnectionAgentRef? AgentOf(AgentOrigin origin, string name, string? projectId) => origin switch
     {
         AgentOrigin.BuiltIn => ConnectionAgentRef.Assistant,
         AgentOrigin.Saffron => new ConnectionAgentRef(ConnectionAgentRoot.Saffron, name),
         AgentOrigin.EveryProject => new ConnectionAgentRef(ConnectionAgentRoot.Home, name),
-        AgentOrigin.Project => null,
+        AgentOrigin.Project => projectId is null ? null : new ConnectionAgentRef(ConnectionAgentRoot.Project, name) { ProjectId = projectId },
         _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, "Not a place an agent comes from."),
     };
 
-    public static string OriginOf(ConnectionAgentRoot root) => root switch
+    /// <param name="projectName">Of <see cref="ConnectionAgentRef.ProjectId"/>, as drawn; null when there is none or it isn't known.</param>
+    public static string OriginOf(ConnectionAgentRoot root, string? projectName = null) => root switch
     {
         ConnectionAgentRoot.Assistant => SaffronsOwn,
         ConnectionAgentRoot.Saffron => ShipsWithSaffron,
         ConnectionAgentRoot.Home => Yours,
+        ConnectionAgentRoot.Project => FromProject(projectName),
         _ => throw new ArgumentOutOfRangeException(nameof(root), root, "Not a place an agent comes from."),
     };
+
+    /// <summary>Over the command as it is now, before the values entered for another go to it (AC-23).</summary>
+    public static string KeptFor(string called) => $"Values marked so were entered when {called} was run in another way. It is run like this now:";
 
     public static string NameOf(ConnectionAgentRef agent)
     {

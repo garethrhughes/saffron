@@ -1,0 +1,371 @@
+{
+ "frame": "ConnectionsProjectMinimum (no frame)",
+ "title": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: an accepted project's connection beside the user's own of the same name (DQ-331 to DQ-338, provisional).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "top-bar",
+   "x": 0,
+   "y": 0,
+   "w": 960,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "text",
+   "label": "Saffron",
+   "x": 79,
+   "y": 12.575,
+   "w": 47,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 215.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "span",
+   "label": "fixture-banner",
+   "x": 402,
+   "y": 10.025,
+   "w": 331,
+   "h": 23
+  },
+  {
+   "tag": "span",
+   "label": "status-pill",
+   "x": 745,
+   "y": 9.3,
+   "w": 97,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 860,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 860,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 892,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 924,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 596
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 590,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 596
+  },
+  {
+   "tag": "main",
+   "label": "content",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 596
+  },
+  {
+   "tag": "header",
+   "label": "connections",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 82
+  },
+  {
+   "tag": "h1",
+   "label": "Connections",
+   "x": 328,
+   "y": 62,
+   "w": 454,
+   "h": 27
+  },
+  {
+   "tag": "p",
+   "label": "subtitle",
+   "x": 328,
+   "y": 93,
+   "w": 454,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Add connection",
+   "x": 794,
+   "y": 70.575,
+   "w": 142,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "label": "list",
+   "x": 304,
+   "y": 127,
+   "w": 320,
+   "h": 513
+  },
+  {
+   "tag": "p",
+   "label": "MCP servers",
+   "x": 324,
+   "y": 145,
+   "w": 279,
+   "h": 14
+  },
+  {
+   "tag": "button",
+   "label": "connection squirrel-notes",
+   "x": 314,
+   "y": 165.5,
+   "w": 299,
+   "h": 34
+  },
+  {
+   "tag": "p",
+   "label": "orchard",
+   "x": 324,
+   "y": 216.35,
+   "w": 279,
+   "h": 14
+  },
+  {
+   "tag": "button",
+   "label": "Connections file of the project orchard",
+   "x": 314,
+   "y": 236.85,
+   "w": 299,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "connection squirrel-notes, from the project orchard",
+   "x": 314,
+   "y": 273.7,
+   "w": 299,
+   "h": 34
+  },
+  {
+   "tag": "p",
+   "label": "footer",
+   "x": 324,
+   "y": 564,
+   "w": 279,
+   "h": 54
+  },
+  {
+   "tag": "h2",
+   "label": "name",
+   "x": 648,
+   "y": 149.675,
+   "w": 116,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "state",
+   "x": 648,
+   "y": 177,
+   "w": 288,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "Restart",
+   "x": 873,
+   "y": 147,
+   "w": 51,
+   "h": 30
+  },
+  {
+   "tag": "p",
+   "label": "origin",
+   "x": 648,
+   "y": 212.4,
+   "w": 288,
+   "h": 19
+  },
+  {
+   "tag": "span",
+   "label": "Environment",
+   "x": 648,
+   "y": 389.8,
+   "w": 288,
+   "h": 17
+  },
+  {
+   "tag": "div",
+   "label": "value NOTES_TOKEN",
+   "x": 648,
+   "y": 413.2,
+   "w": 288,
+   "h": 54
+  },
+  {
+   "tag": "h3",
+   "label": "Tools it offers",
+   "x": 648,
+   "y": 717.2,
+   "w": 288,
+   "h": 15
+  },
+  {
+   "tag": "div",
+   "label": "tool search_memory",
+   "x": 648,
+   "y": 768.15,
+   "w": 288,
+   "h": 70
+  },
+  {
+   "tag": "group",
+   "label": "search_memory",
+   "x": 783,
+   "y": 789.45,
+   "w": 153,
+   "h": 27
+  },
+  {
+   "tag": "div",
+   "label": "tool share_note",
+   "x": 648,
+   "y": 839.15,
+   "w": 288,
+   "h": 88
+  },
+  {
+   "tag": "group",
+   "label": "share_note",
+   "x": 782,
+   "y": 869.45,
+   "w": 154,
+   "h": 27
+  },
+  {
+   "tag": "h3",
+   "label": "Agents that can use it",
+   "x": 648,
+   "y": 945.15,
+   "w": 288,
+   "h": 15
+  },
+  {
+   "tag": "span",
+   "label": "builder",
+   "x": 648,
+   "y": 1030.1,
+   "w": 218,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Add",
+   "x": 872,
+   "y": 1030.1,
+   "w": 44,
+   "h": 25
+  }
+ ]
+}

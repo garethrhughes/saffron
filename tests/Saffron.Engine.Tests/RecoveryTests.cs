@@ -194,6 +194,8 @@ public sealed class RecoveryTests : IAsyncDisposable
 
         public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => inner.ReadRulesAsync(threadId, cancellationToken);
 
+        public Task<KeptProjectConnections> ReadProjectConnectionsAsync(CancellationToken cancellationToken) => inner.ReadProjectConnectionsAsync(cancellationToken);
+
         public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
             inner.ReadConnectionDefinitionsAsync(cancellationToken);
 

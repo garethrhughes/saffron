@@ -276,11 +276,14 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
     }
 
+    // A view that takes away what has the keyboard asks where it is (feature 0040).
     // A dialog drawn in the window gives keyboard focus back to the widget that had it (frame Dialogs), and Delete on a
     // focused side-panel row deletes its thread after asking (DQ-23).
     private void AttachDialogs(Gtk.Window window)
     {
         DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => widget.GrabFocus() : null;
+        KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
+            && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Delete), ContentButton.OfferDelete);
     }
 
