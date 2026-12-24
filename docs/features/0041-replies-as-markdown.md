@@ -1,9 +1,9 @@
 # 0041 — Replies drawn as Markdown
 
 **Date:** 2026-12-25
-**Status:** Planned
+**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below). Stream A is being built.
 **Source:** Issue #87; the owner, 2026-12-24.
-**Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md)
+**Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md) · **Privacy:** PIA [0008](../privacy/0008-links-in-replies.md) · **Risk:** R-096
 **Builds on:** feature 0001, section 6.5 (the subset, the splitter), feature 0033 (the virtual list), feature 0036 (the link opener)
 
 ## Summary
@@ -41,15 +41,25 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - **AC-1** Each row of the table above parses to blocks and spans that say what it is; a test per form, with the awkward ones: a `|` in
   a code span in a table, `snake_case_name`, `2 * 3 * 4`, an address with brackets or ending a sentence, a list item with a fence in it.
 - **AC-2** However a text is cut into deltas, the blocks are the same as for the whole text (the existing property, for every new form).
-- **AC-3** Nothing is lost: what is not understood is shown as its source. The existing test's rule covers the new forms.
+- **AC-3** Nothing is lost: what is not understood is shown as its source. The existing test's rule covers the new forms. By name: a row
+  with more cells than its header makes the table source; a link's title is carried; a link or image with no text shows its address; a
+  fence's info word is carried whole.
+- **AC-3a** Hidden characters: in code, link text, titles and info words all are replaced, as `HiddenCharacters.Replace` does, line breaks
+  and tabs kept. In prose controls, bidirectional controls and tag characters are; joiners that emoji and some scripts need stay. An
+  entity that would give one stays as its source.
 - **AC-4** Time and memory grow linearly with the text. Inputs made to be bad (100,000 of `[`, `*`, `_`, `>`, `` ` ``, `|`, or nested
-  lists) finish within a fixed count of steps, counted and not timed (ADR 0056). Nesting deeper than 8 is drawn at 8.
+  lists, or a quote, list or table left open to the end) finish within a fixed count of steps for each character, counted and not timed
+  (ADR 0056), over the whole stream cut into single characters. Nothing recurses by the input's depth. A block that can't be parsed is
+  shown as its source, and never breaks its thread. Nesting deeper than 8 is drawn at 8.
 - **AC-5** A block still streaming is plain source text. A table is one from its delimiter row on; the header line that was streaming as
   a paragraph becomes part of it.
-- **AC-6** A link carries its address apart from its text. The parser marks it as openable only when the address is absolute `http` or
-  `https`, has no user name or password, no control, bidirectional or invisible character, and is at most 2,048 characters. Any other
-  link shows its text and its address as text.
-- **AC-7** A table of more than 200 rows or 20 columns is shown as its source, as code.
+- **AC-6** A link carries, apart from its text, one canonical address: ASCII, the host as `xn--`, the rest percent-encoded and never
+  decoded for display; with the ASCII host, the readable host when it differs, and the title. That exact string is what is shown, copied
+  and opened. It is openable only when it is absolute `http` or `https` with a host, and has no backslash, white space, control,
+  bidirectional or invisible character, no `@` in the host part, no `%` in the host, and at most 2,048 characters, as written and as
+  canonical. Entities are decoded before the check. Any other link shows its text and its address as text. The rule is one function.
+- **AC-7** A table of more than 200 rows, 20 columns or 1,000 cells is shown as its source, as code; so is a block of more than 200 links
+  or 2,000 spans, as text. The numbers may change by measuring.
 - **AC-8** Messages stored before this are drawn the new way, with no migration.
 
 ### B, the view
@@ -57,11 +67,30 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - **AC-9** Each form is drawn at 1440x900 and 960x640 in three themes, with colours from the tokens and sizes from `Metrics`.
 - **AC-10** A table's columns share the thread's width and its cells wrap. When they can't fit at a smallest column width, the table
   scrolls sideways in itself: the thread never does. The wheel over a table still scrolls the thread.
-- **AC-11** Pressing a link opens nothing. It shows a dialog with the whole address in Geist Mono, wrapped and never shortened, the host
-  marked, and Open in browser, Copy address and Cancel; Cancel has the focus. A host not in ASCII is also shown in its `xn--` form.
-- **AC-12** When the link's text looks like an address and its host is another one, the dialog says so.
-- **AC-13** Only the address the dialog showed is opened, by a new opener that checks AC-6 again. It is never logged. Nothing in a reply is
-  opened, looked up or fetched without that press; a test's opener and a network guard hold it.
+- **AC-9a** A reply can't pass for Saffron's own words: it never uses a card's fill, border or radius, a button's look, Saffron's icons, or
+  the warn, danger and ok colours. A quote has a bar at its left only, a table thin lines only; a rule doesn't look like the Retried or
+  interrupted line, nor a heading like a step's header. A task's box is a mark in the text and takes no focus. All of it stays in the
+  reply's own column. Checked in the renders.
+- **AC-11** Pressing a link opens nothing. It shows a dialog with:
+  - the host on a line of its own, in ASCII, with its readable form when that differs and the port when it isn't the usual one; not marked
+    by colour alone;
+  - the whole address in Geist Mono, wrapped and never shortened. A long one scrolls in its own area, with the number of its characters,
+    while the host, the sentence and the buttons stay in view;
+  - always: "The agent wrote this link. The site gets everything in this address, which can include text from this thread.";
+  - the link's text and title when they differ from the address, labelled, plain and cut;
+  - for `http`: "This connection isn't encrypted."; for localhost, loopback, private and link-local addresses, `.local` and a name without
+    a dot, that it is on this computer or the local network, told from the text with no lookup;
+  - Open in browser, Copy address and Cancel. Cancel has the focus.
+- **AC-12** When the link's text looks like an address (it has `http://`, `https://` or `www.`, or a dotted name at its end or before `/` or
+  `:`) and its host, compared in ASCII, is another one, the dialog says so.
+- **AC-13** Only the exact string the dialog showed is opened, by an opener of its own (an interface in Contracts, a class in the platform's
+  `Links` folder), which refuses a string that isn't its own canonical form. `Gtk4LinkOpener`, its rule and its tests stay as they are.
+  Architecture tests: `Gtk.UriLauncher` only in that folder; only the dialog calls the new opener. It logs opened, failed or refused, and
+  never the address; a canary address holds it. Nothing in a reply is opened, looked up or fetched without the press.
+- **AC-13a** GTK opens nothing by itself: no link markup, no `LinkButton`, and reply text is never handed over as markup unescaped. Tested
+  with a reply that has `<a href=…>` and `&` in it, by press and by context menu.
+- **AC-13b** The address is fixed when the link is pressed, whatever streams in after. A press that began before the dialog was drawn
+  doesn't count for Open in browser.
 - **AC-14** A link is reached with Tab and pressed with Enter, and a screen reader is told "link" and its text. A table's cells are read
   with their column's name; a task's box says done or not done, and can't be changed.
 - **AC-15** Text can be selected and copied as today, in table cells too.
@@ -76,12 +105,18 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 | # | Question | Answer | Why |
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | It draws text that is there already; an address is never logged |
-| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | No | The reply is in the user's own window. A site the user chooses to open gets the address they were shown |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | A site the user chooses to open gets the address, which can carry text of the thread |
 | 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Nothing new is kept |
-| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | Saffron makes no network call. The user's browser opens an address on their press, after they saw all of it |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | The user's browser opens an address the agent wrote, on the user's press, after they saw all of it. Saffron makes no call itself |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It concerns drawing only |
 
-**Result:** No PIA: drawing of text already on the user's screen. Infosec checks this with the design.
+**Result:** PIA [0008](../privacy/0008-links-in-replies.md).
+
+## Known limits
+
+- The browser is normally started with the address among its arguments, so other accounts on this computer may read it for a moment.
+- A copied address can hold `;`, `$` or `&`, which mean something when pasted into a shell.
+- An encoded address looks like any other long one (R-096).
 
 ## Provisional words and looks, for the designer (from DQ-360)
 
