@@ -9,8 +9,9 @@ namespace Saffron.Core.Connections;
 /// has accepted the file yet.
 ///
 /// What it says is a warning, and what it can't read it says it can't tell. The one assurance, that a package is one fixed version, is given only for
-/// a command in one of the exact shapes listed here for each tool, each from that tool's own documentation, with nothing after the package that is
-/// code or fetches (infosec over stream C, M-1). In any other shape it says that something is fetched, and names nothing: a tool that takes the word
+/// a command in one of the exact shapes listed here for each tool, each from that tool's own documentation, when nothing here says that more runs:
+/// no code or fetcher after the package, no option that names a source, and no package that is itself a fetcher, a runtime or a shell (infosec over
+/// stream C, M-1). It says which version the command names and no more: any package can fetch when it runs. In any other shape it says that something is fetched, and names nothing: a tool that takes the word
 /// after an option as that option's value runs another word than the one that looks like the package.
 /// Not the rule for what may be started: that is <c>ProgramRule</c>'s, at each start.
 /// </summary>
@@ -182,6 +183,26 @@ internal static partial class CommandCode
         ["wget"] = UnreadPlainWord,
     };
 
+    /// <summary>Programs that run what the words after them say, beside those in the tables here: as a package, or first after an image, they leave nothing fixed.</summary>
+    private static readonly HashSet<string> Runners = new(StringComparer.Ordinal)
+    {
+        // Package managers of a language, and what brings one along.
+        "npm", "npx", "pnpm", "yarn", "bun", "deno", "corepack", "nvm", "fnm", "volta", "uv", "pip", "pipx", "pipenv", "poetry", "pdm", "hatch", "rye", "conda", "mamba", "micromamba", "easy_install",
+        "go", "cargo", "rustup", "gem", "bundle", "bundler", "composer", "dotnet", "nuget", "mvn", "gradle", "java", "jbang", "luarocks", "cpan", "cpanm", "mise", "asdf", "pkgx",
+
+        // Those of a system.
+        "apt", "apt-get", "aptitude", "dpkg", "apk", "dnf", "microdnf", "yum", "rpm", "zypper", "pacman", "brew", "snap", "flatpak", "nix", "nix-shell", "nix-env", "emerge", "xbps-install", "opkg", "tdnf",
+
+        // What fetches a file or a repository, runs an image, or runs the program named after it.
+        "git", "curl", "wget", "docker", "podman", "nerdctl", "docker-compose", "podman-compose",
+        "env", "nice", "nohup", "timeout", "sudo", "doas", "su", "xargs", "exec", "busybox", "toybox", "tini", "dumb-init", "setsid", "stdbuf", "awk",
+    };
+
+    /// <summary>The scopes npm and yarn's makers publish them in, under other names.</summary>
+    private static readonly string[] RunnersScopes = ["@pnpm/", "@yarnpkg/", "@npmcli/"];
+
+    private static readonly string[] SourceOptions = ["--from", "--with", "--spec"];
+
     /// <summary>A program that runs code given in a word of its command.</summary>
     private sealed record Writer(Func<string, bool> IsCode)
     {
@@ -268,6 +289,10 @@ internal static partial class CommandCode
 
     [GeneratedRegex("^(-[rBRE]|--(run|process-begin|process-code|process-end)(=|$))", RegexOptions.CultureInvariant)]
     private static partial Regex PhpCode();
+
+    /// <summary>An option with one of these among the words of its name: <c>--extra-index-url</c>, <c>--@scope:registry</c>.</summary>
+    [GeneratedRegex("^-.*(?<![a-z])(registry|registries|index|indexes|package|packages|source|sources|mirror|links|repo)(?![a-z])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex NamesASource();
 
     [GeneratedRegex(@"^\d+(\.\d+)?[smhd]?$", RegexOptions.CultureInvariant)]
     private static partial Regex Duration();
@@ -494,7 +519,7 @@ internal static partial class CommandCode
         (bool hasCode, bool fetches) = Found(words, package ?? from, plainWords: true);
         if (package is int at && !(fetcher.RunsPaths && BeginsAsAPath(words[at])))
         {
-            return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode, Packages = [words[at]], IsFixed = !hasCode && !fetches && fetcher.Shape!.IsFixed(words[at]) };
+            return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode, Packages = [words[at]], IsFixed = !hasCode && !fetches && !RunsMore(fetcher, words, at) && fetcher.Shape!.IsFixed(words[at]) };
         }
 
         // Which word runs isn't known, so each counts as if it were the one.
@@ -505,6 +530,17 @@ internal static partial class CommandCode
             Fetches = true,
             HasCode = hasCode || rest.Any(word => fetcher.Code.Contains(word.Split('=')[0])),
         };
+    }
+
+    /// <summary>The package is one that runs what it is told, or the words after it name another source.</summary>
+    private static bool RunsMore(Fetcher fetcher, string[] words, int package) =>
+        IsRunner(words[package]) || (fetcher == Image && words.Length > package + 1 && IsRunner(words[package + 1]))
+        || words.Skip(package + 1).Select(word => word.Split('=')[0]).Any(option => SourceOptions.Contains(option, StringComparer.OrdinalIgnoreCase) || NamesASource().IsMatch(option));
+
+    private static bool IsRunner(string word)
+    {
+        string name = NameOf(word);
+        return Runners.Contains(name) || Fetchers.ContainsKey(name) || Writers.ContainsKey(name) || Shell().IsMatch(name) || RunnersScopes.Any(scope => word.Contains(scope, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Where the package stands when the words from <paramref name="from"/> on have that shape exactly; null when they don't.</summary>

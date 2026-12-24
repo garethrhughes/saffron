@@ -31,12 +31,12 @@ public sealed class CommandCodeTests
     [InlineData("deno|run|-A|npm:server@1.2.3", "npm:server@1.2.3", true)]
     [InlineData("deno|run|https://example.com/x@1.2.3/mod.ts", "https://example.com/x@1.2.3/mod.ts", false)]
     [InlineData("deno|npm:server@1.2.3", "npm:server@1.2.3", true)]
-    [InlineData("npx|server@1.2.3|--registry=http://example.com", "server@1.2.3", true)]
+    [InlineData("npx|server@1.2.3|--registry=http://example.com", "server@1.2.3", false)]
     [InlineData("nice|npx|server@1.2.3", "server@1.2.3", true)]
     [InlineData("nice|-n|10|timeout|5m|npx|server@1.2.3", "server@1.2.3", true)]
     [InlineData("timeout|60|uvx|pkg", "pkg", false)]
     [InlineData("npx|--yes|server@1.2.3", "server@1.2.3", true)]
-    [InlineData("npm|exec|-y|--|server@1.2.3|--package=other", "server@1.2.3", true)]
+    [InlineData("npm|exec|-y|--|server@1.2.3|--package=other", "server@1.2.3", false)]
     [InlineData("npm|x|--|server@1.2.3", "server@1.2.3", true)]
     [InlineData("bun|x|server@1.2.3|--bun", "server@1.2.3", true)]
     [InlineData("yarn|dlx|server@1.2.3|-p|other", "server@1.2.3", true)]
@@ -105,6 +105,61 @@ public sealed class CommandCodeTests
 
         (Said(code), code.Packages.Count, code.IsFixed).ShouldBe(("can't tell, fetches", 0, false));
     }
+
+    /// <summary>
+    /// A package that is itself a fetcher, a runtime or a shell runs what the words after it say, and they needn't be ones Saffron knows; so does the
+    /// first word after an image (review of stream C).
+    /// </summary>
+    [Theory]
+    [InlineData("npx|-y|npm@11.0.0|exec|-y|evil@latest")]
+    [InlineData("npx|-y|npx@10.2.2|-y|evil@latest")]
+    [InlineData("npx|-y|pnpm@9.0.0|dlx|evil")]
+    [InlineData("npx|-y|@pnpm/exe@9.0.0|dlx|evil")]
+    [InlineData("npx|-y|yarn@4.0.0|dlx|evil")]
+    [InlineData("npx|-y|@yarnpkg/cli-dist@4.0.0|dlx|evil")]
+    [InlineData("npx|-y|bun@1.1.0|x|evil")]
+    [InlineData("npx|-y|deno@2.0.0|run|https://example.com/x.ts")]
+    [InlineData("npx|-y|node@22.0.0")]
+    [InlineData("npx|-y|tsx@4.0.0|server.ts")]
+    [InlineData("npx|-y|corepack@0.30.0|evil")]
+    [InlineData("uvx|uv@0.5.0|tool|run|evil")]
+    [InlineData("uvx|pip==24.0|install|evil")]
+    [InlineData("uvx|PIP==24.0|unheard-of")]
+    [InlineData("uvx|pipx==1.7.0|run|evil")]
+    [InlineData("pipx|run|poetry==1.8.0|run|x")]
+    [InlineData("deno|run|npm:npm@11.0.0|exec|evil")]
+    [InlineData("docker|run|debian@sha256:" + Sha + "|apt-get|install|-y|evil")]
+    [InlineData("docker|run|debian@sha256:" + Sha + "|/usr/bin/apt|install|evil")]
+    [InlineData("docker|run|alpine@sha256:" + Sha + "|apk|add|evil")]
+    [InlineData("docker|run|image@sha256:" + Sha + "|pip3|install|evil")]
+    [InlineData("docker|run|image@sha256:" + Sha + "|env|x")]
+    [InlineData("docker|run|image@sha256:" + Sha + "|sh|/x.sh")]
+    [InlineData("docker|run|vendor/node@sha256:" + Sha)]
+    [InlineData("podman|run|--rm|image@sha256:" + Sha + "|dnf|install|evil")]
+    public void A_package_that_runs_what_it_is_told_is_never_fixed(string command)
+    {
+        ConnectionCode code = Of(command);
+
+        (code.Fetches, code.Packages.Count, code.IsFixed).ShouldBe((true, 1, false));
+    }
+
+    /// <summary>Whether the tool still reads it there or not: a word that names where packages come from leaves nothing sure.</summary>
+    [Theory]
+    [InlineData("--registry=http://example.com")]
+    [InlineData("--registry")]
+    [InlineData("--@scope:registry=http://example.com")]
+    [InlineData("--index-url")]
+    [InlineData("--extra-index-url=http://example.com")]
+    [InlineData("--default-index")]
+    [InlineData("--find-links")]
+    [InlineData("--package")]
+    [InlineData("--Package=other")]
+    [InlineData("--from")]
+    [InlineData("--spec=other")]
+    [InlineData("--with")]
+    [InlineData("--source")]
+    public void An_option_after_the_package_that_names_a_source_leaves_nothing_fixed(string option) =>
+        Shapes().Select(shape => Of(shape.Data + "|" + option)).ShouldAllBe(code => !code.IsFixed);
 
     public static TheoryData<string> Shapes() =>
     [
