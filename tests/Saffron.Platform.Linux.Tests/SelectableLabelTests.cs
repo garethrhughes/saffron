@@ -73,13 +73,14 @@ public sealed class SelectableLabelTests
         }
     }
 
-    /// <summary>Review of feature 0041, m-1: a cell in a script higher than Latin, in a short table and in a long one.</summary>
+    /// <summary>Review of feature 0041, m-1: a cell in a script higher than Latin, in a short table and in a long one. How high it is depends on the
+    /// machine's fonts (CI's has none for these, and draws boxes lower than a line of Latin), so only that it is as high as alone is said here.</summary>
     [Theory]
     [InlineData("\u0F56\u0F7C\u0F51\u0F0B\u0F61\u0F72\u0F42", 7)]
     [InlineData("\u0F56\u0F7C\u0F51\u0F0B\u0F61\u0F72\u0F42", 90)]
     [InlineData("\u0E17\u0E35\u0E48\u0E19\u0E35\u0E48", 7)]
     [InlineData("\u0E17\u0E35\u0E48\u0E19\u0E35\u0E48", 90)]
-    public void A_line_of_a_tall_script_has_its_own_height_among_any_number_of_others(string tall, int lines)
+    public void A_line_of_another_script_is_as_high_as_alone_among_any_number_of_others(string tall, int lines)
     {
         SelectableLabelHandler alone = Handler(new Label { Text = tall });
         SelectableLabelHandler column = Handler(new Label { Text = string.Join('\n', Enumerable.Range(0, lines).Select(line => line == 3 ? tall : "words")) });
@@ -91,8 +92,31 @@ public sealed class SelectableLabelTests
 
         all.Heights!.Count.ShouldBe(lines);
         all.Heights[3].ShouldBe(one.Heights!.Single(), 1);
-        all.Heights[3].ShouldBeGreaterThanOrEqualTo(all.Heights[2]);
-        all.Heights[4].ShouldBe(all.Heights[2], 1);
+        all.Heights.Where((_, line) => line != 3).ShouldAllBe(height => Math.Abs(height - all.Heights[0]) <= 1);
+    }
+
+    /// <summary>The same for a line that is higher whatever fonts there are: its letters are larger.</summary>
+    [Theory]
+    [InlineData(7)]
+    [InlineData(90)]
+    public void A_higher_line_has_its_own_height_among_any_number_of_others(int lines)
+    {
+        LineHeightsRequest one = new(1000);
+        LineHeightsRequest all = new(1000);
+
+        Handler(new Label { FormattedText = new FormattedString { Spans = { new Span { Text = "words", FontSize = 40 } } } }).Invoke(LineHeightsRequest.Command, one);
+        Handler(new Label
+        {
+            FormattedText = new FormattedString
+            {
+                Spans = { new Span { Text = "words\nwords\nwords\n" }, new Span { Text = "words", FontSize = 40 }, new Span { Text = string.Concat(Enumerable.Repeat("\nwords", lines - 4)) } },
+            },
+        }).Invoke(LineHeightsRequest.Command, all);
+
+        all.Heights!.Count.ShouldBe(lines);
+        all.Heights[3].ShouldBe(one.Heights!.Single(), 1);
+        all.Heights[3].ShouldBeGreaterThan(1.5 * all.Heights[2]);
+        all.Heights.Where((_, line) => line != 3).ShouldAllBe(height => Math.Abs(height - all.Heights[0]) <= 1);
     }
 
     /// <summary>Every label of a reply has a line height of its own, which Pango shares out over and under a line: equal lines are equally high, the first and the last too.</summary>
