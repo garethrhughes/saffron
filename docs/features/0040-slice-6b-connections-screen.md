@@ -244,8 +244,8 @@ it is built, nobody can accept a file, so no project's connection runs.
   and what no longer applies goes in the same write, with the seen definitions and the threads' allowances.
 - **The question** (AC-19) is `ConnectionQuestion`. `CommandCode` says what a command runs, and more than one of these can hold: it fetches, it has code written in it, Saffron can't tell. A package is
   named only when what fetches it is the command itself, by its bare name or in a system folder, or follows `nice`, `nohup` or `timeout 60`, and the command has one of the exact shapes that `CommandCode`
-  lists for that tool, each from the tool's own documentation: `npx [-y|--yes] name`, `npm exec [-y|--yes] -- name`, `uvx name`, `docker run [-i] [--rm] image` and their kin. With any other option before the
-  package, or another order, it says only that something is fetched: a tool that takes the word after an option it doesn't know as that option's value runs another word. So `-p`, `--from`, `--spec`, `--python` and `-e KEY` leave nothing named.
+  lists for that tool, each from the tool's own documentation: `npx [-y|--yes] name`, `npm exec [-y|--yes] -- name`, `uvx name`, `docker run [-i] [--rm] [-e NAME] image` and their kin. With any other option before the
+  package, or another order, it says only that something is fetched: a tool that takes the word after an option it doesn't know as that option's value runs another word. So `-p`, `--from`, `--spec`, `--python` and `-e NAME=value` leave nothing named. `-e NAME` counts for docker and podman only, with a name that `env:` could have.
   In such a command a path among the words means "can't tell" too. A named package is one fixed version only when it is exact by its tool's rules (`good@1.2.3-x.tgz` is a file to npm) and nothing after it is code, fetches or
   is an option that names a source (`--registry`, `--index-url`, `--package`), and the package isn't itself a fetcher, a runtime or a shell (`npx npm@11.0.0 exec evil`), nor the first word after an image (`apt-get install`).
   Two ids are alike when they are drawn nearly the same, differ by a letter or two, or one is the other with a word more. When the user's own file can't be read, the question says that nothing was compared.
@@ -270,6 +270,7 @@ it is built, nobody can accept a file, so no project's connection runs.
   - A `.saffron` folder that is made while the page is open, in a project that had none, is seen at the page's next change.
   - A fixed version says that the command names one exact version of that package, no more. What it needs in turn, and what it fetches when it runs, can change without the file changing (R-095).
     No list of packages that fetch can be complete.
+  - Of the words after a program, 64 are looked at for what it runs. Beyond that Saffron can't tell, and says so with what it had seen. For a file that is too long to accept nothing is worked out.
   - `CommandCode` reads words, not programs: a program with a known name that is another one, a package that takes code under an option Saffron doesn't know, and what a script does are not seen. It is a warning, and never says that something is safe.
 - **Provisional words:** the sentences for `file_not_accepted`, `users_is_used` and `users_has_problem`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
   and the reasons in `ProjectConnectionAnswers`, `ConnectionChanges` and `ConnectionSettingsService`.
@@ -286,6 +287,7 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 3. It says where the file came from, that what it lists **runs as the user, outside the sandbox**, and whether the last commit has this content (`LastCommitAsync`, asked for the question on show): unknown is said as unknown, and an answer with another digest than the question on show is dropped.
 4. **The warning of R-095** for all that is fetched, for a fixed version too. The sentence there: "This names version 1.2.3 of good. What that package fetches when it runs can still change." It promises nothing more.
 5. **Can't tell is said as plainly as the other warnings.** Each statement of `ConnectionCode` that holds is drawn, and no result looks safe.
+   When `Fetches` is true and `Packages` is empty, the page says "Saffron can't tell what is fetched": `CannotTell` is false in most of those cases.
 6. **Letters outside plain ASCII** in a command, an argument or a package are pointed out (`Letters`; a package is a part of an argument).
 7. The likeness to one of the user's own (`Likeness`, `LikeId`), and that **no comparison could be made** (`ComparedWithYours`).
 8. What is ignored (`Ignored`), what changed, before and after (`Change`, `Before`), and what was removed (`Removed`).
