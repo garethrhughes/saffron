@@ -22,6 +22,28 @@ internal static class LaidOut
     /// <param name="lineHeights">What the platform says of the lines of a label at a width (<see cref="LineHeightsRequest"/>); none where it can't say.</param>
     public static void Attach(View root, Action<VisualElement>? focused = null, Func<Label, double, IReadOnlyList<double>>? lineHeights = null)
     {
+        lock (Attaching)
+        {
+            AttachAll(root, focused, lineHeights);
+        }
+    }
+
+    /// <summary>
+    /// Tells <paramref name="element"/> of its platform. An entry that gets one listens to the application's theme, whose list of listeners is not made for more
+    /// than one thread, and the test classes, which run side by side, share one application (<see cref="PopoverHeightTests.Prepare"/>).
+    /// </summary>
+    public static void Attach(VisualElement element, IViewHandler platform)
+    {
+        lock (Attaching)
+        {
+            element.Handler = platform;
+        }
+    }
+
+    private static readonly Lock Attaching = new();
+
+    private static void AttachAll(View root, Action<VisualElement>? focused, Func<Label, double, IReadOnlyList<double>>? lineHeights)
+    {
         foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
         {
             element.Handler ??= new StandInHandler { Focused = focused, LineHeights = lineHeights };
