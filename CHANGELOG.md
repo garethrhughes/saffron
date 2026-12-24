@@ -83,6 +83,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **The message box's scroll bar is thin again on the Breeze theme.** It was an 18 px pale blue block, there and in a connection's arguments; it is now Saffron's own thumb.
 - **A new thread keeps what you typed first.** If you began to type before a kept draft had loaded, the draft replaced your words, and an empty one wiped them. What you type now stays, and is what Saffron keeps.
 - **The message box grows as you type.** On Linux it stayed one line high, or three for a new thread, and hid the line you were on. It now grows to six lines, then scrolls. Cancelling a change to a connection's arguments, or anything else that replaces a box's text, no longer hangs Saffron.
 - **A screen reader gets a button's name as it is now.** On Linux, a button's description stayed as it was when the button was made, so it could be empty or out of date. The row at the foot of the side panel now also says that you are connected, not by colour alone.

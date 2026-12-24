@@ -251,13 +251,16 @@ public static class Gtk4Stylesheet
         }
     }
 
-    /// <summary>At its maximum height an editor's scroller shows the theme's light thumb in a trough (spike S6).</summary>
+    /// <summary>
+    /// At its maximum height an editor's scroller shows the theme's light thumb in a trough (spike S6). Breeze draws its thumb as an image with
+    /// a shadow and a negative margin, over the colour given here, so those are taken away too.
+    /// </summary>
     private static void AppendEditorScrollBar(StringBuilder css, Gtk4ScrollBarStyle bar)
     {
         CultureInfo invariant = CultureInfo.InvariantCulture;
         string scrollBar = $"scrolledwindow.{EditorScrollerClass} > scrollbar";
         css.Append(invariant, $"{scrollBar}, {scrollBar} > range > trough {{ background: none; border: none; }}\n");
-        css.Append(invariant, $"{scrollBar} > range > trough > slider {{ min-width: {bar.Width}px; border: none; border-radius: {bar.CornerRadius}px; background-color: {bar.ThumbHex}; }}\n");
+        css.Append(invariant, $"{scrollBar} > range > trough > slider {{ min-width: {bar.Width}px; margin: 0; border: none; border-radius: {bar.CornerRadius}px; background-image: none; background-color: {bar.ThumbHex}; box-shadow: none; }}\n");
     }
 
     private static string SelectionDeclarations(Gtk4SelectionStyle selection) => string.Create(

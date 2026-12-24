@@ -167,7 +167,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void An_editors_scroll_thumb_takes_its_colour_width_and_radius_from_the_spec()
     {
-        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar > range > trough > slider { min-width: 17px; border: none; border-radius: 18px; background-color: #5c6370; }");
+        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar > range > trough > slider { min-width: 17px; margin: 0; border: none; border-radius: 18px; background-image: none; background-color: #5c6370; box-shadow: none; }");
     }
 
     [Fact]
