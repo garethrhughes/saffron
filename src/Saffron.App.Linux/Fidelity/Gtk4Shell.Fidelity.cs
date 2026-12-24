@@ -182,6 +182,9 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(fileWorkspace, thread => WhenGateCard(thread, card => card.Fields.SelectMany(field => field.Links).First().OpenCommand.Execute(null)));
             }
 
+            // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
+            WatchMessageBox(shell, options.FidelityFixture);
+
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
             if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)
             {

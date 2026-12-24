@@ -64,6 +64,11 @@ public sealed class EditorRemeasure(int frames)
 /// after the next dispatch. The enclosing scrolled window also gets
 /// <see cref="Gtk4Stylesheet.EditorScrollerClass"/>, which is how the stylesheet finds its scroll bar.
 /// </para>
+/// <para>
+/// The editor needs <c>AutoSize="TextChanges"</c>: with the default, MAUI's <c>Editor</c> answers a measure at the same width with its first
+/// answer, before it reaches the handler, and the box never grew (issue #83). And it must be the scroll view's own content: with a layout
+/// between them GTK scrolls a viewport around the text view, which doesn't follow the caret.
+/// </para>
 /// Delete when a <c>ScrollView</c> around an <c>Editor</c> grows with it on GTK4.
 /// </summary>
 public static class EditorDoesNotGrowWithItsText

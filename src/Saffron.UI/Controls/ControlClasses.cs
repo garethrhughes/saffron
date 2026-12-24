@@ -62,8 +62,9 @@ public static class ControlClasses
     /// <summary>A connection's arguments, one on each line: no frame of its own, inside its bordered box.</summary>
     public const string ConnectionArguments = "connection-arguments";
 
-    /// <summary>The composer's text area: no frame of its own.</summary>
-    public const string ComposerInput = "composer-input";
+    /// <summary>A thread's message box and the new-thread form's: no frame of its own; the frames give each its own line height.</summary>
+    public const string ReplyInput = "reply-input";
+    public const string NewThreadInput = "new-thread-input";
 
     /// <summary>The Agents and skills destination's Markdown view: its box is drawn by its owner (feature 0010).</summary>
     public const string DefinitionEditor = "definition-editor";
