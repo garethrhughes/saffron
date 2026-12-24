@@ -786,6 +786,23 @@ public sealed class StagesViewModelTests
         invalidated.ShouldContain(0);
     }
 
+    /// <summary>A message with no row yet has nothing to be found by. Here every value brings all the items, so it needs none (the transcript's gap isn't here).</summary>
+    [Fact]
+    public void A_message_that_had_no_row_shows_the_text_it_completes_with()
+    {
+        StageRow run = new("a1", StageKind.Agent, "developer", "Developer", 2, null, StageMark.Working, null);
+        AgentMessageItem empty = new(5, [], IsStreaming: true, WasInterrupted: false);
+        ToolCallItem call = new(6, "Read", ToolKind.File, "a.txt", ToolCallStatus.Running, null);
+        StageDetailViewModel shown = new(new StageDetail(run, null, null, [], [empty, call], null), item => item is AgentMessageItem message
+            ? message.Blocks.Select((block, index) => new AgentBlockRow(message.Seq, index, block))
+            : [new ToolCallRow((ToolCallItem)item, GroupPosition.Only)]);
+        shown.ConversationRows.Count.ShouldBe(1);
+
+        shown.Update(new StageDetail(run, null, null, [], [empty with { Blocks = [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("All of it")])], IsStreaming = false }, call], null));
+
+        shown.ConversationRows.Rows.Select(row => row.Seq).ShouldBe([5, 6]);
+    }
+
     private static async Task<StageDetailViewModel> OpenDetailAsync(StageRow row, StageDetail detail)
     {
         StagesView view = Fixtures.RunViewStages with { Sections = [new StageSection(StageSectionKind.Steps, null, [], null, [row])] };

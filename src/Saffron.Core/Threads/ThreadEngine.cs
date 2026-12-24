@@ -36,6 +36,12 @@ internal sealed partial class ThreadEngine(
     /// <summary>Where a turn says it has begun to wait, for tests (feature 0014).</summary>
     public Hosting.EngineSignals Signals { get; init; } = new();
 
+    /// <summary>Reads replies as Markdown (feature 0041).</summary>
+    private ReplyReader Replies => field ??= new ReplyReader(NewSplitter, type => ReplyShownAsText(logger, type));
+
+    /// <summary>What cuts a reply into blocks: <see cref="Hosting.EngineOptions.NewSplitter"/>.</summary>
+    public Func<IBlockSplitter> NewSplitter { get; init; } = static () => new BlockSplitter();
+
     /// <summary>Which threads work and which wait (feature 0037): every thread's state keeps it.</summary>
     public required RunSlots Slots { get; init; }
 
@@ -616,7 +622,7 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<StoredEvent> results = page.Any(stored => stored.Kind == EventKinds.ToolCall)
             ? await store.ReadByRefAsync(threadId, page[0].Seq, lastSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false)
             : [];
-        List<ThreadItem> items = EventProjection.ToItems(page, results);
+        List<ThreadItem> items = EventProjection.ToItems(page, results, Replies);
 
         // Feature 0008: a step's returned block is drawn from its step_finished, which is not a paged kind (a step with
         // nothing returned would leave a page short). Each step begins with a message, so a page holds at most one more
@@ -1853,7 +1859,7 @@ internal sealed partial class ThreadEngine(
             long seq = entry.NextSeq++;
             string? model = entry.ReplyStarted ? null : entry.ModelAlias;
             entry.ReplyStarted = true;
-            entry.Live = new LiveMessage(seq, time.GetTimestamp(), model);
+            entry.Live = new LiveMessage(seq, time.GetTimestamp(), model, Replies);
             Post(entry, new ItemsAppended([new AgentMessageItem(seq, [], IsStreaming: true, WasInterrupted: false, model)]));
             DateTimeOffset now = time.GetUtcNow();
             written = Queue(new WriteCommand([new OpenInFlight(new InFlightMessage(entry.Id, seq, stepExecutionId, runId.Value, now, now, string.Empty))], Flush: false, entry.Id));
@@ -1867,11 +1873,7 @@ internal sealed partial class ThreadEngine(
         LiveMessage live = entry.Live!;
         using (entry.Enter())
         {
-            live.Text.Append(text);
-            List<SplitEvent> split = [];
-            live.Splitter.Append(text, split);
-            PostSplit(entry, live, split);
-            live.Dirty = true;
+            PostAll(entry, live.Append(text));
         }
 
         if (Deadline.HasPassed(time, live.CheckpointedAt + Deadline.Ticks(time, CheckpointInterval)))
@@ -1909,21 +1911,8 @@ internal sealed partial class ThreadEngine(
     private CloseInFlight CloseLive(ThreadEntry entry, string stepExecutionId, string? finalText, bool interrupted)
     {
         LiveMessage live = entry.Live!;
-        string streamed = live.Text.ToString();
-        string text = finalText ?? streamed;
-        if (!string.Equals(text, streamed, StringComparison.Ordinal))
-        {
-            // The whole text the provider gave is the durable one (section 2.2): what streamed is replaced by it.
-            Post(entry, new ItemReplaced(new AgentMessageItem(live.Seq, BlockParser.ParseMessage(text), IsStreaming: false, interrupted, live.Model)));
-        }
-        else
-        {
-            List<SplitEvent> split = [];
-            live.Splitter.Complete(split);
-            PostSplit(entry, live, split);
-            Post(entry, new MessageClosed(live.Seq, interrupted));
-        }
-
+        string text = finalText ?? live.Text.ToString();
+        PostAll(entry, live.Close(text, interrupted));
         entry.Live = null;
         string payload = JsonSerializer.Serialize(new MessagePayload(MessageRoles.Agent, text, interrupted ? true : null, Model: live.Model), EventJson.Default.MessagePayload);
         StoredEvent stored = new(entry.Id, live.Seq, stepExecutionId, EventKinds.Message, time.GetUtcNow(), payload);
@@ -1931,24 +1920,11 @@ internal sealed partial class ThreadEngine(
         return new CloseInFlight(stored);
     }
 
-    private static void PostSplit(ThreadEntry entry, LiveMessage live, List<SplitEvent> split)
+    private static void PostAll(ThreadEntry entry, IReadOnlyList<ThreadDelta> deltas)
     {
-        foreach (SplitEvent change in split)
+        foreach (ThreadDelta delta in deltas)
         {
-            switch (change.Kind)
-            {
-                case SplitEventKind.Opened:
-                    Post(entry, new BlockOpened(live.Seq, change.BlockIndex, change.BlockKind));
-                    break;
-                case SplitEventKind.Text:
-                    Post(entry, new TailTextAppended(live.Seq, change.BlockIndex, change.Text));
-                    break;
-                default:
-                    TextBlock block = BlockParser.Parse(change.BlockKind, change.Text);
-                    live.ClosedBlocks.Add(block);
-                    Post(entry, new BlockClosed(live.Seq, change.BlockIndex, block));
-                    break;
-            }
+            Post(entry, delta);
         }
     }
 
@@ -2737,6 +2713,9 @@ internal sealed partial class ThreadEngine(
 
     [LoggerMessage(EventId = 1037, Level = LogLevel.Error, Message = "The provider adapter threw {ExceptionType}; the turn ends as failed")]
     private static partial void AdapterThrew(ILogger logger, string exceptionType);
+
+    [LoggerMessage(EventId = 1315, Level = LogLevel.Warning, Message = "A reply could not be read as Markdown ({ExceptionType}); what could not is shown as its text")]
+    private static partial void ReplyShownAsText(ILogger logger, string exceptionType);
 
     [LoggerMessage(EventId = 1038, Level = LogLevel.Information, Message = "Thread {DeletedThreadId} deleted with everything it owned")]
     private static partial void ThreadDeleted(ILogger logger, string deletedThreadId);

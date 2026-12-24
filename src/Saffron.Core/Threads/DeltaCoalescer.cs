@@ -26,7 +26,9 @@ public sealed class DeltaCoalescer(TimeProvider time)
         switch (delta)
         {
             case TailTextAppended text:
-                int earlier = _pending.FindIndex(pending => pending is TailTextAppended tail && tail.Seq == text.Seq && tail.BlockIndex == text.BlockIndex);
+                // Feature 0041, S-1: text that came after the message was replaced isn't joined to text from before it.
+                int replacedAt = _pending.FindLastIndex(pending => pending is ItemReplaced replaced && replaced.Item.Seq == text.Seq);
+                int earlier = _pending.FindIndex(replacedAt + 1, pending => pending is TailTextAppended tail && tail.Seq == text.Seq && tail.BlockIndex == text.BlockIndex);
                 if (earlier >= 0)
                 {
                     _pending[earlier] = text with { Text = ((TailTextAppended)_pending[earlier]).Text + text.Text };
@@ -90,7 +92,8 @@ public sealed class DeltaCoalescer(TimeProvider time)
     }
 
     /// <summary>
-    /// A replacement drops an earlier pending replacement of the same row, and when the row was appended in this
+    /// A replacement drops an earlier pending replacement of the same row, unless a streaming message's block changes were made
+    /// to that one, and when the row was appended in this
     /// batch it changes the appended row instead of following it. Not when a streaming message's block changes
     /// for that row are pending after the append: they must still apply before the replacement. True when the
     /// replacement was folded into an append and is not to be added.
@@ -98,7 +101,12 @@ public sealed class DeltaCoalescer(TimeProvider time)
     private bool FoldIntoPending(ItemReplaced replaced)
     {
         long seq = replaced.Item.Seq;
-        _pending.RemoveAll(pending => pending is ItemReplaced earlier && earlier.Item.Seq == seq);
+        int earlier = _pending.FindLastIndex(pending => pending is ItemReplaced replacement && replacement.Item.Seq == seq);
+        if (earlier >= 0 && !_pending.Skip(earlier + 1).Any(pending => Touches(pending, seq)))
+        {
+            _pending.RemoveAt(earlier);
+        }
+
         int appended = _pending.FindIndex(pending => pending is ItemsAppended append && append.Items.Any(item => item.Seq == seq));
         if (appended < 0 || _pending.Skip(appended + 1).Any(pending => Touches(pending, seq)))
         {

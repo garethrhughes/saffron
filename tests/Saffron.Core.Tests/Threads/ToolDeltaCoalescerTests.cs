@@ -96,6 +96,26 @@ public sealed class ToolDeltaCoalescerTests
         batch.Deltas.Count.ShouldBe(3);
     }
 
+    /// <summary>Feature 0041, S-1: a reply that can no longer be split is replaced by its text and goes on, all in one batch.</summary>
+    [Fact]
+    public void Text_after_a_replacement_stays_after_it_and_the_replacement_stays_before_the_next()
+    {
+        DeltaCoalescer coalescer = new(_time);
+        coalescer.MarkSent();
+        AgentMessageItem streaming = new(5, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("ab")], IsClosed: false)], IsStreaming: true, WasInterrupted: false);
+        AgentMessageItem final = new(5, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("abcd")])], IsStreaming: false, WasInterrupted: false);
+        coalescer.Post(new TailTextAppended(5, 0, "a"));
+        coalescer.Post(new ItemReplaced(streaming));
+        coalescer.Post(new TailTextAppended(5, 0, "c"));
+        coalescer.Post(new TailTextAppended(5, 0, "d"));
+        coalescer.Post(new ItemReplaced(final));
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        coalescer.TryTake(out ThreadDeltaBatch? batch, out _).ShouldBeTrue();
+
+        batch!.Deltas.ShouldBe([new TailTextAppended(5, 0, "a"), new ItemReplaced(streaming), new TailTextAppended(5, 0, "cd"), new ItemReplaced(final)]);
+    }
+
     [Fact]
     public void Only_the_last_failure_card_change_in_a_batch_is_sent()
     {

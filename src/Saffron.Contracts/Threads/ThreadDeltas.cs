@@ -20,7 +20,12 @@ public sealed record BlockOpened(long Seq, int BlockIndex, TextBlockKind Kind) :
 /// <summary>Text to append to the tail block. At most one per message per batch.</summary>
 public sealed record TailTextAppended(long Seq, int BlockIndex, string Text) : ThreadDelta;
 
-/// <summary>The parsed block that replaces the tail's plain text, once. It never changes again.</summary>
+/// <summary>
+/// The parsed block that replaces the tail's plain text, once. It never changes again. Its kind is the one the block opened
+/// with, except that a <see cref="TextBlockKind.Paragraph"/> may close as a table, a heading (it was underlined) or code (a
+/// table shown as its source), and a <see cref="TextBlockKind.Table"/> as code. It may hold less than the tail showed: when the
+/// last line of a longer block turns out to be a table's header, that line is in the next block, which opens at once.
+/// </summary>
 public sealed record BlockClosed(long Seq, int BlockIndex, TextBlock Block) : ThreadDelta;
 
 public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;

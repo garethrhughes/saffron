@@ -320,13 +320,7 @@ public sealed class ThreadView : IAsyncDisposable
                 _tails.Clear();
                 foreach (AgentMessageItem streaming in _items.OfType<AgentMessageItem>().Where(item => item.IsStreaming))
                 {
-                    for (int index = 0; index < streaming.Blocks.Count; index++)
-                    {
-                        if (!streaming.Blocks[index].IsClosed)
-                        {
-                            _tails[(streaming.Seq, index)] = streaming.Blocks[index].Spans[0].Text;
-                        }
-                    }
+                    ReadTails(streaming);
                 }
 
                 break;
@@ -348,9 +342,19 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             case ItemsAppended appended:
                 _items.AddRange(appended.Items);
+                foreach (AgentMessageItem message in appended.Items.OfType<AgentMessageItem>())
+                {
+                    ReadTails(message);
+                }
+
                 break;
             case ItemReplaced replaced:
                 _items[_items.FindIndex(item => item.Seq == replaced.Item.Seq)] = replaced.Item;
+                if (replaced.Item is AgentMessageItem whole)
+                {
+                    ReadTails(whole);
+                }
+
                 break;
             case BlockOpened opened:
                 Change(opened.Seq, message =>
@@ -398,6 +402,17 @@ public sealed class ThreadView : IAsyncDisposable
                 break;
             default:
                 break;
+        }
+    }
+
+    private void ReadTails(AgentMessageItem streaming)
+    {
+        for (int index = 0; index < streaming.Blocks.Count; index++)
+        {
+            if (!streaming.Blocks[index].IsClosed)
+            {
+                _tails[(streaming.Seq, index)] = streaming.Blocks[index].Spans[0].Text;
+            }
         }
     }
 

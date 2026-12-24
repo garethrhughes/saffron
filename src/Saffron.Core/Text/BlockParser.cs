@@ -1,33 +1,46 @@
-using System.Text;
 using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Text;
 
 /// <summary>
-/// Turns one closed block's source into what the view draws (feature brief 0001, section 6.5). A fixed subset:
-/// three inline styles (code, strong, emphasis), heading levels, list markers and fenced code. Anything else
-/// stays as its source text. Core carries no package, so this is not a full Markdown parser (decision A-6).
+/// Turns a reply into what the view draws (feature 0041; feature brief 0001, section 6.5): the blocks
+/// <see cref="BlockSplitter"/> cut, with their styles, links and cells. Anything it doesn't know stays as its source text.
+/// Core carries no package (decision A-6, ADR 0084).
 /// </summary>
 public static class BlockParser
 {
-    public const string Bullet = "•";
-
-    private const int FenceLength = 3;
-
     /// <summary>The blocks of a whole message: what a finished message is stored and shown as.</summary>
-    public static IReadOnlyList<TextBlock> ParseMessage(string text)
+    public static IReadOnlyList<TextBlock> ParseMessage(string text) => ParseMessage(text, static () => new BlockSplitter());
+
+    /// <param name="failed">Told what was thrown when the message, or a block of it, is shown as its source for that.</param>
+    internal static IReadOnlyList<TextBlock> ParseMessage(string text, Func<IBlockSplitter> newSplitter, Action<Exception>? failed = null)
     {
         ArgumentNullException.ThrowIfNull(text);
-        BlockSplitter splitter = new();
+        try
+        {
+            return Split(text, newSplitter(), failed);
+        }
+        catch (Exception failure)
+        {
+            failed?.Invoke(failure);
+            return [new TextBlock(TextBlockKind.Paragraph, [new TextSpan(Source(text))])];
+        }
+    }
+
+    /// <summary>A message's text as it is shown when it can't be cut into blocks, by the rules the blocks' own text follows (AC-3a).</summary>
+    internal static string Source(string text) => HiddenCharacters.ReplaceInProse(text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n'));
+
+    private static List<TextBlock> Split(string text, IBlockSplitter splitter, Action<Exception>? failed)
+    {
         List<SplitEvent> events = [];
         splitter.Append(text, events);
         splitter.Complete(events);
         List<TextBlock> blocks = [];
         foreach (SplitEvent split in events)
         {
-            if (split.Kind == SplitEventKind.Closed)
+            if (split.Block is { } block)
             {
-                blocks.Add(Parse(split.BlockKind, split.Text));
+                blocks.Add(Parse(block, failed));
             }
         }
 
@@ -37,213 +50,71 @@ public static class BlockParser
     /// <summary>The tail block of a message that is still streaming: plain source text, not parsed.</summary>
     public static TextBlock Tail(TextBlockKind kind, string source) => new(kind, [new TextSpan(source)], IsClosed: false);
 
-    public static TextBlock Parse(TextBlockKind kind, string source)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        return kind switch
-        {
-            TextBlockKind.Heading => Heading(source),
-            TextBlockKind.ListItem => ListItem(source),
-            TextBlockKind.Code => Code(source),
-            _ => new TextBlock(TextBlockKind.Paragraph, Inline(source)),
-        };
-    }
+    /// <summary>What a closed block is drawn as. It never throws: a stored reply that can't be read must not break its thread each time it is opened (AC-4).</summary>
+    public static TextBlock Parse(SplitBlock block) => Parse(block, failed: null);
 
-    private static TextBlock Heading(string source)
+    internal static TextBlock Parse(SplitBlock block, Action<Exception>? failed) => ParseOrSource(block, static each => Read(each, new StepCount()), failed);
+
+    internal static TextBlock Parse(SplitBlock block, StepCount steps) => ParseOrSource(block, each => Read(each, steps));
+
+    internal static TextBlock ParseOrSource(SplitBlock block, Func<SplitBlock, TextBlock> read, Action<Exception>? failed = null)
     {
-        string trimmed = source.TrimStart(' ', '\t');
-        int level = 0;
-        while (level < trimmed.Length && trimmed[level] == '#')
+        ArgumentNullException.ThrowIfNull(block);
+        try
         {
-            level++;
+            return read(block);
         }
-
-        return new TextBlock(TextBlockKind.Heading, Inline(trimmed[level..].Trim()), Level: level);
-    }
-
-    private static TextBlock ListItem(string source)
-    {
-        string trimmed = source.TrimStart(' ', '\t');
-        int markerLength = 1;
-        while (markerLength < trimmed.Length && trimmed[markerLength] != ' ')
+        catch (Exception failure)
         {
-            markerLength++;
+            // Whatever went wrong, the text is what matters.
+            failed?.Invoke(failure);
+            return AsSource(block);
         }
-
-        string marker = char.IsAsciiDigit(trimmed[0]) ? trimmed[..markerLength] : Bullet;
-        string content = markerLength < trimmed.Length ? trimmed[(markerLength + 1)..] : string.Empty;
-        return new TextBlock(TextBlockKind.ListItem, Inline(content), Marker: marker);
     }
 
-    /// <summary>The code between the fences as one span. The word after the opening fence, if any, is the marker.</summary>
-    private static TextBlock Code(string source)
+    private static TextBlock Read(SplitBlock block, StepCount steps) => block.Kind switch
     {
-        string[] lines = source.Split('\n');
-        string info = lines[0].TrimStart(' ', '\t').TrimStart('`').Trim();
-        int last = lines.Length - 1;
-        bool closed = last > 0 && IsClosingFence(lines[last]);
-        string code = string.Join('\n', lines[1..(closed ? last : lines.Length)]);
-        return new TextBlock(TextBlockKind.Code, [new TextSpan(code)], Marker: info.Length == 0 ? null : info);
+        _ when block.IsSource => AsSource(block),
+        TextBlockKind.Code => New(block, [new TextSpan(HiddenCharacters.Replace(block.Content, keepLineBreaksAndTabs: true))]),
+        TextBlockKind.Rule => AsSource(block),
+        TextBlockKind.Table => Table(block, steps),
+        TextBlockKind.ListItem => ListItem(block, steps),
+        TextBlockKind.Heading => Inline(block, WithoutClosingHashes(block.Content), steps),
+        _ => Inline(block, block.Content, steps),
+    };
+
+    private static TextBlock New(SplitBlock block, IReadOnlyList<TextSpan> spans) =>
+        new(block.Kind, spans, block.Level, block.Marker is null ? null : HiddenCharacters.Replace(block.Marker)) { Within = block.Within };
+
+    /// <summary>The block's text as it was written. A table is code then, so that its columns stay in line (AC-7).</summary>
+    private static TextBlock AsSource(SplitBlock block)
+    {
+        TextBlock source = New(block, [new TextSpan(HiddenCharacters.ReplaceInProse(block.Content))]);
+        return block.Kind == TextBlockKind.Table ? source with { Kind = TextBlockKind.Code } : source;
     }
 
-    private static bool IsClosingFence(string line)
+    private static TextBlock Inline(SplitBlock block, string text, StepCount steps) =>
+        InlineParser.Parse(text, new InlineBudget(), steps) is { } spans ? New(block, spans) : AsSource(block);
+
+    private static TextBlock ListItem(SplitBlock block, StepCount steps)
     {
-        string trimmed = line.Trim();
-        return trimmed.Length >= FenceLength && trimmed.AsSpan().IndexOfAnyExcept('`') < 0;
+        string text = block.Content;
+        bool isTask = text.Length > 3 && text[0] == '[' && text[1] is ' ' or 'x' or 'X' && text[2] == ']' && text[3] is ' ' or '\t' or '\n';
+        return !isTask ? Inline(block, text, steps)
+            : InlineParser.Parse(text[4..], new InlineBudget(), steps) is { } spans ? New(block, spans) with { IsDone = text[1] != ' ' } : AsSource(block);
     }
 
-    private static List<TextSpan> Inline(string text)
+    private static TextBlock Table(SplitBlock block, StepCount steps)
     {
-        List<TextSpan> spans = [];
-        Inline(text.AsSpan(), SpanStyle.None, spans);
-        return spans;
+        TextBlock source = AsSource(block);
+        return TableParser.Parse(block.Content, steps) is { } table ? source with { Kind = TextBlockKind.Table, Table = table } : source;
     }
 
-    private static void Inline(ReadOnlySpan<char> text, SpanStyle style, List<TextSpan> spans)
+    /// <summary><c>## Title ##</c>: the hashes at the end are a marker too, when a space is before them.</summary>
+    private static string WithoutClosingHashes(string text)
     {
-        StringBuilder plain = new();
-        int position = 0;
-        while (position < text.Length)
-        {
-            char c = text[position];
-            int consumed = c switch
-            {
-                '`' => TryCode(text, position, style, plain, spans),
-                '*' => TryStarred(text, position, style, plain, spans),
-                _ => 0,
-            };
-
-            if (consumed == 0)
-            {
-                plain.Append(c);
-                consumed = 1;
-            }
-
-            position += consumed;
-        }
-
-        Flush(plain, style, spans);
-    }
-
-    /// <summary>A code span: a run of backticks, then the next run of the same length. Returns what it used, or 0.</summary>
-    private static int TryCode(ReadOnlySpan<char> text, int start, SpanStyle style, StringBuilder plain, List<TextSpan> spans)
-    {
-        int ticks = Run(text, start, '`');
-        int search = start + ticks;
-        while (search < text.Length)
-        {
-            int next = text[search..].IndexOf('`');
-            if (next < 0)
-            {
-                break;
-            }
-
-            int closeStart = search + next;
-            int closeTicks = Run(text, closeStart, '`');
-            if (closeTicks == ticks)
-            {
-                Flush(plain, style, spans);
-                spans.Add(new TextSpan(text[(start + ticks)..closeStart].ToString(), style | SpanStyle.Code));
-                return closeStart + ticks - start;
-            }
-
-            search = closeStart + closeTicks;
-        }
-
-        plain.Append('`', ticks);
-        return ticks;
-    }
-
-    /// <summary>Strong (two stars) or emphasis (one), when a closing marker exists. Returns what it used, or 0.</summary>
-    private static int TryStarred(ReadOnlySpan<char> text, int start, SpanStyle style, StringBuilder plain, List<TextSpan> spans)
-    {
-        bool strong = start + 1 < text.Length && text[start + 1] == '*';
-        int markerLength = strong ? 2 : 1;
-        int contentStart = start + markerLength;
-        if (contentStart >= text.Length || char.IsWhiteSpace(text[contentStart]))
-        {
-            return 0;
-        }
-
-        int close = strong ? FindStrongClose(text, contentStart) : FindEmphasisClose(text, contentStart);
-        if (close <= contentStart)
-        {
-            return 0;
-        }
-
-        Flush(plain, style, spans);
-        Inline(text[contentStart..close], style | (strong ? SpanStyle.Strong : SpanStyle.Emphasis), spans);
-        return close + markerLength - start;
-    }
-
-    private static int FindStrongClose(ReadOnlySpan<char> text, int from)
-    {
-        int search = from;
-        while (search < text.Length)
-        {
-            int next = text[search..].IndexOf("**");
-            if (next < 0)
-            {
-                return -1;
-            }
-
-            int close = search + next;
-
-            // Three stars close an emphasis inside the strong: the last two are the strong's.
-            if (close + 2 < text.Length && text[close + 2] == '*')
-            {
-                close++;
-            }
-
-            if (close > from && !char.IsWhiteSpace(text[close - 1]))
-            {
-                return close;
-            }
-
-            search = close + 1;
-        }
-
-        return -1;
-    }
-
-    private static int FindEmphasisClose(ReadOnlySpan<char> text, int from)
-    {
-        for (int position = from + 1; position < text.Length; position++)
-        {
-            if (text[position] != '*')
-            {
-                continue;
-            }
-
-            bool partOfStrong = (position + 1 < text.Length && text[position + 1] == '*') || text[position - 1] == '*';
-            if (!partOfStrong && !char.IsWhiteSpace(text[position - 1]))
-            {
-                return position;
-            }
-        }
-
-        return -1;
-    }
-
-    private static int Run(ReadOnlySpan<char> text, int start, char c)
-    {
-        int count = 0;
-        while (start + count < text.Length && text[start + count] == c)
-        {
-            count++;
-        }
-
-        return count;
-    }
-
-    private static void Flush(StringBuilder plain, SpanStyle style, List<TextSpan> spans)
-    {
-        if (plain.Length == 0)
-        {
-            return;
-        }
-
-        spans.Add(new TextSpan(plain.ToString(), style));
-        plain.Clear();
+        string trimmed = text.TrimEnd(' ', '\t');
+        string bare = trimmed.TrimEnd('#');
+        return bare.Length == 0 || (bare.Length < trimmed.Length && bare[^1] is ' ' or '\t') ? bare : trimmed;
     }
 }

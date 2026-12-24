@@ -111,6 +111,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     {
         private readonly SelectableLabel _text;
         private readonly Label? _marker;
+        private readonly Thickness _padding;
         private AgentBlockRow? _row;
 
         public BlockRowView(TextBlockKind kind)
@@ -131,7 +132,8 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                     Content = item;
                     Padding = Metrics.Transcript.ListItemPadding;
                     break;
-                case TextBlockKind.Code:
+                case TextBlockKind.Code or TextBlockKind.Table:
+                    // A table is its source here until feature 0041's stream B draws it.
                     _text = Text(TextStyles.Code, "Color.TextPrimary");
                     Border box = new()
                     {
@@ -151,6 +153,8 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                     Padding = Metrics.Transcript.RowPadding;
                     break;
             }
+
+            _padding = Padding;
         }
 
         protected override void OnBindingContextChanged()
@@ -174,6 +178,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
             }
             else
             {
+                Padding = _padding;
                 _text.FormattedText = null;
                 _text.Text = _row.TailText;
                 if (_marker is not null)
@@ -209,15 +214,17 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                 _marker.Text = block.Marker ?? string.Empty;
             }
 
-            if (block.Spans.All(span => span.Style == SpanStyle.None))
+            Padding = new Thickness(_padding.Left + (InterimBlockText.Steps(block) * Metrics.Transcript.ListIndent), _padding.Top, _padding.Right, _padding.Bottom);
+            IReadOnlyList<TextSpan> spans = InterimBlockText.Spans(block);
+            if (spans.All(span => span.Style == SpanStyle.None))
             {
                 _text.FormattedText = null;
-                _text.Text = string.Concat(block.Spans.Select(span => span.Text));
+                _text.Text = string.Concat(spans.Select(span => span.Text));
                 return;
             }
 
             FormattedString formatted = new();
-            foreach (TextSpan span in block.Spans)
+            foreach (TextSpan span in spans)
             {
                 Span run = new() { Text = span.Text };
                 if (span.Style.HasFlag(SpanStyle.Code))

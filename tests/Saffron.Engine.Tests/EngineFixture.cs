@@ -151,6 +151,9 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>Lets a test stand between the engine and the YAML reader, to give it text no check foresaw.</summary>
     public Func<Saffron.Core.Definitions.IYamlReader, Saffron.Core.Definitions.IYamlReader>? WrapYaml { get; init; }
 
+    /// <summary>What cuts a reply into blocks (feature 0041, AC-4), for a test of what happens when it throws.</summary>
+    internal Func<Saffron.Core.Text.IBlockSplitter> NewSplitter { get; set; } = static () => new Saffron.Core.Text.BlockSplitter();
+
     public string LogDirectory => SaffronFileLogging.LogDirectory(new LoggingOptions(), Paths);
 
     /// <summary>Builds an engine on the fixture's folder without starting it.</summary>
@@ -180,6 +183,7 @@ public sealed class EngineFixture : IAsyncDisposable
             AppArmorRestrictsUserNamespaces = () => AppArmorRestricts,
             AppArmorProfileFile = ProfileFile,
             Signals = Signals,
+            NewSplitter = () => NewSplitter(),
             RunStepTimeout = RunStepTimeout,
             RegistrySocketFolder = RegistrySocketFolder,
             Programs = Programs,
