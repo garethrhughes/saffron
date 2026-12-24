@@ -187,6 +187,17 @@ public sealed class ClaudeImportPlannerTests : IDisposable
         (await DefinitionStore.ReadFileAsync(file, 4096, Token)).Length.ShouldBe(2048);
     }
 
+    /// <summary>A file that may have no second name is refused where nothing can say whether it has one (infosec over 6b's stream C, L-7).</summary>
+    [Fact]
+    public async Task A_file_whose_names_cannot_be_counted_is_refused_when_it_must_have_one()
+    {
+        string file = Path.Combine(_root, "one-name.yml");
+        await File.WriteAllTextAsync(file, "a: b", Token);
+
+        (await Should.ThrowAsync<DefinitionFormatException>(() => DefinitionStore.ReadFileAsync(file, 4096, Token, openRegular: null, onlyName: true))).Message.ShouldContain("second name");
+        (await DefinitionStore.ReadFileAsync(file, 4096, Token)).Length.ShouldBe(4);
+    }
+
     [Fact]
     public async Task A_write_never_replaces_what_appeared_since_it_was_looked_at_infosec_3c_L3()
     {

@@ -913,6 +913,11 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
     {
         if (openRegular is null)
         {
+            if (onlyName)
+            {
+                throw new DefinitionFormatException(null, "Whether the file has a second name can't be told on this system, so it isn't used.");
+            }
+
             return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
         }
 
