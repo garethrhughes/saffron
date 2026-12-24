@@ -44,6 +44,45 @@ internal static class HiddenCharacters
     }
 
     /// <summary>
+    /// The rule for the prose of a reply (feature 0041, AC-3a): controls, bidirectional controls and tag characters are drawn
+    /// as U+FFFD, and so is a lone surrogate. Line feeds and tabs stay, and so do the joiners and selectors that emoji and some
+    /// scripts need. Where two texts must never look the same, use <see cref="Replace"/>.
+    /// </summary>
+    public static string ReplaceInProse(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        StringBuilder? drawn = null;
+        for (int index = 0; index < text.Length; index++)
+        {
+            char c = text[index];
+            bool pair = char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]);
+            bool hidden = pair ? IsTag(char.ConvertToUtf32(c, text[index + 1])) : IsHiddenInProse(c);
+            if (hidden)
+            {
+                drawn ??= new StringBuilder(text, 0, index, text.Length);
+                drawn.Append(Replacement);
+            }
+            else
+            {
+                drawn?.Append(c);
+                if (pair)
+                {
+                    drawn?.Append(text[index + 1]);
+                }
+            }
+
+            index += pair ? 1 : 0;
+        }
+
+        return drawn?.ToString() ?? text;
+    }
+
+    private static bool IsTag(int value) => value is >= 0xE0000 and <= 0xE007F;
+
+    private static bool IsHiddenInProse(char c) => char.IsSurrogate(c) || (char.IsControl(c) && c is not ('\n' or '\t'))
+        || c is (char)0x061C or (char)0x200E or (char)0x200F or (>= (char)0x202A and <= (char)0x202E) or (>= (char)0x2066 and <= (char)0x2069);
+
+    /// <summary>
     /// Whether <paramref name="rune"/> would draw as nothing or move other text. Every control (a tab and a line end
     /// too: the caller that draws them says so itself), every format character, the line and paragraph separators,
     /// private-use and unassigned code points, the code points Unicode calls default-ignorable whose category is a

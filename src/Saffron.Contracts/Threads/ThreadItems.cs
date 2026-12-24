@@ -1,16 +1,65 @@
 namespace Saffron.Contracts.Threads;
 
-public enum TextBlockKind { Paragraph, Heading, ListItem, Code }
+/// <summary>
+/// What a row of a reply is (feature 0041). <see cref="ListItem"/> is an item's marker and its first paragraph; what else
+/// is in the item follows as blocks of their own. An item that begins with another block (code, a quote, a list) is a
+/// <see cref="ListItem"/> with no text and then that block.
+/// </summary>
+public enum TextBlockKind { Paragraph, Heading, ListItem, Code, Table, Rule }
 
 [Flags]
-public enum SpanStyle { None = 0, Strong = 1, Emphasis = 2, Code = 4 }
+public enum SpanStyle { None = 0, Strong = 1, Emphasis = 2, Code = 4, Strikethrough = 8 }
 
-public sealed record TextSpan(string Text, SpanStyle Style = SpanStyle.None);
+/// <summary>What a block sits in.</summary>
+public enum TextContainer { Quote, ListItem }
 
-/// <param name="Level">Heading level 1 to 6, or list nesting depth from 0.</param>
-/// <param name="Marker">For a list item, what is drawn before it: a bullet or "3.".</param>
-/// <param name="IsClosed">False only for the tail block of a streaming message, whose one span is the plain source text.</param>
-public sealed record TextBlock(TextBlockKind Kind, IReadOnlyList<TextSpan> Spans, int Level = 0, string? Marker = null, bool IsClosed = true);
+public enum ColumnAlignment { None, Left, Center, Right }
+
+/// <summary>
+/// A link that may be opened, and nothing else is one: Core has checked its address (feature 0041, AC-6). A link that may
+/// not be opened has no <see cref="TextLink"/>; its text and its address are plain spans. The spans of one link share one instance.
+/// </summary>
+/// <param name="Address">The one canonical address, ASCII. This exact string is shown, copied and opened; it is never decoded.</param>
+/// <param name="Host">The address's host as in <paramref name="Address"/>: ASCII, no port.</param>
+/// <param name="ReadableHost">The host in its own script, when that differs from <paramref name="Host"/>.</param>
+/// <param name="Title">The title the agent wrote with the link, as plain text with hidden characters replaced.</param>
+public sealed record TextLink(string Address, string Host, string? ReadableHost = null, string? Title = null);
+
+/// <param name="Link">The link the text is part of, or null.</param>
+public sealed record TextSpan(string Text, SpanStyle Style = SpanStyle.None, TextLink? Link = null);
+
+public sealed record TableCell(IReadOnlyList<TextSpan> Spans);
+
+/// <summary>A table: every row, and the header, has as many cells as there are columns.</summary>
+public sealed record TextTable(IReadOnlyList<ColumnAlignment> Columns, IReadOnlyList<TableCell> Header, IReadOnlyList<IReadOnlyList<TableCell>> Rows);
+
+/// <summary>
+/// One row of a reply. The blocks of a message are a flat list; each says what it sits in (<see cref="Within"/>). Everything
+/// here is ready to draw: hidden characters are replaced and no text has to be parsed.
+/// </summary>
+/// <param name="Spans">What is drawn. For a <see cref="TextBlockKind.Table"/> and a <see cref="TextBlockKind.Rule"/>, one span: its source, for a view that doesn't draw it.</param>
+/// <param name="Level">Heading level 1 to 6; 0 for anything else.</param>
+/// <param name="Marker">For a list item, what is drawn before it: a bullet or "3.". For code, the words after the opening fence.</param>
+/// <param name="IsClosed">
+/// False only for the tail block of a streaming message, whose one span is the plain source text with its markers. A tail has
+/// the kind it opened with and says nothing else; what it is comes with the closed block.
+/// </param>
+public sealed record TextBlock(TextBlockKind Kind, IReadOnlyList<TextSpan> Spans, int Level = 0, string? Marker = null, bool IsClosed = true)
+{
+    /// <summary>What the block sits in, outermost first, at most 8. A list item's own item is the last.</summary>
+    public IReadOnlyList<TextContainer> Within { get; init; } = [];
+
+    /// <summary>For a task in a list, whether it is done; null for anything else.</summary>
+    public bool? IsDone { get; init; }
+
+    /// <summary>The cells, for a <see cref="TextBlockKind.Table"/> only.</summary>
+    public TextTable? Table { get; init; }
+
+    public int QuoteDepth => Within.Count(container => container == TextContainer.Quote);
+
+    /// <summary>How many list items the block sits in. A list item counts its own: 1 at the outermost list.</summary>
+    public int ListDepth => Within.Count(container => container == TextContainer.ListItem);
+}
 
 /// <summary>One thing the thread view draws. <paramref name="Seq"/> is the event sequence number it is keyed and ordered by.</summary>
 public abstract record ThreadItem(long Seq);
