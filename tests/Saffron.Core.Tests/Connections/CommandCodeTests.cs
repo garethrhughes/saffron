@@ -50,6 +50,12 @@ public sealed class CommandCodeTests
     [InlineData("docker|run|-i|--rm|vendor/server:1.2.3", "vendor/server:1.2.3", false)]
     [InlineData("docker|container|run|--rm|-i|vendor/server@sha256:" + Sha + "|/bin/server", "vendor/server@sha256:" + Sha, true)]
     [InlineData("podman|run|-i|registry.example.com:5000/a/b@sha256:" + Sha, "registry.example.com:5000/a/b@sha256:" + Sha, true)]
+    [InlineData("docker|run|-i|--rm|-e|KEY|vendor/server:1.2.3", "vendor/server:1.2.3", false)]
+    [InlineData("docker|run|-i|--rm|-e|KEY|vendor/server@sha256:" + Sha, "vendor/server@sha256:" + Sha, true)]
+    [InlineData("docker|run|-e|KEY|-i|--env|OTHER_KEY|--rm|vendor/server@sha256:" + Sha + "|-e|x=y", "vendor/server@sha256:" + Sha, true)]
+    [InlineData("podman|run|--env|KEY|-e|OTHER|vendor/server@sha256:" + Sha, "vendor/server@sha256:" + Sha, true)]
+    [InlineData("uvx|cpython@3.12.0", "cpython@3.12.0", false)]
+    [InlineData("uvx|graalpy@24.1.1", "graalpy@24.1.1", false)]
     [InlineData("deno|run|-A|npm:@scope/server@1.2.3|--port|1", "npm:@scope/server@1.2.3", true)]
     [InlineData("deno|run|jsr:@scope/server@1.2.3", "jsr:@scope/server@1.2.3", false)]
     public void What_is_fetched_is_named_and_whether_it_can_change(string command, string packages, bool isFixed)
@@ -184,7 +190,7 @@ public sealed class CommandCodeTests
         Of(shape).IsFixed.ShouldBeTrue();
         string[] words = shape.Split('|');
         int package = Array.FindIndex(words, word => word.Contains("good", StringComparison.Ordinal));
-        string[] options = ["--unheard-of", "-Z", "--unheard-of=x", "--bun", "--registry=http://example.com", "-p", "--package", "--from", "--spec", "--python", "--with", "-q", "--no-cache", "-e", "--", "-"];
+        string[] options = ["--unheard-of", "-Z", "--unheard-of=x", "--bun", "--registry=http://example.com", "-p", "--package", "--from", "--spec", "--python", "--with", "-q", "--no-cache", "-eKEY", "--env=KEY", "--env-file", "--", "-"];
         foreach (string option in options)
         {
             for (int at = 1; at <= package; at++)
@@ -226,7 +232,20 @@ public sealed class CommandCodeTests
     [InlineData("uvx|--python|3.12|pkg==1.0")]
     [InlineData("pipx|run|--spec|pkg==1.0|tool")]
     [InlineData("pipx|run|--python|3.12|pkg==1.0")]
-    [InlineData("docker|run|-i|--rm|-e|KEY|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|KEY=x|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|image@sha256:" + Sha + "|KEY")]
+    [InlineData("docker|run|-e|KEY*|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|DOCKER_HOST|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|PATH|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|KEY|--unheard-of|x|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e|-i|KEY|image@sha256:" + Sha)]
+    [InlineData("docker|run|-eKEY|image@sha256:" + Sha)]
+    [InlineData("docker|run|--env=KEY|image@sha256:" + Sha)]
+    [InlineData("docker|run|--env-file|KEY|image@sha256:" + Sha)]
+    [InlineData("docker|run|-e")]
+    [InlineData("docker|run|-e|KEY")]
+    [InlineData("nerdctl|run|-e|KEY|image@sha256:" + Sha)]
     [InlineData("deno|x|npm:server@1.2.3")]
     [InlineData("deno|x|server@1.2.3")]
     [InlineData("deno|serve|npm:server@1.2.3")]
@@ -364,6 +383,50 @@ public sealed class CommandCodeTests
     /// <summary>Before anything was read, and for a command of no form it knows: nothing looks as if it were known.</summary>
     [Fact]
     public void Without_a_word_said_it_cannot_be_told() => Said(new ConnectionCode()).ShouldBe("can't tell");
+
+    /// <summary>
+    /// The page's state and the user's answer wait for this, so words that make each of them look like a program with all the others after it take no
+    /// longer than others (review of stream C). What was seen is still said, and what wasn't is never taken for nothing.
+    /// </summary>
+    [Theory]
+    [InlineData("sh", "-a", "can't tell")]
+    [InlineData("node", "--unheard-of", "can't tell")]
+    [InlineData("deno", "x", "can't tell, fetches")]
+    [InlineData("deno", "-x", "can't tell")]
+    [InlineData("npm", "-x", "can't tell")]
+    [InlineData("npx", "-x", "fetches")]
+    [InlineData("npx", "sh -a", "fetches")]
+    [InlineData("go", "run", "can't tell")]
+    [InlineData("docker", "container", "can't tell")]
+    public void The_longest_command_is_read_with_a_set_number_of_looks_at_each_word(string one, string other, string said)
+    {
+        string[] words = [.. Enumerable.Repeat(new[] { one, other }, ConnectionQuestion.MostCharacters / (one.Length + other.Length)).SelectMany(pair => pair)];
+        CommandCode.Looks looks = new();
+        ConnectionCode code = CommandCode.Of(words[0], words[1..], looks);
+
+        Said(code).ShouldBe(said);
+        looks.Count.ShouldBeLessThan(words.Length * 4 * CommandCode.MostOptions);
+
+        // The same words in one argument, as a script has them.
+        looks = new();
+        code = CommandCode.Of("/opt/server", [string.Join(' ', words)], looks);
+        code.CannotTell.ShouldBeTrue();
+        looks.Count.ShouldBeLessThan(words.Length * 4 * CommandCode.MostOptions);
+    }
+
+    [Fact]
+    public void What_was_seen_before_the_limit_is_still_said_and_nothing_is_fixed_beyond_it()
+    {
+        string[] many = [.. Enumerable.Repeat("-a", CommandCode.MostOptions + 1)];
+
+        Said(CommandCode.Of("sh", [.. many, "-c", "x"])).ShouldBe("can't tell");
+        Said(CommandCode.Of("/opt/server", ["npx", "good", "sh", "-c", "x", "sh", .. many, "-c", "x"])).ShouldBe("can't tell, fetches, code");
+        ConnectionCode code = CommandCode.Of("npx", ["good@1.2.3", "bash", .. many, "-c", "x"]);
+        (Said(code), code.IsFixed).ShouldBe(("can't tell, fetches", false));
+
+        // It is the options of one program that are counted, not the words.
+        CommandCode.Of("npx", ["good@1.2.3", .. many]).IsFixed.ShouldBeTrue();
+    }
 
     private static string Said(ConnectionCode code) => string.Join(", ", new[] { code.CannotTell ? "can't tell" : null, code.Fetches ? "fetches" : null, code.HasCode ? "code" : null }.OfType<string>());
 

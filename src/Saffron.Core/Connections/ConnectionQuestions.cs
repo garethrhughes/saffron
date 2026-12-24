@@ -24,19 +24,33 @@ internal static class ConnectionQuestions
         IReadOnlyList<ConnectionDefinition> proposed = file.Proposed.Connections;
         string[] yours = [.. users.Connections.Select(connection => connection.Id).Concat(users.Problems.Select(problem => problem.Id).OfType<string>()).Distinct(StringComparer.Ordinal)];
         ProposedConnection[] shown = [.. proposed.Select(connection => Of(connection, before, yours, values, whereIs))];
-        return new ConnectionQuestion(file.Digest, shown)
+        ConnectionQuestion question = new(file.Digest, shown)
         {
-            Characters = shown.Sum(connection => connection.Id.Length + connection.Command.Length + connection.Arguments.Sum(argument => argument.Length) + connection.Values.Sum(name => name.Length)),
+            Characters = proposed.Sum(CharactersOf),
             Lines = shown.Sum(connection => 1 + connection.Arguments.Count + connection.Values.Count),
             IsChanged = wasAccepted,
             Removed = [.. (before?.Connections ?? []).Select(connection => connection.Id).Where(id => proposed.All(connection => connection.Id != id)).Select(ServerText.OnOneLine)],
             ComparedWithYours = users.Problems.All(problem => problem.Id is not null),
         };
+
+        // One that can't be accepted needs no word on what it would run, and is the longest to read.
+        return question.IsTooLong ? question : question with { Connections = [.. shown.Select((connection, at) => connection with { Code = CodeOf(proposed[at]) })] };
+    }
+
+    /// <summary>The file has more than a user could read before they answer. Nothing else is worked out for it.</summary>
+    public static bool IsTooLong(ProjectFileRead file) => new ConnectionQuestion(file.Digest, []) { Characters = file.Proposed.Connections.Sum(CharactersOf) }.IsTooLong;
+
+    /// <summary>The characters of all that is drawn of it.</summary>
+    private static int CharactersOf(ConnectionDefinition connection) => connection.Arguments.Concat(connection.EnvironmentNames).Append(connection.Id).Append(connection.Command).Sum(text => ServerText.OnOneLine(text).Length);
+
+    private static ConnectionCode CodeOf(ConnectionDefinition connection)
+    {
+        ConnectionCode code = CommandCode.Of(connection.Command, connection.Arguments);
+        return code with { Packages = [.. code.Packages.Select(ServerText.OnOneLine)] };
     }
 
     private static ProposedConnection Of(ConnectionDefinition connection, ConnectionsRead? before, string[] yours, IReadOnlyList<KeptConnectionValue> values, Func<string, string?> whereIs)
     {
-        ConnectionCode code = CommandCode.Of(connection.Command, connection.Arguments);
         ConnectionDefinition? was = before?.Connections.FirstOrDefault(each => each.Id == connection.Id);
         ProposedChange change = was is null ? ProposedChange.New : was.RunsAs(connection) ? ProposedChange.Same : ProposedChange.Changed;
         string? like = yours.FirstOrDefault(id => id == connection.Id) ?? yours.FirstOrDefault(id => AreAlike(id, connection.Id));
@@ -49,7 +63,6 @@ internal static class ConnectionQuestions
             Values = [.. connection.EnvironmentNames.Select(ServerText.OnOneLine)],
             IsBareName = isBare,
             FoundAt = isBare && whereIs(connection.Command) is string found ? ServerText.OnOneLine(found) : null,
-            Code = code with { Packages = [.. code.Packages.Select(ServerText.OnOneLine)] },
             Letters = [.. connection.Arguments.Prepend(connection.Command).SelectMany(LettersOf)],
             Ignored = connection.Ignored,
             Change = change,

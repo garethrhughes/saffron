@@ -29,6 +29,9 @@ internal static partial class CommandCode
         /// <summary>What it is told to run can be a path on this computer: then it is no program of the package's.</summary>
         public bool RunsPaths { get; init; }
 
+        /// <summary>The first word after its package is the program that runs, not one for the package's own.</summary>
+        public bool RunsNextWord { get; init; }
+
         /// <summary>It fetches only when the word that names what it runs is so; otherwise it runs what is there.</summary>
         public Func<string, bool>? OnlyIf { get; init; }
 
@@ -48,6 +51,9 @@ internal static partial class CommandCode
     {
         /// <summary>A <c>--</c> stands before the package, as the tool reads its own options after it too.</summary>
         public bool AfterDashes { get; init; }
+
+        /// <summary>Options that take the word after them, which has to be a name alone, as a connection's own value has under <c>env</c>.</summary>
+        public string[] WithAName { get; init; } = [];
 
         /// <summary>That what follows the package is never the tool's own option isn't documented, so none may follow.</summary>
         public bool NoOptionsLater { get; init; }
@@ -82,7 +88,12 @@ internal static partial class CommandCode
 
     // docs.docker.com/reference/cli/docker/container/run: "docker container run [OPTIONS] IMAGE [COMMAND] [ARG...]", alias "docker run"; "-i,
     // --interactive" and "--rm" take no word. The same in docs.podman.io, podman-run(1), and in nerdctl's docs/command-reference.md.
-    private static readonly Fetcher Image = new() { Shape = new Shape(ExactImage, "-i", "--interactive", "--rm") };
+    private static readonly Fetcher Image = new() { Shape = new Shape(ExactImage, "-i", "--interactive", "--rm"), RunsNextWord = true };
+
+    // The same, and a value by its name alone. docker, "Set environment variables": "-e MYVAR1", a name with no "=" has its value from "your local
+    // environment"; podman-run(1), --env: "If an environment variable is specified without a value, Podman checks the host environment for a value",
+    // and one ending in * is several. nerdctl's reference says only "Set environment variables", so it has none here.
+    private static readonly Fetcher ImageWithValues = Image with { Shape = Image.Shape! with { WithAName = ["-e", "--env"] } };
 
     // go help run: "go run [build flags] [-exec xprog] package [arguments...]"; with a version suffix, "ignoring the go.mod file".
     private static readonly Fetcher GoRun = new() { Shape = new Shape(ExactGo), RunsPaths = true, OnlyIf = word => word.Contains('@', StringComparison.Ordinal) };
@@ -140,16 +151,16 @@ internal static partial class CommandCode
         ["pipx install"] = Unread,
         ["pip install"] = Unread,
         ["pip download"] = Unread,
-        ["docker run"] = Image,
-        ["docker container run"] = Image,
+        ["docker run"] = ImageWithValues,
+        ["docker container run"] = ImageWithValues,
         ["docker compose"] = Unread,
         ["docker-compose"] = Unread,
         ["docker mcp"] = Unread,
         ["docker build"] = Unread,
         ["docker create"] = Unread,
         ["docker pull"] = Unread,
-        ["podman run"] = Image,
-        ["podman container run"] = Image,
+        ["podman run"] = ImageWithValues,
+        ["podman container run"] = ImageWithValues,
         ["podman compose"] = Unread,
         ["podman-compose"] = Unread,
         ["podman build"] = Unread,
@@ -182,6 +193,9 @@ internal static partial class CommandCode
         ["curl"] = UnreadPlainWord,
         ["wget"] = UnreadPlainWord,
     };
+
+    /// <summary>The programs of <see cref="Fetchers"/>: with any other name nothing after it is looked at.</summary>
+    private static readonly HashSet<string> FirstWords = [.. Fetchers.Keys.Select(words => words.Split(' ')[0])];
 
     /// <summary>Programs that run what the words after them say, beside those in the tables here: as a package, or first after an image, they leave nothing fixed.</summary>
     private static readonly HashSet<string> Runners = new(StringComparer.Ordinal)
@@ -356,22 +370,59 @@ internal static partial class CommandCode
     private const string NpmAddress = "npm:";
 
     /// <summary>What <paramref name="command"/> runs with <paramref name="arguments"/>. The packages are the file's own text, not made fit to draw.</summary>
-    public static ConnectionCode Of(string command, IReadOnlyList<string> arguments)
+    public static ConnectionCode Of(string command, IReadOnlyList<string> arguments) => Of(command, arguments, new Looks());
+
+    /// <summary>The most words after a program that are looked at for what it runs. One with more options of its own can't be told.</summary>
+    internal const int MostOptions = 64;
+
+    /// <summary>What reading one command took.</summary>
+    internal sealed class Looks
+    {
+        /// <summary>How often a word was looked at.</summary>
+        public int Count { get; private set; }
+
+        /// <summary>A program had more words after it than are looked at, so there can be more than was seen.</summary>
+        public bool WereCutShort { get; private set; }
+
+        /// <summary>The words from <paramref name="from"/> on that count for the program before them.</summary>
+        public IEnumerable<string> From(string[] words, int from)
+        {
+            for (int at = from; May(words, from, at); at++)
+            {
+                yield return words[at];
+            }
+        }
+
+        /// <summary>There is a word at <paramref name="at"/>, and it is one to look at.</summary>
+        public bool May(string[] words, int from, int at)
+        {
+            if (at >= words.Length)
+            {
+                return false;
+            }
+
+            WereCutShort |= at - from >= MostOptions;
+            Count++;
+            return at - from < MostOptions;
+        }
+    }
+
+    internal static ConnectionCode Of(string command, IReadOnlyList<string> arguments, Looks looks)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(arguments);
         string[] words = [command, .. arguments];
         int at = AfterWrappers(words);
         string name = at < words.Length ? NameOf(words[at]) : string.Empty;
-        if (at < words.Length && FetcherAt(name, words, at) is (Fetcher fetcher, int from) && IsTheProgram(words[at], name, orAVersion: fetcher.Shape is null))
+        if (at < words.Length && FetcherAt(name, words, at, looks) is (Fetcher fetcher, int from) && IsTheProgram(words[at], name, orAVersion: fetcher.Shape is null))
         {
-            return Fetched(fetcher, words, from);
+            return Fetched(fetcher, words, from, looks);
         }
 
         // Whatever is found is said, wherever it is: a program in front that isn't known can run any of it.
-        bool isSure = at < words.Length && CodeAt(name, words, at) == Written.Surely && IsTheProgram(words[at], name, orAVersion: true);
-        (bool hasCode, bool fetches) = Found(words, at, plainWords: isSure);
-        return new ConnectionCode { CannotTell = !isSure, HasCode = hasCode, Fetches = fetches };
+        bool isSure = at < words.Length && CodeAt(name, words, at, looks) == Written.Surely && IsTheProgram(words[at], name, orAVersion: true);
+        (bool hasCode, bool fetches) = Found(words, at, plainWords: isSure, looks);
+        return new ConnectionCode { CannotTell = !isSure || looks.WereCutShort, HasCode = hasCode, Fetches = fetches };
     }
 
     /// <summary>Where the program begins that is run in the end: behind <c>nice</c>, <c>nohup</c> and <c>timeout 60</c>, in these plain forms only.</summary>
@@ -426,11 +477,11 @@ internal static partial class CommandCode
     /// Whether the program at <paramref name="index"/> is given code. Its own options come before the first word that is none: what is after that is
     /// for the program it runs. An option that isn't known may take the word after it.
     /// </summary>
-    private static Written CodeAt(string name, string[] words, int index)
+    private static Written CodeAt(string name, string[] words, int index, Looks looks)
     {
         if (name == "deno")
         {
-            return words.ElementAtOrDefault(index + 1) == "eval" || words.Skip(index + 1).Any(IsData) ? Written.Surely : Written.No;
+            return words.ElementAtOrDefault(index + 1) == "eval" || looks.From(words, index + 1).Any(IsData) ? Written.Surely : Written.No;
         }
 
         if ((Shell().IsMatch(name) ? ShellWriter : Writers.GetValueOrDefault(name)) is not Writer writer)
@@ -439,7 +490,7 @@ internal static partial class CommandCode
         }
 
         Written found = Written.Surely;
-        for (int next = index + 1; next < words.Length; next++)
+        for (int next = index + 1; looks.May(words, index + 1, next); next++)
         {
             string word = words[next];
             string[] parts = word.Split('=', 2);
@@ -469,64 +520,69 @@ internal static partial class CommandCode
     private static bool IsData(string word) => word.StartsWith("data:", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The fetcher at <paramref name="index"/>, with the words that make it that one, and where its own arguments begin; null when there is none.</summary>
-    private static (Fetcher Fetcher, int From)? FetcherAt(string name, string[] words, int index)
+    private static (Fetcher Fetcher, int From)? FetcherAt(string name, string[] words, int index, Looks looks)
     {
+        if (!FirstWords.Contains(name))
+        {
+            return null;
+        }
+
         for (int more = Math.Min(2, words.Length - index - 1); more >= 0; more--)
         {
             int from = index + 1 + more;
-            if (Fetchers.TryGetValue(string.Join(' ', words.Skip(index + 1).Take(more).Prepend(name)), out Fetcher? found) && (found.OnlyIf is null || NamesOne(found, words, from)))
+            if (Fetchers.TryGetValue(string.Join(' ', words.Skip(index + 1).Take(more).Prepend(name)), out Fetcher? found) && (found.OnlyIf is null || NamesOne(found, words, from, looks)))
             {
                 return (found, from);
             }
         }
 
         // Its own option before its command, as npm --prefix x exec: which word is the command is not read.
-        return words.ElementAtOrDefault(index + 1)?.StartsWith('-') == true && words.Skip(index + 2).Any(word => Fetchers.TryGetValue(name + " " + word, out Fetcher? later) && later.OnlyIf is null) ? (Unread, words.Length) : null;
+        return words.ElementAtOrDefault(index + 1)?.StartsWith('-') == true && looks.From(words, index + 2).Any(word => Fetchers.TryGetValue(name + " " + word, out Fetcher? later) && later.OnlyIf is null) ? (Unread, words.Length) : null;
     }
 
     /// <summary>The word that names what is run is one to fetch; behind an option that isn't known, any word could be that one.</summary>
-    private static bool NamesOne(Fetcher fetcher, string[] words, int from)
+    private static bool NamesOne(Fetcher fetcher, string[] words, int from, Looks looks)
     {
         int first = from;
-        while (first < words.Length && fetcher.Before.Contains(words[first].Split('=')[0]))
+        while (looks.May(words, from, first) && fetcher.Before.Contains(words[first].Split('=')[0]))
         {
             first++;
         }
 
-        return first < words.Length && (words[first].StartsWith('-') ? words.Skip(first).Any(fetcher.OnlyIf!) : fetcher.OnlyIf!(words[first]));
+        return first < words.Length && (words[first].StartsWith('-') ? looks.From(words, first).Any(fetcher.OnlyIf!) : fetcher.OnlyIf!(words[first]));
     }
 
     /// <summary>What the words from <paramref name="from"/> on have in them: code, and programs that fetch, each as words of their own or written inside one.</summary>
     /// <param name="plainWords">A word as <c>curl</c> means the program: these words are run, not another program's own. The first is one anyway.</param>
-    private static (bool HasCode, bool Fetches) Found(string[] words, int from, bool plainWords)
+    private static (bool HasCode, bool Fetches) Found(string[] words, int from, bool plainWords, Looks looks)
     {
         (bool hasCode, bool fetches) = (false, false);
         for (int index = from; index < words.Length; index++)
         {
             string name = NameOf(words[index]);
             string[] inside = words[index].Split(BetweenWords, StringSplitOptions.RemoveEmptyEntries);
-            hasCode |= CodeAt(name, words, index) != Written.No || (inside.Length > 1 && inside.Where((part, at) => CodeAt(NameOf(part), inside, at) != Written.No).Any());
-            fetches |= (FetcherAt(name, words, index) is (Fetcher fetcher, _) && (plainWords || index == from || !fetcher.IsPlainWord))
-                || inside.Where((part, at) => FetcherAt(NameOf(part), inside, at) is (Fetcher found, _) && (plainWords || inside.Length > 1 || !found.IsPlainWord)).Any();
+            hasCode |= CodeAt(name, words, index, looks) != Written.No || (inside.Length > 1 && inside.Where((part, at) => CodeAt(NameOf(part), inside, at, looks) != Written.No).Any());
+            fetches |= (FetcherAt(name, words, index, looks) is (Fetcher fetcher, _) && (plainWords || index == from || !fetcher.IsPlainWord))
+                || inside.Where((part, at) => FetcherAt(NameOf(part), inside, at, looks) is (Fetcher found, _) && (plainWords || inside.Length > 1 || !found.IsPlainWord)).Any();
         }
 
         return (hasCode, fetches);
     }
 
-    private static ConnectionCode Fetched(Fetcher fetcher, string[] words, int from)
+    private static ConnectionCode Fetched(Fetcher fetcher, string[] words, int from, Looks looks)
     {
         int? package = fetcher.Shape is Shape shape ? PackageIn(shape, words, from) : null;
-        (bool hasCode, bool fetches) = Found(words, package ?? from, plainWords: true);
+        (bool hasCode, bool fetches) = Found(words, package ?? from, plainWords: true, looks);
         if (package is int at && !(fetcher.RunsPaths && BeginsAsAPath(words[at])))
         {
-            return new ConnectionCode { CannotTell = false, Fetches = true, HasCode = hasCode, Packages = [words[at]], IsFixed = !hasCode && !fetches && !RunsMore(fetcher, words, at) && fetcher.Shape!.IsFixed(words[at]) };
+            return new ConnectionCode { CannotTell = looks.WereCutShort, Fetches = true, HasCode = hasCode, Packages = [words[at]], IsFixed = !looks.WereCutShort && !hasCode && !fetches && !RunsMore(fetcher, words, at) && fetcher.Shape!.IsFixed(words[at]) };
         }
 
         // Which word runs isn't known, so each counts as if it were the one.
         IEnumerable<string> rest = words.Skip(from);
         return new ConnectionCode
         {
-            CannotTell = fetcher.RunsPaths && rest.Any(MayBeAPath),
+            CannotTell = looks.WereCutShort || (fetcher.RunsPaths && rest.Any(MayBeAPath)),
             Fetches = true,
             HasCode = hasCode || rest.Any(word => fetcher.Code.Contains(word.Split('=')[0])),
         };
@@ -534,7 +590,7 @@ internal static partial class CommandCode
 
     /// <summary>The package is one that runs what it is told, or the words after it name another source.</summary>
     private static bool RunsMore(Fetcher fetcher, string[] words, int package) =>
-        IsRunner(words[package]) || (fetcher == Image && words.Length > package + 1 && IsRunner(words[package + 1]))
+        IsRunner(words[package]) || (fetcher.RunsNextWord && words.Length > package + 1 && IsRunner(words[package + 1]))
         || words.Skip(package + 1).Select(word => word.Split('=')[0]).Any(option => SourceOptions.Contains(option, StringComparer.OrdinalIgnoreCase) || NamesASource().IsMatch(option));
 
     private static bool IsRunner(string word)
@@ -547,8 +603,13 @@ internal static partial class CommandCode
     private static int? PackageIn(Shape shape, string[] words, int from)
     {
         int at = from;
-        while (at < words.Length && shape.Options.Contains(words[at]))
+        while (at < words.Length && (shape.Options.Contains(words[at]) || shape.WithAName.Contains(words[at])))
         {
+            if (shape.WithAName.Contains(words[at]) && (++at == words.Length || ConnectionsFile.WhyNotAName(words[at]) is not null))
+            {
+                return null;
+            }
+
             at++;
         }
 

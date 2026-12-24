@@ -433,6 +433,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         // Each of the characters is one in the file, and eight as it is drawn.
         question.Characters.ShouldBeGreaterThan(ConnectionQuestion.MostCharacters);
         question.IsTooLong.ShouldBeTrue();
+        question.Connections.ShouldAllBe(connection => connection.Code == new ConnectionCode(), "what it runs isn't worked out for one that can't be accepted");
         (await _answers.AcceptAsync(_id, question.Digest, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         (await UsableAsync()).ShouldBeEmpty();
     }

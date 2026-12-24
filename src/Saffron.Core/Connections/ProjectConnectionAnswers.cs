@@ -36,7 +36,7 @@ internal sealed class ProjectConnectionAnswers(
                 return ConnectionChange.Done;
             }
 
-            if (ConnectionQuestions.Of(file, before: null, wasAccepted: false, ConnectionsRead.Nothing, [], _ => null).IsTooLong)
+            if (ConnectionQuestions.IsTooLong(file))
             {
                 return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The file has more than can be read before an answer, so it can't be accepted.");
             }
