@@ -84,6 +84,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.
 - **Saffron no longer closes when it can't watch your connections file.** If the system's limit on watched files was used up, or `.saffron` couldn't be read, the whole app ended. Saffron now goes on, tries again every 30 seconds, and reads the file itself at each turn and call.
 - **The message box grows as you type.** On Linux it stayed one line high, or three for a new thread, and hid the line you were on. It now grows to six lines, then scrolls. Cancelling a change to a connection's arguments, or anything else that replaces a box's text, no longer hangs Saffron.
 - **A screen reader gets a button's name as it is now.** On Linux, a button's description stayed as it was when the button was made, so it could be empty or out of date. The row at the foot of the side panel now also says that you are connected, not by colour alone.

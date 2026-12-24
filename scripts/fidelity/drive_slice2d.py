@@ -249,6 +249,18 @@ def scenario_keys():
     xinput.key("d", ("Control", "Shift"))
     check("Ctrl+Shift+D opens it again and focus stays in the composer", wait_for(panel_open) and focused_name() == COMPOSER, focused_name())
 
+    # Opened by its key from a header button, it gives the keyboard back to that button (DQ-114).
+    xinput.key("d", ("Control", "Shift"))
+    check("the panel is closed once more", wait_for(lambda: not panel_open()))
+    check("Tab reaches the Changes button again", tab_to(CHANGES) >= 0, focused_name())
+    xinput.key("d", ("Control", "Shift"))
+    check("Ctrl+Shift+D opens it from there", wait_for(panel_open))
+    check("Tab goes on into the panel", tab_to("Changed files") >= 0, focused_name())
+    xinput.key("d", ("Control", "Shift"))
+    check("closed from inside, it gives focus back to the button", wait_for(lambda: not panel_open() and focused_name() == CHANGES), focused_name())
+    xinput.key("d", ("Control", "Shift"))
+    check("and it opens again", wait_for(panel_open))
+
 
 def back_to(name, presses):
     for _ in range(presses):
