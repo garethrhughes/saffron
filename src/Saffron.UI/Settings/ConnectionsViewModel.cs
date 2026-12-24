@@ -45,6 +45,27 @@ public enum ConnectionsFocus
     /// <summary>The row of a project's file in the list; the item is the project's id.</summary>
     FileRow,
 
+    /// <summary>What was just recognised comes into view, in the form that is open. The focus stays.</summary>
+    FormShown,
+
+    /// <summary>Command, in the form that is open: the Add form's, or the connection's.</summary>
+    FormCommand,
+
+    /// <summary>Arguments, there.</summary>
+    FormArguments,
+
+    /// <summary>The first answer to the setting that is the item, there.</summary>
+    FormOffer,
+
+    /// <summary>Split it, there.</summary>
+    FormSplit,
+
+    /// <summary>The first empty field of the value that is the item, there.</summary>
+    FormValue,
+
+    /// <summary>Add a value, there; Arguments where there is none.</summary>
+    FormAddValue,
+
     /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
     NotNow,
 
@@ -53,6 +74,9 @@ public enum ConnectionsFocus
 
     /// <summary>The row of the project's file that is the item, if the keyboard is on what is about to go: a connection of that project, open or in the list.</summary>
     Replaced,
+
+    /// <summary>Something that stays, if the keyboard is on Start, which is about to go dead.</summary>
+    StartGone,
 
     /// <summary>Something that stays, if the keyboard is on what is about to go: any part of the project that is the item, open or in the list.</summary>
     ProjectGone,
@@ -513,7 +537,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Select(ConnectionListRow row)
     {
         Moved();
-        IsAdding = false;
+        LeaveAdd();
         Say(null);
         Open(row.Row);
     }
@@ -521,9 +545,19 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void SelectFile(ConnectionFileRow row)
     {
         Moved();
-        IsAdding = false;
+        LeaveAdd();
         Say(null);
         OpenFile(row.Group, byItself: false);
+    }
+
+    /// <summary>What was typed in the form stays, but for the values.</summary>
+    private void LeaveAdd()
+    {
+        if (IsAdding)
+        {
+            Add.Form.Leave();
+            IsAdding = false;
+        }
     }
 
     /// <summary>Not now: the question goes, and stays in the list.</summary>

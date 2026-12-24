@@ -10,10 +10,27 @@ public sealed partial class ConnectionDetailView : ContentView
 
     private ConnectionDetailViewModel? _connection;
 
-    public ConnectionDetailView() => InitializeComponent();
+    public ConnectionDetailView()
+    {
+        InitializeComponent();
+        KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
+        KeyboardFocus.SetLeft(ArgumentsEditor, OnFormFieldLeft);
+    }
 
     /// <summary>The fields of a value, just opened, come into view with what is said over them and their buttons.</summary>
     internal void BringEntry() => Page.Bring(ValueEntryBox, Metrics.Connections.NoticeGap);
+
+    /// <summary>What stands under the command comes into view.</summary>
+    internal void BringForm() => Page.Bring(FormView, Metrics.Connections.NoticeGap);
+
+    /// <summary>Start is about to go dead: the keyboard goes to Remove, if Start has it.</summary>
+    internal void LeaveStart()
+    {
+        if (KeyboardFocus.IsIn(StartButton))
+        {
+            RemoveButton.Focus();
+        }
+    }
 
     internal static bool IsNarrow(double width) => width < NarrowWidth;
 
@@ -36,16 +53,28 @@ public sealed partial class ConnectionDetailView : ContentView
     }
 
     /// <summary>What <paramref name="focus"/> stands for here; null when this connection has no such thing to focus.</summary>
-    internal VisualElement? TargetOf(ConnectionsFocus focus, string? value) => focus switch
+    internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
         ConnectionsFocus.ValueField => _connection?.ValueEntry is { AsksName: true } ? ValueNameBox : ValueBox,
-        ConnectionsFocus.Value => ValueRows.Children.OfType<View>().FirstOrDefault(row => row.BindingContext is ConnectionValueLine line && line.Name == value) is { } found
+        ConnectionsFocus.Value => ValueRows.Children.OfType<View>().FirstOrDefault(row => row.BindingContext is ConnectionValueLine line && line.Name == item as string) is { } found
             ? found.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.IsEnabled) ?? AddValueButton
             : AddValueButton,
+        ConnectionsFocus.FormCommand => CommandBox,
+        ConnectionsFocus.FormArguments or ConnectionsFocus.FormAddValue => ArgumentsEditor,
+        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.AgentChip => AgentChips.GetVisualTreeDescendants().OfType<ContentButton>().LastOrDefault(),
         ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton.IsVisible ? RemoveButton : null,
         _ => null,
     };
+
+    /// <summary>What was typed there is looked at once the field is left (issue #86, AC-32).</summary>
+    private void OnFormFieldLeft()
+    {
+        if (_connection is { CanEditCommand: true } connection)
+        {
+            connection.Form.LookSoon();
+        }
+    }
 
     protected override void OnBindingContextChanged()
     {

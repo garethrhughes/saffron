@@ -153,7 +153,7 @@ public static partial class Fixtures
         ThreadPaused,
         SettingsGeneral,
         Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
-        ConnectionsQuestion, ConnectionsQuestionUnclear, ConnectionsQuestionChanged, ConnectionsProject,
+        ConnectionsQuestion, ConnectionsQuestionUnclear, ConnectionsQuestionChanged, ConnectionsProject, ConnectionsLine, ConnectionsSetting, ConnectionsMissing, ConnectionsPlain,
     ];
 
     /// <summary>The fixture called <paramref name="name"/>, or null when there is none.</summary>

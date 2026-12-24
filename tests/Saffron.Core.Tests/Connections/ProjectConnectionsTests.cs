@@ -767,7 +767,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     {
         string digest = await AcceptAsync(One);
 
-        (await _page.SetCommandAsync(digest, Notes, "/opt/x", [], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await _page.SetCommandAsync(digest, Notes, "/opt/x", [], [], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         (await _page.RemoveAsync(digest, Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         (await _page.RemoveValueNameAsync(digest, Notes, "TOKEN", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         (await _page.SaveValueAsync(digest, Notes, "OTHER", new SecretText(Canary), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
@@ -876,7 +876,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         WriteUsers("connections:\n  mail:\n    command: /opt/mail\n");
         ConnectionAgentRef reviewer = await GiveMailAsync();
 
-        (await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", ["x"], Token)).IsDone.ShouldBeTrue();
+        (await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", ["x"], [], Token)).IsDone.ShouldBeTrue();
         (await AgentsShownAsync()).ShouldBe([reviewer]);
         (await _page.SaveValueAsync(await UsersVersionAsync(), Mail, "TOKEN", new SecretText(Canary), Token)).IsDone.ShouldBeTrue();
         (await AgentsShownAsync()).ShouldBe([reviewer]);
@@ -903,7 +903,9 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
 
         await GiveMailAsync();
         _store.FailWrite = command => command.Ops.Any(op => op is CarryConnectionAgents);
-        (await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", [], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved);
+        ConnectionChange replaced = await _page.SetCommandAsync(await UsersVersionAsync(), Mail, "/opt/another", [], [new ConnectionNewValue("GIVEN", new SecretText(Canary))], Token);
+        (replaced.Outcome, replaced.LeavesValue, replaced.Version).ShouldBe((ConnectionChangeOutcome.NotSaved, false, await UsersVersionAsync()), "the file has it, so its value stays (issue #86, AC-45)");
+        (await StateAsync()).Groups[0].Connections.Single().Values.ShouldContain(new ConnectionValueRow("GIVEN", ConnectionValueState.Kept));
         (await AgentsShownAsync()).ShouldBeEmpty();
     }
 
@@ -916,7 +918,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _held.Add(Mail);
         WriteUsers("connections: {}\n");
 
-        (await _page.AddAsync(await UsersVersionAsync(), "mail", "/opt/mail", [], Token)).IsDone.ShouldBeTrue();
+        (await _page.AddAsync(await UsersVersionAsync(), "mail", "/opt/mail", [], [], Token)).IsDone.ShouldBeTrue();
 
         (await AgentsShownAsync()).ShouldBeEmpty();
         (await _database.ReadProjectConnectionsAsync(Token)).Agents.ShouldBeEmpty();
@@ -935,7 +937,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _forgets = !allowances;
         _store.FailWrite = command => !allowances && command.Ops.Any(op => op is ForgetConnectionAgents);
 
-        ConnectionChange added = await _page.AddAsync(version, "mail", "/opt/mail", [], Token);
+        ConnectionChange added = await _page.AddAsync(version, "mail", "/opt/mail", [], [], Token);
 
         (added.Outcome, added.Version, await UsersVersionAsync()).ShouldBe((ConnectionChangeOutcome.NotSaved, null, version));
         added.Reason.ShouldNotBeNull().ShouldContain("wasn't added");

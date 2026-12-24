@@ -190,7 +190,7 @@
                     <Label Text="{Binding NoneText}" Style="{StaticResource Text.BodyWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                 </VerticalStackLayout>
 
-                <ScrollView Grid.Row="1" IsVisible="{Binding IsAdding}">
+                <c:FormScroll x:Name="AddPage" Grid.Row="1" IsVisible="{Binding IsAdding}">
                     <VerticalStackLayout x:Name="AddForm" d:DesignId.Id="section:add" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}"
                                          BindingContext="{Binding Add}" x:DataType="s:ConnectionAddViewModel">
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
@@ -210,7 +210,7 @@
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                             <Label Text="{x:Static s:ConnectionSentences.CommandLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                             <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
-                                <Entry Text="{Binding Command, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                <Entry x:Name="CommandBox" Text="{Binding Command, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
                                        IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
                                        ReturnCommand="{Binding SaveCommand}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CommandField}" />
                             </Grid>
@@ -223,13 +223,14 @@
                                     <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.FieldRadius}" />
                                 </Border.StrokeShape>
                                 <ScrollView MinimumHeightRequest="{x:Static d:Metrics+Connections.AddArgumentsHeight}">
-                                    <Editor Text="{Binding Arguments, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" AutoSize="TextChanges"
+                                    <Editor x:Name="ArgumentsBox" Text="{Binding Arguments, Mode=TwoWay}" Style="{StaticResource Control.CommitEditor}" AutoSize="TextChanges"
                                             TextColor="{DynamicResource Color.TitleInk}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"
                                             c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{x:Static s:ConnectionSentences.ArgumentsField}" />
                                 </ScrollView>
                             </Border>
                             <Label Text="{x:Static s:ConnectionSentences.ArgumentsHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                         </VerticalStackLayout>
+                        <s:ConnectionCommandFormView x:Name="FormView" AddsValues="True" BindingContext="{Binding Form}" />
                         <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
                             <Button Text="{x:Static s:ConnectionSentences.AddAndStart}" Command="{Binding SaveCommand}" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}" SemanticProperties.Description="{x:Static s:ConnectionSentences.AddAndStart}" />
@@ -237,7 +238,7 @@
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CancelAdd}" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
-                </ScrollView>
+                </c:FormScroll>
 
                 <Grid Grid.Row="1" IsVisible="{Binding ShowsDetail}">
                     <s:ConnectionDetailView x:Name="DetailView" BindingContext="{Binding Detail}" />

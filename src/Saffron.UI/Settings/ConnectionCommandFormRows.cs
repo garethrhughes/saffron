@@ -1,0 +1,151 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+
+namespace Saffron.UI.Settings;
+
+/// <summary>
+/// A setting that was taken out of a field and waits for the user's answer (issue #86, AC-38, AC-39). None is chosen beforehand. Its value is here and nowhere
+/// on the page.
+/// </summary>
+public sealed class ConnectionSettingOffer
+{
+    private readonly ConnectionCommandForm _form;
+
+    /// <param name="argument">The setting as an argument, exactly as it would be left.</param>
+    /// <param name="isInFront">It stands before the program, where only a shell gives it a meaning: it can't be an argument.</param>
+    internal ConnectionSettingOffer(ConnectionCommandForm form, CommandSetting setting, string argument, string value, bool isFromLine, bool isInFront, bool isListed)
+    {
+        _form = form;
+        Page = form.Page;
+        Name = setting.Name;
+        Argument = argument;
+        Value = value;
+        IsFromLine = isFromLine;
+        Option = setting.First < setting.Place ? setting.WithoutValue[0] : null;
+        InPlace = Option is null ? setting.WithoutValue : [.. setting.WithoutValue.Skip(1)];
+        CanKeep = !setting.IsRefused && !isListed;
+        CanLeave = !isInFront;
+        CanTakeOut = !CanKeep || isInFront;
+        Text = setting.IsRefused ? ConnectionSentences.RefusedSetting(Name)
+            : isListed ? ConnectionSentences.ListedSetting(Name)
+            : isInFront ? ConnectionSentences.SettingInFront(Name)
+            : ConnectionSentences.SettingFound(Name);
+        Note = string.Join(' ', new[]
+        {
+            CanKeep && setting.IsQuoted ? ConnectionSentences.QuotesLeftOut : string.Empty,
+            setting.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty,
+        }.Where(each => each.Length > 0));
+        KeepCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Keep));
+        LeaveCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Leave));
+        TakeOutCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.TakeOut));
+    }
+
+    /// <summary>The page this is on.</summary>
+    public ConnectionsViewModel Page { get; }
+
+    public string Name { get; }
+
+    public string Text { get; }
+
+    /// <summary>What goes or stays along with it; empty when there is nothing to say.</summary>
+    public string Note { get; }
+
+    public bool HasNote => Note.Length > 0;
+
+    /// <summary>In place of the value, however long it is.</summary>
+    public string Hidden { get; } = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+
+    public bool CanKeep { get; }
+
+    public bool CanLeave { get; }
+
+    public bool CanTakeOut { get; }
+
+    public IRelayCommand KeepCommand { get; }
+
+    public IRelayCommand LeaveCommand { get; }
+
+    public IRelayCommand TakeOutCommand { get; }
+
+    public string DesignId => $"div:setting {Name}";
+
+    public string KeepName => $"Keep {Name} in the keychain";
+
+    public string LeaveName => $"Leave {Name} as an argument";
+
+    public string TakeOutName => $"Take out {Name}";
+
+    internal SettingAnswer Answer { get; set; }
+
+    internal bool IsFromLine { get; }
+
+    internal string Argument { get; }
+
+    /// <summary>Emptied once it is handed on.</summary>
+    internal string Value { get; set; }
+
+    /// <summary>Docker's option before it, in a word of its own.</summary>
+    internal string? Option { get; }
+
+    /// <summary>What stands where it stood while it isn't left there: for docker the name, else nothing.</summary>
+    internal IReadOnlyList<string> InPlace { get; }
+}
+
+/// <summary>A value that is given along with a command: its name and a masked field (issue #86, AC-43).</summary>
+public sealed partial class ConnectionFormValue : ObservableObject
+{
+    private readonly ConnectionCommandForm _form;
+
+    internal ConnectionFormValue(ConnectionCommandForm form, int number, string? name)
+    {
+        _form = form;
+        FixedName = name;
+        NameText = name ?? string.Empty;
+        NameFieldName = $"{ConnectionSentences.ValueNameLabel}, value {number}";
+        FieldName = name is null ? $"Value {number}, hidden" : $"Value of {name}, hidden";
+        RemoveName = name is null ? $"Take out value {number}" : $"Take out {name}";
+    }
+
+    /// <summary>The name of the setting it was; null for one that the user names.</summary>
+    public string? FixedName { get; }
+
+    public bool AsksName => FixedName is null;
+
+    public bool HasFixedName => FixedName is not null;
+
+    [ObservableProperty]
+    public partial string NameText { get; set; }
+
+    /// <summary>What the masked field holds.</summary>
+    [ObservableProperty]
+    public partial string ValueText { get; set; } = string.Empty;
+
+    public string DesignId => $"div:form value {NameFieldName}";
+
+    public string NameFieldName { get; }
+
+    public string FieldName { get; }
+
+    public string RemoveName { get; }
+
+    internal string Name => FixedName ?? NameText.Trim();
+
+    public System.Windows.Input.ICommand SubmitCommand => _form.SubmitCommand;
+
+    [RelayCommand]
+    private void Remove() => _form.Remove(this);
+
+    partial void OnNameTextChanged(string value) => _form.Changed();
+
+    partial void OnValueTextChanged(string value) => _form.Changed();
+
+    /// <summary>The value, and the field is empty.</summary>
+    internal ConnectionNewValue HandOver()
+    {
+        ConnectionNewValue value = new(Name, new SecretText(ValueText));
+        ValueText = string.Empty;
+        return value;
+    }
+}

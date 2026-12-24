@@ -23,6 +23,12 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         return command.Contains('/', StringComparison.Ordinal) ? null : CommandPath.Find(command, environment.GetValueOrDefault(ConnectionEnvironment.PathVariable));
     }
 
+    public string? UsualPlaceOf(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return UsualPlaces.Find(command, environment.GetValueOrDefault("HOME"), environment.GetValueOrDefault(ConnectionEnvironment.PathVariable), host.Agents, host.OpenRegular);
+    }
+
     private readonly ILogger _logger = host.Loggers.CreateLogger<McpConnectionServers>();
     private readonly SemaphoreSlim _reading = new(1);
     private readonly SemaphoreSlim _written = new(0, 1);

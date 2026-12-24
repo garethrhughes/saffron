@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Connections;
@@ -25,7 +26,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private readonly List<(string Command, IReadOnlyList<string> Arguments)> _handedOver = [];
     private bool _addsTools;
     private readonly Once _start = new();
-    private readonly Once _saveCommand = new();
+    private Task _saveCommand = Task.CompletedTask;
+    private int _pressed;
     private readonly ConnectionAddAgentChip _addAgent;
 
     internal ConnectionDetailViewModel(ConnectionsViewModel page, ConnectionRow row)
@@ -34,8 +36,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         Project = page.ProjectNameOf(row.Ref.ProjectId);
         Called = page.Called(row.Ref);
         Row = row;
-        CommandText = row.Command;
-        ArgumentsText = ConnectionArguments.Join(row.Arguments);
+        Form = new ConnectionCommandForm(page, () => Row, SaveCommandCommand);
+        TakeCommand(row);
+        Form.PropertyChanged += OnFormChanged;
         _addAgent = new ConnectionAddAgentChip(this);
         ShowLists(row);
     }
@@ -66,7 +69,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(Mark), nameof(StateMark), nameof(IsRunning), nameof(IsFailed), nameof(State), nameof(Reason), nameof(HasReason), nameof(StartText), nameof(StartName), nameof(CanStart), nameof(CanEditCommand), nameof(HoldsCommand), nameof(CommandLines),
-        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders))]
+        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders),
+        nameof(IsMissingProgram), nameof(IsMissingName), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(SaveCommandCommand))]
     public partial ConnectionRow Row { get; private set; }
 
@@ -102,9 +106,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public string RemoveName => $"{ConnectionSentences.Remove} {Called}";
 
     /// <summary>Not while a start could only be refused: a value it lacks, a folder it isn't allowed, or a system where nothing runs.</summary>
-    public bool CanStart => _page.CanRun
-        && Row.State != ConnectionRunState.NeedsAnswer
-        && !(Row.State == ConnectionRunState.NeedsValue && Row.Values.Any(value => value.State is ConnectionValueState.Missing or ConnectionValueState.ForAnotherCommand));
+    public bool CanStart => CanStartWith(Row);
+
+    private bool CanStartWith(ConnectionRow row) => _page.CanRun
+        && row.State != ConnectionRunState.NeedsAnswer
+        && !(row.State == ConnectionRunState.NeedsValue && row.Values.Any(value => value.State is ConnectionValueState.Missing or ConnectionValueState.ForAnotherCommand));
 
     [RelayCommand(CanExecute = nameof(CanStart), AllowConcurrentExecutions = true)]
     private Task StartAsync() => _start.Run(() => RestartAsync(See(), cutOffCalls: false));
@@ -163,15 +169,34 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     // --- the command
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsCommandChanged))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommandCommand))]
-    public partial string CommandText { get; set; }
+    /// <summary>The command, its arguments and the values that come with them.</summary>
+    public ConnectionCommandForm Form { get; }
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsCommandChanged))]
-    [NotifyCanExecuteChangedFor(nameof(SaveCommandCommand))]
-    public partial string ArgumentsText { get; set; }
+    public string CommandText
+    {
+        get => Form.Command;
+        set => Form.Command = value;
+    }
+
+    public string ArgumentsText
+    {
+        get => Form.Arguments;
+        set => Form.Arguments = value;
+    }
+
+    private void OnFormChanged(object? sender, PropertyChangedEventArgs changed)
+    {
+        if (changed.PropertyName is nameof(ConnectionCommandForm.Command) or nameof(ConnectionCommandForm.Arguments))
+        {
+            OnPropertyChanged(changed.PropertyName == nameof(ConnectionCommandForm.Command) ? nameof(CommandText) : nameof(ArgumentsText));
+        }
+
+        if (changed.PropertyName == nameof(ConnectionCommandForm.HasMore))
+        {
+            OnPropertyChanged(nameof(IsCommandChanged));
+            SaveCommandCommand.NotifyCanExecuteChanged();
+        }
+    }
 
     public bool CanEditCommand => !IsProjects && Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
 
@@ -188,33 +213,103 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public string ArgumentsName => $"{ConnectionSentences.ArgumentsLabel} of {Called}, one on each line";
 
     public bool IsCommandChanged => CanEditCommand
-        && (!string.Equals(CommandText.Trim(), Row.Command, StringComparison.Ordinal) || !ConnectionArguments.Parse(ArgumentsText).SequenceEqual(Row.Arguments, StringComparer.Ordinal));
+        && (Form.HasMore || !string.Equals(CommandText.Trim(), Row.Command, StringComparison.Ordinal) || !ConnectionArguments.Parse(ArgumentsText).SequenceEqual(Row.Arguments, StringComparer.Ordinal));
 
     public string SaveCommandName => $"Save the command of {Called}";
 
     public string CancelCommandName => $"Cancel changing the command of {Called}";
 
     [RelayCommand(CanExecute = nameof(IsCommandChanged), AllowConcurrentExecutions = true)]
-    private Task SaveCommandAsync() => _saveCommand.Run(HandOverCommandAsync, (CommandText, ArgumentsText));
+    private Task SaveCommandAsync()
+    {
+        // With nothing changed since, another press is the same one.
+        if (!_saveCommand.IsCompleted && Form.Revision == _pressed)
+        {
+            return _saveCommand;
+        }
+
+        _saveCommand = CheckCommandAsync();
+        _pressed = Form.Revision;
+        return _saveCommand;
+    }
+
+    private Task CheckCommandAsync()
+    {
+        if (CommandText.AsSpan().Trim().IsEmpty)
+        {
+            _page.Say(ConnectionSentences.CommandMissing);
+            return Task.CompletedTask;
+        }
+
+        // Again once an answer has come: the text can be another by then.
+        Task looking = Form.RecogniseAsync(itself: true);
+        return !looking.IsCompleted ? AfterAsync(looking) : Form.IsReady() ? HandOverCommandAsync() : Task.CompletedTask;
+    }
+
+    private async Task AfterAsync(Task looking)
+    {
+        await looking.ConfigureAwait(false);
+        await (await _page.OnUiAsync(CheckCommandAsync).ConfigureAwait(false)).ConfigureAwait(false);
+    }
 
     private Task HandOverCommandAsync()
     {
         string command = CommandText.Trim();
         if (command.Length == 0)
         {
+            // It was a setting and nothing else.
             _page.Say(ConnectionSentences.CommandMissing);
             return Task.CompletedTask;
         }
 
         ConnectionRef connection = Ref;
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(ArgumentsText);
-        (string, string) typed = (CommandText, ArgumentsText);
+        IReadOnlyList<ConnectionNewValue> values = Form.HandOver();
+        int handedOver = _pressed = Form.Revision;
+        return ReplaceCommandAsync(
+            command, arguments, [.. values.Select(value => value.Name)],
+            (settings, version) => settings.SetCommandAsync(version, connection, command, arguments, values, CancellationToken.None),
+            (change, seen) =>
+            {
+                bool untouched = Form.Revision == handedOver;
+                if (change.IsDone)
+                {
+                    Form.Given(values);
+                }
+                else if (untouched && Form.FirstEmpty is { } empty)
+                {
+                    _page.AskFocus(ConnectionsFocus.FormValue, empty, seen);
+                }
+
+                return untouched;
+            },
+            change => ConnectionCommandForm.SaidOfValues(change, values, ConnectionSentences.NotSavedValues));
+    }
+
+    /// <summary>Has the connection run by another command, and once the file has it shows that, unless something else was typed since.</summary>
+    /// <param name="kept">The names of the values that go to the keychain with it.</param>
+    /// <param name="answered">Run with the answer; whether the fields can be given what the file has now.</param>
+    /// <param name="more">What is said after the reason when it wasn't done.</param>
+    private Task ReplaceCommandAsync(
+        string command, IReadOnlyList<string> arguments, IReadOnlyList<string> kept, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Func<ConnectionChange, SeenConnection, bool> answered, Func<ConnectionChange, string> more)
+    {
+        ConnectionRef connection = Ref;
         SeenConnection seen = See();
+        string[] gone = [.. SettingsIn(Row.Command, Row.Arguments).Select(setting => setting.Name).Except(SettingsIn(command, arguments).Select(setting => setting.Name), StringComparer.Ordinal)];
         _handedOver.Add((command, arguments));
-        return _page.ChangeAsync(seen, (settings, version) => settings.SetCommandAsync(version, connection, command, arguments, CancellationToken.None), change =>
+        return _page.ChangeAsync(seen, change, answer =>
         {
             _handedOver.RemoveAt(0);
-            if (!change.IsDone)
+            bool canTake = answered(answer, seen);
+            _page.SayOf(answer, connection, more(answer));
+
+            // The file has it also when only Saffron's own database failed after that.
+            if (answer.IsDone || answer.Version is not null)
+            {
+                OldValueLeft(gone, kept);
+            }
+
+            if (!answer.IsDone)
             {
                 return;
             }
@@ -225,9 +320,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             if (seen.Runs(Row))
             {
                 Row = Row with { Command = command, Arguments = arguments };
+                ShowPlainSettings(Row);
             }
 
-            if ((CommandText, ArgumentsText) == typed)
+            if (canTake)
             {
                 TakeCommand(Row);
                 _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
@@ -237,7 +333,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 // The file was changed and put back while this waited: the fields hold what it had, which nobody typed.
                 TakeCommand(Row);
             }
-        });
+        }, quiet: true);
     }
 
     [RelayCommand]
@@ -248,12 +344,212 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     }
 
     /// <summary>What was typed as its command is let go.</summary>
-    internal void Forget() => TakeCommand(Row);
-
-    private void TakeCommand(ConnectionRow row)
+    internal void Forget()
     {
-        CommandText = row.Command;
-        ArgumentsText = ConnectionArguments.Join(row.Arguments);
+        TakeCommand(Row);
+        _oldGone.Clear();
+        _oldMoved.Clear();
+        ShowOldValue();
+    }
+
+    private void TakeCommand(ConnectionRow row) => Form.Take(row.Command, row.Arguments);
+
+    // --- settings that stand in the command as plain text (issue #86, AC-50 to AC-54)
+
+    /// <summary>Each setting among the arguments, and those in a command that is a whole line.</summary>
+    public ObservableCollection<ConnectionPlainSetting> PlainSettings { get; } = [];
+
+    public bool HasPlainSettings => PlainSettings.Count > 0;
+
+    public string PlainSettingsText => IsProjects ? ConnectionSentences.PlainSettingsOfProject : ConnectionSentences.PlainSettingsText;
+
+    /// <summary>One can be moved, so what a move changes is said.</summary>
+    public bool CanMoveAny => PlainSettings.Any(setting => setting.CanMove);
+
+    public bool CanMoveAll => PlainSettings.Count(setting => setting.CanMove) > 1;
+
+    /// <summary>The saved command is a line, and no program with a space in its path. Told by the engine, for the command that is there.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanShowParts))]
+    public partial bool IsCommandALine { get; private set; }
+
+    public bool CanShowParts => IsCommandALine && CanEditCommand;
+
+    public string MoveAllName => $"{ConnectionSentences.MoveAll}: the settings of {Called}";
+
+    public string ShowPartsName => $"{ConnectionSentences.ShowParts}: the command of {Called}";
+
+    /// <summary>What to do about values that were in the file until the user took them out here; empty when there are none (AC-53).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOldValue))]
+    public partial string OldValue { get; private set; } = string.Empty;
+
+    public bool HasOldValue => OldValue.Length > 0;
+
+    private readonly List<string> _oldMoved = [];
+    private readonly List<string> _oldGone = [];
+    private string? _askedAbout;
+
+    /// <summary>The settings of a command as it is run: with those of its first text when that is a line that is understood.</summary>
+    private static IReadOnlyList<CommandSetting> SettingsIn(string command, IReadOnlyList<string> arguments) => [.. SettingsOfLine(command), .. CommandSettings.In(command, arguments)];
+
+    private static IReadOnlyList<CommandSetting> SettingsOfLine(string command)
+    {
+        IReadOnlyList<CommandWord> words = command.Any(char.IsWhiteSpace) ? CommandLineText.Read(command).Words : [];
+        return words.Count == 0 ? [] : CommandSettings.In(words[0].Text, [.. words.Skip(1).Select(word => word.Text)], quotes: false);
+    }
+
+    private void ShowPlainSettings(ConnectionRow row)
+    {
+        CommandSetting[] found = [.. CommandSettings.In(row.Command, row.Arguments)];
+        List<ConnectionPlainSetting> shown = [.. SettingsOfLine(row.Command).Select(setting => new ConnectionPlainSetting(this, null, setting.Name, ConnectionSentences.SettingInLine))];
+        foreach (CommandSetting setting in found)
+        {
+            string note = !CanEditCommand ? string.Empty
+                : setting.IsRefused ? ConnectionSentences.SettingRefused
+                : row.Values.Any(value => value.Name == setting.Name) ? ConnectionSentences.SettingListed
+                : found.Count(other => other.Name == setting.Name) > 1 ? ConnectionSentences.SettingTwice
+                : string.Empty;
+            shown.Add(new ConnectionPlainSetting(this, CanEditCommand && note.Length == 0 ? new ConnectionSettingPlace(setting.Place, setting.Name) : null, setting.Name, note));
+        }
+
+        Listed.Sync(PlainSettings, shown, (line, now) => line.IsSameAs(now), now => now);
+        OnPropertyChanged(nameof(HasPlainSettings));
+        OnPropertyChanged(nameof(CanMoveAny));
+        OnPropertyChanged(nameof(CanMoveAll));
+        AskWhetherALine(row.Command);
+    }
+
+    private void AskWhetherALine(string command)
+    {
+        if (_askedAbout == command)
+        {
+            return;
+        }
+
+        _askedAbout = command;
+        IsCommandALine = false;
+        if (!command.Any(char.IsWhiteSpace))
+        {
+            return;
+        }
+
+        IConnectionSettings settings = _page.Services.Settings;
+        string asked = ConnectionCommandForm.WithoutSettings(command);
+        _ = Task.Run(async () =>
+        {
+            int length;
+            try
+            {
+                length = await settings.ProgramLengthAsync(asked, CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The page doesn't say it then. Save finds out again.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                Subscription.Faulted?.Invoke(exception);
+                return;
+            }
+
+            await _page.OnUiAsync(() => IsCommandALine = _askedAbout == command && length < command.Length).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>The saved command is looked at as if it had just been pasted.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task ShowPartsAsync()
+    {
+        Task looking = Form.RecogniseAsync(itself: true);
+        await looking.ConfigureAwait(false);
+        await _page.OnUiAsync(() =>
+        {
+            _page.AskFocus(Form.Offers.Count > 0 ? ConnectionsFocus.FormOffer : Form.HasLine ? ConnectionsFocus.FormSplit : ConnectionsFocus.FormCommand, Form.Offers.FirstOrDefault());
+            return true;
+        }).ConfigureAwait(false);
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task MoveAllAsync() => MoveAsync([.. PlainSettings.Select(setting => setting.Place).OfType<ConnectionSettingPlace>()]);
+
+    /// <summary>Hands over where each stands and its name, and no value: the engine reads that from the file.</summary>
+    internal Task MoveAsync(IReadOnlyList<ConnectionSettingPlace> places)
+    {
+        ConnectionRef connection = Ref;
+        CommandSetting[] moved = [.. CommandSettings.In(Row.Command, Row.Arguments).Where(setting => places.Contains(new ConnectionSettingPlace(setting.Place, setting.Name)))];
+        if (moved.Length == 0 || IsHandedOver)
+        {
+            return Task.CompletedTask;
+        }
+
+        bool changing = IsCommandChanged;
+        return ReplaceCommandAsync(
+            Row.Command, CommandSettings.Without(Row.Arguments, moved), [.. moved.Select(setting => setting.Name)],
+            (settings, version) => settings.MoveSettingsAsync(version, connection, places, CancellationToken.None),
+            (change, _) =>
+            {
+                if (change.IsDone)
+                {
+                    _page.Announce(ConnectionSentences.Moved);
+                }
+
+                return !changing && !IsCommandChanged;
+            },
+            _ => string.Empty);
+    }
+
+    /// <summary>A change of the command is on its way: a second press on what it was made for is the same press.</summary>
+    private bool IsHandedOver => _handedOver.Count > 0;
+
+    private void OldValueLeft(IReadOnlyList<string> gone, IReadOnlyList<string> kept)
+    {
+        foreach (string name in gone.Where(name => !_oldGone.Contains(name)))
+        {
+            _oldGone.Add(name);
+            if (kept.Contains(name))
+            {
+                _oldMoved.Add(name);
+            }
+        }
+
+        ShowOldValue();
+    }
+
+    private void ShowOldValue() => OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
+
+    /// <summary>A new value was entered for the name.</summary>
+    private void Replaced(string name)
+    {
+        _oldGone.Remove(name);
+        _oldMoved.Remove(name);
+        ShowOldValue();
+    }
+
+    // --- a program that wasn't found (AC-47, AC-48)
+
+    public bool IsMissingProgram => Row.MissingProgram is not null;
+
+    public bool IsMissingName => Row.MissingProgram is { IsNameOnly: true };
+
+    public bool HasUsualPlace => UsualPlace.Length > 0;
+
+    public string UsualPlace => CanEditCommand ? Row.MissingProgram?.UsualPlace ?? string.Empty : string.Empty;
+
+    public string UseProgramName => $"{ConnectionSentences.UseThisProgram} for {Called}: {UsualPlace}";
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task UseProgramAsync()
+    {
+        string program = UsualPlace;
+        if (program.Length == 0 || IsHandedOver)
+        {
+            return Task.CompletedTask;
+        }
+
+        ConnectionRef connection = Ref;
+        IReadOnlyList<string> arguments = Row.Arguments;
+        bool changing = IsCommandChanged;
+        return ReplaceCommandAsync(
+            program, arguments, [], (settings, version) => settings.SetCommandAsync(version, connection, program, arguments, [], CancellationToken.None), (_, _) => !changing && !IsCommandChanged, _ => string.Empty);
     }
 
     // --- its values
@@ -320,6 +616,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             entry.Answered();
             if (change.IsDone)
             {
+                Replaced(name);
+
                 // Another value typed or handed over since keeps its entry.
                 if (entry.IsSettled)
                 {
@@ -609,6 +907,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         bool changing = IsCommandChanged;
         bool another = !string.Equals(before.Command, row.Command, StringComparison.Ordinal) || !before.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal);
         bool usersOwn = another && _handedOver.Any(command => command.Command == row.Command && command.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal));
+        if (CanStart && !CanStartWith(row) && !opened)
+        {
+            _page.AskFocus(ConnectionsFocus.StartGone);
+        }
+
         Row = row;
         if (another && !usersOwn)
         {
@@ -644,6 +947,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
         Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
         Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
+        ShowPlainSettings(row);
         ShowTools(Math.Max(Tools.Count, ToolsAtOnce));
         Listed.Sync(Agents, row.Agents, (chip, agent) => chip.Agent == agent, agent => new ConnectionAgentChip(this, agent));
         Listed.Sync<ConnectionChip, ConnectionChip>(AgentChips, [.. Agents, _addAgent], ReferenceEquals, chip => chip);
@@ -693,6 +997,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
         ValueEntry?.Clear();
         ValueEntry = null;
+        Form.Leave();
         CloseAgentMenu();
     }
 }

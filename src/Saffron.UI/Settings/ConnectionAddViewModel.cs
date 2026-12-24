@@ -1,72 +1,140 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Connections;
 
 namespace Saffron.UI.Settings;
 
-/// <summary>The Add form (feature 0040, AC-3): a name, the command, and its arguments, one on each line. What was typed stays when it isn't accepted, and while
-/// another connection is looked at; not once the page is left.</summary>
-public sealed partial class ConnectionAddViewModel(ConnectionsViewModel page) : ObservableObject
+/// <summary>The Add form (feature 0040, AC-3; issue #86): a name, the command, its arguments, one on each line, and values for its server. What was typed stays when it
+/// isn't accepted, and while another connection is looked at, but for the values; not once the page is left.</summary>
+public sealed partial class ConnectionAddViewModel : ObservableObject
 {
+    private readonly ConnectionsViewModel _page;
+
+    // The press that runs, and the form's revision as it left it: another press with nothing changed since is the same one.
+    private Task _save = Task.CompletedTask;
+    private int _pressed;
+
+    internal ConnectionAddViewModel(ConnectionsViewModel page)
+    {
+        _page = page;
+        Form = new ConnectionCommandForm(page, () => null, SaveCommand);
+        Form.PropertyChanged += OnFormChanged;
+    }
+
     [ObservableProperty]
     public partial string Name { get; set; } = string.Empty;
 
-    [ObservableProperty]
-    public partial string Command { get; set; } = string.Empty;
+    /// <summary>The command, its arguments and the values.</summary>
+    public ConnectionCommandForm Form { get; }
 
-    [ObservableProperty]
-    public partial string Arguments { get; set; } = string.Empty;
+    public string Command
+    {
+        get => Form.Command;
+        set => Form.Command = value;
+    }
 
-    private Once _save = new();
+    public string Arguments
+    {
+        get => Form.Arguments;
+        set => Form.Arguments = value;
+    }
 
-    private (string Name, string Command, string Arguments) Typed => (Name, Command, Arguments);
+    private void OnFormChanged(object? sender, PropertyChangedEventArgs changed)
+    {
+        if (changed.PropertyName is nameof(Command) or nameof(Arguments))
+        {
+            OnPropertyChanged(changed.PropertyName);
+        }
+    }
+
+    partial void OnNameChanged(string value) => Form.Changed();
 
     /// <summary>The form is on the page anew: what the one before it asked for is not its own.</summary>
-    internal void Opened() => _save = new Once();
+    internal void Opened() => _save = Task.CompletedTask;
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task SaveAsync() => _save.Run(AddAsync, Typed);
+    private Task SaveAsync()
+    {
+        if (!_save.IsCompleted && Form.Revision == _pressed)
+        {
+            return _save;
+        }
+
+        _save = AddAsync();
+        _pressed = Form.Revision;
+        return _save;
+    }
 
     private Task AddAsync()
     {
         string name = Name.Trim();
-        string command = Command.Trim();
-        if (name.Length == 0 || command.Length == 0)
+        if (name.Length == 0 || Command.AsSpan().Trim().IsEmpty)
         {
-            page.Say(name.Length == 0 ? ConnectionSentences.NameMissing : ConnectionSentences.CommandMissing);
+            _page.Say(name.Length == 0 ? ConnectionSentences.NameMissing : ConnectionSentences.CommandMissing);
+            return Task.CompletedTask;
+        }
+
+        // Again once an answer has come: the text can be another by then.
+        Task looking = Form.RecogniseAsync();
+        return !looking.IsCompleted ? AfterAsync(looking) : Form.IsReady() ? HandOverAsync(name) : Task.CompletedTask;
+    }
+
+    private async Task AfterAsync(Task looking)
+    {
+        await looking.ConfigureAwait(false);
+        await (await _page.OnUiAsync(AddAsync).ConfigureAwait(false)).ConfigureAwait(false);
+    }
+
+    private Task HandOverAsync(string name)
+    {
+        string command = Command.Trim();
+        if (command.Length == 0)
+        {
+            // It was a setting and nothing else.
+            _page.Say(ConnectionSentences.CommandMissing);
             return Task.CompletedTask;
         }
 
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(Arguments);
+        IReadOnlyList<ConnectionNewValue> values = Form.HandOver();
         ConnectionRef connection = ConnectionRef.User(name);
-        (string, string, string) handedOver = Typed;
-        SeenConnection seen = page.See();
-        return page.ChangeAsync(seen, (settings, version) => settings.AddAsync(version, name, command, arguments, CancellationToken.None), change =>
+        int handedOver = _pressed = Form.Revision;
+        SeenConnection seen = _page.See();
+        return _page.ChangeAsync(seen, (settings, version) => settings.AddAsync(version, name, command, arguments, values, CancellationToken.None), change =>
         {
             // Another form, or another text in this one, is none of this answer's to close.
-            bool untouched = Typed == handedOver;
-            bool open = page.IsStill(seen);
+            bool untouched = Form.Revision == handedOver;
+            bool open = _page.IsStill(seen);
             if (change.IsDone && untouched)
             {
                 Clear();
                 if (open)
                 {
-                    page.Added(connection);
+                    _page.Added(connection);
                 }
             }
 
-            page.SayOf(change, open ? null : connection);
+            _page.SayOf(change, open ? null : connection, ConnectionCommandForm.SaidOfValues(change, values, ConnectionSentences.NotAdded));
+            if (open && untouched && !change.IsDone && change.Version is null && Form.FirstEmpty is { } empty)
+            {
+                _page.AskFocus(ConnectionsFocus.FormValue, empty);
+            }
         }, quiet: true);
     }
 
     [RelayCommand]
     private void Cancel()
     {
-        page.Say(null);
-        page.CancelAdd();
+        _page.Say(null);
+        _page.CancelAdd();
     }
 
-    internal void Clear() => Name = Command = Arguments = string.Empty;
+    internal void Clear()
+    {
+        Name = string.Empty;
+        Form.Take(string.Empty, []);
+    }
 }
 
 /// <summary>Arguments as the page writes them: one on each line, exactly as it is; a line with nothing on it is none.</summary>

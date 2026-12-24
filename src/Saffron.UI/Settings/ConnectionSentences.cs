@@ -53,7 +53,7 @@ public static class ConnectionSentences
     public const string NameHint = "Lower-case letters, digits and hyphens, at most 32.";
     public const string CommandLabel = "Command";
     public const string ArgumentsLabel = "Arguments";
-    public const string ArgumentsHint = "One on each line, without quotes. Empty lines are left out. Put no key here: it goes under Environment, once this is added.";
+    public const string ArgumentsHint = "One on each line, without quotes. Empty lines are left out. Put no key here: add it as a value below.";
 
     /// <summary>Under the arguments of a connection that is there (DQ-329).</summary>
     public const string ArgumentsHere = "One on each line, without quotes. Put no key here: it goes under Environment.";
@@ -65,6 +65,93 @@ public static class ConnectionSentences
     public const string CancelAdd = "Cancel adding a connection";
     public const string NameMissing = "Enter a name first.";
     public const string CommandMissing = "Enter a command first.";
+
+    // DQ-345: a whole command line in Command (issue #86).
+    public const string LineFound = "This is a whole command line. Saffron needs the program and its arguments apart.";
+    public const string SplitIt = "Split it";
+    public const string PutItBack = "Put it back";
+    public const string SplitName = "Split the command line into the command and its arguments";
+    public const string PutBackName = "Put the command line back as it was typed";
+    public const string LineSplit = "The program is in Command now, and its arguments are in Arguments. Nothing is saved yet.";
+    public const string SplitFirst = "Split the command line first, or put it back and change it.";
+    public const string SplitOrChange = "Split the command line first, or change it.";
+    public const string NotAProgram = "Saffron can't use this command as it is. Enter the program alone and put its arguments under Arguments. If it is one program with a space in its path, that file isn't there: install it first, or write the connection in the file by hand.";
+
+    // DQ-346: a line that isn't understood.
+    public const string LineNotSplit = "Saffron can't split this line.";
+
+    internal static string LineProblem(CommandLineProblem problem, string sign) => problem switch
+    {
+        CommandLineProblem.Sign => $"Saffron can't split this line: it has a sign that only a shell understands: {sign}",
+        CommandLineProblem.Open => "Saffron can't split this line: a quote isn't closed, or it ends in a backslash.",
+        CommandLineProblem.TooLong => "Saffron can't split this line: it is too long.",
+        _ => "Saffron can't split this line: an argument is empty or has a line break. That can be written in the file by hand.",
+    };
+
+    // DQ-347: a setting among the arguments.
+    public const string KeepInKeychain = "Keep it in the keychain";
+    public const string LeaveIt = "Leave it as an argument";
+    public const string TakeItOut = "Take it out";
+    public const string QuotesLeftOut = "The quotes around it are left out.";
+    public const string ChooseFirst = "Choose first what to do with each setting.";
+    public const string SettingsFound = "Something looks like a setting for the server. It was taken out of the text, and waits for your answer.";
+
+    public static string SettingFound(string name) => $"{name} looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain.";
+
+    public static string SettingInFront(string name) => $"{name} looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
+
+    public static string OptionStays(string option) => $"{option}, before it, stays as an argument.";
+
+    // DQ-348: one Saffron gives no value of.
+    public static string RefusedSetting(string name) => $"{name} is a name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. As an argument it is saved in your connections file as plain text. If it is a key, take it out.";
+
+    // DQ-349: values that come with a command.
+    public const string TwoOfOneName = "There are two values of one name. Take one out.";
+    public const string NotAdded = "The connection wasn't added, and no value was kept. Enter the values again.";
+    public const string NotSavedValues = "The command wasn't changed, and no new value was kept. Enter the new values again.";
+    public const string ValueLeft = "Nothing was changed. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the values again.";
+    public const string ValuesEmptied = "The values were emptied when you left the form. Enter them again.";
+    public const string AddFormValueName = "Add a value for the server";
+    public const string ValueHidden = "Its value, hidden";
+
+    // DQ-350: a program that wasn't found.
+    public const string LookedFor = "Looked for:";
+    public const string NameOnlyMissing = "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal.";
+
+    // DQ-351: one that could be used.
+    public const string FoundElsewhere = "There is a program of that name here:";
+    public const string UseThisProgram = "Use this program";
+    public const string UseChangesCommand = "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started.";
+
+    // DQ-352: settings that are in the file already.
+    public const string PlainSettingsText = "These settings are in your connections file as plain text:";
+    public const string PlainSettingsOfProject = "These settings are in the project's file as plain text, where everyone who has the project can read them. Saffron doesn't change that file.";
+    public const string MoveIt = "Move it to the keychain";
+    public const string MoveAll = "Move all of them to the keychain";
+    public const string MoveChangesCommand = "Moving one changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again.";
+    public const string SettingTwice = "It is there twice.";
+    public const string SettingRefused = "Saffron gives a server no value of this name.";
+    public const string SettingInLine = "It is in the command itself.";
+    public const string CommandIsALine = "The saved command is a whole command line.";
+    public const string ShowParts = "Show its parts";
+
+    public const string SettingListed = "There is a value of this name already. To change it, press Replace there.";
+
+    public static string ListedSetting(string name) => $"{name} looks like a setting for the server. {SettingListed} As an argument it is saved in your connections file as plain text.";
+
+    // DQ-353: what was in the file before.
+    public const string Moved = "It is in the keychain now. The page says what to do about its old value.";
+
+    /// <param name="moved">The names whose values are in the keychain now.</param>
+    /// <param name="gone">All that went out of the file.</param>
+    public static string OldValue(IReadOnlyList<string> moved, IReadOnlyList<string> gone)
+    {
+        ArgumentNullException.ThrowIfNull(moved);
+        ArgumentNullException.ThrowIfNull(gone);
+        string first = moved.Count == 0 ? string.Empty : $"{string.Join(", ", moved)} {(moved.Count == 1 ? "is" : "are")} in the keychain now. ";
+        string whose = moved.Count == 0 ? $"The old value of {string.Join(", ", gone)}" : moved.Count == 1 && gone.Count == 1 ? "Its old value" : $"The old value of {string.Join(", ", gone)}";
+        return $"{first}{whose} was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it. Make a new one at the service it is for, turn the old one off there, and enter the new one here.";
+    }
 
     // DQ-320: start, restart, remove, and what each cuts off.
     public const string Start = "Start";

@@ -1038,7 +1038,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
             await RunAsync(Turn(("c1", Find, "{}")));
         }
 
-        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", ["-v"], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", ["-v"], [], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
 
         await AsksAsync(NotSeen);
         await AsksAsync(null);
@@ -1060,7 +1060,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         {
             await _servers.Waiting.Task.WaitAsync(Patience.Limit, Token);
             ConnectionChange made = await PageAsync((page, version, notes) => change == "allow"
-                ? page.SetToolAsync(version, notes, "find", ConnectionSwitch.Allow, "definition", Token) : page.SetCommandAsync(version, notes, "/opt/other", [], Token));
+                ? page.SetToolAsync(version, notes, "find", ConnectionSwitch.Allow, "definition", Token) : page.SetCommandAsync(version, notes, "/opt/other", [], [], Token));
             made.Outcome.ShouldBe(ConnectionChangeOutcome.Done);
             _servers.Hold.SetResult();
             _servers.Hold = null;
@@ -1081,7 +1081,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         List<KeptConnectionDefinition> put = [];
         await using (ThreadView card = await WaitingAsync(Turn(("c1", Find, "{}"))))
         {
-            await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", [], Token));
+            await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "/opt/other", [], [], Token));
             _store!.BeforeWrite = command => put.AddRange(command.Ops.OfType<KeepConnectionDefinition>().Select(keep => keep.Kept));
             await AnswerAsync(card, ApprovalAnswer.AlwaysAllow);
             await card.WaitForStateAsync(ThreadState.Done);
@@ -1147,7 +1147,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await RunAsync(Turn(("c1", Find, "{}")));
         List<string> before = _fixture.Column("SELECT runs_as || definition || description || schema FROM connection_definition");
 
-        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "./not a command", [], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await PageAsync((page, version, notes) => page.SetCommandAsync(version, notes, "./not a command", [], [], Token))).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
 
         _fixture.Column("SELECT runs_as || definition || description || schema FROM connection_definition").ShouldBe(before);
         await AsksAsync(null);

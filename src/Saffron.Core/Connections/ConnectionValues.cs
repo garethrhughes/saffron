@@ -222,7 +222,8 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     /// Deletes a value. From the first moment it is given to nothing; it is off the list only once the keychain has let it go. One that is not on
     /// the list is gone already.
     /// </summary>
-    public Task<SecretStoreProblem> DeleteAsync(ConnectionRef connection, string name, CancellationToken cancellationToken) => AloneAsync(
+    /// <param name="prompt"><see cref="SecretPrompt.Never"/> for what the user didn't just press for.</param>
+    public Task<SecretStoreProblem> DeleteAsync(ConnectionRef connection, string name, CancellationToken cancellationToken, SecretPrompt prompt = SecretPrompt.Allowed) => AloneAsync(
         async () =>
         {
             SecretKey key = KeyOf(connection, name);
@@ -232,7 +233,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             }
 
             await WriteAsync(kept with { Owed = true }).ConfigureAwait(false);
-            SecretStoreProblem problem = await secrets.DeleteAsync(key, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
+            SecretStoreProblem problem = await secrets.DeleteAsync(key, prompt, cancellationToken).ConfigureAwait(false);
             if (problem == SecretStoreProblem.None)
             {
                 await DropAsync(key).ConfigureAwait(false);

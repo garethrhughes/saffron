@@ -48,6 +48,9 @@ public sealed class InMemorySecretStore : ISecretStore
     /// <summary>Called once a value is stored, before the call returns: a test can act at the moment the keychain has taken it.</summary>
     public Action? AfterSet { get; set; }
 
+    /// <summary>What a value that is stored is answered with, in place of success, and whether the keychain has it all the same; null to take it.</summary>
+    public Func<SecretKey, (SecretStoreProblem Problem, bool HasIt)?>? AnswerSet { get; set; }
+
     /// <summary>Called once a value is removed, before the call returns: a test can act at the moment the keychain has let it go.</summary>
     public Action? AfterDelete { get; set; }
 
@@ -128,9 +131,20 @@ public sealed class InMemorySecretStore : ISecretStore
                 return Task.FromResult(problem);
             }
 
+            (SecretStoreProblem Problem, bool HasIt)? answer = AnswerSet?.Invoke(key);
+            if (answer is { HasIt: false })
+            {
+                return Task.FromResult(answer.Value.Problem);
+            }
+
             Labels.Add(label);
             _items[key] = value.Reveal();
             AfterSet?.Invoke();
+            if (answer is not null)
+            {
+                return Task.FromResult(answer.Value.Problem);
+            }
+
             return Task.FromResult(SecretStoreProblem.None);
         }
     }

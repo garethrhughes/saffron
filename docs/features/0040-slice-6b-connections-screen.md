@@ -5,7 +5,7 @@
 The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below). Stream C as built: infosec APPROVED WITH EXCEPTION (at `2837056b`), code review PASS WITH COMMENTS (at `32f12ac1`), both of 2026-12-24.
 **Proven live by the owner (2026-12-24, on 0.1.0+202612240531):** Squirrel Notes added on the screen as a local server, given to an agent, and used in a Scratchpad thread with a real model; Saffron asked before each tool call. That is what the slice ends with. The Add form was hard to fill in from a pasted command line (issue #86).
 **Not proven:** a real keychain's prompt (not reported either way); a project's own file with a real server; a real screen reader; the desktop's own program opening the file; Windows and macOS, where the app has no Connections page yet.
-**Then:** [the Add form, issue #86](#the-add-form-issue-86), planned 2026-12-24.
+**Then:** [the Add form, issue #86](#the-add-form-issue-86), built 2026-12-24.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -403,7 +403,7 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 ## The Add form, issue #86
 
-2026-12-24. In build. Infosec read the criteria at `74f6a2be` (REQUIRES CHANGES in the text: 5 Medium, 8 Low, no exception); all are taken in below. From the owner's first use of the page: a whole command line pasted into Command, then `NAME=value` settings, a key among them, typed into Arguments and saved as plain text.
+2026-12-24. Built. Infosec read the criteria at `74f6a2be` (REQUIRES CHANGES in the text: 5 Medium, 8 Low, no exception); all are taken in below. From the owner's first use of the page: a whole command line pasted into Command, then `NAME=value` settings, a key among them, typed into Arguments and saved as plain text.
 
 **Words used here.** A *setting* is a word `NAME=value` whose name has the form of a value's name and whose value isn't empty. Its name can be a *refused* one ([Refused names](#refused-names)): `UV_PUBLISH_TOKEN` and `GIT_TOKEN` are, and carry keys all the same. A *plain setting* is one that stands in a command or its arguments.
 
@@ -482,14 +482,14 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 
 | | |
 |---|---|
-| DQ-345 | "This is a whole command line. Saffron needs the program and its arguments apart." · Split it · Put it back · "Split the command line first, or put it back and change it." · "Saffron can't use this as it is. Enter the program alone and put its arguments under Arguments. If it is one program with a space in its path, that file isn't there: install it first, or write the connection in the file by hand." |
-| DQ-346 | "Saffron can't split this line: it has a sign that only a shell understands:" and the sign · "…: a quote isn't closed." · "…: an argument is empty or has a line break. That can be written in the file by hand." |
-| DQ-347 | "TOKEN looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain." · Keep it in the keychain · Leave it as an argument · Take it out · "The quotes around it are left out." · "-e, before it, stays as an argument." · "Choose first what to do with each setting." |
+| DQ-345 | "This is a whole command line. Saffron needs the program and its arguments apart." · Split it · Put it back · "Split the command line first, or put it back and change it." or, when nothing was taken out of it, "Split the command line first, or change it." · "Saffron can't use this command as it is. Enter the program alone and put its arguments under Arguments. If it is one program with a space in its path, that file isn't there: install it first, or write the connection in the file by hand." |
+| DQ-346 | "Saffron can't split this line: it has a sign that only a shell understands:" and the sign · "…: a quote isn't closed, or it ends in a backslash." · "…: it is too long." · "…: an argument is empty or has a line break. That can be written in the file by hand." |
+| DQ-347 | "TOKEN looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain." · before a program: "TOKEN looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it." · Keep it in the keychain · Leave it as an argument · Take it out · "The quotes around it are left out." · "-e, before it, stays as an argument." · "Choose first what to do with each setting." |
 | DQ-348 | "UV_PUBLISH_TOKEN is a name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. As an argument it is saved in your connections file as plain text. If it is a key, take it out." |
-| DQ-349 | "The connection wasn't added, and no value was kept. Enter the values again." · "The connection wasn't added. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses." · "There are two values of one name. Take one out." · "The values were emptied when you left the form. Enter them again." |
+| DQ-349 | "The connection wasn't added, and no value was kept. Enter the values again." · for a command that is changed "The command wasn't changed, and no new value was kept. Enter the new values again." · "Nothing was changed. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the values again." · "There are two values of one name. Take one out." · "The values were emptied when you left the form. Enter them again." |
 | DQ-350 | "Looked for:" and the command · "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal." |
 | DQ-351 | "There is a program of that name here:" and its path · Use this program · "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started." |
-| DQ-352 | "These settings are in your connections file as plain text:" · Move it to the keychain · Move all of them to the keychain · "This changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again." · "There is a value of this name already. To change it, press Replace there." · "It is there twice." · "Saffron gives a server no value of this name." · "The saved command is a whole command line." · Show its parts · for a project: "These settings are in the project's file as plain text, where everyone who has the project can read them. Saffron doesn't change that file." |
+| DQ-352 | "These settings are in your connections file as plain text:" · Move it to the keychain · Move all of them to the keychain · "Moving one changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again." · "There is a value of this name already. To change it, press Replace there." · "It is there twice." · "Saffron gives a server no value of this name." · "It is in the command itself." · "The saved command is a whole command line." · Show its parts · for a project: "These settings are in the project's file as plain text, where everyone who has the project can read them. Saffron doesn't change that file." |
 | DQ-353 | "TOKEN is in the keychain now. Its old value was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it. Make a new one at the service it is for, turn the old one off there, and enter the new one here." Without its first sentence when it wasn't moved. |
 
 ### Decided here
@@ -518,6 +518,14 @@ a name the connection has already, given straight to the engine; a keychain that
 the drive pastes `npx`-like lines and a key at both sizes, looks for the key in the accessible tree, and tries undo and redo in both fields. (Tried in GTK 4.22 alone first: setting the text from code clears the history of both an `Entry` and a `TextView`.)
 
 **Privacy.** The screening stays as it is. PIA [0007](../privacy/0007-connections.md) gets, with the build, that a value can be entered in the Add form, that a plain setting stays in `connections.yml` when the user leaves it there, and that other accounts on the computer can normally see such an argument while the server runs.
+
+### As built
+
+- **Undo.** In the app itself, undo and redo bring nothing back in either field, after a typed line and after a paste (the drive's `form` scenario). GTK forgets a field's history when its text is set from code, so undo stays on.
+- **Leaving a field** is told by the platform's own correction: the GTK backend raises MAUI's `Unfocused` for no view (`TextFieldSaysNoFocusLost`). Only these fields ask for it.
+- **The parts of a line** are where Command and Arguments are, under both fields. At the minimum window the answers to a setting stand one under the other.
+- **After a move or a changed command** the keyboard goes to Start, and to Remove when Start goes dead because other values wait.
+- **A move, or Use this program, while something else is typed in the fields** leaves what was typed. A setting that was just moved and stands in that text still is asked about at Save, so it doesn't go back into the file unseen.
 
 ### Answered before the build
 

@@ -262,6 +262,17 @@ public sealed partial class Gtk4Shell
             case Fixtures.ConnectionsAdding:
                 connections.OpenAddCommand.Execute(null);
                 break;
+            case Fixtures.ConnectionsLine:
+                connections.OpenAddCommand.Execute(null);
+                connections.Add.Name = "embeddings";
+                connections.Add.Command = Fixtures.PastedLine;
+                break;
+            case Fixtures.ConnectionsSetting:
+                connections.OpenAddCommand.Execute(null);
+                connections.Add.Name = "embeddings";
+                connections.Add.Command = "npx";
+                connections.Add.Arguments = Fixtures.PastedSettings;
+                break;
             case Fixtures.ConnectionsQuestion or Fixtures.ConnectionsQuestionUnclear or Fixtures.ConnectionsQuestionChanged:
                 connections.Groups[1].FileRows[0].SelectCommand.Execute(null);
                 break;

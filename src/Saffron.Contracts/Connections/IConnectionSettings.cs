@@ -24,7 +24,18 @@ public interface IConnectionSettings
     /// for the server: the state says how it goes. No agent has the connection until <see cref="SetAgentAsync"/>.
     /// </summary>
     /// <param name="version">Of the user's own group.</param>
-    Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+    /// <param name="values">
+    /// What its server is given from its first start on (issue #86, AC-44, AC-45). Each is in the keychain before the connection is in the file, where only
+    /// its name goes. May show the keychain's prompt, once. All or nothing: when one can't be kept, or the file isn't written, those kept go again
+    /// (<see cref="ConnectionChange.LeavesValue"/>), and nothing is added or started.
+    /// </param>
+    Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// How much of the beginning of <paramref name="text"/> is the path of a file that is there (issue #86, AC-33): the longest that ends at a space, a tab or its
+    /// end. 0 when none is, or it doesn't begin with a '/'. The text is not logged, and has no setting in it: the page takes those out first.
+    /// </summary>
+    Task<int> ProgramLengthAsync(string text, CancellationToken cancellationToken);
 
     /// <summary>
     /// Start and Restart: ends the server if one runs, and starts it. Returns once the old one is gone, without waiting for the new one. With
@@ -52,7 +63,15 @@ public interface IConnectionSettings
     /// asks once before that counts again, the values wait for <see cref="UseKeptValuesAsync"/> or new ones, and a project's folder has to be
     /// allowed again. The server takes no further call and ends when none runs; none is started. Only while <see cref="ConnectionRow.CanEditCommand"/>.
     /// </summary>
-    Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+    /// <param name="values">Of names it doesn't list yet, for the new command: as for <see cref="AddAsync"/>, but for the start.</param>
+    Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Takes settings out of the arguments of a connection of the user's and keeps their values in the keychain, under their names (issue #86, AC-51). The
+    /// values are read from the file here: none is handed over. As for any changed command, the values it has already wait for <see cref="UseKeptValuesAsync"/>, a
+    /// tool on Allow asks once, and a project's folder has to be allowed again. All or nothing, as for <see cref="AddAsync"/>. None is started.
+    /// </summary>
+    Task<ConnectionChange> MoveSettingsAsync(string version, ConnectionRef connection, IReadOnlyList<ConnectionSettingPlace> settings, CancellationToken cancellationToken);
 
     /// <summary>Gives the connection to an agent, or takes it away. It counts from the next call, in running threads too.</summary>
     Task<ConnectionChange> SetAgentAsync(string version, ConnectionRef connection, ConnectionAgentRef agent, bool given, CancellationToken cancellationToken);
@@ -105,6 +124,20 @@ public sealed record ConnectionRef(string? ProjectId, string Id)
 
     /// <summary>Nothing of the user's.</summary>
     public override string ToString() => nameof(ConnectionRef);
+}
+
+/// <summary>A value that goes to the keychain together with a connection's command.</summary>
+/// <param name="Name">By the rule for one (<see cref="ConnectionValueNames"/>), and not listed by the connection yet.</param>
+public sealed record ConnectionNewValue(string Name, SecretText Value)
+{
+    public override string ToString() => nameof(ConnectionNewValue);
+}
+
+/// <summary>A setting among a connection's arguments, as <see cref="CommandSettings"/> found it.</summary>
+/// <param name="Argument"><see cref="CommandSetting.Place"/>.</param>
+public sealed record ConnectionSettingPlace(int Argument, string Name)
+{
+    public override string ToString() => nameof(ConnectionSettingPlace);
 }
 
 /// <param name="Groups">The user's own first, always there; then one for each project with a file.</param>
@@ -176,6 +209,9 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
     /// <summary>The code of <see cref="Problem"/>.</summary>
     public string? ProblemCode { get; init; }
 
+    /// <summary>For a connection whose program wasn't found: what was looked for, and what could be used in its place. Null for any other.</summary>
+    public ConnectionMissingProgram? MissingProgram { get; init; }
+
     /// <summary>
     /// <see cref="Command"/> and <see cref="Arguments"/> are the file's own text, with nothing hidden in them, so what the user makes of them can be given
     /// to <see cref="IConnectionSettings.SetCommandAsync"/>. When false they are changed in the file.
@@ -207,6 +243,16 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
 
     /// <summary>The folders the user allowed.</summary>
     public IReadOnlyList<ConnectionFolder> AllowedFolders { get; init; } = [];
+}
+
+/// <param name="IsNameOnly">It was looked for in the folders of the <c>PATH</c> Saffron was started with.</param>
+/// <param name="UsualPlace">
+/// The full path of a program of that name in one of the folders under the user's home where version managers put them (issue #86, AC-48): to be made the command
+/// if the user says so. Nothing was run to find it. Null when there is none, or agents could change it.
+/// </param>
+public sealed record ConnectionMissingProgram(bool IsNameOnly, string? UsualPlace)
+{
+    public override string ToString() => nameof(ConnectionMissingProgram);
 }
 
 /// <summary>What the user set a connection's tool to (feature 0039, "The file"). <see cref="Ask"/> is the default, whatever the server says (ADR 0083, point 3).</summary>
@@ -329,6 +375,9 @@ public sealed record ConnectionChange(ConnectionChangeOutcome Outcome, string? R
     /// put nothing in the file, and the version the page has is still the one to give.
     /// </summary>
     public string? Version { get; init; }
+
+    /// <summary>A value of a change that wasn't made is in the keychain still, as it couldn't be deleted again: it is in <see cref="ConnectionsState.Leftovers"/>.</summary>
+    public bool LeavesValue { get; init; }
 
     /// <summary>For <see cref="ConnectionChangeOutcome.FileHasProblem"/>, the line, counted from 1.</summary>
     public int? Line { get; init; }

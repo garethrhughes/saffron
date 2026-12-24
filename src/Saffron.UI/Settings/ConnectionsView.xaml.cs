@@ -11,6 +11,8 @@ public sealed partial class ConnectionsView : ContentView
     public ConnectionsView()
     {
         InitializeComponent();
+        KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
+        KeyboardFocus.SetLeft(ArgumentsBox, OnFormFieldLeft);
         SizeChanged += (_, _) => FitContent();
     }
 
@@ -34,12 +36,38 @@ public sealed partial class ConnectionsView : ContentView
 
     private static void OnAnnounced(string text) => ScreenReader.Announce(text);
 
+    /// <summary>What was typed there is looked at once the field is left (issue #86, AC-32).</summary>
+    private void OnFormFieldLeft()
+    {
+        if (_connections is { IsAdding: true } page)
+        {
+            page.Add.Form.LookSoon();
+        }
+    }
+
     // Once the bindings have drawn what the focus goes to.
     private void OnFocusAsked(ConnectionsFocus focus, object? item)
     {
         if (focus == ConnectionsFocus.ValueField)
         {
             DetailView.BringEntry();
+        }
+
+        if (focus is ConnectionsFocus.FormShown or ConnectionsFocus.FormOffer or ConnectionsFocus.FormValue)
+        {
+            if (_connections is { IsAdding: true })
+            {
+                AddPage.Bring(FormView, Metrics.Connections.NoticeGap);
+            }
+            else
+            {
+                DetailView.BringForm();
+            }
+        }
+
+        if (focus == ConnectionsFocus.FormShown)
+        {
+            return;
         }
 
         // At once, while what is about to go still has the keyboard.
@@ -58,6 +86,12 @@ public sealed partial class ConnectionsView : ContentView
         if (focus == ConnectionsFocus.Replaced)
         {
             AfterReplaced((string)item!)?.Focus();
+            return;
+        }
+
+        if (focus == ConnectionsFocus.StartGone)
+        {
+            DetailView.LeaveStart();
             return;
         }
 
@@ -94,10 +128,13 @@ public sealed partial class ConnectionsView : ContentView
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
         ConnectionsFocus.AddForm => NameBox,
+        ConnectionsFocus.FormCommand when _connections is { IsAdding: true } => CommandBox,
+        ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
+        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.AddButton => AddOrFirst,
         ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
-        _ => DetailView.TargetOf(focus, item as string) ?? AddButton,
+        _ => DetailView.TargetOf(focus, item) ?? AddButton,
     };
 
     // Add is dead while the file has a mistake; the list isn't.

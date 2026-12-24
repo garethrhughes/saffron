@@ -21,7 +21,7 @@ public static partial class ConnectionsFile
     public const int MaxArgumentLength = 8192;
     public const int MaxTools = 500;
     public const int MaxAgents = 200;
-    public const int MaxEnvironmentNames = 64;
+    public const int MaxEnvironmentNames = ConnectionValueNames.MostOfAConnection;
     public const int MaxProjectFolders = 64;
 
     private const int ShownLength = 64;
@@ -35,9 +35,6 @@ public static partial class ConnectionsFile
     private const string AssistantName = "assistant";
     private const string SaffronPrefix = "saffron:";
     private const string HomePrefix = "home:";
-
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]{0,127}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex EnvironmentName();
 
     public static ConnectionsRead Parse(IYamlReader reader, string text) => Parse(reader, text, ofProject: false);
 
@@ -266,7 +263,7 @@ public static partial class ConnectionsFile
 
     /// <summary>Why <paramref name="name"/> can't be a value's, without repeating it; null when it can.</summary>
     internal static string? WhyNotAName(string name) =>
-        !EnvironmentName().IsMatch(name) ? "lists the names of values, never the values: letters, digits and underscores."
+        !ConnectionValueNames.HasForm(name) ? "lists the names of values, never the values: letters, digits and underscores."
         : ConnectionValueNames.IsRefused(name) ? "lists a name that can change how programs load or whom they talk to. Saffron gives a server no value of that name."
         : null;
 

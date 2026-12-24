@@ -152,10 +152,62 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
         }
     }
 
-    public Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
-        ChangeAsync($"add {version} {id} {command} [{string.Join('|', arguments)}]", version, users => users with
+    /// <summary>The values handed over with a command, of every such press.</summary>
+    public List<ConnectionNewValue> Given { get; } = [];
+
+    /// <summary>The files that are there, for <see cref="ProgramLengthAsync"/>.</summary>
+    public HashSet<string> Programs { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>What <see cref="ProgramLengthAsync"/> was asked about, in order.</summary>
+    public IReadOnlyList<string> AskedForPrograms
+    {
+        get
         {
-            Connections = [.. users.Connections, new ConnectionRow(ConnectionRef.User(id), command, arguments, ConnectionRunState.Starting) { CanEditCommand = true }],
+            lock (_gate)
+            {
+                return [.. _askedForPrograms];
+            }
+        }
+    }
+
+    private readonly List<string> _askedForPrograms = [];
+
+    /// <summary>When set, <see cref="ProgramLengthAsync"/> answers once it is done.</summary>
+    public Task? HoldProgramLength { get; set; }
+
+    public async Task<int> ProgramLengthAsync(string text, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _askedForPrograms.Add(text);
+        }
+
+        if (HoldProgramLength is { } hold)
+        {
+            await hold.ConfigureAwait(false);
+        }
+
+        return Programs.Where(program => text.StartsWith(program, StringComparison.Ordinal) && (text.Length == program.Length || text[program.Length] is ' ' or '\t')).Select(program => program.Length).DefaultIfEmpty().Max();
+    }
+
+    private string NamesOf(IReadOnlyList<ConnectionNewValue> values)
+    {
+        lock (_gate)
+        {
+            Given.AddRange(values);
+        }
+
+        return values.Count == 0 ? string.Empty : $" given {string.Join(',', values.Select(value => value.Name))}";
+    }
+
+    public Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken) =>
+        ChangeAsync($"add {version} {id} {command} [{string.Join('|', arguments)}]{NamesOf(values)}", version, users => users with
+        {
+            Connections =
+            [
+                .. users.Connections,
+                new ConnectionRow(ConnectionRef.User(id), command, arguments, ConnectionRunState.Starting) { CanEditCommand = true, Values = [.. values.Select(value => new ConnectionValueRow(value.Name, ConnectionValueState.Kept))] },
+            ],
         });
 
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
@@ -173,15 +225,31 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
         }), project: connection.ProjectId);
     }
 
-    public Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
-        ChangeAsync($"command {version} {connection.Id} {command} [{string.Join('|', arguments)}]", version, users => Map(users, connection, row => row with
+    public Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            $"command {version} {connection.Id} {command} [{string.Join('|', arguments)}]{NamesOf(values)}", version,
+            users => Map(users, connection, row => Replaced(row, command, arguments, values.Select(value => value.Name))), project: connection.ProjectId);
+
+    public Task<ConnectionChange> MoveSettingsAsync(string version, ConnectionRef connection, IReadOnlyList<ConnectionSettingPlace> settings, CancellationToken cancellationToken) =>
+        ChangeAsync($"move {version} {connection.Id} {string.Join(',', settings.Select(setting => $"{setting.Argument}:{setting.Name}"))}", version, users => Map(users, connection, row =>
         {
-            Command = command,
-            Arguments = arguments,
-            State = ConnectionRunState.NotRunning,
-            AllowedFolders = [],
-            Values = [.. row.Values.Select(value => value.State == ConnectionValueState.Kept ? value with { State = ConnectionValueState.ForAnotherCommand } : value)],
+            CommandSetting[] found = [.. CommandSettings.In(row.Command, row.Arguments).Where(each => settings.Contains(new ConnectionSettingPlace(each.Place, each.Name)))];
+            return Replaced(row, row.Command, CommandSettings.Without(row.Arguments, found), found.Select(setting => setting.Name));
         }), project: connection.ProjectId);
+
+    private static ConnectionRow Replaced(ConnectionRow row, string command, IReadOnlyList<string> arguments, IEnumerable<string> given) => row with
+    {
+        Command = command,
+        Arguments = arguments,
+        State = ConnectionRunState.NotRunning,
+        MissingProgram = null,
+        AllowedFolders = [],
+        Values =
+        [
+            .. row.Values.Select(value => value.State == ConnectionValueState.Kept ? value with { State = ConnectionValueState.ForAnotherCommand } : value),
+            .. given.Select(name => new ConnectionValueRow(name, ConnectionValueState.Kept)),
+        ],
+    };
 
     public Task<ConnectionChange> SetAgentAsync(string version, ConnectionRef connection, ConnectionAgentRef agent, bool given, CancellationToken cancellationToken) =>
         ChangeAsync($"agent {version} {connection.Id} {agent.Root}:{agent.Name} {(given ? "give" : "take")}", version, users => Map(users, connection, row => row with

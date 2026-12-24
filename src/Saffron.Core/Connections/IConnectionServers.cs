@@ -23,6 +23,12 @@ public interface IConnectionServers : IAsyncDisposable
     string? WhereIs(string command);
 
     /// <summary>
+    /// The full path of a program named <paramref name="command"/> in a folder under the user's home where version managers put them (issue #86, AC-48): the first
+    /// one that can be run and that agents can't change. The folders are fixed, and are no part of what a start looks in. Runs nothing. Null when there is none.
+    /// </summary>
+    string? UsualPlaceOf(string command);
+
+    /// <summary>
     /// The tools of each of <paramref name="connections"/>, in that order. The file is read again, the servers not running are started, and each is
     /// asked for its tools, side by side, for at most <see cref="ConnectionLimits.Offer"/>. A connection that cannot be used has a
     /// <see cref="ConnectionOffer.Problem"/> and no tool; nothing is thrown for it.
@@ -320,6 +326,8 @@ public sealed class UnavailableConnectionServers : IConnectionServers
     public bool CanRun => false;
 
     public string? WhereIs(string command) => null;
+
+    public string? UsualPlaceOf(string command) => null;
 
     public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {

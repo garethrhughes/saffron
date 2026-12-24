@@ -24,7 +24,8 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, double, bool> EditorNaturalHeight,
     Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null,
     Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null,
-    Func<BindableObject, bool>? FinishesShortScrolls = null);
+    Func<BindableObject, bool>? FinishesShortScrolls = null,
+    Action<BindableObject>? TextFieldLeft = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -81,6 +82,12 @@ public static class Gtk4Backend
         {
             ScrollIsClampedBeforeTheExtentArrives.Register(marked); // feature 0027: a scroll asked for before GTK has the new extent stops short
         }
+
+        if (controls.TextFieldLeft is { } left)
+        {
+            TextFieldSaysNoFocusLost.Register(left); // issue #86: nothing raises Unfocused
+        }
+
         return builder;
     }
 }
