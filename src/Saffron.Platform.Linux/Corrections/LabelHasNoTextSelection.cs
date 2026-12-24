@@ -1,4 +1,6 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 
 namespace Saffron.Platform.Linux.Corrections;
@@ -8,14 +10,91 @@ namespace Saffron.Platform.Linux.Corrections;
 /// handler for the UI's selectable label type, and it turns native selection on. Not a backend bug: it stays
 /// until MAUI has a selectable label. GTK selects a selectable label's whole text when Tab reaches it, and the time and memory that takes
 /// grow with the square of its lines (2026-12-23, GTK 4.22: 2,000 lines 0.6 s and 0.1 GB; 8,000 lines 3.6 s and 1.9 GB, at each stop and
-/// frame), so a label in the style class <c>no-selection</c> is not selectable, and no stop.
+/// frame), so a label in the style class <c>no-selection</c> is not selectable, and no stop. One in the class <c>no-stop</c> (a cell of a reply's
+/// table, feature 0041) is selectable and no stop either: it can take the focus, which copying needs, only from a press on it until the focus leaves.
+/// The backend also aligns a label's text as one block, so the lines of a wrapped one stay at the left of it: each line follows the alignment here.
 /// </summary>
 public sealed class SelectableLabelHandler : LabelHandler
 {
     /// <summary>Saffron.UI's <c>ControlClasses.NoSelection</c>; this project does not see Saffron.UI.</summary>
     public const string NoSelectionClass = "no-selection";
 
-    public static void Register() => Mapper.AppendToMapping(nameof(Label.Text), (handler, label) =>
+    /// <summary>Saffron.UI's <c>ControlClasses.NoStop</c>.</summary>
+    public const string NoStopClass = "no-stop";
+
+    // A key of its own: the mapper runs it when the handler is given its view, and never for a property.
+    private const string NoStopKey = "SaffronNoStop";
+
+    private static readonly OncePerInstance<Gtk.Widget> Passed = new();
+
+    public static void Register()
+    {
+        Mapper.AppendToMapping(NoStopKey, (handler, label) =>
+        {
+            if (handler is SelectableLabelHandler && label is Label { StyleClass: { } classes } && classes.Contains(NoStopClass))
+            {
+                PassBy(handler.PlatformView);
+            }
+        });
+        Mapper.AppendToMapping(nameof(Label.HorizontalTextAlignment), (handler, label) =>
+        {
+            if (handler is SelectableLabelHandler)
+            {
+                handler.PlatformView?.SetJustify(JustifyOf(label.HorizontalTextAlignment));
+            }
+        });
+        RegisterSelection();
+    }
+
+    internal static Gtk.Justification JustifyOf(TextAlignment alignment) => alignment switch
+    {
+        TextAlignment.Center => Gtk.Justification.Center,
+        TextAlignment.End => Gtk.Justification.Right,
+        _ => Gtk.Justification.Left,
+    };
+
+    /// <summary>
+    /// GTK measures a label that wraps by first wrapping it as narrow as it can be, a character to a line, and that several times over: half a second for a
+    /// long table's cells. A cell is as large as Pango's own layout of it at the width asked for; nobody asks how narrow it could be.
+    /// </summary>
+    public override Size GetDesiredSize(double widthConstraint, double heightConstraint)
+    {
+        if (PlatformView?.GetLayout().Copy() is not { } layout || VirtualView is not Label { StyleClass: { } classes } || !classes.Contains(NoStopClass))
+        {
+            return base.GetDesiredSize(widthConstraint, heightConstraint);
+        }
+
+        using (layout)
+        {
+            layout.SetWidth(PlatformView.GetWrap() && !double.IsInfinity(widthConstraint) ? (int)(widthConstraint * Pango.Constants.SCALE) : -1);
+            layout.GetPixelSize(out int width, out int height);
+            return new Size(width, height);
+        }
+    }
+
+    /// <summary>
+    /// Keeps Tab from <paramref name="native"/> and what is in it, a label or a scroller, until it is pressed. Not by <c>focusable</c>: GTK's selectable label
+    /// and its scroller answer Tab all the same, take no focus, and the keyboard is stuck before them.
+    /// </summary>
+    internal static void PassBy(Gtk.Widget? native)
+    {
+        if (native is null || !Passed.TryClaim(native))
+        {
+            return;
+        }
+
+        native.SetCanFocus(false);
+        Gtk.GestureClick press = Gtk.GestureClick.New();
+        press.SetButton(0);
+        press.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        press.OnPressed += (sender, _) => sender.GetWidget()?.SetCanFocus(true);
+        native.AddController(press);
+        Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
+        focus.OnLeave += (sender, _) => sender.GetWidget()?.SetCanFocus(false);
+        native.AddController(focus);
+    }
+
+    private static void RegisterSelection() => Mapper.AppendToMapping(nameof(Label.Text), (handler, label) =>
     {
         if (handler is SelectableLabelHandler)
         {

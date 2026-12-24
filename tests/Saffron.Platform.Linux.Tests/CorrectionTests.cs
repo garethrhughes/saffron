@@ -133,4 +133,16 @@ public sealed class CorrectionTests
 
         markup.ShouldBe("upright <span style=\"italic\">slanted</span>");
     }
+
+    [Fact]
+    public void A_struck_through_span_is_marked_so() =>
+        SpanMarkupUsesAliasAndPoints.BuildMarkup([new SpanText("old ", Strikethrough: true), new SpanText("new")], new Dictionary<string, PangoFont>())
+            .ShouldBe("<span strikethrough=\"true\">old </span>new");
+
+    [Theory]
+    [InlineData(Microsoft.Maui.TextAlignment.Start, Gtk.Justification.Left)]
+    [InlineData(Microsoft.Maui.TextAlignment.Center, Gtk.Justification.Center)]
+    [InlineData(Microsoft.Maui.TextAlignment.End, Gtk.Justification.Right)]
+    public void Each_line_of_a_wrapped_label_follows_its_alignment(Microsoft.Maui.TextAlignment alignment, Gtk.Justification justification) =>
+        SelectableLabelHandler.JustifyOf(alignment).ShouldBe(justification);
 }

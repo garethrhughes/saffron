@@ -127,7 +127,7 @@ public static partial class Fixtures
     public static IReadOnlyList<string> Names { get; } =
     [
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
-        Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
+        Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLong, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
         WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
@@ -177,6 +177,10 @@ public static partial class Fixtures
             UsageLimit => Failed(time, ProviderConnection.Connected, SendBlock.None, new RunErrorItem(3, RunErrorKind.UsageLimit, Retryable: true, UsageLimitResetsAt)),
             Streaming => Stream(time),
             LongThread => Long(time),
+            ReplyForms => Replied(time, FormsReply),
+            ReplyTables => Replied(time, TablesReply),
+            ReplyNested => Replied(time, NestedReply),
+            ReplyLong => LongMarkdown(time),
             MigrationFailed => new FakeWorld(time, new EngineStart(EngineStartOutcome.MigrationFailedAndRestored, FakeEngineHost.FixtureLogDirectory)),
             DatabaseNewer => new FakeWorld(time, new EngineStart(EngineStartOutcome.DatabaseNewerThanApp, FakeEngineHost.FixtureLogDirectory)),
             StorageUnavailable => new FakeWorld(time, new EngineStart(EngineStartOutcome.StorageUnavailable, FakeEngineHost.FixtureLogDirectory)),

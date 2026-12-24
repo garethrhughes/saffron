@@ -99,6 +99,10 @@ public static class TextStyles
     public const string EmptyState = "Text.EmptyState";
     public const string Bubble = "Text.Bubble";
     public const string ThreadHeading = "Text.ThreadHeading";
+
+    /// <summary>A reply's headings of the first two levels (feature 0041; provisional, DQ-360); a deeper one is <see cref="ThreadHeading"/>.</summary>
+    public const string ReplyHeading1 = "Text.ReplyHeading1";
+    public const string ReplyHeading2 = "Text.ReplyHeading2";
     public const string Code = "Text.Code";
     public const string PageTitle = "Text.PageTitle";
     public const string CardTitle = "Text.CardTitle";
@@ -268,6 +272,8 @@ public static class TextStyles
         new(EmptyState, Fonts.Geist400, 14, InheritedLineHeight),
         new(Bubble, Fonts.Geist400, 14, 1.55, SingleLine: false),
         new(ThreadHeading, Fonts.Geist600, 14, 1.6, SingleLine: false),
+        new(ReplyHeading1, Fonts.Geist600, 17, 1.4, SingleLine: false),
+        new(ReplyHeading2, Fonts.Geist600, 15.5, 1.5, SingleLine: false),
         new(Code, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
         new(PageTitle, Fonts.Geist600, 21, 1.3),
         new(CardTitle, Fonts.Geist600, 16, InheritedLineHeight),

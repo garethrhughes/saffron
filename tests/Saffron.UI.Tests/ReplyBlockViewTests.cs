@@ -1,0 +1,307 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0041, stream B: a reply's blocks as they are drawn (AC-9, AC-9a, AC-10, AC-14).</summary>
+[Collection(nameof(KeyboardStopTests))]
+public sealed class ReplyBlockViewTests : IDisposable
+{
+    private const double Width = 800;
+    private const double Edge = Metrics.Transcript.PaddingHorizontal;
+    private const double Step = Metrics.Transcript.ListIndent;
+    private const string Source = "| State | Means |\n|---|---|\n| on | runs |";
+
+    private static readonly TextContainer Item = TextContainer.ListItem;
+    private static readonly TextContainer Quote = TextContainer.Quote;
+    private static readonly TextLink Link = new("https://example.test/a", "example.test", Title: "T");
+    private static readonly KeyChord Left = new(KeyModifiers.None, KeyboardStop.Left);
+    private static readonly KeyChord Right = new(KeyModifiers.None, KeyboardStop.Right);
+
+    public void Dispose() => KeyboardStop.Reset();
+
+    public static TheoryData<TextSpan[], string> Spans => new()
+    {
+        { [new TextSpan("the ", Link: Link), new TextSpan("plan", SpanStyle.Strong, Link), new TextSpan(".")], "the plan (https://example.test/a \"T\")." },
+        { [new TextSpan("https://example.test/a", Link: Link with { Title = null })], "https://example.test/a" },
+        { [new TextSpan("plan", Link: Link with { Title = null })], "plan (https://example.test/a)" },
+        { [new TextSpan("a", SpanStyle.Strikethrough), new TextSpan("b")], "ab" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Spans))]
+    public void A_link_is_its_text_and_its_address_and_nothing_is_left_out(TextSpan[] spans, string text) =>
+        TextOf(TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, spans)))).ShouldBe(text);
+
+    [Fact]
+    public void Struck_through_text_is_struck_through()
+    {
+        Label label = TextIn(Shown(new TextBlock(TextBlockKind.Paragraph, [new TextSpan("a", SpanStyle.Strikethrough | SpanStyle.Strong), new TextSpan("b")])));
+
+        label.FormattedText!.Spans.Select(span => span.TextDecorations).ShouldBe([TextDecorations.Strikethrough, TextDecorations.None]);
+        label.FormattedText.Spans[0].FontFamily.ShouldBe(Fonts.Geist600);
+    }
+
+    [Fact]
+    public void A_block_starts_after_what_it_sits_in_and_a_view_used_again_forgets_it()
+    {
+        ReplyBlockView view = Shown(ListItem("•", Item, Item));
+        TextIn(view).Frame.X.ShouldBe(Edge + (2 * Step));
+        Marker(view).Frame.X.ShouldBe(Edge + Step);
+
+        Show(view, new AgentBlockRow(2, 1, ListItem("•", Item)));
+        TextIn(view).Frame.X.ShouldBe(Edge + Step);
+        Marker(view).Frame.X.ShouldBe(Edge);
+
+        Show(view, new AgentBlockRow(2, 2, ListItem("•")));
+        Marker(view).Frame.X.ShouldBe(Edge, "never to the left of its column");
+
+        Show(view, new AgentBlockRow(2, 3, TextBlockKind.ListItem));
+        TextIn(view).Frame.X.ShouldBe(Edge, "an open block is plain text, its marker among it");
+
+        TextIn(Shown(Paragraph("p", Quote, Item))).Frame.X.ShouldBe(Edge + Metrics.Reply.QuoteStep + Step);
+        TextIn(Shown(Paragraph("p"))).Frame.X.ShouldBe(Edge);
+    }
+
+    [Fact]
+    public void A_long_number_moves_its_words_not_its_list()
+    {
+        ReplyBlockView view = Shown(ListItem("1000.", Item));
+
+        Marker(view).Frame.X.ShouldBe(Edge);
+        TextIn(view).Frame.X.ShouldBe(Edge + (5 * LaidOut.CharacterWidth) + Metrics.Reply.MarkerGap);
+    }
+
+    [Fact]
+    public void A_quote_has_a_bar_for_each_level_and_it_goes_on_to_a_row_that_shares_it()
+    {
+        AgentBlockRow row = new(2, 0, Paragraph("q", Quote, Quote)) { JoinsNext = 1 };
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Paragraph), row);
+        double height = view.Frame.Height;
+        double gap = TranscriptRowTemplate.GapUnder(TextBlockKind.Paragraph);
+
+        Bars(view).Select(bar => bar.Frame).ShouldBe(
+            [new Rect(Edge, 0, Metrics.Reply.QuoteBar, height), new Rect(Edge + Metrics.Reply.QuoteStep, 0, Metrics.Reply.QuoteBar, height - gap)]);
+
+        row.JoinsNext = 2;
+        LayOut(view);
+        view.Frame.Height.ShouldBe(height);
+        Bars(view).ShouldAllBe(bar => bar.Frame.Height == height);
+
+        Show(view, new AgentBlockRow(2, 1, Paragraph("p")));
+        Bars(view).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("•", true, "☑", "words", "Done")]
+    [InlineData("•", false, "☐", "words", "Not done")]
+    [InlineData("3.", true, "3.", "☑ words", "Done")]
+    [InlineData("•", null, "•", "words", null)]
+    public void A_task_is_a_mark_in_the_text(string marker, bool? isDone, string mark, string text, string? said)
+    {
+        ReplyBlockView view = Shown(ListItem(marker, Item) with { IsDone = isDone });
+
+        Marker(view).Text.ShouldBe(mark);
+        TextOf(TextIn(view)).ShouldBe(text);
+        SemanticProperties.GetDescription(Marker(view)).ShouldBe(said);
+    }
+
+    [Fact]
+    public void A_rule_is_a_short_line_with_no_words()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Rule, [new TextSpan("---")]));
+
+        BoxView line = view.OfType<BoxView>().Single(box => box.IsVisible);
+        line.Frame.Width.ShouldBe(Metrics.Reply.RuleWidth);
+        line.Frame.Height.ShouldBe(Metrics.Reply.RuleLine);
+        view.OfType<Label>().ShouldAllBe(label => !label.IsVisible);
+    }
+
+    [Fact]
+    public void Code_says_what_it_is_written_in_when_the_reply_does()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Code, [new TextSpan("npm ci")], Marker: "sh"));
+        view.OfType<Label>().Where(label => label.IsVisible).Select(TextOf).ShouldBe(["sh", "npm ci"]);
+
+        Show(view, new AgentBlockRow(2, 1, new TextBlock(TextBlockKind.Code, [new TextSpan("x")])));
+        view.OfType<Label>().Where(label => label.IsVisible).Select(TextOf).ShouldBe(["x"]);
+    }
+
+    /// <summary>AC-9a: what a card and a button have, no form of a reply has.</summary>
+    [Theory]
+    [InlineData(TextBlockKind.Paragraph)]
+    [InlineData(TextBlockKind.Heading)]
+    [InlineData(TextBlockKind.ListItem)]
+    [InlineData(TextBlockKind.Code)]
+    [InlineData(TextBlockKind.Rule)]
+    [InlineData(TextBlockKind.Table)]
+    public void No_block_has_an_edge_an_icon_or_anything_to_press(TextBlockKind kind)
+    {
+        ReplyBlockView view = Shown(kind == TextBlockKind.Table ? Table() : new TextBlock(kind, [new TextSpan("Allow")], Level: 1, Marker: "•") { Within = [Quote] });
+        IVisualTreeElement[] parts = [.. ((IVisualTreeElement)view).GetVisualTreeDescendants()];
+
+        parts.OfType<Border>().ShouldAllBe(border => border.StrokeThickness == 0 && border.BackgroundColor == null);
+        parts.OfType<View>().ShouldAllBe(part => part is Label || part is BoxView || part is Layout || part is ReplyTableFrame || part is ScrollView);
+    }
+
+    [Fact]
+    public void A_table_still_open_and_one_without_cells_are_their_source()
+    {
+        AgentBlockRow row = new(2, 0, TextBlockKind.Table);
+        row.Append(Source);
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), row);
+        TextOf(TextIn(view)).ShouldBe(Source);
+
+        Show(view, new AgentBlockRow(2, 1, Table() with { Table = null }));
+        TextIn(view).IsVisible.ShouldBeTrue();
+        TextOf(TextIn(view)).ShouldBe(Source);
+
+        Show(view, new AgentBlockRow(2, 2, Table()));
+        TextIn(view).IsVisible.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_tables_cells_are_read_with_their_column_and_only_it_is_a_stop()
+    {
+        ReplyBlockView view = Shown(Table());
+        view.ShowPart(0, 1000);
+        LayOut(view);
+
+        ReplyTable table = view.Table!;
+        table.ShownRows.Order().ShouldBe([0, 1]);
+        table.CellsOf(0).Select(TextOf).ShouldBe(["State", "Means"]);
+        table.CellsOf(1).Select(TextOf).ShouldBe(["on", "runs"]);
+        table.CellsOf(1).Select(SemanticProperties.GetDescription).ShouldBe(["State", "Means"]);
+        table.CellsOf(1).Select(cell => cell.HorizontalTextAlignment).ShouldBe([TextAlignment.Start, TextAlignment.End]);
+        table.CellsOf(1).ShouldAllBe(cell => cell.StyleClass.Contains(ControlClasses.NoStop));
+        table.CellsOf(1)[1].Frame.X.ShouldBeGreaterThan(table.CellsOf(1)[0].Frame.Right);
+        table.CellsOf(1)[0].Frame.Y.ShouldBeGreaterThan(table.CellsOf(0)[0].Frame.Bottom);
+
+        ReplyTableFrame frame = view.OfType<ReplyTableFrame>().Single();
+        KeyboardStop.GetIsRead(frame).ShouldBeTrue();
+        SemanticProperties.GetDescription(frame).ShouldBe("Table, 2 columns, 1 row: State, Means");
+    }
+
+    [Fact]
+    public void A_tables_name_is_cut()
+    {
+        TextTable table = new([ColumnAlignment.None], [new TableCell([new TextSpan(new string('a', 500))])], []);
+
+        ReplyTableFrame.NameOf(table).ShouldStartWith("Table, 1 column, 0 rows: aaa");
+        ReplyTableFrame.NameOf(table).Length.ShouldBe(200);
+    }
+
+    [Fact]
+    public void Ctrl_C_on_a_table_copies_its_source_and_no_other_key_is_taken_from_a_narrow_one()
+    {
+        List<string> copied = [];
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), new AgentBlockRow(2, 0, Table()) { CopyText = copied.Add });
+        KeyboardStop.Offer(KeyboardStop.Copy).ShouldBeFalse("the focus is somewhere else");
+
+        KeyboardStop.SetFocused(view.OfType<ReplyTableFrame>().Single(), true);
+
+        KeyboardStop.Offer(KeyboardStop.Copy).ShouldBeTrue();
+        copied.ShouldBe([Source]);
+        KeyboardStop.Offer(Left).ShouldBeFalse();
+        KeyboardStop.Offer(Right).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Left_and_Right_scroll_a_wide_table_as_far_as_it_goes()
+    {
+        ReplyBlockView view = Shown(WideTable());
+        ReplyTableFrame frame = view.OfType<ReplyTableFrame>().Single();
+        ScrollView scroller = (ScrollView)frame.Content!;
+        List<double> asked = [];
+        ((IScrollViewController)scroller).ScrollToRequested += (_, args) => asked.Add(args.ScrollX);
+        KeyboardStop.SetFocused(frame, true);
+
+        KeyboardStop.Offer(Right).ShouldBeTrue();
+        ((IScrollViewController)scroller).SetScrolledPosition(5000, 0);
+        KeyboardStop.Offer(Right).ShouldBeTrue();
+        ((IScrollViewController)scroller).SetScrolledPosition(30, 0);
+        KeyboardStop.Offer(Left).ShouldBeTrue();
+
+        asked.ShouldBe([Metrics.ReplyTable.SidewaysStep, (20 * Metrics.ReplyTable.SmallestColumn) - (Width - (2 * Edge)), 0]);
+        frame.Frame.Width.ShouldBe(Width - (2 * Edge), "the thread itself never scrolls sideways");
+    }
+
+    [Fact]
+    public void Only_the_rows_near_the_view_have_views_and_they_are_used_again()
+    {
+        ReplyBlockView view = Shown(LongTable(200));
+        double height = view.Frame.Height;
+        double row = height / 201;
+
+        view.ShowPart(-500, 10 * row);
+        LayOut(view);
+        int views = view.Table!.Count;
+        int first = view.Table.ShownRows.Count;
+        view.ShowPart(100 * row, 110 * row);
+        LayOut(view);
+
+        first.ShouldBeLessThan(15);
+        view.Table.ShownRows.Min().ShouldBeInRange(98, 101);
+        view.Table.ShownRows.Count.ShouldBeLessThan(15);
+        TextOf(view.Table.CellsOf(105)[0]).ShouldBe("row 105");
+        view.Table.Count.ShouldBeLessThanOrEqualTo(views + 6, "views let go are taken again");
+        view.Frame.Height.ShouldBe(height, "its height never depends on the part");
+
+        view.ShowPart(5000 + height, 6000 + height);
+        view.Table.ShownRows.ShouldBeEmpty();
+    }
+
+    private static TextBlock Paragraph(string text, params TextContainer[] within) => new(TextBlockKind.Paragraph, [new TextSpan(text)]) { Within = within };
+
+    private static TextBlock ListItem(string marker, params TextContainer[] within) => new(TextBlockKind.ListItem, [new TextSpan("words")], Marker: marker) { Within = within };
+
+    private static TableCell Cell(string text) => new([new TextSpan(text)]);
+
+    private static TextBlock Table() =>
+        new(TextBlockKind.Table, [new TextSpan(Source)]) { Table = new TextTable([ColumnAlignment.None, ColumnAlignment.Right], [Cell("State"), Cell("Means")], [[Cell("on"), Cell("runs")]]) };
+
+    private static TextBlock WideTable()
+    {
+        TableCell[] cells = [.. Enumerable.Repeat(Cell(new string('a', 100)), 20)];
+        return new TextBlock(TextBlockKind.Table, [new TextSpan("source")]) { Table = new TextTable([.. Enumerable.Repeat(ColumnAlignment.None, 20)], cells, [cells]) };
+    }
+
+    internal static TextBlock LongTable(int rows) => new(TextBlockKind.Table, [new TextSpan("source")])
+    {
+        Table = new TextTable([ColumnAlignment.None], [Cell("Name")], [.. Enumerable.Range(1, rows).Select(row => (IReadOnlyList<TableCell>)[Cell($"row {row}")])]),
+    };
+
+    private static ReplyBlockView Shown(TextBlock block) => Show(new ReplyBlockView(block.Kind), new AgentBlockRow(2, 0, block));
+
+    private static ReplyBlockView Show(ReplyBlockView view, AgentBlockRow row)
+    {
+        view.BindingContext = row;
+        LayOut(view);
+        return view;
+    }
+
+    private static void LayOut(ReplyBlockView view)
+    {
+        LaidOut.Attach(view);
+        double height = ((IView)view).Measure(Width, double.PositiveInfinity).Height;
+        ((IView)view).Arrange(new Rect(0, 0, Width, height));
+    }
+
+    private static Label TextIn(ReplyBlockView view) => view.OfType<Label>().Last();
+
+    private static Label Marker(ReplyBlockView view) => view.OfType<Label>().First();
+
+    private static BoxView[] Bars(ReplyBlockView view) => [.. view.OfType<BoxView>().Where(bar => bar.IsVisible)];
+
+    private static string TextOf(Label label) =>
+        label.FormattedText is { } formatted ? string.Concat(formatted.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
+}

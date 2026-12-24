@@ -772,6 +772,47 @@ public static class Metrics
         public static readonly Thickness ListPadding = new(0, PaddingTop, 0, 0);
     }
 
+    /// <summary>What a reply's blocks add to the thread's own sizes (feature 0041). Provisional, for the designer from DQ-360.</summary>
+    public static class Reply
+    {
+        /// <summary>A quote's bar, and how far what is in the quote is moved for it.</summary>
+        public const double QuoteBar = 3;
+        public const double QuoteStep = 15;
+
+        /// <summary>A list item's marker that is wider than the indent keeps this from the words.</summary>
+        public const double MarkerGap = 6;
+
+        public const double RuleLine = 1;
+        public const double RuleWidth = 120;
+        public const double RuleHeight = 9;
+
+        public const double InfoGap = 4;
+        public static readonly Thickness CodePadding = new(14, 10);
+
+        private const double CodeInHeading1 = 15.5;
+        private const double CodeInHeading2 = 14;
+
+        /// <summary>Code among a heading's words, as much smaller than them as in a paragraph.</summary>
+        public static double CodeSizeInHeading(int level) => level switch { 1 => CodeInHeading1, 2 => CodeInHeading2, _ => Transcript.InlineCodeSize };
+    }
+
+    /// <summary>A table in a reply (feature 0041, AC-10). Provisional, for the designer from DQ-360.</summary>
+    public static class ReplyTable
+    {
+        public const double CellPaddingHorizontal = 10;
+        public const double CellPaddingVertical = 6;
+        public const double Line = 1;
+
+        /// <summary>No column whose text wants more is narrower; with too many of them the table scrolls sideways.</summary>
+        public const double SmallestColumn = 120;
+
+        /// <summary>The room under a table that scrolls, for its bar.</summary>
+        public const double BarRoom = 10;
+
+        /// <summary>How far Left and Right scroll it.</summary>
+        public const double SidewaysStep = 60;
+    }
+
     /// <summary>
     /// The tool box (Main lines 163 to 169, WsFailed lines 88 to 90): consecutive tool calls share one box, 1px
     /// border, radius 10, term-bg, padding 10 by 14, rows 3 apart, Geist Mono 12.5 at line height 1.6. Each

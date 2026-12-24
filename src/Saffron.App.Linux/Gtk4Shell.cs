@@ -262,7 +262,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             error => StylesheetRejected(logger, error));
         foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
         {
-            if (element is View view && KeyboardStop.GetKeys(view) is not null && view.Handler?.PlatformView is Gtk.Widget widget)
+            // One that is read by itself was made a stop with its handler, and says when it has the focus (a reply's table).
+            if (element is View view && KeyboardStop.GetKeys(view) is not null && !KeyboardStop.GetIsRead(view) && view.Handler?.PlatformView is Gtk.Widget widget)
             {
                 ContainersAreNotKeyboardStops.Attach(widget, focused => KeyboardStop.SetFocused(view, focused), KeyboardStop.GetRingOutside(view));
             }
@@ -274,6 +275,9 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             KeyChord chord = new(KeyModifiers.None, key);
             keyboard.Register(chord, () => KeyboardStop.Offer(chord));
         }
+
+        // Only a stop that copies takes it; anywhere else the key goes on to what has the focus.
+        keyboard.Register(KeyboardStop.Copy, () => KeyboardStop.Offer(KeyboardStop.Copy));
     }
 
     // A view that takes away what has the keyboard asks where it is (feature 0040).

@@ -1,7 +1,7 @@
 # 0041 — Replies drawn as Markdown
 
 **Date:** 2026-12-25
-**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is being built.
+**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is built. Stream B's drawing is built, with links as text and address; pressing them, the dialog and the opener are not.
 **Source:** Issue #87; the owner, 2026-12-24.
 **Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md) · **Privacy:** PIA [0008](../privacy/0008-links-in-replies.md) · **Risk:** R-096
 **Builds on:** feature 0001, section 6.5 (the subset, the splitter), feature 0033 (the virtual list), feature 0036 (the link opener)
@@ -60,9 +60,9 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   and opened. It is openable only when it is absolute `http` or `https` with a host, and has no backslash, white space, control,
   bidirectional or invisible character, no `@` in the host part, no `%` in the host, and at most 2,048 characters, as written and as
   canonical. Entities are decoded before the check. Any other link shows its text and its address as text. The rule is one function.
-- **AC-7** A table of more than 200 rows, 20 columns or 1,000 cells is shown as its source, as code; so is a block of more than 200 links
+- **AC-7** A table of more than 200 rows, 20 columns or 300 cells is shown as its source, as code; so is a block of more than 200 links
   or 2,000 spans, as text. Beyond 5,000 blocks in a message, the rest is shown as one plain paragraph of its source (D-17). The numbers
-  may go down by measuring; one that goes up has its measurement here.
+  may go down by measuring; one that goes up has its measurement here. Cells went from 1,000 to 300 (stream B, below).
 - **AC-8** Messages stored before this are drawn the new way, with no migration.
 
 ### B, the view
@@ -122,10 +122,26 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - The browser is normally started with the address among its arguments, so other accounts on this computer may read it for a moment.
 - A copied address can hold `;`, `$` or `&`, which mean something when pasted into a shell.
 - An encoded address looks like any other long one (R-096).
+- A table is a keyboard stop, and its cells' lines follow their column's alignment, on Linux only.
+- Text is selected in one cell or one block at a time, as it was in one block. Ctrl+C on a table's stop copies all of it.
+- A table that wraps is measured again for each new width while the window is resized.
+- The space under the last item of a list is the space between items, whatever comes next, as before.
 
 ## Provisional words and looks, for the designer (from DQ-360)
 
 DQ-344 asks for a drawing of all of it. Until then the build chooses, close to the thread's own type sizes and the tokens.
+
+| Question | What is built |
+|---|---|
+| DQ-360 Headings | Level 1 is 17 px, level 2 15.5 px, the others the thread's 14 px, all 600 in `title-ink` |
+| DQ-361 Quotes | A 3 px bar in `border` at the left of each level, 12 px before the words, unbroken from block to block |
+| DQ-362 Lists | 22 px a level; a number too long for that moves its words, not the list |
+| DQ-363 Tasks | "☑" and "☐" in place of the bullet, or before the words of a numbered item; read as "Done" and "Not done" |
+| DQ-364 Rules | A line of 120 by 1 px in `border` at the left, so that it isn't the Retried or interrupted line |
+| DQ-365 Code | `term-bg` with square corners and no edge, so that it isn't a tool box (until now it had a border and a 10 px radius), and what the reply calls it in 11 px mono above |
+| DQ-366 Tables | A bold header, a 1 px line under each row, no edge or fill; cells padded 10 by 6 px; columns share the width, none under 120 px unless its text is; a wider one scrolls sideways, with 10 px under it for the bar |
+| DQ-367 A table's focus | One stop with the focus ring round it, named "Table, 3 columns, 12 rows: File, Why, Risk" (200 characters at most). Left and Right scroll a wide one 60 px, Ctrl+C copies its Markdown; nothing says that it was copied |
+| DQ-368 Links, until they can be pressed | The text, then the address and the title in brackets |
 
 ## Decisions
 
@@ -181,7 +197,7 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   others at most 20 (lines indented under eight nested items), the same at 8,000, 100,000 and 200,000 characters. The test's bound is 24, and
   45 for that family.
 - AC-7's numbers are as planned; nothing was measured in the view. Stream B measures.
-- Until stream B, `InterimBlockText` shows the new forms as text: a quote's marks, a task's box, tildes, and a link's address after it.
+- Until stream B, `InterimBlockText` showed the new forms as text: a quote's marks, a task's box, tildes, and a link's address after it.
 - `LiveMessage` holds a streaming reply and guards the splitter (D-13); `ReplyReader` gives it the splitter and is told of a failure. The log
   has one line for each message (event 1315) with the exception's type only, live and for a stored message that can't be read. The splitter
   comes from `EngineOptions.NewSplitter`, which a test replaces.
@@ -191,3 +207,33 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   host 253 before it is mapped or read as an IPv6 address, and an address 2,048 before .NET reads it.
 - A message with no row yet, as after every tool call, now shows its replacement (review M-1b). That fault was there before this feature.
 - `TextLink`, `TextSpan`, `TableCell`, `TextBlock`, `SplitBlock` and `SplitEvent` print only their type's name (S-5).
+
+## As built, stream B: the drawing
+
+`ReplyBlockView` draws a block, `ReplyText` its spans, `ReplyTableFrame`, `ReplyTable` and `ReplyTableLayout` a table. Fixtures:
+`reply-forms`, `reply-tables`, `reply-nested` and `reply-long`.
+
+- **D-19** A block that closes as another kind takes its row's place as one change (`Replaced`), which keeps the reader's place (AC-16). A
+  replacement for a message that isn't loaded is not shown.
+- **D-20** A list that follows its end works from the end, not from its anchor: as a reply streamed, closed rows were measured again (issue #90).
+- **D-21** A table is measured whole and drawn in part. A view for each cell took 0.6 s for 1,000 cells, so only rows near what is shown have
+  views, which are used again. `VirtualList` tells a row that asks for it (`IPartlyShown`) which part that is; no other row is told anything.
+- **D-22** Each column is measured as one text, and a cell by itself only where its column is narrower than its text, or holds something higher than a
+  line. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
+  first wraps a label as narrow as it can be, which doubled the time.
+- **D-23** Cells are no stops. They take the focus from a press, which copying needs, and lose it as it leaves. The table's scroller is the same,
+  as GTK makes one a stop of its own.
+- **D-24** A long address or path wraps inside itself, with no hyphen added. It ran out of the thread before.
+- An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had.
+
+**Measured** (2026-12-25, load average 2 to 5 on 16 cores, no display; Debug, and before the last improvements Release was the same):
+
+| What | Time |
+|---|---|
+| 996 cells, a third of them code, columns wide enough | 55 ms |
+| 996 cells, every one styled, 100 characters and wrapped, the worst | 340 ms (790 ms measured one by one through GTK) |
+| So 300 of the worst, AC-7's new limit | about 100 ms, by that rate |
+| `check-slice1.sh`'s performance step, 5,000 items at 100 tokens a second | p95 5.3 to 6.1 ms, longest 32 ms, no closed row measured again |
+| The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.3 ms, longest 36 ms, no closed row measured again |
+
+The step now runs both. Its rule that every added row was measured once leaves out the last one, which may still be open.

@@ -19,6 +19,7 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
 /// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
 /// <param name="IsRead">True for a border that takes the keyboard itself, before the buttons in it (issue #86); null registers none.</param>
+/// <param name="ReadFocusChanged">Told when such a border itself gets or loses the keyboard; one with keys of its own needs it (a reply's table).</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
@@ -28,7 +29,8 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null,
     Func<BindableObject, bool>? FinishesShortScrolls = null,
     Action<BindableObject>? TextFieldLeft = null,
-    Func<BindableObject, bool>? IsRead = null);
+    Func<BindableObject, bool>? IsRead = null,
+    Action<BindableObject, bool>? ReadFocusChanged = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -88,7 +90,7 @@ public static class Gtk4Backend
 
         if (controls.IsRead is { } isRead)
         {
-            ContainersAreNotKeyboardStops.Register(isRead); // issue #86: a card that takes the keyboard before its buttons do
+            ContainersAreNotKeyboardStops.Register(isRead, controls.ReadFocusChanged); // issue #86: a card that takes the keyboard before its buttons do
         }
 
         if (controls.TextFieldLeft is { } left)

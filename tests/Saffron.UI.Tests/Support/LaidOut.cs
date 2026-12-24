@@ -55,19 +55,26 @@ internal static class LaidOut
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
             ICrossPlatformLayout layout => layout.CrossPlatformMeasure(widthConstraint, heightConstraint),
-            Label { LineBreakMode: LineBreakMode.WordWrap } label => Wrapped(label, widthConstraint),
-            Label label => new Size((label.Text?.Length ?? 0) * CharacterWidth, LineHeight),
+            Label { LineBreakMode: LineBreakMode.WordWrap or LineBreakMode.CharacterWrap } label => Wrapped(label, widthConstraint),
+            Label label => Lines(label),
             IView view => new Size(Math.Max(0, view.Width), Math.Max(0, view.Height)),
             _ => Size.Zero,
         };
 
+        private static Size Lines(Label label)
+        {
+            string text = label.FormattedText is { } formatted ? string.Concat(formatted.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
+            string[] lines = text.Split('\n');
+            return new Size(lines.Max(line => line.Length) * CharacterWidth, lines.Length * LineHeight);
+        }
+
         // A label that wraps takes as many lines as its text needs at the width it is given.
         private static Size Wrapped(Label label, double widthConstraint)
         {
-            double wide = (label.Text?.Length ?? 0) * CharacterWidth;
+            (double wide, double high) = Lines(label);
             if (double.IsInfinity(widthConstraint) || widthConstraint <= 0 || wide <= widthConstraint)
             {
-                return new Size(wide, LineHeight);
+                return new Size(wide, high);
             }
 
             return new Size(widthConstraint, Math.Ceiling(wide / widthConstraint) * LineHeight);

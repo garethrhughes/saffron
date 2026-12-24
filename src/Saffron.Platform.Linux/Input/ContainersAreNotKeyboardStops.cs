@@ -24,6 +24,10 @@ public static class ContainersAreNotKeyboardStops
     // A key of its own: the mapper runs it when the handler is given its view, and never for a property.
     private const string ReadKey = "SaffronReadPart";
 
+    private const string PassedKey = "SaffronPassedScroller";
+
+    private static readonly Corrections.OncePerInstance<Gtk.Widget> Told = new();
+
     /// <summary>Just above the corrections' stylesheet, whose reset would otherwise take the ring away.</summary>
     private const uint Priority = Corrections.Gtk4Stylesheet.Priority + 1;
 
@@ -55,10 +59,20 @@ public static class ContainersAreNotKeyboardStops
 
     /// <summary>
     /// Makes a border the UI marks as read by itself a stop before the buttons in it, which stay stops (issue #86): GTK gives a focusable widget the
-    /// keyboard first and what is in it after that. It does nothing with a key. Its ring is outside its edge.
+    /// keyboard first and what is in it after that. Its ring is outside its edge.
     /// </summary>
     /// <param name="isRead">Whether the view is such a part; asked as its handler is given its view.</param>
-    public static void Register(Func<BindableObject, bool> isRead) =>
+    /// <param name="focusChanged">Told when the focus comes to the border itself or goes from it, for one that uses keys (a reply's table); what is in it doesn't count.</param>
+    public static void Register(Func<BindableObject, bool> isRead, Action<BindableObject, bool>? focusChanged = null)
+    {
+        // A scroller is a stop of its own in GTK. One in the class no-stop scrolls something that is one already (a reply's table).
+        ScrollViewHandler.Mapper.AppendToMapping(PassedKey, (handler, view) =>
+        {
+            if (view is ScrollView { StyleClass: { } classes } && classes.Contains(Corrections.SelectableLabelHandler.NoStopClass))
+            {
+                Corrections.SelectableLabelHandler.PassBy(handler.PlatformView);
+            }
+        });
         BorderHandler.Mapper.AppendToMapping(ReadKey, (handler, view) =>
         {
             if (view is BindableObject part && isRead(part) && handler.PlatformView is Gtk.Widget widget)
@@ -66,8 +80,28 @@ public static class ContainersAreNotKeyboardStops
                 widget.SetFocusable(true);
                 widget.AddCssClass(CssClass);
                 widget.AddCssClass(RingOutsideClass);
+                if (focusChanged is not null && Told.TryClaim(widget))
+                {
+                    TellFocus(widget, Corrections.FieldOfHandler.Of(handler), focusChanged);
+                }
             }
         });
+    }
+
+    private static void TellFocus(Gtk.Widget widget, Func<BindableObject?> view, Action<BindableObject, bool> focusChanged)
+    {
+        bool had = false;
+        widget.OnStateFlagsChanged += (sender, _) =>
+        {
+            bool has = sender.GetStateFlags().HasFlag(Gtk.StateFlags.Focused);
+            if (has != had && view() is { } there)
+            {
+                focusChanged(there, has);
+            }
+
+            had = has;
+        };
+    }
 
     /// <summary>
     /// The one rule a stop needs: the focus ring, drawn inside the widget's edge so a list that reaches the window's

@@ -56,10 +56,10 @@ public sealed class ReplyBlocksTests
     [Fact]
     public void A_table_is_source_beyond_its_limits()
     {
-        Kind(rows: 200, columns: 4).ShouldBe(TextBlockKind.Table);
-        Kind(rows: 201, columns: 4).ShouldBe(TextBlockKind.Code);
-        Kind(rows: 49, columns: 20).ShouldBe(TextBlockKind.Table);
-        Kind(rows: 50, columns: 20).ShouldBe(TextBlockKind.Code);
+        Kind(rows: 200, columns: 1).ShouldBe(TextBlockKind.Table);
+        Kind(rows: 201, columns: 1).ShouldBe(TextBlockKind.Code);
+        Kind(rows: 14, columns: 20).ShouldBe(TextBlockKind.Table);
+        Kind(rows: 15, columns: 20).ShouldBe(TextBlockKind.Code);
         Kind(rows: 1, columns: 21).ShouldBe(TextBlockKind.Code);
 
         static TextBlockKind Kind(int rows, int columns)

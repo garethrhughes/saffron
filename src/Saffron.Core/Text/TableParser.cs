@@ -11,7 +11,8 @@ internal static class TableParser
 {
     public const int MostRows = 200;
     public const int MostColumns = 20;
-    public const int MostCells = 1000;
+    // A table is measured in one go when it is first shown: at most a tenth of a second with every cell styled and wrapped (feature 0041's measurements).
+    public const int MostCells = 300;
 
     /// <summary>The columns when <paramref name="line"/> is a delimiter row (<c>|---|:-:|</c>), or null.</summary>
     public static IReadOnlyList<ColumnAlignment>? Delimiter(string line, StepCount steps)

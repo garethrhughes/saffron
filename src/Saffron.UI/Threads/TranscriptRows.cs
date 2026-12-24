@@ -60,6 +60,19 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     public bool IsClosed => Block is not null;
 
+    /// <summary>
+    /// How many of the things this block sits in, outermost first, the next block sits in too: a quote's bar goes on to the next row then.
+    /// It never changes the row's height.
+    /// </summary>
+    [ObservableProperty]
+    public partial int JoinsNext { get; set; }
+
+    /// <summary>Puts text on the clipboard, for a table's Ctrl+C; null where there is none.</summary>
+    public Action<string>? CopyText { get; init; }
+
+    /// <summary>What a table's view worked out for it, kept while the row is: no cell is measured again as the row comes and goes.</summary>
+    internal ReplyTableLayout? TableLayout { get; set; }
+
     /// <summary>Appends streamed text. A closed block ignores it.</summary>
     public void Append(string text)
     {

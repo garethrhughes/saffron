@@ -91,6 +91,9 @@ public sealed class StreamScript
         return tokens;
     }
 
+    // A table's first line is a paragraph until its second one says otherwise (feature 0041, AC-5).
+    private static TextBlockKind Opens(TextBlockKind closed) => closed == TextBlockKind.Table ? TextBlockKind.Paragraph : closed;
+
     private void Tick()
     {
         bool finished = false;
@@ -115,7 +118,7 @@ public sealed class StreamScript
             {
                 if (!_opened)
                 {
-                    deltas.Add(new BlockOpened(_seq, _block, _blocks[_block].Closed.Kind));
+                    deltas.Add(new BlockOpened(_seq, _block, Opens(_blocks[_block].Closed.Kind)));
                     _opened = true;
                 }
 

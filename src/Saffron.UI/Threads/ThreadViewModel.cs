@@ -5,6 +5,7 @@ using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Changes;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
@@ -41,6 +42,9 @@ public sealed record ThreadServices(
 
     /// <summary>A thread's pull request, for its Commit panel (feature 0036); null: the PR switch is drawn off.</summary>
     public IPullRequestService? PullRequests { get; init; }
+
+    /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
+    public IClipboardWriter? Clipboard { get; init; }
 }
 
 /// <summary>
@@ -541,7 +545,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     {
                         // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
                         // one kind, so the row is replaced.
-                        Rows.Replace(closedIndex, new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block));
+                        Rows.Replace(closedIndex, new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText });
                         if (closedIndex + 1 < Rows.Count && Rows[closedIndex + 1] is WritingRow dots)
                         {
                             dots.GapAbove = TranscriptRowTemplate.GapUnder(closed.Block.Kind);
@@ -551,6 +555,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     {
                         Rows.Invalidate(closedIndex);
                     }
+
+                    JoinToNext(closedIndex - 1);
 
                     break;
                 case MessageClosed closed:
@@ -1448,7 +1454,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
                 for (int index = 0; index < agent.Blocks.Count; index++)
                 {
-                    yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index]);
+                    yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index])
+                    {
+                        CopyText = CopyText,
+                        JoinsNext = index + 1 < agent.Blocks.Count ? Shared(agent.Blocks[index], agent.Blocks[index + 1]) : 0,
+                    };
                 }
 
                 if (agent.WasInterrupted)
@@ -1536,6 +1546,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int kept = 0;
         while (kept < replacement.Length && first + kept <= last && Unchanged(Rows[first + kept], replacement[kept]))
         {
+            if (Rows[first + kept] is AgentBlockRow stays && replacement[kept] is AgentBlockRow now)
+            {
+                stays.JoinsNext = now.JoinsNext;
+            }
+
             kept++;
         }
 
@@ -1839,7 +1854,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private void OpenBlock(BlockOpened opened)
     {
-        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind);
+        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind) { CopyText = CopyText };
         double gap = TranscriptRowTemplate.GapUnder(opened.Kind);
         if (FindWritingRow(opened.Seq) is (int index, WritingRow dots))
         {
@@ -1850,6 +1865,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         InsertRows(IndexAfter(opened.Seq), [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
     }
+
+    /// <summary>A quote that goes on in the next block is drawn as one: the row at <paramref name="index"/> is told, now that the next block has closed.</summary>
+    private void JoinToNext(int index)
+    {
+        if (index >= 0 && Rows[index] is AgentBlockRow { Block: { } block } row && Rows[index + 1] is AgentBlockRow { Block: { } next } nextRow && nextRow.Seq == row.Seq)
+        {
+            row.JoinsNext = Shared(block, next);
+        }
+    }
+
+    /// <summary>How many of the things two blocks sit in are the same, outermost first.</summary>
+    private static int Shared(TextBlock block, TextBlock next) => block.Within.Zip(next.Within).TakeWhile(pair => pair.First == pair.Second).Count();
+
+    private Action<string>? CopyText => _services.Clipboard is { } clipboard ? clipboard.SetText : null;
 
     private void RemoveWritingRow(long seq)
     {

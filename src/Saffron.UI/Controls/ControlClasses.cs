@@ -23,6 +23,12 @@ public static class ControlClasses
     /// </summary>
     public const string NoSelection = "no-selection";
 
+    /// <summary>
+    /// A <see cref="SelectableLabel"/> that Tab passes by, one of many in something that is a stop itself (a reply's table): its text is selected and copied
+    /// with the pointer. Also the scroll view of such a stop. On Linux, Saffron.Platform.Linux's SelectableLabelHandler and ContainersAreNotKeyboardStops.
+    /// </summary>
+    public const string NoStop = "no-stop";
+
     /// <summary>A small raised text button, 12 px in 5 by 10: a connection's Restart (Connections).</summary>
     public const string TextSmallRaised = "text-small-raised";
 

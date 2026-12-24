@@ -16,6 +16,16 @@ public interface IVirtualRowTemplate
 }
 
 /// <summary>
+/// A row view that may be far taller than the view and draws only the part near it (a reply's long table, feature 0041). Its height is measured as any
+/// row's is and never depends on the part.
+/// </summary>
+public interface IPartlyShown
+{
+    /// <summary>What is between <paramref name="top"/> and <paramref name="bottom"/>, from the row's own top, is near the view. Either may lie outside the row.</summary>
+    void ShowPart(double top, double bottom);
+}
+
+/// <summary>
 /// The Saffron virtual panel (ADR 0003; feature brief 0001, section 6.3): a list that appends and streams,
 /// which the backend's <c>CollectionView</c> cannot be. Cross-platform MAUI only. One tall canvas in a
 /// scroll view; row views are pooled and placed for the rows in and near the viewport; a row is measured
@@ -509,6 +519,7 @@ public sealed class VirtualList : ScrollView
             // measured, which moves the range one way and back: letting a row go in between would bring it
             // back as a new view, and a row that is already measured would be measured again.
             ReleaseOutside(source);
+            ShowParts(source, offset, _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor));
 
             if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
             {
@@ -558,6 +569,24 @@ public sealed class VirtualList : ScrollView
         }
 
         return changed;
+    }
+
+    /// <summary>Tells a row that draws only a part of itself which part: from the higher of where the view is and where it is going, to the lower.</summary>
+    private void ShowParts(IVirtualListSource source, double offset, double at)
+    {
+        double from = Math.Min(offset, at) - Overscan;
+        double to = Math.Max(offset, at) + Height + Overscan;
+        foreach (RowRange range in new[] { _range, _reached })
+        {
+            for (int index = range.First; index <= range.Last && index < source.Count; index++)
+            {
+                if (_realised.TryGetValue(source.RowAt(index), out View? view) && view is IPartlyShown partly)
+                {
+                    double top = _layout.TopOf(index);
+                    partly.ShowPart(from - top, to - top);
+                }
+            }
+        }
     }
 
     private void ReleaseOutside(IVirtualListSource source)

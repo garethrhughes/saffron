@@ -130,7 +130,8 @@ public static partial class MauiProgram
         EditorFrontMatter: FrontMatterOf,
         FinishesShortScrolls: VirtualList.FinishesShortScrolls,
         TextFieldLeft: KeyboardFocus.HasLeft,
-        IsRead: KeyboardStop.GetIsRead);
+        IsRead: KeyboardStop.GetIsRead,
+        ReadFocusChanged: static (part, focused) => KeyboardStop.SetFocused((View)part, focused));
 
     /// <summary>The colours the UI declares for an editor's front matter (AgentsMarkdown), in the platform's terms; null when not coloured.</summary>
     // Not coloured until both colours are known, so a missing one never draws text invisible (infosec L-3, 2026-12-07).

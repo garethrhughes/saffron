@@ -98,6 +98,46 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => thread.Rows[1]).ShouldBeSameAs(row);
     }
 
+    /// <summary>Feature 0041: a quote of two blocks is one quote, as it streams and when the thread is opened again.</summary>
+    [Fact]
+    public void A_row_knows_what_the_next_block_of_its_message_shares_with_it()
+    {
+        TextBlock outer = Paragraph("a") with { Within = [TextContainer.Quote] };
+        TextBlock inner = Paragraph("b") with { Within = [TextContainer.Quote, TextContainer.ListItem] };
+        TextBlock after = Paragraph("c") with { Within = [TextContainer.ListItem] };
+        ThreadViewModel thread = Streaming(out _);
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, outer), new BlockOpened(2, 1, TextBlockKind.Paragraph))));
+        Joins().ShouldBe([0, 0], "the next block isn't known yet");
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 1, inner), new BlockOpened(2, 2, TextBlockKind.Paragraph), new BlockClosed(2, 2, after), new MessageClosed(2, WasInterrupted: false))));
+        Joins().ShouldBe([1, 0, 0]);
+
+        ThreadViewModel opened = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => opened.Apply(Reset(new AgentMessageItem(2, [outer, inner, inner, after], IsStreaming: false, WasInterrupted: false))));
+        _harness.Ui.Run(() => opened.Rows.Rows.OfType<AgentBlockRow>().Select(row => row.JoinsNext).ToArray()).ShouldBe([1, 2, 0, 0]);
+
+        int[] Joins() => _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Select(row => row.JoinsNext).ToArray());
+    }
+
+    /// <summary>Feature 0041: Ctrl+C on a table reaches the clipboard from a row that streamed, one that took its place, and one opened with the thread.</summary>
+    [Fact]
+    public void Every_blocks_row_can_copy()
+    {
+        ThreadViewModel thread = Streaming(out _);
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, new TextBlock(TextBlockKind.Table, [new TextSpan("| a |")])), new BlockOpened(2, 1, TextBlockKind.Table), new MessageClosed(2, WasInterrupted: false))));
+        _harness.Ui.Post(() => thread.Apply(Batch(new ItemsAppended([new AgentMessageItem(3, [Paragraph("c")], IsStreaming: false, WasInterrupted: false)]))));
+
+        _harness.Ui.Post(() =>
+        {
+            foreach (AgentBlockRow row in thread.Rows.Rows.OfType<AgentBlockRow>())
+            {
+                row.CopyText!(row.Seq + "." + row.BlockIndex);
+            }
+        });
+
+        _harness.Ui.Run(() => _harness.Copied.ToArray()).ShouldBe(["2.0", "2.1", "3.0"]);
+    }
+
     [Fact]
     public void A_closed_block_is_the_same_object_and_unchanged_after_later_batches()
     {
