@@ -192,6 +192,16 @@ public sealed class LinkAddressTests
         LinkAddress.Read(start + new string('\u00e9', 339)).ShouldBeNull();
     }
 
+    /// <summary>A name over 253 characters is refused as it is written, before the mapping has work with it (infosec N-1), though it would be mapped to a shorter one.</summary>
+    [Fact]
+    public void A_name_over_the_longest_host_is_refused_before_it_is_mapped()
+    {
+        string label = string.Concat(Enumerable.Repeat("e\u0301", 40));
+
+        LinkAddress.Read($"https://{label}.{label}.{label}.example.eu").ShouldNotBeNull("253 characters");
+        LinkAddress.Read($"https://{label}.{label}.{label}.examples.eu").ShouldBeNull("254, as written");
+    }
+
     /// <summary>Whatever is accepted is ASCII, has one form, and .NET reads the same host from it.</summary>
     [Fact]
     public void Any_accepted_address_is_canonical()

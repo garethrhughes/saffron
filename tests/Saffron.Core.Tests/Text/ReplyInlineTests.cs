@@ -26,6 +26,8 @@ public sealed class ReplyInlineTests
     [InlineData("\\*a\\* \\a C:\\x", "*a* \\a C:\\x")]
     [InlineData("a  \nb\\\nc", "a\nb\nc")]
     [InlineData("`a\nb`", "<a b:C>")]
+    [InlineData("x `c`\ny", "x <c:C>\ny")]
+    [InlineData("x `c` \ny", "x <c:C>\ny")]
     [InlineData("&lt;b&gt; &amp;amp; &#42;a&#x2A; &nope; &", "<b> &amp; *a* &nope; &")]
     public void Styles_escapes_and_entities(string text, string spans) =>
         ReplyText.Spans(text).ShouldBe(spans);
@@ -124,7 +126,7 @@ public sealed class ReplyInlineTests
     [Fact]
     public void Prose_loses_what_draws_as_nothing_and_keeps_a_soft_hyphen()
     {
-        int[] hidden = [0x200B, 0x2028, 0x2029, 0x2060, 0x206A, 0x206F, 0xFEFF, 0xFFF9, 0xFFFB, 0xE0100, 0xE01EF];
+        int[] hidden = [0x200B, 0x2028, 0x2029, 0x2060, 0x2061, 0x2064, 0x206A, 0x206F, 0xFEFF, 0xFFF9, 0xFFFB, 0xE0100, 0xE01EF];
         foreach (int character in hidden)
         {
             ReplyText.Spans($"a{char.ConvertFromUtf32(character)}b").ShouldBe("a\uFFFDb", $"U+{character:X4}");

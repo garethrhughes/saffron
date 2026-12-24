@@ -45,7 +45,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   with more cells than its header makes the table source; a link's title is carried; a link or image with no text shows its address; a
   fence's info word is carried whole.
 - **AC-3a** Hidden characters: in code, link text, titles and info words all are replaced, as `HiddenCharacters.Replace` does, line breaks
-  and tabs kept. In prose controls, bidirectional controls and tag characters are; joiners that emoji and some scripts need stay. An
+  and tabs kept. In prose, controls, bidirectional controls, tag characters, the variation selectors' supplement and the characters that
+  draw as nothing are (D-14 lists them); joiners that emoji and some scripts need stay, and so does a soft hyphen. An
   entity that would give one stays as its source. The prose rule holds for a block still streaming too, and for text shown as its source
   under AC-4 and AC-7.
 - **AC-4** Time and memory grow linearly with the text. Inputs made to be bad (100,000 of `[`, `*`, `_`, `>`, `` ` ``, `|`, or nested
@@ -60,8 +61,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   bidirectional or invisible character, no `@` in the host part, no `%` in the host, and at most 2,048 characters, as written and as
   canonical. Entities are decoded before the check. Any other link shows its text and its address as text. The rule is one function.
 - **AC-7** A table of more than 200 rows, 20 columns or 1,000 cells is shown as its source, as code; so is a block of more than 200 links
-  or 2,000 spans, as text. The numbers may go down by measuring; one that goes up has its
-  measurement here.
+  or 2,000 spans, as text. Beyond 5,000 blocks in a message, the rest is shown as one plain paragraph of its source (D-17). The numbers
+  may go down by measuring; one that goes up has its measurement here.
 - **AC-8** Messages stored before this are drawn the new way, with no migration.
 
 ### B, the view
@@ -84,7 +85,9 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
     a dot, that it is on this computer or the local network, told from the text with no lookup;
   - Open in browser, Copy address and Cancel. Cancel has the focus.
 - **AC-12** When the link's text looks like an address (it has `http://`, `https://` or `www.`, or a dotted name at its end or before `/` or
-  `:`) and its host, compared in ASCII, is another one, the dialog says so.
+  `:`) and its host, compared in ASCII, is another one, the dialog says so. One leading `www.` makes no other host, where what is left
+  still has a dot. Nor does a file's name that the address's path ends in, but only one that isn't a site's or isn't read as one:
+  `Program.cs`, `README.md`, `block_parser.rs`, or a relative path as the whole text (D-15). `docs.rs` and `good.com` always warn.
 - **AC-13** (The inventory's row for the browser gets the file and test that hold this.) Only the exact string the dialog showed is opened, by an opener of its own (an interface in Contracts, a class in the platform's
   `Links` folder), which refuses a string that isn't its own canonical form. `Gtk4LinkOpener`, its rule and its tests stay as they are.
   Architecture tests: `Gtk.UriLauncher` only in that folder; only the dialog calls the new opener. It logs opened, failed or refused, and
@@ -147,13 +150,21 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
 - **D-12** An image inside a link is part of the link's text, with its own address shown.
 - **D-13** A live reply whose splitter throws becomes one plain paragraph, its source so far, and grows as that; the splitter isn't used
   again. When it ends it is read again whole, as a stored reply is, and that shows its source if it fails too (infosec S-1).
-- **D-14** Prose also loses what draws as nothing and no script needs: U+200B, U+2028, U+2029, U+2060, U+206A to U+206F, U+FEFF, U+FFF9 to
+- **D-14** Prose also loses what draws as nothing and no script needs: U+200B, U+2028, U+2029, U+2060 to U+2064, U+206A to U+206F, U+FEFF, U+FFF9 to
   U+FFFB and U+E0100 to U+E01EF (S-4). The last pick a written form of some Japanese and Chinese characters: such a character is kept,
   with U+FFFD after it. A soft hyphen stays.
-- **D-15** For AC-12 a link's text is read as it is shown, full-width letters as plain ones. Looked for anywhere in it: what
-  follows `http://` or `https://`, and a name that begins with `www.`. A dotted name counts at the text's end or before `/`, `:`,
-  `?`, `#` or a sign that looks like a slash, but not in the path of an address. Something after `https://` that can't be read as a host
-  counts as another host, and so does a name with a replaced character in it. A text that is the address itself never does.
+- **D-15** For AC-12 a link's text is read as it is shown, full-width letters as plain ones. Looked for anywhere in it: what follows
+  `http://` or `https://`, and a name that begins with `www.`. A dotted name counts at the text's end or before `/`, `:`, `?`, `#` or a
+  sign that looks like a slash, but not in the path of an address. Something after `https://` that can't be read as a host counts as
+  another host, and so does a name with a replaced character in it. A text that is the address itself never does. **What is quiet**
+  (infosec's rule at `100de695`): whoever writes the link also chooses its path, so a name the path ends in is quiet only when no site can
+  have it or nobody reads it as one. That is (a) an extension that is no top-level domain, by a list in `NamedFiles` checked against
+  IANA's version 2026122400, so never `md`, `rs`, `py` or `sh`; (b) fourteen well-known names, such as `README.md` and `main.rs`; (c) an
+  underscore in the label before the extension; (d) a relative path as the whole text, with a folder first that has no dot or colon. For
+  (a) to (c) the name is the whole last part of the path, and for (d) the path ends in the whole text at a `/`: case-sensitive, as written
+  or percent-decoded once, never in the query or fragment. A name before `/`, `?`, `\` or a sign that looks like a slash isn't quiet, nor
+  is one with `http://`, `https://`, `www.` or a replaced character. A line number or `#` after it is fine. The rest of the text is still
+  looked at: `README.md https://good.com` warns. So `guide.md` alone warns too, as it can't be told from a site.
 - **D-16** "On this computer or the local network" also takes in `*.localhost`, `0.0.0.0`, `::`, `fc00::/7` and IPv4 addresses inside IPv6.
 - **D-17** Beyond 5,000 blocks in a message the lines that follow are one plain paragraph of source, live and stored, at any cut (review,
   s-1). A reply of 5,000 blocks is about 100 KB of short list items, past what a model writes in one answer. No line is cut in two, so
@@ -175,4 +186,7 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   comes from `EngineOptions.NewSplitter`, which a test replaces.
 - For stream B: `TextLink` says what the dialog needs (`Port`, `IsEncrypted`, `IsLocal`, `OtherHost`), so the view judges no address. The
   opener still reads the address again: `LinkAddress.Read(address)?.Address == address`.
+- A library's call isn't counted in steps, so its input is bounded (review M-2): normalising a link's text takes 256 characters at once, a
+  host 253 before it is mapped or read as an IPv6 address, and an address 2,048 before .NET reads it.
+- A message with no row yet, as after every tool call, now shows its replacement (review M-1b). That fault was there before this feature.
 - `TextLink`, `TextSpan`, `TableCell`, `TextBlock`, `SplitBlock` and `SplitEvent` print only their type's name (S-5).

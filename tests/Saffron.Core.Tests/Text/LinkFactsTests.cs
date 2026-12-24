@@ -1,3 +1,4 @@
+using System.Text;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Text;
 using Shouldly;
@@ -93,7 +94,6 @@ public sealed class LinkFactsTests
     [InlineData("b\u00fccher.example")]
     [InlineData("evil.ex\u0430mple")]
     [InlineData("sub.evil.example")]
-    [InlineData("www.evil.example")]
     [InlineData("10.0.0.1")]
     [InlineData("http://[::1]/x")]
     [InlineData("https://good.example.")]
@@ -110,6 +110,8 @@ public sealed class LinkFactsTests
     [InlineData("e.g. this")]
     [InlineData("https:// is a scheme")]
     [InlineData("evil.example")]
+    [InlineData("www.evil.example")]
+    [InlineData("https://www.evil.example/x")]
     [InlineData("EVIL.example/readme.md")]
     [InlineData("https://evil.example")]
     [InlineData("https://evil.example.")]
@@ -120,6 +122,110 @@ public sealed class LinkFactsTests
     [InlineData("\u201chttps://evil.example\u201d, the site")]
     public void A_text_that_names_no_other_host_is_not(string text) =>
         OtherHost("https://evil.example/a", text).ShouldBeNull();
+
+    /// <summary>Infosec's rule for AC-12: a file's name that the address ends in isn't a site, where it can't be read as one.</summary>
+    [Theory]
+    [InlineData("Program.cs", "github.com/x/y/blob/main/Program.cs#L3")]
+    [InlineData("Program.cs:42", "github.com/x/y/blob/main/Program.cs#L3")]
+    [InlineData("Program.cs#L3", "github.com/x/y/blob/main/Program.cs#L3")]
+    [InlineData("the file (Program.cs).", "github.com/x/y/blob/main/Program.cs?plain=1")]
+    [InlineData("Program.CS", "github.com/x/Program.CS")]
+    [InlineData(".eslintrc.js", "github.com/x/.eslintrc.js")]
+    [InlineData("caf\u00e9.cs", "github.com/x/caf\u00e9.cs")]
+    [InlineData("docs/guide.md:42", "github.com/x/docs/guide.md")]
+    [InlineData("docs/guide.md#use", "github.com/x/docs/guide.md#use")]
+    [InlineData("README.md", "github.com/x/y/blob/main/README.md")]
+    [InlineData("readme.md", "github.com/x/y/blob/main/readme.md")]
+    [InlineData("see main.rs", "github.com/x/main.rs")]
+    [InlineData("it is in main.rs.", "github.com/x/main.rs")]
+    [InlineData("block_parser.rs", "github.com/x/block_parser.rs")]
+    [InlineData("__init__.py", "github.com/x/__init__.py")]
+    [InlineData("docs/guide.md", "github.com/x/y/blob/main/docs/guide.md")]
+    [InlineData("src/install.sh", "github.com/src/install.sh")]
+    [InlineData("my%20docs/guide.md", "github.com/x/my%20docs/guide.md")]
+    [InlineData("caf\u00e9/guide.md", "github.com/x/caf\u00e9/guide.md")]
+    [InlineData("www.example.com", "example.com")]
+    [InlineData("example.com", "www.example.com")]
+    public void A_file_the_address_ends_in_and_a_leading_www_are_quiet(string text, string leadsTo) =>
+        OtherHost("https://" + leadsTo, text).ShouldBeNull();
+
+    [Theory]
+    [InlineData("README.md", "evil.example/login")]
+    [InlineData("README.md", "evil.example")]
+    [InlineData("docs.rs", "evil.example/docs.rs")]
+    [InlineData("guide.md", "evil.example/guide.md")]
+    [InlineData("good.com", "evil.example/good.com")]
+    [InlineData("good.com/docs/guide.md", "evil.example/good.com/docs/guide.md")]
+    [InlineData("Program.cs", "evil.example/xProgram.cs")]
+    [InlineData("Program.cs", "evil.example/a%2FProgram.cs")]
+    [InlineData("Program.cs", "evil.example/Program.cs/")]
+    [InlineData("Program.cs", "evil.example/program.cs")]
+    [InlineData("Program.cs", "evil.example/?f=/Program.cs")]
+    [InlineData("Program.cs", "evil.example/#/Program.cs")]
+    [InlineData("Program.cs", "evil.example?f=/Program.cs")]
+    [InlineData("a%20b.cs", "evil.example/a%20b.cs")]
+    [InlineData("docs/guide.md#good.com", "evil.example/docs/guide.md")]
+    [InlineData("docs/guide.md good.com", "evil.example/docs/guide.md")]
+    [InlineData("docs/https://good.com", "evil.example/docs/https")]
+    [InlineData("docs/https://good", "evil.example/docs/https")]
+    [InlineData("my docs/guide.md", "evil.example/my%20docs/guide.md")]
+    [InlineData("Program.cs", "evil.example/Program%252Ecs")]
+    [InlineData("Program.cs/x y", "evil.example/Program.cs")]
+    [InlineData("Program.cs?x y", "evil.example/Program.cs")]
+    [InlineData("Program.cs\\x y", "evil.example/Program.cs")]
+    [InlineData("Program.cs\u2215x y", "evil.example/Program.cs")]
+    [InlineData("Pro\ufffdgram.cs", "evil.example/Pro%EF%BF%BDgram.cs")]
+    [InlineData("www.Program.cs", "evil.example/www.Program.cs")]
+    [InlineData("https://Program.cs", "evil.example/Program.cs")]
+    [InlineData("README.md https://good.com", "evil.example/README.md")]
+    [InlineData("README.md good.com", "evil.example/README.md")]
+    [InlineData("README.md#good.com", "evil.example/README.md")]
+    [InlineData("good_site.github.io", "evil.example/good_site.github.io")]
+    [InlineData("docs/guide.md", "evil.example/docs/x/guide.md")]
+    [InlineData("docs/guide.md", "evil.example/mydocs/guide.md")]
+    [InlineData("docs/guide.md", "evil.example/docs%2Fguide.md")]
+    [InlineData("docs/guide.md", "evil.example/?/docs/guide.md")]
+    [InlineData("see docs/guide.md", "evil.example/docs/guide.md")]
+    [InlineData("/good.com", "evil.example//good.com")]
+    [InlineData("docs//good.com", "evil.example/docs//good.com")]
+    [InlineData("docs/www.good.com", "evil.example/docs/www.good.com")]
+    [InlineData("docs\u2215a/guide.md", "evil.example/docs%E2%88%95a/guide.md")]
+    [InlineData("www.com", "com")]
+    [InlineData("com.example", "www.www.com.example")]
+    [InlineData("www.good.com", "evil.example/www.good.com")]
+    public void What_can_be_read_as_a_site_still_warns(string text, string leadsTo) =>
+        OtherHost("https://" + leadsTo, text).ShouldNotBeNull();
+
+    /// <summary>The names above are quiet because no site can have them, so none may ever be a top-level domain in use.</summary>
+    [Theory]
+    [InlineData("md")]
+    [InlineData("sh")]
+    [InlineData("py")]
+    [InlineData("rs")]
+    [InlineData("pl")]
+    [InlineData("zip")]
+    [InlineData("mov")]
+    [InlineData("app")]
+    [InlineData("pm")]
+    [InlineData("so")]
+    [InlineData("cc")]
+    [InlineData("tf")]
+    [InlineData("mk")]
+    [InlineData("ml")]
+    [InlineData("mm")]
+    [InlineData("ps")]
+    [InlineData("java")]
+    [InlineData("map")]
+    [InlineData("pub")]
+    [InlineData("properties")]
+    [InlineData("data")]
+    [InlineData("docs")]
+    [InlineData("sc")]
+    [InlineData("st")]
+    [InlineData("in")]
+    [InlineData("com")]
+    public void An_extension_that_is_a_top_level_domain_warns(string extension) =>
+        OtherHost($"https://evil.example/tool.{extension}", $"tool.{extension}").ShouldBe($"tool.{extension}");
 
     [Theory]
     [InlineData("https://GOOD.example/x", "good.example")]
@@ -134,6 +240,43 @@ public sealed class LinkFactsTests
         OtherHost("https://xn--bcher-kva.example/", "b\u00fccher.example").ShouldBeNull();
         OtherHost("https://xn--bcher-kva.example/", "xn--bcher-kva.example").ShouldBeNull();
         OtherHost("https://xn--bcher-kva.example/", "bucher.example").ShouldBe("bucher.example");
+    }
+
+    /// <summary>
+    /// Putting marks in order costs the square of their run, which no count of steps shows (AC-4; review M-2). So what is bounded is what
+    /// is handed over at once, and that cutting it changes nothing.
+    /// </summary>
+    [Fact]
+    public void A_text_is_normalised_in_short_pieces_that_give_what_the_whole_gives()
+    {
+        string[] parts = ["e", "\u0301", "\u0316", "\uff9e", "\u30ab", "\u1100", "\u1161", "\uff47", "\ufdfa", "\U0001f600", "\U0001d15e", " ", ".", "a"];
+        Random random = new(43);
+        for (int attempt = 0; attempt < 2_000; attempt++)
+        {
+            string text = string.Concat(Enumerable.Range(0, random.Next(0, 1_500)).Select(_ => parts[random.Next(parts.Length)]));
+            string[] pieces = [.. NamedHosts.Pieces(text)];
+
+            pieces.ShouldAllBe(piece => piece.Length > 0 && piece.Length <= NamedHosts.MostAtOnce);
+            string.Concat(pieces).ShouldBe(text);
+            string.Concat(pieces.Select(piece => piece.Normalize(NormalizationForm.FormKC))).ShouldBe(text.Normalize(NormalizationForm.FormKC));
+        }
+    }
+
+    [Theory]
+    [InlineData("\u0301\u0316")]
+    [InlineData("\uff9e\u0301")]
+    [InlineData("\U0001f600")]
+    [InlineData("\u0301\U0001f600")]
+    public void A_run_with_no_plain_letter_is_cut_too_and_never_inside_a_character(string run)
+    {
+        string text = "a" + string.Concat(Enumerable.Repeat(run, 50_000));
+
+        string[] pieces = [.. NamedHosts.Pieces(text)];
+
+        string.Concat(pieces).ShouldBe(text);
+        pieces.ShouldAllBe(piece => piece.Length <= NamedHosts.MostAtOnce && !char.IsLowSurrogate(piece[0]));
+        pieces.Length.ShouldBeLessThan((text.Length / (NamedHosts.MostAtOnce - 1)) + 3);
+        OtherHost("https://evil.example/", text + " good.example").ShouldBe("good.example");
     }
 
     /// <summary>An address drawn as itself has nothing to warn of, whatever it carries in its path or query.</summary>
@@ -177,15 +320,16 @@ public sealed class LinkFactsTests
     [Fact]
     public void No_text_makes_it_throw()
     {
-        string[] parts = ["https://", "http://", "www.", "good.example", "evil.example", "@", ":", "/", "\\", "?", "[", "]", ".", "..", "xn--", "\U0001F600", "\ufffd", " ", "\uff0f", "\u3002", "1", "a", "-", "\u05d0"];
+        string[] parts = ["https://", "http://", "www.", "good.example", "evil.example", "@", ":", "/", "\\", "?", "[", "]", ".", "..", "xn--", "\U0001F600", "\ufffd", " ", "\uff0f", "\u3002", "1", "a", "-", "\u05d0", "docs/", "a.cs", "_"];
+        TextLink evil = Link("https://evil.example/docs/a.cs");
         Random random = new(12);
         for (int attempt = 0; attempt < 20_000; attempt++)
         {
-            NamedHosts.Other(string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => parts[random.Next(parts.Length)])), "evil.example")?.ShouldNotBe("evil.example");
+            NamedHosts.Other(string.Concat(Enumerable.Range(0, random.Next(1, 9)).Select(_ => parts[random.Next(parts.Length)])), evil)?.ShouldNotBe("evil.example");
         }
 
-        NamedHosts.Other(new string('a', 100_000) + ".example", "evil.example").ShouldBeNull("no host is that long");
-        NamedHosts.Other("https://" + new string('a', 100_000), "evil.example").ShouldNotBeNull().Length.ShouldBe(NamedHosts.MostShown);
+        NamedHosts.Other(new string('a', 100_000) + ".example", evil).ShouldBeNull("no host is that long");
+        NamedHosts.Other("https://" + new string('\u00e9', 100_000), evil).ShouldNotBeNull().Length.ShouldBe(NamedHosts.MostShown);
     }
 
     /// <summary>S-5 (A.8.15): a record in a log or an exception by mistake says what it is and nothing of the reply.</summary>

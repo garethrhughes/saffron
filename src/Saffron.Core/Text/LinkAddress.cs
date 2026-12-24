@@ -64,7 +64,7 @@ public static class LinkAddress
     internal static string? OtherHost(TextLink link, string text)
     {
         // A text that is the address itself names the host it leads to, whatever its path and query hold.
-        return text == link.Address || Read(text)?.Address == link.Address ? null : NamedHosts.Other(text, link.Host);
+        return text == link.Address || Read(text)?.Address == link.Address ? null : NamedHosts.Other(text, link);
     }
 
     /// <summary>The host of an address's part before its path, in ASCII; null when the rule refuses it.</summary>
@@ -147,6 +147,12 @@ public static class LinkAddress
             }
 
             port = number == defaultPort ? string.Empty : string.Create(CultureInfo.InvariantCulture, $":{number}");
+        }
+
+        // Before the mapping and .NET read it, whose work grows with the name: a link's text can name one of any length.
+        if (hostEnd > MostHostLength)
+        {
+            return false;
         }
 
         string name = authority[..hostEnd];

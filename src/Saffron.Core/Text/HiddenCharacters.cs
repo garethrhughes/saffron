@@ -81,7 +81,7 @@ internal static class HiddenCharacters
     private static bool CarriesHiddenText(int value) => value is (>= 0xE0000 and <= 0xE007F) or (>= 0xE0100 and <= 0xE01EF);
 
     private static bool IsHiddenInProse(char c) => char.IsSurrogate(c) || (char.IsControl(c) && c is not ('\n' or '\t'))
-        || c is (char)0x061C or (char)0x200B or (char)0x200E or (char)0x200F or (>= (char)0x2028 and <= (char)0x202E) or (char)0x2060
+        || c is (char)0x061C or (char)0x200B or (char)0x200E or (char)0x200F or (>= (char)0x2028 and <= (char)0x202E) or (>= (char)0x2060 and <= (char)0x2064)
             or (>= (char)0x2066 and <= (char)0x206F) or (char)0xFEFF or (>= (char)0xFFF9 and <= (char)0xFFFB);
 
     /// <summary>

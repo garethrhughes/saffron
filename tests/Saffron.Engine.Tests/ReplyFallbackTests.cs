@@ -199,10 +199,24 @@ public sealed class ReplyFallbackTests : IAsyncDisposable
         told.ShouldBe(["InvalidOperationException"]);
     }
 
-    private static LiveMessage Live(int throwAt, List<string> told)
+    /// <summary>Review s-5: the message is whole before anyone is told, so telling can't leave it half changed.</summary>
+    [Fact]
+    public void A_telling_that_throws_leaves_the_message_whole()
+    {
+        LiveMessage live = Live(throwAt: 1, _ => throw new TimeoutException());
+
+        Should.Throw<TimeoutException>(() => live.Append("a"));
+
+        live.Append("b").ShouldHaveSingleItem().ShouldBeOfType<TailTextAppended>().Text.ShouldBe("b");
+        new Replay(live.Snapshot()).Blocks.ShouldBe(["open Paragraph ab"]);
+    }
+
+    private static LiveMessage Live(int throwAt, List<string> told) => Live(throwAt, told.Add);
+
+    private static LiveMessage Live(int throwAt, Action<string> tell)
     {
         bool isLive = true;
-        return new LiveMessage(4, 0, "model", new ReplyReader(Next, told.Add));
+        return new LiveMessage(4, 0, "model", new ReplyReader(Next, tell));
 
         IBlockSplitter Next()
         {

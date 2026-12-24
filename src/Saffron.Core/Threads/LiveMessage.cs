@@ -58,12 +58,12 @@ internal sealed class LiveMessage(long seq, long openedAt, string? model, ReplyR
         catch (Exception failure)
         {
             // What the call gave out before it threw was sent to no one: the whole text so far replaces every block there was.
-            _telling.Tell(failure);
             _isPlain = true;
             _splitter = null;
             _closed.Clear();
             _openKind = TextBlockKind.Paragraph;
             _open = new StringBuilder(Plain(Text.ToString()));
+            _telling.Tell(failure);
             return [new ItemReplaced(Snapshot())];
         }
     }
