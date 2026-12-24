@@ -4,11 +4,16 @@ using Saffron.Core.Connections;
 
 namespace Saffron.Engine.Testing;
 
-/// <summary>One tool, <c>find</c>, for each connection, unless the test says otherwise.</summary>
+/// <summary>One tool, <c>find</c>, for each connection, unless the test says otherwise. A project's connection is <c>project/</c> and its id here.</summary>
 public sealed class FakeConnectionServers : IConnectionServers
 {
     /// <summary>False stands for a system on which no server can be started.</summary>
     public bool CanRun { get; set; } = true;
+
+    /// <summary>Where a bare command name is found.</summary>
+    public Dictionary<string, string> Programs { get; } = new(StringComparer.Ordinal);
+
+    public string? WhereIs(string command) => Programs.GetValueOrDefault(command);
 
     public Dictionary<string, ConnectionOffer> Offers { get; } = new(StringComparer.Ordinal);
 
@@ -46,7 +51,7 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
     {
-        Asked.Add(string.Join(',', connections.Select(connection => connection.Id)));
+        Asked.Add(string.Join(',', connections.Select(Named)));
         Stop = cancellationToken;
         if (Failure is Exception failure)
         {
@@ -59,7 +64,7 @@ public sealed class FakeConnectionServers : IConnectionServers
             await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return [.. connections.Select(connection => Offers.GetValueOrDefault(connection.Id) ?? new ConnectionOffer(connection, [Tool(connection.Id, "find")], null))];
+        return [.. connections.Select(connection => Offers.GetValueOrDefault(Named(connection)) ?? new ConnectionOffer(connection, [Tool(connection.Id, "find") with { Connection = connection }], null))];
     }
 
     public async Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
@@ -76,7 +81,7 @@ public sealed class FakeConnectionServers : IConnectionServers
             Refusals.Add(refused);
             if (refused is null)
             {
-                Sent.Add((connection.Id, tool, version, input.GetRawText()));
+                Sent.Add((Named(connection), tool, version, input.GetRawText()));
             }
         }
 
@@ -193,12 +198,14 @@ public sealed class FakeConnectionServers : IConnectionServers
     {
         lock (Done)
         {
-            Done.Add($"{what} {connection.Id}");
+            Done.Add($"{what} {Named(connection)}");
         }
 
         Changed?.Invoke();
         return true;
     }
+
+    private static string Named(ConnectionRef connection) => (connection.IsUsers ? string.Empty : "project/") + connection.Id;
 
     public static ConnectionTool Tool(string connection, string tool, string description = "", string schema = """{"type":"object"}""") =>
         new(ConnectionRef.User(connection), tool, ConnectionToolNames.For(connection, tool), description, JsonElement.Parse(schema), "definition", "version");

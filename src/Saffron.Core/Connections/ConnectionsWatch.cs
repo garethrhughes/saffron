@@ -13,6 +13,9 @@ internal sealed class ConnectionsWatch : IDisposable
     private FileSystemWatcher? _inside;
     private bool _disposed;
 
+    /// <summary>It said that it failed once: whether it still sees all isn't known.</summary>
+    private volatile bool _isLost;
+
     private ConnectionsWatch(string folder, Action changed)
     {
         _folder = folder;
@@ -31,6 +34,18 @@ internal sealed class ConnectionsWatch : IDisposable
         }
     }
 
+    /// <summary>Every change of the file is told: the folder is watched if it is there, and so is its coming and going.</summary>
+    public bool IsWhole
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return !_isLost && _around is not null && (_inside is not null || !Directory.Exists(_folder));
+            }
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -46,6 +61,8 @@ internal sealed class ConnectionsWatch : IDisposable
     private FileSystemWatcher? On(string folder, string name, NotifyFilters what)
     {
         FileSystemWatcher? watcher = null;
+        bool isStarting = true;
+        bool hasFailed = false;
         try
         {
             if (!Directory.Exists(folder))
@@ -60,9 +77,27 @@ internal sealed class ConnectionsWatch : IDisposable
             watcher.Deleted += (_, _) => told();
             watcher.Renamed += (_, _) => told();
 
-            // Some changes were lost: this may be one of them.
-            watcher.Error += (_, _) => FolderChanged();
+            // Some changes were lost, and this may be one of them. A folder that can't be watched at all is told here too, before the next line ends:
+            // to try again at once would fail in the same way, without end.
+            watcher.Error += (_, _) =>
+            {
+                if (isStarting)
+                {
+                    hasFailed = true;
+                    return;
+                }
+
+                _isLost = true;
+                _changed();
+            };
             watcher.EnableRaisingEvents = true;
+            isStarting = false;
+            if (hasFailed)
+            {
+                watcher.Dispose();
+                return null;
+            }
+
             return watcher;
         }
         catch (Exception failure) when (failure is IOException or ArgumentException or UnauthorizedAccessException)

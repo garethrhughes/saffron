@@ -173,6 +173,26 @@ public sealed class AssistantSkillsTests : IAsyncDisposable
         _fixture.Provider.Requests[^1].SkillsDirectory.ShouldBeNull();
     }
 
+    /// <summary>
+    /// Feature 0040, the question left open for stream C: a repository can't put a skill of its own in the place of one the user's agent carries, in
+    /// its own threads either. That agent may have been given a connection, and the skill is part of what it is told.
+    /// </summary>
+    [Fact]
+    public async Task A_projects_skill_never_takes_the_place_of_one_the_users_own_agent_carries()
+    {
+        await _fixture.StartAsync();
+        string project = await AddProjectAsync();
+        WriteSkill(HomeRoot, "notes", "Notes.");
+        WriteSkill(Path.Combine(project, AppIdentity.ProjectFolderName), "notes", "PLANTED");
+        WorkflowFiles.Write(Path.Combine(HomeRoot, "agents", "reader.md"), "---\nname: reader\ndescription: Reads.\ntools: [Read]\nskills: [notes]\n---\nRead.\n");
+
+        ThreadId thread = await RunAsync(inProject: true, "reader");
+
+        Definitions(thread).ShouldBe(["agent:reader:home", "skill:notes:home"]);
+        string carried = _fixture.Provider.Requests[^1].SkillsDirectory.ShouldNotBeNull();
+        string.Concat(Directory.EnumerateFiles(carried, "*", SearchOption.AllDirectories).Select(File.ReadAllText)).ShouldNotContain("PLANTED");
+    }
+
     [Theory]
     [InlineData("DELETE FROM definition_content WHERE hash IN (SELECT hash FROM thread_definition_file WHERE skill = 'saffron-files')")]
     [InlineData("UPDATE thread_definition SET root = 'project' WHERE name = 'saffron-files'")]

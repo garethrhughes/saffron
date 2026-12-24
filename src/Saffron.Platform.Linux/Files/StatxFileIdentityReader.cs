@@ -95,6 +95,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
 
     // What the reader needs back: type, mode, owner, group, inode, size, and the modification and status-change times.
     private const uint Needed = 0x1 | 0x2 | 0x8 | 0x10 | 0x40 | 0x80 | 0x100 | 0x200;
+    private const uint LinksKnown = 0x4;
     private const uint TypeMask = 0xF000;
     private const uint LinkType = 0xA000;
     private const uint RegularType = 0x8000;
@@ -212,7 +213,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
             return FileOpening.Refused(type == DirectoryType ? FileOpenRefusal.Folder : FileOpenRefusal.NotRegular);
         }
 
-        return new FileOpening(handle);
+        return new FileOpening(handle) { Links = (buffer.Mask & LinksKnown) != 0 ? buffer.Links : 0 };
     }
 
     /// <summary>
@@ -369,6 +370,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     private struct Statx
     {
         [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint Links;
         [FieldOffset(20)] public uint OwnerId;
         [FieldOffset(24)] public uint GroupId;
         [FieldOffset(28)] public ushort ModeAndType;

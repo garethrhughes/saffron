@@ -11,7 +11,15 @@ public sealed record ProjectAdded(string ProjectId) : AddProjectResult;
 /// <param name="ExistingProjectId">For <see cref="ProjectRefusal.AlreadyOpen"/>: the project that is selected instead.</param>
 public sealed record ProjectNotAdded(ProjectRefusal Reason, string? ExistingProjectId) : AddProjectResult;
 
-public enum RemoveProjectResult { Removed, HasThreads, NotFound }
+public enum RemoveProjectResult
+{
+    Removed,
+    HasThreads,
+    NotFound,
+
+    /// <summary>Removed, but the keychain didn't delete a value of one of its connections: it is still there, given to nothing, and listed on the Connections page (feature 0040, AC-23).</summary>
+    RemovedValuesLeft,
+}
 
 /// <summary>Why New worktree is not offered for a project (feature 0004, sections 3.4 and 4.3; DQ-53).</summary>
 public enum WorktreeUnavailable { NotARepository, GitMissing, GitRefused, RepositoryUnsupported, NoCommits, ProjectMissing }

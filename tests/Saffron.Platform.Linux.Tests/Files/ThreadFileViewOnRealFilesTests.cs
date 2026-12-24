@@ -96,10 +96,31 @@ public sealed class ThreadFileViewOnRealFilesTests : IDisposable
     [Fact]
     public void A_regular_file_opens_read_only()
     {
-        using SafeFileHandle handle = _reader.OpenRegularFile(_root, "plan.md").Handle.ShouldNotBeNull();
+        FileOpening opening = _reader.OpenRegularFile(_root, "plan.md");
+        using SafeFileHandle handle = opening.Handle.ShouldNotBeNull();
+        opening.Links.ShouldBe(1ul);
         byte[] read = new byte[16];
 
         RandomAccess.Read(handle, read, 0).ShouldBe(7);
+    }
+
+    /// <summary>Feature 0040: a file with a second name says so, opened by either, and with that one gone it has one again.</summary>
+    [Fact]
+    public void An_open_file_says_how_many_names_it_has()
+    {
+        string plan = Path.Combine(_root, "plan.md");
+        string second = Path.Combine(_root, "second.md");
+        ulong Links(string name)
+        {
+            FileOpening opening = _reader.OpenRegularFile(_root, name);
+            opening.Handle.ShouldNotBeNull().Dispose();
+            return opening.Links;
+        }
+
+        File.CreateHardLink(second, plan);
+        (Links("plan.md"), Links("second.md")).ShouldBe((2ul, 2ul));
+        File.Delete(second);
+        Links("plan.md").ShouldBe(1ul);
     }
 
     [Fact]

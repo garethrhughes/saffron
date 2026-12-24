@@ -73,8 +73,11 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public AgentFolders Agents => field ??= new AgentFolders(() => [.. AgentFolderPaths]);
 
+    /// <summary>The projects' connections, as their files and the user's answers have them.</summary>
+    public FakeProjects Projects { get; } = new();
+
     public McpConnectionServers Servers => _servers ??= new McpConnectionServers(
-        new ConnectionHost(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Values, Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
+        new ConnectionHost(new ConnectionFiles(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Projects), Values, Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
 
     public string File => Path.Combine(Home, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
 

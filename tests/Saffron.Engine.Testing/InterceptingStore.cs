@@ -152,6 +152,12 @@ public sealed class InterceptingStore(IThreadStore inner) : IThreadStore
 
     public Task<IReadOnlyList<PermissionRuleRecord>> ReadRulesAsync(string threadId, CancellationToken cancellationToken) => inner.ReadRulesAsync(threadId, cancellationToken);
 
+    /// <summary>When set, what is kept of projects' connections can't be read: it is thrown.</summary>
+    public Exception? ProjectConnectionsUnreadable { get; set; }
+
+    public Task<KeptProjectConnections> ReadProjectConnectionsAsync(CancellationToken cancellationToken) =>
+        ProjectConnectionsUnreadable is Exception failure ? Task.FromException<KeptProjectConnections>(failure) : inner.ReadProjectConnectionsAsync(cancellationToken);
+
     public Task<IReadOnlyList<KeptConnectionDefinition>> ReadConnectionDefinitionsAsync(CancellationToken cancellationToken) =>
         inner.ReadConnectionDefinitionsAsync(cancellationToken);
 

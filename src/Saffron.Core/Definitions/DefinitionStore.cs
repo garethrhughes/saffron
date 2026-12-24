@@ -859,16 +859,17 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
     /// it looks at the file it has opened, following no link out of the folder and never waiting, so nothing put in the
     /// file's place after a look is waited on or read.
     /// The read stops one byte past the limit, so a file that grows after its size was looked at is still refused. With
-    /// <paramref name="inside"/>, the file as opened must be inside that folder, both really (infosec 3e, M-1).
+    /// <paramref name="inside"/>, the file as opened must be inside that folder, both really (infosec 3e, M-1). With <paramref name="onlyName"/>
+    /// one that has another name too, or may have, is refused: a write through that one is told to nobody who watches this.
     /// </summary>
-    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, string? inside = null)
+    internal static async Task<byte[]> ReadFileAsync(string file, int maxBytes, CancellationToken cancellationToken, Func<string, string, FileOpening>? openRegular = null, string? inside = null, bool onlyName = false)
     {
         if (IsLink(file))
         {
             throw new DefinitionFormatException(null, "The file is a symlink.");
         }
 
-        await using FileStream stream = Opened(file, openRegular, inside);
+        await using FileStream stream = Opened(file, openRegular, inside, onlyName);
         if (inside is not null && !SkillFileWriter.OpenedInside(stream.SafeFileHandle, file, inside))
         {
             // A folder on the way was swapped for a link after it was checked (infosec 3e, M-1): the file opened is elsewhere.
@@ -908,10 +909,15 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
     }
 
     /// <summary>The file open for reading: through <paramref name="openRegular"/> from its real folder, or as any file where there is none.</summary>
-    private static FileStream Opened(string file, Func<string, string, FileOpening>? openRegular, string? inside)
+    private static FileStream Opened(string file, Func<string, string, FileOpening>? openRegular, string? inside, bool onlyName)
     {
         if (openRegular is null)
         {
+            if (onlyName)
+            {
+                throw new DefinitionFormatException(null, "Whether the file has a second name can't be told on this system, so it isn't used.");
+            }
+
             return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1, FileOptions.Asynchronous);
         }
 
@@ -924,6 +930,12 @@ public sealed class DefinitionStore(IYamlReader yaml, Func<string, string, FileO
         }
 
         FileOpening opening = openRegular(from, relative);
+        if (onlyName && opening is { Handle: { } other, Links: not 1 })
+        {
+            other.Dispose();
+            throw new DefinitionFormatException(null, "The file has a second name somewhere (a hard link), so it can be changed from there.");
+        }
+
         return opening switch
         {
             { Handle: { } handle } => new FileStream(handle, FileAccess.Read, bufferSize: 1),

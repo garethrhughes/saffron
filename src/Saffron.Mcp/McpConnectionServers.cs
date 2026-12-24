@@ -17,6 +17,12 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 {
     public bool CanRun => true;
 
+    public string? WhereIs(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.Contains('/', StringComparison.Ordinal) ? null : CommandPath.Find(command, environment.GetValueOrDefault(ConnectionEnvironment.PathVariable));
+    }
+
     private readonly ILogger _logger = host.Loggers.CreateLogger<McpConnectionServers>();
     private readonly SemaphoreSlim _reading = new(1);
     private readonly SemaphoreSlim _written = new(0, 1);
@@ -31,7 +37,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
     private readonly Dictionary<ConnectionRef, ServerRun> _last = [];
     private readonly Dictionary<ConnectionRef, (string RunsAs, ConnectionOffer Offer)> _listed = [];
     private bool _closed;
-    private IDisposable? _watch;
+    private ConnectionsFollower? _watch;
     private bool _following;
 
     public async Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken)
@@ -283,15 +289,15 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         while (true)
         {
             Task ending;
-            FollowTheFile();
+            FollowTheFile(connection);
             await _reading.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(cancellationToken).ConfigureAwait(false);
+                (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(connection, cancellationToken).ConfigureAwait(false);
                 EndLater(changed);
                 if (read.Find(connection) is not ConnectionDefinition definition)
                 {
-                    return (null, read.Explains(connection) ? ConnectionCodes.FileProblem : ConnectionCodes.Unknown);
+                    return (null, read.WhyNot(connection));
                 }
 
                 lock (_gate)
@@ -335,17 +341,17 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
     /// <summary>
     /// The last word before a process is started, with its values in hand (feature 0040): whether the file, read again now, still asks for
-    /// this server. The one place every start passes, so what else a start needs of the user belongs here: slice 6b's stream C adds a
-    /// project's acceptance (AC-20). What changes after it is seen as any change is, and ends the server.
+    /// this server, a project's file being the one the user accepted (AC-20). The one place every start passes, so what else a start needs of
+    /// the user belongs here. What changes after it is seen as any change is, and ends the server.
     /// </summary>
     /// <returns>Null, or why it is not to be started.</returns>
     private async Task<string?> LastLookAsync(ServerRun run, CancellationToken cancellationToken)
     {
-        ConnectionsRead read = await host.Definitions.ReadAsync(cancellationToken).ConfigureAwait(false);
         ConnectionRef connection = run.Definition.Ref;
-        return read.AgentsCanWrite ? ConnectionCodes.FileProblem
+        ConnectionsRead read = await host.Definitions.ReadAsync(connection.ProjectId, cancellationToken).ConfigureAwait(false);
+        return read.AgentsCanWrite && connection.IsUsers ? ConnectionCodes.FileProblem
             : read.Find(connection) is ConnectionDefinition now ? (run.Serves(now) ? null : ConnectionCodes.Changed)
-            : read.Explains(connection) ? ConnectionCodes.FileProblem : ConnectionCodes.Unknown;
+            : read.WhyNot(connection);
     }
 
     private async Task<ConnectionCallResult> CallRunningAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken)
@@ -354,11 +360,11 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         await _reading.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(cancellationToken).ConfigureAwait(false);
+            (ConnectionsRead read, IReadOnlyList<ServerRun> changed) = await ReadAsync(connection, cancellationToken).ConfigureAwait(false);
             EndLater(changed);
-            if (read.Find(connection) is null && read.Explains(connection))
+            if (read.Find(connection) is null && (read.Explains(connection) || !connection.IsUsers))
             {
-                return new ConnectionCallFailed(ConnectionCodes.FileProblem);
+                return new ConnectionCallFailed(read.WhyNot(connection));
             }
 
             lock (_gate)
@@ -377,25 +383,41 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
     }
 
     /// <summary>
-    /// Reads the file and holds each server it has no use for as it is now, one whose connection has a mistake included: no call reaches
+    /// Reads the user's file and holds each server it has no use for as it is now, one whose connection has a mistake included: no call reaches
     /// it until the file is right again. None is ended for it here, as the user may be in the middle of writing the file. Where agents
-    /// can write the file, every server ends at once (infosec F-1). Under <see cref="_reading"/>.
+    /// can write the file, every server of it ends at once (infosec F-1), and so does a project's as soon as its file isn't word for word the
+    /// accepted one, whatever runs in it: nobody has accepted what is there (feature 0040, AC-20). Under <see cref="_reading"/>.
     /// </summary>
+    /// <param name="asked">The connection the caller wants, whose project may have no server yet.</param>
     /// <returns>The file, and the servers whose connection is gone or is no longer the one they were started for.</returns>
-    private async Task<(ConnectionsRead Read, IReadOnlyList<ServerRun> Changed)> ReadAsync(CancellationToken cancellationToken)
+    private async Task<(ConnectionsRead Read, IReadOnlyList<ServerRun> Changed)> ReadAsync(ConnectionRef? asked, CancellationToken cancellationToken)
     {
-        ConnectionsRead read = await host.Definitions.ReadAsync(cancellationToken).ConfigureAwait(false);
+        // None is added meanwhile: that too is done under _reading.
         ServerRun[] runs;
         lock (_gate)
         {
             runs = [.. _runs.Values];
         }
 
+        ConnectionsRead read = await host.Definitions.ReadAsync(runs.Select(run => run.Definition.Ref.ProjectId).Append(asked?.ProjectId), cancellationToken).ConfigureAwait(false);
+
         List<ServerRun> changed = [];
         foreach (ServerRun run in runs)
         {
             ConnectionRef connection = run.Definition.Ref;
-            if (read.AgentsCanWrite)
+            if (!connection.IsUsers)
+            {
+                if (read.Find(connection) is not ConnectionDefinition accepted)
+                {
+                    run.End(read.WhyNot(connection));
+                }
+                else if (!run.Serves(accepted))
+                {
+                    // As the user ends it: a call that runs isn't told that nothing was sent.
+                    run.TryEnd(cutOffCalls: true);
+                }
+            }
+            else if (read.AgentsCanWrite)
             {
                 run.End(ConnectionCodes.FileProblem);
             }
@@ -420,7 +442,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
     /// From the first offer on, the file is read whenever it is written (AC-15), and whenever a project is added, which can make it one
     /// that agents write (infosec F-1). Before the read an offer starts from, so nothing can change unseen between the two.
     /// </summary>
-    private void FollowTheFile()
+    private void FollowTheFile(ConnectionRef connection)
     {
         lock (_gate)
         {
@@ -429,7 +451,8 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
                 return;
             }
 
-            _watch ??= host.Definitions.Watch(Written);
+            _watch ??= host.Definitions.Follow(Written);
+            _watch.Include([connection.ProjectId]);
             if (!_following)
             {
                 _following = true;
@@ -488,7 +511,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
         await _reading.WaitAsync(_closing.Token).ConfigureAwait(false);
         try
         {
-            (_, IReadOnlyList<ServerRun> changed) = await ReadAsync(_closing.Token).ConfigureAwait(false);
+            (_, IReadOnlyList<ServerRun> changed) = await ReadAsync(asked: null, _closing.Token).ConfigureAwait(false);
             foreach (ServerRun run in changed.Intersect(seen))
             {
                 run.Retire();

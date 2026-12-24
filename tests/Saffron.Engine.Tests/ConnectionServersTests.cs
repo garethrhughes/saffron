@@ -122,10 +122,10 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         await _fixture.RestartAsync();
 
-        ConnectionsRead read = await _host.ShouldNotBeNull().Definitions.ReadAsync(Token);
+        ConnectionsRead read = await _host.ShouldNotBeNull().Definitions.ReadAsync(projectId: null, Token);
         (read.Connections.Count, read.Problems.Count).ShouldBe((0, 1));
         (await _fixture.Engine.Workspace.RemoveProjectAsync("old", Token)).ShouldBe(RemoveProjectResult.Removed);
-        (await _host.Definitions.ReadAsync(Token)).Connections.Count.ShouldBe(1);
+        (await _host.Definitions.ReadAsync(projectId: null, Token)).Connections.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -136,12 +136,12 @@ public sealed class ConnectionServersTests : IAsyncDisposable
         await _fixture.StartAsync();
         int told = 0;
         _host.ShouldNotBeNull().Agents.Changed += () => told++;
-        (await _host.Definitions.ReadAsync(Token)).Connections.Count.ShouldBe(1);
+        (await _host.Definitions.ReadAsync(projectId: null, Token)).Connections.Count.ShouldBe(1);
 
         (await _fixture.Engine.Workspace.AddProjectAsync(Path.Combine(_fixture.Root, "around"), Token)).ShouldBeOfType<ProjectAdded>();
 
         told.ShouldBe(1);
-        (await _host.Definitions.ReadAsync(Token)).Connections.ShouldBeEmpty();
+        (await _host.Definitions.ReadAsync(projectId: null, Token)).Connections.ShouldBeEmpty();
     }
 
     /// <summary>Feature 0040, AC-11: a project's agents can have made what is there, so it is not Saffron's to delete, and at start the projects are known before Saffron looks.</summary>
@@ -205,6 +205,8 @@ public sealed class ConnectionServersTests : IAsyncDisposable
     private sealed class FakeServers(Func<Task> ended) : IConnectionServers
     {
         public bool CanRun => true;
+
+        public string? WhereIs(string command) => null;
 
         public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => throw new NotSupportedException();
 

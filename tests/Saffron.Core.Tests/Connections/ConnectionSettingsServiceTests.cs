@@ -7,6 +7,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Core.Connections;
 using Saffron.Core.Hosting;
+using Saffron.Core.Projects;
 using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
@@ -39,6 +40,9 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     private InterceptingStore _store = null!;
     private ConnectionValues _values = null!;
     private ConnectionsStore _definitions = null!;
+    private readonly FakeGitTool _git = new();
+    private ProjectService _projects = null!;
+    private ProjectConnections _projectFiles = null!;
     private ConnectionSettingsService _page = null!;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -55,14 +59,27 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _values = new ConnectionValues(_keychain, _store, TimeProvider.System);
         AgentFolders agents = new(() => _agentFolders);
         _definitions = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
-        _page = new ConnectionSettingsService(
-            _definitions, _servers, _values, agents, new SeenConnectionTools(_store, TimeProvider.System),
-            (connection, _) =>
+        (_projects, _projectFiles) = ProjectsFixture.Make(_store, _root, _git);
+        _page = new ConnectionsPage(new ConnectionsPageParts
+        {
+            Definitions = _definitions,
+            Files = new ConnectionFiles(_definitions, _projectFiles),
+            ProjectFiles = _projectFiles,
+            Projects = _projects,
+            Git = _git,
+            Servers = _servers,
+            Values = _values,
+            Agents = agents,
+            Tools = new SeenConnectionTools(_store, TimeProvider.System),
+            Forget = (gone, _) =>
             {
-                _forgotten.Add(connection);
+                _forgotten.AddRange(new[] { Notes, ConnectionRef.User("other") }.Where(gone));
                 return Task.FromResult(_forgets);
             },
-            _root, _lifecycle, _log);
+            HomeDirectory = _root,
+            Lifecycle = _lifecycle,
+            Logger = _log,
+        }).Settings;
         _lifecycle.MarkReady();
     }
 
@@ -480,6 +497,15 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         ConnectionRow row = await RowAsync();
         row.Tools.ShouldBe([new ConnectionToolRow("find", "find", "Finds \ufffd it.", ConnectionSwitch.Allow, IsOffered: true) { Definition = "definition", DescriptionIsCut = true }, new ConnectionToolRow("send", "send", "", ConnectionSwitch.Off, IsOffered: false)]);
         (row.ToolsListed, row.ToolsLeftOut, row.HasMoreTools).ShouldBe((true, 3, true));
+    }
+
+    /// <summary>A carriage return that ends no line can hide what was before it, so it is still drawn as a character that can't be seen.</summary>
+    [Fact]
+    public async Task A_description_with_Windows_line_ends_is_drawn_in_lines()
+    {
+        await StandAsync(ConnectionServerStage.Running, listed: new ConnectionOffer(Notes, [FakeConnectionServers.Tool("notes", "find", "Finds it.\r\nFast.\rSlow.\r\r\n")], null));
+
+        (await RowAsync()).Tools.Single(tool => tool.Tool == "find").Description.ShouldBe("Finds it.\nFast.\ufffdSlow.\ufffd\n");
     }
 
     /// <summary>What another command's server listed is another program's.</summary>
@@ -936,17 +962,5 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         {
             whole.ShouldNotContain(never);
         }
-    }
-
-    private sealed class LogLines : ILogger<ConnectionSettingsService>
-    {
-        public List<string> All { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => All.Add($"{eventId.Id} {formatter(state, exception)}{exception}");
     }
 }

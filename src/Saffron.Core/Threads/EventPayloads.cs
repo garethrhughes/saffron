@@ -190,8 +190,11 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 /// </param>
 public sealed record ToolCallPayload(string CallId, string Tool, string Effect, string Target, string Verdict, int InputChars, string? Input, bool InputTruncated, string? Source = null)
 {
-    /// <summary>Feature 0039: for a call of a connection's tool, the user's name for the connection; left out for any other.</summary>
+    /// <summary>Feature 0039: for a call of a connection's tool, the connection's id; left out for any other.</summary>
     public string? Connection { get; init; }
+
+    /// <summary>Feature 0040, AC-22: for a project's connection, whose it is (<c>ConnectionScope.Of</c>). Without it the connection is the user's.</summary>
+    public string? Scope { get; init; }
 }
 
 /// <summary>Feature 0034, AC-7: one line the acceptance card showed, in its request (review round 2, Major 1).</summary>
@@ -329,6 +332,9 @@ public sealed record AllowancePayload(string Allowance)
 {
     /// <summary>Feature 0039, AC-8: for a connection's tool, the user's name for the connection. The tool is the call's, which the decision before it names.</summary>
     public string? Connection { get; init; }
+
+    /// <inheritdoc cref="ToolCallPayload.Scope"/>
+    public string? Scope { get; init; }
 }
 
 /// <summary>
@@ -619,7 +625,9 @@ public sealed record PendingWorkspace(string ProjectId, string CommonDirectory, 
 /// <param name="Connection">The user's name for the connection; null when the whole file has a problem.</param>
 /// <param name="Code">One of <c>ConnectionCodes</c>, or <c>tools_left_out</c>.</param>
 /// <param name="Tools">How many tools; null when that is not what was left out, or not known.</param>
-public sealed record ConnectionLeftOutPayload(string? Connection, string Code, int? Tools = null);
+/// <param name="Scope">Feature 0040, AC-22: for a project's connection or file, whose it is (<c>ConnectionScope.Of</c>). Without it, the user's.</param>
+/// <param name="Project">With <paramref name="Scope"/>, the project's name as it was then.</param>
+public sealed record ConnectionLeftOutPayload(string? Connection, string Code, int? Tools = null, string? Scope = null, string? Project = null);
 
 /// <summary>The value of a <c>provider.&lt;id&gt;.auth</c> setting.</summary>
 public sealed record AuthSetting(string Status, long At);
