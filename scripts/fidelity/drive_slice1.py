@@ -483,6 +483,21 @@ def scenario_tables():
         record["tables"][f"numbers {way}"] = numbers
         check(f"the rows of a long table are read in order after scrolling {way}", len(numbers) > 10 and numbers == sorted(numbers), numbers)
 
+    # Tab to it from above shows its start, not its end.
+    wheel(4, 60)
+    label = next(node for node, entry in nodes(showing=False) if entry["name"] == "And every one of them:")
+    for _ in range(12):
+        if box_of(label)[1] < 700:
+            break
+        wheel(5, 1)
+    x, y, width, height = box_of(label)
+    xinput.click(ox + x + 40, oy + y + height / 2)
+    xinput.key("Tab")
+    time.sleep(0.6)
+    top = box_of(table_node("Table, 3 columns, 99"))[1]
+    record["tables"]["tab"] = [(focused() or {}).get("name"), top]
+    check("Tab to a table higher than the thread shows its start", (focused() or {}).get("name", "").startswith("Table, 3 columns, 99") and 90 <= top < 200, record["tables"]["tab"])
+
 
 def scenario_minimise():
     time.sleep(1.0)

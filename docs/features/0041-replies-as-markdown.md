@@ -238,6 +238,9 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   number of rows. While a scroll is on its way the rows at the old place are drawn too, so opening a thread at its end measures its top as well.
 - **D-29** A view used again asks for its place among the others (`SiblingOrder`), rows of the thread and of a table alike: a screen reader takes them in the
   widgets' order. The labels that only measure are not shown, so they are in no tree.
+- **D-30** GTK scrolls what takes the focus into view, and of something higher than the view showed the far end: Tab to a table of a hundred rows went to its end,
+  and past any link before it. The thread now shows such a thing from the side it was reached from, and leaves it when it fills the view. For that, the rows after and before
+  one higher than the view have views too, as Tab goes only to what has one.
 - A heading's level is known as it closes. Until then it has the thread's heading size and no level, whatever its view showed before.
 - An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had, a
   table's cells and their descriptions included.

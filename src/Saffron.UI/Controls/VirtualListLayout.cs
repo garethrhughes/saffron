@@ -159,7 +159,8 @@ public sealed class VirtualListLayout(double estimate, double overscan)
 
     public double HeightOf(int index) => _heights[index];
 
-    /// <summary>The rows to realise for a viewport at <paramref name="offset"/>: those in view and within the overscan above and below.</summary>
+    /// <summary>The rows to realise for a viewport at <paramref name="offset"/>: those in view and within the overscan above and below. Beyond a row in view that is
+    /// higher than the view, they are those near its end instead, at least one: the keyboard goes only to what has a view, and couldn't leave that row for the next (feature 0041).</summary>
     public RowRange Range(double offset, double viewport)
     {
         if (Count == 0)
@@ -175,6 +176,21 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         {
             last++;
             top += _heights[last];
+        }
+
+        double limit = TopOf(last) < offset + viewport && _heights[last] > viewport ? top + overscan : 0;
+        while (last + 1 < Count && top < limit)
+        {
+            last++;
+            top += _heights[last];
+        }
+
+        double start = TopOf(first);
+        limit = start + _heights[first] > offset && _heights[first] > viewport ? start - overscan : start;
+        while (first > 0 && start > limit)
+        {
+            first--;
+            start -= _heights[first];
         }
 
         return new RowRange(first, last);

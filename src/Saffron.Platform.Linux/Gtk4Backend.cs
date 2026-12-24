@@ -87,6 +87,7 @@ public static class Gtk4Backend
         if (controls.FinishesShortScrolls is { } marked)
         {
             ScrollIsClampedBeforeTheExtentArrives.Register(marked); // feature 0027: a scroll asked for before GTK has the new extent stops short
+            FocusScrollsPastWhatIsTall.Register(marked); // feature 0041: Tab to a long table showed its end
         }
 
         if (controls.IsRead is { } isRead)
