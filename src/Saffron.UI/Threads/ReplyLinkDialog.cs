@@ -1,0 +1,119 @@
+using System.Globalization;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>What is said before a reply's link is opened (feature 0041, AC-11 and AC-12). The words are provisional (DQ-369).</summary>
+internal static class ReplyLinkSentences
+{
+    public const string Title = "Open this link?";
+
+    /// <summary>Always there: an address can carry what the agent read (R-096).</summary>
+    public const string WhatTheSiteGets = "The agent wrote this link. The site gets everything in this address, which can include text from this thread.";
+
+    public const string NotEncrypted = "This connection isn't encrypted.";
+    public const string Local = "This address is on this computer or the local network.";
+    public const string OtherHost = "The link's text names another site: ";
+    public const string NotOpened = "Your browser couldn't be opened. You can copy the address instead.";
+    public const string Open = "Open in browser";
+    public const string Copy = "Copy address";
+    public const string Cancel = "Cancel";
+
+    /// <summary>The most characters shown of the link's text, its title and another host its text names: the agent's words, beside the address that counts.</summary>
+    public const int LongestWords = 100;
+
+    public const int CancelButton = 0;
+    public const int CopyButton = 1;
+    public const int OpenButton = 2;
+
+    /// <param name="failed">The browser couldn't be opened just now.</param>
+    public static DialogRequest DialogFor(TextLink link, string text, bool failed = false)
+    {
+        List<IReadOnlyList<DialogRun>> warnings = [];
+        if (failed)
+        {
+            warnings.Add([new DialogRun(NotOpened)]);
+        }
+
+        if (link.OtherHost is { } other)
+        {
+            // At the end of its row: a name in another script can run from right to left.
+            warnings.Add([new DialogRun(OtherHost), new DialogRun(Cut(other), DialogRunStyle.Mono)]);
+        }
+
+        if (!link.IsEncrypted)
+        {
+            warnings.Add([new DialogRun(NotEncrypted)]);
+        }
+
+        return new DialogRequest(
+            Title,
+            [new DialogRun(WhatTheSiteGets)],
+            warnings,
+            [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Copy, DialogButtonKind.Raised), new DialogButton(Open, DialogButtonKind.Filled)],
+            FocusedButton: CancelButton,
+            CancelButton,
+            DialogWidth.Wide,
+            Link: new DialogLink(
+                link.Address,
+                link.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{link.Host}:{port}") : link.Host,
+                link.ReadableHost,
+                text == link.Address ? null : Cut(text),
+                link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
+                link.IsLocal ? Local : null),
+            GuardedButton: OpenButton);
+    }
+
+    /// <summary>On one line's worth of words: a line break in them would make the dialog longer, and is no part of a name.</summary>
+    private static string Cut(string words)
+    {
+        string line = words.ReplaceLineEndings(" ");
+        if (line.Length <= LongestWords)
+        {
+            return line;
+        }
+
+        int end = LongestWords - 1;
+        return string.Concat(line.AsSpan(0, char.IsHighSurrogate(line[end - 1]) ? end - 1 : end), "…");
+    }
+}
+
+/// <summary>
+/// Opens a link of a reply, after the user has seen where it goes (feature 0041, AC-11 to AC-13b; R-096). The link is the one that was pressed: whatever the
+/// reply streams after that, its one address is shown, copied and opened. This is the only place that asks the opener.
+/// </summary>
+internal sealed class ReplyLinkDialog(ThreadServices services)
+{
+    /// <summary>Without a browser to open or a clipboard to copy to, a link is its text and its address, and nothing presses.</summary>
+    public bool CanOpen => services.LinkOpener is not null && services.Clipboard is not null;
+
+    /// <summary>Shows the dialog and does what is answered. Call on the UI thread; one asked for while another dialog shows is not shown.</summary>
+    /// <param name="text">The link's words, as they are shown.</param>
+    public async Task OpenAsync(TextLink link, string text)
+    {
+        if (services.LinkOpener is not { } opener || services.Clipboard is not { } clipboard)
+        {
+            return;
+        }
+
+        bool failed = false;
+        while (true)
+        {
+            Task<int> answer = failed
+                ? services.Dialogs.ShowFromAnyThreadAsync(services.Ui, ReplyLinkSentences.DialogFor(link, text, failed))
+                : services.Dialogs.ShowAsync(ReplyLinkSentences.DialogFor(link, text));
+            switch (await answer.ConfigureAwait(false))
+            {
+                case ReplyLinkSentences.CopyButton:
+                    services.Ui.Post(() => clipboard.SetText(link.Address));
+                    return;
+                case ReplyLinkSentences.OpenButton when !await opener.OpenAsync(link.Address, CancellationToken.None).ConfigureAwait(false):
+                    failed = true;
+                    break;
+                default:
+                    return;
+            }
+        }
+    }
+}

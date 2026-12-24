@@ -45,6 +45,9 @@ public sealed record ThreadServices(
 
     /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
     public IClipboardWriter? Clipboard { get; init; }
+
+    /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
+    public IReplyLinkOpener? LinkOpener { get; init; }
 }
 
 /// <summary>

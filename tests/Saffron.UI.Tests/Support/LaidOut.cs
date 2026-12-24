@@ -103,12 +103,22 @@ internal static class LaidOut
 
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
-            ICrossPlatformLayout layout => layout.CrossPlatformMeasure(widthConstraint, heightConstraint),
+            ICrossPlatformLayout layout => Requested(layout, (IView)layout, widthConstraint, heightConstraint),
             Label { LineBreakMode: LineBreakMode.WordWrap or LineBreakMode.CharacterWrap } label => Wrapped(label, widthConstraint),
             Label label => Lines(label),
-            IView view => new Size(Math.Max(0, view.Width), Math.Max(0, view.Height)),
+            IView view => new Size(Asked(view.Width), Asked(view.Height)),
             _ => Size.Zero,
         };
+
+        // A view that asks for a size has it, whatever is in it: a scroll view that is lower than what it scrolls.
+        private static Size Requested(ICrossPlatformLayout layout, IView view, double widthConstraint, double heightConstraint)
+        {
+            double width = double.IsNaN(view.Width) ? widthConstraint : view.Width;
+            Size size = layout.CrossPlatformMeasure(width, heightConstraint);
+            return new Size(double.IsNaN(view.Width) ? size.Width : view.Width, double.IsNaN(view.Height) ? size.Height : view.Height);
+        }
+
+        private static double Asked(double size) => double.IsNaN(size) ? 0 : Math.Max(0, size);
 
         private static Size Lines(Label label)
         {
