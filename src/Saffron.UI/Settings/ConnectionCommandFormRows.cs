@@ -44,6 +44,26 @@ public sealed class ConnectionSettingOffer
         TakeOutCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.TakeOut));
     }
 
+    /// <summary>
+    /// For one further on in an argument, or in a word of a line: it can't be told from what stands around it, so the whole of that is left or taken out.
+    /// </summary>
+    internal ConnectionSettingOffer(ConnectionCommandForm form, string name, string argument, bool isFromLine)
+    {
+        _form = form;
+        Page = form.Page;
+        Name = name;
+        Argument = argument;
+        Value = string.Empty;
+        IsFromLine = isFromLine;
+        InPlace = [];
+        CanLeave = true;
+        Text = ConnectionSentences.SettingFurtherOn(name);
+        Note = isFromLine ? ConnectionSentences.FurtherOnInWord : ConnectionSentences.FurtherOnInArgument;
+        KeepCommand = new RelayCommand(() => { }, () => false);
+        LeaveCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Leave));
+        TakeOutCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.TakeOut));
+    }
+
     /// <summary>The page this is on.</summary>
     public ConnectionsViewModel Page { get; }
 

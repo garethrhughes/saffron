@@ -94,11 +94,18 @@ public static class ConnectionSentences
     public const string TakeItOut = "Take it out";
     public const string QuotesLeftOut = "The quotes around it are left out.";
     public const string ChooseFirst = "Choose first what to do with each setting.";
+    public const string SettingsWentWithLine = "The settings that were taken out of the line before went with it.";
     public const string SettingsFound = "Something looks like a setting for the server. It was taken out of the text, and waits for your answer.";
 
     public static string SettingFound(string name) => $"{name} looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain.";
 
     public static string SettingInFront(string name) => $"{name} looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
+
+    // One further on in an argument, which goes or stays as a whole.
+    public static string SettingFurtherOn(string name) => $"{name} looks like a setting for the server, further on in an argument. As an argument it is saved in your connections file as plain text. If it is a key, take it out.";
+
+    public const string FurtherOnInArgument = "The whole line is left or taken out. Paste a whole command line into Command, where Saffron can split it.";
+    public const string FurtherOnInWord = "The whole argument is left or taken out.";
 
     public static string OptionStays(string option) => $"{option}, before it, stays as an argument.";
 
@@ -131,6 +138,7 @@ public static class ConnectionSentences
     public const string MoveChangesCommand = "Moving one changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again.";
     public const string SettingTwice = "It is there twice.";
     public const string SettingRefused = "Saffron gives a server no value of this name.";
+    public const string SettingInArgument = "It is further on in an argument, so Saffron can't move it.";
     public const string SettingInLine = "It is in the command itself.";
     public const string CommandIsALine = "The saved command is a whole command line.";
     public const string ShowParts = "Show its parts";

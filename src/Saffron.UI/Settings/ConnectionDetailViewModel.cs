@@ -241,10 +241,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
-        if (!_moving.IsCompleted)
+        if (!_replacing.IsCompleted && Form.RestsOnFile)
         {
-            // The file has the setting still, so it wouldn't be asked about, and would be written back once it is moved.
-            return AfterAsync(_moving, _page.Moves);
+            // That can take the setting out of the file: it wouldn't be asked about now, and would be written back then.
+            return AfterAsync(_replacing, _page.Moves);
         }
 
         // Again once an answer has come: the text can be another by then.
@@ -283,7 +283,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             (change, seen) =>
             {
                 bool untouched = Form.Revision == handedOver;
-                if (change.IsDone)
+                if (change.IsWritten)
                 {
                     Form.Given(values);
                 }
@@ -308,22 +308,19 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         SeenConnection seen = See();
         string[] gone = [.. SettingsIn(Row.Command, Row.Arguments).Except(SettingsIn(command, arguments), StringComparer.Ordinal)];
         _handedOver.Add((command, arguments));
-        return _page.ChangeAsync(seen, change, answer =>
+        return _replacing = _page.ChangeAsync(seen, change, answer =>
         {
             _handedOver.RemoveAt(0);
             bool canTake = answered(answer, seen);
             _page.SayOf(answer, connection, more(answer));
 
             // The file has it also when only Saffron's own database failed after that.
-            if (answer.IsDone || answer.Version is not null)
-            {
-                OldValueLeft(gone, kept);
-            }
-
-            if (!answer.IsDone)
+            if (!answer.IsWritten)
             {
                 return;
             }
+
+            OldValueLeft(gone, kept);
 
             // The engine's state follows; until then this is what the file has. What was typed since stays.
             _page.TookCommand(seen, command, arguments);
@@ -401,12 +398,12 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private readonly List<string> _oldGone = [];
     private string? _askedAbout;
 
-    /// <summary>The last move of a setting to the keychain.</summary>
-    private Task _moving = Task.CompletedTask;
+    /// <summary>The last change of the command that was handed over.</summary>
+    private Task _replacing = Task.CompletedTask;
 
     /// <summary>The names of the settings of a command as it is run: with those in its first text, which a line has there.</summary>
     private static IEnumerable<string> SettingsIn(string command, IReadOnlyList<string> arguments) =>
-        [.. ConnectionCommandForm.NamesIn(command), .. CommandSettings.In(command, arguments).Select(setting => setting.Name)];
+        [.. ConnectionCommandForm.NamesIn(command), .. CommandSettings.In(command, arguments).Select(setting => setting.Name), .. CommandSettings.FurtherOn(command, arguments).Select(mention => mention.Name)];
 
     private void ShowPlainSettings(ConnectionRow row)
     {
@@ -422,6 +419,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             shown.Add(new ConnectionPlainSetting(this, CanEditCommand && note.Length == 0 ? new ConnectionSettingPlace(setting.Place, setting.Name) : null, setting.Name, note));
         }
 
+        shown.AddRange(CommandSettings.FurtherOn(row.Command, row.Arguments).Select(mention => new ConnectionPlainSetting(this, null, mention.Name, CanEditCommand ? ConnectionSentences.SettingInArgument : string.Empty)));
         Listed.Sync(PlainSettings, shown, (line, now) => line.IsSameAs(now), now => now);
         OnPropertyChanged(nameof(HasPlainSettings));
         OnPropertyChanged(nameof(CanMoveAny));
@@ -496,7 +494,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
 
         bool changing = IsCommandChanged;
-        return _moving = ReplaceCommandAsync(
+        return ReplaceCommandAsync(
             Row.Command, CommandSettings.Without(Row.Arguments, moved), [.. moved.Select(setting => setting.Name)],
             (settings, version) => settings.MoveSettingsAsync(version, connection, places, CancellationToken.None),
             (change, _) =>

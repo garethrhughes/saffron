@@ -365,6 +365,11 @@ def cancel():
 COMMAND, NEW_ARGUMENTS = "Command of the connection", "Arguments of the connection, one on each line"
 
 
+def card(name):
+    """What the offer about the setting `name` is called, which has the keyboard before its buttons do."""
+    return f"{name} looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain."
+
+
 def key_does_not_come_back(field, what):
     """Undo and redo, as often as anything could be left of what was typed or pasted: GTK forgets it when the text is set from code."""
     for name, modifiers in (("z", ("Control",)), ("z", ("Control", "Shift")), ("y", ("Control",))):
@@ -391,7 +396,7 @@ def arguments_before_command():
     tab_to(COMMAND, 3, back=True)
     line("docker")
     press("Add and start", "Add and start, with a key in docker's option")
-    settles_on("Keep NOTES_TOKEN in the keychain", "it is asked about, and focus goes there")
+    settles_on(card("NOTES_TOKEN"), "it is asked about, and focus goes there")
     check("the key is out of the field", SECRET not in (text_of(NEW_ARGUMENTS) or "") and not says(SECRET), text_of(NEW_ARGUMENTS))
     check("nothing is in the file", "docker" not in (saved() if os.path.exists(os.path.join(HOME, os.environ["SAFFRON_FOLDER"], "connections.yml")) else ""))
     press("Take out NOTES_TOKEN", "Take it out")
@@ -400,10 +405,38 @@ def arguments_before_command():
     check("the form is closed", wait_for(lambda: COMMAND not in names()), names())
 
 
+def another_command():
+    """A line that is emptied by hand keeps what was taken out of it to be answered; one that is pasted over takes it along."""
+    press("Add connection", "Add connection, to change a line")
+    settles_on("Name of the connection", "focus goes to the name")
+    tab_to(COMMAND, 3)
+    line(f"NOTES_TOKEN={SECRET} npx -y foo")
+    tab_to(NEW_ARGUMENTS, 3)
+    check("the setting is asked about", wait_for(lambda: "Keep NOTES_TOKEN in the keychain" in names()), names())
+    tab_to(COMMAND, 3, back=True)
+    xinput.key("End")
+    for _ in "npx -y foo":
+        xinput.key("BackSpace", pause=0.03)
+    check("the command is empty", wait_for(lambda: text_of(COMMAND) == ""), text_of(COMMAND))
+    line("uvx foo")
+    tab_to(NEW_ARGUMENTS, 3)
+    check("emptied by hand, the setting is asked about still", wait_for(lambda: says("This is a whole command line.")) and "Keep NOTES_TOKEN in the keychain" in names(), names())
+    line("other -v")
+    xinput.key("a", ("Control",))
+    xinput.key("x", ("Control",))
+    tab_to(COMMAND, 3, back=True)
+    xinput.key("a", ("Control",))
+    xinput.key("v", ("Control",))
+    check("pasted over, it goes with the line", wait_for(lambda: text_of(COMMAND) == "other -v" and "Keep NOTES_TOKEN in the keychain" not in names()), (text_of(COMMAND), names()))
+    press("Cancel adding a connection", "Cancel")
+    check("the form is closed again", wait_for(lambda: COMMAND not in names()), names())
+
+
 def scenario_form():
     """Issue #86: a whole command line and settings in the Add form, then a setting that is in the file already."""
     open_page()
     arguments_before_command()
+    another_command()
     press("Add connection", "Add connection")
     settles_on("Name of the connection", "focus goes to the name")
     line("notes")
@@ -420,7 +453,14 @@ def scenario_form():
     xinput.capture(os.path.join(OUT, "line.png"))
     press("Add and start", "Add and start, too early")
     check("it says to choose first", wait_for(lambda: says("Choose first what to do with each setting.")), names())
-    settles_on("Keep NOTES_TOKEN in the keychain", "focus goes to the first answer")
+    in_front = "NOTES_TOKEN looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it."
+    settles_on(in_front, "focus goes to the first setting, and to none of its answers")
+    for key in ("Return", " "):
+        xinput.key(key)
+        time.sleep(0.3)
+    check("a second press answers nothing", focused() == in_front and "Value of NOTES_TOKEN, hidden" not in names(), focused())
+    xinput.capture(os.path.join(OUT, "card.png"))
+    check("Tab goes on to its first answer", tab_to("Keep NOTES_TOKEN in the keychain", 1), focused())
     check("nothing is in the file", not os.path.exists(os.path.join(HOME, os.environ["SAFFRON_FOLDER"], "connections.yml")) or "python3" not in saved())
     xinput.key("Return")
     settles_on(COMMAND, "focus goes back to the command")
@@ -451,6 +491,16 @@ def scenario_form():
     settles_on(NEW_ARGUMENTS, "focus goes back to the arguments")
     press("Take out NOTES_OTHER", "Take it out")
     check("its row is gone", wait_for(lambda: "Value of NOTES_OTHER, hidden" not in names()), names())
+    check("Tab reaches the arguments again", tab_to(NEW_ARGUMENTS), focused())
+    xinput.key("End", ("Control",))
+    xinput.key("Return")
+    line(f"npx other NOTES_WHOLE={SECRET}")
+    tab_to(COMMAND, 3, back=True)
+    check("one further on in an argument is asked about, and says where a whole line goes", wait_for(lambda: says("Paste a whole command line into Command")) and "Keep NOTES_WHOLE in the keychain" not in names(), names())
+    check("the whole argument is out of the field", SECRET not in (text_of(NEW_ARGUMENTS) or "") and not says(SECRET), text_of(NEW_ARGUMENTS))
+    xinput.capture(os.path.join(OUT, "further.png"))
+    press("Take out NOTES_WHOLE", "Take it out, further on")
+    check("only that argument is gone", wait_for(lambda: (text_of(NEW_ARGUMENTS) or "").rstrip("\n") == left), text_of(NEW_ARGUMENTS))
     press("Add and start", "Add and start")
     check("it runs, with the value from its first start on", wait_for(lambda: says("notes, Running")) and given_to_servers() == [True] and seen("initialize") == 1, (given_to_servers(), seen("initialize")))
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())

@@ -383,6 +383,9 @@ public sealed record ConnectionChange(ConnectionChangeOutcome Outcome, string? R
     public int? Line { get; init; }
 
     public bool IsDone => Outcome == ConnectionChangeOutcome.Done;
+
+    /// <summary>The file has it: also when only Saffron's own database failed after that.</summary>
+    public bool IsWritten => IsDone || Version is not null;
 }
 
 /// <summary>What the page has to say word for word. Provisional but for <see cref="FolderRisk"/>.</summary>

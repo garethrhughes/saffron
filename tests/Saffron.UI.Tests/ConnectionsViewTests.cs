@@ -283,7 +283,11 @@ public sealed class ConnectionsViewTests : IDisposable
         _ui.Post(() => _page.IsNarrow = false);
         _ui.Run(() => answers.Orientation).ShouldBe(StackOrientation.Horizontal);
         ConnectionSettingOffer second = _ui.Run(() => _page.Add.Form.Offers[1]);
-        _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormOffer, second)).ShouldBeSameAs(Named<Button>("Keep MODE in the keychain"));
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormOffer, second)).ShouldBeOfType<Border>().ShouldSatisfyAllConditions(
+            card => KeyboardStop.GetIsRead(card).ShouldBeTrue("a second press on what asked for it must not answer"),
+            card => AutomationProperties.GetIsInAccessibleTree(card).ShouldBe(true),
+            card => SemanticProperties.GetDescription(card).ShouldBe(second.Text),
+            card => card.GetVisualTreeDescendants().ShouldContain(Named<Button>("Keep MODE in the keychain")));
 
         _ui.Post(() =>
         {

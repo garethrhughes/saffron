@@ -65,6 +65,7 @@ public sealed class CommandSettingsTests
     [InlineData("\"A=x\",")]
     [InlineData("'\"A=x\"'")]
     [InlineData("A='x'  ")]
+    [InlineData("A=\"x\",")]
     public void What_stands_around_a_setting_is_no_part_of_it(string argument)
     {
         CommandSetting setting = Only("npx", argument);
@@ -76,6 +77,22 @@ public sealed class CommandSettingsTests
     [InlineData("\"A=\"x\"\"", "\"x\"\"")]
     [InlineData("A=x ", "x ")]
     public void A_quote_that_is_not_closed_hides_none(string argument, string value) => Only("npx", argument).ValueIn([argument]).ShouldBe(value);
+
+    [Theory]
+    [InlineData("-e \"A=x\"", "-e|A")]
+    [InlineData("--env \"A=x\",", "--env|A")]
+    [InlineData("--env='A=x'", "--env=A")]
+    [InlineData("-e\"A=x\"", "-eA")]
+    [InlineData("-e A=\"x\"", "-e|A")]
+    [InlineData("\"-e A=x\"", "-e|A")]
+    [InlineData("--env=\"A\"=x", "--env=A")]
+    [InlineData("-e=A=x", "-e=A")]
+    [InlineData("-e='A=x'", "-e=A")]
+    public void Quotes_after_dockers_option_are_no_part_of_it(string argument, string kept)
+    {
+        CommandSetting setting = Only("docker", "run", argument);
+        (setting.Name, setting.ValueIn(["run", argument]), string.Join('|', setting.WithoutValue)).ShouldBe(("A", "x", kept));
+    }
 
     [Fact]
     public void Dockers_own_words_are_known_however_they_stand()

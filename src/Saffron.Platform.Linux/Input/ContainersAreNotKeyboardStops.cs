@@ -1,4 +1,6 @@
 using System.Globalization;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 
 namespace Saffron.Platform.Linux.Input;
 
@@ -18,6 +20,9 @@ public static class ContainersAreNotKeyboardStops
 
     /// <summary>The class of a stop whose ring is drawn outside its edge, as a button's is.</summary>
     public const string RingOutsideClass = "sf-ring-outside";
+
+    // A key of its own: the mapper runs it when the handler is given its view, and never for a property.
+    private const string ReadKey = "SaffronReadPart";
 
     /// <summary>Just above the corrections' stylesheet, whose reset would otherwise take the ring away.</summary>
     private const uint Priority = Corrections.Gtk4Stylesheet.Priority + 1;
@@ -47,6 +52,22 @@ public static class ContainersAreNotKeyboardStops
         focus.OnLeave += (_, _) => focusChanged(false);
         widget.AddController(focus);
     }
+
+    /// <summary>
+    /// Makes a border the UI marks as read by itself a stop before the buttons in it, which stay stops (issue #86): GTK gives a focusable widget the
+    /// keyboard first and what is in it after that. It does nothing with a key. Its ring is outside its edge.
+    /// </summary>
+    /// <param name="isRead">Whether the view is such a part; asked as its handler is given its view.</param>
+    public static void Register(Func<BindableObject, bool> isRead) =>
+        BorderHandler.Mapper.AppendToMapping(ReadKey, (handler, view) =>
+        {
+            if (view is BindableObject part && isRead(part) && handler.PlatformView is Gtk.Widget widget)
+            {
+                widget.SetFocusable(true);
+                widget.AddCssClass(CssClass);
+                widget.AddCssClass(RingOutsideClass);
+            }
+        });
 
     /// <summary>
     /// The one rule a stop needs: the focus ring, drawn inside the widget's edge so a list that reaches the window's

@@ -31,6 +31,17 @@ public static class KeyboardStop
     public static readonly BindableProperty RingOutsideProperty =
         BindableProperty.CreateAttached("RingOutside", typeof(bool), typeof(KeyboardStop), false);
 
+    /// <summary>
+    /// True for a part that is read and answered with the buttons in it: it takes the keyboard itself, before them, and does nothing with any key. For what
+    /// comes up by a press of its own, so that a second press doesn't answer it. Set before the part is shown.
+    /// </summary>
+    public static readonly BindableProperty IsReadProperty =
+        BindableProperty.CreateAttached("IsRead", typeof(bool), typeof(KeyboardStop), false);
+
+    public static bool GetIsRead(BindableObject view) => (bool)view.GetValue(IsReadProperty);
+
+    public static void SetIsRead(BindableObject view, bool value) => view.SetValue(IsReadProperty, value);
+
     /// <summary>Every key a stop may be offered, without modifiers: what a head listens for.</summary>
     public static IReadOnlyList<string> KeyNamesOffered { get; } = [Up, Down, Left, Right, Home, End, PageUp, PageDown, Space, KeyNames.Enter, KeyNames.Escape];
 

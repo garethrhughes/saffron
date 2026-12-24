@@ -16,7 +16,7 @@ public sealed partial class ConnectionCommandFormView : ContentView
     /// <summary>What <paramref name="focus"/> stands for here; null when it is none of this view's, or isn't there.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
-        ConnectionsFocus.FormOffer => RowOf(OfferRows, item)?.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => button.IsVisible),
+        ConnectionsFocus.FormOffer => RowOf(OfferRows, item) as VisualElement,
         ConnectionsFocus.FormSplit => SplitButton.IsEnabled ? SplitButton : PutBackButton,
         ConnectionsFocus.FormValue => EmptyFieldOf(RowOf(FormValueRows, item)),
         ConnectionsFocus.FormAddValue => AddsValues ? AddValueButton : null,

@@ -122,15 +122,30 @@ public sealed partial class ConnectionCommandForm : ObservableObject
                 LetLineGo();
             }
 
-            // Nothing of the line is there any more, so what was taken out of it isn't either.
-            if (oldValue?.Length > 0 && oldValue.AsSpan().CommonPrefixLength(newValue) == 0 && oldValue[^1] != newValue.LastOrDefault())
+            if (newValue.Length == 0)
             {
-                Drop([.. Offers.Where(offer => offer.IsFromLine)]);
+                // Emptied by hand, with what was taken out of it still to be answered; or the field tells of a paste over all of it, whose text comes at once.
+                _isPassing = true;
+                Later(() => _isPassing = false);
+            }
+            else if (_isPassing || (oldValue?.Length > 0 && oldValue[0] != newValue[0] && oldValue[^1] != newValue[^1]))
+            {
+                // Nothing of the line is there any more, so what was taken out of it isn't either.
+                _isPassing = false;
+                ConnectionSettingOffer[] gone = [.. Offers.Where(offer => offer.IsFromLine)];
+                Drop(gone);
+                if (gone.Length > 0)
+                {
+                    _page.Announce(ConnectionSentences.SettingsWentWithLine);
+                }
             }
         }
 
         Typed(oldValue, newValue);
     }
+
+    /// <summary>The command has just become empty, and what goes on now isn't over: a text that comes yet takes the place of all of it.</summary>
+    private bool _isPassing;
 
     /// <summary>These aren't asked about any more, and their values go.</summary>
     private void Drop(IReadOnlyList<ConnectionSettingOffer> offers)
@@ -164,16 +179,21 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     /// <summary>Has both fields looked at once what goes on now is over.</summary>
     internal void LookSoon()
     {
-        // Posted from another thread, as a post from the UI's own runs at once.
         _isDue = true;
-        IUiDispatcher ui = _page.Services.Ui;
-        _ = Task.Run(() => ui.Post(() =>
+        Later(() =>
         {
             if (_isDue)
             {
                 _ = RecogniseAsync();
             }
-        }));
+        });
+    }
+
+    /// <summary>Posted from another thread, as a post from the UI's own runs at once.</summary>
+    private void Later(Action action)
+    {
+        IUiDispatcher ui = _page.Services.Ui;
+        _ = Task.Run(() => ui.Post(action));
     }
 
     /// <summary>More than one character came in at once.</summary>
@@ -311,7 +331,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
             at = end + 1;
         }
 
-        return text[..Math.Min(at, text.Length)].TrimEnd();
+        return text[..Math.Min(at, CommandSettings.StartFurtherOn(text))].TrimEnd();
     }
 
     /// <summary>
@@ -324,8 +344,9 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         bool isRead = read.Problem == CommandLineProblem.None;
         string[] words = isRead ? [.. read.Words.Select(word => word.Text)] : command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         string[] inFront = [.. words.Select(CommandSettings.NameOf).TakeWhile(name => name is not null).OfType<string>()];
-        return words.Length == inFront.Length ? inFront
+        string[] names = words.Length == inFront.Length ? inFront
             : [.. inFront, .. CommandSettings.In(words[inFront.Length], words[(inFront.Length + 1)..], quotes: !isRead).Select(setting => setting.Name)];
+        return [.. names, .. CommandSettings.FurtherOn(string.Empty, isRead ? words : [command]).Select(mention => mention.Name).Except(names, StringComparer.Ordinal)];
     }
 
     private Task LookAsync(string text, int start, string asked, CommandLineText read)
@@ -520,8 +541,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
             if (isLine)
             {
-                // The line was corrected: the older one's setting of the name isn't asked about beside it.
-                Drop([.. Offers.Where(offer => offer.IsFromLine && offer.Name == setting.Name && !IsInLine(offer))]);
+                DropOlder(setting.Name);
             }
 
             bool isListed = _row()?.Values.Any(value => value.Name == setting.Name) == true;
@@ -535,7 +555,26 @@ public sealed partial class ConnectionCommandForm : ObservableObject
             Offers.Add(offer);
             OffersChanged();
         }
+
+        foreach (CommandMention mention in CommandSettings.FurtherOn(program, arguments).Where(mention => mention.Place >= from))
+        {
+            HeldText.Piece piece = pieces[mention.Place - from];
+            if (asks(piece.Text) && !_left.Contains(piece.Text))
+            {
+                if (isLine)
+                {
+                    DropOlder(mention.Name);
+                }
+
+                piece.Offer = new ConnectionSettingOffer(this, mention.Name, piece.Text, isLine);
+                Offers.Add(piece.Offer);
+                OffersChanged();
+            }
+        }
     }
+
+    /// <summary>The line was corrected: the older one's setting of the name isn't asked about beside it.</summary>
+    private void DropOlder(string name) => Drop([.. Offers.Where(offer => offer.IsFromLine && offer.Name == name && !IsInLine(offer))]);
 
     private void OffersChanged()
     {
@@ -751,8 +790,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     internal IReadOnlyList<ConnectionNewValue>? HandOver(string command, IReadOnlyList<string> arguments)
     {
         bool isInCommand = NamesIn(command).Count > 0;
-        IReadOnlyList<string> known = _row()?.Arguments ?? [];
-        if (isInCommand || CommandSettings.In(command, arguments).Any(setting => !_left.Contains(arguments[setting.Place]) && !known.Contains(arguments[setting.Place], StringComparer.Ordinal)))
+        if (isInCommand || NotLeft(command, arguments).Any(argument => !IsInFile(argument)))
         {
             _page.Say(ConnectionSentences.ChooseFirst);
             Focus(isInCommand ? ConnectionsFocus.FormCommand : ConnectionsFocus.FormArguments);
@@ -763,9 +801,21 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         return [.. Values.Select(value => value.HandOver())];
     }
 
+    /// <summary>A setting is in the fields that isn't asked about only because the file has it already.</summary>
+    internal bool RestsOnFile => NotLeft(Command.Trim(), ConnectionArguments.Parse(Arguments)).Any(IsInFile);
+
+    /// <summary>The arguments with a setting in them that the user hasn't left there.</summary>
+    private IEnumerable<string> NotLeft(string command, IReadOnlyList<string> arguments) =>
+        CommandSettings.In(command, arguments).Select(setting => setting.Place)
+            .Concat(CommandSettings.FurtherOn(command, arguments).Select(mention => mention.Place))
+            .Select(place => arguments[place])
+            .Where(argument => !_left.Contains(argument));
+
+    private bool IsInFile(string argument) => _row()?.Arguments.Contains(argument, StringComparer.Ordinal) == true;
+
     /// <summary>What to say of the values after a change that wasn't made: they were out of their fields already. Empty when there were none, or the file has their names.</summary>
     internal static string SaidOfValues(ConnectionChange change, IReadOnlyList<ConnectionNewValue> values, string notDone) =>
-        change.IsDone || change.Version is not null || values.Count == 0 ? string.Empty : change.LeavesValue ? ConnectionSentences.ValueLeft : notDone;
+        change.IsWritten || values.Count == 0 ? string.Empty : change.LeavesValue ? ConnectionSentences.ValueLeft : notDone;
 
     /// <summary>The engine has kept them. One that was typed since stays.</summary>
     internal void Given(IReadOnlyList<ConnectionNewValue> values)

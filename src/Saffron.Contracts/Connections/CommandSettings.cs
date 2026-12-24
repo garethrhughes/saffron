@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace Saffron.Contracts.Connections;
 
@@ -51,12 +52,16 @@ public sealed class CommandSetting
     }
 }
 
+/// <summary>A setting further on in one argument, where it can't be told from what stands around it (issue #86).</summary>
+/// <param name="Place">The argument it is in.</param>
+public sealed record CommandMention(int Place, string Name);
+
 /// <summary>
 /// Finds the settings among the arguments of a command (issue #86, AC-37 to AC-41). A setting is a word <c>NAME=value</c> whose name has the form of a
 /// value's name, however it is indented or quoted. Not one: a word that begins with '-', but as docker and podman take them; and one with nothing after the '=', or only more of them, as many
 /// keys end so and the "name" would be the key.
 /// </summary>
-public static class CommandSettings
+public static partial class CommandSettings
 {
     /// <summary>The program that takes settings in front of another one.</summary>
     public const string EnvironmentProgram = "env";
@@ -80,15 +85,15 @@ public static class CommandSettings
             string? before = index == 0 ? null : arguments[index - 1];
             string option = before is null ? string.Empty : Bare.Of(before).In(before);
             bool isContainers = index >= from;
-            if (isContainers && option is ShortOption or LongOption && index > from && Of(argument, bare, bare.Start, quotes) is { } passed)
+            if (isContainers && option is ShortOption or LongOption && index > from && Of(argument, bare, quotes) is { } passed)
             {
                 found.Add(new CommandSetting(index - 1, index, passed, [before!, passed.Name], null));
             }
-            else if (isContainers && OptionIn(bare.In(argument)) is (string own, bool isOwn, int start) && Of(argument, bare, bare.Start + start, quotes) is { } attached)
+            else if (isContainers && OptionIn(bare.In(argument)) is (string own, bool isOwn, int start) && Of(argument, bare.After(start, argument), quotes) is { } attached)
             {
                 found.Add(new CommandSetting(index, index, attached, isOwn ? [own, attached.Name] : [own + attached.Name], null));
             }
-            else if (Of(argument, bare, bare.Start, quotes) is { } plain)
+            else if (Of(argument, bare, quotes) is { } plain)
             {
                 found.Add(new CommandSetting(index, index, plain, [], option.StartsWith('-') ? option : null));
             }
@@ -96,6 +101,25 @@ public static class CommandSettings
 
         return found;
     }
+
+    /// <summary>
+    /// The arguments in which <see cref="In"/> finds no setting, and that have one further on all the same: <c>NAME=value</c> after white space, or
+    /// <c>"NAME": "value"</c>. Only with a name in capitals, as the names of an environment are: so <c>--filter name=x</c> and <c>where id=5</c> are none.
+    /// Nor is one with only more '=' after it, as many keys end so.
+    /// </summary>
+    public static IReadOnlyList<CommandMention> FurtherOn(string command, IReadOnlyList<string> arguments)
+    {
+        int[] found = [.. In(command, arguments).Select(setting => setting.Place)];
+        return [.. arguments.Select((argument, place) => (Name: NameFurtherOn().Match(argument).Groups["name"].Value, Place: place))
+            .Where(each => ConnectionValueNames.HasForm(each.Name) && !found.Contains(each.Place))
+            .Select(each => new CommandMention(each.Place, each.Name))];
+    }
+
+    /// <summary>Where the first such one begins in a text; the text's length when there is none.</summary>
+    public static int StartFurtherOn(string text) => NameFurtherOn().Match(text) is { Success: true } match ? match.Index : text.Length;
+
+    [GeneratedRegex("""\s["']?(?<name>[A-Z][A-Z0-9_]*)=(?=\S*[^\s="',;])|"(?<name>[A-Z][A-Z0-9_]*)"\s*:\s*"[^"]""", RegexOptions.CultureInvariant)]
+    private static partial Regex NameFurtherOn();
 
     /// <summary><paramref name="arguments"/> once the server is given these by their names (<see cref="CommandSetting.WithoutValue"/>).</summary>
     /// <param name="settings">As <see cref="In"/> found them in the same arguments, in their order.</param>
@@ -117,8 +141,7 @@ public static class CommandSettings
     public static string? NameOf(string word)
     {
         ArgumentNullException.ThrowIfNull(word);
-        Bare bare = Bare.Of(word);
-        return Of(word, bare, bare.Start, quotes: false)?.Name;
+        return Of(word, Bare.Of(word), quotes: false)?.Name;
     }
 
     /// <summary>The program's name without its folders.</summary>
@@ -137,10 +160,17 @@ public static class CommandSettings
     {
         public string In(string argument) => argument[Start..End].TrimEnd();
 
-        public static Bare Of(string argument)
+        /// <summary>What follows an option of <paramref name="length"/> characters, which can have quotes of its own.</summary>
+        public Bare After(int length, string argument)
         {
-            int start = 0;
-            int end = argument.Length;
+            Bare rest = Of(argument, Start + length, End);
+            return rest with { IsQuoted = rest.IsQuoted || IsQuoted };
+        }
+
+        public static Bare Of(string argument) => Of(argument, 0, argument.Length);
+
+        private static Bare Of(string argument, int start, int end)
+        {
             bool isQuoted = false;
             while (start < end)
             {
@@ -148,7 +178,7 @@ public static class CommandSettings
                 if (first is '"' or '\'')
                 {
                     ReadOnlySpan<char> rest = argument.AsSpan(start + 1, end - start - 1).TrimEnd();
-                    rest = rest.EndsWith(",") ? rest[..^1].TrimEnd() : rest;
+                    rest = WithoutComma(rest);
                     if (rest.IndexOf(first) is >= 0 and int close && close == rest.Length - 1)
                     {
                         end = start + 1 + close;
@@ -167,10 +197,14 @@ public static class CommandSettings
         }
     }
 
+    /// <summary>What was one of a list's strings has the list's comma after its closing quote.</summary>
+    private static ReadOnlySpan<char> WithoutComma(ReadOnlySpan<char> text) => text.EndsWith(",") ? text[..^1].TrimEnd() : text;
+
     internal readonly record struct Found(string Name, int ValueStart, int ValueEnd, bool IsQuoted);
 
-    private static Found? Of(string argument, Bare bare, int start, bool quotes)
+    private static Found? Of(string argument, Bare bare, bool quotes)
     {
+        int start = bare.Start;
         int equals = start >= bare.End ? -1 : argument.IndexOf('=', start, bare.End - start);
         if (equals < 0)
         {
@@ -187,7 +221,7 @@ public static class CommandSettings
         int from = equals + 1;
         int end = bare.End;
         bool isQuoted = bare.IsQuoted;
-        ReadOnlySpan<char> value = argument.AsSpan(from, end - from).TrimEnd();
+        ReadOnlySpan<char> value = WithoutComma(argument.AsSpan(from, end - from).TrimEnd());
         if (quotes && !isQuoted && value.Length >= 2 && value[0] is '"' or '\'' && value[1..].IndexOf(value[0]) == value.Length - 2)
         {
             isQuoted = true;
@@ -203,6 +237,11 @@ public static class CommandSettings
         if (argument.StartsWith(LongOption + "=", StringComparison.Ordinal))
         {
             return (LongOption + "=", false, LongOption.Length + 1);
+        }
+
+        if (argument.StartsWith(ShortOption + "=", StringComparison.Ordinal))
+        {
+            return (ShortOption + "=", false, ShortOption.Length + 1);
         }
 
         string? option = argument.StartsWith(LongOption + " ", StringComparison.Ordinal) || argument.StartsWith(LongOption + "\t", StringComparison.Ordinal) ? LongOption : argument.StartsWith(ShortOption, StringComparison.Ordinal) ? ShortOption : null;

@@ -49,11 +49,12 @@
             </VerticalStackLayout>
         </Border>
 
-        <!-- Each setting that was found, with nothing chosen (AC-38). -->
+        <!-- Each setting that was found, with nothing chosen (AC-38). It takes the keyboard before its buttons do: a second press on what asked for it answers nothing. -->
         <VerticalStackLayout x:Name="OfferRows" Spacing="{x:Static d:Metrics+Connections.NoticeGap}" BindableLayout.ItemsSource="{Binding Offers}">
             <BindableLayout.ItemTemplate>
                 <DataTemplate x:DataType="s:ConnectionSettingOffer">
-                    <Border d:DesignId.Id="{Binding DesignId}" Style="{StaticResource Box}">
+                    <Border d:DesignId.Id="{Binding DesignId}" Style="{StaticResource Box}" c:KeyboardStop.IsRead="True"
+                            AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding Text}">
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
                                 <Label Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
