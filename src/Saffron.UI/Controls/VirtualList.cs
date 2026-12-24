@@ -527,15 +527,17 @@ public sealed class VirtualList : ScrollView
                 // In the rows' space, as offset is: the scroll view's end less the space above the first row. A range reckoned
                 // anywhere else lets go a row that _reached then brings back, to be measured again (issue #90).
                 double At() => _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor);
-                bool measured = RealiseFrom(source, _layout.StickToBottom ? _layout.Count - 1 : anchor.Index, At);
+                RowRange Going() => _layout.Range(At(), Height);
+                RowRange Leaving() => _layout.Range(offset, Height, withNeighbours: false);
+                bool measured = RealiseFrom(source, _layout.StickToBottom ? _layout.Count - 1 : anchor.Index, Going);
                 RowRange reached = RowRange.Empty;
-                if (IsScrollOutstanding() && !IsWithin(_layout.Range(offset, Height), _layout.Range(At(), Height)))
+                if (IsScrollOutstanding() && !IsWithin(Leaving(), Going()))
                 {
-                    measured |= RealiseFrom(source, _layout.Range(offset, Height).First, () => offset);
-                    reached = _layout.Range(offset, Height);
+                    measured |= RealiseFrom(source, Leaving().First, Leaving);
+                    reached = Leaving();
                 }
 
-                RowRange range = _layout.Range(At(), Height);
+                RowRange range = Going();
                 reached = IsWithin(reached, range) ? RowRange.Empty : reached;
                 _range = range;
                 _reached = reached;
@@ -573,14 +575,14 @@ public sealed class VirtualList : ScrollView
     private static bool IsWithin(RowRange inner, RowRange outer) => outer.First <= inner.First && inner.Last <= outer.Last;
 
     /// <summary>
-    /// Realises the rows in and near the view when its top is at <paramref name="at"/>, outwards from the row that holds it still: down from it, then up.
+    /// Realises the rows of <paramref name="near"/>, those in and near the view, outwards from the row that holds it still: down from it, then up.
     /// What is in range is looked up again after each row that turned out higher or lower than thought, so that of a list of tall rows no more
     /// are measured than are near the view. Returns true when a height changed.
     /// </summary>
-    private bool RealiseFrom(IVirtualListSource source, int first, Func<double> at)
+    private bool RealiseFrom(IVirtualListSource source, int first, Func<RowRange> near)
     {
         bool changed = false;
-        RowRange range = _layout.Range(at(), Height);
+        RowRange range = near();
         first = Math.Clamp(first, range.First, Math.Max(range.First, range.Last));
         for (int index = first; index <= range.Last; index++)
         {
@@ -599,7 +601,7 @@ public sealed class VirtualList : ScrollView
             if (Realise(source, index))
             {
                 changed = true;
-                range = _layout.Range(at(), Height);
+                range = near();
             }
         }
     }
