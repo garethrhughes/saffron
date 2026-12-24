@@ -726,6 +726,12 @@ a folder Saffron created, not a search through a layout the CLI may change. Row 
 is **unverified** with tools off: S3 saw that folder only for shell tasks. Manual check M4 settles
 whether anything is left.
 
+**Known limits of the new-thread draft (2026-12-24, issue #83's follow-up):**
+
+- Sent before the draft loaded, left while the thread is starting, reopened and typed in: the first form's save can
+  overwrite the new words. The window is as long as making the worktree.
+- A draft whose save failed after a start is shown, but is lost if the user leaves without typing.
+
 ## 4. The Claude Code CLI adapter
 
 `Saffron.Providers.ClaudeCode` is the only project where a CLI flag, an environment variable name

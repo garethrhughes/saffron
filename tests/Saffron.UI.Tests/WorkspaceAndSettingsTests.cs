@@ -51,6 +51,28 @@ public sealed class WorkspaceViewModelTests
         harness.Ui.Run(() => workspace.NeedsYouCount).ShouldBe(1);
     }
 
+    /// <summary>The New thread form is left and opened again while its draft is still being saved: the new form shows that one, not the last.</summary>
+    [Fact]
+    public async Task A_new_thread_form_opened_again_at_once_shows_the_draft_that_was_being_saved()
+    {
+        using Harness harness = new();
+        ScratchpadSource source = new();
+        await harness.World.Workspace.SaveDraftAsync(source, "old", TestContext.Current.CancellationToken);
+        using WorkspaceViewModel workspace = Create(harness);
+        harness.Ui.Post(() => workspace.Apply(Reset(harness)));
+        await harness.Ui.Until(() => workspace.Current is NewThreadViewModel form && form.Composer.Text == "old");
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.World.Workspace.SavingDraft = _ => finish.Task;
+        harness.Ui.Post(() => ((NewThreadViewModel)workspace.Current!).Composer.Text = "new");
+
+        harness.Ui.Post(() => workspace.Apply(new([new SelectionChanged(new NewThreadSelected(new ProjectSource("other")))])));
+        harness.Ui.Post(() => workspace.Apply(new([new SelectionChanged(new NewThreadSelected(source))])));
+        finish.SetResult();
+
+        await harness.Ui.Until(() => workspace.Current is NewThreadViewModel form && form.Composer.Text.Length > 0);
+        harness.Ui.Run(() => ((NewThreadViewModel)workspace.Current!).Composer.Text).ShouldBe("new");
+    }
+
     [Fact]
     public void A_changed_row_replaces_the_row_with_its_id_at_the_index_given()
     {
