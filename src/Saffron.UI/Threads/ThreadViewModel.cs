@@ -532,7 +532,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
                     break;
                 case BlockClosed closed:
-                    if (FindBlock(closed.Seq, closed.BlockIndex) is (int closedIndex, AgentBlockRow closedRow) && closedRow.Close(closed.Block))
+                    if (FindBlock(closed.Seq, closed.BlockIndex) is not (int closedIndex, AgentBlockRow closedRow))
+                    {
+                        break;
+                    }
+
+                    if (!closedRow.IsClosed && closed.Block.Kind != closedRow.Kind)
+                    {
+                        // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
+                        // one kind, so the row is replaced.
+                        Rows.RemoveRange(closedIndex, 1);
+                        InsertRows(closedIndex, [new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block)]);
+                    }
+                    else if (closedRow.Close(closed.Block))
                     {
                         Rows.Invalidate(closedIndex);
                     }

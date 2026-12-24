@@ -339,6 +339,17 @@ public sealed class EventProjectionTests
         EventProjection.ToItem(Event(EventKinds.Message, """{"role":"user","text":"**not** parsed"}""")).ShouldBe(new UserMessageItem(7, "**not** parsed"));
     }
 
+    /// <summary>Feature 0041, AC-8: what is stored is the source, so a message from before is drawn the new way.</summary>
+    [Fact]
+    public void An_agent_message_stored_before_tables_and_links_were_drawn_has_them()
+    {
+        AgentMessageItem item = EventProjection.ToItem(Event(EventKinds.Message, """{"role":"agent","text":"See [it](https://example.test).\n\n| a |\n|---|\n| 1 |"}""")).ShouldBeOfType<AgentMessageItem>();
+
+        item.Blocks.Select(block => block.Kind).ShouldBe([TextBlockKind.Paragraph, TextBlockKind.Table]);
+        item.Blocks[0].Spans[1].Link.ShouldBe(new TextLink("https://example.test", "example.test"));
+        item.Blocks[1].Table.ShouldNotBeNull().Rows.Count.ShouldBe(1);
+    }
+
     [Fact]
     public void An_agent_message_is_shown_as_closed_blocks()
     {

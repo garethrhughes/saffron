@@ -296,6 +296,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
 
         private static bool SameBlock(TextBlock was, TextBlock now) =>
             was.Kind == now.Kind && was.Level == now.Level && was.Marker == now.Marker && was.IsClosed == now.IsClosed
-            && was.Spans.SequenceEqual(now.Spans);
+            && was.IsDone == now.IsDone && was.Within.SequenceEqual(now.Within)
+            && was.Spans.SequenceEqual(now.Spans); // A table's one span is its source, so its cells need no comparing.
     }
 }

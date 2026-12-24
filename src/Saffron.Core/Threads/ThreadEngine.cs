@@ -1944,7 +1944,7 @@ internal sealed partial class ThreadEngine(
                     Post(entry, new TailTextAppended(live.Seq, change.BlockIndex, change.Text));
                     break;
                 default:
-                    TextBlock block = BlockParser.Parse(change.BlockKind, change.Text);
+                    TextBlock block = BlockParser.Parse(change.Block!);
                     live.ClosedBlocks.Add(block);
                     Post(entry, new BlockClosed(live.Seq, change.BlockIndex, block));
                     break;

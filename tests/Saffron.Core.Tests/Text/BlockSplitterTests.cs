@@ -21,6 +21,7 @@ public sealed class BlockSplitterTests
         "text\n```\ncode\n```\ntext",
         "###### deep\n####### too deep",
         "**bold** start\n-not a list\n- a list",
+        .. ReplyCorpus.Forms,
     ];
 
     [Fact]
@@ -63,7 +64,8 @@ public sealed class BlockSplitterTests
     {
         string kept = string.Concat(Closed(message).Select(block => block.Item2));
 
-        WithoutWhiteSpace(kept).ShouldBe(WithoutWhiteSpace(message));
+        // A line that holds only quote marks parts blocks, as a blank line does; ReplyCorpus holds one.
+        WithoutWhiteSpace(kept).ShouldBe(WithoutWhiteSpace(message.Replace("\n>\n", "\n\n", StringComparison.Ordinal)));
     }
 
     [Theory]
@@ -73,6 +75,7 @@ public sealed class BlockSplitterTests
         Random random = new(7);
         List<SplitEvent> events = Split(message, random);
         Dictionary<int, string> streamed = [];
+        string moved = string.Empty;
 
         foreach (SplitEvent split in events)
         {
@@ -85,8 +88,15 @@ public sealed class BlockSplitterTests
                 case SplitEventKind.Text:
                     streamed[split.BlockIndex] += split.Text;
                     break;
+                case SplitEventKind.Closed when streamed[split.BlockIndex].Length > split.Text.Length:
+                    // Its last line was a table's header and is in the next block (AC-5).
+                    streamed[split.BlockIndex].ShouldStartWith(split.Text);
+                    moved = streamed[split.BlockIndex][split.Text.Length..].TrimStart('\n');
+                    break;
                 default:
                     streamed[split.BlockIndex].ShouldBe(split.Text);
+                    split.Text.ShouldStartWith(moved);
+                    moved = string.Empty;
                     break;
             }
         }
@@ -121,9 +131,89 @@ public sealed class BlockSplitterTests
 
         splitter.Append("#", events);
         events.ShouldBeEmpty();
-        splitter.Append("# ", events);
+        splitter.Append("# T", events);
 
-        events.ShouldBe([new SplitEvent(SplitEventKind.Opened, 0, TextBlockKind.Heading, ""), new SplitEvent(SplitEventKind.Text, 0, TextBlockKind.Heading, "## ")]);
+        events.ShouldBe([new SplitEvent(SplitEventKind.Opened, 0, TextBlockKind.Heading, ""), new SplitEvent(SplitEventKind.Text, 0, TextBlockKind.Heading, "## T")]);
+    }
+
+    [Theory]
+    [InlineData("Some prose, and more.")]
+    [InlineData("**Bold** first.")]
+    [InlineData("2026 was a year.")]
+    [InlineData("- an item")]
+    [InlineData("> a quote")]
+    [InlineData("| a | b |")]
+    public void Text_is_given_out_from_its_first_character_that_is_no_marker(string line)
+    {
+        BlockSplitter splitter = new();
+        List<SplitEvent> events = [];
+        int first = line.IndexOfAny([.. "Sowaq"]);
+        string given = string.Empty;
+
+        for (int at = 0; at < line.Length; at++)
+        {
+            events.Clear();
+            splitter.Append(line[at].ToString(), events);
+            given += string.Concat(events.Where(split => split.Kind == SplitEventKind.Text).Select(split => split.Text));
+            if (at >= first)
+            {
+                given.ShouldBe(line[..(at + 1)]);
+            }
+        }
+    }
+
+    [Fact]
+    public void A_header_line_that_streamed_as_a_paragraph_is_the_tables_when_the_delimiter_row_comes()
+    {
+        BlockSplitter splitter = new();
+        List<SplitEvent> events = [];
+        splitter.Append("| a | b |\n", events);
+        splitter.OpenKind.ShouldBe(TextBlockKind.Paragraph);
+        splitter.Append("|---|---|\n", events);
+        splitter.OpenKind.ShouldBe(TextBlockKind.Paragraph, "every subscriber was told a paragraph opened");
+        events.Clear();
+        splitter.Complete(events);
+
+        events.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            closed => (closed.Kind, closed.BlockIndex, closed.BlockKind).ShouldBe((SplitEventKind.Closed, 0, TextBlockKind.Table)),
+            closed => closed.Text.ShouldBe("| a | b |\n|---|---|"));
+    }
+
+    [Fact]
+    public void A_header_line_under_other_lines_moves_to_a_block_of_its_own()
+    {
+        BlockSplitter splitter = new();
+        List<SplitEvent> events = [];
+        splitter.Append("Here:\n| a | b |\n", events);
+        events.Clear();
+        splitter.Append("|---|---|\n", events);
+
+        events.Select(split => (split.Kind, split.BlockIndex, split.BlockKind, split.Text)).ShouldBe(
+        [
+            (SplitEventKind.Closed, 0, TextBlockKind.Paragraph, "Here:"),
+            (SplitEventKind.Opened, 1, TextBlockKind.Table, ""),
+            (SplitEventKind.Text, 1, TextBlockKind.Table, "| a | b |\n|---|---|"),
+        ]);
+    }
+
+    /// <summary>AC-3a for a block still streaming, whichever way its characters were cut.</summary>
+    [Fact]
+    public void A_tail_gives_out_no_hidden_character_and_never_half_of_one()
+    {
+        BlockSplitter splitter = new();
+        List<SplitEvent> events = [];
+        string text = "a" + (char)0x202E + "b" + (char)0 + char.ConvertFromUtf32(0xE0041) + char.ConvertFromUtf32(0x1F600) + "c";
+
+        List<string> open = [];
+        foreach (char c in text)
+        {
+            splitter.Append(c.ToString(), events);
+            open.Add(splitter.OpenText);
+        }
+
+        string.Concat(events.Select(split => split.Text)).ShouldBe("a\uFFFDb\uFFFD\uFFFD\U0001F600c");
+        open[^1].ShouldBe("a\uFFFDb\uFFFD\uFFFD\U0001F600c");
+        open[^3].ShouldBe("a\uFFFDb\uFFFD\uFFFD", "half a character isn't shown");
     }
 
     private static List<(TextBlockKind, string)> Closed(string message, Random? random = null) =>

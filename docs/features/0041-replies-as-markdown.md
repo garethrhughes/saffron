@@ -128,3 +128,32 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
 
 - **D-1** Emphasis with `_` needs a word's edge on both sides, so that names in code stay whole.
 - **D-2** A single line break in a paragraph stays a line break, as the thread has it today.
+- **D-3** The blocks of a reply are a flat list. Each says what it sits in, outermost first (`Within`: quote, list item), at most 8.
+  An item that begins with another block is an item with no text, then that block.
+- **D-4** A block's kind changes only when it closes: a paragraph to a table, a heading or code, a table to code. A table's header under
+  other lines of a paragraph moves to a block of its own. The view replaces the row of a block that changed its kind.
+- **D-5** What a line starts is decided at its first character that can't be part of a marker, or at its end. A line of digits and signs
+  only, and one that begins with a fence, wait for their end; prose never does.
+- **D-6** An underline is three signs or more under a paragraph of one line. Under a longer one, or in a list item's first paragraph,
+  `---` is a rule: an agent that writes it there means one. GitHub makes all the lines a heading.
+- **D-7** A bullet indented by two is inside a numbered item, where GitHub asks for three; agents write it so.
+- **D-8** Only a bullet with text, or the number 1, interrupts a paragraph, as on GitHub. Until now any number did.
+- **D-9** In a table row with too many cells a `|` inside a code span is text. GitHub would cut the code there and drop the last cell.
+- **D-10** Only a link that may be opened is a `TextLink`. Any other is plain spans, its address after its text in brackets, so a view
+  can't open one by mistake.
+- **D-11** Refused beside AC-6's list, because programs read them differently: a host that ends in a dot, an IPv4 address in any form but
+  four plain numbers, an empty port, port 0, a host with any sign but letters, digits, `-`, `_` and dots after it was mapped. The canonical
+  form drops the usual port, works out `.` and `..`, and encodes quotes, brackets, braces, `|`, `^`, a stray `%` and a second `#`.
+- **D-12** An image inside a link is part of the link's text, with its own address shown.
+
+## As built, stream A
+
+`BlockSplitter` cuts and nests, `InlineParser` styles and links, `TableParser` cells, `LinkAddress.Read` is AC-6's one rule (public in
+Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC-4. The contract is in `ThreadItems.cs`.
+
+- The worst bad input takes 40 steps for each character (`[a](` repeated: an address may open 32 brackets before it is given up), the
+  others at most 9, the same at 100,000 and 200,000 characters.
+- AC-7's numbers are as planned; nothing was measured in the view. Stream B measures.
+- Until stream B, `InterimBlockText` shows the new forms as text: a quote's marks, a task's box, tildes, and a link's address after it.
+- A reply's own failure guard is for a block and for a stored message. The splitter on a live stream has none: if it threw, the turn would
+  fail and its text would stay.

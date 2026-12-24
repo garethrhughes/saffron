@@ -80,6 +80,24 @@ public sealed class ThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => ((AgentBlockRow)thread.Rows[2]).TailText).ShouldBe("Second");
     }
 
+    /// <summary>Feature 0041: a paragraph can close as a table. Its row's view is made for one kind, so it gets a new row.</summary>
+    [Fact]
+    public void A_block_that_closes_as_another_kind_gets_a_row_of_that_kind_in_its_place()
+    {
+        ThreadViewModel thread = Streaming(out AgentBlockRow first);
+        TextBlock table = new(TextBlockKind.Table, [new TextSpan("| a |\n|---|")]) { Table = new TextTable([ColumnAlignment.None], [new TableCell([new TextSpan("a")])], []) };
+        int rows = _harness.Ui.Run(() => thread.Rows.Count);
+
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, table), new BlockOpened(2, 1, TextBlockKind.Paragraph))));
+
+        AgentBlockRow row = _harness.Ui.Run(() => thread.Rows[1]).ShouldBeOfType<AgentBlockRow>();
+        row.ShouldNotBeSameAs(first);
+        (row.Kind, row.BlockIndex, row.Block).ShouldBe((TextBlockKind.Table, 0, table));
+        _harness.Ui.Run(() => thread.Rows.Count).ShouldBe(rows + 1, "only the second block's row is added");
+        _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("a second close")))));
+        _harness.Ui.Run(() => thread.Rows[1]).ShouldBeSameAs(row);
+    }
+
     [Fact]
     public void A_closed_block_is_the_same_object_and_unchanged_after_later_batches()
     {

@@ -112,6 +112,39 @@ public sealed class TurnTests : IAsyncDisposable
         view.Header.CanPause.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0041, AC-5: a table's header streams as text, and an observer before and one after the delimiter row end with the same blocks.</summary>
+    [Fact]
+    public async Task A_table_that_streams_after_a_line_of_text_is_a_block_of_its_own()
+    {
+        await _fixture.StartAsync();
+        TurnGate afterHeader = new();
+        TurnGate afterDelimiter = new();
+        const string whole = "Here:\n| a |\n|---|\n| 1 |";
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new TextDelta("Here:\n| a |")).Wait(afterHeader).Emit(new TextDelta("\n|---|\n| ")).Wait(afterDelimiter)
+            .Emit(new TextDelta("1 |")).Emit(new MessageCompleted(whole)).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using ThreadView early = _fixture.Observe(thread);
+        await afterHeader.Reached;
+        await early.WaitForAsync(seen => seen.Items.OfType<AgentMessageItem>().Any(message => message.Blocks.Count == 1));
+        early.TextOf(early.Items[1].Seq).ShouldBe("Here:\n| a |");
+
+        afterHeader.Release();
+        await afterDelimiter.Reached;
+        await using ThreadView late = _fixture.Observe(thread);
+        await late.WaitForAsync(seen => seen.Header is not null);
+        late.TextOf(late.Items[1].Seq).ShouldBe("Here:\n\n| a |\n|---|");
+
+        afterDelimiter.Release();
+        await early.WaitForStateAsync(ThreadState.Done);
+        await late.WaitForStateAsync(ThreadState.Done);
+        foreach (ThreadView view in new[] { early, late })
+        {
+            AgentMessageItem done = view.Items.OfType<AgentMessageItem>().Single();
+            done.Blocks.Select(block => block.Kind).ShouldBe([TextBlockKind.Paragraph, TextBlockKind.Table]);
+            done.Blocks[1].Table!.Rows.Single().Single().Spans.ShouldBe([new TextSpan("1")]);
+        }
+    }
+
     [Fact]
     public async Task An_observer_that_arrives_mid_stream_starts_from_the_text_so_far()
     {

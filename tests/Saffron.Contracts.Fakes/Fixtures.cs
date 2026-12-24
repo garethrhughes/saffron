@@ -278,8 +278,8 @@ public static partial class Fixtures
                 new TextSpan("provider.models()", SpanStyle.Code),
                 new TextSpan(" so core never names a vendor, then add the cancel test to the shared suite so Bedrock has to pass it when it lands."),
             ])),
-        Block("- Core asks the provider for its **models**.", new TextBlock(TextBlockKind.ListItem, [new TextSpan("Core asks the provider for its "), new TextSpan("models", SpanStyle.Strong), new TextSpan(".")], Marker: "•")),
-        Block("- A contract test covers *cancelling* a stream part-way.", new TextBlock(TextBlockKind.ListItem, [new TextSpan("A contract test covers "), new TextSpan("cancelling", SpanStyle.Emphasis), new TextSpan(" a stream part-way.")], Marker: "•")),
+        Block("- Core asks the provider for its **models**.", new TextBlock(TextBlockKind.ListItem, [new TextSpan("Core asks the provider for its "), new TextSpan("models", SpanStyle.Strong), new TextSpan(".")], Marker: "•") { Within = [TextContainer.ListItem] }),
+        Block("- A contract test covers *cancelling* a stream part-way.", new TextBlock(TextBlockKind.ListItem, [new TextSpan("A contract test covers "), new TextSpan("cancelling", SpanStyle.Emphasis), new TextSpan(" a stream part-way.")], Marker: "•") { Within = [TextContainer.ListItem] }),
         Block(
             "```\nconst models = await provider.models()\nconst model = models.find((m) => m.id === session.model)\n```",
             new TextBlock(TextBlockKind.Code, [new TextSpan("const models = await provider.models()\nconst model = models.find((m) => m.id === session.model)")])),
@@ -547,8 +547,8 @@ public static partial class Fixtures
         new UserMessageItem(1, "Put every model call behind one Provider interface, so Bedrock can be added later without touching core."),
         new AgentMessageItem(4,
         [
-            new TextBlock(TextBlockKind.ListItem, [new TextSpan("src/core/session.ts", SpanStyle.Code), new TextSpan(" imports Anthropic model ids. Core should ask the provider.")], Marker: "1."),
-            new TextBlock(TextBlockKind.ListItem, [new TextSpan("No contract test covers cancelling a stream part-way.")], Marker: "2."),
+            new TextBlock(TextBlockKind.ListItem, [new TextSpan("src/core/session.ts", SpanStyle.Code), new TextSpan(" imports Anthropic model ids. Core should ask the provider.")], Marker: "1.") { Within = [TextContainer.ListItem] },
+            new TextBlock(TextBlockKind.ListItem, [new TextSpan("No contract test covers cancelling a stream part-way.")], Marker: "2.") { Within = [TextContainer.ListItem] },
             ExampleReply[1].Closed,
         ], IsStreaming: false, WasInterrupted: false),
     ];
