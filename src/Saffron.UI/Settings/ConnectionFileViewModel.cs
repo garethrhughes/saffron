@@ -1,0 +1,331 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Connections;
+using Saffron.UI.Controls;
+using Saffron.UI.Infrastructure;
+
+namespace Saffron.UI.Settings;
+
+/// <summary>
+/// A project's connections file on the page (feature 0040, AC-18 to AC-23): the question while it waits for an answer, and "Stop using this file" once
+/// one was given. What is accepted is the content that is drawn, by its digest, and only once all of it was: a file can hold more than a page.
+/// </summary>
+public sealed partial class ConnectionFileViewModel : ObservableObject
+{
+    /// <summary>How many lines are drawn before the user asks for more, and how many of them at a time.</summary>
+    public const int LinesShown = 100;
+    private const int LinesAtOnce = 20;
+
+    private readonly ConnectionsViewModel _page;
+    private readonly Once _accept = new();
+    private readonly Once _stop = new();
+    private IReadOnlyList<QuestionLine> _lines = [];
+    private int _most = LinesShown;
+    private int _drawing;
+
+    internal ConnectionFileViewModel(ConnectionsViewModel page, ConnectionGroup group)
+    {
+        _page = page;
+        Group = group;
+        Draw(group.File!.Question);
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(
+        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(ShownPath),
+        nameof(IsChanged), nameof(HasRemoved), nameof(RemovedText), nameof(IsNotCompared), nameof(Counts), nameof(ProblemLines), nameof(HasProblems))]
+    public partial ConnectionGroup Group { get; private set; }
+
+    public string ProjectId => Group.ProjectId!;
+
+    public string Project => Group.ProjectName ?? string.Empty;
+
+    /// <summary>The heading, with whose file it is.</summary>
+    public string Title => ConnectionSentences.FileOf(Project);
+
+    public string ShownPath => Group.ShownPath;
+
+    private ProjectConnectionsFile File => Group.File!;
+
+    private ConnectionQuestion? Question => File.Question;
+
+    public string State => ConnectionSentences.StateOf(File.State);
+
+    public StatusMarkKind Mark => ConnectionSentences.MarkOf(File.State);
+
+    public bool IsWaiting => Question is not null;
+
+    /// <summary>What an answered file, or one that can't be, means.</summary>
+    public string Explanation => File.State switch
+    {
+        ProjectFileState.Accepted => ConnectionSentences.AcceptedText,
+        ProjectFileState.HasProblem => ConnectionSentences.ProblemText,
+        ProjectFileState.Gone => ConnectionSentences.GoneText,
+        _ => string.Empty,
+    };
+
+    public bool HasExplanation => Explanation.Length > 0;
+
+    public bool HasProblems => Group.Problems.Count > 0;
+
+    /// <summary>What is wrong in the file, each with its line.</summary>
+    public string ProblemLines => string.Join('\n', Group.Problems.Select(problem => ConnectionSentences.FileProblem(ShownPath, problem)));
+
+    // --- the question
+
+    public string Origin => Question is { } question ? ConnectionSentences.CameFrom(Project, question.Connections.Count) : string.Empty;
+
+    /// <summary>What git says of the content that is drawn.</summary>
+    [ObservableProperty]
+    public partial string Commit { get; private set; } = ConnectionSentences.AskingGit;
+
+    public bool IsChanged => Question is { IsChanged: true };
+
+    public bool HasRemoved => Question is { Removed.Count: > 0 };
+
+    public string RemovedText => Question is { } question ? ConnectionSentences.RemovedText(question.Removed) : string.Empty;
+
+    /// <summary>That there is a likeness to one of the user's own may be missing.</summary>
+    public bool IsNotCompared => Question is { ComparedWithYours: false };
+
+    public bool IsTooLong => Question is { IsTooLong: true };
+
+    public string TooLongText => Question is { } question ? ConnectionSentences.TooLong(question.Characters) : string.Empty;
+
+    public string Counts => Question is { } question ? ConnectionSentences.Counts(question.Connections.Count, question.Characters, question.Lines) : string.Empty;
+
+    /// <summary>What is drawn of the connections so far.</summary>
+    public ObservableCollection<QuestionLine> Lines { get; } = [];
+
+    /// <summary>The rest waits for a press: a file can have thousands of lines, and each holds the window for a moment.</summary>
+    public bool HasMore => Left > 0;
+
+    private int Left => Math.Max(0, _lines.Count - _most);
+
+    public string MoreText => ConnectionSentences.ShowMore(Math.Min(Left, LinesShown));
+
+    public string MoreName => $"{MoreText} of the {Title}";
+
+    public string LeftText => ConnectionSentences.LinesLeft(Left);
+
+    /// <summary>Only what is on the page whole can be accepted.</summary>
+    public bool CanAccept => Question is { IsTooLong: false } && Lines.Count == _lines.Count;
+
+    public string AcceptName => $"{ConnectionSentences.Accept} the {Title}";
+
+    public string NotNowName => $"{ConnectionSentences.NotNow}: {Title}";
+
+    public string StopName => $"{ConnectionSentences.StopUsing}: {Title}";
+
+    /// <summary>A content of it was accepted, this one or an earlier one.</summary>
+    public bool ShowsStop => File.HasAcceptance;
+
+    [RelayCommand]
+    private void ShowMore()
+    {
+        _most += LinesShown;
+        DrawMore();
+        if (!HasMore)
+        {
+            _page.AskFocus(ConnectionsFocus.NotNow);
+        }
+    }
+
+    /// <summary>Accepts what is drawn, by its digest: with another content in the file by then nothing is done, and the question is drawn anew.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task AcceptAsync()
+    {
+        if (!CanAccept || Question is not { } question)
+        {
+            return Task.CompletedTask;
+        }
+
+        string digest = question.Digest;
+        string? first = question.Connections.Count > 0 ? question.Connections[0].Id : null;
+        IProjectConnections files = _page.Services.Projects;
+        return _accept.Run(
+            () =>
+            {
+                SeenConnection seen = _page.See(project: ProjectId);
+                return _page.ChangeAsync(
+                    seen,
+                    (_, _) => files.AcceptAsync(ProjectId, digest, CancellationToken.None),
+                    change => Answered(change, seen, () => _page.Accepted(ProjectId, first)),
+                    quiet: true);
+            },
+            digest);
+    }
+
+    [RelayCommand]
+    private void NotNow() => _page.CloseFile(this);
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task StopUsingAsync() => _stop.Run(async () =>
+    {
+        SeenConnection seen = _page.See(project: ProjectId);
+        IProjectConnections files = _page.Services.Projects;
+        DialogAnswer answer = await _page.Services.Dialogs.AskAsync(new DialogRequest(
+            ConnectionSentences.StopUsingTitle,
+            [new DialogRun(Project, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.StopUsingBody)],
+            Group.Connections.Any(row => row.CallsRunning > 0) ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
+            [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.StopUsing, DialogButtonKind.Danger)],
+            FocusedButton: 0,
+            CancelButton: 0,
+            Check: new DialogCheck(ConnectionSentences.DeleteValuesToo, ConnectionSentences.DeleteValuesDetail, IsChecked: false))).ConfigureAwait(false);
+        await (await _page.OnUiAsync(() =>
+        {
+            if (answer.Button != 1)
+            {
+                _page.LetGo(seen);
+                return Task.CompletedTask;
+            }
+
+            return _page.ChangeAsync(
+                seen,
+                (_, _) => files.StopUsingAsync(ProjectId, answer.Checked, CancellationToken.None),
+                change => Answered(change, seen, () => _page.AskFocus(ConnectionsFocus.FileRow, ProjectId, seen)),
+                quiet: true);
+        }).ConfigureAwait(false)).ConfigureAwait(false);
+    });
+
+    /// <summary>Says what came of an answer, named when the user looks at something else by then.</summary>
+    private void Answered(ConnectionChange change, SeenConnection seen, Action done)
+    {
+        string said = ConnectionSentences.Of(change);
+        if (said.Length > 0)
+        {
+            _page.Say(_page.IsStill(seen) ? said : $"{Title}: {said}");
+        }
+
+        if (change.IsDone && _page.IsStill(seen))
+        {
+            done();
+        }
+    }
+
+    // --- as it is now
+
+    internal void Show(ConnectionGroup group)
+    {
+        ConnectionQuestion? before = Question;
+        ProjectFileState was = File.State;
+        bool another = before?.Digest != group.File!.Question?.Digest;
+        if (another && before is not null && group.File.Question is not null && _page.ShowsFile)
+        {
+            // Before Accept goes away under the keyboard: the next press must not be the answer to what nobody has read.
+            _page.AskFocus(ConnectionsFocus.NotNow);
+            _page.Say(ConnectionSentences.ChangedWhileOpen);
+        }
+
+        Group = group;
+        if (another)
+        {
+            Draw(Question);
+        }
+        else if (Question is { } same && ConnectionQuestionLines.Of(same) is var lines && !lines.SequenceEqual(_lines))
+        {
+            // The same file, of which something else is to be said: where its program is found, or what the user's own file has.
+            Put(lines);
+        }
+
+        if (was != File.State && _page.ShowsFile)
+        {
+            _page.Announce($"{Title}: {State}");
+        }
+    }
+
+    private void Draw(ConnectionQuestion? question)
+    {
+        _most = LinesShown;
+        Put(question is null ? [] : ConnectionQuestionLines.Of(question));
+        AskGit();
+    }
+
+    private void Put(IReadOnlyList<QuestionLine> lines)
+    {
+        _lines = lines;
+        _drawing++;
+        Lines.Clear();
+        DrawMore();
+        Redrawn?.Invoke();
+    }
+
+    /// <summary>All of the question is another. Raised on the UI thread.</summary>
+    internal event Action? Redrawn;
+
+    /// <summary>The next lines now, and the rest a batch at a time with the window drawn in between.</summary>
+    private void DrawMore()
+    {
+        foreach (QuestionLine line in _lines.Skip(Lines.Count).Take(Math.Min(LinesAtOnce, _most - Lines.Count)).ToList())
+        {
+            Lines.Add(line);
+        }
+
+        OnPropertyChanged(nameof(HasMore));
+        OnPropertyChanged(nameof(MoreText));
+        OnPropertyChanged(nameof(MoreName));
+        OnPropertyChanged(nameof(LeftText));
+        OnPropertyChanged(nameof(CanAccept));
+        if (Lines.Count < Math.Min(_most, _lines.Count))
+        {
+            // Posted from another thread: a post from the UI thread's own runs at once there, before anything is drawn.
+            int drawing = _drawing;
+            IUiDispatcher ui = _page.Services.Ui;
+            _ = Task.Run(() => ui.Post(() =>
+            {
+                if (drawing == _drawing)
+                {
+                    DrawMore();
+                }
+            }));
+        }
+    }
+
+    /// <summary>Asks git about the content that is drawn (AC-19). An answer about another one is dropped.</summary>
+    internal void AskGit()
+    {
+        if (Question is not { } question)
+        {
+            return;
+        }
+
+        Commit = ConnectionSentences.AskingGit;
+        string digest = question.Digest;
+        IProjectConnections files = _page.Services.Projects;
+        IUiDispatcher ui = _page.Services.Ui;
+        _ = Task.Run(async () =>
+        {
+            LastCommitAnswer answer;
+            try
+            {
+                answer = await files.LastCommitAsync(ProjectId, digest, CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The page says that it can't tell.
+            catch (Exception exception)
+#pragma warning restore CA1031
+            {
+                Subscription.Faulted?.Invoke(exception);
+                answer = new LastCommitAnswer(digest, CommittedContent.Unknown);
+            }
+
+            ui.Post(() =>
+            {
+                if (Question?.Digest == answer.Digest)
+                {
+                    Commit = ConnectionSentences.CommitOf(answer.Content);
+                }
+            });
+        });
+    }
+
+    /// <summary>It leaves the page: nothing more is drawn of it.</summary>
+    internal void Leave() => _drawing++;
+
+    /// <summary>The page is back with it open: the rest is drawn, and git asked again.</summary>
+    internal void Return()
+    {
+        AskGit();
+        DrawMore();
+    }
+}

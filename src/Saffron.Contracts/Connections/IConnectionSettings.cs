@@ -29,9 +29,9 @@ public interface IConnectionSettings
     /// <summary>
     /// Start and Restart: ends the server if one runs, and starts it. Returns once the old one is gone, without waiting for the new one. With
     /// a call running and <paramref name="cutOffCalls"/> false nothing is done: <see cref="ConnectionChangeOutcome.CallsRunning"/>.
-    /// May show the keychain's prompt.
+    /// May show the keychain's prompt. It writes nothing, and carries the version all the same: what starts is what the user looked at.
     /// </summary>
-    Task<ConnectionChange> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
+    Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken);
 
     /// <summary>
     /// Takes the connection out of the file, ends its server whatever runs in it, and deletes its values, what Saffron keeps of its tools, and
@@ -114,7 +114,14 @@ public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IRe
 {
     /// <summary>False where Saffron can start no server on this system. Everything can be changed all the same, and no connection runs.</summary>
     public bool CanRun { get; init; } = true;
+
+    /// <summary>Every project there is, with a connections file or without: its agents can be given a connection.</summary>
+    public IReadOnlyList<ConnectionProject> Projects { get; init; } = [];
 }
+
+/// <param name="Id">The project's stored id.</param>
+/// <param name="Name">As drawn.</param>
+public sealed record ConnectionProject(string Id, string Name);
 
 /// <summary>One file's connections.</summary>
 /// <param name="ProjectId">Null for the user's own file.</param>

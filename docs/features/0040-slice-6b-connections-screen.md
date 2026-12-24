@@ -1,7 +1,7 @@
 # 0040 — Slice 6b: connections on a screen, with their values, and a project's own
 
 **Date:** 2026-12-23
-**Status:** In build. Stream A (the page's engine side) is merged; stream B (the page) is built, in review; stream C's engine side is built, reviewed on 2026-12-24 (infosec REQUIRES CHANGES, code review BLOCK) and fixed, to be re-checked; stream C's part of the page is not built. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
+**Status:** In build. Stream A (the page's engine side) is merged; stream B (the page) is built, in review; stream C's engine side is built, reviewed on 2026-12-24 (infosec REQUIRES CHANGES, code review BLOCK) and fixed, re-checked and joined; stream C's part of the page is built (2026-12-24), to be reviewed. The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below).
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -313,7 +313,7 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 - **What was typed** as a command or in the Add form stays while another connection is looked at, and while the file has a mistake that hides the connection. It is gone once the page is left, by
   another section or another place in Saffron. A value goes sooner: when its entry, its connection or the page is left.
 - **When the state stops coming** the page says so over what it last read and reads again by itself, once until something comes that no reading gave before; Try again does it by hand. It is said
-  to a screen reader the first time only. The same holds when the first reading fails.
+  to a screen reader each time the page stops, also after a reading that recovered. The same holds when the first reading fails.
 - **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s at once, now 0.2 s at most at a time while they are added
   (seen here, Debug build). After the last ones the review saw it held for 0.4 s once and 0.2 s once, perhaps by the fidelity build's own list of boxes; that isn't measured without it.
 - **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
@@ -334,8 +334,7 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 - **For a screen reader** what a value can reach is read out when its entry opens, and `FolderRisk` is the hint of the folder's Allow. The masked field gives it a dot for each character; to an input method it is a password
   (`PasswordFieldSaysNoPurpose`: the backend said plain text).
 - **Names for a screen reader.** On Linux a plain button was named by its text alone, so each Remove was only "Remove". `ButtonIsNamedByItsTextAlone` gives it its description, on every page.
-- **For stream C.** `RestartAsync` takes no version, so the engine can't tell that the file changed after the page was drawn; the page checks the command itself, up to its own last state. For a project's server C's part gives it one (infosec, 2026-12-24).
-  `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
+- **Restart and Start** carry the version the user saw, and the engine refuses when it is another by then (stream C). `ConnectionSentences.OriginOf` and `AgentOf` place `Project` too.
 
 **Where it leaves the frame.** The frame wins on sizes; these are the brief's or DQ-328's: no Services group, no Import a config, no Transport field, so two fields side by side and not three. Arguments are one per line in
 a box that grows (AC-3), not one line. The list has the state in words where the frame has "stdio" (AC-1), with the reason on a second line. A chip has a × and its press takes the connection away. Each value has a row; the frame has one.
@@ -364,3 +363,59 @@ a box that grows (AC-3), not one line. The list has the state in words where the
 (it draws Gmail; a local server is in the frame's source only), and 15 guards for the other states and the smallest window. `check-connections.sh`: from the keyboard alone, on the real engine and a real server, with a home folder of its own and a
 keychain in memory, at 1440 by 900 and 960 by 640: add, enter a value, start, Allow, give an agent and take it back, restart, relaunch, remove. The value reaches the server's environment and is in no file; the masked field's text is read as a screen reader reads it.
 **Not proven:** a real keychain and its prompt from this page, a real screen reader, the desktop's own program opening the file, Windows and macOS.
+
+## As built: stream C, the page
+
+2026-12-24. `ConnectionFileView` over `ConnectionFileViewModel` shows a project's file: its question, or what an answered one means. `ConnectionQuestionLines` makes the question into lines, each with its place in front.
+A project's connection has the page of the user's own. No frame draws any of it.
+
+- **The list.** After the user's own comes each project by its name. The first row under a project is its **Connections file**, with how it stands; its connections follow. With nothing of the user's own to show, the
+  question opens by itself; after Not now it doesn't, until the page is left.
+- **The question.** From the top: where the file came from and that it runs as the user outside the sandbox; the last commit; what changed; each connection with its command and arguments; what Saffron can and can't tell; what
+  an accepted program can reach, in the substance the owner accepted; the counts; **Not now**, then **Accept**. The two look alike, and neither has the keyboard. Every warning has the same mark. When no statement of
+  `ConnectionCode` holds the page says it can't tell. A connection's name is in Geist Mono there, as a 0 looked like an O.
+- **A long file** is shown 100 lines at a time, and Accept comes only once all of it is on the page. One over 64 Ki characters has no Accept and isn't shown.
+- **A file that changes while its question is open** is drawn anew from its top. The keyboard goes from Accept to Not now, so a press on its way is not the answer to what nobody read. A mouse press isn't held back: it finds
+  no Accept, or another place under it, but that is luck and not a guard. The engine compares the digest that was drawn in any case.
+- **After Accept** the page opens the file's first connection, and the keyboard goes to the file's row in the list: Enter once more starts nothing.
+- **When an accepted file changes** its question takes the place of its connection that was open, a value being typed is emptied, a screen reader is told, and the keyboard goes to the file's row if it was on what went.
+  The drive found that it went to the window's first button, and that MAUI doesn't know where it is on Linux: `KeyboardFocus` asks GTK.
+- **Restart and Start** give the engine the version of the user's file, or the accepted digest of the project's. Between that comparison and the start itself there is still a moment; a project's file is
+  compared again just before the start (AC-20), the user's own is read again.
+- **Use the kept values** shows the connection's name and the command as it is now, right over the button.
+- **A project's agent** says in place of its own description that the project can rewrite it and that every call asks. A project's connection goes to that project's agents, or to the user's.
+- **Removing a project** that leaves a value in the keychain shows a dialog that says so, and where to delete it.
+
+**The fourteen points, and what holds each** (`ProjectConnectionsPageTests`, P; `ConnectionsViewTests`, V; the drive's scenario `project`, D):
+
+| | |
+|---|---|
+| 1 | V `The_question_has_not_now_before_accept_…`; D |
+| 2 | P `Every_text_of_the_file_is_there_whole_and_numbered`, `A_file_nobody_could_read_…`, `A_file_of_many_lines_…`; V `A_file_too_long_to_read_…` |
+| 3 | P `Whether_the_last_commit_has_it_…`, `An_answer_about_another_content_is_dropped`; V `What_an_accepted_program_can_reach_…` |
+| 4, 5 | P `Each_statement_of_what_the_command_runs_is_a_warning`, `A_fixed_version_is_named_…`; V `Every_warning_has_the_mark_…` |
+| 6, 7 | P `Letters_outside_ascii_…`, `A_name_like_one_of_the_users_is_said`, `That_nothing_could_be_compared_is_said`; V as above |
+| 8 | P `What_is_ignored_…`, `A_changed_file_shows_before_and_now_…`; V `A_changed_file_is_drawn_…` |
+| 9 | P `Accept_gives_the_digest_that_is_drawn_…`, `A_file_that_changes_while_it_is_open_…`, `An_acceptance_of_what_the_file_no_longer_holds_…`; D |
+| 10 | P `The_kept_values_are_an_answer_of_their_own_…`, `A_file_that_changes_brings_the_question_back_…`; V `What_the_kept_values_were_entered_for_…` |
+| 11 | P `The_users_connection_can_go_to_any_projects_agent_…`, `A_projects_agent_that_lost_the_connection_…`; V `A_projects_connection_is_drawn_…` |
+| 12 | P `A_projects_connection_says_whose_it_is_everywhere` |
+| 13 | `ProjectsTests.A_removed_project_that_leaves_a_value_says_so` |
+| 14 | `ConnectionsPageTests.An_origin_nobody_placed_is_not_guessed` |
+
+**Left out.** A project's file can't be opened from the page: its path is shown. The question about a file isn't in a thread, only the line that it waits. The Windows and macOS app has no Connections page yet.
+Known on Linux: a button's focus ring, or text that was scrolled, can leave a line 1 or 2 px high behind until that part is drawn again (the platform's gap 31, on every page).
+
+**Provisional words, for the designer:**
+
+| | |
+|---|---|
+| DQ-331 | A project's file that waits: its row, where it came from, the last commit, what an accepted program can reach, Accept and Not now, and the name in Geist Mono |
+| DQ-332 | What a command runs: fetches, fixed or not, code in the command, can't tell |
+| DQ-333 | A bare name and where it was found, letters outside ASCII, a likeness, nothing to compare with, values asked for, values kept, what is ignored |
+| DQ-334 | What changed: New, Changed, Now, Before, what was removed, changed while it was open |
+| DQ-335 | The counts, a file too long, Show more lines |
+| DQ-336 | A file in use, that can't be used or is gone; Stop using this file and its question |
+| DQ-337 | A project's connection: whose it is, a command only its file can change, what the kept values were entered for |
+| DQ-338 | What giving a connection to a project's agent means, in the list and under the agents |
+| DQ-339 | A removed project with a value left in the keychain |

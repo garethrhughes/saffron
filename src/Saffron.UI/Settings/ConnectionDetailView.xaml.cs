@@ -43,7 +43,7 @@ public sealed partial class ConnectionDetailView : ContentView
             ? found.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.IsEnabled) ?? AddValueButton
             : AddValueButton,
         ConnectionsFocus.AgentChip => AgentChips.GetVisualTreeDescendants().OfType<ContentButton>().LastOrDefault(),
-        ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton,
+        ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton.IsVisible ? RemoveButton : null,
         _ => null,
     };
 

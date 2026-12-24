@@ -86,8 +86,9 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
             JsonSerializer.Serialize(state).ShouldNotContain(canary);
             if (row.Values.Count == 0)
             {
-                (await page.SaveValueAsync(state.Groups[0].Version, row.Ref, "NOTES_KEY", new SecretText(canary), token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
-                (await page.RestartAsync(row.Ref, cutOffCalls: false, token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+                ConnectionChange saved = await page.SaveValueAsync(state.Groups[0].Version, row.Ref, "NOTES_KEY", new SecretText(canary), token);
+                saved.Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+                (await page.RestartAsync(saved.Version!, row.Ref, cutOffCalls: false, token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
             }
             else if (row.ToolsListed)
             {

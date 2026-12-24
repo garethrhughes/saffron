@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Drives Settings, Connections from the keyboard on the real engine and a real MCP server (feature 0040, stream B).
+"""Drives Settings, Connections from the keyboard on the real engine and a real MCP server (feature 0040, streams B and C).
 
 Run by check-connections.sh, never directly. No key or click but the keyboard's is sent. Scenarios, on one data folder:
   first    open Settings and Connections, add the test server, see its tools, enter a value it is started again with (what is drawn is compared
            with a redraw of everything at each step), put a tool on Allow
            and read what that means, give it to an agent and take it back again, restart it, and leave it there
   second   after a relaunch: what was set is there, the value is not asked for; then remove it, Cancel first
+  project  a project whose file lists a server: nothing starts before Accept, nor by it; Start does; the file changes, the server ends and the
+           question is back, with what changed; it is accepted again, and Stop using this file asks
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -27,6 +29,7 @@ OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
 ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
 REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
+PROJECT, PROJECT_SIGNALS = os.environ["PROJECT"], os.environ["PROJECT_SIGNALS"]
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
 SHADE = 32  # of 255, in one colour
 checks = []
@@ -148,12 +151,20 @@ def line(text):
         xinput.key(character, ("Shift",) if character.isupper() or character in SHIFTED else (), pause=0.02)
 
 
-def drawn_whole(what):
+def only_lines(rows):
+    """No three of the rows are next to each other."""
+    return not any(row + 1 in rows and row + 2 in rows for row in rows)
+
+
+def drawn_whole(what, buttons=False):
     """What is on the screen is what a redraw of everything puts there: nothing cut off, nothing left behind (the platform's gap 31).
 
-    Only the caret, which blinks, may differ: a box at most 2 px wide. A shade of a letter's soft edge that no eye sees is none either."""
+    Only the caret, which blinks, may differ: a box at most 2 px wide. A shade of a letter's soft edge that no eye sees is none either.
+
+    With `buttons`, for a page of buttons without a field: the platform's gap 31 still leaves a line behind, 1 px or 2 high, of a button's ring or of
+    what was scrolled, which is known and passed over here; and GTK takes a ring away by itself some seconds after the last key, which is waited for."""
     xinput.move(1, 1)
-    time.sleep(2.5)  # the scroll bar has faded away
+    time.sleep(6.5 if buttons else 2.5)  # the scroll bar has faded away, and with it the ring
     shot = os.path.join(OUT, "drawn-" + what.replace(" ", "-") + ".png")
     xinput.capture(shot)
     width, _, before = xinput.pixels()
@@ -164,11 +175,11 @@ def drawn_whole(what):
     xinput.capture(redrawn)
     points = [(x, row) for row in rows for x in range(width) if any(abs(before[row][x * 3 + c] - after[row][x * 3 + c]) > SHADE for c in range(3))]
     box = (min(x for x, _ in points), points[0][1], max(x for x, _ in points), points[-1][1]) if points else None
-    check(f"nothing is cut off or left behind: {what}", box is None or box[2] - box[0] < 2, f"{len(points)} px differ in {box}, see {shot}")
+    check(f"nothing is cut off or left behind: {what}", box is None or box[2] - box[0] < 2 or (buttons and only_lines({row for _, row in points})), f"{len(points)} px differ in {box}, see {shot}")
 
 
-def seen(method):
-    path = os.path.join(SIGNALS, "seen")
+def seen(method, signals=SIGNALS):
+    path = os.path.join(signals, "seen")
     if not os.path.exists(path):
         return 0
     with open(path) as handle:
@@ -191,6 +202,11 @@ def given_to_servers():
 def saved():
     with open(os.path.join(HOME, os.environ["SAFFRON_FOLDER"], "connections.yml")) as handle:
         return handle.read()
+
+
+def agents_saved():
+    """The file's `agents:` lines alone: a path in it can hold an agent's name."""
+    return [row for row in saved().splitlines() if row.strip().startswith("agents:")]
 
 
 def open_page():
@@ -291,9 +307,9 @@ def agent():
     if says("Agents that can use it") and any(n.startswith("reviewer, current") for n in names()):
         xinput.key("Escape")
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
-    check("the file names the agent", wait_for(lambda: "reviewer" in saved()), saved())
+    check("the file names the agent", wait_for(lambda: any("reviewer" in row for row in agents_saved())), saved())
     press(chip, "the reviewer's chip")
-    check("pressing it takes the connection away", wait_for(lambda: chip not in names() and "reviewer" not in saved()), saved())
+    check("pressing it takes the connection away", wait_for(lambda: chip not in names() and not any("reviewer" in row for row in agents_saved())), saved())
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
     press("Give notes to an agent", "Add again")
     for _ in range(12):
@@ -343,10 +359,116 @@ def scenario_second():
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
 
 
+FILE = "Connections file of the project orchard"
+FILE_ROW = "Connections file of the project orchard, "
+THEIRS = "notes, from the project orchard"
+PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your logins and, while your keychain is unlocked, the keys of your other connections. Saffron can't tell whether it is safe."
+
+
+def write_project(*words):
+    """The project's file, put in place whole, as an editor or git does."""
+    folder = os.path.join(PROJECT, ".saffron")
+    os.makedirs(folder, exist_ok=True)
+    arguments = json.dumps(["-I", SERVER, PROJECT_SIGNALS, *words])
+    with open(os.path.join(folder, "new"), "w") as handle:
+        handle.write(f"connections:\n  notes:\n    command: /usr/bin/python3\n    args: {arguments}\n")
+    os.replace(os.path.join(folder, "new"), os.path.join(folder, "connections.yml"))
+
+
+def project_servers():
+    """The project's server's processes, and whether it ever got a message: it writes that down itself."""
+    running = []
+    for process in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{process}/cmdline", "rb") as command:
+                if command.read().startswith(b"/usr/bin/python3\0-I\0" + SERVER.encode() + b"\0" + PROJECT_SIGNALS.encode()):
+                    running.append(process)
+        except OSError:
+            continue
+    return running, os.path.exists(os.path.join(PROJECT_SIGNALS, "seen"))
+
+
+def in_view(*named):
+    edges = [edges_of(name) for name in named]
+    return None not in edges and all(edge[0] >= 80 and edge[1] <= xinput.height() for edge in edges), edges
+
+
+def scenario_project():
+    write_project("odd")
+    time.sleep(1.0)
+    xinput.key("o", ("Control",))
+    check("the project is added", wait_for(lambda: "orchard" in names()), names())
+    open_page()
+    check("its file's question is open", wait_for(lambda: FILE_ROW + "Needs your answer, selected" in names()), names())
+    check("where it came from is said", says("This file came with the project orchard, or an agent wrote it there."), names())
+    check("each argument is there whole", all(text in names() for text in ("/usr/bin/python3", "-I", SERVER, PROJECT_SIGNALS, "odd")), names())
+    check("that it can't be told what it runs is said", says("Saffron can't tell what this program runs"), names())
+    check("what it can reach is said", PROJECT_REACH in names(), names())
+    check("that no commit is known is said", wait_for(lambda: says("Saffron can't tell whether the project's last commit has this content.")), names())
+    check("focus isn't on Accept", focused() != f"Accept the {FILE}", focused())
+    xinput.capture(os.path.join(OUT, "question.png"))
+    drawn_whole("the question", buttons=True)
+    check("Tab reaches Not now", tab_to(f"Not now: {FILE}"), passed)
+    check("and before it nothing of Accept", f"Accept the {FILE}" not in passed, passed)
+    check("both answers are in view then", wait_for(lambda: in_view(f"Not now: {FILE}", f"Accept the {FILE}")[0], 4.0), in_view(f"Not now: {FILE}", f"Accept the {FILE}"))
+    drawn_whole("the answers", buttons=True)
+    for _ in range(6):
+        xinput.key("Prior")
+    check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(FILE)[0], 4.0), in_view(FILE))
+    check("focus is still on Not now", focused() == f"Not now: {FILE}", focused())
+    xinput.key("Return")
+    settles_on(FILE_ROW + "Needs your answer", "Not now goes back to the file's row")
+    check("nothing was started", project_servers() == ([], False), project_servers())
+    xinput.key("Return")
+    check("Enter on the row opens the question again", wait_for(lambda: PROJECT_REACH in names()), names())
+    press(f"Accept the {FILE}", "Accept")
+    check("its connection is listed, and doesn't run", wait_for(lambda: THEIRS + ", Not running, selected" in names()), names())
+    settles_on(FILE_ROW + "In use", "focus goes to the file's row")
+    check("the project's name is under the connection's", "From the project orchard" in names(), names())
+    check("accepting started nothing", project_servers() == ([], False), project_servers())
+    xinput.capture(os.path.join(OUT, "accepted.png"))
+    drawn_whole("accepted", buttons=True)
+    press(f"Start {THEIRS}", "Start")
+    check("it runs", wait_for(lambda: THEIRS + ", Running, selected" in names()), names())
+    check("it was started once", seen("initialize", PROJECT_SIGNALS) == 1 and len(project_servers()[0]) == 1, project_servers())
+    check("nothing on the page changes its command", not any(name.startswith(("Command of notes", "Remove notes", "Add a value")) for name in names()), names())
+
+    write_project("odd", "--more")
+    check("the file changes: the server ends", wait_for(lambda: not project_servers()[0]), project_servers())
+    check("and the question is back", wait_for(lambda: any(name.startswith(FILE_ROW + "Needs your answer") for name in names())), names())
+    check("with what is new in it", wait_for(lambda: "--more" in names() and "new" in names() and "Before, as you accepted it" in names()), names())
+    settles_on(FILE_ROW + "Needs your answer, selected. It changed since you accepted it.", "focus goes from what is gone to the file's row")
+    xinput.capture(os.path.join(OUT, "changed.png"))
+    drawn_whole("the changed question", buttons=True)
+    check("Tab reaches Accept", tab_to(f"Accept the {FILE}"), passed)
+    write_project("odd", "--other")
+    check("the file changes under it: it is drawn anew", wait_for(lambda: "--other" in names() and "--more" not in names()), names())
+    settles_on(f"Not now: {FILE}", "and the keyboard is on Not now, no longer on Accept")
+    check("that it changed is said", says("The file changed while it was open here."), names())
+    check("nothing was started again", seen("initialize", PROJECT_SIGNALS) == 1, seen("initialize", PROJECT_SIGNALS))
+    press(f"Accept the {FILE}", "Accept again")
+    check("it is listed again", wait_for(lambda: any(name.startswith(THEIRS + ", ") for name in names())), names())
+    settles_on(FILE_ROW + "In use", "focus goes to the file's row again")
+    xinput.key("Return")
+    press(f"Stop using this file: {FILE}", "Stop using this file")
+    check("it asks", wait_for(lambda: says("Stop using this file?")), names())
+    settles_on("Cancel", "focus rests on Cancel")
+    xinput.capture(os.path.join(OUT, "stop.png"))
+    xinput.key("Escape")
+    check("Escape keeps it", wait_for(lambda: not says("Stop using this file?")) and FILE_ROW + "In use, selected" in names(), names())
+    xinput.key("Return")
+    wait_for(lambda: says("Stop using this file?"))
+    press("Stop using this file", "Stop using in the dialog", limit=4)
+    check("the file waits for an answer again", wait_for(lambda: FILE_ROW + "Needs your answer, selected" in names()), names())
+    check("and its connection is gone", not any(name.startswith(THEIRS) for name in names()), names())
+    check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+    check("nothing runs", project_servers()[0] == [] and seen("initialize", PROJECT_SIGNALS) == 1, project_servers())
+
+
 Atspi.init()
 tree = []
 try:
-    {"first": scenario_first, "second": scenario_second}[SCENARIO]()
+    {"first": scenario_first, "second": scenario_second, "project": scenario_project}[SCENARIO]()
 finally:
     tree = [entry for entry in entries() if entry["name"]]
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

@@ -496,6 +496,25 @@ public sealed class PlacementChipTests : IDisposable
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
     }
 
+    /// <summary>Feature 0040, AC-23: the project is gone all the same, so the form goes too, and what is left is said.</summary>
+    [Fact]
+    public async Task A_removed_project_that_leaves_a_value_says_so()
+    {
+        using Harness harness = new(Fixtures.Create(Fixtures.ProjectMissing)!);
+        harness.World.Workspace.RemovalLeavesValues = true;
+        using NewThreadViewModel form = new(harness.Services, harness.World.Workspace, new ProjectSource("fragile"));
+        harness.Ui.Post(() => form.SetProjects(harness.World.Workspace.Snapshot.Projects));
+
+        await harness.Ui.RunAsync(() => form.RemoveProjectCommand.ExecuteAsync(null));
+        await harness.Ui.Until(() => harness.Services.Dialogs.Current is not null);
+
+        harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
+        DialogRequest said = harness.Ui.Run(() => harness.Services.Dialogs.Current!);
+        said.Title.ShouldBe("The project was removed");
+        said.Body.Single().Text.ShouldBe("Saffron couldn't delete every value of its connections from your keychain. What is left is given to nothing. It is listed in Settings, under Connections, where you can delete it.");
+        said.Buttons.Select(button => button.Text).ShouldBe(["Close"]);
+    }
+
     [Fact]
     public void A_project_with_threads_offers_no_remove_from_list()
     {

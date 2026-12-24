@@ -107,7 +107,10 @@ internal sealed class ConnectionStates(
                     .OrderBy(left => left.Connection.Id, StringComparer.Ordinal).ThenBy(left => left.Name, StringComparer.Ordinal),
             ],
             looked.Keychain)
-        { CanRun = servers.CanRun };
+        {
+            CanRun = servers.CanRun,
+            Projects = [.. projects.All().Select(project => new ConnectionProject(project.Id, Drawn(project.Name)))],
+        };
     }
 
     /// <summary>The projects whose file is worth a watch: one is there, or was accepted. Each watch is one of the few a user has.</summary>

@@ -34,7 +34,7 @@ public sealed class ConnectionsPageTests : IDisposable
     public ConnectionsPageTests()
     {
         _dialogs = new DialogPresenter(_keyboard);
-        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _world.Threads, _dialogs, _keyboard, _ui, _files));
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui, _files));
         _page.Announced += _said.Add;
         _page.FocusAsked += (focus, item) => _focus.Add((focus, item));
     }
@@ -261,7 +261,7 @@ public sealed class ConnectionsPageTests : IDisposable
 
         await PressAsync(Detail.StartCommand);
 
-        _settings.Calls.ShouldBe(["restart notes ask"]);
+        _settings.Calls.ShouldBe(["restart v0 notes ask"]);
         _dialogs.Current.ShouldBeNull();
     }
 
@@ -275,11 +275,11 @@ public sealed class ConnectionsPageTests : IDisposable
         _ui.Run(() => _dialogs.Current!.Title).ShouldBe("Restart notes?");
         _ui.Run(() => (_dialogs.FocusIndex, _page.HasProblem)).ShouldBe((0, false));
         _ui.Run(() => string.Concat(_dialogs.Current!.Body.Select(run => run.Text))).ShouldBe("notes has a call running. Restarting cuts it off, and it may have taken effect already.");
-        _settings.Calls.ShouldBe(["restart notes ask"]);
+        _settings.Calls.ShouldBe(["restart v0 notes ask"]);
 
         await ChooseAsync(1);
         await _ui.Until(() => _page.Detail!.State == "Starting");
-        _settings.Calls.ShouldBe(["restart notes ask", "restart notes cut"]);
+        _settings.Calls.ShouldBe(["restart v0 notes ask", "restart v0 notes cut"]);
     }
 
     [Fact]
@@ -554,9 +554,9 @@ public sealed class ConnectionsPageTests : IDisposable
     [Fact]
     public void An_origin_nobody_placed_is_not_guessed()
     {
-        Should.Throw<ArgumentOutOfRangeException>(() => ConnectionSentences.AgentOf((AgentOrigin)99, "x"));
-        Enum.GetValues<AgentOrigin>().Select(origin => ConnectionSentences.AgentOf(origin, "x")?.Root).ShouldBe(
-            [ConnectionAgentRoot.Assistant, null, ConnectionAgentRoot.Home, ConnectionAgentRoot.Saffron]);
+        Should.Throw<ArgumentOutOfRangeException>(() => ConnectionSentences.AgentOf((AgentOrigin)99, "x", null));
+        Enum.GetValues<AgentOrigin>().Select(origin => ConnectionSentences.AgentOf(origin, "x", "p1")?.Root).ShouldBe(
+            [ConnectionAgentRoot.Assistant, ConnectionAgentRoot.Project, ConnectionAgentRoot.Home, ConnectionAgentRoot.Saffron]);
     }
 
     [Fact]
@@ -795,7 +795,7 @@ public sealed class ConnectionsPageTests : IDisposable
     public async Task A_file_that_cannot_be_opened_is_named_with_where_it_is(bool hasOpener)
     {
         _files.Opens = false;
-        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _world.Threads, _dialogs, _keyboard, _ui, hasOpener ? _files : null));
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui, hasOpener ? _files : null));
         _ui.Post(page.Show);
         await _ui.Until(() => page.IsRead);
 
@@ -882,7 +882,7 @@ public sealed class ConnectionsPageTests : IDisposable
         _ui.Run(() => Detail.StartCommand.CanExecute(null) && line.AllowCommand.CanExecute(null)).ShouldBeTrue();
         held.SetResult(ConnectionChange.Done);
         await Task.WhenAll(first, second, tool);
-        _settings.Calls.ShouldBe(["restart notes ask", "tool v0 notes find Allow"]);
+        _settings.Calls.ShouldBe(["restart v0 notes ask", "tool v0 notes find Allow"]);
     }
 
     [Fact]
@@ -1001,7 +1001,7 @@ public sealed class ConnectionsPageTests : IDisposable
         restart.SetResult(ConnectionChange.Done);
         await pressed;
 
-        _settings.Calls.ShouldBe(["restart notes ask"]);
+        _settings.Calls.ShouldBe(["restart v0 notes ask"]);
         _ui.Run(() => _page.Problem).ShouldStartWith("The connections file changed after it was shown, so nothing was done.");
     }
 
@@ -1061,7 +1061,7 @@ public sealed class ConnectionsPageTests : IDisposable
         held.SetResult(ConnectionChange.Done with { Version = "v1" });
         await Task.WhenAll(command, tool, restart);
 
-        _settings.Calls.ShouldBe(["command v0 notes /usr/bin/mine [--stdio|--vault=home]", "tool v1 notes search Allow", "restart notes ask"]);
+        _settings.Calls.ShouldBe(["command v0 notes /usr/bin/mine [--stdio|--vault=home]", "tool v1 notes search Allow", "restart v2 notes ask"]);
     }
 
     [Theory]
@@ -1300,7 +1300,7 @@ public sealed class ConnectionsPageTests : IDisposable
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task A_reading_that_fails_each_time_is_tried_once_more_by_itself_and_said_once(int states)
+    public async Task A_reading_that_fails_each_time_is_tried_once_more_by_itself_and_said_each_time(int states)
     {
         // New objects each time and something in every list, as the engine makes them.
         static ConnectionsState Made(ConnectionRunState state)
@@ -1326,13 +1326,29 @@ public sealed class ConnectionsPageTests : IDisposable
         await UntilReadingEndsAsync();
 
         _settings.Reads.ShouldBe(2);
-        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(1);
+        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(2);
         _ui.Run(() => _page.HasStopped).ShouldBeTrue();
 
         Press(_page.ReadAgainCommand);
         await UntilReadingEndsAsync();
 
         _settings.Reads.ShouldBe(4, "the user's press earns another");
+        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(4);
+    }
+
+    /// <summary>A second failure after a reading that gave what was known already: not read again by itself, but the page has stopped, and says so.</summary>
+    [Fact]
+    public async Task A_later_failure_after_a_recovery_is_said_too()
+    {
+        await ShowAsync();
+        _settings.Break();
+        await _ui.Until(() => _settings.Reads == 2 && !_page.IsUnread);
+
+        _settings.Break();
+        await _ui.Until(() => _page.IsUnread);
+        await UntilReadingEndsAsync();
+
+        _settings.Reads.ShouldBe(2);
         _said.Count(said => said == "Couldn't read your connections.").ShouldBe(2);
     }
 

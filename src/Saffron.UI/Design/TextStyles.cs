@@ -172,6 +172,12 @@ public static class TextStyles
     /// <summary>The opened Stages row's name: 17 px at 600 in the inherited 1.45 (RunView's h2).</summary>
     public const string StageTitle = "Text.StageTitle";
 
+    /// <summary>The same where it holds a project's name and may take lines (feature 0040, DQ-331).</summary>
+    public const string StageTitleWrap = "Text.StageTitleWrap";
+
+    /// <summary>A connection's name in the question about a project's file, where a 0 must not pass for an O (feature 0040, DQ-331): Geist Mono 13 at 500, wrapped.</summary>
+    public const string ProposedName = "Text.ProposedName";
+
     /// <summary>The Stages detail's raw JSON: Geist Mono 12 at 1.65, wrapped (RunView).</summary>
     public const string StageJson = "Text.StageJson";
 
@@ -291,6 +297,8 @@ public static class TextStyles
         new(NoticeTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CaptionSemibold, Fonts.Geist600, 12, InheritedLineHeight),
         new(StageTitle, Fonts.Geist600, 17, InheritedLineHeight),
+        new(StageTitleWrap, Fonts.Geist600, 17, InheritedLineHeight, SingleLine: false),
+        new(ProposedName, Fonts.GeistMono500, 13, InheritedLineHeight, SingleLine: false),
         new(StageJson, Fonts.GeistMono400, 12, 1.65, SingleLine: false),
         new(StageGiven, Fonts.GeistMono400, 12, 1.6, SingleLine: false),
         new(PathLink, Fonts.GeistMono400, 12.5, LooseLineHeight),

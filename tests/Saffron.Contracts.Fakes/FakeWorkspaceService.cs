@@ -91,6 +91,9 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     /// <summary>Called with each project id passed to <see cref="RemoveProjectAsync"/>, once it is recorded: the definite moment a test waits on (feature 0014).</summary>
     public Action<string>? OnRemoveProject { get; set; }
 
+    /// <summary>A project that is removed leaves a value of a connection in the keychain.</summary>
+    public bool RemovalLeavesValues { get; set; }
+
     /// <summary>Every project id passed to <see cref="RemoveProjectAsync"/>, in order.</summary>
     public IReadOnlyList<string> RemovedProjects
     {
@@ -248,7 +251,7 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         }
 
         Publish(new ProjectRemoved(projectId));
-        return Task.FromResult(RemoveProjectResult.Removed);
+        return Task.FromResult(RemovalLeavesValues ? RemoveProjectResult.RemovedValuesLeft : RemoveProjectResult.Removed);
     }
 
     public NewThreadState NewThreadOf(ThreadSource source)

@@ -280,6 +280,13 @@ public static class Metrics
         public const double NoticeBorder = 1;
         public const double ButtonsGap = 8;
 
+        /// <summary>The question about a project's file (DQ-331): what a text is stands in front of it, in a column of its own.</summary>
+        public const double WordLabelWidth = 68;
+        public const double WordGap = 10;
+        public const double QuestionLineGap = 6;
+        public const double QuestionNameMarginTop = 12;
+
+        public static readonly Thickness QuestionNameMargin = new(0, QuestionNameMarginTop, 0, 0);
         public static readonly Thickness HeaderButtonPadding = new(12, 7);
         /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
         public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
@@ -287,6 +294,9 @@ public static class Metrics
         public static readonly Thickness LeftoversMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, 0);
         public static readonly Thickness LeftoverPadding = new(RowPaddingHorizontal, HeadingMarginBottom);
         public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
+
+        /// <summary>A project's name over its connections, with the frame's space over a second heading.</summary>
+        public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
         public static readonly Thickness FooterMargin = new(ListPaddingHorizontal + FooterPadding, FooterPadding, ListPaddingHorizontal + FooterPadding + ListBorder, ListPaddingVertical + FooterPadding);
         public static readonly Thickness DetailPadding = new(DetailPaddingHorizontal, DetailPaddingVertical);

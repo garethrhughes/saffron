@@ -8,6 +8,7 @@ using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Settings;
 using Saffron.UI.Workspace;
 
 namespace Saffron.UI.Threads;
@@ -650,9 +651,21 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
 
         RemoveProjectResult result = await Task.Run(() => _workspace.RemoveProjectAsync(source.ProjectId, CancellationToken.None)).ConfigureAwait(false);
-        if (result == RemoveProjectResult.Removed)
+        if (result is RemoveProjectResult.Removed or RemoveProjectResult.RemovedValuesLeft)
         {
             await Task.Run(() => _workspace.SelectAsync(new NewThreadSelected(new ScratchpadSource()), CancellationToken.None)).ConfigureAwait(false);
+        }
+
+        if (result == RemoveProjectResult.RemovedValuesLeft)
+        {
+            // In the window, as this form goes with the project (feature 0040, AC-23).
+            _services.Ui.Post(() => _ = _services.Dialogs.ShowAsync(new DialogRequest(
+                ConnectionSentences.ValuesLeftTitle,
+                [new DialogRun(ConnectionSentences.ValuesLeftText)],
+                [],
+                [new DialogButton(ConnectionSentences.Close, DialogButtonKind.Ghost)],
+                FocusedButton: 0,
+                CancelButton: 0)));
         }
     }
 

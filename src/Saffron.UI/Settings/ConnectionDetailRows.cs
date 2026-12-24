@@ -18,12 +18,10 @@ public sealed partial class ConnectionValueLine : ObservableObject
         Connection = connection;
     }
 
-    private ConnectionDetailViewModel Connection { get; }
-
-    public ConnectionsViewModel Page => Connection.Page;
+    public ConnectionDetailViewModel Connection { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(State), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile))]
+    [NotifyPropertyChangedFor(nameof(State), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
     public partial ConnectionValueRow Row { get; set; }
 
     public string Name => Row.Name;
@@ -32,17 +30,23 @@ public sealed partial class ConnectionValueLine : ObservableObject
 
     public string EnterText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Enter : ConnectionSentences.Replace;
 
-    public string EnterName => Row.State == ConnectionValueState.Missing ? $"Enter the value of {Name} for {Connection.Name}" : $"Replace the value of {Name} for {Connection.Name}";
+    public string EnterName => Row.State == ConnectionValueState.Missing ? $"Enter the value of {Name} for {Connection.Called}" : $"Replace the value of {Name} for {Connection.Called}";
 
     /// <summary>Delete for a value that is there; with none, its name can go from the connection.</summary>
     public string DropText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Remove : ConnectionSentences.Delete;
 
-    public string DropName => Row.State == ConnectionValueState.Missing ? $"Remove {Name} from {Connection.Name}" : $"Delete the value of {Name} for {Connection.Name}";
+    public string DropName => Row.State == ConnectionValueState.Missing ? $"Remove {Name} from {Connection.Called}" : $"Delete the value of {Name} for {Connection.Called}";
 
     /// <summary>Its last press writes the file, so it waits for a file without a mistake.</summary>
     public bool DropsInFile => Row.State == ConnectionValueState.Missing;
 
-    public bool CanDrop => Page.CanChange || !DropsInFile;
+    public bool CanDrop => Connection.CanChange || !DropsInFile;
+
+    /// <summary>A name with no value goes only from the user's own file.</summary>
+    public bool OffersDrop => !(DropsInFile && Connection.IsProjects);
+
+    /// <summary>Whose page it is, for the width.</summary>
+    public ConnectionsViewModel Page => Connection.Page;
 
     public string DesignId => $"div:value {Name}";
 
@@ -75,9 +79,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
     public bool Replaces { get; } = replaces;
 
-    public string FieldName { get; } = name is null ? $"Value for {connection.Name}, hidden" : $"Value of {name} for {connection.Name}, hidden";
+    public string FieldName { get; } = name is null ? $"Value for {connection.Called}, hidden" : $"Value of {name} for {connection.Called}, hidden";
 
-    public string NameFieldName { get; } = $"{ConnectionSentences.ValueNameLabel} for {connection.Name}";
+    public string NameFieldName { get; } = $"{ConnectionSentences.ValueNameLabel} for {connection.Called}";
 
     [ObservableProperty]
     public partial string NameText { get; set; } = string.Empty;
@@ -86,9 +90,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
     [ObservableProperty]
     public partial string ValueText { get; set; } = string.Empty;
 
-    public string SaveName { get; } = $"Save the value for {connection.Name}";
+    public string SaveName { get; } = $"Save the value for {connection.Called}";
 
-    public string CancelName { get; } = $"Cancel entering a value for {connection.Name}";
+    public string CancelName { get; } = $"Cancel entering a value for {connection.Called}";
 
     // How many values handed over from here the engine still has.
     private int _waiting;
@@ -133,9 +137,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 }
 
 /// <summary>A folder of the user's projects that the server is, or would be, given, with its one button.</summary>
-public sealed class ConnectionFolderRow(ConnectionsViewModel page, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act, string? hint = null)
+public sealed class ConnectionFolderRow(ConnectionDetailViewModel connection, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act, string? hint = null)
 {
-    public ConnectionsViewModel Page { get; } = page;
+    public ConnectionDetailViewModel Connection { get; } = connection;
 
     public ConnectionFolder Folder { get; } = folder;
 
@@ -170,7 +174,7 @@ public sealed partial class ConnectionToolLine : ObservableObject
         AllowCommand = new AsyncRelayCommand(() => SetAsync(ConnectionSwitch.Allow), AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
 
-    public ConnectionsViewModel Page => _connection.Page;
+    public ConnectionDetailViewModel Connection => _connection;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Description), nameof(HasDescription), nameof(IsCut), nameof(Note), nameof(HasNote), nameof(IsLong), nameof(FoldText))]
@@ -286,7 +290,7 @@ public sealed partial class ConnectionToolLine : ObservableObject
 /// <summary>A chip under the agents: an agent's, or Add.</summary>
 public abstract class ConnectionChip(ConnectionDetailViewModel connection)
 {
-    public ConnectionsViewModel Page => connection.Page;
+    public ConnectionDetailViewModel Connection { get; } = connection;
 
     public abstract string Name { get; }
 
@@ -313,10 +317,12 @@ public sealed class ConnectionAgentChip(ConnectionDetailViewModel connection, Co
 
     public override string Name { get; } = ConnectionSentences.NameOf(agent);
 
-    /// <summary>Said beside the name only of one Saffron ships: the user can have one of the same name.</summary>
-    public override string Origin { get; } = agent.Root == ConnectionAgentRoot.Saffron ? ConnectionSentences.ShipsWithSaffron : string.Empty;
+    /// <summary>Said beside the name only of one that isn't the user's: they can have one of the same name.</summary>
+    public override string Origin { get; } = agent.Root is ConnectionAgentRoot.Saffron or ConnectionAgentRoot.Project ? OriginOf(connection, agent) : string.Empty;
 
-    public string RemoveName { get; } = $"Take {connection.Name} away from {ConnectionSentences.NameOf(agent)}, {ConnectionSentences.OriginOf(agent.Root)}";
+    public string RemoveName { get; } = $"Take {connection.Called} away from {ConnectionSentences.NameOf(agent)}, {OriginOf(connection, agent)}";
+
+    private static string OriginOf(ConnectionDetailViewModel connection, ConnectionAgentRef agent) => ConnectionSentences.OriginOf(agent.Root, connection.Page.ProjectNameOf(agent.ProjectId));
 
     public override string ActionName => RemoveName;
 

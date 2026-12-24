@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- Settings, Connections (docs/design/Connections.dc.html; feature 0040): the user's connections and the one that is open. The frame's Services,
+<!-- Settings, Connections (docs/design/Connections.dc.html; feature 0040): the user's connections, those of each project, and the one that is open. The frame's Services,
      Import a config and http don't work yet and are not drawn (DQ-328). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
@@ -17,6 +17,34 @@
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.NoticeRadius}" />
             </Setter>
         </Style>
+        <DataTemplate x:Key="Row" x:DataType="s:ConnectionsRow">
+            <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="{Binding DesignId}"
+                             SemanticProperties.Description="{Binding AccessibleName}" Command="{Binding SelectCommand}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.RowPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.RowRadius}" />
+                    </Border.StrokeShape>
+                    <Border.Triggers>
+                        <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                        </DataTrigger>
+                    </Border.Triggers>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}"
+                          RowDefinitions="Auto,Auto" RowSpacing="0">
+                        <Grid WidthRequest="{x:Static d:Metrics+Marks.Dot}">
+                            <c:StatusMark Kind="{Binding Mark}" HorizontalOptions="Center" VerticalOptions="Center"
+                                          AutomationProperties.IsInAccessibleTree="False" />
+                        </Grid>
+                        <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
+                               LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TitleInk}" />
+                        <Label Grid.Column="2" Text="{Binding State}" Style="{StaticResource Text.Hint}" VerticalOptions="Center"
+                               TextColor="{DynamicResource Color.TextSecondary}" />
+                        <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Reason}" IsVisible="{Binding HasReason}"
+                               Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextSecondary}" />
+                    </Grid>
+                </Border>
+            </c:ContentButton>
+        </DataTemplate>
     </ContentView.Resources>
 
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
@@ -55,41 +83,17 @@
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionListGroup">
                                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}">
-                                        <Label d:DesignId.Id="p:MCP servers" Text="{Binding Heading}" Style="{StaticResource Text.Eyebrow}"
+                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" Style="{StaticResource Text.Eyebrow}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                                                Margin="{x:Static d:Metrics+Connections.HeadingMargin}" TextColor="{DynamicResource Color.TextSecondary}"
-                                               SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2" />
-                                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Rows}">
-                                            <BindableLayout.ItemTemplate>
-                                                <DataTemplate x:DataType="s:ConnectionListRow">
-                                                    <c:ContentButton Variant="SidePanelRow" d:DesignId.Id="{Binding DesignId}"
-                                                                     SemanticProperties.Description="{Binding AccessibleName}" Command="{Binding SelectCommand}">
-                                                        <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.RowPadding}">
-                                                            <Border.StrokeShape>
-                                                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.RowRadius}" />
-                                                            </Border.StrokeShape>
-                                                            <Border.Triggers>
-                                                                <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
-                                                                    <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
-                                                                </DataTrigger>
-                                                            </Border.Triggers>
-                                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}"
-                                                                  RowDefinitions="Auto,Auto" RowSpacing="0">
-                                                                <Grid WidthRequest="{x:Static d:Metrics+Marks.Dot}">
-                                                                    <c:StatusMark Kind="{Binding Mark}" HorizontalOptions="Center" VerticalOptions="Center"
-                                                                                  AutomationProperties.IsInAccessibleTree="False" />
-                                                                </Grid>
-                                                                <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
-                                                                       LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TitleInk}" />
-                                                                <Label Grid.Column="2" Text="{Binding State}" Style="{StaticResource Text.Hint}" VerticalOptions="Center"
-                                                                       TextColor="{DynamicResource Color.TextSecondary}" />
-                                                                <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Reason}" IsVisible="{Binding HasReason}"
-                                                                       Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextSecondary}" />
-                                                            </Grid>
-                                                        </Border>
-                                                    </c:ContentButton>
-                                                </DataTemplate>
-                                            </BindableLayout.ItemTemplate>
-                                        </VerticalStackLayout>
+                                               SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2">
+                                            <Label.Triggers>
+                                                <DataTrigger TargetType="Label" Binding="{Binding IsProjects}" Value="True">
+                                                    <Setter Property="Margin" Value="{x:Static d:Metrics+Connections.ProjectHeadingMargin}" />
+                                                </DataTrigger>
+                                            </Label.Triggers>
+                                        </Label>
+                                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}" BindableLayout.ItemTemplate="{StaticResource Row}" IsVisible="{Binding IsProjects}" />
+                                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Rows}" BindableLayout.ItemTemplate="{StaticResource Row}" />
                                     </VerticalStackLayout>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
@@ -237,6 +241,10 @@
 
                 <Grid Grid.Row="1" IsVisible="{Binding ShowsDetail}">
                     <s:ConnectionDetailView x:Name="DetailView" BindingContext="{Binding Detail}" />
+                </Grid>
+
+                <Grid Grid.Row="1" IsVisible="{Binding ShowsFile}">
+                    <s:ConnectionFileView x:Name="FileView" BindingContext="{Binding File}" />
                 </Grid>
             </Grid>
         </Grid>

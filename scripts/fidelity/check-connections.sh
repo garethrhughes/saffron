@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Settings, Connections end to end from the keyboard (feature 0040, stream B): the real engine and the real connections' servers, with the
+# Settings, Connections end to end from the keyboard (feature 0040, streams B and C): the real engine and the real connections' servers, with the
 # test server of tests/Saffron.Mcp.Tests behind one connection. The home folder and the data folder are the run's own and the keychain is in
 # memory, so nothing of the user's is read or written. In the isolated session run-headless.sh starts.
 #
 #   scripts/fidelity/check-connections.sh <empty out-dir> [Debug]
 #
-# Runs drive_connections.py's scenarios first and second, at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
+# Runs drive_connections.py's scenarios first, second and project, at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
 # that was typed is in no file, no log names the connection, its command or its folder, and no server is left running.
-# Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), ffmpeg. SIZES narrows what runs; THEME is light, sepia or dark (dark when not given).
+# Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), ffmpeg. SIZES and SCENARIOS narrow what runs; THEME is light, sepia or dark (dark when not given).
 set -u
 
 fail() { echo "check-connections: $*" >&2; exit 1; }
@@ -33,8 +33,12 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   DATA="$AT/data"
   export SIGNALS="$AT/signals"
   export DRIVE_HOME="$DATA/saffron-fixtures/$CHANNEL/home"
-  mkdir -p "$SIGNALS"
-  for SCENARIO in first second; do
+  # What the fixture answers to Open folder. The project's server gets a folder for its signals of its own.
+  export PROJECT="$AT/orchard"
+  export SAFFRON_LIVE_PICK="$PROJECT"
+  export PROJECT_SIGNALS="$AT/signals/orchard"
+  mkdir -p "$PROJECT_SIGNALS"
+  for SCENARIO in ${SCENARIOS:-first second project}; do
     if PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" SAFFRON_DATA_HOME="$DATA" \
         AFTER_READY="python3 '$HERE/drive_connections.py' \"\$OUT\" $SCENARIO" \
         "$HERE/run-headless.sh" "$AT/$SCENARIO" --fidelity-fixture engine-connections --theme "${THEME:-dark}" > "$AT/$SCENARIO.log" 2>&1; then
@@ -47,8 +51,8 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   done
   LOGS="$DATA/saffron-fixtures/$CHANNEL/logs"
   [ -n "$(ls -A "$LOGS" 2> /dev/null)" ] || bad "$SIZE: there is no log to look in"
-  if grep -r -a -q "$SECRET" "$DATA" "$AT/first/home" "$AT/second/home"; then bad "$SIZE: the typed value is in a file"; else echo "ok   $SIZE: the typed value is in no file"; fi
-  if grep -r -q -e "server.py" -e '"notes' -e "$SIGNALS" "$LOGS"; then bad "$SIZE: a log names the connection, its command or its folder"; else echo "ok   $SIZE: no log names the connection, its command or its folder"; fi
+  if grep -r -a -q "$SECRET" "$DATA" "$AT"/*/home; then bad "$SIZE: the typed value is in a file"; else echo "ok   $SIZE: the typed value is in no file"; fi
+  if grep -r -q -e "server.py" -e '"notes' -e orchard -e "$SIGNALS" "$LOGS"; then bad "$SIZE: a log names the connection, its command, its folder or its project"; else echo "ok   $SIZE: no log names the connection, its command, its folder or its project"; fi
   if pgrep -f "$SIGNALS" > /dev/null; then bad "$SIZE: a server is left running"; else echo "ok   $SIZE: no server is left running"; fi
 done
 exit "$STATUS"

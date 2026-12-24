@@ -42,8 +42,28 @@ public sealed partial class ConnectionsView : ContentView
             DetailView.BringEntry();
         }
 
+        // At once, while what is about to go still has the keyboard.
+        if (focus == ConnectionsFocus.NotNow)
+        {
+            FileView.LeaveAccept();
+            return;
+        }
+
+        if (focus == ConnectionsFocus.Replaced)
+        {
+            AfterReplaced((string)item!)?.Focus();
+            return;
+        }
+
         Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
     }
+
+    /// <summary>What gets the keyboard when the connections of <paramref name="project"/> go; null when it is on none of them, and stays.</summary>
+    internal VisualElement? AfterReplaced(string project) =>
+        KeyboardFocus.IsIn(DetailView)
+        || List.GetVisualTreeDescendants().OfType<ContentButton>().Any(button => button.BindingContext is ConnectionListRow row && row.Ref.ProjectId == project && KeyboardFocus.IsIn(button))
+            ? TargetOf(ConnectionsFocus.FileRow, project)
+            : null;
 
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
@@ -51,6 +71,7 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.AddForm => NameBox,
         ConnectionsFocus.AddButton => AddOrFirst,
         ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
+        ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
         _ => DetailView.TargetOf(focus, item as string) ?? AddButton,
     };
 
@@ -72,6 +93,7 @@ public sealed partial class ConnectionsView : ContentView
         Notices.Margin = WithRest(Metrics.Connections.NoticesMargin, rest);
         None.Padding = AddForm.Padding = WithRest(Metrics.Connections.DetailPadding, rest);
         DetailView.FitColumn(column, rest);
+        FileView.FitColumn(rest);
         if (_connections is not null)
         {
             _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);

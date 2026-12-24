@@ -64,6 +64,9 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>What <see cref="ListAgentsAsync"/> returns: by default the built-in assistant only.</summary>
     public IReadOnlyList<AgentChoice> Agents { get; set; } = [new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null)];
 
+    /// <summary>In place of <see cref="Agents"/>, what each place has.</summary>
+    public Func<ThreadSource, IReadOnlyList<AgentChoice>>? AgentsOf { get; set; }
+
     /// <summary>When set, a start that names an agent is refused with this reason.</summary>
     public string? RefuseAgentsWith { get; set; }
 
@@ -245,7 +248,7 @@ public sealed class FakeThreadService : IThreadService
         return StartAsync(source, text, placement, (string?)agent, cancellationToken);
     }
 
-    public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(Agents);
+    public Task<IReadOnlyList<AgentChoice>> ListAgentsAsync(ThreadSource source, CancellationToken cancellationToken) => Task.FromResult(AgentsOf?.Invoke(source) ?? Agents);
 
     /// <summary>What <see cref="PreviewImportAsync"/> returns: by default nothing to import.</summary>
     public ImportPreviewResult ImportPreview { get; set; } = new ImportRefused(ImportRefusal.NothingToImport);

@@ -94,6 +94,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<IRunSettings>(world.RunSettings);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
+        services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
@@ -176,5 +177,11 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
+        if (connections)
+        {
+            // Open folder's answer, as for the live fixture: Saffron takes no project from inside its own data folder.
+            services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = Environment.GetEnvironmentVariable(LiveOverrides.PickedFolderVariable) });
+        }
     }
 }

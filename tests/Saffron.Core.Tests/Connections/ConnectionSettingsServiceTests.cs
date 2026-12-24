@@ -197,7 +197,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
 
         state.Groups[0].ShouldSatisfyAllConditions(group => group.CanChange.ShouldBeFalse(), group => group.Connections.ShouldBeEmpty());
         state.Leftovers.ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileHasProblem);
         _servers.Done.ShouldNotContain("start notes");
     }
 
@@ -234,10 +234,10 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _servers.CanRun = false;
 
         (await StateAsync()).CanRun.ShouldBeFalse();
-        ConnectionChange started = await _page.RestartAsync(Notes, cutOffCalls: true, Token);
+        ConnectionChange started = await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token);
         started.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
         started.Reason.ShouldNotBeNull().ShouldContain("on this system");
-        (await _page.RestartAsync(ConnectionRef.User("nothing"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("nothing"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
 
         // It is in the file: that was done, and what was not is said beside it.
         ConnectionChange added = await _page.AddAsync(await VersionAsync(), "new", "npx", [], Token);
@@ -300,6 +300,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
             await _page.AddAsync(old, "new", "x", [], Token), await _page.RemoveAsync(old, Notes, Token), await _page.SetCommandAsync(old, Notes, "y", [], Token), await _page.TakeBackFolderAsync(old, Notes, "/x", Token), await _page.SetToolAsync(old, Notes, "send", ConnectionSwitch.Off, definition: null, Token),
             await _page.SetAgentAsync(old, Notes, ConnectionAgentRef.Assistant, given: false, Token), await _page.AllowFolderAsync(old, Notes, "/x", Token),
             await _page.SaveValueAsync(old, Notes, "TOKEN", new SecretText("other"), Token), await _page.UseKeptValuesAsync(old, Notes, Token), await _page.RemoveValueNameAsync(old, Notes, "TOKEN", Token),
+            await _page.RestartAsync(old, Notes, cutOffCalls: true, Token),
         ];
 
         changes.ShouldAllBe(change => change.Outcome == ConnectionChangeOutcome.FileChanged);
@@ -315,11 +316,11 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     {
         await StandAsync(ConnectionServerStage.Running, calls: 1);
 
-        (await _page.RestartAsync(Notes, cutOffCalls: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.CallsRunning);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: false, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.CallsRunning);
         _servers.Done.ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await _page.RestartAsync(await VersionAsync(), Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
         _servers.Done.ShouldBe(["start notes"]);
-        (await _page.RestartAsync(ConnectionRef.User("gone"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("gone"), cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
     // AC-5
@@ -534,7 +535,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         new[] { first, second, third, fourth, fifth }.ShouldAllBe(change => change.IsDone);
         fifth.Version.ShouldBe(await VersionAsync());
         (await _page.DeleteValueAsync(Notes, "TOKEN", Token)).Version.ShouldBeNull();
-        (await _page.RestartAsync(ConnectionRef.User("new"), cutOffCalls: true, Token)).Version.ShouldBeNull();
+        (await _page.RestartAsync(await VersionAsync(), ConnectionRef.User("new"), cutOffCalls: true, Token)).Version.ShouldBeNull();
         (await _page.AddAsync(first.Version!, "late", "x", [], Token)).ShouldSatisfyAllConditions(late => late.Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged), late => late.Version.ShouldBeNull());
     }
 
@@ -942,7 +943,7 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
         _lifecycle.MarkStopped();
 
         await Should.ThrowAsync<InvalidOperationException>(StateAsync);
-        await Should.ThrowAsync<InvalidOperationException>(() => _page.RestartAsync(Notes, cutOffCalls: true, Token));
+        await Should.ThrowAsync<InvalidOperationException>(() => _page.RestartAsync(string.Empty, Notes, cutOffCalls: true, Token));
         _servers.Done.ShouldBeEmpty();
     }
 

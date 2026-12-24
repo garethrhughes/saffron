@@ -31,6 +31,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     internal ConnectionDetailViewModel(ConnectionsViewModel page, ConnectionRow row)
     {
         _page = page;
+        Project = page.ProjectNameOf(row.Ref.ProjectId);
+        Called = page.Called(row.Ref);
         Row = row;
         CommandText = row.Command;
         ArgumentsText = ConnectionArguments.Join(row.Arguments);
@@ -42,7 +44,23 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public string Name => Row.Ref.Id;
 
-    /// <summary>The page this is on: what is true of the whole file is bound there.</summary>
+    /// <summary>The project that brings it, as drawn; null for the user's own.</summary>
+    public string? Project { get; }
+
+    public bool IsProjects => !Ref.IsUsers;
+
+    public bool IsUsers => Ref.IsUsers;
+
+    /// <summary>Under the name (AC-22).</summary>
+    public string Origin => IsProjects ? ConnectionSentences.FromProject(Project) : string.Empty;
+
+    /// <summary>What every control and message here names it: a project's says whose it is.</summary>
+    public string Called { get; }
+
+    /// <summary>Something of it can be changed: the user's file has no mistake, or it is a project's, which is here only while its file is accepted.</summary>
+    public bool CanChange => IsProjects || _page.CanChange;
+
+    /// <summary>The page this is on.</summary>
     public ConnectionsViewModel Page => _page;
 
     [ObservableProperty]
@@ -79,9 +97,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public string StartText => IsUp ? ConnectionSentences.Restart : ConnectionSentences.Start;
 
-    public string StartName => $"{StartText} {Name}";
+    public string StartName => $"{StartText} {Called}";
 
-    public string RemoveName => $"{ConnectionSentences.Remove} {Name}";
+    public string RemoveName => $"{ConnectionSentences.Remove} {Called}";
 
     /// <summary>Not while a start could only be refused: a value it lacks, a folder it isn't allowed, or a system where nothing runs.</summary>
     public bool CanStart => _page.CanRun
@@ -94,7 +112,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private Task RestartAsync(SeenConnection seen, bool cutOffCalls)
     {
         ConnectionRef connection = Ref;
-        return _page.ChangeAsync(seen, (settings, _) => settings.RestartAsync(connection, cutOffCalls, CancellationToken.None), change =>
+        return _page.ChangeAsync(seen, (settings, version) => settings.RestartAsync(version, connection, cutOffCalls, CancellationToken.None), change =>
         {
             // Asked only where the user still looks at it; elsewhere it is said that it wasn't restarted.
             if (change.Outcome == ConnectionChangeOutcome.CallsRunning && !cutOffCalls && _page.IsStill(seen))
@@ -102,8 +120,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 SeenConnection asked = See();
                 _ = _page.AskAsync(
                     new DialogRequest(
-                        $"{ConnectionSentences.Restart} {Name}?",
-                        [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RestartBody)],
+                        $"{ConnectionSentences.Restart} {Called}?",
+                        [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RestartBody)],
                         [],
                         [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.RestartAnyway, DialogButtonKind.Danger)],
                         FocusedButton: 0,
@@ -126,8 +144,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         SeenConnection seen = See();
         return _page.AskAsync(
             new DialogRequest(
-                $"{ConnectionSentences.Remove} {Name}?",
-                [new DialogRun(Name, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RemoveBody)],
+                $"{ConnectionSentences.Remove} {Called}?",
+                [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RemoveBody)],
                 Row.CallsRunning > 0 ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
                 [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.Remove, DialogButtonKind.Danger)],
                 FocusedButton: 0,
@@ -155,23 +173,26 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SaveCommandCommand))]
     public partial string ArgumentsText { get; set; }
 
-    public bool CanEditCommand => Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
+    public bool CanEditCommand => !IsProjects && Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
 
     public bool HoldsCommand => !CanEditCommand;
 
     /// <summary>The command and its arguments as drawn, one on each line, where they can't be changed here.</summary>
     public string CommandLines => string.Join('\n', Row.Arguments.Prepend(Row.Command));
 
-    public string CommandName => $"{ConnectionSentences.CommandLabel} of {Name}";
+    /// <summary>Why it can't be changed here.</summary>
+    public string HeldText => IsProjects ? ConnectionSentences.CommandIsTheProjects : ConnectionSentences.CommandHeld;
 
-    public string ArgumentsName => $"{ConnectionSentences.ArgumentsLabel} of {Name}, one on each line";
+    public string CommandName => $"{ConnectionSentences.CommandLabel} of {Called}";
+
+    public string ArgumentsName => $"{ConnectionSentences.ArgumentsLabel} of {Called}, one on each line";
 
     public bool IsCommandChanged => CanEditCommand
         && (!string.Equals(CommandText.Trim(), Row.Command, StringComparison.Ordinal) || !ConnectionArguments.Parse(ArgumentsText).SequenceEqual(Row.Arguments, StringComparer.Ordinal));
 
-    public string SaveCommandName => $"Save the command of {Name}";
+    public string SaveCommandName => $"Save the command of {Called}";
 
-    public string CancelCommandName => $"Cancel changing the command of {Name}";
+    public string CancelCommandName => $"Cancel changing the command of {Called}";
 
     [RelayCommand(CanExecute = nameof(IsCommandChanged), AllowConcurrentExecutions = true)]
     private Task SaveCommandAsync() => _saveCommand.Run(HandOverCommandAsync, (CommandText, ArgumentsText));
@@ -243,7 +264,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     /// <summary>The value being entered; null while none is.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEnteringValue), nameof(CanAddValue))]
+    [NotifyPropertyChangedFor(nameof(IsEnteringValue), nameof(CanAddValue), nameof(CanAddValueHere))]
     public partial ConnectionValueEntry? ValueEntry { get; private set; }
 
     public bool IsEnteringValue => ValueEntry is not null;
@@ -251,12 +272,17 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>Another can be added: not while one is, which is what the button does. It stays while a value the connection has is entered.</summary>
     public bool CanAddValue => ValueEntry is not { AsksName: true };
 
-    public string AddValueName => $"{ConnectionSentences.AddValue} for {Name}";
+    public string AddValueName => $"{ConnectionSentences.AddValue} for {Called}";
+
+    /// <summary>Which names it is given is in its file, and only the user's own is changed here.</summary>
+    public bool CanAddValueHere => !IsProjects && CanAddValue;
+
+    public string KeptFor => ConnectionSentences.KeptFor(Called);
 
     /// <summary>Some were entered for another command: the user can say that they are for this one.</summary>
     public bool OffersKeptValues => Row.Values.Any(value => value.State == ConnectionValueState.ForAnotherCommand);
 
-    public string UseKeptName => $"{ConnectionSentences.UseKept} for {Name}";
+    public string UseKeptName => $"{ConnectionSentences.UseKept} for {Called}";
 
     [RelayCommand]
     private void AddValue() => Enter(new ConnectionValueEntry(this, null, replaces: false));
@@ -445,14 +471,20 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool HasNoAgents => Agents.Count == 0;
 
+    /// <summary>A project's agent has it, which that project can rewrite (AC-26).</summary>
+    public bool HasProjectAgent => Agents.Any(chip => chip.Agent.Root == ConnectionAgentRoot.Project);
+
     public PopoverList AgentMenu { get; } = new();
 
     [ObservableProperty]
     public partial bool IsAgentMenuOpen { get; private set; }
 
-    public string AddAgentName => $"Give {Name} to an agent";
+    public string AddAgentName => $"Give {Called} to an agent";
 
-    /// <summary>The agents a thread of the Scratchpad could have, each with where it comes from (AC-8): Saffron's own, those it ships, and the user's.</summary>
+    /// <summary>
+    /// The agents that can be given it, each with where it comes from (AC-8, AC-25): Saffron's own, those it ships and the user's, and then each
+    /// project's; for a project's connection, that project's only.
+    /// </summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ToggleAgentMenuAsync()
     {
@@ -464,12 +496,23 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
         int asked = ++_menuAsked;
         IThreadService threads = _page.Services.Threads;
+        string?[] projects = Ref.ProjectId is string own ? [own] : [null, .. _page.Projects.OrderBy(project => project.Name, StringComparer.CurrentCultureIgnoreCase).Select(project => project.Id)];
         return Task.Run(async () =>
         {
-            IReadOnlyList<AgentChoice>? agents = null;
+            List<OfferedAgent> agents = [];
             try
             {
-                agents = await threads.ListAgentsAsync(new ScratchpadSource(), CancellationToken.None).ConfigureAwait(false);
+                foreach (string? project in projects)
+                {
+                    foreach (AgentChoice choice in await threads.ListAgentsAsync(project is null ? new ScratchpadSource() : new ProjectSource(project), CancellationToken.None).ConfigureAwait(false))
+                    {
+                        // What isn't a project's own is the same in each, and listed once.
+                        if (choice.Kind == AgentChoiceKind.Agent && ConnectionSentences.AgentOf(choice.Origin, choice.Name, project) is { } agent && agents.All(there => there.Agent != agent))
+                        {
+                            agents.Add(new OfferedAgent(agent, choice));
+                        }
+                    }
+                }
             }
 #pragma warning disable CA1031 // The list says that they couldn't be read.
             catch (Exception exception)
@@ -490,31 +533,34 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         });
     }
 
-    private void OpenAgentMenu(IReadOnlyList<AgentChoice>? agents)
+    /// <summary>An agent to choose, with what the engine says of it.</summary>
+    private sealed record OfferedAgent(ConnectionAgentRef Agent, AgentChoice Choice);
+
+    private void OpenAgentMenu(List<OfferedAgent> agents)
     {
         List<PopoverItem> items = [];
-        ConnectionAgentRoot? section = null;
-        foreach (AgentChoice choice in agents ?? [])
+        string? section = null;
+
+        // A project's come last, so that nobody takes one of theirs for the user's.
+        foreach ((ConnectionAgentRef agent, AgentChoice choice) in agents.OrderBy(offered => offered.Agent.Root == ConnectionAgentRoot.Project))
         {
-            if (choice.Kind != AgentChoiceKind.Agent || ConnectionSentences.AgentOf(choice.Origin, choice.Name) is not { } agent)
+            string origin = ConnectionSentences.OriginOf(agent.Root, _page.ProjectNameOf(agent.ProjectId));
+            if (section != origin)
             {
-                continue;
+                section = origin;
+                items.Add(PopoverItem.Section(origin));
             }
 
-            if (section != agent.Root)
-            {
-                section = agent.Root;
-                items.Add(PopoverItem.Section(ConnectionSentences.OriginOf(agent.Root)));
-            }
-
+            // What a project's agent says of itself is the project's to write; what matters is said in its place (AC-26).
+            string said = agent.Root == ConnectionAgentRoot.Project ? ConnectionSentences.ProjectAgentWarning : choice.Description ?? string.Empty;
             bool given = Row.Agents.Contains(agent);
             items.Add(PopoverItem.Option(
                 ConnectionSentences.NameOf(agent),
                 new RelayCommand(() => _ = SetAgentAsync(agent, !given)),
                 isCurrent: given,
-                detail: choice.Unavailable ?? choice.Description ?? string.Empty,
+                detail: choice.Unavailable ?? said,
                 detailIsWarning: !choice.CanChoose,
-                trailing: ConnectionSentences.OriginOf(agent.Root),
+                trailing: origin,
                 isEnabled: choice.CanChoose || given));
         }
 
@@ -581,24 +627,26 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
 
         ShowLists(row);
+        OnPropertyChanged(nameof(CanChange));
         StartCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanStart));
         if (before.State != row.State && !opened)
         {
-            _page.Announce($"{Name}: {State}" + (HasReason ? $". {Reason}" : string.Empty));
+            _page.Announce($"{Called}: {State}" + (HasReason ? $". {Reason}" : string.Empty));
         }
     }
 
     private void ShowLists(ConnectionRow row)
     {
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
-        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(_page, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
-        Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(_page, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
+        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
+        Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
         ShowTools(Math.Max(Tools.Count, ToolsAtOnce));
         Listed.Sync(Agents, row.Agents, (chip, agent) => chip.Agent == agent, agent => new ConnectionAgentChip(this, agent));
         Listed.Sync<ConnectionChip, ConnectionChip>(AgentChips, [.. Agents, _addAgent], ReferenceEquals, chip => chip);
         OnPropertyChanged(nameof(HasNoValues));
         OnPropertyChanged(nameof(HasNoAgents));
+        OnPropertyChanged(nameof(HasProjectAgent));
         if (ValueEntry is { FixedName: string name } entry && row.Values.All(value => value.Name != name))
         {
             CloseEntry(entry);

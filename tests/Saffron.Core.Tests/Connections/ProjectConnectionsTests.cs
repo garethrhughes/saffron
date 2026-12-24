@@ -195,7 +195,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
             "folder" => await _page.AllowFolderAsync(version, Notes, Project, Token),
             "value" => await _page.SaveValueAsync(version, Notes, "TOKEN", new SecretText(Canary), Token),
             "kept values" => await _page.UseKeptValuesAsync(version, Notes, Token),
-            _ => await _page.RestartAsync(Notes, cutOffCalls: true, Token),
+            _ => await _page.RestartAsync(version, Notes, cutOffCalls: true, Token),
         };
 
         change.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
@@ -248,7 +248,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     [InlineData(true)]
     public async Task A_folder_that_is_not_the_one_that_was_added_has_no_connection(bool whileItIsRead)
     {
-        await AcceptAsync(One);
+        string digest = await AcceptAsync(One);
         if (whileItIsRead)
         {
             _files.BeforeOpen = () => _identities.Replace(Project);
@@ -259,7 +259,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         }
 
         (await UsableAsync()).ShouldBeEmpty();
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        (await _page.RestartAsync(digest, Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
     /// <summary>What is in the user's own Saffron folder is theirs. A project there, or one whose folder leads there, brings nothing.</summary>
@@ -724,6 +724,31 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         (await _values.ReadAsync(notes, SecretPrompt.Never, Token)).Problem.ShouldBeNull();
     }
 
+    /// <summary>AC-25: a project's agents can be given a connection, whether or not the project brings one.</summary>
+    [Fact]
+    public async Task Every_project_is_named_with_a_file_or_without()
+    {
+        ConnectionsState state = await StateAsync();
+
+        state.Groups.Count.ShouldBe(1);
+        state.Projects.ShouldContain(new ConnectionProject(_id, "site"));
+    }
+
+    /// <summary>Accepted anew meanwhile, so the program is one the user agreed to; not the one they pressed Restart for.</summary>
+    [Fact]
+    public async Task Restart_does_nothing_when_another_content_was_accepted_since()
+    {
+        string digest = await AcceptAsync(One);
+        string another = await AcceptAsync(Another);
+        _servers.Done.Clear();
+
+        (await _page.RestartAsync(digest, Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
+        _servers.Done.ShouldBeEmpty();
+
+        (await _page.RestartAsync(another, Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        _servers.Done.ShouldBe(["start project/notes"]);
+    }
+
     /// <summary>A press that was meant for what the page showed, when the file is another by then.</summary>
     [Fact]
     public async Task A_press_on_a_file_that_changed_does_nothing()
@@ -732,7 +757,7 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         Write(Another);
 
         (await _page.SaveValueAsync(digest, Notes, "TOKEN", new SecretText(Canary), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
-        (await _page.RestartAsync(Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await _page.RestartAsync(digest, Notes, cutOffCalls: true, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FileChanged);
 
         (_keychain.Count, _servers.Done.Count).ShouldBe((0, 0));
     }

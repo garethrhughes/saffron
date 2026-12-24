@@ -6,13 +6,14 @@ namespace Saffron.Contracts.Fakes;
 
 /// <summary>
 /// The Connections page's side of the engine in memory (feature 0040): the changes asked of it in order, and a state that follows them as the engine's
-/// would, each with a new version. <see cref="Answer"/> has the next change answered with something else, and then nothing is changed.
+/// would, each with a new version. A project's group is among them, with the user's answers about its file (<see cref="IProjectConnections"/>). <see cref="Answer"/> has the next change answered with something else, and then nothing is changed.
 /// </summary>
-public sealed class FakeConnectionSettings : IConnectionSettings
+public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnections
 {
     private readonly Lock _gate = new();
     private readonly Feed<ConnectionsState> _feed;
     private readonly List<string> _calls = [];
+    private readonly List<string> _asked = [];
     private readonly Queue<Func<Task<ConnectionChange>>> _answers = [];
     private ConnectionsState _state;
     private int _version;
@@ -157,8 +158,8 @@ public sealed class FakeConnectionSettings : IConnectionSettings
             Connections = [.. users.Connections, new ConnectionRow(ConnectionRef.User(id), command, arguments, ConnectionRunState.Starting) { CanEditCommand = true }],
         });
 
-    public Task<ConnectionChange> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
-        ChangeAsync($"restart {connection.Id} {(cutOffCalls ? "cut" : "ask")}", null, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }));
+    public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
+        ChangeAsync($"restart {version} {connection.Id} {(cutOffCalls ? "cut" : "ask")}", version, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }), writes: false, project: connection.ProjectId);
 
     public Task<ConnectionChange> RemoveAsync(string version, ConnectionRef connection, CancellationToken cancellationToken) =>
         ChangeAsync($"remove {version} {connection.Id}", version, users => users with { Connections = [.. users.Connections.Where(row => row.Ref != connection)] });
@@ -169,7 +170,7 @@ public sealed class FakeConnectionSettings : IConnectionSettings
         return ChangeAsync($"tool {version} {connection.Id} {tool} {choice}", version, users => Map(users, connection, row => row with
         {
             Tools = [.. row.Tools.Select(each => each.Tool == tool ? each with { Switch = choice } : each)],
-        }));
+        }), project: connection.ProjectId);
     }
 
     public Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
@@ -180,13 +181,13 @@ public sealed class FakeConnectionSettings : IConnectionSettings
             State = ConnectionRunState.NotRunning,
             AllowedFolders = [],
             Values = [.. row.Values.Select(value => value.State == ConnectionValueState.Kept ? value with { State = ConnectionValueState.ForAnotherCommand } : value)],
-        }));
+        }), project: connection.ProjectId);
 
     public Task<ConnectionChange> SetAgentAsync(string version, ConnectionRef connection, ConnectionAgentRef agent, bool given, CancellationToken cancellationToken) =>
         ChangeAsync($"agent {version} {connection.Id} {agent.Root}:{agent.Name} {(given ? "give" : "take")}", version, users => Map(users, connection, row => row with
         {
             Agents = given ? [.. row.Agents, agent] : [.. row.Agents.Where(each => each != agent)],
-        }));
+        }), project: connection.ProjectId);
 
     public Task<ConnectionChange> AllowFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken) =>
         ChangeAsync($"allow {version} {connection.Id} {folder}", version, users => Map(users, connection, row => row with
@@ -194,10 +195,10 @@ public sealed class FakeConnectionSettings : IConnectionSettings
             State = ConnectionRunState.Starting,
             AllowedFolders = [.. row.AllowedFolders, .. row.FoldersToAllow.Where(each => each.Path == folder)],
             FoldersToAllow = [.. row.FoldersToAllow.Where(each => each.Path != folder)],
-        }));
+        }), project: connection.ProjectId);
 
     public Task<ConnectionChange> TakeBackFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken) =>
-        ChangeAsync($"take back {version} {connection.Id} {folder}", version, users => Map(users, connection, row => row with { AllowedFolders = [.. row.AllowedFolders.Where(each => each.Path != folder)] }));
+        ChangeAsync($"take back {version} {connection.Id} {folder}", version, users => Map(users, connection, row => row with { AllowedFolders = [.. row.AllowedFolders.Where(each => each.Path != folder)] }), project: connection.ProjectId);
 
     public Task<ConnectionChange> SaveValueAsync(string version, ConnectionRef connection, string name, SecretText value, CancellationToken cancellationToken)
     {
@@ -205,23 +206,23 @@ public sealed class FakeConnectionSettings : IConnectionSettings
         return ChangeAsync($"save {version} {connection.Id} {name}", version, users => Map(users, connection, row => row with
         {
             Values = [.. row.Values.Where(each => each.Name != name), new ConnectionValueRow(name, ConnectionValueState.Kept)],
-        }));
+        }), project: connection.ProjectId);
     }
 
     public Task<ConnectionChange> UseKeptValuesAsync(string version, ConnectionRef connection, CancellationToken cancellationToken) =>
         ChangeAsync($"use kept {version} {connection.Id}", version, users => Map(users, connection, row => row with
         {
             Values = [.. row.Values.Select(value => value.State == ConnectionValueState.ForAnotherCommand ? value with { State = ConnectionValueState.Kept } : value)],
-        }), writes: false);
+        }), writes: false, project: connection.ProjectId);
 
     public Task<ConnectionChange> DeleteValueAsync(ConnectionRef connection, string name, CancellationToken cancellationToken) =>
         ChangeAsync($"delete {connection.Id} {name}", null, users => Map(users, connection, row => row with
         {
             Values = [.. row.Values.Select(value => value.Name == name ? value with { State = ConnectionValueState.Missing } : value)],
-        }), left => [.. left.Where(each => each.Connection != connection || each.Name != name)]);
+        }), left => [.. left.Where(each => each.Connection != connection || each.Name != name)], project: connection.ProjectId);
 
     public Task<ConnectionChange> RemoveValueNameAsync(string version, ConnectionRef connection, string name, CancellationToken cancellationToken) =>
-        ChangeAsync($"remove name {version} {connection.Id} {name}", version, users => Map(users, connection, row => row with { Values = [.. row.Values.Where(value => value.Name != name)] }));
+        ChangeAsync($"remove name {version} {connection.Id} {name}", version, users => Map(users, connection, row => row with { Values = [.. row.Values.Where(value => value.Name != name)] }), project: connection.ProjectId);
 
     public Task LookAgainAsync(bool mayPrompt, CancellationToken cancellationToken)
     {
@@ -237,12 +238,59 @@ public sealed class FakeConnectionSettings : IConnectionSettings
         users with { Connections = [.. users.Connections.Select(row => row.Ref == connection ? change(row) : row)] };
 
     private static ConnectionsState WithRow(ConnectionsState state, ConnectionRow row) =>
-        state with { Groups = [Map(state.Groups[0], row.Ref, _ => row), .. state.Groups.Skip(1)] };
+        state with { Groups = [.. state.Groups.Select(group => Map(group, row.Ref, _ => row))] };
+
+    // --- a project's file
+
+    /// <summary>What an accepted file lists: what the page is shown once the question is answered.</summary>
+    public IReadOnlyList<ConnectionRow> Accepts { get; set; } = [];
+
+    /// <summary>What git was asked of, in order: a project and the question's digest.</summary>
+    public IReadOnlyList<string> AskedOfGit
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _asked];
+            }
+        }
+    }
+
+    /// <summary>What git says of the last commit. Whoever asks waits for it.</summary>
+    public Func<string, string, Task<LastCommitAnswer>> LastCommit { get; set; } = (_, digest) => Task.FromResult(new LastCommitAnswer(digest, CommittedContent.Unknown));
+
+    /// <summary>A project's group, as its file stands. Its version is its digest.</summary>
+    public static ConnectionGroup ProjectGroup(ProjectConnectionsFile file, string digest = "d1", string id = "p1", string name = "website", params ConnectionRow[] rows) =>
+        new(id, $"~/code/{name}/.saffron/connections.yml", $"/home/me/code/{name}/.saffron/connections.yml", digest, rows, []) { ProjectName = name, File = file };
+
+    public static ConnectionsState WithProject(ConnectionsState state, ConnectionGroup group) => state with
+    {
+        Groups = [.. state.Groups.Where(each => each.ProjectId != group.ProjectId), group],
+        Projects = [.. state.Projects.Where(each => each.Id != group.ProjectId), new ConnectionProject(group.ProjectId!, group.ProjectName!)],
+    };
+
+    public Task<ConnectionChange> AcceptAsync(string projectId, string digest, CancellationToken cancellationToken) =>
+        ChangeAsync($"accept {projectId} {digest}", digest, group => group with { Connections = Accepts, File = new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true } }, writes: false, project: projectId);
+
+    public Task<LastCommitAnswer> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _asked.Add($"{projectId} {digest}");
+        }
+
+        return LastCommit(projectId, digest);
+    }
+
+    public Task<ConnectionChange> StopUsingAsync(string projectId, bool deleteValues, CancellationToken cancellationToken) =>
+        ChangeAsync($"stop using {projectId} {(deleteValues ? "delete" : "keep")}", null, group => group with { Connections = [], File = new ProjectConnectionsFile(ProjectFileState.Gone) }, project: projectId);
 
     /// <param name="version">Null for a change that doesn't read the file.</param>
-    /// <param name="writes">Whether one that reads it writes it too.</param>
+    /// <param name="writes">Whether one that reads it writes it too. A project's file is never written.</param>
+    /// <param name="project">Whose file it is; null for the user's own.</param>
     private async Task<ConnectionChange> ChangeAsync(
-        string call, string? version, Func<ConnectionGroup, ConnectionGroup> change, Func<IReadOnlyList<ConnectionLeftover>, IReadOnlyList<ConnectionLeftover>>? leftovers = null, bool writes = true)
+        string call, string? version, Func<ConnectionGroup, ConnectionGroup> change, Func<IReadOnlyList<ConnectionLeftover>, IReadOnlyList<ConnectionLeftover>>? leftovers = null, bool writes = true, string? project = null)
     {
         Func<Task<ConnectionChange>>? answer;
         lock (_gate)
@@ -258,25 +306,31 @@ public sealed class FakeConnectionSettings : IConnectionSettings
 
         lock (_gate)
         {
-            if (version is not null && version != _state.Groups[0].Version)
+            ConnectionGroup? file = _state.Groups.FirstOrDefault(group => group.ProjectId == project);
+            if (file is null && leftovers is null)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.Gone);
+            }
+
+            if (version is not null && version != file?.Version)
             {
                 return new ConnectionChange(ConnectionChangeOutcome.FileChanged, "The connections file has changed. Look at it again.");
             }
 
-            ConnectionGroup users = change(_state.Groups[0]);
-            writes &= version is not null;
-            if (writes)
+            ConnectionGroup? users = file is null ? null : change(file);
+            writes &= version is not null && project is null;
+            if (writes && users is not null)
             {
                 users = users with { Version = string.Create(CultureInfo.InvariantCulture, $"v{++_version}") };
             }
 
-            _state = _state with { Groups = [users, .. _state.Groups.Skip(1)], Leftovers = leftovers?.Invoke(_state.Leftovers) ?? _state.Leftovers };
+            _state = _state with { Groups = [.. _state.Groups.Select(group => ReferenceEquals(group, file) ? users! : group)], Leftovers = leftovers?.Invoke(_state.Leftovers) ?? _state.Leftovers };
             if (Follows)
             {
                 _feed.Publish(_state);
             }
 
-            return ConnectionChange.Done with { Version = writes ? users.Version : null };
+            return ConnectionChange.Done with { Version = writes ? users?.Version : null };
         }
     }
 }

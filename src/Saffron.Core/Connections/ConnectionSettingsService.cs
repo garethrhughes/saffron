@@ -64,9 +64,9 @@ internal sealed partial class ConnectionSettingsService(
         }, cancellationToken);
     }
 
-    public Task<ConnectionChange> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => changes.MakeAsync("restart", async () =>
+    public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => changes.MakeAsync("restart", async () =>
     {
-        (ConnectionDefinition? now, ConnectionChange refused) = await FindAsync(version: null, connection, cancellationToken).ConfigureAwait(false);
+        (ConnectionDefinition? now, ConnectionChange refused) = await FindAsync(version, connection, cancellationToken).ConfigureAwait(false);
         return now is null ? refused : await StartAsync(connection, cutOffCalls, cancellationToken).ConfigureAwait(false);
     }, cancellationToken);
 
@@ -362,7 +362,6 @@ internal sealed partial class ConnectionSettingsService(
     }, cancellationToken);
 
     /// <summary>The connection as the file has it, when the file is right and still what the page showed.</summary>
-    /// <param name="version">Null for a change that does not write the file.</param>
     /// <returns>The connection, or why there is none to change.</returns>
     private async Task<(ConnectionDefinition? Now, ConnectionChange Refused)> FindAsync(string? version, ConnectionRef connection, CancellationToken cancellationToken)
     {
