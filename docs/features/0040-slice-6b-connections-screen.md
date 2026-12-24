@@ -428,8 +428,8 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 **A setting**
 - **AC-37** Settings are looked for before the program of a line (also after `env` with no option), among its arguments, and in Arguments, where a whole line has to be one. As soon as one is recognised its text is out of the plain field and its value is in a
   masked one, before anything is asked of the engine. Undo in the field doesn't bring it back.
-- **AC-38** Each is an offer, and no answer is chosen beforehand: **Keep it in the keychain**, and **Leave it as an argument**, which puts the text back where it stood (at the end when the text around it is another by then), exactly as typed, and isn't asked again while that text stays. While one has no answer Add adds nothing, says so and goes to it.
-  Before a program without `env` a setting means nothing without a shell, so there the other answer is **Take it out**. When every setting after `env` is kept or taken out, `env` goes too and the next word is the program; when one is left, `env` stays the program.
+- **AC-38** Each is an offer, and no answer is chosen beforehand: **Keep it in the keychain**, **Take it out**, and **Leave it as an argument**, which puts the text back where it stood (at the end when the text around it is another by then), exactly as typed, and isn't asked again while that text stays. While one has no answer Add adds nothing, says so and goes to it.
+  Before a program without `env` a setting means nothing without a shell, so there it can't be left. When every setting after `env` is kept or taken out, `env` goes too and the next word is the program; when one is left, `env` stays the program.
 - **AC-39** A refused name is recognised too, and its value masked. The page says that Saffron gives a server no value of that name, and that an argument is saved in the file as plain text. The keychain isn't offered: the answers are **Leave it as an argument** and **Take it out**.
   Not settings: a word that begins with `-` (but AC-41), and one with nothing after the `=`, or only more of them, as the end of many keys looks like that and the "name" would be the key.
 - **AC-40** A line in Arguments whose value stands whole in one pair of quotes is kept without them, and the offer says so. Left as an argument it keeps them. The same for a plain setting that is moved (AC-51).
@@ -502,6 +502,8 @@ Known on Linux: a button's focus ring, or text that was scrolled, can leave a li
 ### Known limits
 
 - A key under an option (`--api-key x`, `--api-key=x`, `--header "Authorization: …"`, a password in an address) isn't recognised. The hint under Arguments stays.
+- In Arguments a whole line is looked at as one argument, which is what it becomes. A setting further on in it (`npx foo TOKEN=…` on one line) isn't recognised, nor one written another way than `NAME=value` (`"TOKEN": "…"`).
+- Docker's `-eNAME=value` is recognised after `run` as the first word (or `container run`), not after an option of docker's own before it or in `docker compose run`.
 - For docker and podman any `-e` after `run` counts, also one after the image, which is for the program inside. The user sees what is left before Add.
 - The clipboard, the selection it was copied from, and what a clipboard manager keeps, still have what was copied. Between the paste and the next drawing the plain field has it too, and an assistive program is told of the pasted text before Saffron can do anything.
 - A line that isn't understood stays in Command as it is, a key in it too, also while another connection is open: in memory only, and gone when the page is left.
@@ -521,6 +523,13 @@ the drive pastes `npx`-like lines and a key at both sizes, looks for the key in 
 
 ### As built
 
+- **The rule is one last look** at exactly what will be written, the command and each argument, right before Add or Save hands it over (`ConnectionCommandForm.HandOver`): nothing goes while a setting is in it that neither the user left there nor the file has already. The looks before it are for the user's comfort.
+- **What stands around a setting is looked past:** white space, characters that can't be seen, and quotes around the whole, with the comma of a list after them. None of it goes to the keychain. Left as an argument it stays as typed.
+- **Save during a move** waits for it, and looks at the fields by what the file has then.
+- **Add or Save that waits** (for a move, or for the engine's look at a path) isn't done for a user who has opened something else or closed the form by then.
+- **Another line over the first** takes the first one's open offers along: all of them when nothing of the first is left, and else those the new line has a setting of the same name for.
+- **Leaving the form** looks at the fields once more first, so a key typed and not looked at yet goes too.
+- **A saved line that can't be split** is looked at word by word, so that a setting in it is named too.
 - **Undo.** In the app itself, undo and redo bring nothing back in either field, after a typed line and after a paste (the drive's `form` scenario). GTK forgets a field's history when its text is set from code, so undo stays on.
 - **Leaving a field** is told by the platform's own correction: the GTK backend raises MAUI's `Unfocused` for no view (`TextFieldSaysNoFocusLost`). Only these fields ask for it.
 - **The parts of a line** are where Command and Arguments are, under both fields. At the minimum window the answers to a setting stand one under the other.

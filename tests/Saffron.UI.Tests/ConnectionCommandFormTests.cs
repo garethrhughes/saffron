@@ -232,6 +232,15 @@ public sealed class ConnectionCommandFormTests : IDisposable
     [InlineData("/usr/bin/docker run -eTOKEN=" + Key + " img")]
     [InlineData("/usr/bin/docker run --env=\"TOKEN=" + Key + "\" img")]
     [InlineData("/opt/x TOKEN=" + Key + " | y")]
+    [InlineData("/opt/x\nTOKEN=" + Key + " /y")]
+    [InlineData("/opt/x\u00a0TOKEN=" + Key + " /y")]
+    [InlineData("/opt/x TO\\KEN=" + Key + " /y")]
+    [InlineData("/opt/x T\"OK\"EN=" + Key + " /y")]
+    [InlineData("/opt/x \u200bTOKEN=" + Key + " /y")]
+    [InlineData("/opt/x \\\nTOKEN=" + Key + " /y")]
+    [InlineData("/opt/x TOK\"EN\"=" + Key + " /y")]
+    [InlineData("/usr/bin/docker run --env=\"TOKEN\"=" + Key + " img")]
+    [InlineData("/opt/x TOKEN\\\n=" + Key + " /y")]
     public async Task No_setting_is_in_a_path_that_is_looked_up(string line)
     {
         TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -244,7 +253,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
             looking = Form.RecogniseAsync();
         });
 
-        if (!line.Contains('|', StringComparison.Ordinal))
+        if (line.IndexOfAny(['|', '\n', '\u00a0', '\u200b']) < 0)
         {
             Fields.Command.ShouldNotContain(Key);
         }
@@ -308,7 +317,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await TypeAsync($"TOKEN={Key} MODE=x npx -y");
 
         Fields.Command.ShouldBe("npx -y");
-        Offers.Select(offer => (offer.Name, offer.CanKeep, offer.CanLeave, offer.CanTakeOut)).ShouldBe([("TOKEN", true, false, true), ("MODE", true, false, true)]);
+        Offers.Select(offer => (offer.Name, offer.CanKeep, offer.CanLeave)).ShouldBe([("TOKEN", true, false), ("MODE", true, false)]);
         _said.ShouldBe([$"{ConnectionSentences.SettingsFound} {ConnectionWords.ValueReach}"]);
         _ui.Run(() => (Form.HasLine, Form.CanSplit)).ShouldBe((true, false));
 
@@ -387,7 +396,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
 
         Fields.Arguments.ShouldBeEmpty();
         ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
-        (offer.CanKeep, offer.CanLeave, offer.CanTakeOut).ShouldBe((false, true, true));
+        (offer.CanKeep, offer.CanLeave).ShouldBe((false, true));
         offer.Text.ShouldStartWith("UV_PUBLISH_TOKEN is a name that can change");
         await PressAsync(Add.SaveCommand);
         _settings.Calls.ShouldBeEmpty();
@@ -408,14 +417,13 @@ public sealed class ConnectionCommandFormTests : IDisposable
         Fields.Command.ShouldBe(shown);
         Offers.ShouldHaveSingleItem().HasNote.ShouldBeFalse();
 
-        // There is no Take it out for one that can be kept: that is done to the value's row, and the argument in the field.
         Press(Offers[0].KeepCommand);
         Parts.Skip(1).ShouldBe(kept.Split('|'));
 
         Press(Form.PutBackCommand);
         Fields.Command.ShouldBe(line);
         Values.ShouldBeEmpty();
-        await TypeAsync(line.Replace("TOKEN", "UV_TOKEN", StringComparison.Ordinal));
+        await LookAsync();
         Press(Offers[0].TakeOutCommand);
         Parts.Skip(1).ShouldBe(takenOut.Split('|'));
     }
@@ -464,6 +472,509 @@ public sealed class ConnectionCommandFormTests : IDisposable
 
         (_settings.Calls.Count, _ui.Run(() => (_page.Problem, Form.HasLine))).ShouldBe((0, (ConnectionSentences.CommandMissing, false)));
         Values.ShouldBe([("TOKEN", Key)]);
+    }
+
+    // --- infosec's review of the build: what a setting can look like, and when it is looked for
+
+    /// <summary>However a setting stands in a field, Add doesn't write it before the user has said to leave it, and what is kept is the value alone.</summary>
+    [Theory]
+    [InlineData("  TOKEN=" + Key)]
+    [InlineData("\tTOKEN=" + Key)]
+    [InlineData("\u00a0TOKEN=" + Key)]
+    [InlineData("\"TOKEN=" + Key + "\"")]
+    [InlineData("'TOKEN=" + Key + "'")]
+    [InlineData("  \"TOKEN=" + Key + "\"  ")]
+    [InlineData("  \"TOKEN=" + Key + "\",")]
+    [InlineData("'\"TOKEN=" + Key + "\"'")]
+    [InlineData("TOKEN=\"" + Key + "\" ")]
+    [InlineData("\"TOKEN\"=" + Key)]
+    [InlineData("TOK'EN'=\"" + Key + "\"")]
+    [InlineData("TO\\KEN=" + Key)]
+    public async Task A_setting_in_arguments_is_found_however_it_stands_there(string line)
+    {
+        await OpenAddAsync();
+        _ui.Post(() => (Add.Command, Add.Arguments) = ("npx", $"-y\n{line}\n-v"));
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        Fields.Arguments.ShouldBe("-y\n-v");
+        Press(Offers.ShouldHaveSingleItem().KeepCommand);
+        Values.ShouldBe([("TOKEN", Key)]);
+        await PressAsync(Add.SaveCommand);
+        _settings.Calls.ShouldBe(["add v0 new npx [-y|-v] given TOKEN"]);
+    }
+
+    /// <summary>The last look, straight at what would be written, with nothing looked at before it.</summary>
+    [Theory]
+    [InlineData("npx", "TOKEN=" + Key)]
+    [InlineData("npx", "  TOKEN=" + Key)]
+    [InlineData("npx", "\u200bTOKEN=" + Key)]
+    [InlineData("npx", "\"TOKEN=" + Key + "\",")]
+    [InlineData("npx", "'TOKEN=" + Key)]
+    [InlineData("npx", "UV_TOKEN=" + Key)]
+    [InlineData("docker", "run|-e|TOKEN=" + Key)]
+    [InlineData("docker", "run|-eTOKEN=" + Key)]
+    [InlineData("docker", "run|--env=\"TOKEN\"=" + Key)]
+    [InlineData("npx", "\"TOKEN\"=" + Key)]
+    [InlineData("env", "podman|container|run|--env=TOKEN=" + Key)]
+    [InlineData("env", "TOKEN=" + Key + "|npx")]
+    [InlineData("TOKEN=" + Key, "")]
+    [InlineData("\"TOKEN=" + Key + "\"", "")]
+    [InlineData("TO\\KEN=" + Key, "")]
+    [InlineData("TOKEN=" + Key + " npx", "")]
+    [InlineData("npx \"TOKEN=" + Key, "")]
+    [InlineData("docker run -eTOKEN=" + Key + " | x", "")]
+    public async Task Nothing_is_handed_over_with_a_setting_nobody_left(string command, string arguments)
+    {
+        await OpenAddAsync();
+        Press(Form.AddValueCommand);
+        _ui.Post(() => (Form.Values[0].NameText, Form.Values[0].ValueText) = ("OTHER", Key));
+
+        _ui.Run(() => Form.HandOver(command, arguments.Split('|'))).ShouldBeNull();
+
+        _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.ChooseFirst);
+        Values.ShouldBe([("OTHER", Key)], "its values stay in their fields");
+        _ui.Run(() => Form.HandOver("npx", ["-y", "--opt=x", "https://x/?a=b"])).ShouldNotBeNull().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task One_that_is_left_stands_as_it_was_typed()
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx", "  MODE=left\n\"MODE=left\"");
+        Press(Offers[0].LeaveCommand);
+        Press(Offers[0].LeaveCommand);
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBe(["add v0 new npx [  MODE=left|\"MODE=left\"]"]);
+    }
+
+    [Theory]
+    [InlineData("\"TOKEN=" + Key + "\"")]
+    [InlineData("'TOKEN=" + Key + "'")]
+    [InlineData("TOKEN='" + Key + "'")]
+    [InlineData("  TOKEN=" + Key)]
+    [InlineData("TO\\KEN=" + Key)]
+    [InlineData("T\"OK\"EN=" + Key)]
+    public async Task A_setting_alone_in_command_is_found_however_it_is_quoted(string text)
+    {
+        await OpenAddAsync();
+        _ui.Post(() => Add.Command = text);
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        Fields.Command.ShouldBeEmpty();
+        Press(Offers.ShouldHaveSingleItem().KeepCommand);
+        Values.ShouldBe([("TOKEN", Key)]);
+    }
+
+    [Theory]
+    [InlineData("\"TOKEN=" + Key)]
+    [InlineData("T\"OKEN=" + Key)]
+    [InlineData("\u00a0TOKEN=" + Key)]
+    public async Task One_in_a_text_that_is_not_understood_is_not_written(string text)
+    {
+        await OpenAddAsync();
+        _ui.Post(() => Add.Command = text);
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.NotAProgram);
+    }
+
+    /// <summary>A quote or a backslash alone makes no line: a program can have one in its name.</summary>
+    [Theory]
+    [InlineData("it's")]
+    [InlineData("C:\\tools\\npx.cmd")]
+    public async Task A_program_with_a_quote_or_a_backslash_is_one(string program)
+    {
+        await OpenAddAsync();
+        _ui.Post(() => Add.Command = program);
+        await PressAsync(Add.SaveCommand);
+        _settings.Calls.ShouldBe([$"add v0 new {program} []"]);
+    }
+
+    [Fact]
+    public async Task Arguments_nobody_looked_at_are_looked_at_after_a_split()
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx -y");
+        TypeByHand(value => Add.Arguments = value, $"TOKEN={Key}");
+
+        Press(Form.SplitCommand);
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+        Fields.ShouldBe(("npx", "-y"));
+    }
+
+    [Theory]
+    [InlineData("-eTOKEN=" + Key, "-eTOKEN")]
+    [InlineData("  --env=TOKEN=" + Key, "--env=TOKEN")]
+    public async Task Arguments_are_looked_at_again_when_the_command_is_dockers(string option, string kept)
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx", $"run\nMODE=x\n{option}\nimg");
+        ConnectionSettingOffer mode = Offers.ShouldHaveSingleItem();
+        _ui.Post(() => Add.Command = "docker");
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        Offers.Select(offer => offer.Name).ShouldBe(["MODE", "TOKEN"]);
+        Press(mode.LeaveCommand);
+        Press(Offers[0].KeepCommand);
+        Fields.Arguments.ShouldBe($"run\nMODE=x\n{kept}\nimg", "what waited is still where it stood");
+        await PressAsync(Add.SaveCommand);
+        _settings.Calls.ShouldBe([$"add v0 new docker [run|MODE=x|{kept}|img] given TOKEN"]);
+    }
+
+    /// <summary>The engine's answer about a line came while another text was there, and then the line is put back: one that is understood, and one that isn't.</summary>
+    [Theory]
+    [InlineData("/opt/a b", false)]
+    [InlineData("/opt/a > b TOKEN=" + Key, true)]
+    public async Task A_line_whose_answer_was_dropped_is_looked_at_again(string line, bool isRefused)
+    {
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldProgramLength = answer.Task;
+        await OpenAddAsync();
+        Task looking = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            Add.Command = line;
+            looking = Form.RecogniseAsync();
+            Add.Command = "/opt/a";
+        });
+        answer.SetResult();
+        await looking.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _ui.Post(() => Add.Command = line);
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => (Form.HasLine, Form.HasLineProblem)).ShouldBe((!isRefused, isRefused));
+    }
+
+    /// <summary>The reviewer's steps, by keyboard alone: Command comes last, and something was taken out of Arguments before.</summary>
+    [Fact]
+    public async Task Dockers_command_typed_after_its_arguments_has_them_looked_at()
+    {
+        await OpenAddAsync();
+        await TypeAsync(arguments: $"run\nOTHER=1\n-eTOKEN={Key}\nimg");
+        Press(Offers.ShouldHaveSingleItem().KeepCommand);
+        _ui.Post(() => Add.Command = "docker");
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.ShouldBeEmpty();
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+        Fields.Arguments.ShouldBe("run\n-eTOKEN\nimg");
+    }
+
+    /// <summary>A press that moves no focus, as a screen reader's: the key isn't left in plain sight.</summary>
+    [Fact]
+    public async Task A_split_looks_at_the_arguments_that_were_there()
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx -y");
+        TypeByHand(value => Add.Arguments = value, $"TOKEN={Key}");
+        _said.Clear();
+        Press(Form.SplitCommand);
+
+        Fields.ShouldBe(("npx", "-y"));
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+        _said.ShouldBe([$"{ConnectionSentences.LineSplit} {ConnectionSentences.SettingsFound} {ConnectionWords.ValueReach}"]);
+    }
+
+    [Theory]
+    [InlineData("npx -v TOKEN=" + Key, "TOKEN")]
+    [InlineData("/opt/x", "")]
+    [InlineData("", "")]
+    public async Task Another_line_over_the_first_takes_its_open_offers_along(string now, string offered)
+    {
+        await OpenAddAsync();
+        await TypeAsync($"npx -y MODE=x TOKEN={Key}", "KEY=y");
+        ConnectionSettingOffer first = Offers[1];
+        if (offered.Length > 0)
+        {
+            // As the field tells of a paste over all of it.
+            _ui.Post(() => Add.Command = string.Empty);
+        }
+
+        await TypeAsync(now);
+
+        Offers.Select(offer => offer.Name).ShouldBe(offered.Length > 0 ? ["KEY", offered] : ["KEY"]);
+        first.Value.ShouldBeEmpty();
+    }
+
+    /// <summary>The field tells of what is between, and the two lines begin the same: one name is asked about once.</summary>
+    [Fact]
+    public async Task A_corrected_line_asks_about_a_setting_once()
+    {
+        await OpenAddAsync();
+        await TypeAsync($"npx -y TOKEN={Key}");
+        await TypeAsync("npx -y foo TOKEN=left");
+
+        ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
+        Press(offer.LeaveCommand);
+        Fields.Command.ShouldBe("npx -y foo TOKEN=left");
+    }
+
+    [Fact]
+    public async Task An_edit_of_the_line_keeps_its_offers()
+    {
+        await OpenAddAsync();
+        await TypeAsync($"npx -y TOKEN={Key}");
+        await TypeAsync("npx -y foo");
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+    }
+
+    [Theory]
+    [InlineData("keep")]
+    [InlineData("leave")]
+    [InlineData("take out")]
+    public async Task An_answered_offer_holds_no_value(string answer)
+    {
+        await OpenAddAsync();
+        await TypeAsync(arguments: "MODE=left");
+        ConnectionSettingOffer offer = Offers[0];
+        offer.Value.ShouldBe("left");
+        Press(answer switch { "keep" => offer.KeepCommand, "leave" => offer.LeaveCommand, _ => offer.TakeOutCommand });
+        offer.Value.ShouldBeEmpty();
+        Fields.Arguments.ShouldBe(answer == "leave" ? "MODE=left" : string.Empty);
+    }
+
+    /// <summary>The look a paste asked for comes after the form was emptied: what is typed since isn't its to look at.</summary>
+    [Fact]
+    public async Task A_look_that_was_asked_for_before_the_form_was_emptied_does_nothing()
+    {
+        await OpenAddAsync();
+        Task queued;
+        using (_ui.Hold())
+        {
+            queued = _ui.QueuedAsync();
+            Add.Arguments = $"TOKEN={Key}";
+            await queued;
+            Add.Clear();
+            TypeByHand(value => Add.Arguments = value, "MODE=left", held: true);
+        }
+
+        (Fields.Arguments, Offers.Length).ShouldBe(("MODE=left", 0));
+    }
+
+    /// <summary>A key typed by hand, and at once another connection: it goes, and its name stays, and nothing comes into the form later.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_was_not_looked_at_is_emptied_too_when_the_form_is_left(bool isPasted)
+    {
+        await OpenAddAsync();
+        using (_ui.Hold())
+        {
+            Task queued = _ui.QueuedAsync();
+            if (isPasted)
+            {
+                Add.Arguments = $"-y\nTOKEN={Key}";
+                await queued;
+            }
+            else
+            {
+                TypeByHand(value => Add.Arguments = value, $"-y\nTOKEN={Key}", held: true);
+            }
+
+            _page.Groups[0].Rows[0].SelectCommand.Execute(null);
+        }
+
+        _ui.Run(() => (Add.Arguments, Add.Form.Offers.Count, Add.Form.WasEmptied)).ShouldBe(("-y", 0, true));
+        _ui.Run(() => Add.Form.Values.Select(value => (value.Name, value.ValueText)).ToArray()).ShouldBe([("TOKEN", "")]);
+    }
+
+    private void TypeByHand(Action<string> set, string text, bool held = false)
+    {
+        for (int length = 1; length <= text.Length; length++)
+        {
+            string typed = text[..length];
+            if (held)
+            {
+                set(typed);
+            }
+            else
+            {
+                _ui.Post(() => set(typed));
+            }
+        }
+    }
+
+    /// <summary>An Add, or a Save, waits for the engine to say what the program is, and the user has gone by then.</summary>
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("another")]
+    [InlineData("again")]
+    public async Task An_add_that_waited_is_not_done_for_one_who_has_gone_on(string where)
+    {
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldProgramLength = answer.Task;
+        _settings.Programs.Add("/opt/a b");
+        await OpenAddAsync();
+        Task add = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            Add.Command = "/opt/a b";
+            add = Add.SaveCommand.ExecuteAsync(null);
+            if (where == "another")
+            {
+                _page.Groups[0].Rows[0].SelectCommand.Execute(null);
+            }
+            else
+            {
+                Add.CancelCommand.Execute(null);
+            }
+
+            if (where == "again")
+            {
+                _page.OpenAddCommand.Execute(null);
+            }
+
+            _focus.Clear();
+        });
+        answer.SetResult();
+        await add.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _page.Problem).ShouldBeEmpty();
+        _focus.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_save_that_waited_for_the_engine_is_not_done_for_one_who_has_gone_on()
+    {
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldProgramLength = answer.Task;
+        await ShowAsync(Row(), Row("web"));
+        Task save = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            Detail.CommandText = "/opt/a b";
+            save = Detail.SaveCommandCommand.ExecuteAsync(null);
+            _page.Groups[0].Rows[1].SelectCommand.Execute(null);
+            _focus.Clear();
+        });
+        answer.SetResult();
+        await save.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        (_settings.Calls.Count, _ui.Run(() => _page.Problem)).ShouldBe((0, string.Empty));
+        _focus.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task The_parts_of_a_saved_command_take_no_focus_from_one_who_has_gone_on()
+    {
+        TaskCompletionSource answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldProgramLength = answer.Task;
+        await ShowAsync(Row(command: "/opt/a b"), Row("web"));
+        Task shown = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            shown = Detail.ShowPartsCommand.ExecuteAsync(null);
+            _page.Groups[0].Rows[1].SelectCommand.Execute(null);
+            _focus.Clear();
+        });
+        answer.SetResult();
+        await shown.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _ui.Run(() => _focus.Count).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task An_option_that_stays_is_named_without_its_value()
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx", $"--api-key={Key}\nMODE=x\n--key {Key}\nMODE=y");
+
+        Offers.Select(offer => offer.Note).ShouldBe(["--api-key, before it, stays as an argument.", "--key, before it, stays as an argument."]);
+    }
+
+    [Fact]
+    public async Task A_save_that_waited_for_a_move_is_not_done_for_one_who_has_gone_on()
+    {
+        await ShowAsync(Row(arguments: ["-y", "MODE=left"]), Row("web"));
+        await TypeAsync(arguments: "-y\nMODE=left\n-v");
+        TaskCompletionSource<ConnectionChange> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => answer.Task);
+        Task save = Task.CompletedTask;
+        ConnectionDetailViewModel first = Detail;
+        _ui.Post(() =>
+        {
+            first.PlainSettings[0].MoveCommand.Execute(null);
+            save = first.SaveCommandCommand.ExecuteAsync(null);
+            _page.Groups[0].Rows[1].SelectCommand.Execute(null);
+        });
+        answer.SetResult(new ConnectionChange(ConnectionChangeOutcome.NotWritten, "It wasn't written."));
+        await save.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _settings.Calls.ShouldBe(["move v0 notes 1:MODE"]);
+        _ui.Run(() => first.ArgumentsText).ShouldBe("-y\nMODE=left\n-v");
+    }
+
+    /// <summary>Save waits for the move, and looks at the fields by what the file has then.</summary>
+    [Fact]
+    public async Task A_save_pressed_while_a_setting_is_moved_does_not_write_it_back()
+    {
+        await ShowAsync(Row(arguments: ["-y", $"TOKEN={Key}"]));
+        await TypeAsync(arguments: $"-y\nTOKEN={Key}\n-v");
+        TaskCompletionSource<ConnectionChange> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => answer.Task);
+        Task move = Task.CompletedTask;
+        Task save = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            move = Detail.PlainSettings[0].MoveCommand.ExecuteAsync(null);
+            save = Detail.SaveCommandCommand.ExecuteAsync(null);
+        });
+        answer.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await Task.WhenAll(move, save).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _settings.Calls.ShouldBe(["move v0 notes 1:TOKEN"]);
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+        _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.ChooseFirst);
+    }
+
+    [Theory]
+    [InlineData("TOKEN=" + Key + " npx -y")]
+    [InlineData("'TOKEN=" + Key + "' npx -y")]
+    [InlineData("env TOKEN=" + Key + " npx -y")]
+    public async Task A_setting_in_front_of_a_saved_line_is_named_and_its_old_value_too(string command)
+    {
+        await ShowAsync(Row(command: command));
+        await _ui.Until(() => _page.Detail!.IsCommandALine);
+        _ui.Run(() => Detail.PlainSettings.Select(setting => (setting.Name, setting.CanMove, setting.Note)).ToArray()).ShouldBe([("TOKEN", false, ConnectionSentences.SettingInLine)]);
+
+        await PressAsync(Detail.ShowPartsCommand);
+        Press(Offers[0].KeepCommand);
+        Press(Form.SplitCommand);
+        await PressAsync(Detail.SaveCommandCommand);
+
+        _settings.Calls.ShouldBe(["command v0 notes npx [-y] given TOKEN"]);
+        _ui.Run(() => Detail.OldValue).ShouldStartWith("TOKEN is in the keychain now. Its old value");
+    }
+
+    [Theory]
+    [InlineData("TOKEN=" + Key + " npx -y | tee x")]
+    [InlineData("npx \"TOKEN=" + Key)]
+    [InlineData("'TOKEN=" + Key + "'")]
+    public async Task A_setting_in_a_saved_command_that_can_not_be_split_is_named(string command)
+    {
+        await ShowAsync(Row(command: command));
+        _ui.Run(() => Detail.PlainSettings.Select(setting => setting.Name).ToArray()).ShouldBe(["TOKEN"]);
+    }
+
+    [Theory]
+    [InlineData("  TOKEN=" + Key)]
+    [InlineData("\tTOKEN=" + Key)]
+    [InlineData("\"TOKEN=" + Key + "\"")]
+    [InlineData("'TOKEN=" + Key + "'")]
+    public async Task A_setting_in_a_saved_file_is_named_however_it_stands_there(string argument)
+    {
+        await ShowAsync(Row(arguments: ["-y", argument]));
+        _ui.Run(() => Detail.PlainSettings.Select(setting => (setting.Name, setting.CanMove)).ToArray()).ShouldBe([("TOKEN", true)]);
     }
 
     // --- AC-42 to AC-45: values
@@ -566,7 +1077,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await ShowAsync(Row(arguments: ["-y", "MODE=old"]) with { Values = [new ConnectionValueRow("OLD", ConnectionValueState.Kept)] });
         await TypeAsync(arguments: $"-y\nMODE=old\nTOKEN={Key}\nOLD={Key}");
 
-        Offers.Select(offer => (offer.Name, offer.CanKeep, offer.CanLeave, offer.CanTakeOut)).ShouldBe([("TOKEN", true, true, false), ("OLD", false, true, true)]);
+        Offers.Select(offer => (offer.Name, offer.CanKeep, offer.CanLeave)).ShouldBe([("TOKEN", true, true), ("OLD", false, true)]);
         Offers[1].Text.ShouldContain(ConnectionSentences.SettingListed);
         _ui.Run(() => Detail.IsCommandChanged).ShouldBeTrue();
         await PressAsync(Detail.SaveCommandCommand);
@@ -687,7 +1198,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
 
         _settings.Calls.ShouldBe(["move v0 notes 1:TOKEN"]);
         ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
-        (offer.CanKeep, offer.CanLeave, offer.CanTakeOut).ShouldBe((false, true, true));
+        (offer.CanKeep, offer.CanLeave).ShouldBe((false, true));
         Press(offer.TakeOutCommand);
         await PressAsync(Detail.SaveCommandCommand);
         _settings.Calls[^1].ShouldBe("command v1 notes npx [-y|-v]");

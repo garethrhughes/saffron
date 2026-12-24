@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Saffron.Contracts.Connections;
 
 /// <summary>
@@ -6,15 +8,19 @@ namespace Saffron.Contracts.Connections;
 /// </summary>
 public sealed class CommandSetting
 {
-    internal CommandSetting(int first, int place, string name, IReadOnlyList<string> withoutValue, string? optionBefore, bool isQuoted, int valueStart)
+    private readonly int _valueStart;
+    private readonly int _valueEnd;
+
+    internal CommandSetting(int first, int place, CommandSettings.Found found, IReadOnlyList<string> withoutValue, string? optionBefore)
     {
         First = first;
         Place = place;
-        Name = name;
+        Name = found.Name;
         WithoutValue = withoutValue;
         OptionBefore = optionBefore;
-        IsQuoted = isQuoted;
-        ValueStart = valueStart;
+        IsQuoted = found.IsQuoted;
+        _valueStart = found.ValueStart;
+        _valueEnd = found.ValueEnd;
     }
 
     /// <summary>The first argument that goes with it: its own, or the <c>-e</c> before it that docker takes it by.</summary>
@@ -34,23 +40,20 @@ public sealed class CommandSetting
     /// <summary>The option just before it, which stays when it goes; null when there is none, or it goes along.</summary>
     public string? OptionBefore { get; }
 
-    /// <summary>The value stands whole in one pair of quotes, which are not taken as part of it.</summary>
+    /// <summary>The value, or the whole setting, stands in quotes, which are not taken as part of it.</summary>
     public bool IsQuoted { get; }
-
-    private int ValueStart { get; }
 
     /// <summary>Its value, of the arguments it was found in.</summary>
     public string ValueIn(IReadOnlyList<string> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        string argument = arguments[Place];
-        return IsQuoted ? argument[(ValueStart + 1)..^1] : argument[ValueStart..];
+        return arguments[Place][_valueStart.._valueEnd];
     }
 }
 
 /// <summary>
 /// Finds the settings among the arguments of a command (issue #86, AC-37 to AC-41). A setting is a word <c>NAME=value</c> whose name has the form of a
-/// value's name. Not one: a word that begins with '-', but as docker and podman take them; and one with nothing after the '=', or only more of them, as many
+/// value's name, however it is indented or quoted. Not one: a word that begins with '-', but as docker and podman take them; and one with nothing after the '=', or only more of them, as many
 /// keys end so and the "name" would be the key.
 /// </summary>
 public static class CommandSettings
@@ -60,6 +63,8 @@ public static class CommandSettings
 
     private const string ShortOption = "-e";
     private const string LongOption = "--env";
+
+    private static readonly char[] NameSigns = ['"', '\'', '\\'];
 
     /// <param name="quotes">Whether a pair of quotes around a value is taken off: not for words that were read with their quotes already.</param>
     public static IReadOnlyList<CommandSetting> In(string command, IReadOnlyList<string> arguments, bool quotes = true)
@@ -71,19 +76,21 @@ public static class CommandSettings
         for (int index = 0; index < arguments.Count; index++)
         {
             string argument = arguments[index];
+            Bare bare = Bare.Of(argument);
             string? before = index == 0 ? null : arguments[index - 1];
+            string option = before is null ? string.Empty : Bare.Of(before).In(before);
             bool isContainers = index >= from;
-            if (isContainers && before is ShortOption or LongOption && index > from && Of(argument, 0, quotes) is { } passed)
+            if (isContainers && option is ShortOption or LongOption && index > from && Of(argument, bare, bare.Start, quotes) is { } passed)
             {
-                found.Add(new CommandSetting(index - 1, index, passed.Name, [before!, passed.Name], null, passed.IsQuoted, passed.ValueStart));
+                found.Add(new CommandSetting(index - 1, index, passed, [before!, passed.Name], null));
             }
-            else if (isContainers && OptionIn(argument) is (string option, bool isOwn, int start) && Of(argument, start, quotes) is { } attached)
+            else if (isContainers && OptionIn(bare.In(argument)) is (string own, bool isOwn, int start) && Of(argument, bare, bare.Start + start, quotes) is { } attached)
             {
-                found.Add(new CommandSetting(index, index, attached.Name, isOwn ? [option, attached.Name] : [option + attached.Name], null, attached.IsQuoted, attached.ValueStart));
+                found.Add(new CommandSetting(index, index, attached, isOwn ? [own, attached.Name] : [own + attached.Name], null));
             }
-            else if (Of(argument, 0, quotes) is { } plain)
+            else if (Of(argument, bare, bare.Start, quotes) is { } plain)
             {
-                found.Add(new CommandSetting(index, index, plain.Name, [], before?.StartsWith('-') == true ? before : null, plain.IsQuoted, plain.ValueStart));
+                found.Add(new CommandSetting(index, index, plain, [], option.StartsWith('-') ? option : null));
             }
         }
 
@@ -110,7 +117,8 @@ public static class CommandSettings
     public static string? NameOf(string word)
     {
         ArgumentNullException.ThrowIfNull(word);
-        return Of(word, 0, quotes: false)?.Name;
+        Bare bare = Bare.Of(word);
+        return Of(word, bare, bare.Start, quotes: false)?.Name;
     }
 
     /// <summary>The program's name without its folders.</summary>
@@ -120,18 +128,73 @@ public static class CommandSettings
         return string.Equals(command[(command.LastIndexOf('/') + 1)..], name, StringComparison.Ordinal);
     }
 
-    private static (string Name, int ValueStart, bool IsQuoted)? Of(string text, int start, bool quotes)
+    /// <summary>
+    /// An argument without what stands around it: white space, characters that can't be seen, and quotes around the whole, with the comma of a list after them.
+    /// A quote that isn't closed is looked past too, so that what follows is recognised all the same.
+    /// </summary>
+    /// <param name="IsQuoted">Quotes stood around the whole of it.</param>
+    private readonly record struct Bare(int Start, int End, bool IsQuoted)
     {
-        int equals = text.IndexOf('=', start);
-        if (equals < 0 || !ConnectionValueNames.HasForm(text[start..equals]))
+        public string In(string argument) => argument[Start..End].TrimEnd();
+
+        public static Bare Of(string argument)
+        {
+            int start = 0;
+            int end = argument.Length;
+            bool isQuoted = false;
+            while (start < end)
+            {
+                char first = argument[start];
+                if (first is '"' or '\'')
+                {
+                    ReadOnlySpan<char> rest = argument.AsSpan(start + 1, end - start - 1).TrimEnd();
+                    rest = rest.EndsWith(",") ? rest[..^1].TrimEnd() : rest;
+                    if (rest.IndexOf(first) is >= 0 and int close && close == rest.Length - 1)
+                    {
+                        end = start + 1 + close;
+                        isQuoted = true;
+                    }
+                }
+                else if (!char.IsWhiteSpace(first) && !char.IsControl(first) && char.GetUnicodeCategory(first) != UnicodeCategory.Format)
+                {
+                    break;
+                }
+
+                start++;
+            }
+
+            return new Bare(start, end, isQuoted);
+        }
+    }
+
+    internal readonly record struct Found(string Name, int ValueStart, int ValueEnd, bool IsQuoted);
+
+    private static Found? Of(string argument, Bare bare, int start, bool quotes)
+    {
+        int equals = start >= bare.End ? -1 : argument.IndexOf('=', start, bare.End - start);
+        if (equals < 0)
         {
             return null;
         }
 
-        ReadOnlySpan<char> value = text.AsSpan(equals + 1);
-        bool isQuoted = quotes && value.Length >= 2 && value[0] is '"' or '\'' && value.IndexOf(value[0]) >= 0 && value[1..].IndexOf(value[0]) == value.Length - 2;
-        ReadOnlySpan<char> bare = isQuoted ? value[1..^1] : value;
-        return bare.IsEmpty || !bare.ContainsAnyExcept('=') ? null : (text[start..equals], equals + 1, isQuoted);
+        // A shell looks past quotes and backslashes in a name too.
+        string name = string.Concat(argument[start..equals].Split(NameSigns));
+        if (!ConnectionValueNames.HasForm(name))
+        {
+            return null;
+        }
+
+        int from = equals + 1;
+        int end = bare.End;
+        bool isQuoted = bare.IsQuoted;
+        ReadOnlySpan<char> value = argument.AsSpan(from, end - from).TrimEnd();
+        if (quotes && !isQuoted && value.Length >= 2 && value[0] is '"' or '\'' && value[1..].IndexOf(value[0]) == value.Length - 2)
+        {
+            isQuoted = true;
+            (from, end) = (from + 1, from + value.Length - 1);
+        }
+
+        return argument.AsSpan(from, end - from).ContainsAnyExcept('=') ? new Found(name, from, end, isQuoted) : null;
     }
 
     /// <summary>An option of docker's that has the setting in the same argument. Its own word, when a space is between the two: the two are one argument only by mistake.</summary>
@@ -142,13 +205,13 @@ public static class CommandSettings
             return (LongOption + "=", false, LongOption.Length + 1);
         }
 
-        string? option = argument.StartsWith(LongOption + " ", StringComparison.Ordinal) ? LongOption : argument.StartsWith(ShortOption, StringComparison.Ordinal) ? ShortOption : null;
+        string? option = argument.StartsWith(LongOption + " ", StringComparison.Ordinal) || argument.StartsWith(LongOption + "\t", StringComparison.Ordinal) ? LongOption : argument.StartsWith(ShortOption, StringComparison.Ordinal) ? ShortOption : null;
         if (option is null)
         {
             return null;
         }
 
-        int start = argument.AsSpan(option.Length).IndexOfAnyExcept(' ') is >= 0 and int spaces ? option.Length + spaces : argument.Length;
+        int start = argument.AsSpan(option.Length).IndexOfAnyExcept(' ', '\t') is >= 0 and int spaces ? option.Length + spaces : argument.Length;
         return (option, start > option.Length, start);
     }
 
@@ -158,7 +221,7 @@ public static class CommandSettings
         int at = 0;
         if (IsNamed(command, EnvironmentProgram))
         {
-            while (at < arguments.Count && Of(arguments[at], 0, quotes: false) is not null)
+            while (at < arguments.Count && NameOf(arguments[at]) is not null)
             {
                 at++;
             }
@@ -168,7 +231,7 @@ public static class CommandSettings
                 return arguments.Count;
             }
 
-            command = arguments[at++];
+            command = Word(at++);
         }
 
         if (!IsNamed(command, "docker") && !IsNamed(command, "podman"))
@@ -176,11 +239,13 @@ public static class CommandSettings
             return arguments.Count;
         }
 
-        if (at < arguments.Count && arguments[at] == "container")
+        if (at < arguments.Count && Word(at) == "container")
         {
             at++;
         }
 
-        return at < arguments.Count && arguments[at] == "run" ? at + 1 : arguments.Count;
+        return at < arguments.Count && Word(at) == "run" ? at + 1 : arguments.Count;
+
+        string Word(int index) => Bare.Of(arguments[index]).In(arguments[index]);
     }
 }

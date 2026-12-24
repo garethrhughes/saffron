@@ -1,3 +1,4 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
 
@@ -18,17 +19,18 @@ public static class TextFieldSaysNoFocusLost
     /// <param name="onLeft">Given the field the keyboard left.</param>
     public static void Register(Action<BindableObject> onLeft)
     {
-        EntryHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView, () => ((Microsoft.Maui.IElementHandler)handler).VirtualView as BindableObject, onLeft));
-        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView, () => ((Microsoft.Maui.IElementHandler)handler).VirtualView as BindableObject, onLeft));
+        EntryHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView, handler, onLeft));
+        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView, handler, onLeft));
     }
 
-    private static void Attach(Gtk.Widget? native, Func<BindableObject?> field, Action<BindableObject> onLeft)
+    internal static void Attach(Gtk.Widget? native, IElementHandler handler, Action<BindableObject> onLeft)
     {
         if (native is null || !Attached.TryClaim(native))
         {
             return;
         }
 
+        Func<BindableObject?> field = FieldOfHandler.Of(handler);
         Gtk.EventControllerFocus controller = Gtk.EventControllerFocus.New();
         controller.OnLeave += (_, _) =>
         {

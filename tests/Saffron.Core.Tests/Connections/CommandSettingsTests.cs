@@ -35,7 +35,6 @@ public sealed class CommandSettingsTests
     [InlineData("a2V5LW9mLXNvbWVib2R5==")]
     [InlineData("1A=x")]
     [InlineData("a-b=x")]
-    [InlineData(" A=x")]
     [InlineData("https://x/?a=b")]
     [InlineData("=x")]
     [InlineData("x")]
@@ -55,6 +54,37 @@ public sealed class CommandSettingsTests
 
         (setting.IsQuoted, setting.ValueIn([argument])).ShouldBe((isQuoted, value));
         CommandSettings.In("npx", [argument], quotes: false).ShouldHaveSingleItem().ValueIn([argument]).ShouldBe(argument[2..]);
+    }
+
+    [Theory]
+    [InlineData("  A=x")]
+    [InlineData("\t\u00a0A=x")]
+    [InlineData("\u200bA=x")]
+    [InlineData("\"A=x\"")]
+    [InlineData(" 'A=x' ")]
+    [InlineData("\"A=x\",")]
+    [InlineData("'\"A=x\"'")]
+    [InlineData("A='x'  ")]
+    public void What_stands_around_a_setting_is_no_part_of_it(string argument)
+    {
+        CommandSetting setting = Only("npx", argument);
+        (setting.Name, setting.ValueIn([argument])).ShouldBe(("A", "x"));
+    }
+
+    [Theory]
+    [InlineData("\"A=x", "x")]
+    [InlineData("\"A=\"x\"\"", "\"x\"\"")]
+    [InlineData("A=x ", "x ")]
+    public void A_quote_that_is_not_closed_hides_none(string argument, string value) => Only("npx", argument).ValueIn([argument]).ShouldBe(value);
+
+    [Fact]
+    public void Dockers_own_words_are_known_however_they_stand()
+    {
+        string[] arguments = ["  run", "\"-e\",", "\"A=1\",", "  -eB=2", "\"--env=C=3\"", "-e\tD=4"];
+        IReadOnlyList<CommandSetting> found = CommandSettings.In("docker", arguments);
+
+        found.Select(setting => (setting.Name, setting.First, string.Join('|', setting.WithoutValue), setting.ValueIn(arguments))).ShouldBe(
+            [("A", 1, "\"-e\",|A", "1"), ("B", 3, "-eB", "2"), ("C", 4, "--env=C", "3"), ("D", 5, "-e|D", "4")]);
     }
 
     [Theory]

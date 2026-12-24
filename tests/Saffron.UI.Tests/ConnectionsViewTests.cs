@@ -268,7 +268,7 @@ public sealed class ConnectionsViewTests : IDisposable
             "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line",
             "Split the command line into the command and its arguments", "Put the command line back as it was typed",
             "Keep TOKEN in the keychain", "Take out TOKEN",
-            "Keep MODE in the keychain", "Leave MODE as an argument",
+            "Keep MODE in the keychain", "Leave MODE as an argument", "Take out MODE",
             "Leave UV_PUBLISH_TOKEN as an argument", "Take out UV_PUBLISH_TOKEN",
             "Add a value for the server", "Add and start", "Cancel adding a connection",
         ]);

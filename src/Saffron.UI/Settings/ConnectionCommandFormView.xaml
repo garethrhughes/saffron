@@ -74,7 +74,7 @@
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding KeepName}" />
                                 <Button Text="{x:Static s:ConnectionSentences.LeaveIt}" Command="{Binding LeaveCommand}" HorizontalOptions="Start" IsVisible="{Binding CanLeave}" Style="{StaticResource Control.SmallTextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding LeaveName}" />
-                                <Button Text="{x:Static s:ConnectionSentences.TakeItOut}" Command="{Binding TakeOutCommand}" HorizontalOptions="Start" IsVisible="{Binding CanTakeOut}" Style="{StaticResource Control.SmallTextButton}"
+                                <Button Text="{x:Static s:ConnectionSentences.TakeItOut}" Command="{Binding TakeOutCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding TakeOutName}" />
                             </StackLayout>
                         </VerticalStackLayout>

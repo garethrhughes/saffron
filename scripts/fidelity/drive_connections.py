@@ -375,9 +375,35 @@ def key_does_not_come_back(field, what):
         check(f"{'+'.join(modifiers)}+{name} doesn't bring the key back: {what}", SECRET not in (text_of(field) or "") and not says(SECRET), text_of(field))
 
 
+def arguments_before_command():
+    """The arguments first, looked at while there is no command, then docker: its option with a key in it is asked about all the same (the code review of issue #86)."""
+    press("Add connection", "Add connection, for docker")
+    settles_on("Name of the connection", "focus goes to the name")
+    line("box")
+    tab_to(NEW_ARGUMENTS, 4)
+    for each in ("run", "NOTES_OTHER=1", f"-eNOTES_TOKEN={SECRET}", "img"):
+        line(each)
+        if each != "img":
+            xinput.key("Return")
+    press("Keep NOTES_OTHER in the keychain", "Keep, for what is recognised without a command")
+    settles_on(NEW_ARGUMENTS, "focus goes back to the arguments")
+    check("the option isn't one yet", SECRET in (text_of(NEW_ARGUMENTS) or ""), text_of(NEW_ARGUMENTS))
+    tab_to(COMMAND, 3, back=True)
+    line("docker")
+    press("Add and start", "Add and start, with a key in docker's option")
+    settles_on("Keep NOTES_TOKEN in the keychain", "it is asked about, and focus goes there")
+    check("the key is out of the field", SECRET not in (text_of(NEW_ARGUMENTS) or "") and not says(SECRET), text_of(NEW_ARGUMENTS))
+    check("nothing is in the file", "docker" not in (saved() if os.path.exists(os.path.join(HOME, os.environ["SAFFRON_FOLDER"], "connections.yml")) else ""))
+    press("Take out NOTES_TOKEN", "Take it out")
+    check("docker's option goes too", wait_for(lambda: text_of(NEW_ARGUMENTS) == "run\nimg"), text_of(NEW_ARGUMENTS))
+    press("Cancel adding a connection", "Cancel")
+    check("the form is closed", wait_for(lambda: COMMAND not in names()), names())
+
+
 def scenario_form():
     """Issue #86: a whole command line and settings in the Add form, then a setting that is in the file already."""
     open_page()
+    arguments_before_command()
     press("Add connection", "Add connection")
     settles_on("Name of the connection", "focus goes to the name")
     line("notes")

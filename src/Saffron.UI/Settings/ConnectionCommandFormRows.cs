@@ -11,6 +11,9 @@ namespace Saffron.UI.Settings;
 /// </summary>
 public sealed class ConnectionSettingOffer
 {
+    /// <summary>What can be between an option and its own value, which may be a key.</summary>
+    private static readonly char[] OptionEnds = ['=', ' ', '\t'];
+
     private readonly ConnectionCommandForm _form;
 
     /// <param name="argument">The setting as an argument, exactly as it would be left.</param>
@@ -27,7 +30,6 @@ public sealed class ConnectionSettingOffer
         InPlace = Option is null ? setting.WithoutValue : [.. setting.WithoutValue.Skip(1)];
         CanKeep = !setting.IsRefused && !isListed;
         CanLeave = !isInFront;
-        CanTakeOut = !CanKeep || isInFront;
         Text = setting.IsRefused ? ConnectionSentences.RefusedSetting(Name)
             : isListed ? ConnectionSentences.ListedSetting(Name)
             : isInFront ? ConnectionSentences.SettingInFront(Name)
@@ -35,7 +37,7 @@ public sealed class ConnectionSettingOffer
         Note = string.Join(' ', new[]
         {
             CanKeep && setting.IsQuoted ? ConnectionSentences.QuotesLeftOut : string.Empty,
-            setting.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty,
+            setting.OptionBefore is string option ? ConnectionSentences.OptionStays(option.Split(OptionEnds, 2)[0]) : string.Empty,
         }.Where(each => each.Length > 0));
         KeepCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Keep));
         LeaveCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Leave));
@@ -60,8 +62,6 @@ public sealed class ConnectionSettingOffer
     public bool CanKeep { get; }
 
     public bool CanLeave { get; }
-
-    public bool CanTakeOut { get; }
 
     public IRelayCommand KeepCommand { get; }
 

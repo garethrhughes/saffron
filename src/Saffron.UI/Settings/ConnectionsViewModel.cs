@@ -742,6 +742,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>The page shows what it showed at the press: the user opened nothing else and didn't leave.</summary>
     internal bool IsStill(SeenConnection seen) => seen.Moves == _moves;
 
+    /// <summary>Goes up each time the user opens something else or leaves.</summary>
+    internal int Moves => _moves;
+
     /// <summary>
     /// Takes down what the user sees at a press, for <see cref="ChangeAsync"/>. Every one goes to that, or to <see cref="AskAsync"/> first. Call on the UI thread.
     /// </summary>

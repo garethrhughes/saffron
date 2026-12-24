@@ -77,13 +77,14 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
 
         // Again once an answer has come: the text can be another by then.
         Task looking = Form.RecogniseAsync();
-        return !looking.IsCompleted ? AfterAsync(looking) : Form.IsReady() ? HandOverAsync(name) : Task.CompletedTask;
+        return !looking.IsCompleted ? AfterAsync(looking, _page.Moves) : Form.IsReady() ? HandOverAsync(name) : Task.CompletedTask;
     }
 
-    private async Task AfterAsync(Task looking)
+    /// <param name="moves">Where the user was at the press: it isn't done for one who has gone on, or closed the form.</param>
+    private async Task AfterAsync(Task looking, int moves)
     {
         await looking.ConfigureAwait(false);
-        await (await _page.OnUiAsync(AddAsync).ConfigureAwait(false)).ConfigureAwait(false);
+        await (await _page.OnUiAsync(() => _page.Moves == moves ? AddAsync() : Task.CompletedTask).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     private Task HandOverAsync(string name)
@@ -97,7 +98,11 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
         }
 
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(Arguments);
-        IReadOnlyList<ConnectionNewValue> values = Form.HandOver();
+        if (Form.HandOver(command, arguments) is not { } values)
+        {
+            return Task.CompletedTask;
+        }
+
         ConnectionRef connection = ConnectionRef.User(name);
         int handedOver = _pressed = Form.Revision;
         SeenConnection seen = _page.See();

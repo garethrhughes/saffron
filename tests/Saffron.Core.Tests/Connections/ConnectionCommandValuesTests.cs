@@ -360,6 +360,11 @@ public sealed class ConnectionCommandValuesTests : IAsyncLifetime
     public async Task Only_a_setting_that_is_there_is_moved(int argument, string name) =>
         await NothingHappenedAsync(await MoveAsync(Notes, new ConnectionSettingPlace(argument, name)), ConnectionChangeOutcome.Gone);
 
+    /// <summary>One of two isn't there any more, as the page shows an older command: not even the other is moved.</summary>
+    [Fact]
+    public async Task With_one_of_them_gone_none_is_moved() =>
+        await NothingHappenedAsync(await MoveAsync(Notes, new ConnectionSettingPlace(2, "TOKEN"), new ConnectionSettingPlace(3, "GONE")), ConnectionChangeOutcome.Gone);
+
     [Fact]
     public async Task Nothing_to_move_is_no_change() => await NothingHappenedAsync(await MoveAsync(Notes), ConnectionChangeOutcome.Gone);
 

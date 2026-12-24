@@ -114,13 +114,37 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
     partial void OnCommandChanged(string oldValue, string newValue)
     {
-        // Another text than the one that was offered: the offer isn't about it.
-        if (!_isSetting && (HasLine || HasLineProblem))
+        if (!_isSetting)
         {
-            LetLineGo();
+            // Another text than the one that was offered: the offer isn't about it.
+            if (HasLine || HasLineProblem)
+            {
+                LetLineGo();
+            }
+
+            // Nothing of the line is there any more, so what was taken out of it isn't either.
+            if (oldValue?.Length > 0 && oldValue.AsSpan().CommonPrefixLength(newValue) == 0 && oldValue[^1] != newValue.LastOrDefault())
+            {
+                Drop([.. Offers.Where(offer => offer.IsFromLine)]);
+            }
         }
 
         Typed(oldValue, newValue);
+    }
+
+    /// <summary>These aren't asked about any more, and their values go.</summary>
+    private void Drop(IReadOnlyList<ConnectionSettingOffer> offers)
+    {
+        foreach (ConnectionSettingOffer offer in offers)
+        {
+            offer.Value = string.Empty;
+            Offers.Remove(offer);
+        }
+
+        if (offers.Count > 0)
+        {
+            OffersChanged();
+        }
     }
 
     partial void OnArgumentsChanged(string oldValue, string newValue) => Typed(oldValue, newValue);
@@ -197,7 +221,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         if (Offers.Count > offers)
         {
             Focus(ConnectionsFocus.FormShown);
-            _page.Announce(hadValues ? ConnectionSentences.SettingsFound : $"{ConnectionSentences.SettingsFound} {Reach}");
+            _page.Announce(SettingsFound(hadValues));
         }
         else if (!hadLine)
         {
@@ -206,6 +230,9 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
         return _looking;
     }
+
+    /// <summary>With what a value can reach when that is drawn only now.</summary>
+    private string SettingsFound(bool hadValues) => hadValues ? ConnectionSentences.SettingsFound : $"{ConnectionSentences.SettingsFound} {Reach}";
 
     private void AnnounceLine()
     {
@@ -236,7 +263,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         _looking = Task.CompletedTask;
         _lookedFor = null;
         int start = text.AsSpan().IndexOfAnyExcept(' ', '\t');
-        if (start < 0 || !(text.Trim().Any(char.IsWhiteSpace) || CommandSettings.NameOf(text.Trim()) is not null))
+        if (start < 0 || !(text.Trim().Any(char.IsWhiteSpace) || CommandSettings.NameOf(text) is not null || (text.Contains('=', StringComparison.Ordinal) && text.AsSpan().ContainsAny('"', '\'', '\\'))))
         {
             return;
         }
@@ -263,31 +290,42 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     }
 
     /// <summary>What of a text the engine may be asked about: up to the first setting, with nothing between words at its end.</summary>
-    internal static string WithoutSettings(string text) => text[..BeforeSettings(text)].TrimEnd(' ', '\t');
-
-    /// <summary>Where the first word that could be a setting begins, by the text alone: quotes and docker's options in front of one are looked past.</summary>
-    private static int BeforeSettings(string text)
+    internal static string WithoutSettings(string text)
     {
         int at = 0;
         while (at < text.Length)
         {
-            int end = text.AsSpan(at).IndexOfAny(' ', '\t') is >= 0 and int found ? at + found : text.Length;
-            string word = text[at..end].TrimStart('"', '\'');
-            foreach (string option in new[] { "--env=", "-e" })
+            int end = at;
+            while (end < text.Length && !char.IsWhiteSpace(text[end]))
             {
-                word = word.StartsWith(option, StringComparison.Ordinal) ? word[option.Length..].TrimStart('"', '\'') : word;
+                end++;
             }
 
-            int equals = word.IndexOf('=', StringComparison.Ordinal);
-            if (equals > 0 && ConnectionValueNames.HasForm(word[..equals]))
+            // Wider than what is recognised: whatever is in front of the '=', unless it is a folder of the path.
+            ReadOnlySpan<char> word = text.AsSpan(at, end - at);
+            if (word.IndexOf('=') is >= 0 and int equals && !word[..equals].Contains('/'))
             {
-                return at;
+                break;
             }
 
             at = end + 1;
         }
 
-        return text.Length;
+        return text[..Math.Min(at, text.Length)].TrimEnd();
+    }
+
+    /// <summary>
+    /// The names of the settings that stand in a command itself, which is a program when all is well: before the program of a line and after it. One that isn't
+    /// understood is looked at word by word all the same.
+    /// </summary>
+    internal static IReadOnlyList<string> NamesIn(string command)
+    {
+        CommandLineText read = CommandLineText.Read(command);
+        bool isRead = read.Problem == CommandLineProblem.None;
+        string[] words = isRead ? [.. read.Words.Select(word => word.Text)] : command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] inFront = [.. words.Select(CommandSettings.NameOf).TakeWhile(name => name is not null).OfType<string>()];
+        return words.Length == inFront.Length ? inFront
+            : [.. inFront, .. CommandSettings.In(words[inFront.Length], words[(inFront.Length + 1)..], quotes: !isRead).Select(setting => setting.Name)];
     }
 
     private Task LookAsync(string text, int start, string asked, CommandLineText read)
@@ -311,11 +349,21 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
             await _page.OnUiAsync(() =>
             {
-                if (look == _look && _lookedFor == Command)
+                // None is awaited when another text was looked at since.
+                if (look == _look && _lookedFor is not null)
                 {
+                    bool isThere = _lookedFor == Command;
                     _lookedFor = null;
-                    Found(text, length == 0 ? 0 : start + length, read);
-                    AnnounceLine();
+                    if (isThere)
+                    {
+                        Found(text, length == 0 ? 0 : start + length, read);
+                        AnnounceLine();
+                    }
+                    else
+                    {
+                        // The same text can come back, and is looked at anew then.
+                        LetLineGo();
+                    }
                 }
 
                 return true;
@@ -357,6 +405,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     private void LetLineGo()
     {
         _line = null;
+        _typedLine = string.Empty;
         _keptOfLine.Clear();
         _program = _refused = null;
         LineParts = [];
@@ -435,21 +484,18 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         Changed();
     }
 
+    /// <summary>Every time, also with the same text: another command can make a setting of an argument, and only what the user left isn't asked about.</summary>
     private void ReadArguments()
     {
-        if (_lines is not null && _lines.Render() == Arguments)
-        {
-            return;
-        }
-
-        HeldText lines = HeldText.OfLines(Arguments);
-        HeldText.Piece[] arguments = [.. lines.Pieces.Where(piece => !string.IsNullOrWhiteSpace(piece.Raw))];
+        bool isHeld = _lines is not null && _lines.Render() == Arguments;
+        HeldText lines = isHeld ? _lines! : HeldText.OfLines(Arguments);
+        HeldText.Piece[] arguments = [.. lines.Pieces.Where(piece => !string.IsNullOrWhiteSpace(piece.Raw) && piece.Arguments.Any())];
         string[] line = _line is null ? [Command.Trim()] : Words();
         int offers = Offers.Count;
         IReadOnlyList<string> known = _row()?.Arguments ?? [];
         _left.RemoveWhere(text => arguments.All(piece => piece.Text != text) && _line?.Pieces.Any(piece => piece.Text == text) != true);
         OfferSettings(line.Length == 0 ? string.Empty : line[0], arguments, isLine: false, argument => !known.Contains(argument, StringComparer.Ordinal), before: line.Length < 2 ? [] : line[1..]);
-        _lines = null;
+        _lines = isHeld ? lines : null;
         if (Offers.Count > offers)
         {
             _lines = lines;
@@ -463,13 +509,19 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     private void OfferSettings(string program, HeldText.Piece[] pieces, bool isLine, Func<string, bool> asks, bool isInFront = false, string[]? before = null)
     {
         int from = before?.Length ?? 0;
-        string[] arguments = [.. before ?? [], .. pieces.Select(piece => piece.Text)];
+        string[] arguments = [.. before ?? [], .. pieces.Select(piece => string.Join(' ', piece.Arguments))];
         foreach (CommandSetting setting in CommandSettings.In(program, arguments, quotes: !isLine).Where(setting => setting.First >= from))
         {
             HeldText.Piece piece = pieces[setting.Place - from];
             if (!asks(piece.Text) || (!isInFront && _left.Contains(piece.Text)))
             {
                 continue;
+            }
+
+            if (isLine)
+            {
+                // The line was corrected: the older one's setting of the name isn't asked about beside it.
+                Drop([.. Offers.Where(offer => offer.IsFromLine && offer.Name == setting.Name && !IsInLine(offer))]);
             }
 
             bool isListed = _row()?.Values.Any(value => value.Name == setting.Name) == true;
@@ -575,6 +627,9 @@ public sealed partial class ConnectionCommandForm : ObservableObject
             return;
         }
 
+        bool hadValues = HasValues;
+        int offers = Offers.Count;
+        ReadArguments();
         string[] words = Words();
         HeldText after = _lines is not null && _lines.Render() == Arguments ? _lines : HeldText.OfLines(Arguments);
         IEnumerable<HeldText.Piece> stay = string.IsNullOrWhiteSpace(Arguments) ? [] : after.Pieces;
@@ -584,7 +639,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         _lines = lines;
         Changed();
         Focus(ConnectionsFocus.FormCommand);
-        _page.Announce(ConnectionSentences.LineSplit);
+        _page.Announce(Offers.Count == offers ? ConnectionSentences.LineSplit : $"{ConnectionSentences.LineSplit} {SettingsFound(hadValues)}");
     }
 
     /// <summary>The line as it was typed. What was taken out of it is let go: it is all offered again.</summary>
@@ -602,12 +657,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
             _left.Remove(piece.Text);
         }
 
-        foreach (ConnectionSettingOffer offer in Offers.Where(IsInLine).ToArray())
-        {
-            offer.Value = string.Empty;
-            Offers.Remove(offer);
-        }
-
+        Drop([.. Offers.Where(IsInLine)]);
         foreach (ConnectionFormValue value in _keptOfLine.ToArray())
         {
             value.ValueText = string.Empty;
@@ -694,9 +744,21 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         }
     }
 
-    /// <summary>The values, each out of its field in the same step (AC-44). The names stay until <see cref="Given"/>.</summary>
-    internal IReadOnlyList<ConnectionNewValue> HandOver()
+    /// <summary>
+    /// The one way to the engine: looks at exactly what will be written, whatever was looked at before. Null, with the reason said, while a setting is in it that
+    /// neither the user has left there nor the file has; else the values, each out of its field in the same step (AC-44). The names stay until <see cref="Given"/>.
+    /// </summary>
+    internal IReadOnlyList<ConnectionNewValue>? HandOver(string command, IReadOnlyList<string> arguments)
     {
+        bool isInCommand = NamesIn(command).Count > 0;
+        IReadOnlyList<string> known = _row()?.Arguments ?? [];
+        if (isInCommand || CommandSettings.In(command, arguments).Any(setting => !_left.Contains(arguments[setting.Place]) && !known.Contains(arguments[setting.Place], StringComparer.Ordinal)))
+        {
+            _page.Say(ConnectionSentences.ChooseFirst);
+            Focus(isInCommand ? ConnectionsFocus.FormCommand : ConnectionsFocus.FormArguments);
+            return null;
+        }
+
         WasEmptied = false;
         return [.. Values.Select(value => value.HandOver())];
     }
@@ -720,10 +782,13 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     internal ConnectionFormValue? FirstEmpty => Values.FirstOrDefault(value => value.ValueText.Length == 0);
 
     /// <summary>
-    /// The user goes to another connection: every value goes, those in offers too, and their names stay (AC-56). A line stays in its field without them.
+    /// The user goes to another connection: every value goes, those in offers and in the plain text too, and their names stay (AC-56). A line stays in its field without them.
     /// </summary>
     internal void Leave()
     {
+        // What was typed and not looked at yet holds a value as well.
+        ReadCommand(itself: false);
+        ReadArguments();
         foreach (ConnectionSettingOffer offer in Offers.ToArray())
         {
             offer.Value = string.Empty;
@@ -742,7 +807,6 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         }
 
         LetLineGo();
-        _typedLine = string.Empty;
         _lines = null;
         _lookedFor = null;
         OffersChanged();
@@ -765,7 +829,6 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         Values.Clear();
         LetLineGo();
         _left.Clear();
-        _typedLine = string.Empty;
         _lines = null;
         _lookedFor = null;
         _isDue = false;

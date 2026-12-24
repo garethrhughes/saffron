@@ -241,15 +241,22 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
+        if (!_moving.IsCompleted)
+        {
+            // The file has the setting still, so it wouldn't be asked about, and would be written back once it is moved.
+            return AfterAsync(_moving, _page.Moves);
+        }
+
         // Again once an answer has come: the text can be another by then.
         Task looking = Form.RecogniseAsync(itself: true);
-        return !looking.IsCompleted ? AfterAsync(looking) : Form.IsReady() ? HandOverCommandAsync() : Task.CompletedTask;
+        return !looking.IsCompleted ? AfterAsync(looking, _page.Moves) : Form.IsReady() ? HandOverCommandAsync() : Task.CompletedTask;
     }
 
-    private async Task AfterAsync(Task looking)
+    /// <param name="moves">Where the user was at the press: Save isn't done for one who has gone on.</param>
+    private async Task AfterAsync(Task known, int moves)
     {
-        await looking.ConfigureAwait(false);
-        await (await _page.OnUiAsync(CheckCommandAsync).ConfigureAwait(false)).ConfigureAwait(false);
+        await known.ConfigureAwait(false);
+        await (await _page.OnUiAsync(() => _page.Moves == moves && IsCommandChanged ? CheckCommandAsync() : Task.CompletedTask).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     private Task HandOverCommandAsync()
@@ -264,7 +271,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
         ConnectionRef connection = Ref;
         IReadOnlyList<string> arguments = ConnectionArguments.Parse(ArgumentsText);
-        IReadOnlyList<ConnectionNewValue> values = Form.HandOver();
+        if (Form.HandOver(command, arguments) is not { } values)
+        {
+            return Task.CompletedTask;
+        }
+
         int handedOver = _pressed = Form.Revision;
         return ReplaceCommandAsync(
             command, arguments, [.. values.Select(value => value.Name)],
@@ -295,7 +306,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     {
         ConnectionRef connection = Ref;
         SeenConnection seen = See();
-        string[] gone = [.. SettingsIn(Row.Command, Row.Arguments).Select(setting => setting.Name).Except(SettingsIn(command, arguments).Select(setting => setting.Name), StringComparer.Ordinal)];
+        string[] gone = [.. SettingsIn(Row.Command, Row.Arguments).Except(SettingsIn(command, arguments), StringComparer.Ordinal)];
         _handedOver.Add((command, arguments));
         return _page.ChangeAsync(seen, change, answer =>
         {
@@ -390,19 +401,17 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private readonly List<string> _oldGone = [];
     private string? _askedAbout;
 
-    /// <summary>The settings of a command as it is run: with those of its first text when that is a line that is understood.</summary>
-    private static IReadOnlyList<CommandSetting> SettingsIn(string command, IReadOnlyList<string> arguments) => [.. SettingsOfLine(command), .. CommandSettings.In(command, arguments)];
+    /// <summary>The last move of a setting to the keychain.</summary>
+    private Task _moving = Task.CompletedTask;
 
-    private static IReadOnlyList<CommandSetting> SettingsOfLine(string command)
-    {
-        IReadOnlyList<CommandWord> words = command.Any(char.IsWhiteSpace) ? CommandLineText.Read(command).Words : [];
-        return words.Count == 0 ? [] : CommandSettings.In(words[0].Text, [.. words.Skip(1).Select(word => word.Text)], quotes: false);
-    }
+    /// <summary>The names of the settings of a command as it is run: with those in its first text, which a line has there.</summary>
+    private static IEnumerable<string> SettingsIn(string command, IReadOnlyList<string> arguments) =>
+        [.. ConnectionCommandForm.NamesIn(command), .. CommandSettings.In(command, arguments).Select(setting => setting.Name)];
 
     private void ShowPlainSettings(ConnectionRow row)
     {
         CommandSetting[] found = [.. CommandSettings.In(row.Command, row.Arguments)];
-        List<ConnectionPlainSetting> shown = [.. SettingsOfLine(row.Command).Select(setting => new ConnectionPlainSetting(this, null, setting.Name, ConnectionSentences.SettingInLine))];
+        List<ConnectionPlainSetting> shown = [.. ConnectionCommandForm.NamesIn(row.Command).Select(name => new ConnectionPlainSetting(this, null, name, ConnectionSentences.SettingInLine))];
         foreach (CommandSetting setting in found)
         {
             string note = !CanEditCommand ? string.Empty
@@ -459,11 +468,16 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ShowPartsAsync()
     {
+        int moves = _page.Moves;
         Task looking = Form.RecogniseAsync(itself: true);
         await looking.ConfigureAwait(false);
         await _page.OnUiAsync(() =>
         {
-            _page.AskFocus(Form.Offers.Count > 0 ? ConnectionsFocus.FormOffer : Form.HasLine ? ConnectionsFocus.FormSplit : ConnectionsFocus.FormCommand, Form.Offers.FirstOrDefault());
+            if (_page.Moves == moves)
+            {
+                _page.AskFocus(Form.Offers.Count > 0 ? ConnectionsFocus.FormOffer : Form.HasLine ? ConnectionsFocus.FormSplit : ConnectionsFocus.FormCommand, Form.Offers.FirstOrDefault());
+            }
+
             return true;
         }).ConfigureAwait(false);
     }
@@ -482,7 +496,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
 
         bool changing = IsCommandChanged;
-        return ReplaceCommandAsync(
+        return _moving = ReplaceCommandAsync(
             Row.Command, CommandSettings.Without(Row.Arguments, moved), [.. moved.Select(setting => setting.Name)],
             (settings, version) => settings.MoveSettingsAsync(version, connection, places, CancellationToken.None),
             (change, _) =>
