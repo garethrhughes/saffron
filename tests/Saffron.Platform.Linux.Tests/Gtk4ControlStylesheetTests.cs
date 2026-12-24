@@ -36,9 +36,10 @@ public sealed partial class Gtk4ControlStylesheetTests
             new Gtk4TextAreaStyle("composer", PaddingVertical: 15, PaddingHorizontal: 16, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.375),
             new Gtk4TextAreaStyle("gutter-editor", PaddingVertical: 12, PaddingHorizontal: 14, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.7, PaddingLeft: 0),
         ],
-        EditorScrollBar: new Gtk4ScrollBarStyle(ThumbHex: "#5c6370", Width: 17, CornerRadius: 18));
+        ScrollBar: new Gtk4ScrollBarStyle(ThumbColour: "rgba(92, 99, 112, 0.4)", Width: 17, CornerRadius: 18),
+        Selection: new Gtk4SelectionStyle(BackgroundHex: "#61afea", BackgroundAlpha: 0.29, InkHex: "#f0f1f3"));
 
-    private static readonly Gtk4StylesheetSpec WithoutTheOptionalParts = Spec with { TextButtons = null, Fields = null, TextAreas = null, EditorScrollBar = null };
+    private static readonly Gtk4StylesheetSpec WithoutTheOptionalParts = Spec with { TextButtons = null, Fields = null, TextAreas = null, ScrollBar = null, Selection = null };
 
     private static readonly string Css = Gtk4Stylesheet.Build(Spec);
     private static readonly string[] Rules = Css.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -158,22 +159,37 @@ public sealed partial class Gtk4ControlStylesheetTests
         Rules.ShouldContain("textview.sf.composer > text > selection { background-color: alpha(#61afef, 0.28); color: #f0f1f2; }");
     }
 
+    /// <summary>In Saffron's own window alone: GTK's own dialogs, the folder picker for one, keep the theme's colours for theirs.</summary>
     [Fact]
-    public void An_editors_scroll_bar_has_no_trough_background_or_border()
+    public void Selected_text_anywhere_in_the_window_has_the_specs_colours_and_nothing_of_the_themes()
     {
-        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar, scrolledwindow.sf-editor-scroller > scrollbar > range > trough { background: none; border: none; }");
+        Rules.ShouldContain("window.sf-window selection { background-image: none; background-color: alpha(#61afea, 0.29); color: #f0f1f3; text-shadow: none; }");
     }
 
     [Fact]
-    public void An_editors_scroll_thumb_takes_its_colour_width_and_radius_from_the_spec()
+    public void Every_scroll_bar_in_the_window_has_no_trough_background_or_border()
     {
-        Rules.ShouldContain("scrolledwindow.sf-editor-scroller > scrollbar > range > trough > slider { min-width: 17px; margin: 0; border: none; border-radius: 18px; background-image: none; background-color: #5c6370; box-shadow: none; }");
+        Rules.ShouldContain("window.sf-window scrolledwindow > scrollbar, window.sf-window scrolledwindow > scrollbar > range > trough { background: none; border: none; box-shadow: none; }");
+    }
+
+    [Fact]
+    public void Every_scroll_thumb_takes_its_colour_and_radius_from_the_spec_and_nothing_of_the_themes()
+    {
+        Rules.ShouldContain("window.sf-window scrolledwindow > scrollbar > range > trough > slider { margin: 0; border: none; border-radius: 18px; background-image: none; background-color: rgba(92, 99, 112, 0.4); box-shadow: none; }");
+    }
+
+    [Theory]
+    [InlineData("vertical", "min-width")]
+    [InlineData("horizontal", "min-height")]
+    public void A_scroll_thumb_is_as_thick_as_the_spec_says_across_the_way_it_moves(string way, string across)
+    {
+        Rules.ShouldContain($"window.sf-window scrolledwindow > scrollbar.{way} > range > trough > slider {{ {across}: 17px; }}");
     }
 
     [Fact]
     public void Every_colour_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["#4a505d", "#545966", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afed", "#e6e9ec", "#528bfe", "#5c6370", "#2c313b", "#2c313a", "#d7dce5", "#61afe0", "#9da5b5", "#2c313c"];
+        string[] supplied = ["#4a505d", "#545966", "#61afee", "#3a3f4b", "#3e4451", "#e6e9ee", "#3a3f4c", "#e06c75", "#3a3f4d", "#21252b", "#e6e9ed", "#9da5b4", "#528bff", "#61afef", "#f0f1f2", "#61afea", "#f0f1f3", "#61afed", "#e6e9ec", "#528bfe", "#2c313b", "#2c313a", "#d7dce5", "#61afe0", "#9da5b5", "#2c313c"];
 
         Hex().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }

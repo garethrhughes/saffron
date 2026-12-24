@@ -70,9 +70,9 @@ that also takes a `Gtk4ControlAdapters` registers the rest:
 | `EditorNaturalHeight` | `EditorDoesNotGrowWithItsText` | Handed the editor and the height all its text needs; applies it and returns true when everything then fits |
 | `EditorGutter` (optional) | `EditorHasNoLineGutter` | The line gutter an editor shows: the changed lines, the refused line, the colours and the gutter's columns; null for an editor with none. Read again at every draw |
 
-The stylesheet's looks for those classes come in `Gtk4StylesheetSpec`: `TextButtons`, `Fields`, `TextAreas`
-and `EditorScrollBar`. The base classes are `Gtk4Stylesheet.ButtonClass`, `EntryClass` and `TextViewClass`;
-the scrolled window around an editor is given `EditorScrollerClass`. The decisions of these corrections are
+The stylesheet's looks for those classes come in `Gtk4StylesheetSpec`: `TextButtons`, `Fields` and `TextAreas`.
+The base classes are `Gtk4Stylesheet.ButtonClass`, `EntryClass` and `TextViewClass`. `ScrollBar` and `Selection` hold
+for everything in Saffron's window, with no class: no desktop theme's scroll bar or selected text shows there. The decisions of these corrections are
 unit-tested (`tests/Saffron.Platform.Linux.Tests`); what they do to a live widget is checked in the headless
 session, as S6 was.
 
