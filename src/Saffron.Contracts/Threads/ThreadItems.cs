@@ -64,7 +64,7 @@ public sealed record TextTable(IReadOnlyList<ColumnAlignment> Columns, IReadOnly
 /// </summary>
 /// <param name="Spans">What is drawn. For a <see cref="TextBlockKind.Table"/> and a <see cref="TextBlockKind.Rule"/>, one span: its source, for a view that doesn't draw it.</param>
 /// <param name="Level">Heading level 1 to 6; 0 for anything else.</param>
-/// <param name="Marker">For a list item, what is drawn before it: a bullet or "3.". For code, the words after the opening fence.</param>
+/// <param name="Marker">For a list item, what is drawn before it: a bullet or "3.". For code, the name of its language when that is all the opening fence says: nothing else a reply writes there is drawn as a label.</param>
 /// <param name="IsClosed">
 /// False only for the tail block of a streaming message, whose one span is the plain source text with its markers. A tail has
 /// the kind it opened with and says nothing else; what it is comes with the closed block.

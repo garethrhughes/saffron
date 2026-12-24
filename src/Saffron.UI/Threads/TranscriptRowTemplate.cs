@@ -22,8 +22,14 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     /// <summary>The pool key of the tool row of a command (feature 0022) and of a connection's call (feature 0039): its view is a button, a file call's is not; off while it cannot open.</summary>
     private static readonly object CommandToolKey = new();
 
+    private static readonly object Heading1Key = new();
+    private static readonly object Heading2Key = new();
+
     public object KeyOf(object row) => row switch
     {
+        // Drawn larger than the thread's text: a view keeps the size it is made in (feature 0041, D-31).
+        AgentBlockRow { Kind: TextBlockKind.Heading, Block.Level: 1 } => Heading1Key,
+        AgentBlockRow { Kind: TextBlockKind.Heading, Block.Level: 2 } => Heading2Key,
         AgentBlockRow block => block.Kind,
         ToolCallRow { Kind: ToolKind.Command or ToolKind.Connection } => CommandToolKey,
         _ => row.GetType(),
@@ -31,7 +37,9 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
 
     public View Create(object key) => key switch
     {
-        TextBlockKind kind => new BlockRowView(kind),
+        TextBlockKind kind => new ReplyBlockView(kind),
+        _ when ReferenceEquals(key, Heading1Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading1),
+        _ when ReferenceEquals(key, Heading2Key) => new ReplyBlockView(TextBlockKind.Heading, TextStyles.ReplyHeading2),
         _ when ReferenceEquals(key, CommandToolKey) => new ToolRowView(opens: true),
         Type type when type == typeof(UserMessageRow) => new UserRowView(),
         Type type when type == typeof(RunErrorRow) => new ErrorRowView(),
@@ -54,6 +62,11 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         Type type when type == typeof(StepHeaderRow) => new StepHeaderRowView(),
         _ => new InterruptedRowView(),
     };
+
+    /// <summary>A table says how many rows it has; what was worked out for it before is as good as a measure.</summary>
+    public double? GuessHeight(object row) => row is AgentBlockRow { Block.Table: { } table } block
+        ? (block.TableLayout?.Height ?? ((table.Rows.Count + 1) * Metrics.ReplyTable.RowGuess)) + GapUnder(TextBlockKind.Table)
+        : null;
 
     private static SelectableLabel Text(string style, string colourRole)
     {
@@ -99,154 +112,6 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         {
             base.OnBindingContextChanged();
             _text.Text = (BindingContext as UserMessageRow)?.Text ?? string.Empty;
-        }
-    }
-
-    /// <summary>
-    /// One block of agent text. PLACEHOLDER for everything but a paragraph (design question DQ-22): a heading
-    /// is the paragraph's size in the title ink and semibold; a list item hangs its marker in the frame's 22px
-    /// indent; a code block is the frame's bordered mono box.
-    /// </summary>
-    private sealed class BlockRowView : ContentView
-    {
-        private readonly SelectableLabel _text;
-        private readonly Label? _marker;
-        private readonly Thickness _padding;
-        private AgentBlockRow? _row;
-
-        public BlockRowView(TextBlockKind kind)
-        {
-            switch (kind)
-            {
-                case TextBlockKind.Heading:
-                    _text = Text(TextStyles.ThreadHeading, "Color.TitleInk");
-                    Content = _text;
-                    Padding = Metrics.Transcript.RowPadding;
-                    break;
-                case TextBlockKind.ListItem:
-                    _text = Text(TextStyles.ThreadText, "Color.TextPrimary");
-                    _marker = Text(TextStyles.ThreadText, "Color.TextPrimary");
-                    Grid item = new() { ColumnDefinitions = [new ColumnDefinition(Metrics.Transcript.ListIndent), new ColumnDefinition(GridLength.Star)] };
-                    item.Add(_marker, 0, 0);
-                    item.Add(_text, 1, 0);
-                    Content = item;
-                    Padding = Metrics.Transcript.ListItemPadding;
-                    break;
-                case TextBlockKind.Code or TextBlockKind.Table:
-                    // A table is its source here until feature 0041's stream B draws it.
-                    _text = Text(TextStyles.Code, "Color.TextPrimary");
-                    Border box = new()
-                    {
-                        StrokeThickness = Metrics.Transcript.BubbleBorder,
-                        StrokeShape = new RoundRectangle { CornerRadius = Metrics.Transcript.BubbleRadius },
-                        Padding = Metrics.Transcript.BubblePadding,
-                        Content = _text,
-                    };
-                    box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
-                    box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-                    Content = box;
-                    Padding = Metrics.Transcript.RowPadding;
-                    break;
-                default:
-                    _text = Text(TextStyles.ThreadText, "Color.TextPrimary");
-                    Content = _text;
-                    Padding = Metrics.Transcript.RowPadding;
-                    break;
-            }
-
-            _padding = Padding;
-        }
-
-        protected override void OnBindingContextChanged()
-        {
-            base.OnBindingContextChanged();
-            if (_row is not null)
-            {
-                _row.PropertyChanged -= OnRowChanged;
-            }
-
-            _row = BindingContext as AgentBlockRow;
-            if (_row is null)
-            {
-                return;
-            }
-
-            _row.PropertyChanged += OnRowChanged;
-            if (_row.Block is { } block)
-            {
-                ShowClosed(block);
-            }
-            else
-            {
-                Padding = _padding;
-                _text.FormattedText = null;
-                _text.Text = _row.TailText;
-                if (_marker is not null)
-                {
-                    _marker.Text = string.Empty;
-                }
-            }
-        }
-
-        private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
-        {
-            if (_row is null)
-            {
-                return;
-            }
-
-            if (args.PropertyName == nameof(AgentBlockRow.TailText) && !_row.IsClosed)
-            {
-                // The one thing a streamed batch does to the view: set the tail label's text.
-                _text.Text = _row.TailText;
-            }
-            else if (args.PropertyName == nameof(AgentBlockRow.Block) && _row.Block is { } block)
-            {
-                ShowClosed(block);
-            }
-        }
-
-        /// <summary>Replaces the plain text with the parsed spans, once.</summary>
-        private void ShowClosed(TextBlock block)
-        {
-            if (_marker is not null)
-            {
-                _marker.Text = block.Marker ?? string.Empty;
-            }
-
-            Padding = new Thickness(_padding.Left + (InterimBlockText.Steps(block) * Metrics.Transcript.ListIndent), _padding.Top, _padding.Right, _padding.Bottom);
-            IReadOnlyList<TextSpan> spans = InterimBlockText.Spans(block);
-            if (spans.All(span => span.Style == SpanStyle.None))
-            {
-                _text.FormattedText = null;
-                _text.Text = string.Concat(spans.Select(span => span.Text));
-                return;
-            }
-
-            FormattedString formatted = new();
-            foreach (TextSpan span in spans)
-            {
-                Span run = new() { Text = span.Text };
-                if (span.Style.HasFlag(SpanStyle.Code))
-                {
-                    run.FontFamily = Fonts.GeistMono400;
-                    run.FontSize = Metrics.Transcript.InlineCodeSize;
-                    run.SetDynamicResource(Span.TextColorProperty, "Color.Accent");
-                }
-                else if (span.Style.HasFlag(SpanStyle.Strong))
-                {
-                    run.FontFamily = Fonts.Geist600;
-                }
-
-                if (span.Style.HasFlag(SpanStyle.Emphasis))
-                {
-                    run.FontAttributes = FontAttributes.Italic;
-                }
-
-                formatted.Spans.Add(run);
-            }
-
-            _text.FormattedText = formatted;
         }
     }
 

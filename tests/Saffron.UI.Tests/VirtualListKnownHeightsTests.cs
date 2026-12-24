@@ -19,8 +19,6 @@ public sealed class VirtualListKnownHeightsTests
 
     private readonly VirtualRows<string> _rows = new();
 
-    public VirtualListKnownHeightsTests() => ManualDispatch.Install();
-
     private VirtualList Create(int count)
     {
         _rows.Reset(Enumerable.Range(0, count).Select(number => number == 0 ? "short" : "tall " + number));

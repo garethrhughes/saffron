@@ -5,6 +5,7 @@ using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Changes;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
@@ -41,6 +42,9 @@ public sealed record ThreadServices(
 
     /// <summary>A thread's pull request, for its Commit panel (feature 0036); null: the PR switch is drawn off.</summary>
     public IPullRequestService? PullRequests { get; init; }
+
+    /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
+    public IClipboardWriter? Clipboard { get; init; }
 }
 
 /// <summary>
@@ -537,15 +541,28 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                         break;
                     }
 
-                    if (!closedRow.IsClosed && closed.Block.Kind != closedRow.Kind)
+                    if (closedRow.IsClosed)
                     {
-                        // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
-                        // one kind, so the row is replaced.
-                        Rows.RemoveRange(closedIndex, 1);
-                        InsertRows(closedIndex, [new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block)]);
+                        break;
                     }
-                    else if (closedRow.Close(closed.Block))
+
+                    AgentBlockRow? before = closedIndex > 0 ? BlockBefore(closedIndex, closed.Seq) : null;
+                    AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText };
+                    if (!TranscriptRowTemplate.Instance.KeyOf(other).Equals(TranscriptRowTemplate.Instance.KeyOf(closedRow)))
                     {
+                        // It turned out to be another kind (a paragraph that was a table's header), or a heading drawn larger than
+                        // it streamed: a row's view is made for one, so the row is replaced.
+                        Follow(before, other, closed.Block);
+                        Rows.Replace(closedIndex, other);
+                        if (closedIndex + 1 < Rows.Count && Rows[closedIndex + 1] is WritingRow dots)
+                        {
+                            dots.GapAbove = TranscriptRowTemplate.GapUnder(closed.Block.Kind);
+                        }
+                    }
+                    else
+                    {
+                        Follow(before, closedRow, closed.Block);
+                        closedRow.Close(closed.Block);
                         Rows.Invalidate(closedIndex);
                     }
 
@@ -1443,9 +1460,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     yield return new ModelLineRow(agent.Seq, _services.Providers.Words.ModelLineName, model);
                 }
 
-                for (int index = 0; index < agent.Blocks.Count; index++)
+                AgentBlockRow? above = null;
+                foreach (AgentBlockRow row in agent.Blocks.Select((block, index) => new AgentBlockRow(agent.Seq, index, block) { CopyText = CopyText }).ToArray())
                 {
-                    yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index]);
+                    Follow(above, row, row.Block);
+                    yield return above = row;
                 }
 
                 if (agent.WasInterrupted)
@@ -1489,8 +1508,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         if (last < 0)
         {
             // A message has no row until its first block opens, unless it has a model line. Its value can come before that: the
-            // whole of a message that never streamed. Any other item without a row is in a page that isn't loaded.
-            if (item is AgentMessageItem)
+            // whole of a message that never streamed. Any other item without a row is in a page that isn't loaded, and so is one older
+            // than the rows here.
+            if (item is AgentMessageItem && !(HasOlder && item.Seq < _oldestLoadedSeq))
             {
                 InsertRows(IndexAfter(item.Seq), [.. RowsFor(item)]);
             }
@@ -1532,6 +1552,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int kept = 0;
         while (kept < replacement.Length && first + kept <= last && Unchanged(Rows[first + kept], replacement[kept]))
         {
+            if (Rows[first + kept] is AgentBlockRow stays && replacement[kept] is AgentBlockRow now)
+            {
+                stays.JoinsNext = now.JoinsNext;
+            }
+
             kept++;
         }
 
@@ -1835,17 +1860,44 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private void OpenBlock(BlockOpened opened)
     {
-        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind);
+        AgentBlockRow block = new(opened.Seq, opened.BlockIndex, opened.Kind) { CopyText = CopyText };
         double gap = TranscriptRowTemplate.GapUnder(opened.Kind);
         if (FindWritingRow(opened.Seq) is (int index, WritingRow dots))
         {
             dots.GapAbove = gap;
+            Follow(BlockBefore(index, opened.Seq), block, null);
             InsertRows(index, [block]);
             return;
         }
 
-        InsertRows(IndexAfter(opened.Seq), [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
+        int after = IndexAfter(opened.Seq);
+        InsertRows(after, [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
     }
+
+    private AgentBlockRow? BlockBefore(int index, long seq) => index > 0 && Rows[index - 1] is AgentBlockRow row && row.Seq == seq ? row : null;
+
+    /// <summary>
+    /// Tells two rows, one after the other in a message, what they share. A quote that goes on is drawn as one, and a block after the last item of a list
+    /// keeps the ordinary gap from it. What an open block sits in isn't known yet: until it closes, any that is no item ends the list.
+    /// </summary>
+    /// <param name="block">What <paramref name="row"/> shows, or is about to; null while it is open.</param>
+    private static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
+    {
+        if (previous?.Block is not { } before)
+        {
+            return;
+        }
+
+        int shared = block is null ? 0 : Shared(before, block);
+        previous.JoinsNext = row.JoinsPrevious = shared;
+        row.EndsList = before.Kind == TextBlockKind.ListItem
+            && (block is null ? row.Kind != TextBlockKind.ListItem : before.Within.Contains(TextContainer.ListItem) && !before.Within.Take(shared).Contains(TextContainer.ListItem));
+    }
+
+    /// <summary>How many of the things two blocks sit in are the same, outermost first.</summary>
+    private static int Shared(TextBlock block, TextBlock next) => block.Within.Zip(next.Within).TakeWhile(pair => pair.First == pair.Second).Count();
+
+    private Action<string>? CopyText => _services.Clipboard is { } clipboard ? clipboard.SetText : null;
 
     private void RemoveWritingRow(long seq)
     {

@@ -92,7 +92,7 @@ public sealed class ComposerInputTests : IDisposable
     {
         Editor input = _harness.Ui.Run(() => (Editor)new ComposerView().FindByName("Input"));
         MeasuredAs platform = new() { Natural = 22 };
-        input.Handler = platform;
+        LaidOut.Attach(input, platform);
         IView view = input;
         view.Measure(300, double.PositiveInfinity).Height.ShouldBe(22);
         view.Arrange(new Rect(0, 0, 300, 22));

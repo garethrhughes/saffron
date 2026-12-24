@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **Replies are drawn as Markdown.** Tables, nested lists, task lists, quotes, headings by level, strikethrough and rules look like what they are. A wide table scrolls sideways in itself. Tab stops at a table: Left and Right scroll it and Ctrl+C copies it. A link shows its text and its address.
 - **Agents can use your MCP servers.** Settings, Connections adds a local server, keeps the keys it needs in your keychain, sets each tool to Off, Ask me or Allow, and picks the agents. A project's workflow always asks. A server runs as you, outside the sandbox.
 - **Paste a whole command line for an MCP server.** Settings, Connections splits it into program and arguments, and offers to keep `NAME=value` settings such as keys in your keychain instead of the file. A setting in the file can be moved. If a program isn't found, the page shows what it looked for.
 - **A project can bring its own MCP servers.** Settings, Connections shows what a project's `.saffron/connections.yml` would run, with warnings, and starts nothing until you accept it. If the file changes, its servers end and you are asked again. They run as you, outside the sandbox.

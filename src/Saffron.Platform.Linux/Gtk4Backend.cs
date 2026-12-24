@@ -19,6 +19,7 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
 /// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
 /// <param name="IsRead">True for a border that takes the keyboard itself, before the buttons in it (issue #86); null registers none.</param>
+/// <param name="ReadFocusChanged">Told when such a border itself gets or loses the keyboard; one with keys of its own needs it (a reply's table).</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
@@ -28,7 +29,8 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null,
     Func<BindableObject, bool>? FinishesShortScrolls = null,
     Action<BindableObject>? TextFieldLeft = null,
-    Func<BindableObject, bool>? IsRead = null);
+    Func<BindableObject, bool>? IsRead = null,
+    Action<BindableObject, bool>? ReadFocusChanged = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -47,6 +49,7 @@ public static class Gtk4Backend
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
         SelectableLabelHandler.Register(); // a very long text is not selectable
+        ReusedViewsAreReadOutOfOrder.Register(); // feature 0041: a list's rows and a table's cells, for a screen reader
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
         EntryCompletedNeverFires.Register(); // gaps 19, 24
@@ -84,11 +87,12 @@ public static class Gtk4Backend
         if (controls.FinishesShortScrolls is { } marked)
         {
             ScrollIsClampedBeforeTheExtentArrives.Register(marked); // feature 0027: a scroll asked for before GTK has the new extent stops short
+            FocusScrollsPastWhatIsTall.Register(marked); // feature 0041: Tab to a long table showed its end
         }
 
         if (controls.IsRead is { } isRead)
         {
-            ContainersAreNotKeyboardStops.Register(isRead); // issue #86: a card that takes the keyboard before its buttons do
+            ContainersAreNotKeyboardStops.Register(isRead, controls.ReadFocusChanged); // issue #86: a card that takes the keyboard before its buttons do
         }
 
         if (controls.TextFieldLeft is { } left)

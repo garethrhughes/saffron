@@ -915,7 +915,16 @@ public sealed class ConnectionCommandFormTests : IDisposable
     public async Task A_command_that_is_emptied_by_hand_leaves_its_offers()
     {
         await OpenAddAsync();
-        await TypeAsync($"TOKEN={Key} npx -y foo");
+
+        // The look the paste asks for is made here, so that the only post still to come below is the one that ends the emptying.
+        using (_ui.Hold())
+        {
+            Task asked = _ui.QueuedAsync();
+            Add.Command = $"TOKEN={Key} npx -y foo";
+            await asked;
+        }
+
+        await LookAsync();
         ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
         _said.Clear();
         using (_ui.Hold())

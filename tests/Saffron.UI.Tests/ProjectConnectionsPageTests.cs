@@ -804,11 +804,13 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     {
         await ShowAsync(With(Waiting()));
         QuestionLine first = _ui.Run(() => _page.File!.Lines[0]);
+        await _ui.Until(() => _page.File!.Commit != ConnectionSentences.AskingGit);
 
         _settings.Publish(With(Waiting(), Row(Mine)));
         await _ui.Until(() => _page.Groups[0].Rows.Count == 1);
 
-        _ui.Run(() => ReferenceEquals(_page.File!.Lines[0], first)).ShouldBeTrue();
+        // Were git asked again, either its answer would be awaited here, or it would have been asked twice by now.
+        _ui.Run(() => (ReferenceEquals(_page.File!.Lines[0], first), _page.File.Commit == ConnectionSentences.AskingGit)).ShouldBe((true, false));
         (_settings.AskedOfGit.Count, _focus.Count).ShouldBe((1, 0));
     }
 

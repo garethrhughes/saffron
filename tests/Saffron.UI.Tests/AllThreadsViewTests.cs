@@ -24,7 +24,6 @@ public sealed class AllThreadsViewTests : IDisposable
 
     public AllThreadsViewTests()
     {
-        ManualDispatch.Install();
         _all = new AllThreadsViewModel(
             _harness.World.Workspace,
             _harness.Services,

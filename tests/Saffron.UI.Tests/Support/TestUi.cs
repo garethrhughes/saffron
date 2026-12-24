@@ -1,4 +1,5 @@
 using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Threads;
 
@@ -109,6 +110,7 @@ public sealed class Harness : IDisposable
             CommitDrafts = World.CommitDrafts,
             ReviewRules = World.ReviewRules,
             PullRequests = World.PullRequests,
+            Clipboard = new CopiedText(Copied),
         };
     }
 
@@ -128,6 +130,9 @@ public sealed class Harness : IDisposable
 
     public ProviderDirectory Providers { get; }
 
+    /// <summary>What was put on the clipboard.</summary>
+    public List<string> Copied { get; } = [];
+
     public ThreadServices Services { get; }
 
     public int ProvidersOpened { get; private set; }
@@ -137,4 +142,9 @@ public sealed class Harness : IDisposable
         World.Stop();
         Providers.Dispose();
     }
+}
+
+internal sealed class CopiedText(List<string> copied) : IClipboardWriter
+{
+    public void SetText(string text) => copied.Add(text);
 }

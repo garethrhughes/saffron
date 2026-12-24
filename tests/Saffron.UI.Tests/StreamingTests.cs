@@ -267,6 +267,34 @@ public sealed class StreamingTests : IDisposable
     }
 
     [Fact]
+    public void A_message_of_a_page_that_is_not_loaded_is_not_shown_when_it_is_replaced()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Batch(new ThreadReset(new ThreadSnapshot(Header(ThreadState.Done), [new UserMessageItem(10, "Go")], 10, HasOlder: true, Busy))));
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(4, [Paragraph("Old")], IsStreaming: false, WasInterrupted: false))));
+
+        thread.Rows.Rows.ShouldHaveSingleItem().ShouldBeOfType<UserMessageRow>();
+    }
+
+    [Fact]
+    public void A_block_that_closes_as_another_kind_takes_its_rows_place_and_the_dots_follow_its_gap()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.ListItem), new TailTextAppended(2, 0, "- ")));
+        List<string> changes = [];
+        thread.Rows.Inserted += (_, _) => changes.Add("inserted");
+        thread.Rows.Removed += (_, _) => changes.Add("removed");
+        thread.Rows.Replaced += index => changes.Add("replaced " + index);
+
+        thread.Apply(Batch(new BlockClosed(2, 0, Paragraph("- "))));
+
+        changes.ShouldBe(["replaced 1"]);
+        thread.Rows[1].ShouldBeOfType<AgentBlockRow>().Kind.ShouldBe(TextBlockKind.Paragraph);
+        thread.Rows[2].ShouldBeOfType<WritingRow>().GapAbove.ShouldBe(TranscriptRowTemplate.GapUnder(TextBlockKind.Paragraph));
+    }
+
+    [Fact]
     public void The_dots_sit_twelve_pixels_under_the_text_of_the_block_above()
     {
         WritingRow dots = new(2) { GapAbove = Metrics.Transcript.ListItemGap };

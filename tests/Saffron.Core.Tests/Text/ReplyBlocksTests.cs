@@ -53,11 +53,41 @@ public sealed class ReplyBlocksTests
         ReplyText.Lines("> | a |\n> |---|\n> | 1 |\n\n- text\n  | b |\n  |---|\n- | c |\n  |---|").ShouldBe(
             ["Q Table: None a / 1", "I ListItem •: text", "I Table: None b", "I ListItem •: ", "I Table: None c"]);
 
+    /// <summary>AC-9a: the line above the code is drawn as a label, so it is one language's name or it isn't there.</summary>
+    [Theory]
+    [InlineData("sh")]
+    [InlineData("c++")]
+    [InlineData("c#")]
+    [InlineData("objective-c")]
+    [InlineData("x86_64.asm")]
+    [InlineData("abcdefghijklmnopqrst")]
+    public void A_language_after_a_fence_is_said(string language)
+    {
+        TextBlock block = BlockParser.ParseMessage("```" + language + " \nls\n```").ShouldHaveSingleItem();
+
+        (block.Marker, block.Spans.ShouldHaveSingleItem().Text).ShouldBe((language, "ls"));
+    }
+
+    [Theory]
+    [InlineData("Saffron ran this in the sandbox · exit code 0")]
+    [InlineData("sh title=\"Saffron\"")]
+    [InlineData("abcdefghijklmnopqrstu")]
+    [InlineData("Größe")]
+    [InlineData("a:b")]
+    public void Anything_else_after_a_fence_is_the_codes_first_line(string words)
+    {
+        TextBlock block = BlockParser.ParseMessage("```" + words + "\nls\n\nll\n```").ShouldHaveSingleItem();
+        TextBlock empty = BlockParser.ParseMessage("~~~ " + words + "\n~~~").ShouldHaveSingleItem();
+
+        (block.Marker, block.Spans.ShouldHaveSingleItem().Text).ShouldBe((null, words + "\nls\n\nll"));
+        (empty.Marker, empty.Spans.ShouldHaveSingleItem().Text).ShouldBe((null, words));
+    }
+
     [Fact]
     public void A_table_is_source_beyond_its_limits()
     {
-        Kind(rows: 200, columns: 4).ShouldBe(TextBlockKind.Table);
-        Kind(rows: 201, columns: 4).ShouldBe(TextBlockKind.Code);
+        Kind(rows: 200, columns: 1).ShouldBe(TextBlockKind.Table);
+        Kind(rows: 201, columns: 1).ShouldBe(TextBlockKind.Code);
         Kind(rows: 49, columns: 20).ShouldBe(TextBlockKind.Table);
         Kind(rows: 50, columns: 20).ShouldBe(TextBlockKind.Code);
         Kind(rows: 1, columns: 21).ShouldBe(TextBlockKind.Code);
@@ -71,6 +101,16 @@ public sealed class ReplyBlocksTests
         }
 
         static string Row(string cell, int columns) => "|" + string.Concat(Enumerable.Repeat(cell + "|", columns));
+    }
+
+    /// <summary>AC-7: what a table costs to measure is its text. Bars, the white space round a cell and the line of dashes don't count.</summary>
+    [Fact]
+    public void A_table_is_source_beyond_30000_characters_in_its_cells()
+    {
+        Kind(new string('x', 29_998)).ShouldBe(TextBlockKind.Table);
+        Kind(new string('x', 29_999)).ShouldBe(TextBlockKind.Code);
+
+        static TextBlockKind Kind(string cell) => BlockParser.ParseMessage($"|  h  |\n| {new string('-', 100)} |\n| {cell} |\n|  i  |").ShouldHaveSingleItem().Kind;
     }
 
     [Fact]
@@ -149,7 +189,7 @@ public sealed class ReplyBlocksTests
     [Fact]
     public void Code_has_fences_of_either_mark_and_any_length_and_keeps_its_info_word_whole() =>
         ReplyText.Lines("````md title=\"a b\"\n```\nx\n```\n````\n~~~ a`b\n```\n~~~~\n``` a`b").ShouldBe(
-            ["Code md title=\"a b\": ```\nx\n```", "Code a`b: ```", "Paragraph: ``` a`b"]);
+            ["Code: md title=\"a b\"\n```\nx\n```", "Code: a`b\n```", "Paragraph: ``` a`b"]);
 
     [Fact]
     public void A_block_indented_by_four_is_code_outside_a_list_only() =>

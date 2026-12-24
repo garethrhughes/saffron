@@ -688,21 +688,12 @@ public sealed class AgentsDestinationTests : IDisposable
         Threads.SaveHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Task save = _harness.Ui.RunAsync(() => Agents.SaveCommand.ExecuteAsync(null));
 
-        // The count is read inside the post that chooses, under the dispatcher's lock, so no other post can be counted
-        // between the choice and the read. Posts counts a post once it has run, so this one makes it posts + 1. The answer
-        // continues asynchronously and reaches the view model as a post of its own, which cannot run until this one has:
-        // the wait ends at the first post after the choice. The save is held until then, so its post is not that one
-        // (feature 0014).
+        // The view model says when the dialog's answer has been acted on. The save is held until then, so it is still under way (feature 0014).
         string textAfterDiscard;
         try
         {
-            int posts = 0;
-            _harness.Ui.Post(() =>
-            {
-                _harness.Dialogs.Choose(1);
-                posts = _harness.Ui.Posts;
-            });
-            await _harness.Ui.Until(() => _harness.Ui.Posts > posts + 1);
+            _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+            await Agents.Leaving.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
             textAfterDiscard = _harness.Ui.Run(() => Agents.Text);
         }
         finally

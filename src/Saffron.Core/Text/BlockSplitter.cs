@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Text;
@@ -20,7 +21,7 @@ public readonly record struct SplitEvent(SplitEventKind Kind, int BlockIndex, Te
 /// <summary>A block that has ended, without the markers that made it one.</summary>
 /// <param name="Content">Its text: a heading without its hashes, code without its fences, a table's lines, each line without the quote and list marks before it.</param>
 /// <param name="Level">A heading's level.</param>
-/// <param name="Marker">A list item's bullet or number, or the words after a fence.</param>
+/// <param name="Marker">A list item's bullet or number, or the language after a fence.</param>
 /// <param name="IsSource">Its text is shown as it is: it is the lines beyond <see cref="BlockSplitter.MostBlocks"/>.</param>
 public sealed record SplitBlock(TextBlockKind Kind, string Content, IReadOnlyList<TextContainer> Within, int Level = 0, string? Marker = null, bool IsSource = false)
 {
@@ -34,7 +35,7 @@ public sealed record SplitBlock(TextBlockKind Kind, string Content, IReadOnlyLis
 /// open: a line under a paragraph can make it a heading, and a delimiter row makes the line above it a table's header.
 /// Nothing but white space and the marks of quotes is left out of the blocks' source.
 /// </summary>
-public sealed class BlockSplitter : IBlockSplitter
+public sealed partial class BlockSplitter : IBlockSplitter
 {
     /// <summary>Quotes and list items deeper than this are drawn at this depth (feature 0041, AC-4).</summary>
     public const int MostDepth = 8;
@@ -375,10 +376,24 @@ public sealed class BlockSplitter : IBlockSplitter
         Prepare(matched, output);
         Open(TextBlockKind.Code, output);
         (_fence, _fenceLength, _fenceIndent) = (c, run, indent);
-        _marker = words.Length == 0 ? null : words;
         AppendSourceLine();
+        if (LanguageName().IsMatch(words))
+        {
+            _marker = words;
+        }
+        else if (words.Length > 0)
+        {
+            // AC-9a: what is said above the code is drawn as a label, so a reply's own words can't be there. They are the code's first line.
+            _content.Append(words);
+            _contentLines = 1;
+        }
+
         return true;
     }
+
+    /// <summary>One word of at most 20 characters, as a language is named.</summary>
+    [GeneratedRegex(@"^[A-Za-z0-9+#\-._]{1,20}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex LanguageName();
 
     /// <summary>
     /// The delimiter row has come: the paragraph's last line was a table's header (AC-5). A paragraph of that one line becomes

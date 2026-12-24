@@ -8,7 +8,8 @@ Run through run-headless.sh, never directly:
     scripts/fidelity/run-headless.sh <out-dir> --fidelity-fixture first-run
 
 Scenarios: "main" (accessibility tree, Tab order, composer keys, token entry, start, pause, follow-up,
-events, delete, button states, drag, maximise, close) and "minimise". Writes <out-dir>/drive.json and
+events, delete, button states, drag, maximise, close) "minimise", and "tables" (a reply's tables: the wheel over a wide
+one's bar, and the order their cells are read in). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
 import json
@@ -395,6 +396,109 @@ def scenario_main():
     check("Close ends the app", closed)
 
 
+def table_node(starts):
+    """A reply's table by the start of its name, shown or not."""
+    for node, entry in nodes(showing=False):
+        if entry["name"].startswith(starts):
+            return node
+    return None
+
+
+def box_of(node):
+    box = node.get_extents(Atspi.CoordType.WINDOW)
+    return box.x, box.y, box.width, box.height
+
+
+def labels_under(node):
+    return [entry["name"] for child, _ in walk(node) for entry in [describe(child)] if entry["role"] in ("label", "static", "text")]
+
+
+def scenario_tables():
+    """Feature 0041, AC-10 and AC-14, on the reply-tables fixture. A wide table's bar is always there: the wheel must never stop on it."""
+    time.sleep(1.0)
+    wide = "Table, 12 columns"
+    ox, oy = origin()
+
+    def wheel(button, steps):
+        for _ in range(steps):
+            xinput.button(button, True)
+            xinput.button(button, False)
+        time.sleep(0.6)
+
+    def place():
+        """Where the table is, and where its first column is in it."""
+        x, y, width, height = box_of(table_node(wide))
+        month = next(node for node, entry in nodes(showing=False) if entry["name"] == "Month 1")
+        return x, y, width, height, box_of(month)[0] - x
+
+    def on_bar():
+        x, y, width, height, _ = place()
+        xinput.move(ox + x + width / 2, oy + y + height - 4)
+
+    xinput.move(ox + 700, oy + 400)
+    wheel(4, 150)
+    record["tables"] = {}
+    said = ("The three tables you asked for.", "Table, 3 columns, 3 rows", wide, "And every one of them:", "Table, 3 columns, 99")
+    names = [entry["name"] for _, entry in nodes(showing=False)]
+    places = [next((index for index, name in enumerate(names) if name.startswith(start)), -1) for start in said]
+    check("the thread's rows are read from the first to the last after coming up from its end", -1 not in places and places == sorted(places), places)
+    for end in ("start", "end"):
+        if end == "end":
+            on_bar()
+            xinput.hold("Shift", True)
+            wheel(5, 30)
+            xinput.hold("Shift", False)
+        _, _, _, _, in_table = place()
+        for way, button, sign in (("down", 5, -1), ("up", 4, 1)):
+            on_bar()
+            _, before, _, _, _ = place()
+            wheel(button, 2)
+            _, after, _, _, still = place()
+            record["tables"][f"{end}, {way}"] = [before, after, in_table, still]
+            check(f"the wheel {way} over the bar, the table at its {end}, scrolls the thread and not the table",
+                  sign * (after - before) > 100 and still == in_table, record["tables"][f"{end}, {way}"])
+        shot(f"tables-{end}")
+    check("Shift and the wheel over the bar scrolled the table", in_table < -100, in_table)
+    on_bar()
+    wheel(6, 3)
+    check("a wheel that tilts scrolls it back", place()[4] > in_table, place())
+    xinput.hold("Shift", True)
+    wheel(4, 30)
+    xinput.hold("Shift", False)
+    x, y, width, height, first = place()
+    xinput.drag(ox + x + 60, oy + y + height - 4, ox + x + 160, oy + y + height - 4)
+    time.sleep(0.4)
+    check("dragging the bar scrolls the table", place()[4] < first - 50, (first, place()[4]))
+
+    read = labels_under(table_node(wide))
+    record["tables"]["read"] = read
+    check("a table's cells are read from its first row to its last, and nothing else is in it",
+          read[:12] == [f"Month {n}" for n in range(1, 13)] and len(read) == 60 and [cell.split(" ")[0] for cell in read[12::12]] == ["1000", "2000", "3000", "4000"], read)
+
+    # The long table, whose rows are given views as they come near: down, and up again.
+    xinput.move(ox + 1000, oy + 400)
+    for way, button, steps in (("down", 5, 25), ("up", 4, 10)):
+        wheel(button, steps)
+        numbers = [int(name) for name in labels_under(table_node("Table, 3 columns, 99")) if name.isdigit()]
+        record["tables"][f"numbers {way}"] = numbers
+        check(f"the rows of a long table are read in order after scrolling {way}", len(numbers) > 10 and numbers == sorted(numbers), numbers)
+
+    # Tab to it from above shows its start, not its end.
+    wheel(4, 60)
+    label = next(node for node, entry in nodes(showing=False) if entry["name"] == "And every one of them:")
+    for _ in range(12):
+        if box_of(label)[1] < 700:
+            break
+        wheel(5, 1)
+    x, y, width, height = box_of(label)
+    xinput.click(ox + x + 40, oy + y + height / 2)
+    xinput.key("Tab")
+    time.sleep(0.6)
+    top = box_of(table_node("Table, 3 columns, 99"))[1]
+    record["tables"]["tab"] = [(focused() or {}).get("name"), top]
+    check("Tab to a table higher than the thread shows its start", (focused() or {}).get("name", "").startswith("Table, 3 columns, 99") and 90 <= top < 200, record["tables"]["tab"])
+
+
 def scenario_minimise():
     time.sleep(1.0)
     before = window()
@@ -647,7 +751,7 @@ def scenario_twice():
 
 SCENARIOS = {
     "twice": scenario_twice,
-    "main": scenario_main, "minimise": scenario_minimise,
+    "main": scenario_main, "minimise": scenario_minimise, "tables": scenario_tables,
     "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
     "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,
 }

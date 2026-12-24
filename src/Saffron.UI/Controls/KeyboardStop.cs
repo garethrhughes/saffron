@@ -23,6 +23,9 @@ public static class KeyboardStop
     public const string PageDown = "PageDown";
     public const string Space = "Space";
 
+    /// <summary>Copies what a stop holds, where it has something to copy.</summary>
+    public static readonly KeyChord Copy = new(KeyModifiers.Primary, "C");
+
     /// <summary>The stop's handler: offered each key pressed while the stop has focus; true when it used the key.</summary>
     public static readonly BindableProperty KeysProperty =
         BindableProperty.CreateAttached("Keys", typeof(Func<KeyChord, bool>), typeof(KeyboardStop), null);
@@ -32,8 +35,9 @@ public static class KeyboardStop
         BindableProperty.CreateAttached("RingOutside", typeof(bool), typeof(KeyboardStop), false);
 
     /// <summary>
-    /// True for a part that is read and answered with the buttons in it: it takes the keyboard itself, before them, and does nothing with any key. For what
-    /// comes up by a press of its own, so that a second press doesn't answer it. Set before the part is shown.
+    /// True for a border that takes the keyboard itself, before what is in it, which stays reachable: a part read and answered with the buttons in it, which
+    /// comes up by a press of its own, so that a second press doesn't answer it; or a reply's table. It does nothing with a key unless it has
+    /// <see cref="KeysProperty"/>, and those only while it has the focus itself. Set before the part is shown.
     /// </summary>
     public static readonly BindableProperty IsReadProperty =
         BindableProperty.CreateAttached("IsRead", typeof(bool), typeof(KeyboardStop), false);

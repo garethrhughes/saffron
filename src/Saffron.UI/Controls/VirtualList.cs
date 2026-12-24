@@ -3,6 +3,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
+using Saffron.Contracts.Windowing;
 
 namespace Saffron.UI.Controls;
 
@@ -13,6 +14,19 @@ public interface IVirtualRowTemplate
     object KeyOf(object row);
 
     View Create(object key);
+
+    /// <summary>How high a row will be, more or less, when its content says so without a view; null for the list's estimate.</summary>
+    double? GuessHeight(object row) => null;
+}
+
+/// <summary>
+/// A row view that may be far taller than the view and draws only the part near it (a reply's long table, feature 0041). Its height is measured as any
+/// row's is and never depends on the part.
+/// </summary>
+public interface IPartlyShown
+{
+    /// <summary>What is between <paramref name="top"/> and <paramref name="bottom"/>, from the row's own top, is near the view. Either may lie outside the row.</summary>
+    void ShowPart(double top, double bottom);
 }
 
 /// <summary>
@@ -44,6 +58,9 @@ public sealed class VirtualList : ScrollView
     private readonly Dictionary<object, Stack<View>> _pool = [];
     private readonly HashSet<object> _keep = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<View> _unmeasured = [];
+
+    // The rows given a view in this refresh, to be put in their place among the others for a screen reader.
+    private readonly HashSet<object> _rented = new(ReferenceEqualityComparer.Instance);
     private VirtualListLayout _layout;
     private RowRange _range = RowRange.Empty;
 
@@ -291,6 +308,7 @@ public sealed class VirtualList : ScrollView
             old.Inserted -= OnInserted;
             old.Removed -= OnRemoved;
             old.Invalidated -= OnInvalidated;
+            old.Replaced -= OnReplaced;
             old.EndRevealed -= OnEndRevealed;
         }
 
@@ -300,6 +318,7 @@ public sealed class VirtualList : ScrollView
             now.Inserted += OnInserted;
             now.Removed += OnRemoved;
             now.Invalidated += OnInvalidated;
+            now.Replaced += OnReplaced;
             now.EndRevealed += OnEndRevealed;
         }
 
@@ -311,6 +330,7 @@ public sealed class VirtualList : ScrollView
         _layout = new VirtualListLayout(RowEstimate, Overscan) { FixedRowHeight = FixedRowHeight > 0 ? FixedRowHeight : null, FollowsTail = FollowsTail };
         _layout.Reset(Source?.Count ?? 0);
         TakeKnownHeights(0, _layout.Count);
+        TakeGuesses(0, _layout.Count);
         ReleaseAll();
         _restore = null;
         if (!FollowsTail && (ScrollY > 0 || ScrollX > 0))
@@ -335,6 +355,7 @@ public sealed class VirtualList : ScrollView
         RowAnchor before = Place();
         _layout.Insert(index, count);
         TakeKnownHeights(index, count);
+        TakeGuesses(index, count);
         Hold(IsTop(before) ? before : before.After(index, count));
         Refresh();
     }
@@ -385,13 +406,27 @@ public sealed class VirtualList : ScrollView
     /// Where the view is: the place still waiting to be scrolled to, when changes come together (a removal then an insert
     /// before the scroll lands), else the row at the scroll offset.
     /// </summary>
-    private RowAnchor Place() => _restore ?? _layout.AnchorAt(Math.Max(0, ScrollY - TopInset));
+    private RowAnchor Place() => _restore ?? AnchorAtScroll(ScrollY);
 
     private void OnInvalidated(int index)
     {
         _layout.Invalidate(index);
         TakeKnownHeights(index, 1);
         Refresh();
+    }
+
+    /// <summary>
+    /// The row keeps its place and its height until the new one is measured, so the view's place is found as if the row itself had
+    /// changed. The old row's view goes when the rows out of range do.
+    /// </summary>
+    private void OnReplaced(int index)
+    {
+        if (_pinned is not null && _pinnedIndex == index)
+        {
+            _pinned = null;
+        }
+
+        OnInvalidated(index);
     }
 
     /// <summary>Gives the layout the heights <see cref="RowHeight"/> knows for <paramref name="count"/> rows from <paramref name="first"/>.</summary>
@@ -405,6 +440,22 @@ public sealed class VirtualList : ScrollView
         for (int index = first; index < first + count; index++)
         {
             _layout.SetHeight(index, heightOf(source.RowAt(index)));
+        }
+    }
+
+    private void TakeGuesses(int first, int count)
+    {
+        if (KnowsHeights || RowTemplate is not { } template || Source is not { } source)
+        {
+            return;
+        }
+
+        for (int index = first; index < first + count; index++)
+        {
+            if (template.GuessHeight(source.RowAt(index)) is { } height)
+            {
+                _layout.Guess(index, height);
+            }
         }
     }
 
@@ -473,11 +524,19 @@ public sealed class VirtualList : ScrollView
             RowAnchor anchor = _restore ?? _layout.AnchorAt(offset);
             for (int pass = 0; pass < SettlePasses; pass++)
             {
-                double at = _layout.StickToBottom ? _layout.BottomOffset(Viewport) : _layout.OffsetOf(anchor);
-                RowRange range = _layout.Range(at, Height);
-                RowRange reached = IsScrollOutstanding() ? _layout.Range(offset, Height) : RowRange.Empty;
-                reached = range.First <= reached.First && reached.Last <= range.Last ? RowRange.Empty : reached;
-                bool measured = Realise(source, range) | Realise(source, reached);
+                // In the rows' space, as offset is: the scroll view's end less the space above the first row. A range reckoned
+                // anywhere else lets go a row that _reached then brings back, to be measured again (issue #90).
+                double At() => _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor);
+                bool measured = RealiseFrom(source, _layout.StickToBottom ? _layout.Count - 1 : anchor.Index, At);
+                RowRange reached = RowRange.Empty;
+                if (IsScrollOutstanding() && !IsWithin(_layout.Range(offset, Height), _layout.Range(At(), Height)))
+                {
+                    measured |= RealiseFrom(source, _layout.Range(offset, Height).First, () => offset);
+                    reached = _layout.Range(offset, Height);
+                }
+
+                RowRange range = _layout.Range(At(), Height);
+                reached = IsWithin(reached, range) ? RowRange.Empty : reached;
                 _range = range;
                 _reached = reached;
                 if (!measured)
@@ -490,6 +549,8 @@ public sealed class VirtualList : ScrollView
             // measured, which moves the range one way and back: letting a row go in between would bring it
             // back as a new view, and a row that is already measured would be measured again.
             ReleaseOutside(source);
+            PutInOrder(source);
+            ShowParts(source, offset, _layout.StickToBottom ? Math.Max(0, Extent - Height - TopInset) : _layout.OffsetOf(anchor));
 
             if (!_layout.StickToBottom && Math.Abs(_layout.OffsetOf(anchor) - offset) > ScrollTolerance)
             {
@@ -509,36 +570,112 @@ public sealed class VirtualList : ScrollView
         }
     }
 
-    /// <summary>Returns true when a row's height changed, so the range may have.</summary>
-    private bool Realise(IVirtualListSource source, RowRange range)
+    private static bool IsWithin(RowRange inner, RowRange outer) => outer.First <= inner.First && inner.Last <= outer.Last;
+
+    /// <summary>
+    /// Realises the rows in and near the view when its top is at <paramref name="at"/>, outwards from the row that holds it still: down from it, then up.
+    /// What is in range is looked up again after each row that turned out higher or lower than thought, so that of a list of tall rows no more
+    /// are measured than are near the view. Returns true when a height changed.
+    /// </summary>
+    private bool RealiseFrom(IVirtualListSource source, int first, Func<double> at)
     {
         bool changed = false;
-        for (int index = range.First; index <= range.Last; index++)
+        RowRange range = _layout.Range(at(), Height);
+        first = Math.Clamp(first, range.First, Math.Max(range.First, range.Last));
+        for (int index = first; index <= range.Last; index++)
         {
-            object row = source.RowAt(index);
-            bool isNew = !_realised.TryGetValue(row, out View? view);
-            if (isNew)
-            {
-                view = Rent(row);
-                _realised.Add(row, view);
-            }
+            Step(index);
+        }
 
-            if (KnowsHeights || (!isNew && !_layout.IsDirty(index)))
-            {
-                continue;
-            }
-
-            double before = _layout.HeightOf(index);
-            double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
-            MeasureCount++;
-
-            // The height goes in first: a listener sizing the list from its extent reads this row's height, not its estimate.
-            _layout.SetHeight(index, height);
-            RowMeasured?.Invoke(index);
-            changed |= height != before;
+        for (int index = first - 1; index >= range.First; index--)
+        {
+            Step(index);
         }
 
         return changed;
+
+        void Step(int index)
+        {
+            if (Realise(source, index))
+            {
+                changed = true;
+                range = _layout.Range(at(), Height);
+            }
+        }
+    }
+
+    /// <summary>Gives the row a view and, when it needs it, its height. Returns true when that changed.</summary>
+    private bool Realise(IVirtualListSource source, int index)
+    {
+        object row = source.RowAt(index);
+        bool isNew = !_realised.TryGetValue(row, out View? view);
+        if (isNew)
+        {
+            view = Rent(row);
+            _realised.Add(row, view);
+            _rented.Add(row);
+        }
+
+        if (KnowsHeights || (!isNew && !_layout.IsDirty(index)))
+        {
+            return false;
+        }
+
+        double before = _layout.HeightOf(index);
+        double height = Math.Ceiling(((IView)view!).Measure(CanvasWidth, double.PositiveInfinity).Height);
+        MeasureCount++;
+
+        // The height goes in first: a listener sizing the list from its extent reads this row's height, not its estimate.
+        _layout.SetHeight(index, height);
+        RowMeasured?.Invoke(index);
+        return height != before;
+    }
+
+    /// <summary>A view is where the row it had was: each row that has just got one goes before the next row's. A row kept only for its focus stays where it is.</summary>
+    private void PutInOrder(IVirtualListSource source)
+    {
+        if (_rented.Count == 0)
+        {
+            return;
+        }
+
+        View? next = null;
+        foreach (RowRange range in _reached.First > _range.First ? [_reached, _range] : new[] { _range, _reached })
+        {
+            for (int index = Math.Min(range.Last, source.Count - 1); index >= range.First; index--)
+            {
+                object row = source.RowAt(index);
+                if (_realised.TryGetValue(row, out View? view))
+                {
+                    if (_rented.Remove(row))
+                    {
+                        view.Handler?.Invoke(SiblingOrder.Command, new SiblingOrder(next));
+                    }
+
+                    next = view;
+                }
+            }
+        }
+
+        _rented.Clear();
+    }
+
+    /// <summary>Tells a row that draws only a part of itself which part: from the higher of where the view is and where it is going, to the lower.</summary>
+    private void ShowParts(IVirtualListSource source, double offset, double at)
+    {
+        double from = Math.Min(offset, at) - Overscan;
+        double to = Math.Max(offset, at) + Height + Overscan;
+        foreach (RowRange range in new[] { _range, _reached })
+        {
+            for (int index = range.First; index <= range.Last && index < source.Count; index++)
+            {
+                if (_realised.TryGetValue(source.RowAt(index), out View? view) && view is IPartlyShown partly)
+                {
+                    double top = _layout.TopOf(index);
+                    partly.ShowPart(from - top, to - top);
+                }
+            }
+        }
     }
 
     private void ReleaseOutside(IVirtualListSource source)

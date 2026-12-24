@@ -73,6 +73,23 @@ public sealed class VirtualListLayoutTests
         layout.Range(0, Viewport).ShouldBe(new RowRange(0, 4));
     }
 
+    /// <summary>Feature 0041: Tab goes only to what has a view, so past a table higher than the view there must be some, on both sides.</summary>
+    [Fact]
+    public void A_row_higher_than_the_view_has_its_neighbours_near_it()
+    {
+        VirtualListLayout layout = new(estimate: 60, overscan: 100);
+        layout.Reset(9);
+        layout.SetHeight(4, 5000);
+
+        layout.Range(2000, Viewport).ShouldBe(new RowRange(2, 6), "those that begin or end within the overscan of its edges");
+        layout.Range(240, Viewport).ShouldBe(new RowRange(2, 6));
+
+        layout.SetHeight(5, 5000);
+        layout.Range(2000, Viewport).ShouldBe(new RowRange(2, 5), "one that is as high is enough");
+        layout.SetHeight(4, Viewport);
+        layout.Range(240, Viewport).ShouldBe(new RowRange(2, 5), "a row that fits needs none beyond the overscan");
+    }
+
     [Fact]
     public void An_empty_list_has_an_empty_range()
     {

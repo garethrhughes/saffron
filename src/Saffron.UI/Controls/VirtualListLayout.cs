@@ -117,6 +117,16 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         }
     }
 
+    /// <summary>A better height than the estimate for a row not measured yet, which stays so.</summary>
+    public void Guess(int index, double height)
+    {
+        if (_dirty[index])
+        {
+            SetHeight(index, height);
+            _dirty[index] = true;
+        }
+    }
+
     public bool IsDirty(int index) => _dirty[index];
 
     public void SetHeight(int index, double height)
@@ -149,7 +159,8 @@ public sealed class VirtualListLayout(double estimate, double overscan)
 
     public double HeightOf(int index) => _heights[index];
 
-    /// <summary>The rows to realise for a viewport at <paramref name="offset"/>: those in view and within the overscan above and below.</summary>
+    /// <summary>The rows to realise for a viewport at <paramref name="offset"/>: those in view and within the overscan above and below. Beyond a row in view that is
+    /// higher than the view, they are those near its end instead, at least one: the keyboard goes only to what has a view, and couldn't leave that row for the next (feature 0041).</summary>
     public RowRange Range(double offset, double viewport)
     {
         if (Count == 0)
@@ -167,6 +178,21 @@ public sealed class VirtualListLayout(double estimate, double overscan)
             top += _heights[last];
         }
 
+        double limit = TopOf(last) < offset + viewport && _heights[last] > viewport ? top + overscan : 0;
+        while (last + 1 < Count && top < limit)
+        {
+            last++;
+            top += _heights[last];
+        }
+
+        double start = TopOf(first);
+        limit = start + _heights[first] > offset && _heights[first] > viewport ? start - overscan : start;
+        while (first > 0 && start > limit)
+        {
+            first--;
+            start -= _heights[first];
+        }
+
         return new RowRange(first, last);
     }
 
@@ -182,7 +208,17 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         return new RowAnchor(index, offset - TopOf(index));
     }
 
-    public double OffsetOf(RowAnchor anchor) => Count == 0 ? 0 : TopOf(Math.Min(anchor.Index, Count - 1)) + anchor.Offset;
+    /// <summary>Where the anchor is now: in a row that became shorter than its offset, that row's end.</summary>
+    public double OffsetOf(RowAnchor anchor)
+    {
+        if (Count == 0)
+        {
+            return 0;
+        }
+
+        int index = Math.Min(anchor.Index, Count - 1);
+        return TopOf(index) + Math.Min(anchor.Offset, _heights[index]);
+    }
 
     public double BottomOffset(double viewport) => Math.Max(0, Total - viewport);
 

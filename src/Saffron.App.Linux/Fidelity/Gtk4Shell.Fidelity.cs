@@ -695,6 +695,9 @@ public sealed partial class Gtk4Shell
         json.WriteNumber("framesOverBudget", sorted.Count(frame => frame > FrameBudgetMilliseconds));
         json.WriteNumber("rowsAtStart", rowsBefore);
         json.WriteNumber("rowsAtEnd", list.Source?.Count ?? 0);
+        // The row of dots is under it.
+        bool lastIsOpen = list.Source is { } rows && Enumerable.Range(0, rows.Count).TakeLast(2).Any(index => rows.RowAt(index) is AgentBlockRow { IsClosed: false });
+        json.WriteBoolean("lastRowIsOpen", lastIsOpen);
         json.WriteNumber("tailRowMeasures", tailMeasures);
         json.WriteNumber("otherRowMeasures", otherMeasures);
         json.WriteNumber("closingMeasures", closingMeasures);

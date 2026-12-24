@@ -644,7 +644,7 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _ = AskThenAsync(leave);
+        Leaving = AskThenAsync(leave);
     }
 
     /// <summary>
@@ -1350,6 +1350,9 @@ public sealed partial class AgentsViewModel : ObservableObject, IDisposable
 
     /// <summary>Raised when Try in a thread sends the user to the Workspace: the shell switches destination.</summary>
     public event EventHandler? OpensWorkspace;
+
+    /// <summary>The last question about what isn't saved, done once its answer has been acted on. For the tests to wait on.</summary>
+    internal Task Leaving { get; private set; } = Task.CompletedTask;
 
     private async Task AskThenAsync(Action leave)
     {

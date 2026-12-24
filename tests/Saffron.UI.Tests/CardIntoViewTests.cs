@@ -527,7 +527,7 @@ public sealed class CardIntoViewTests : IDisposable
         return view;
     }
 
-    private View FirstRow() => ((Layout)_list.Content).Children.OfType<ContentButton>().First(view => view.IsVisible && view.BindingContext is not null);
+    private View FirstRow() => _list.RealisedViewAt(0)!;
 
     // Keyboard focus as GTK reports it: focused, and shown (focus-visible) when it came from the keyboard.
     private ContentButton FocusFirstRow(bool shown = true) => _harness.Ui.Run(() =>

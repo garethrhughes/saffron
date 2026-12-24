@@ -20,6 +20,12 @@ public interface IVirtualListSource
     event Action<int>? Invalidated;
 
     /// <summary>
+    /// Another row took the place of the one at an index (feature 0041, D-4: a block that closed as another kind). It is measured, and
+    /// the view stays where it was in it.
+    /// </summary>
+    event Action<int>? Replaced;
+
+    /// <summary>
     /// The last row waits for the user: the list shows it whole, at the bottom, and follows its end again, even if the user
     /// had scrolled away (feature 0027).
     /// </summary>
@@ -39,6 +45,8 @@ public sealed class VirtualRows<T> : IVirtualListSource
     public event Action<int, int>? Removed;
 
     public event Action<int>? Invalidated;
+
+    public event Action<int>? Replaced;
 
     public event Action? EndRevealed;
 
@@ -81,6 +89,13 @@ public sealed class VirtualRows<T> : IVirtualListSource
 
         _rows.RemoveRange(index, count);
         Removed?.Invoke(index, count);
+    }
+
+    /// <summary>Puts <paramref name="row"/> in the place of the row at <paramref name="index"/>.</summary>
+    public void Replace(int index, T row)
+    {
+        _rows[index] = row;
+        Replaced?.Invoke(index);
     }
 
     /// <summary>Says that the row at <paramref name="index"/> must be measured again.</summary>

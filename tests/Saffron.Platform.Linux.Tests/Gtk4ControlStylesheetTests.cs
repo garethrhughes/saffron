@@ -36,7 +36,7 @@ public sealed partial class Gtk4ControlStylesheetTests
             new Gtk4TextAreaStyle("composer", PaddingVertical: 15, PaddingHorizontal: 16, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.375),
             new Gtk4TextAreaStyle("gutter-editor", PaddingVertical: 12, PaddingHorizontal: 14, InkHex: "#e6e9ec", CaretHex: "#528bfe", Selection: Selection, LineHeight: 1.7, PaddingLeft: 0),
         ],
-        ScrollBar: new Gtk4ScrollBarStyle(ThumbColour: "rgba(92, 99, 112, 0.4)", Width: 17, CornerRadius: 18),
+        ScrollBar: new Gtk4ScrollBarStyle(ThumbColour: "rgba(92, 99, 112, 0.4)", Width: 17, CornerRadius: 18, LastingRoom: 60),
         Selection: new Gtk4SelectionStyle(BackgroundHex: "#61afea", BackgroundAlpha: 0.29, InkHex: "#f0f1f3"));
 
     private static readonly Gtk4StylesheetSpec WithoutTheOptionalParts = Spec with { TextButtons = null, Fields = null, TextAreas = null, ScrollBar = null, Selection = null };
@@ -186,6 +186,16 @@ public sealed partial class Gtk4ControlStylesheetTests
         Rules.ShouldContain($"window.sf-window scrolledwindow > scrollbar.{way} > range > trough > slider {{ {across}: 17px; }}");
     }
 
+    /// <summary>Feature 0041: the bar under a wide table takes the room the table leaves for it, whatever the theme says.</summary>
+    [Fact]
+    public void A_bar_that_stays_has_exactly_the_room_the_spec_gives()
+    {
+        const string Bar = "window.sf-window scrolledwindow.sf-bar-stays > scrollbar.horizontal";
+
+        Rules.ShouldContain($"{Bar}, {Bar} > range, {Bar} > range > trough {{ margin: 0; padding: 0; min-height: 0; }}");
+        Rules.ShouldContain($"{Bar} {{ padding-top: 43px; }}");
+    }
+
     [Fact]
     public void Every_colour_in_the_stylesheet_was_supplied_by_the_spec()
     {
@@ -197,7 +207,7 @@ public sealed partial class Gtk4ControlStylesheetTests
     [Fact]
     public void Every_length_in_the_stylesheet_was_supplied_by_the_spec()
     {
-        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px", "19px", "20px", "21px", "22px", "0px"];
+        string[] supplied = ["10px", "2px", "11px", "6px", "12px", "8px", "1px", "5px", "13px", "7px", "1.5px", "9px", "14px", "4px", "3px", "15px", "16px", "17px", "18px", "19px", "20px", "21px", "22px", "0px", "43px"];
 
         Length().Matches(Css).Select(match => match.Value).Distinct().ShouldBe(supplied, ignoreOrder: true);
     }

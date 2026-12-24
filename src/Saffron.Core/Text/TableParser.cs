@@ -11,7 +11,9 @@ internal static class TableParser
 {
     public const int MostRows = 200;
     public const int MostColumns = 20;
+    // A table is measured in one go when it is first shown, which takes at most 0.14 s at both of these, with every cell styled (feature 0041's measurements).
     public const int MostCells = 1000;
+    public const int MostCharacters = 30_000;
 
     /// <summary>The columns when <paramref name="line"/> is a delimiter row (<c>|---|:-:|</c>), or null.</summary>
     public static IReadOnlyList<ColumnAlignment>? Delimiter(string line, StepCount steps)
@@ -57,6 +59,7 @@ internal static class TableParser
 
         InlineBudget budget = new();
         List<IReadOnlyList<TableCell>> read = [];
+        int characters = 0;
         for (int index = 0; index < lines.Length; index++)
         {
             if (index == 1)
@@ -64,7 +67,7 @@ internal static class TableParser
                 continue;
             }
 
-            if (Row(lines[index], columns.Count, budget, steps) is not { } row)
+            if (Row(lines[index], columns.Count, budget, steps, ref characters) is not { } row)
             {
                 return null;
             }
@@ -75,7 +78,7 @@ internal static class TableParser
         return new TextTable(columns, read[0], read[1..]);
     }
 
-    private static List<TableCell>? Row(string line, int columns, InlineBudget budget, StepCount steps)
+    private static List<TableCell>? Row(string line, int columns, InlineBudget budget, StepCount steps, ref int characters)
     {
         List<string> texts = [];
         if (Split(line, texts, columns, withCode: false, steps) > columns)
@@ -85,6 +88,12 @@ internal static class TableParser
             {
                 return null;
             }
+        }
+
+        characters += texts.Sum(text => text.Length);
+        if (characters > MostCharacters)
+        {
+            return null;
         }
 
         List<TableCell> cells = [];

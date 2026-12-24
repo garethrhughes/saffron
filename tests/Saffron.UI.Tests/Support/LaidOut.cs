@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Windowing;
 
 namespace Saffron.UI.Tests.Support;
 
@@ -14,14 +15,58 @@ internal static class LaidOut
     public const double CharacterWidth = 7;
     public const double LineHeight = 16;
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Layout, List<View>> Orders = [];
+
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
     /// <param name="focused">Told of each element that asks for the keyboard's focus.</param>
-    public static void Attach(View root, Action<VisualElement>? focused = null)
+    /// <param name="lineHeights">What the platform says of the lines of a label at a width (<see cref="LineHeightsRequest"/>); none where it can't say.</param>
+    public static void Attach(View root, Action<VisualElement>? focused = null, Func<Label, double, IReadOnlyList<double>>? lineHeights = null)
+    {
+        lock (Attaching)
+        {
+            AttachAll(root, focused, lineHeights);
+        }
+    }
+
+    /// <summary>
+    /// Tells <paramref name="element"/> of its platform. An entry that gets one listens to the application's theme, whose list of listeners is not made for more
+    /// than one thread, and the test classes, which run side by side, share one application (<see cref="PopoverHeightTests.Prepare"/>).
+    /// </summary>
+    public static void Attach(VisualElement element, IViewHandler platform)
+    {
+        lock (Attaching)
+        {
+            element.Handler = platform;
+        }
+    }
+
+    private static readonly Lock Attaching = new();
+
+    private static void AttachAll(View root, Action<VisualElement>? focused, Func<Label, double, IReadOnlyList<double>>? lineHeights)
     {
         foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
         {
-            element.Handler ??= new StandInHandler { Focused = focused };
+            element.Handler ??= new StandInHandler { Focused = focused, LineHeights = lineHeights };
         }
+    }
+
+    /// <summary>How often <paramref name="view"/> has told its platform that it is to be measured again.</summary>
+    public static int MeasuresAsked(View view) => ((StandInHandler)view.Handler!).MeasuresAsked;
+
+    /// <summary>The views of <paramref name="layout"/> in the order a platform has them: as they were added, but for those that asked for another place.</summary>
+    public static IReadOnlyList<View> ReadOrder(Layout layout)
+    {
+        List<View> order = Orders.GetOrCreateValue(layout);
+        order.RemoveAll(view => !layout.Children.Contains(view));
+        order.AddRange(layout.Children.OfType<View>().Except(order).ToArray());
+        return order;
+    }
+
+    private static void Put(View view, View? next)
+    {
+        List<View> order = (List<View>)ReadOrder((Layout)view.Parent);
+        order.Remove(view);
+        order.Insert(next is null ? order.Count : order.IndexOf(next), view);
     }
 
     /// <summary>The right edge of <paramref name="element"/> in <paramref name="root"/>'s space, from the frames the layout gave.</summary>
@@ -40,6 +85,10 @@ internal static class LaidOut
     {
         public Action<VisualElement>? Focused { get; init; }
 
+        public Func<Label, double, IReadOnlyList<double>>? LineHeights { get; init; }
+
+        public int MeasuresAsked { get; private set; }
+
         public bool HasContainer { get; set; }
 
         public object? ContainerView => null;
@@ -55,19 +104,26 @@ internal static class LaidOut
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
             ICrossPlatformLayout layout => layout.CrossPlatformMeasure(widthConstraint, heightConstraint),
-            Label { LineBreakMode: LineBreakMode.WordWrap } label => Wrapped(label, widthConstraint),
-            Label label => new Size((label.Text?.Length ?? 0) * CharacterWidth, LineHeight),
+            Label { LineBreakMode: LineBreakMode.WordWrap or LineBreakMode.CharacterWrap } label => Wrapped(label, widthConstraint),
+            Label label => Lines(label),
             IView view => new Size(Math.Max(0, view.Width), Math.Max(0, view.Height)),
             _ => Size.Zero,
         };
 
+        private static Size Lines(Label label)
+        {
+            string text = label.FormattedText is { } formatted ? string.Concat(formatted.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
+            string[] lines = text.Split('\n');
+            return new Size(lines.Max(line => line.Length) * CharacterWidth, lines.Length * LineHeight);
+        }
+
         // A label that wraps takes as many lines as its text needs at the width it is given.
         private static Size Wrapped(Label label, double widthConstraint)
         {
-            double wide = (label.Text?.Length ?? 0) * CharacterWidth;
+            (double wide, double high) = Lines(label);
             if (double.IsInfinity(widthConstraint) || widthConstraint <= 0 || wide <= widthConstraint)
             {
-                return new Size(wide, LineHeight);
+                return new Size(wide, high);
             }
 
             return new Size(widthConstraint, Math.Ceiling(wide / widthConstraint) * LineHeight);
@@ -91,6 +147,27 @@ internal static class LaidOut
 
         public void Invoke(string command, object? args = null)
         {
+            // A view added to a layout that has a handler gets one, as a platform's layout handler gives it.
+            if (args is Microsoft.Maui.Handlers.LayoutHandlerUpdate { View: View added })
+            {
+                Attach(added, Focused, LineHeights);
+            }
+
+            if (command == nameof(IView.InvalidateMeasure))
+            {
+                MeasuresAsked++;
+            }
+
+            if (command == LineHeightsRequest.Command && args is LineHeightsRequest lines)
+            {
+                lines.Heights = LineHeights?.Invoke((Label)VirtualView!, lines.Width);
+            }
+
+            if (command == SiblingOrder.Command && args is SiblingOrder place)
+            {
+                Put((View)VirtualView!, (View?)place.Next);
+            }
+
             // A focus request waits for an answer: the stand-in takes the focus.
             if (args is FocusRequest request)
             {

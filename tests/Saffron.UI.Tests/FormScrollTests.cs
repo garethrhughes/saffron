@@ -29,7 +29,6 @@ public sealed class FormScrollTests
     {
         public Opened()
         {
-            ManualDispatch.Install();
             ManualDispatch.Begin();
             Ui = new FormScroll();
             Ui.ScrollToRequested += (_, asked) => Asked.Add(asked.ScrollY);

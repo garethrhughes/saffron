@@ -1,0 +1,94 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>
+/// A reply's table with what is round it: it scrolls sideways in itself when it is wider than the thread, and is one keyboard stop, named with
+/// its columns and rows. Left and Right scroll a wide one, and Ctrl+C copies its source, so that a keyboard user can take its text out too.
+/// </summary>
+internal sealed class ReplyTableFrame : Border
+{
+    private const int LongestName = 200;
+
+    private readonly ReplyTable _table = new();
+    private readonly Scroller _scroller;
+    private AgentBlockRow? _row;
+
+    public ReplyTableFrame()
+    {
+        _scroller = new Scroller(this) { Orientation = ScrollOrientation.Horizontal, StyleClass = [ControlClasses.NoStop], Content = _table };
+        StrokeThickness = 0;
+        Content = _scroller;
+        AutomationProperties.SetIsInAccessibleTree(this, true);
+        KeyboardStop.SetIsRead(this, true);
+        KeyboardStop.SetKeys(this, HandleKey);
+    }
+
+    internal ReplyTable Table => _table;
+
+    public void Show(AgentBlockRow? row)
+    {
+        _row = row?.Block?.Table is null ? null : row;
+        _table.Show(_row?.Block!.Table, _row?.TableLayout);
+        SemanticProperties.SetDescription(this, _row is null ? string.Empty : NameOf(_row.Block!.Table!));
+        if (_scroller.ScrollX > 0)
+        {
+            _ = _scroller.ScrollToAsync(0, 0, false);
+        }
+    }
+
+    public void ShowPart(double top, double bottom) => _table.ShowPart(top, bottom);
+
+    /// <summary>"Table, 2 columns, 3 rows: State, What it means".</summary>
+    internal static string NameOf(TextTable table)
+    {
+        string names = string.Join(", ", table.Header.Select(cell => ReplyText.Plain(cell.Spans)).Where(name => name.Length > 0));
+        string name = $"Table, {Count(table.Columns.Count, "column")}, {Count(table.Rows.Count, "row")}{(names.Length > 0 ? ": " + names : string.Empty)}";
+        return Cut(name);
+
+        static string Count(int count, string what) => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{count} {what}{(count == 1 ? string.Empty : "s")}");
+    }
+
+    /// <summary>What a screen reader is told once for a table and once for every cell is never longer than this.</summary>
+    internal static string Cut(string name) => name.Length <= LongestName ? name : string.Concat(name.AsSpan(0, LongestName - 1), "…");
+
+    private bool HandleKey(KeyChord chord)
+    {
+        if (chord == KeyboardStop.Copy && _row is { CopyText: { } copy, Block: { } block })
+        {
+            copy(string.Concat(block.Spans.Select(span => span.Text)));
+            return true;
+        }
+
+        if (chord.Modifiers != KeyModifiers.None || chord.Key is not (KeyboardStop.Left or KeyboardStop.Right) || _row?.TableLayout is not { IsWide: true } layout)
+        {
+            return false;
+        }
+
+        double step = chord.Key == KeyboardStop.Left ? -Metrics.ReplyTable.SidewaysStep : Metrics.ReplyTable.SidewaysStep;
+        _ = _scroller.ScrollToAsync(Math.Clamp(_scroller.ScrollX + step, 0, layout.Width - layout.Room), 0, false);
+        return true;
+    }
+
+    /// <summary>The backend measures a scroll view without what it holds: this one is as high as its table, and leaves its bar room under a wide one.</summary>
+    private sealed class Scroller(ReplyTableFrame frame) : ScrollView
+    {
+        protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+        {
+            if (frame._row is not { } row || double.IsInfinity(widthConstraint))
+            {
+                return base.MeasureOverride(widthConstraint, heightConstraint);
+            }
+
+            row.TableLayout = frame._table.Fit(widthConstraint);
+            _ = base.MeasureOverride(widthConstraint, heightConstraint);
+            return new Size(widthConstraint, row.TableLayout is { } layout ? layout.Height + (layout.IsWide ? Metrics.ReplyTable.BarRoom : 0) : 0);
+        }
+    }
+}

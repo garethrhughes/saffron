@@ -892,7 +892,13 @@ public sealed class ConnectionsPageTests : IDisposable
         Press(_page.OpenAddCommand);
         _ui.Post(() => (_page.Add.Name, _page.Add.Command) = ("mail", "/usr/bin/mail-mcp"));
 
-        await Task.WhenAll(PressAsync(_page.Add.SaveCommand), PressAsync(_page.Add.SaveCommand));
+        // The engine answers once both presses are made: a form that was added is empty, and a press of it then is another matter.
+        TaskCompletionSource<ConnectionChange> held = HoldAnswer();
+        Task first = PressAsync(_page.Add.SaveCommand);
+        await UntilAskedAsync();
+        Task second = PressAsync(_page.Add.SaveCommand);
+        held.SetResult(ConnectionChange.Done);
+        await Task.WhenAll(first, second);
 
         _settings.Calls.ShouldBe(["add v0 mail /usr/bin/mail-mcp []"]);
         _ui.Run(() => (_page.Problem, _page.IsAdding)).ShouldBe((string.Empty, false));

@@ -70,7 +70,8 @@ public sealed record Gtk4TextAreaStyle(
     double? PaddingLeft = null);
 
 /// <summary>The scroll bar of everything that scrolls in the window: a thumb of one colour, a CSS colour, and no track.</summary>
-public sealed record Gtk4ScrollBarStyle(string ThumbColour, double Width, double CornerRadius);
+/// <param name="LastingRoom">The room of a bar that is always there, under what it scrolls: its thumb is at the bottom of it.</param>
+public sealed record Gtk4ScrollBarStyle(string ThumbColour, double Width, double CornerRadius, double LastingRoom);
 
 /// <summary>
 /// Everything the stylesheet draws, handed over by the head from the generated tokens and <c>Metrics</c>, so
@@ -113,6 +114,9 @@ public static class Gtk4Stylesheet
 
     /// <summary>On the window when the app draws its own frame.</summary>
     public const string WindowClass = "sf-window";
+
+    /// <summary>On a scroller whose bar is always there and has room of its own.</summary>
+    public const string LastingBarClass = "sf-bar-stays";
 
     // Above the backend's per-widget providers (application priority), so these rules win.
     public const uint Priority = Gtk.Constants.STYLE_PROVIDER_PRIORITY_APPLICATION + 50;
@@ -268,6 +272,11 @@ public static class Gtk4Stylesheet
         css.Append(invariant, $"{scrollBar} {Slider} {{ margin: 0; border: none; border-radius: {bar.CornerRadius}px; background-image: none; background-color: {bar.ThumbColour}; box-shadow: none; }}\n");
         css.Append(invariant, $"{scrollBar}.vertical {Slider} {{ min-width: {bar.Width}px; }}\n");
         css.Append(invariant, $"{scrollBar}.horizontal {Slider} {{ min-height: {bar.Width}px; }}\n");
+
+        // The theme has its own idea of the room round a bar, and the table is given exactly this much.
+        string lasting = $"window.{WindowClass} scrolledwindow.{LastingBarClass} > scrollbar.horizontal";
+        css.Append(invariant, $"{lasting}, {lasting} > range, {lasting} > range > trough {{ margin: 0; padding: 0; min-height: 0; }}\n");
+        css.Append(invariant, $"{lasting} {{ padding-top: {bar.LastingRoom - bar.Width}px; }}\n");
     }
 
     /// <summary>

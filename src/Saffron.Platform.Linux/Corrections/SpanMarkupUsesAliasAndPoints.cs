@@ -10,13 +10,13 @@ namespace Saffron.Platform.Linux.Corrections;
 public sealed record PangoFont(string Family, int Weight);
 
 /// <summary>One run of a formatted label, in MAUI's units (pixels).</summary>
-public sealed record SpanText(string Text, string? ColorHex = null, string? FontAlias = null, bool Bold = false, double? FontSize = null, double CharacterSpacing = 0, bool Italic = false);
+public sealed record SpanText(string Text, string? ColorHex = null, string? FontAlias = null, bool Bold = false, double? FontSize = null, double CharacterSpacing = 0, bool Italic = false, bool Strikethrough = false);
 
 /// <summary>
 /// Backend gap 7: the stock markup for <c>FormattedText</c> passes the MAUI font alias as
 /// <c>font_family</c> (Pango does not know it, so the span falls back to the default face), writes the size
 /// and letter spacing in points where MAUI means pixels (a 12.5 px span is drawn at 16.7 px), and can only
-/// say <c>weight="bold"</c>, never italic. This replaces the markup with the real family name, a numeric weight, and sizes
+/// say <c>weight="bold"</c>, never italic or struck through. This replaces the markup with the real family name, a numeric weight, and sizes
 /// converted to Pango units. Delete when the backend's <c>BuildPangoMarkup</c> is right.
 /// </summary>
 public static class SpanMarkupUsesAliasAndPoints
@@ -74,6 +74,11 @@ public static class SpanMarkupUsesAliasAndPoints
             attributes.Append(" style=\"italic\"");
         }
 
+        if (span.Strikethrough)
+        {
+            attributes.Append(" strikethrough=\"true\"");
+        }
+
         if (span.FontSize is > 0)
         {
             attributes.Append(CultureInfo.InvariantCulture, $" size=\"{ToPangoUnits(span.FontSize.Value)}\"");
@@ -94,7 +99,8 @@ public static class SpanMarkupUsesAliasAndPoints
         span.FontAttributes.HasFlag(FontAttributes.Bold),
         span.IsSet(Span.FontSizeProperty) ? span.FontSize : null,
         span.CharacterSpacing,
-        span.FontAttributes.HasFlag(FontAttributes.Italic));
+        span.FontAttributes.HasFlag(FontAttributes.Italic),
+        span.TextDecorations.HasFlag(Microsoft.Maui.TextDecorations.Strikethrough));
 
     private static string ToHex(Color color) => string.Create(
         CultureInfo.InvariantCulture,
