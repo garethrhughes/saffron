@@ -167,10 +167,15 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         TextAreas:
         [
             new Gtk4TextAreaStyle(
-                ControlClasses.ComposerInput,
-                Metrics.Composer.InputInsetVertical, Metrics.Composer.InputInsetHorizontal,
+                ControlClasses.ReplyInput,
+                Metrics.Composer.ReplyInputInsetVertical, Metrics.Composer.InputInsetHorizontal,
                 InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
-                LineHeight: Factor(TextStyles.ComposerInputLineHeight)),
+                LineHeight: Factor(TextStyles.ReplyInputLineHeight)),
+            new Gtk4TextAreaStyle(
+                ControlClasses.NewThreadInput,
+                Metrics.Composer.NewThreadInputInsetVertical, Metrics.Composer.InputInsetHorizontal,
+                InkHex: Hex(palette.TitleInk), CaretHex: Hex(palette.Accent), Selection(palette),
+                LineHeight: Factor(TextStyles.NewThreadInputLineHeight)),
             new Gtk4TextAreaStyle(
                 ControlClasses.DefinitionEditor,
                 Metrics.Agents.EditorPaddingVertical, Metrics.Agents.EditorPaddingHorizontal,

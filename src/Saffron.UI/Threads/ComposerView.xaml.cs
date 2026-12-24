@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.Contracts.Input;
+using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Threads;
@@ -15,9 +16,6 @@ public sealed partial class ComposerView : ContentView
     private const double FullTurn = 360;
 
     private ComposerViewModel? _composer;
-
-    /// <summary>The placeholder sits where the text view's own inset puts the first character.</summary>
-    public static readonly Thickness PlaceholderInset = new(Metrics.Composer.InputInsetHorizontal, Metrics.Composer.InputInsetVertical);
 
     private const string NewThreadInputId = "textarea:#nt-task";
     private const string ReplyInputId = "input:#dr-msg";
@@ -36,28 +34,29 @@ public sealed partial class ComposerView : ContentView
 
     /// <summary>
     /// The input's natural height changed (the platform measures it: a multi-line paste is laid out late on
-    /// GTK). The input's scroll view takes that height between the form's minimum and the six-line maximum.
+    /// GTK). The input's scroll view takes that height between the form's minimum and its six lines.
     /// Returns true when everything fits, so the platform shows the text from the top.
     /// </summary>
     public static bool ApplyNaturalHeight(BindableObject editor, double natural)
     {
-        if (editor is not Editor { Parent.Parent: ScrollView scroll, BindingContext: ComposerViewModel composer })
+        if (editor is not Editor { Parent: ScrollView scroll, BindingContext: ComposerViewModel composer })
         {
             return true;
         }
 
-        double height = Math.Clamp(natural, MinimumInputHeight(composer.Form), Metrics.Composer.InputMaxHeight);
+        double most = MaximumInputHeight(composer.Form);
+        double height = Math.Clamp(natural, MinimumInputHeight(composer.Form), most);
         if (Math.Abs(scroll.HeightRequest - height) > double.Epsilon)
         {
             scroll.HeightRequest = height;
         }
 
-        return natural <= Metrics.Composer.InputMaxHeight;
+        return natural <= most;
     }
 
     /// <summary>The drawn button of the chip <paramref name="id"/>, when it has a choice: where its list is anchored.</summary>
-    public Controls.ContentButton? ChipButton(string id) =>
-        ChipRow.Children.OfType<Controls.ContentButton>().FirstOrDefault(button => button.BindingContext is ComposerChipView chip && chip.Id == id);
+    public ContentButton? ChipButton(string id) =>
+        ChipRow.Children.OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ComposerChipView chip && chip.Id == id);
 
     /// <summary>Puts keyboard focus in the input: where Escape in the Changes panel sends it (feature 0005, section 10.4).</summary>
     public bool FocusInput() => Input.Focus();
@@ -67,6 +66,10 @@ public sealed partial class ComposerView : ContentView
 
     public static double MinimumInputHeight(ComposerForm form) =>
         form == ComposerForm.NewThread ? Metrics.Composer.NewThreadInputMinHeight : Metrics.Composer.ReplyInputMinHeight;
+
+    /// <summary>Six lines of the form's text.</summary>
+    public static double MaximumInputHeight(ComposerForm form) =>
+        form == ComposerForm.NewThread ? Metrics.Composer.NewThreadInputMaxHeight : Metrics.Composer.ReplyInputMaxHeight;
 
     protected override void OnBindingContextChanged()
     {
@@ -89,6 +92,10 @@ public sealed partial class ComposerView : ContentView
         bool isNew = composer.IsNewThreadForm;
         Box.Padding = isNew ? Metrics.Composer.NewThreadPadding : Metrics.Composer.ReplyPadding;
         Rows.RowSpacing = isNew ? Metrics.Composer.NewThreadGap : Metrics.Composer.Gap;
+        ControlClasses.SetClass(Input, isNew ? ControlClasses.NewThreadInput : ControlClasses.ReplyInput);
+
+        // The placeholder sits where the text view's own inset puts the first character.
+        Placeholder.Margin = new Thickness(Metrics.Composer.InputInsetHorizontal, isNew ? Metrics.Composer.NewThreadInputInsetVertical : Metrics.Composer.ReplyInputInsetVertical);
         InputScroll.HeightRequest = MinimumInputHeight(composer.Form);
         DesignId.SetId(InputScroll, isNew ? NewThreadInputId : ReplyInputId);
         Spin(composer.ShowsSpinner);

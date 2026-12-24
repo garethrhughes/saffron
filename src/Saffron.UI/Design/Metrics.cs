@@ -495,12 +495,19 @@ public static class Metrics
         public const double NewThreadOuterGap = 8;
         public const double UnderRowPaddingHorizontal = 4;
 
-        /// <summary>The reply form's input is one line of 14px text, 22.5 in the frame, and grows to six lines (spike S6).</summary>
+        /// <summary>
+        /// The reply form's input is one line of 14px text, 22.5 in the frame, and grows to six lines (spike S6): an <c>input</c> with the
+        /// frame's own line height, 1.45, and 1px above and below.
+        /// </summary>
         public const double ReplyInputMinHeight = 22.5;
-        public const double InputMaxHeight = 123.8;
+        public const double ReplyInputMaxHeight = 123.8;
+        public const double ReplyInputInsetVertical = 1;
 
-        /// <summary>The text view's own inset, which the frame's textarea has as its 2px padding.</summary>
-        public const double InputInsetVertical = 2;
+        /// <summary>The new-thread form's input at six lines: the frame's <c>textarea</c>, with a line height of 1.6 and its 2px padding.</summary>
+        public const double NewThreadInputMaxHeight = 138.4;
+        public const double NewThreadInputInsetVertical = 2;
+
+        /// <summary>The text view's own inset at the sides, which both of the frames' inputs have as padding.</summary>
         public const double InputInsetHorizontal = 2;
 
         /// <summary>PLACEHOLDER: the scroll bar the input shows at its maximum height is not drawn in any frame.</summary>

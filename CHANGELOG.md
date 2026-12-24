@@ -85,6 +85,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Fixed
 
 - **Saffron no longer closes when it can't watch your connections file.** If the system's limit on watched files was used up, or `.saffron` couldn't be read, the whole app ended. Saffron now goes on, tries again every 30 seconds, and reads the file itself at each turn and call.
+- **The message box grows as you type.** On Linux it stayed one line high, or three for a new thread, and hid the line you were on. It now grows to six lines, then scrolls. Cancelling a change to a connection's arguments, or anything else that replaces a box's text, no longer hangs Saffron.
 - **A screen reader gets a button's name as it is now.** On Linux, a button's description stayed as it was when the button was made, so it could be empty or out of date. The row at the foot of the side panel now also says that you are connected, not by colour alone.
 - **No tooltip over a card's words.** Resting the pointer on an approval card, a box or a row no longer covers it with a tooltip that repeats its name. A tooltip that says more, such as a cut command's whole text, still shows. Screen readers get the same names.
 - **A message to a waiting step gives it its round.** In a workflow loop, a message sent when a step had not begun, or had failed before its agent got the round, went to an agent that keeps its session without that round's values. They now go first, then your words, as with Retry.

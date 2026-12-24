@@ -82,9 +82,29 @@ public sealed class WholePixelEntryHandler : EntryHandler
     }
 }
 
-/// <summary>The stock editor, kept on whole pixels (<see cref="TextFieldRepaintsTooLittle"/>).</summary>
+/// <summary>
+/// The stock editor, kept on whole pixels (<see cref="TextFieldRepaintsTooLittle"/>), and its text replaced in one step
+/// (<see cref="EditorReportsAPassingEmptyText"/>): both here because a handler can only be subclassed once.
+/// </summary>
 public sealed class WholePixelEditorHandler : EditorHandler
 {
+    /// <summary>Null while the handler has no text view.</summary>
+    internal EditorTextInOneStep? TextInOneStep { get; private set; }
+
+    protected override void ConnectHandler(Gtk.TextView platformView)
+    {
+        // Before the backend listens, so that it is not told what this keeps back.
+        TextInOneStep = platformView.GetBuffer() is { } buffer ? new EditorTextInOneStep(buffer) : null;
+        base.ConnectHandler(platformView);
+    }
+
+    protected override void DisconnectHandler(Gtk.TextView platformView)
+    {
+        base.DisconnectHandler(platformView);
+        TextInOneStep?.Dispose();
+        TextInOneStep = null;
+    }
+
     public override void PlatformArrange(Rect rect)
     {
         base.PlatformArrange(rect);
