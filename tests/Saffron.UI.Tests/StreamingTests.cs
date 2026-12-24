@@ -233,6 +233,39 @@ public sealed class StreamingTests : IDisposable
         thread.Rows[^1].ShouldBeOfType<InterruptedRow>();
     }
 
+    /// <summary>Every message after a tool call has no model line, so it has no row until its first block opens.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_message_with_no_row_yet_shows_the_text_it_completes_with(bool interrupted)
+    {
+        ThreadViewModel thread = Streaming();
+
+        thread.Apply(Batch(
+            new ItemsAppended([new ToolCallItem(3, "Read", ToolKind.File, "a.txt", ToolCallStatus.Running, null)]),
+            new ItemReplaced(new AgentMessageItem(2, [Paragraph("All"), Paragraph("of it")], IsStreaming: false, interrupted))));
+
+        thread.Rows.Rows.Select(row => row.GetType()).ShouldBe(
+            [typeof(UserMessageRow), typeof(AgentBlockRow), typeof(AgentBlockRow), .. interrupted ? [typeof(InterruptedRow)] : Type.EmptyTypes, typeof(ToolCallRow)]);
+    }
+
+    [Fact]
+    public void A_message_with_no_row_yet_that_is_replaced_while_it_streams_goes_on()
+    {
+        ThreadViewModel thread = Streaming();
+        TextBlock open = new(TextBlockKind.Paragraph, [new TextSpan("Hel")], IsClosed: false);
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [open], IsStreaming: true, WasInterrupted: false))));
+        thread.Apply(Batch(new TailTextAppended(2, 0, "lo")));
+
+        thread.Rows.Rows.OfType<AgentBlockRow>().ShouldHaveSingleItem().TailText.ShouldBe("Hello");
+        thread.Rows[^1].ShouldBeOfType<WritingRow>();
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("Hello")], IsStreaming: false, WasInterrupted: false))));
+
+        thread.Rows.Rows.Select(row => row.GetType()).ShouldBe([typeof(UserMessageRow), typeof(AgentBlockRow)]);
+    }
+
     [Fact]
     public void The_dots_sit_twelve_pixels_under_the_text_of_the_block_above()
     {

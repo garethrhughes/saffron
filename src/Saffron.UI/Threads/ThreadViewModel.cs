@@ -1488,6 +1488,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int last = Rows.LastIndexOf(row => row.Seq == item.Seq);
         if (last < 0)
         {
+            // A message has no row until its first block opens, unless it has a model line. Its value can come before that: the
+            // whole of a message that never streamed. Any other item without a row is in a page that isn't loaded.
+            if (item is AgentMessageItem)
+            {
+                InsertRows(IndexAfter(item.Seq), [.. RowsFor(item)]);
+            }
+
             return;
         }
 

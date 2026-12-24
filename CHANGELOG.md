@@ -85,6 +85,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A reply no longer goes missing until you reopen the thread.** After a tool call, an agent's message whose text came all at once, not bit by bit, was kept but not shown. It now appears at once.
 - **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.
 - **Saffron no longer closes when it can't watch your connections file.** If the system's limit on watched files was used up, or `.saffron` couldn't be read, the whole app ended. Saffron now goes on, tries again every 30 seconds, and reads the file itself at each turn and call.
 - **Selected text and scroll bars no longer take the desktop theme's colours.** On Breeze, selected text was pale blue behind grey and could hardly be read, and scroll bars were light or an 18 px blue block. Both are Saffron's own now, in every theme.
