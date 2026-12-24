@@ -291,6 +291,7 @@ public sealed class VirtualList : ScrollView
             old.Inserted -= OnInserted;
             old.Removed -= OnRemoved;
             old.Invalidated -= OnInvalidated;
+            old.Replaced -= OnReplaced;
             old.EndRevealed -= OnEndRevealed;
         }
 
@@ -300,6 +301,7 @@ public sealed class VirtualList : ScrollView
             now.Inserted += OnInserted;
             now.Removed += OnRemoved;
             now.Invalidated += OnInvalidated;
+            now.Replaced += OnReplaced;
             now.EndRevealed += OnEndRevealed;
         }
 
@@ -392,6 +394,20 @@ public sealed class VirtualList : ScrollView
         _layout.Invalidate(index);
         TakeKnownHeights(index, 1);
         Refresh();
+    }
+
+    /// <summary>
+    /// The row keeps its place and its height until the new one is measured, so the view's place is found as if the row itself had
+    /// changed. The old row's view goes when the rows out of range do.
+    /// </summary>
+    private void OnReplaced(int index)
+    {
+        if (_pinned is not null && _pinnedIndex == index)
+        {
+            _pinned = null;
+        }
+
+        OnInvalidated(index);
     }
 
     /// <summary>Gives the layout the heights <see cref="RowHeight"/> knows for <paramref name="count"/> rows from <paramref name="first"/>.</summary>

@@ -541,8 +541,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     {
                         // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
                         // one kind, so the row is replaced.
-                        Rows.RemoveRange(closedIndex, 1);
-                        InsertRows(closedIndex, [new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block)]);
+                        Rows.Replace(closedIndex, new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block));
+                        if (closedIndex + 1 < Rows.Count && Rows[closedIndex + 1] is WritingRow dots)
+                        {
+                            dots.GapAbove = TranscriptRowTemplate.GapUnder(closed.Block.Kind);
+                        }
                     }
                     else if (closedRow.Close(closed.Block))
                     {
@@ -1489,8 +1492,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         if (last < 0)
         {
             // A message has no row until its first block opens, unless it has a model line. Its value can come before that: the
-            // whole of a message that never streamed. Any other item without a row is in a page that isn't loaded.
-            if (item is AgentMessageItem)
+            // whole of a message that never streamed. Any other item without a row is in a page that isn't loaded, and so is one older
+            // than the rows here.
+            if (item is AgentMessageItem && !(HasOlder && item.Seq < _oldestLoadedSeq))
             {
                 InsertRows(IndexAfter(item.Seq), [.. RowsFor(item)]);
             }

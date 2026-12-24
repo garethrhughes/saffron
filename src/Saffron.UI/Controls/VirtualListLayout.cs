@@ -182,7 +182,17 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         return new RowAnchor(index, offset - TopOf(index));
     }
 
-    public double OffsetOf(RowAnchor anchor) => Count == 0 ? 0 : TopOf(Math.Min(anchor.Index, Count - 1)) + anchor.Offset;
+    /// <summary>Where the anchor is now: in a row that became shorter than its offset, that row's end.</summary>
+    public double OffsetOf(RowAnchor anchor)
+    {
+        if (Count == 0)
+        {
+            return 0;
+        }
+
+        int index = Math.Min(anchor.Index, Count - 1);
+        return TopOf(index) + Math.Min(anchor.Offset, _heights[index]);
+    }
 
     public double BottomOffset(double viewport) => Math.Max(0, Total - viewport);
 
