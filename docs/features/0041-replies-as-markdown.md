@@ -1,7 +1,7 @@
 # 0041 — Replies drawn as Markdown
 
 **Date:** 2026-12-25
-**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below). Stream A is being built.
+**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is being built.
 **Source:** Issue #87; the owner, 2026-12-24.
 **Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md) · **Privacy:** PIA [0008](../privacy/0008-links-in-replies.md) · **Risk:** R-096
 **Builds on:** feature 0001, section 6.5 (the subset, the splitter), feature 0033 (the virtual list), feature 0036 (the link opener)
@@ -46,7 +46,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   fence's info word is carried whole.
 - **AC-3a** Hidden characters: in code, link text, titles and info words all are replaced, as `HiddenCharacters.Replace` does, line breaks
   and tabs kept. In prose controls, bidirectional controls and tag characters are; joiners that emoji and some scripts need stay. An
-  entity that would give one stays as its source.
+  entity that would give one stays as its source. The prose rule holds for a block still streaming too, and for text shown as its source
+  under AC-4 and AC-7.
 - **AC-4** Time and memory grow linearly with the text. Inputs made to be bad (100,000 of `[`, `*`, `_`, `>`, `` ` ``, `|`, or nested
   lists, or a quote, list or table left open to the end) finish within a fixed count of steps for each character, counted and not timed
   (ADR 0056), over the whole stream cut into single characters. Nothing recurses by the input's depth. A block that can't be parsed is
@@ -59,7 +60,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   bidirectional or invisible character, no `@` in the host part, no `%` in the host, and at most 2,048 characters, as written and as
   canonical. Entities are decoded before the check. Any other link shows its text and its address as text. The rule is one function.
 - **AC-7** A table of more than 200 rows, 20 columns or 1,000 cells is shown as its source, as code; so is a block of more than 200 links
-  or 2,000 spans, as text. The numbers may change by measuring.
+  or 2,000 spans, as text. The numbers may go down by measuring; one that goes up has its
+  measurement here.
 - **AC-8** Messages stored before this are drawn the new way, with no migration.
 
 ### B, the view
@@ -83,7 +85,7 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   - Open in browser, Copy address and Cancel. Cancel has the focus.
 - **AC-12** When the link's text looks like an address (it has `http://`, `https://` or `www.`, or a dotted name at its end or before `/` or
   `:`) and its host, compared in ASCII, is another one, the dialog says so.
-- **AC-13** Only the exact string the dialog showed is opened, by an opener of its own (an interface in Contracts, a class in the platform's
+- **AC-13** (The inventory's row for the browser gets the file and test that hold this.) Only the exact string the dialog showed is opened, by an opener of its own (an interface in Contracts, a class in the platform's
   `Links` folder), which refuses a string that isn't its own canonical form. `Gtk4LinkOpener`, its rule and its tests stay as they are.
   Architecture tests: `Gtk.UriLauncher` only in that folder; only the dialog calls the new opener. It logs opened, failed or refused, and
   never the address; a canary address holds it. Nothing in a reply is opened, looked up or fetched without the press.

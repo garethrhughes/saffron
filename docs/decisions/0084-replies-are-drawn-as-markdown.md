@@ -12,7 +12,8 @@
 2. **Only a reply is drawn as Markdown.** The user's own messages, tool input and output, approval cards and returned values keep
    their exact text: what a user is asked to approve is never dressed up.
 3. **A link opens only on the user's press, and only after its whole real address was shown.** Only `http` and `https`. A reply is text
-   from outside: its link text can lie, and its address can carry the user's data to a stranger.
+   from outside: its link text can lie, and its address can carry the user's data to a stranger
+   (R-096, PIA [0008](../privacy/0008-links-in-replies.md)).
 4. **Nothing is fetched to draw a reply.** An image is shown as its text and address, as a link.
 5. **HTML is text.**
 
