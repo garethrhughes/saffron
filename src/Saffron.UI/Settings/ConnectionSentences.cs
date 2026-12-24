@@ -194,8 +194,19 @@ public static class ConnectionSentences
     public const string WordGone = "gone";
     public const string ShowNow = "Show what it says now";
 
-    public static string WithheldText(int changes) =>
-        (changes < 2 ? "This is new since you last looked." : string.Create(CultureInfo.CurrentCulture, $"This has changed {changes:N0} times since you last looked.")) + " See what it says now before you answer.";
+    /// <param name="wasShown">The user could answer an earlier question of this file, since the page was opened.</param>
+    public static string WithheldText(int changes, bool wasShown)
+    {
+        string said = (wasShown, changes) switch
+        {
+            (true, < 2) => "This is new since you last looked.",
+            (true, _) => string.Create(CultureInfo.CurrentCulture, $"This has changed {changes:N0} times since you last looked."),
+            (false, < 2) => "This hasn't been shown since you opened the page.",
+            (false, 2) => "This hasn't been shown since you opened the page, and has changed once meanwhile.",
+            _ => string.Create(CultureInfo.CurrentCulture, $"This hasn't been shown since you opened the page, and has changed {changes - 1:N0} times meanwhile."),
+        };
+        return said + " See what it says now before you answer.";
+    }
 
     // DQ-336: a project's file that has its answer, can't be used, or is gone.
     public const string InUse = "In use";

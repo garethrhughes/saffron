@@ -572,6 +572,101 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         _ui.Run(() => (_page.ShowsNone, _page.NoneTitle, _page.NoneText)).ShouldBe((true, title, text));
     }
 
+    /// <summary>What is drawn stays drawn while the page is away: another project's question would take its place under a press (infosec L-2).</summary>
+    [Fact]
+    public async Task Come_back_to_with_a_question_still_drawn_the_page_opens_no_other_projects()
+    {
+        await ShowAsync(With(Waiting()));
+        _ui.Post(_page.Hide);
+        _settings.Publish(With(Waiting(Asked("d9"), id: "p2", name: "zoo")));
+
+        _ui.Post(_page.Show);
+
+        await _ui.Until(() => _page.Groups[^1].ProjectId == "p2" && _page.Groups.Count == 2);
+        ConnectionFileViewModel file = File;
+        (file.ProjectId, file.State, file.CanAccept).ShouldBe(("p1", "Gone", false));
+        _ui.Run(() => _page.Groups[1].FileRows[0].AccessibleName).ShouldBe("Connections file of the project zoo, Needs your answer");
+        _said.ShouldBe(["Connections file of the project website: Gone"]);
+    }
+
+    [Fact]
+    public async Task Come_back_to_with_a_connection_still_drawn_that_went_the_page_opens_no_question()
+    {
+        await ShowAsync(FakeConnectionSettings.State(Row(Mine)));
+        _ui.Post(_page.Hide);
+        _settings.Publish(With(Waiting()));
+
+        _ui.Post(_page.Show);
+
+        await _ui.Until(() => _page.Groups.Count == 2);
+        _ui.Run(() => (_page.ShowsNone, _page.File)).ShouldBe((true, null));
+    }
+
+    [Fact]
+    public async Task Come_back_to_with_a_question_still_drawn_another_content_of_it_is_withheld()
+    {
+        await ShowAsync(With(Waiting()));
+        _ui.Post(_page.Hide);
+        _settings.Publish(With(Waiting(Asked("d2"))));
+
+        _ui.Post(_page.Show);
+
+        await _ui.Until(() => _page.File!.Group.Version == "d2");
+        File.WithheldText.ShouldBe("This is new since you last looked. See what it says now before you answer.");
+    }
+
+    /// <summary>With nothing drawn, nothing can be accepted, not for the moment between two of the page's own changes either.</summary>
+    [Fact]
+    public async Task At_no_moment_can_it_be_accepted_with_nothing_drawn()
+    {
+        await ShowAsync(With(Waiting()));
+        ConnectionFileViewModel file = File;
+        List<string?> wrong = [];
+        file.PropertyChanged += (_, changed) =>
+        {
+            if (file.CanAccept && file.Lines.Count == 0)
+            {
+                wrong.Add(changed.PropertyName);
+            }
+        };
+
+        foreach (ConnectionsState state in (ConnectionsState[])[With(Waiting(Asked("d2"))), FakeConnectionSettings.State(), With(Waiting(Asked("d3")))])
+        {
+            ProjectFileState now = state.Groups.FirstOrDefault(group => group.ProjectId == "p1")?.File!.State ?? ProjectFileState.Gone;
+            string version = now == ProjectFileState.Gone ? string.Empty : state.Groups[^1].Version;
+            _settings.Publish(state);
+            await _ui.Until(() => file.Group.Version == version);
+        }
+
+        Press(file.ShowNowCommand);
+        await _ui.Until(() => file.CanAccept);
+
+        _ui.Run(() => wrong.ToArray()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_question_that_was_never_shown_does_not_say_that_the_user_looked()
+    {
+        await ShowAsync(FakeConnectionSettings.State());
+        foreach ((string digest, string said) in ((string, string)[])
+        [
+            ("d1", "This hasn't been shown since you opened the page. See what it says now before you answer."),
+            ("d2", "This hasn't been shown since you opened the page, and has changed once meanwhile. See what it says now before you answer."),
+            ("d3", "This hasn't been shown since you opened the page, and has changed 2 times meanwhile. See what it says now before you answer."),
+        ])
+        {
+            _settings.Publish(With(Waiting(Asked(digest))));
+            await _ui.Until(() => _page.File?.Group.Version == digest);
+            File.WithheldText.ShouldBe(said);
+            _said[^1].ShouldBe($"Connections file of the project website: {said}");
+        }
+
+        Press(File.ShowNowCommand);
+        _settings.Publish(With(Waiting(Asked("d4"))));
+        await _ui.Until(() => _page.File!.IsWithheld);
+        File.WithheldText.ShouldStartWith("This is new since you last looked.");
+    }
+
     [Fact]
     public async Task After_not_now_no_question_opens_by_itself_until_the_page_is_left()
     {
@@ -912,7 +1007,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await _ui.Until(() => _page.ShowsFile);
 
         _focus[^1].ShouldBe((ConnectionsFocus.Replaced, "p1"));
-        _said[^1].ShouldBe("Connections file of the project website: This is new since you last looked. See what it says now before you answer.");
+        _said[^1].ShouldBe("Connections file of the project website: This hasn't been shown since you opened the page. See what it says now before you answer.");
         (detail.ValueEntry, entry.ValueText).ShouldBe((null, string.Empty));
         (File.ProjectId, File.IsWithheld, File.CanAccept).ShouldBe(("p1", true, false));
         _ui.Run(() => (_page.Detail, _page.Groups[1].Rows.Count, _page.Groups[1].FileRows[0].IsSelected)).ShouldBe((null, 0, true));

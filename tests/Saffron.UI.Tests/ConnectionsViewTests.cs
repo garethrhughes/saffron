@@ -665,7 +665,7 @@ public sealed class ConnectionsViewTests : IDisposable
         await _ui.Until(() => _page.File!.IsWithheld);
 
         Names().ShouldBe(["Add connection", "Connections file of the project website, Needs your answer, selected", "Show what it says now: Connections file of the project website"]);
-        Texts(ConnectionSentences.WithheldText(1)).Length.ShouldBe(1);
+        Texts(ConnectionSentences.WithheldText(1, wasShown: true)).Length.ShouldBe(1);
         accept.IsFocused = false;
         _ui.Run(() => file.IsInQuestion).ShouldBeFalse();
     }

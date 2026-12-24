@@ -71,7 +71,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
     /// </summary>
     public bool IsWithheld => Changes > 0;
 
-    public string WithheldText => ConnectionSentences.WithheldText(Changes);
+    public string WithheldText => ConnectionSentences.WithheldText(Changes, _page.Seen.WasShown(ProjectId));
 
     public bool ShowsQuestion => IsWaiting && !IsWithheld;
 
@@ -128,8 +128,8 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     public string LeftText => ConnectionSentences.LinesLeft(Left);
 
-    /// <summary>Only what is on the page whole can be accepted.</summary>
-    public bool CanAccept => !IsWithheld && Question is { IsTooLong: false } && Lines.Count == _lines.Count;
+    /// <summary>Only what is on the page whole can be accepted, so nothing can be while nothing is drawn.</summary>
+    public bool CanAccept => !IsWithheld && Question is { IsTooLong: false } && Lines.Count > 0 && Lines.Count == _lines.Count;
 
     public string AcceptName => $"{ConnectionSentences.Accept} the {Title}";
 
@@ -261,9 +261,18 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
             _page.AskFocus(ConnectionsFocus.Replaced, ProjectId);
         }
 
-        // Before the content is another, so that there is no moment at which it could be accepted.
-        Changes = changes;
-        Group = group;
+        // What withholds it comes before the other content, and goes after it: there is no moment at which another question could be answered.
+        if (changes > 0)
+        {
+            Changes = changes;
+            Group = group;
+        }
+        else
+        {
+            Group = group;
+            Changes = 0;
+        }
+
         if (now is null ? _shown is not null : !now.IsSameAs(_shown))
         {
             Draw(now);

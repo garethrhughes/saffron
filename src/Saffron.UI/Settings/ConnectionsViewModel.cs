@@ -88,7 +88,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private int _moves;
     private readonly ReadingsOfConnections _readings = new();
 
-    /// <summary>Nothing is drawn yet since the page was opened: what comes first takes nothing's place.</summary>
+    /// <summary>The page was opened with nothing drawn, and nothing is yet: what comes first takes nothing's place.</summary>
     private bool _opening = true;
 
     /// <summary>Something was open since the page was: no question opens by itself in its place, or after it.</summary>
@@ -224,8 +224,10 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         IsUnread = false;
-        _opening = true;
-        _hadSomething = false;
+
+        // What was open when the page was left is still drawn, and pressed at: only an empty page has no place to take.
+        _opening = File is null && Detail is null;
+        _hadSomething = !_opening;
         _readings.Asked();
         File?.Return();
         Read();

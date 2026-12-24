@@ -22,21 +22,24 @@ internal sealed class ShownQuestion(ConnectionQuestion question)
 /// </summary>
 internal sealed class SeenQuestions
 {
-    private readonly Dictionary<string, (ShownQuestion Question, int Changes)> _seen = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ShownQuestion Question, int Changes, bool WasShown)> _seen = new(StringComparer.Ordinal);
 
     /// <summary>A question is about to be drawn. Gives back how many times it has changed since the user could answer it; with none it can be answered.</summary>
     /// <param name="byItself">Not by a press of the user's, nor with the page as it opens: one never seen before is new then too.</param>
     public int Changes(string projectId, ShownQuestion question, bool byItself)
     {
-        int changes = !_seen.TryGetValue(projectId, out (ShownQuestion Question, int Changes) last) ? (byItself ? 1 : 0)
+        int changes = !_seen.TryGetValue(projectId, out (ShownQuestion Question, int Changes, bool WasShown) last) ? (byItself ? 1 : 0)
             : question.IsSameAs(last.Question) ? last.Changes
             : last.Changes + 1;
-        _seen[projectId] = (question, changes);
+        _seen[projectId] = (question, changes, last.WasShown || changes == 0);
         return changes;
     }
 
+    /// <summary>The user could answer one of its questions before, so there is something it is new since.</summary>
+    public bool WasShown(string projectId) => _seen.TryGetValue(projectId, out (ShownQuestion Question, int Changes, bool WasShown) last) && last.WasShown;
+
     /// <summary>The user asked to see it.</summary>
-    public void Looked(string projectId) => _seen[projectId] = (_seen[projectId].Question, 0);
+    public void Looked(string projectId) => _seen[projectId] = (_seen[projectId].Question, 0, true);
 
     /// <summary>The page left the screen: only what is still open on it is remembered.</summary>
     public void KeepOnly(string? projectId)
