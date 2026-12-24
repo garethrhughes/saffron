@@ -200,6 +200,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
             // The engine's state follows; until then this is what the file has. What was typed since stays.
             _page.TookCommand(seen, command, arguments);
+            bool untouched = !IsCommandChanged;
             if (seen.Runs(Row))
             {
                 Row = Row with { Command = command, Arguments = arguments };
@@ -210,6 +211,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 TakeCommand(Row);
                 _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
             }
+            else if (untouched)
+            {
+                // The file was changed and put back while this waited: the fields hold what it had, which nobody typed.
+                TakeCommand(Row);
+            }
         });
     }
 
@@ -219,6 +225,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         TakeCommand(Row);
         _page.AskFocus(ConnectionsFocus.StartButton, Ref);
     }
+
+    /// <summary>What was typed as its command is let go.</summary>
+    internal void Forget() => TakeCommand(Row);
 
     private void TakeCommand(ConnectionRow row)
     {
@@ -566,7 +575,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 _page.Say(ConnectionSentences.CommandReplaced);
             }
         }
-        else if (!another && !changing)
+        else if (!changing)
         {
             TakeCommand(row);
         }

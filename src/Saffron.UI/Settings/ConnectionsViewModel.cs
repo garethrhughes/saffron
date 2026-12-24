@@ -70,8 +70,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     // Counts what the user opened and left: an answer from before belongs to a page that isn't there any more.
     private int _moves;
-    private int _statesRead;
-    private bool _startedAgain;
+    private readonly ReadingsOfConnections _readings = new();
 
     public ConnectionsViewModel(ConnectionsServices services)
     {
@@ -113,24 +112,22 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The engine has said how things stand.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsNone), nameof(Waiting), nameof(ShowsWaiting), nameof(HasStopped), nameof(HasNotices))]
+    [NotifyPropertyChangedFor(nameof(ShowsNone), nameof(ShowsWaiting))]
     public partial bool IsRead { get; private set; }
 
     /// <summary>The engine couldn't say how things stand.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Waiting), nameof(ShowsWaiting), nameof(HasStopped), nameof(HasNotices))]
+    [NotifyPropertyChangedFor(nameof(ShowsWaiting), nameof(HasStopped), nameof(HasNotices))]
     public partial bool IsUnread { get; private set; }
 
-    /// <summary>What is on the page was read, and may be old by now.</summary>
-    public bool HasStopped => IsRead && IsUnread;
+    /// <summary>What is on the page, if anything, was read before, and may be old by now.</summary>
+    public bool HasStopped => IsUnread;
 
     public bool ShowsDetail => !IsAdding && Detail is not null;
 
     public bool ShowsNone => !IsAdding && IsRead && Detail is null;
 
-    public bool ShowsWaiting => !IsRead;
-
-    public string Waiting => IsUnread ? ConnectionSentences.CouldNotRead : ConnectionSentences.Reading;
+    public bool ShowsWaiting => !IsRead && !IsUnread;
 
     /// <summary>The user's file has no mistake, so it can be changed.</summary>
     [ObservableProperty]
@@ -189,34 +186,43 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         IsUnread = false;
-        Read(again: false);
+        _readings.Asked();
+        Read();
     }
 
-    private void Read(bool again)
+    private void Read()
     {
         _subscription?.Dispose();
         _superseded.Clear();
-        _statesRead = 0;
-        _startedAgain = again;
         _subscription = Subscription.Start(ReadAsync, _services.Ui, Take);
     }
+
+    /// <summary>Done when what is read for the page now has ended.</summary>
+    internal Task Reading => _subscription?.Completion ?? Task.CompletedTask;
 
     [RelayCommand]
     private void ReadAgain()
     {
         if (_subscription is not null)
         {
-            Read(again: false);
+            _readings.Asked();
+            Read();
         }
     }
 
-    /// <summary>The page left the screen: nothing is read for it any more, and nothing typed as a value stays in it.</summary>
+    /// <summary>The page left the screen: nothing is read for it any more, and nothing typed stays in it: a value, a command, or the Add form.</summary>
     public void Hide()
     {
         _subscription?.Dispose();
         _subscription = null;
-        _moves++;
-        Detail?.Leave();
+        CloseAdd();
+        _opened.Clear();
+        if (Detail is { } detail)
+        {
+            detail.Leave();
+            detail.Forget();
+            _opened[detail.Ref] = detail;
+        }
     }
 
     /// <summary>The state, then null if it can't be read any further.</summary>
@@ -255,23 +261,17 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (state is null)
         {
-            // Once more by itself, unless that was just done and gave nothing new: it would go on for ever.
-            bool goesOn = _statesRead > (_startedAgain ? 1 : 0);
             IsUnread = true;
-            if (goesOn)
-            {
-                Read(again: true);
-            }
-
-            if (IsRead)
+            if (_readings.Failed())
             {
                 Announce(ConnectionSentences.CouldNotRead);
+                Read();
             }
 
             return;
         }
 
-        _statesRead++;
+        _readings.Gave(state);
 
         ConnectionGroup users = state.Groups[0];
         if (_superseded.Contains(users.Version))
@@ -304,7 +304,14 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNotices));
         OnPropertyChanged(nameof(HasLeftovers));
 
-        foreach (ConnectionRef gone in _opened.Keys.Where(connection => users.Connections.All(row => row.Ref != connection)).ToArray())
+        // A file with a mistake may list nothing for a moment: what was typed waits for it to be right again, and so does what was open.
+        bool lists = users.Problems.Count == 0;
+        if (!lists && Detail is { } open && users.Connections.All(row => row.Ref != open.Ref))
+        {
+            _wanted ??= open.Ref;
+        }
+
+        foreach (ConnectionRef gone in _opened.Keys.Where(connection => lists && users.Connections.All(row => row.Ref != connection)).ToArray())
         {
             _opened.Remove(gone);
         }
@@ -360,9 +367,16 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
     }
 
-    private void Select(ConnectionListRow row)
+    /// <summary>The user goes elsewhere: what they were to be taken to is let go.</summary>
+    private void Moved()
     {
         _moves++;
+        _wanted = null;
+    }
+
+    private void Select(ConnectionListRow row)
+    {
+        Moved();
         IsAdding = false;
         Say(null);
         Open(row.Row);
@@ -374,7 +388,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void OpenAdd()
     {
         Say(null);
-        _moves++;
+        Moved();
         Detail?.Leave();
         Add.Opened();
         IsAdding = true;
@@ -390,7 +404,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     private void CloseAdd()
     {
-        _moves++;
+        Moved();
         IsAdding = false;
         Add.Clear();
         MarkSelection();

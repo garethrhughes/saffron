@@ -417,14 +417,14 @@ public sealed class ConnectionsViewTests : IDisposable
     public async Task A_page_that_can_no_longer_be_read_says_so_over_what_it_last_read_and_can_try_again()
     {
         await ShowAsync(Full);
-        int left = 0;
-        TaskCompletionSource twice = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _page.Announced += _ => { if (++left == 2) { twice.TrySetResult(); } };
+        TaskCompletionSource said = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _page.Announced += _ => said.TrySetResult();
 
         // The page starts again by itself, and that fails as well.
         _settings.Breaks = true;
         _settings.Break();
-        await twice.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await said.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _ui.Run(() => _page.Reading).WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         Texts("Couldn't read your connections.").Length.ShouldBe(1);
         Named<Button>("Start notes").ShouldNotBeNull();
@@ -434,6 +434,18 @@ public sealed class ConnectionsViewTests : IDisposable
         await _ui.Until(() => !_page.IsUnread);
         Texts("Couldn't read your connections.").ShouldBeEmpty();
         _settings.Reads.ShouldBe(3, "the first, one more by itself, and the press");
+    }
+
+    [Fact]
+    public async Task A_page_that_was_never_read_can_try_again_too()
+    {
+        _settings.Breaks = true;
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsUnread);
+
+        Texts("Couldn't read your connections.").Length.ShouldBe(1);
+        Texts("Reading your connections…").ShouldBeEmpty();
+        Named<Button>("Try again: your connections").ShouldNotBeNull();
     }
 
     [Theory]

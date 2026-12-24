@@ -35,6 +35,9 @@ public sealed class FakeConnectionSettings : IConnectionSettings
     /// <summary>Whether a change that goes well is told to the page at once; false holds the state until <see cref="Publish()"/>.</summary>
     public bool Follows { get; set; } = true;
 
+    /// <summary>What each reading gives before it fails; null where a reading goes on.</summary>
+    public IReadOnlyList<Func<ConnectionsState>>? GivesThenBreaks { get; set; }
+
     /// <summary>Reading the state fails.</summary>
     public bool Breaks { get; set; }
 
@@ -121,6 +124,16 @@ public sealed class FakeConnectionSettings : IConnectionSettings
         Interlocked.Increment(ref _readers);
         try
         {
+            if (GivesThenBreaks is { } gives)
+            {
+                foreach (Func<ConnectionsState> state in gives)
+                {
+                    yield return state();
+                }
+
+                throw new InvalidOperationException("Broken.");
+            }
+
             await foreach (ConnectionsState state in _feed.ReadAsync(() => _state, cancellationToken).ConfigureAwait(false))
             {
                 if (Interlocked.Exchange(ref _breaks, 0) == 1)

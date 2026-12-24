@@ -176,7 +176,7 @@
                     </Border>
                 </VerticalStackLayout>
 
-                <Label Grid.Row="1" Text="{Binding Waiting}" IsVisible="{Binding ShowsWaiting}" Style="{StaticResource Text.Body}" Margin="{x:Static d:Metrics+Connections.DetailPadding}"
+                <Label Grid.Row="1" Text="{x:Static s:ConnectionSentences.Reading}" IsVisible="{Binding ShowsWaiting}" Style="{StaticResource Text.Body}" Margin="{x:Static d:Metrics+Connections.DetailPadding}"
                        TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Start" VerticalOptions="Start" />
 
                 <VerticalStackLayout x:Name="None" Grid.Row="1" d:DesignId.Id="section:none" IsVisible="{Binding ShowsNone}" Padding="{x:Static d:Metrics+Connections.DetailPadding}"

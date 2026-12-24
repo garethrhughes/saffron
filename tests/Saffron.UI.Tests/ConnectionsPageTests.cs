@@ -120,7 +120,7 @@ public sealed class ConnectionsPageTests : IDisposable
     public async Task With_no_connection_the_page_says_so_and_offers_to_add_one()
     {
         _settings.Publish(FakeConnectionSettings.Empty());
-        _ui.Run(() => (_page.ShowsWaiting, _page.Waiting, _page.ShowsNone)).ShouldBe((true, "Reading your connections…", false));
+        _ui.Run(() => (_page.ShowsWaiting, _page.ShowsNone)).ShouldBe((true, false));
 
         await ShowAsync();
 
@@ -153,12 +153,18 @@ public sealed class ConnectionsPageTests : IDisposable
     [Fact]
     public async Task What_cannot_be_read_is_said()
     {
-        ConnectionsViewModel page = new(new ConnectionsServices(new FakeConnectionSettings { Breaks = true }, _world.Threads, _dialogs, _keyboard, _ui));
+        _settings.Breaks = true;
+        _ui.Post(_page.Show);
+        await UntilReadingEndsAsync();
 
-        _ui.Post(page.Show);
-        await _ui.Until(() => page.IsUnread);
+        _ui.Run(() => (_page.HasStopped, _page.HasNotices, _page.ShowsWaiting)).ShouldBe((true, true, false), "with Try again beside it");
+        _said.ShouldBe(["Couldn't read your connections."]);
+        _settings.Reads.ShouldBe(2);
 
-        _ui.Run(() => (page.ShowsWaiting, page.Waiting)).ShouldBe((true, "Couldn't read your connections."));
+        _settings.Breaks = false;
+        Press(_page.ReadAgainCommand);
+        await _ui.Until(() => _page.IsRead);
+        _ui.Run(() => (_page.HasStopped, _page.ShowsDetail)).ShouldBe((false, true));
     }
 
     [Fact]
@@ -1279,6 +1285,150 @@ public sealed class ConnectionsPageTests : IDisposable
         _said[0].ShouldBe("Couldn't read your connections.");
         _ui.Run(() => (_page.IsUnread, _page.HasNotices, _page.IsRead)).ShouldBe((false, false, true));
         _settings.Readers.ShouldBe(1);
+    }
+
+    // A page that never stops reading is caught by the count, not by the clock.
+    private async Task UntilReadingEndsAsync()
+    {
+        const int far = 12;
+        for (Task? before = null; _settings.Reads < far && _ui.Run(() => _page.Reading) is { } reading && reading != before; before = reading)
+        {
+            await reading.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_reading_that_fails_each_time_is_tried_once_more_by_itself_and_said_once(int states)
+    {
+        // New objects each time and something in every list, as the engine makes them.
+        static ConnectionsState Made(ConnectionRunState state)
+        {
+            ConnectionsState made = FakeConnectionSettings.State(Row(state: state) with
+            {
+                Tools = [Tool("search")],
+                Agents = [ConnectionAgentRef.Assistant],
+                Values = [new ConnectionValueRow("TOKEN", ConnectionValueState.Kept)],
+                FoldersToAllow = [new ConnectionFolder("/home/me/code", "/home/me/code")],
+                AllowedFolders = [new ConnectionFolder("/home/me/other", "/home/me/other")],
+            });
+            return made with
+            {
+                Groups = [made.Groups[0] with { Problems = [new ConnectionFileProblem("web", 12, "It has no command.")] }],
+                Leftovers = [new ConnectionLeftover(Notes, "OLD")],
+            };
+        }
+
+        _settings.GivesThenBreaks = [.. new[] { ConnectionRunState.Running, ConnectionRunState.NotRunning }.Take(states).Select(state => (Func<ConnectionsState>)(() => Made(state)))];
+
+        _ui.Post(_page.Show);
+        await UntilReadingEndsAsync();
+
+        _settings.Reads.ShouldBe(2);
+        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(1);
+        _ui.Run(() => _page.HasStopped).ShouldBeTrue();
+
+        Press(_page.ReadAgainCommand);
+        await UntilReadingEndsAsync();
+
+        _settings.Reads.ShouldBe(4, "the user's press earns another");
+        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Something_new_after_a_failure_earns_another_reading()
+    {
+        await ShowAsync();
+        _settings.Break();
+        await _ui.Until(() => _settings.Reads == 2 && !_page.IsUnread);
+        _settings.PublishRow(Row(state: ConnectionRunState.Failed) with { Problem = "Gone." });
+        await _ui.Until(() => _page.Detail!.IsFailed);
+
+        _settings.Break();
+        await _ui.Until(() => _settings.Reads == 3 && !_page.IsUnread);
+
+        _said.Count(said => said == "Couldn't read your connections.").ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task An_addition_the_state_tells_of_late_takes_nobody_from_what_they_opened_since()
+    {
+        await ShowAsync(Row(), Row("web"));
+        _settings.Follows = false;
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => (_page.Add.Name, _page.Add.Command) = ("mail", "npx"));
+        await PressAsync(_page.Add.SaveCommand);
+        Press(_ui.Run(() => _page.Groups[0].Rows[1].SelectCommand));
+        Press(Detail.AddValueCommand);
+        _ui.Post(() => _page.Detail!.ValueEntry!.ValueText = Secret);
+
+        _settings.Publish();
+        await _ui.Until(() => _page.Groups[0].Rows.Count == 3);
+
+        _ui.Run(() => (_page.Detail!.Name, _page.Detail!.ValueEntry?.ValueText)).ShouldBe(("web", Secret));
+    }
+
+    [Fact]
+    public async Task What_was_typed_as_a_command_outlives_a_file_that_cannot_be_read_for_a_moment()
+    {
+        ConnectionsState good = FakeConnectionSettings.State(Row(), Row("web"));
+        await ShowAsync(Row(), Row("web"));
+        Press(_ui.Run(() => _page.Groups[0].Rows[1].SelectCommand));
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine");
+
+        _settings.Publish(good with { Groups = [good.Groups[0] with { Connections = [], Problems = [new ConnectionFileProblem(null, 3, "It can't be read.")] }] });
+        await _ui.Until(() => _page.HasFileProblems);
+        _settings.Publish(good);
+        await _ui.Until(() => !_page.HasFileProblems);
+
+        _ui.Run(() => (_page.Detail!.Name, _page.Detail!.CommandText)).ShouldBe(("web", "/usr/bin/mine"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_users_new_command_is_in_its_field_though_the_file_was_changed_and_put_back_while_it_waited(bool stateFirst)
+    {
+        (Task pressed, TaskCompletionSource<ConnectionChange> restart) = await WaitBehindRestartAsync("a command");
+        _settings.PublishRow(Busy with { Command = "/usr/bin/other" });
+        await _ui.Until(() => _page.Detail!.CommandText == "/usr/bin/other");
+        _settings.PublishRow(Busy);
+        await _ui.Until(() => _page.Detail!.CommandText == "/usr/bin/notes-mcp");
+
+        TaskCompletionSource<ConnectionChange> saved = HoldAnswer();
+        restart.SetResult(ConnectionChange.Done);
+        await UntilAskedAsync();
+        if (stateFirst)
+        {
+            _settings.PublishRow(Busy with { Command = "/usr/bin/mine" });
+            await _ui.Until(() => _page.Detail!.Row.Command == "/usr/bin/mine");
+        }
+
+        saved.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await pressed;
+
+        _ui.Run(() => (_page.Detail!.CommandText, _page.Detail!.IsCommandChanged)).ShouldBe(("/usr/bin/mine", false));
+    }
+
+    [Fact]
+    public async Task Nothing_typed_outlives_the_page()
+    {
+        await ShowAsync(Row(), Row("web"));
+        IRelayCommand[] open = _ui.Run(() => _page.Groups[0].Rows.Select(row => row.SelectCommand).ToArray());
+        _ui.Post(() => _page.Detail!.CommandText = "/usr/bin/mine");
+        Press(open[1]);
+        _ui.Post(() => (_page.Detail!.CommandText, _page.Detail!.ArgumentsText) = ("/usr/bin/mine", "--token=typed"));
+        Press(_page.OpenAddCommand);
+        _ui.Post(() => (_page.Add.Name, _page.Add.Command, _page.Add.Arguments) = ("mail", "npx", "--token=typed"));
+
+        _ui.Post(_page.Hide);
+
+        _ui.Run(() => (_page.IsAdding, _page.Add.Name, _page.Add.Command, _page.Add.Arguments)).ShouldBe((false, string.Empty, string.Empty, string.Empty));
+        _ui.Run(() => (_page.Detail!.Name, _page.Detail!.CommandText, _page.Detail!.ArgumentsText)).ShouldBe(("web", "/usr/bin/notes-mcp", "--stdio\n--vault=home"));
+        _ui.Post(_page.Show);
+        Press(open[0]);
+        _ui.Run(() => (_page.Detail!.Name, _page.Detail!.CommandText)).ShouldBe(("notes", "/usr/bin/notes-mcp"));
     }
 
     [Fact]

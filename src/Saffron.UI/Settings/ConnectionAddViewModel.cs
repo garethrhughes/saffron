@@ -5,7 +5,7 @@ using Saffron.Contracts.Connections;
 namespace Saffron.UI.Settings;
 
 /// <summary>The Add form (feature 0040, AC-3): a name, the command, and its arguments, one on each line. What was typed stays when it isn't accepted, and while
-/// another connection is looked at.</summary>
+/// another connection is looked at; not once the page is left.</summary>
 public sealed partial class ConnectionAddViewModel(ConnectionsViewModel page) : ObservableObject
 {
     [ObservableProperty]

@@ -244,9 +244,12 @@ connection, but for deleting a kept value.
 - **A command that changes under a value being entered** empties and closes its entry, and the page says why. The user's own new command doesn't.
 - **A late answer** touches only what it is about. A second press while the first is being done is the same press, unless the fields hold something else by then: that one waits its turn, and what was typed since stays. What failed is said with its connection's
   name when another is open. Focus moves, and the question before a Restart comes, only while the user is still where the press was made. A state from before a change isn't drawn over it. Buttons stay enabled meanwhile, as one that goes dead loses the keyboard's focus.
-- **What was typed** as a command or in the Add form stays while another connection is looked at. A value never does.
-- **When the state stops coming** the page says so over what it last read and reads again by itself, once until something new comes; Try again does it by hand.
-- **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s, now 0.2 s at most with the page itself (seen here, Debug build).
+- **What was typed** as a command or in the Add form stays while another connection is looked at, and while the file has a mistake that hides the connection. It is gone once the page is left, by
+  another section or another place in Saffron. A value goes sooner: when its entry, its connection or the page is left.
+- **When the state stops coming** the page says so over what it last read and reads again by itself, once until something comes that no reading gave before; Try again does it by hand. It is said
+  to a screen reader the first time only. The same holds when the first reading fails.
+- **Many tools** are added ten at a time with the window drawn in between: a hundred held it for 0.8 s at once, now 0.2 s at most at a time while they are added
+  (seen here, Debug build). After the last ones the review saw it held for 0.4 s once and 0.2 s once, perhaps by the fidelity build's own list of boxes; that isn't measured without it.
 - **The value's field** (AC-12) is masked, is emptied as its text is handed over, on Cancel, and when the connection, the section or Settings is left. `ConnectionWords.ValueReach` stands whole over it, `ConnectionWords.FolderRisk` over Allow for a folder.
 - **The fields are drawn whole.** Under text of a fractional height the dots and letters typed were cut off, and the focus ring was left behind: GTK repaints too little there (the Linux platform's gap 31, confirmed: with every
   field and its containers on whole pixels it is gone). `TextFieldRepaintsTooLittle` does that for every `Entry` and `Editor` of the app. The drive compares what is on screen with a full redraw at each step.
@@ -265,7 +268,8 @@ connection, but for deleting a kept value.
 - **For a screen reader** what a value can reach is read out when its entry opens, and `FolderRisk` is the hint of the folder's Allow. The masked field gives it a dot for each character; to an input method it is a password
   (`PasswordFieldSaysNoPurpose`: the backend said plain text).
 - **Names for a screen reader.** On Linux a plain button was named by its text alone, so each Remove was only "Remove". `ButtonIsNamedByItsTextAlone` gives it its description, on every page.
-- **For stream C.** `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
+- **For stream C.** `RestartAsync` takes no version, so the engine can't tell that the file changed after the page was drawn; the page checks the command itself, up to its own last state. For a project's server C's part gives it one (infosec, 2026-12-24).
+  `ConnectionSentences.OriginOf` and `AgentOf` place every root an agent can come from and throw for a new one: place `Project` in both.
 
 **Where it leaves the frame.** The frame wins on sizes; these are the brief's or DQ-328's: no Services group, no Import a config, no Transport field, so two fields side by side and not three. Arguments are one per line in
 a box that grows (AC-3), not one line. The list has the state in words where the frame has "stdio" (AC-1), with the reason on a second line. A chip has a × and its press takes the connection away. Each value has a row; the frame has one.
