@@ -68,6 +68,33 @@ public sealed class VirtualListPlaceTests
         list.StickToBottom.ShouldBeFalse();
     }
 
+    /// <summary>Feature 0041, AC-16: the space above the first row is a place to read from too. A thread that streamed moved a reader at its very top down by it.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public void A_list_scrolled_to_its_top_stays_there_when_rows_come_in_at_its_end(double scrollY)
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 40).Select(_ => new Tall(60)));
+        List<Action> posted = [];
+        List<double> asked = [];
+        VirtualList list = new() { RowTemplate = new TallRows(), RowEstimate = 60, TopInset = 20, Source = rows, Post = posted.Add };
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+        ((IView)list).Arrange(new Rect(0, 0, 400, 200));
+        ((IScrollViewController)list).SetScrolledPosition(0, 1800);
+        ((IScrollViewController)list).SetScrolledPosition(0, scrollY);
+        Run(posted);
+        asked.Clear();
+
+        rows.Add(new Tall(60));
+        rows.Replace(40, new Tall(100));
+        rows.RemoveRange(40, 1);
+        Run(posted);
+
+        asked.ShouldBeEmpty();
+        list.StickToBottom.ShouldBeFalse();
+    }
+
     /// <summary>
     /// Feature 0041: a long table streams while the thread is followed (its end is drawn), or below or above a reader further up (who stays where they were).
     /// Only the part near the view is asked for, and the rest of the rows are never told of parts.

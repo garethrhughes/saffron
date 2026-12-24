@@ -406,7 +406,7 @@ public sealed class VirtualList : ScrollView
     /// Where the view is: the place still waiting to be scrolled to, when changes come together (a removal then an insert
     /// before the scroll lands), else the row at the scroll offset.
     /// </summary>
-    private RowAnchor Place() => _restore ?? _layout.AnchorAt(Math.Max(0, ScrollY - TopInset));
+    private RowAnchor Place() => _restore ?? AnchorAtScroll(ScrollY);
 
     private void OnInvalidated(int index)
     {
