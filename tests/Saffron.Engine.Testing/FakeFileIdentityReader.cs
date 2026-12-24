@@ -18,7 +18,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     private readonly Dictionary<string, uint> _owners = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _generations = new(StringComparer.Ordinal);
     private readonly HashSet<string> _notRegular = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _hardLinked = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ulong> _links = new(StringComparer.Ordinal);
 
     public bool IsSupported => true;
 
@@ -48,12 +48,12 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         }
     }
 
-    /// <summary>The file at <paramref name="path"/> has a second name somewhere, as statx would say.</summary>
-    public void HardLinked(string path)
+    /// <summary>The file at <paramref name="path"/> has a second name somewhere, as statx would say; or with 0, statx didn't say how many it has.</summary>
+    public void HardLinked(string path, ulong names = 2)
     {
         lock (_gate)
         {
-            _hardLinked.Add(path);
+            _links[path] = names;
         }
     }
 
@@ -86,7 +86,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         {
             lock (_gate)
             {
-                return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { Links = _hardLinked.Contains(path) ? 2u : 1u };
+                return new FileOpening(File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { Links = _links.GetValueOrDefault(path, 1u) };
             }
         }
         catch (UnauthorizedAccessException)

@@ -69,12 +69,17 @@ internal sealed class ProjectConnectionAnswers(
         }, cancellationToken);
     }
 
-    /// <summary>Nothing the file says is given to git.</summary>
-    public async Task<CommittedContent> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken)
+    public async Task<LastCommitAnswer> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectId);
         ArgumentNullException.ThrowIfNull(digest);
         lifecycle.EnsureReady();
+        return new LastCommitAnswer(digest, await CommittedAsync(projectId, digest, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Nothing the file says is given to git.</summary>
+    private async Task<CommittedContent> CommittedAsync(string projectId, string digest, CancellationToken cancellationToken)
+    {
         ProjectFileRead file = await projectFiles.ReadFileAsync(projectId, cancellationToken).ConfigureAwait(false);
         if (digest.Length == 0 || !string.Equals(file.Digest, digest, StringComparison.Ordinal) || projects.Find(projectId) is not ProjectRecord project)
         {

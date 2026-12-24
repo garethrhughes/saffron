@@ -543,12 +543,12 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _git.HeadUnreadable = committed == "no commit";
 
         string shown = (await QuestionAsync()).Digest;
-        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(says);
+        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(new LastCommitAnswer(shown, says));
 
         // Of what isn't there any more nothing is said.
         Write(One + "# more\n");
-        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(CommittedContent.Unknown);
-        (await _answers.LastCommitAsync("gone", shown, Token)).ShouldBe(CommittedContent.Unknown);
+        (await _answers.LastCommitAsync(_id, shown, Token)).ShouldBe(new LastCommitAnswer(shown, CommittedContent.Unknown));
+        (await _answers.LastCommitAsync("gone", shown, Token)).ShouldBe(new LastCommitAnswer(shown, CommittedContent.Unknown));
     }
 
     /// <summary>The page is put together anew at each change, with every project's question in it: git is asked only for the one the user looks at.</summary>
@@ -1173,6 +1173,50 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         _time.Timers.ShouldBe(0);
     }
 
+    /// <summary>The user's own file, as a project's above: its watch is another one.</summary>
+    [Fact]
+    public async Task The_users_own_file_that_could_not_be_watched_is_watched_once_it_can_be()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has no such modes.");
+            return;
+        }
+
+        WriteUsers(One);
+        string folder = Path.Combine(Home, AppIdentity.GlobalFolderName);
+        File.SetUnixFileMode(folder, UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        using ConnectionsFollower follower = _all.Follow(Tell);
+
+        ToldAsItLooksAgain().ShouldBe(1, "nothing would say that it changed");
+
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        ToldAsItLooksAgain().ShouldBe(1, "it may have changed before it was watched");
+        ToldAsItLooksAgain().ShouldBe(0);
+        await TellsOfAWriteAsync(Path.Combine(folder, ConnectionsFile.FileName));
+    }
+
+    /// <summary>A watch stays with the folder it was put on. Once that is elsewhere it says so once, and nothing of the path it was for from then on.</summary>
+    [Fact]
+    public async Task A_watch_that_failed_once_is_no_longer_whole()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            Assert.Skip("Only the Linux watcher says that its folder was moved.");
+            return;
+        }
+
+        Write(One);
+        TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ConnectionsWatch watch = ConnectionsWatch.Begin(Path.GetDirectoryName(FileOf(Project))!, () => told.TrySetResult()).ShouldNotBeNull();
+        watch.IsWhole.ShouldBeTrue();
+
+        Directory.Move(Project, Project + "-moved");
+        await told.Task.WaitAsync(Patience.Limit, Token);
+
+        watch.IsWhole.ShouldBeFalse();
+    }
+
     private int _told;
     private int _looksOn;
     private TaskCompletionSource? _written;
@@ -1198,20 +1242,23 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
     }
 
     /// <summary>The project's file is written, and the follower's own watch says so.</summary>
-    private async Task TellsOfAWriteAsync()
+    private async Task TellsOfAWriteAsync(string? file = null)
     {
         TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Volatile.Write(ref _written, written);
-        File.Move(FileOf(Project), FileOf(Project) + ".old");
+        file ??= FileOf(Project);
+        File.Move(file, file + ".old");
         await written.Task.WaitAsync(Patience.Limit, Token);
     }
 
     /// <summary>A write through the file's other name says nothing to who watches this one (review of stream C).</summary>
-    [Fact]
-    public async Task A_file_with_a_second_name_is_not_used_and_not_offered_for_an_answer()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    public async Task A_file_with_a_second_name_is_not_used_and_not_offered_for_an_answer(int names)
     {
         string digest = await AcceptAsync(One);
-        _identities.HardLinked(FileOf(Project));
+        _identities.HardLinked(FileOf(Project), (ulong)names);
 
         ConnectionsRead read = await _files.ReadAsync(_id, Token);
 

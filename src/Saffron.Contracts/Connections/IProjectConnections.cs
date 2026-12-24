@@ -20,7 +20,8 @@ public interface IProjectConnections
     /// looks at and no other. <see cref="CommittedContent.Unknown"/> too when the file is another by now.
     /// </summary>
     /// <param name="digest"><see cref="ConnectionQuestion.Digest"/> of that question.</param>
-    Task<CommittedContent> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken);
+    /// <returns>With <paramref name="digest"/>, so an answer that comes when another question is on show can be dropped.</returns>
+    Task<LastCommitAnswer> LastCommitAsync(string projectId, string digest, CancellationToken cancellationToken);
 
     /// <summary>
     /// Ends the file's servers, whatever runs in them, and forgets the acceptance with all the user set for its connections. Its values are deleted
@@ -82,6 +83,9 @@ public sealed record ConnectionQuestion(string Digest, IReadOnlyList<ProposedCon
     /// <summary>False when the user's own file can't be read whole, so that <see cref="ProposedConnection.Likeness"/> can miss one.</summary>
     public bool ComparedWithYours { get; init; } = true;
 }
+
+/// <param name="Digest">The <see cref="ConnectionQuestion.Digest"/> it was asked for: it says nothing of any other content.</param>
+public sealed record LastCommitAnswer(string Digest, CommittedContent Content);
 
 /// <summary>Whether the last commit of the project's repository has exactly this content.</summary>
 public enum CommittedContent
@@ -172,7 +176,10 @@ public sealed record ConnectionCode
     /// <summary>With <see cref="Fetches"/>, what it fetches, as drawn. Empty when Saffron can't tell what.</summary>
     public IReadOnlyList<string> Packages { get; init; } = [];
 
-    /// <summary>Each of <see cref="Packages"/> is one exact version, and nothing else in the command fetches or is code. What they need in turn can still change.</summary>
+    /// <summary>
+    /// The command names one exact version of the package in <see cref="Packages"/>, and no more than that: what the package needs in turn, or fetches
+    /// when it runs, can still change. False too where Saffron sees something in the command that runs or fetches more.
+    /// </summary>
     public bool IsFixed { get; init; }
 }
 
