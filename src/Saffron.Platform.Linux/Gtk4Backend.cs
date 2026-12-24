@@ -52,6 +52,7 @@ public static class Gtk4Backend
         GenericContainersHaveNoAccessibleName.Register(); // gap 28: a named container is a group
         AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25
+        EditorReportsAPassingEmptyText.Register(); // issue #84: text set from code over other text never ended
         EditorIgnoresArrangedHeight.Register(); // gap 18
         EditorWithoutScrollerIgnoresTheWheel.Register(); // 2026-12-07: a text view with no scrolled window ignores the wheel
 

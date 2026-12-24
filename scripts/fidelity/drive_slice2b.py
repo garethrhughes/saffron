@@ -22,6 +22,8 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: each button is
               reached with Tab and drawn inside the window, Page Up from there draws the text's last line and then its first, and Space on
               Deny, reached with Tab again, answers
+  box         message-box and message-box-new-thread (issues #83 and #84): the box is as high as its lines, from its form's least to six, then it
+  box-new     scrolls with the caret in view; deleted, it is its least again; and with its text set from code twice the app still answers
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
 GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
@@ -54,6 +56,7 @@ ALLOW = "Allow once"
 ALWAYS = "Always allow this exact command"
 DENY = "Deny"
 COMPOSER = "Message this thread"
+NEW_THREAD = "Task"
 FOOTER = "Anthropic, Claude token, connected. Open Providers"
 INSTALL = "npm install --save-dev msw"
 WAITING_ROW = f"Bash {INSTALL}, waiting for you"
@@ -365,10 +368,99 @@ def scenario_connection_long():
     check("Space on Deny answers: the card goes", wait_for(lambda: named(accept, BUTTONS) is None))
 
 
+def box_edges(name):
+    """The top and bottom of the scrolled window around the message box, and of its text; None when it isn't there."""
+    for node in walk():
+        try:
+            if node.get_name() != name or not node.get_state_set().contains(Atspi.StateType.SHOWING):
+                continue
+            text = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+            around = node.get_parent()
+            while around is not None and around.get_role_name() != "scroll pane":
+                around = around.get_parent()
+            if around is not None:
+                box = Atspi.Component.get_extents(around, Atspi.CoordType.WINDOW)
+                return (box.y, box.y + box.height), (text.y, text.y + text.height)
+        except Exception:  # noqa: BLE001  a node can go away while the tree is read
+            continue
+    return None
+
+
+def box_height(name):
+    edges = box_edges(name)
+    return edges[0][1] - edges[0][0] if edges else None
+
+
+def box_text(name):
+    for node in walk():
+        try:
+            if node.get_name() == name and node.get_state_set().contains(Atspi.StateType.SHOWING) and node.get_text_iface() is not None:
+                return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node))
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def box_is(name, wanted, what):
+    settled = wait_for(lambda: box_height(name) is not None and abs(box_height(name) - wanted) <= 1)
+    record.setdefault("heights", {})[what] = box_height(name)
+    check(f"{what}: the box is {wanted} high", settled, box_edges(name))
+
+
+def last_letter_shows(name):
+    """Whether the end of the text is drawn inside the box: where the last letter is, against the box's edges."""
+    edges = box_edges(name)
+    for node in walk():
+        try:
+            if edges and node.get_name() == name and node.get_state_set().contains(Atspi.StateType.SHOWING) and node.get_text_iface() is not None:
+                last = Atspi.Text.get_character_extents(node, Atspi.Text.get_character_count(node) - 1, Atspi.CoordType.WINDOW)
+                record["last letter"] = (last.y, last.y + last.height, edges)
+                return last.height > 0 and edges[0][0] <= last.y and last.y + last.height <= edges[0][1]
+        except Exception:  # noqa: BLE001
+            continue
+    return False
+
+
+def message_box(name, least, most, line, inset):
+    """The form's least and most height, and its text's line and what is above and below it, in GTK's whole pixels (Metrics.Composer)."""
+    check("Tab reaches the box", tab_to(name) >= 0, focused_name())
+    lines = 0
+    for wanted in (1, 3, 6, 8):
+        while lines < wanted:
+            if lines:
+                xinput.key("Return", ("Shift",))
+            lines += 1
+            xinput.text(f"line {lines}")
+        what = "1 line" if lines == 1 else f"{lines} lines"
+        box_is(name, max(least, min(line * lines + 2 * inset, most)), what)
+        check(f"{what}: the end of the text is in the box", wait_for(lambda: last_letter_shows(name)), record.get("last letter"))
+        xinput.capture(f"{OUT}/lines-{lines}.png")
+    xinput.key("a", ("Control",))
+    xinput.key("BackSpace")
+    check("Control A and Backspace empty it", wait_for(lambda: box_text(name) == ""), repr(box_text(name)))
+    box_is(name, least, "emptied")
+    xinput.text("set")
+    check("its text is set from code twice, and the app answers", wait_for(lambda: box_text(name) == "two\nlines"), repr(box_text(name)))
+    box_is(name, max(least, 2 * line + 2 * inset), "2 lines set from code")
+    xinput.key("End", ("Control",))
+    xinput.text("x")
+    check("what is typed after it arrives", wait_for(lambda: box_text(name) == "two\nlinesx"), repr(box_text(name)))
+    xinput.capture(f"{OUT}/set.png")
+
+
+def scenario_box():
+    message_box(COMPOSER, least=22, most=123, line=20, inset=1)
+
+
+def scenario_box_new():
+    message_box(NEW_THREAD, least=68, most=138, line=22, inset=2)
+
+
 SCENARIOS = {
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
     "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
     "connection-long": scenario_connection_long, "names": scenario_names,
+    "box": scenario_box, "box-new": scenario_box_new,
 }
 
 Atspi.init()

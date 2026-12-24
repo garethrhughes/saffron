@@ -214,9 +214,10 @@ public static class TextStyles
     public const double DefinitionEditorSize = 12.5;
     public const double DefinitionEditorLineHeight = 1.7;
 
-    /// <summary>The composer's 14px text at the frame's 1.6 line height.</summary>
+    /// <summary>The composer's 14px text, at each form's own line height in its frame (WsNew, Main).</summary>
     public const double ComposerInputSize = 14;
-    public const double ComposerInputLineHeight = 1.6;
+    public const double NewThreadInputLineHeight = 1.6;
+    public const double ReplyInputLineHeight = InheritedLineHeight;
     public const double FieldSize = 12;
     public const double FilterFieldSize = 12;
 

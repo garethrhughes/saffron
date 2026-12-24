@@ -68,6 +68,14 @@ public static partial class Fixtures
 
     /// <summary>Feature 0034, AC-9 (DQ-238 provisional): a workflow's run of a detected project command, its source under its row.</summary>
     public const string RunRowSource = "run-row-source";
+
+    /// <summary>Issues #83 and #84: the Main and WsNew frames' message boxes, whose text the head sets from code once <see cref="SetTextTwice"/> is typed.</summary>
+    public const string MessageBox = "message-box";
+    public const string MessageBoxNewThread = "message-box-new-thread";
+    public const string SetTextTwice = "set";
+    public const string FirstSetText = "one";
+    public const string SecondSetText = "two\nlines";
+
     public const string NewThreadProject = "new-thread-project";
     public const string NewThreadNotARepo = "new-thread-not-a-repo";
     public const string ThreadInWorktree = "thread-in-worktree";
@@ -121,7 +129,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -188,6 +196,8 @@ public static partial class Fixtures
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
             CardAfterScroll => WithCardToCome(time),
+            MessageBox => ActiveThread(time),
+            MessageBoxNewThread => NewThread(time),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
             ThreadInWorktree => InWorktree(time),

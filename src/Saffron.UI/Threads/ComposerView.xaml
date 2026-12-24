@@ -222,26 +222,26 @@
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.Radius}" />
             </Border.StrokeShape>
             <Grid x:Name="Rows" RowDefinitions="Auto,Auto">
-                <ScrollView x:Name="InputScroll" Grid.Row="0" Orientation="Vertical">
-                    <Grid>
-                        <Grid.Triggers>
-                            <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->
-                            <DataTrigger TargetType="Grid" Binding="{Binding IsInputLocked}" Value="True">
-                                <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
-                            </DataTrigger>
-                        </Grid.Triggers>
+                <Grid Grid.Row="0">
+                    <Grid.Triggers>
+                        <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->
+                        <DataTrigger TargetType="Grid" Binding="{Binding IsInputLocked}" Value="True">
+                            <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
+                        </DataTrigger>
+                    </Grid.Triggers>
+                    <!-- Nothing between the two: GTK keeps the caret in view only in a text view that is itself what scrolls.
+                         TextChanges: with MAUI's default the input is measured once for a width, whatever is typed (issue #83). -->
+                    <ScrollView x:Name="InputScroll" Orientation="Vertical">
                         <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}" IsReadOnly="{Binding IsInputLocked}"
-                                Style="{StaticResource Control.ComposerEditor}"
+                                Style="{StaticResource Control.ComposerEditor}" AutoSize="TextChanges"
                                 TextColor="{DynamicResource Color.TitleInk}"
-                                c:ControlClasses.Class="{x:Static c:ControlClasses.ComposerInput}"
                                 SemanticProperties.Description="{Binding InputLabel}" />
-                        <Label Text="{Binding Placeholder}" Style="{StaticResource Text.ComposerInput}"
-                               TextColor="{DynamicResource Color.TextSecondary}"
-                               Margin="{x:Static t:ComposerView.PlaceholderInset}"
-                               InputTransparent="True" HorizontalOptions="Start" VerticalOptions="Start"
-                               IsVisible="{Binding IsPlaceholderVisible}" />
-                    </Grid>
-                </ScrollView>
+                    </ScrollView>
+                    <Label x:Name="Placeholder" Text="{Binding Placeholder}" Style="{StaticResource Text.ComposerInput}"
+                           TextColor="{DynamicResource Color.TextSecondary}"
+                           InputTransparent="True" HorizontalOptions="Start" VerticalOptions="Start"
+                           IsVisible="{Binding IsPlaceholderVisible}" />
+                </Grid>
 
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto"
                       ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">
