@@ -1,6 +1,6 @@
 {
  "frame": "ThreadQueued",
- "note": "Feature 0037. Regression guard measured from the app, not a designer frame. A queued thread's own view (DQ-264, provisional): Queued in the header, the line above the composer and Start now beside it. The composer's input settles at 22 or 26 px from run to run (issue #7), so its height, the transcript's, and Start now's own y are not compared: Start now is placed against the input.",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. A queued thread's own view (DQ-264, provisional): Queued in the header, the line above the composer and Start now beside it. The composer's input is one line, 22 px, and is compared whole (issue #83; it was once seen to settle at 26 px, issue #7). The transcript's height and Start now's own y follow from it, so they are not compared again: Start now is placed against the input.",
  "elements": [
   {
    "id": "header:top-bar"
@@ -109,11 +109,7 @@
    "anchor": "input:#dr-msg"
   },
   {
-   "id": "input:#dr-msg",
-   "compare": [
-    "x",
-    "w"
-   ]
+   "id": "input:#dr-msg"
   },
   {
    "id": "button:developer"
