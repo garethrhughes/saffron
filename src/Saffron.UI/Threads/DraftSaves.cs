@@ -6,7 +6,8 @@ namespace Saffron.UI.Threads;
 /// <summary>
 /// The saves of New thread drafts, kept past the form that asked for them. For one source they run in the order they were asked for, and a
 /// form opened again waits for the last one before it reads the stored draft: it would show the text from before that save, and the first
-/// key typed would write over the newer one. A save that fails is reported and has ended like any other, so nothing waits on it for ever.
+/// key typed would write over the newer one. A save that fails is reported and has ended like any other, so nothing waits on it for ever;
+/// one that never ends would hold that source back: its later saves, and any form opened for it.
 /// </summary>
 public sealed class DraftSaves
 {

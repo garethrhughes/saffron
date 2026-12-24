@@ -408,6 +408,75 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.Ui.Run(() => again.Composer.Text).ShouldBe(shown);
     }
 
+    /// <summary>A save for another source, asked for last, has ended: the second save here has had its chance to run early.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_save_is_not_called_until_the_one_before_it_for_the_same_source_has_ended_or_failed(bool fails)
+    {
+        DraftSaves saves = new();
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool called = false;
+        _ = saves.Run(Source, () => finish.Task);
+        Task second = saves.Run(Source, () =>
+        {
+            Volatile.Write(ref called, true);
+            return Task.CompletedTask;
+        });
+
+        await saves.Run(new ProjectSource("other"), () => Task.CompletedTask);
+        Volatile.Read(ref called).ShouldBeFalse();
+        if (fails)
+        {
+            finish.SetException(new IOException("The disk is full."));
+        }
+        else
+        {
+            finish.SetResult();
+        }
+
+        await second.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        Volatile.Read(ref called).ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// Sent in a form opened again while the last form's save is on its way: the thread waits for it, and the draft kept is the saved one. A
+    /// form for another source, sent after it, has started its thread: this one has had its chance to start early.
+    /// </summary>
+    [Fact]
+    public async Task A_message_sent_in_a_form_opened_again_starts_nothing_until_the_last_forms_save_has_ended()
+    {
+        ProjectSource other = new("other");
+        _harness.World.Workspace.SetNewThread(State(draft: "stored"));
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Workspace.SavingDraft = _ =>
+        {
+            saving.TrySetResult();
+            return finish.Task;
+        };
+        DraftSaves saves = new();
+        NewThreadViewModel left = _harness.Ui.Run(() => new NewThreadViewModel(_harness.Services, _harness.World.Workspace, Source, saves));
+        _harness.Ui.Post(() => left.Composer.Text = "typed");
+        _harness.Ui.Post(() => left.Dispose());
+        await saving.Task.WaitAsync(TestContext.Current.CancellationToken);
+        using NewThreadViewModel again = new(_harness.Services, _harness.World.Workspace, Source, saves);
+        using NewThreadViewModel elsewhere = new(_harness.Services, _harness.World.Workspace, other, saves);
+        _harness.Ui.Post(() => again.Composer.Text = "sent");
+        _harness.Ui.Post(() => elsewhere.Composer.Text = "elsewhere");
+
+        Task sent = _harness.Ui.RunAsync(() => again.Composer.SubmitAsync());
+        await _harness.Ui.RunAsync(() => elsewhere.Composer.SubmitAsync());
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(other, "elsewhere")]);
+        finish.SetResult();
+        await sent;
+        await _harness.Ui.Until(() => again.Composer.Text == "stored\n\ntyped");
+        await _harness.Ui.RunAsync(() => again.DraftSave);
+
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(other, "elsewhere"), new StartCall(Source, "sent")]);
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBe("stored\n\ntyped");
+    }
+
     [Fact]
     public async Task A_first_message_that_is_refused_before_the_stored_draft_arrived_stays_after_it()
     {
