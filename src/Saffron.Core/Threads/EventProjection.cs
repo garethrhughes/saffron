@@ -69,7 +69,9 @@ public static class EventProjection
     internal static ReturnedMeaning MeaningOf(string value) => KnownMeanings.GetValueOrDefault(value, ReturnedMeaning.Plain);
 
     /// <summary>The row the thread view draws for an event, or null for a kind it does not draw.</summary>
-    public static ThreadItem? ToItem(StoredEvent stored)
+    public static ThreadItem? ToItem(StoredEvent stored) => Read(stored, ReplyReader.Quiet);
+
+    private static ThreadItem? Read(StoredEvent stored, ReplyReader replies)
     {
         ArgumentNullException.ThrowIfNull(stored);
         try
@@ -80,7 +82,7 @@ public static class EventProjection
                     MessagePayload message = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.MessagePayload)!;
                     return message.Role == MessageRoles.User
                         ? UserItem(stored, message)
-                        : new AgentMessageItem(stored.Seq, BlockParser.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true, message.Model);
+                        : new AgentMessageItem(stored.Seq, replies.ParseMessage(message.Text), IsStreaming: false, WasInterrupted: message.Interrupted == true, message.Model);
                 case EventKinds.Error:
                     ErrorPayload error = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ErrorPayload)!;
                     return new RunErrorItem(
@@ -492,7 +494,9 @@ public static class EventProjection
     /// <paramref name="results"/> are the <c>tool_result</c> events whose <c>ref_seq</c> falls in the page,
     /// read separately so that a result past the page's end still counts (section 4.5).
     /// </summary>
-    public static List<ThreadItem> ToItems(IEnumerable<StoredEvent> page, IReadOnlyList<StoredEvent> results)
+    public static List<ThreadItem> ToItems(IEnumerable<StoredEvent> page, IReadOnlyList<StoredEvent> results) => ToItems(page, results, ReplyReader.Quiet);
+
+    internal static List<ThreadItem> ToItems(IEnumerable<StoredEvent> page, IReadOnlyList<StoredEvent> results, ReplyReader replies)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(results);
@@ -508,7 +512,7 @@ public static class EventProjection
         List<ThreadItem> items = [];
         foreach (StoredEvent stored in page)
         {
-            ThreadItem? item = ToItem(stored);
+            ThreadItem? item = Read(stored, replies);
             if (item is ToolCallItem call && byCall.TryGetValue(call.Seq, out StoredEvent? result))
             {
                 item = WithResult(call, result);

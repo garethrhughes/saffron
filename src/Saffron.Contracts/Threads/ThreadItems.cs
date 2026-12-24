@@ -23,12 +23,37 @@ public enum ColumnAlignment { None, Left, Center, Right }
 /// <param name="Host">The address's host as in <paramref name="Address"/>: ASCII, no port.</param>
 /// <param name="ReadableHost">The host in its own script, when that differs from <paramref name="Host"/>.</param>
 /// <param name="Title">The title the agent wrote with the link, as plain text with hidden characters replaced.</param>
-public sealed record TextLink(string Address, string Host, string? ReadableHost = null, string? Title = null);
+public sealed record TextLink(string Address, string Host, string? ReadableHost = null, string? Title = null)
+{
+    /// <summary>The port, when it isn't the usual one for the address.</summary>
+    public int? Port { get; init; }
+
+    /// <summary>False for <c>http</c>.</summary>
+    public bool IsEncrypted { get; init; }
+
+    /// <summary>It is on this computer or the local network, as far as the address itself says: nothing is looked up.</summary>
+    public bool IsLocal { get; init; }
+
+    /// <summary>
+    /// The host the link's text names, when that isn't <see cref="Host"/> (AC-12): in ASCII, or as it stands in the text when it looks
+    /// like an address and can't be read as one. Null when the text names no other.
+    /// </summary>
+    public string? OtherHost { get; init; }
+
+    /// <summary>Its name alone, as for every record here that holds a reply's text: a log or an exception must never hold it.</summary>
+    public override string ToString() => nameof(TextLink);
+}
 
 /// <param name="Link">The link the text is part of, or null.</param>
-public sealed record TextSpan(string Text, SpanStyle Style = SpanStyle.None, TextLink? Link = null);
+public sealed record TextSpan(string Text, SpanStyle Style = SpanStyle.None, TextLink? Link = null)
+{
+    public override string ToString() => nameof(TextSpan);
+}
 
-public sealed record TableCell(IReadOnlyList<TextSpan> Spans);
+public sealed record TableCell(IReadOnlyList<TextSpan> Spans)
+{
+    public override string ToString() => nameof(TableCell);
+}
 
 /// <summary>A table: every row, and the header, has as many cells as there are columns.</summary>
 public sealed record TextTable(IReadOnlyList<ColumnAlignment> Columns, IReadOnlyList<TableCell> Header, IReadOnlyList<IReadOnlyList<TableCell>> Rows);
@@ -46,7 +71,10 @@ public sealed record TextTable(IReadOnlyList<ColumnAlignment> Columns, IReadOnly
 /// </param>
 public sealed record TextBlock(TextBlockKind Kind, IReadOnlyList<TextSpan> Spans, int Level = 0, string? Marker = null, bool IsClosed = true)
 {
-    /// <summary>What the block sits in, outermost first, at most 8. A list item's own item is the last.</summary>
+    /// <summary>
+    /// What the block sits in, outermost first, at most 8. A list item's own item is the last. It doesn't say whether two
+    /// neighbours share one quote or one item: two quotes with only a blank line between them look the same as one, and are drawn joined.
+    /// </summary>
     public IReadOnlyList<TextContainer> Within { get; init; } = [];
 
     /// <summary>For a task in a list, whether it is done; null for anything else.</summary>
@@ -59,6 +87,8 @@ public sealed record TextBlock(TextBlockKind Kind, IReadOnlyList<TextSpan> Spans
 
     /// <summary>How many list items the block sits in. A list item counts its own: 1 at the outermost list.</summary>
     public int ListDepth => Within.Count(container => container == TextContainer.ListItem);
+
+    public override string ToString() => nameof(TextBlock);
 }
 
 /// <summary>One thing the thread view draws. <paramref name="Seq"/> is the event sequence number it is keyed and ordered by.</summary>

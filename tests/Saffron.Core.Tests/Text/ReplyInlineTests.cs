@@ -120,9 +120,40 @@ public sealed class ReplyInlineTests
         ReplyText.Lines("a\u202E\n---\n\n- b\u202E\n\n| c\u202E |\n|---|").ShouldBe(["Heading2: a\uFFFD", "I ListItem •: b\uFFFD", "Table: None c\uFFFD"]);
     }
 
+    /// <summary>S-4: these draw as nothing or as a line's end, and no script needs them. A soft hyphen stays: it is where a word may break.</summary>
+    [Fact]
+    public void Prose_loses_what_draws_as_nothing_and_keeps_a_soft_hyphen()
+    {
+        int[] hidden = [0x200B, 0x2028, 0x2029, 0x2060, 0x206A, 0x206F, 0xFEFF, 0xFFF9, 0xFFFB, 0xE0100, 0xE01EF];
+        foreach (int character in hidden)
+        {
+            ReplyText.Spans($"a{char.ConvertFromUtf32(character)}b").ShouldBe("a\uFFFDb", $"U+{character:X4}");
+        }
+
+        ReplyText.Spans("a\u00ADb").ShouldBe("a\u00ADb");
+    }
+
     [Fact]
     public void An_entity_that_would_give_a_hidden_character_stays_its_source() =>
         ReplyText.Spans("&#x202E; &#8205; &#0; &#10; &#xD800; &#xE0041;").ShouldBe("&#x202E; &#8205; &#0; &#10; &#xD800; &#xE0041;");
+
+    /// <summary>Review of 6aa39be7, m-2.</summary>
+    [Theory]
+    [InlineData("a_b_ c", "a_b_ c")]
+    [InlineData("_a_b c", "_a_b c")]
+    [InlineData("*a**b*", "<a**b:I>")]
+    [InlineData("****x a**b* c**", "*<x a**b:BI>< c:B>")]
+    [InlineData("[a [b](https://e.test/x) c] [d](https://e.test/y)", "[a <b:\u2192https://e.test/x> c] <d:\u2192https://e.test/y>")]
+    public void A_marker_at_its_edge(string text, string spans) => ReplyText.Spans(text).ShouldBe(spans);
+
+    [Fact]
+    public void Bare_addresses_count_as_links()
+    {
+        string most = string.Concat(Enumerable.Repeat("https://e.test/a ", InlineBudget.MostLinks));
+
+        BlockParser.ParseMessage(most).Single().Spans.Count(span => span.Link is not null).ShouldBe(InlineBudget.MostLinks);
+        BlockParser.ParseMessage(most + "https://e.test/a").Single().Spans.ShouldHaveSingleItem().Link.ShouldBeNull();
+    }
 
     [Fact]
     public void A_block_with_too_many_links_or_spans_is_its_source_and_still_has_no_hidden_character()

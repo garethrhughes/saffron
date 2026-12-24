@@ -22,9 +22,15 @@ public sealed class ReplyPropertyTests
     /// Every bad input, cut into single characters. The bound is steps for each character over
     /// the splitter and the parser together, and it is the same at twice the length (AC-4).
     /// </summary>
-    private const int MostStepsPerCharacter = 45;
+    private const int MostStepsPerCharacter = 24;
+
+    /// <summary>For <c>[a](</c> again and again: each address may open 32 brackets before it is given up.</summary>
+    private const int MostStepsPerOpenAddress = 45;
 
     private const int BadLength = 100_000;
+
+    /// <summary>Short enough that no input makes more blocks than are read, so that each of them is.</summary>
+    private const int ReadLength = 8_000;
 
     public static TheoryData<string, string, string> BadInputs => new()
     {
@@ -38,7 +44,7 @@ public sealed class ReplyPropertyTests
         { "- - - - - - - - a\n", "\n", "a" }, { "- - - - - - - - a", "\n> - a", "" }, { "> > > > > > > > a", "\na", "" }, { "", "- a\n", "" }, { "", "> a\n", "" }, { "", "> a\n\n", "" }, { "- a\n", "  b\n", "" }, { "- a\n\n", "  b\n\n", "" },
         { "```\n", "x\n", "" }, { "```\n", "``\n", "" }, { "```\n", "`", "" }, { "    a\n", "\n", "    b" }, { "", "    a\n\n", "" }, { "", "```\n", "" }, { "", "``` `\n", "" }, { "", "~~~", "" },
         { "|a|b|\n|-|-|\n", "|c|d|\n", "" }, { "|a|b|\n|-|-|\n", "|", "" }, { "|a|b|\n|-|-|\n", "`|", "" }, { "|a|b|\n|-|-|\n|", "\\|", "" }, { "", "|a|\n|-|\n", "" }, { "", "a\n|-|\n", "" }, { "", "|-|\n", "" }, { "", "|-|-|\n|-|\n", "" }, { "a", "\n|a|\n|-|-|", "" },
-        { "", "a\n---\n", "" }, { "", "a\nb\n---\n", "" }, { "", "a\n", "" }, { "", "a  ", "" }, { "", "a \n", "" }, { "", "\u202E", "" }, { "", "\U0001F600", "" }, { "", "word ", "" },
+        { "", "a\n---\n", "" }, { "", "a\nb\n---\n", "" }, { "", "a\n", "" }, { "", "a  ", "" }, { "", "a \n", "" }, { "a", " ", "\nb" }, { "a", "\t", "\nb" }, { "", "[good.example](https://evil.example/) ", "" }, { "[", "good.example/", "](https://evil.example/)" }, { "[", "https://evil.example/", "](https://evil.example/)" }, { "", "\r", "" }, { "", "a\r", "" }, { "- - - - - - - - a", "\n                    a\n", "" }, { "- - - - - - - - a", "\n                a", "" }, { "- - - - - - - - a", "\n                    a", "" }, { "", "|`", "|" }, { "a\n", "-|", "" }, { "", "\u202E", "" }, { "", "\U0001F600", "" }, { "", "word ", "" },
     };
 
     public static TheoryData<string> Forms => [.. ReplyCorpus.Forms];
@@ -86,27 +92,38 @@ public sealed class ReplyPropertyTests
             foreach (TextBlock block in BlockParser.ParseMessage(MadeUp(random)))
             {
                 block.Within.Count.ShouldBeLessThanOrEqualTo(BlockSplitter.MostDepth);
+                IsExact(block.Marker);
                 foreach (TextSpan span in AllSpans(block))
                 {
                     HiddenCharacters.ReplaceInProse(span.Text).ShouldBe(span.Text);
+                    if (span.Link is not null || block.Kind == TextBlockKind.Code || span.Style.HasFlag(SpanStyle.Code))
+                    {
+                        IsExact(span.Text);
+                    }
+
+                    IsExact(span.Link?.Title);
                     if (span.Link is { } link)
                     {
                         links++;
-                        LinkAddress.Read(link.Address, link.Title).ShouldBe(link);
+                        LinkAddress.Read(link.Address, link.Title).ShouldBe(link with { OtherHost = null });
                     }
                 }
             }
         }
 
         links.ShouldBeGreaterThan(100);
+
+        static void IsExact(string? text) => HiddenCharacters.Replace(text ?? string.Empty, keepLineBreaksAndTabs: true).ShouldBe(text ?? string.Empty);
     }
 
     [Theory]
     [MemberData(nameof(BadInputs))]
     public void The_steps_grow_with_the_text_and_no_faster(string before, string repeated, string after)
     {
-        StepsPerCharacter(BadLength).ShouldBeLessThan(MostStepsPerCharacter);
-        StepsPerCharacter(BadLength * 2).ShouldBeLessThan(MostStepsPerCharacter);
+        int most = repeated.StartsWith("[a](", StringComparison.Ordinal) ? MostStepsPerOpenAddress : MostStepsPerCharacter;
+        StepsPerCharacter(ReadLength).ShouldBeLessThan(most);
+        StepsPerCharacter(BadLength).ShouldBeLessThan(most);
+        StepsPerCharacter(BadLength * 2).ShouldBeLessThan(most);
 
         double StepsPerCharacter(int length)
         {

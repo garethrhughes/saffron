@@ -212,6 +212,27 @@ public sealed class StreamingTests : IDisposable
         thread.Rows.Rows.OfType<WritingRow>().ShouldBeEmpty();
     }
 
+    /// <summary>Feature 0041, S-1: a reply that can no longer be cut into blocks becomes one plain paragraph and goes on streaming.</summary>
+    [Fact]
+    public void A_reply_replaced_while_it_streams_goes_on_and_can_be_interrupted()
+    {
+        ThreadViewModel thread = Streaming();
+        thread.Apply(Batch(new BlockOpened(2, 0, TextBlockKind.Paragraph), new TailTextAppended(2, 0, "One."), new BlockClosed(2, 0, Paragraph("One.")), new BlockOpened(2, 1, TextBlockKind.Code)));
+
+        TextBlock open = new(TextBlockKind.Paragraph, [new TextSpan("One.\n\nTw")], IsClosed: false);
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [open], IsStreaming: true, WasInterrupted: false)), new TailTextAppended(2, 0, "o")));
+
+        AgentBlockRow row = thread.Rows.Rows.OfType<AgentBlockRow>().ShouldHaveSingleItem();
+        row.TailText.ShouldBe("One.\n\nTwo");
+        thread.Rows[^1].ShouldBeOfType<WritingRow>();
+
+        thread.Apply(Batch(new ItemReplaced(new AgentMessageItem(2, [Paragraph("One."), Paragraph("Two")], IsStreaming: false, WasInterrupted: true))));
+
+        thread.Rows.Rows.OfType<WritingRow>().ShouldBeEmpty();
+        thread.Rows.Rows.OfType<AgentBlockRow>().Count().ShouldBe(2);
+        thread.Rows[^1].ShouldBeOfType<InterruptedRow>();
+    }
+
     [Fact]
     public void The_dots_sit_twelve_pixels_under_the_text_of_the_block_above()
     {

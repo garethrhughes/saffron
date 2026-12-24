@@ -112,18 +112,6 @@ public sealed class BlockSplitterTests
     }
 
     [Fact]
-    public void The_open_block_can_be_read_while_it_streams()
-    {
-        BlockSplitter splitter = new();
-        splitter.Append("# Title\nSome te", []);
-
-        splitter.HasOpenBlock.ShouldBeTrue();
-        splitter.OpenKind.ShouldBe(TextBlockKind.Paragraph);
-        splitter.OpenText.ShouldBe("Some te");
-        splitter.OpenIndex.ShouldBe(1);
-    }
-
-    [Fact]
     public void A_line_is_held_only_until_its_kind_is_known()
     {
         BlockSplitter splitter = new();
@@ -168,9 +156,8 @@ public sealed class BlockSplitterTests
         BlockSplitter splitter = new();
         List<SplitEvent> events = [];
         splitter.Append("| a | b |\n", events);
-        splitter.OpenKind.ShouldBe(TextBlockKind.Paragraph);
         splitter.Append("|---|---|\n", events);
-        splitter.OpenKind.ShouldBe(TextBlockKind.Paragraph, "every subscriber was told a paragraph opened");
+        events.Select(split => split.BlockKind).ShouldAllBe(kind => kind == TextBlockKind.Paragraph);
         events.Clear();
         splitter.Complete(events);
 
@@ -208,10 +195,9 @@ public sealed class BlockSplitterTests
         foreach (char c in text)
         {
             splitter.Append(c.ToString(), events);
-            open.Add(splitter.OpenText);
+            open.Add(string.Concat(events.Select(split => split.Text)));
         }
 
-        string.Concat(events.Select(split => split.Text)).ShouldBe("a\uFFFDb\uFFFD\uFFFD\U0001F600c");
         open[^1].ShouldBe("a\uFFFDb\uFFFD\uFFFD\U0001F600c");
         open[^3].ShouldBe("a\uFFFDb\uFFFD\uFFFD", "half a character isn't shown");
     }

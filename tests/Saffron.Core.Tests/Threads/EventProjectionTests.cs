@@ -346,7 +346,7 @@ public sealed class EventProjectionTests
         AgentMessageItem item = EventProjection.ToItem(Event(EventKinds.Message, """{"role":"agent","text":"See [it](https://example.test).\n\n| a |\n|---|\n| 1 |"}""")).ShouldBeOfType<AgentMessageItem>();
 
         item.Blocks.Select(block => block.Kind).ShouldBe([TextBlockKind.Paragraph, TextBlockKind.Table]);
-        item.Blocks[0].Spans[1].Link.ShouldBe(new TextLink("https://example.test", "example.test"));
+        item.Blocks[0].Spans[1].Link.ShouldBe(new TextLink("https://example.test", "example.test") { IsEncrypted = true });
         item.Blocks[1].Table.ShouldNotBeNull().Rows.Count.ShouldBe(1);
     }
 

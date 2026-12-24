@@ -44,9 +44,10 @@ internal static class HiddenCharacters
     }
 
     /// <summary>
-    /// The rule for the prose of a reply (feature 0041, AC-3a): controls, bidirectional controls and tag characters are drawn
+    /// The rule for the prose of a reply (feature 0041, AC-3a): controls, bidirectional controls, the characters that draw as
+    /// nothing or only end a line, and those that can carry text no one sees (tags, the variation selectors' supplement) are drawn
     /// as U+FFFD, and so is a lone surrogate. Line feeds and tabs stay, and so do the joiners and selectors that emoji and some
-    /// scripts need. Where two texts must never look the same, use <see cref="Replace"/>.
+    /// scripts need, and a soft hyphen, which says where a word may break. Where two texts must never look the same, use <see cref="Replace"/>.
     /// </summary>
     public static string ReplaceInProse(string text)
     {
@@ -56,7 +57,7 @@ internal static class HiddenCharacters
         {
             char c = text[index];
             bool pair = char.IsHighSurrogate(c) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]);
-            bool hidden = pair ? IsTag(char.ConvertToUtf32(c, text[index + 1])) : IsHiddenInProse(c);
+            bool hidden = pair ? CarriesHiddenText(char.ConvertToUtf32(c, text[index + 1])) : IsHiddenInProse(c);
             if (hidden)
             {
                 drawn ??= new StringBuilder(text, 0, index, text.Length);
@@ -77,10 +78,11 @@ internal static class HiddenCharacters
         return drawn?.ToString() ?? text;
     }
 
-    private static bool IsTag(int value) => value is >= 0xE0000 and <= 0xE007F;
+    private static bool CarriesHiddenText(int value) => value is (>= 0xE0000 and <= 0xE007F) or (>= 0xE0100 and <= 0xE01EF);
 
     private static bool IsHiddenInProse(char c) => char.IsSurrogate(c) || (char.IsControl(c) && c is not ('\n' or '\t'))
-        || c is (char)0x061C or (char)0x200E or (char)0x200F or (>= (char)0x202A and <= (char)0x202E) or (>= (char)0x2066 and <= (char)0x2069);
+        || c is (char)0x061C or (char)0x200B or (char)0x200E or (char)0x200F or (>= (char)0x2028 and <= (char)0x202E) or (char)0x2060
+            or (>= (char)0x2066 and <= (char)0x206F) or (char)0xFEFF or (>= (char)0xFFF9 and <= (char)0xFFFB);
 
     /// <summary>
     /// Whether <paramref name="rune"/> would draw as nothing or move other text. Every control (a tab and a line end

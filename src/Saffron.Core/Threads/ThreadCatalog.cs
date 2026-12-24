@@ -7,38 +7,6 @@ using Saffron.Core.Text;
 
 namespace Saffron.Core.Threads;
 
-/// <summary>A message that is still streaming: its reserved sequence number, its text so far and its blocks.</summary>
-/// <param name="model">The model alias when it is the first message of its reply (DQ-17); null otherwise.</param>
-internal sealed class LiveMessage(long seq, long openedAt, string? model = null)
-{
-    public long Seq { get; } = seq;
-
-    public string? Model { get; } = model;
-
-    public StringBuilder Text { get; } = new();
-
-    public BlockSplitter Splitter { get; } = new();
-
-    public List<TextBlock> ClosedBlocks { get; } = [];
-
-    /// <summary>The clock's timestamp at the last checkpoint (or at opening).</summary>
-    public long CheckpointedAt { get; set; } = openedAt;
-
-    /// <summary>Text has arrived since the last checkpoint.</summary>
-    public bool Dirty { get; set; }
-
-    public AgentMessageItem Snapshot()
-    {
-        List<TextBlock> blocks = [.. ClosedBlocks];
-        if (Splitter.HasOpenBlock)
-        {
-            blocks.Add(BlockParser.Tail(Splitter.OpenKind, Splitter.OpenText));
-        }
-
-        return new AgentMessageItem(Seq, blocks, IsStreaming: true, WasInterrupted: false, Model);
-    }
-}
-
 /// <summary>Why a turn was stopped. Quit: the app is closing (feature 0003, section 9).</summary>
 internal enum StopReason { None, Pause, Delete, StorageFailed, Quit }
 

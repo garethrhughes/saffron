@@ -1122,6 +1122,9 @@ and code). It is read-only.
 
 ### 6.5 Text in an agent message
 
+Amended by [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md): tables, links, quotes and
+nested lists are now read too, as [feature 0041](0041-replies-as-markdown.md) says. What follows is slice 1 as it was built.
+
 Core splits a message into blocks as it streams and parses each when it closes. Slice 1 parses a
 fixed subset with a small parser in Core, because Core carries no package (decision A-6):
 paragraphs, fenced code blocks, ATX headings, list items one level deep, and three inline styles

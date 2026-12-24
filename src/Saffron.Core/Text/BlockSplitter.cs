@@ -12,13 +12,20 @@ public enum SplitEventKind { Opened, Text, Closed }
 /// tail, hidden characters replaced (feature 0041, AC-3a). <see cref="SplitEventKind.Closed"/>: the tail ended;
 /// <see cref="Text"/> is its whole source, <see cref="BlockKind"/> what it turned out to be and <see cref="Block"/> what it holds.
 /// </summary>
-public readonly record struct SplitEvent(SplitEventKind Kind, int BlockIndex, TextBlockKind BlockKind, string Text, SplitBlock? Block = null);
+public readonly record struct SplitEvent(SplitEventKind Kind, int BlockIndex, TextBlockKind BlockKind, string Text, SplitBlock? Block = null)
+{
+    public override string ToString() => nameof(SplitEvent);
+}
 
 /// <summary>A block that has ended, without the markers that made it one.</summary>
 /// <param name="Content">Its text: a heading without its hashes, code without its fences, a table's lines, each line without the quote and list marks before it.</param>
 /// <param name="Level">A heading's level.</param>
 /// <param name="Marker">A list item's bullet or number, or the words after a fence.</param>
-public sealed record SplitBlock(TextBlockKind Kind, string Content, IReadOnlyList<TextContainer> Within, int Level = 0, string? Marker = null);
+/// <param name="IsSource">Its text is shown as it is: it is the lines beyond <see cref="BlockSplitter.MostBlocks"/>.</param>
+public sealed record SplitBlock(TextBlockKind Kind, string Content, IReadOnlyList<TextContainer> Within, int Level = 0, string? Marker = null, bool IsSource = false)
+{
+    public override string ToString() => nameof(SplitBlock);
+}
 
 /// <summary>
 /// Cuts an agent message into blocks while it streams (feature brief 0001, section 6.5; feature 0041). What a line starts is
@@ -27,10 +34,16 @@ public sealed record SplitBlock(TextBlockKind Kind, string Content, IReadOnlyLis
 /// open: a line under a paragraph can make it a heading, and a delimiter row makes the line above it a table's header.
 /// Nothing but white space and the marks of quotes is left out of the blocks' source.
 /// </summary>
-public sealed class BlockSplitter
+public sealed class BlockSplitter : IBlockSplitter
 {
     /// <summary>Quotes and list items deeper than this are drawn at this depth (feature 0041, AC-4).</summary>
     public const int MostDepth = 8;
+
+    /// <summary>
+    /// A message is cut into this many blocks (feature 0041, AC-7), or one more where the last line that is read opens it. The lines after
+    /// that are one plain paragraph, their source: text made to be many blocks would be as many rows.
+    /// </summary>
+    public const int MostBlocks = 5000;
 
     public const string Bullet = "•";
 
@@ -76,6 +89,10 @@ public sealed class BlockSplitter
     private bool _pendingNewline;
     private int _nextIndex;
 
+    /// <summary>Beyond <see cref="MostBlocks"/>: whatever comes is the open paragraph's.</summary>
+    private bool _isRest;
+    private bool _afterReturn;
+
     // The line that is being read: held until its start is decided, then walked from the left.
     private bool _atLineStart = true;
     private bool _holdsWholeLine;
@@ -101,31 +118,35 @@ public sealed class BlockSplitter
         _steps = steps;
     }
 
-    /// <summary>True while a block is open; <see cref="OpenKind"/> and <see cref="OpenText"/> describe it.</summary>
-    public bool HasOpenBlock => _open;
-
-    /// <summary>The kind the open block opened with, as every subscriber was told; it may close as another.</summary>
-    public TextBlockKind OpenKind => _openedKind;
-
-    /// <summary>The text of the open block so far, as it was given out: its source with hidden characters replaced.</summary>
-    public string OpenText => HiddenCharacters.ReplaceInProse(EndsInHalf(_source) ? _source.ToString(0, _source.Length - 1) : _source.ToString());
-
-    /// <summary>The index the open block has, or the next block will have.</summary>
-    public int OpenIndex => _open ? _nextIndex - 1 : _nextIndex;
-
     public void Append(string text, List<SplitEvent> output)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(output);
         _steps.Add(text.Length);
-        foreach (char c in text)
+        foreach (char next in text)
         {
-            if (c == '\r')
+            // "\r", "\n" and "\r\n" each end a line once, also where the last is cut between two deltas.
+            bool isSecondHalf = _afterReturn && next == '\n';
+            _afterReturn = next == '\r';
+            if (isSecondHalf)
             {
                 continue;
             }
 
-            if (_atLineStart)
+            char c = next == '\r' ? '\n' : next;
+            if (!_isRest && _atLineStart && _held.Length == 0 && c != '\n' && _nextIndex >= MostBlocks)
+            {
+                Prepare(0, output);
+                Open(TextBlockKind.Paragraph, output);
+                _isRest = true;
+            }
+
+            if (_isRest)
+            {
+                _source.Append(c);
+                _emit.Append(c);
+            }
+            else if (_atLineStart)
             {
                 Hold(c, output);
             }
@@ -148,7 +169,7 @@ public sealed class BlockSplitter
     public void Complete(List<SplitEvent> output)
     {
         ArgumentNullException.ThrowIfNull(output);
-        if (_atLineStart && _held.Length > 0)
+        if (!_isRest && _atLineStart && _held.Length > 0)
         {
             StartLine(isWhole: true, output);
         }
@@ -484,7 +505,7 @@ public sealed class BlockSplitter
 
         int after = first + width;
         bool isEmpty = after >= _end;
-        if ((!isEmpty && _line[after] is not (' ' or '\t')) || (continues && (isEmpty || (marker != Bullet && marker[..^1] != "1"))))
+        if (_nextIndex >= MostBlocks || (!isEmpty && _line[after] is not (' ' or '\t')) || (continues && (isEmpty || (marker != Bullet && marker[..^1] != "1"))))
         {
             return false;
         }
@@ -734,7 +755,9 @@ public sealed class BlockSplitter
     {
         FlushText(output, isEnd: true);
         _steps.Add(_source.Length + _content.Length);
-        output.Add(new SplitEvent(SplitEventKind.Closed, _nextIndex - 1, _kind, _source.ToString(), new SplitBlock(_kind, _content.ToString(), _blockWithin, _level, _marker)));
+        string source = _source.ToString();
+        SplitBlock block = _isRest ? new SplitBlock(_kind, source.TrimEnd('\n'), [], IsSource: true) : new SplitBlock(_kind, _content.ToString(), _blockWithin, _level, _marker);
+        output.Add(new SplitEvent(SplitEventKind.Closed, _nextIndex - 1, _kind, source, block));
         _source.Clear();
         _content.Clear();
         _open = false;

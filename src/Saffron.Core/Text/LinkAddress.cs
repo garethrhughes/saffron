@@ -47,9 +47,49 @@ public static class LinkAddress
 
         string rest = end < 0 ? string.Empty : Rest(written[(scheme.Length + end)..]);
         string address = scheme + host + port + rest;
+
+        // A second line, which no known input reaches: what was built from checked parts must be read by .NET as the same host with
+        // no user name, or the rule above has a hole.
         return address.Length <= MostLength && Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.UserInfo.Length == 0 && uri.IdnHost == host.Trim('[', ']')
             ? new TextLink(address, host, readable == host ? null : readable, title)
+            {
+                Port = port.Length == 0 ? null : int.Parse(port.AsSpan(1), CultureInfo.InvariantCulture),
+                IsEncrypted = scheme == Https,
+                IsLocal = IsLocal(host),
+            }
             : null;
+    }
+
+    /// <summary>The host that <paramref name="text"/>, shown for <paramref name="link"/>, names beside the link's own; null when it names none (AC-12).</summary>
+    internal static string? OtherHost(TextLink link, string text)
+    {
+        // A text that is the address itself names the host it leads to, whatever its path and query hold.
+        return text == link.Address || Read(text)?.Address == link.Address ? null : NamedHosts.Other(text, link.Host);
+    }
+
+    /// <summary>The host of an address's part before its path, in ASCII; null when the rule refuses it.</summary>
+    internal static string? HostOf(string authority) =>
+        TryAuthority(authority, defaultPort: 0, out string? host, out _, out _) ? host : null;
+
+    /// <summary>
+    /// This computer or the local network, told from the text alone (AC-11): localhost, a name in <c>.local</c> or without a dot, and the
+    /// loopback, unspecified, private and link-local addresses. A public name can lead to such an address too; no one is asked.
+    /// </summary>
+    private static bool IsLocal(string host)
+    {
+        if (!IPAddress.TryParse(host, out IPAddress? address))
+        {
+            return !host.Contains('.', StringComparison.Ordinal) || host.EndsWith(".local", StringComparison.Ordinal) || host.EndsWith(".localhost", StringComparison.Ordinal);
+        }
+
+        address = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            return IPAddress.IsLoopback(address) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal || address.IsIPv6UniqueLocal;
+        }
+
+        byte[] parts = address.GetAddressBytes();
+        return parts is [0 or 10 or 127, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..] or [169, 254, ..];
     }
 
     /// <summary>Whether <paramref name="text"/> begins as an <c>http</c> or <c>https</c> address at <paramref name="at"/>, and how long that beginning is.</summary>
@@ -83,6 +123,8 @@ public static class LinkAddress
     private static bool TryAuthority(string authority, int defaultPort, [NotNullWhen(true)] out string? host, [NotNullWhen(true)] out string? readable, out string port)
     {
         (host, readable, port) = (null, null, string.Empty);
+        // A second line: IsLabel refuses an at sign too, also one the mapping made. Here it is refused before anything splits at a colon,
+        // so no user name is ever taken for a host.
         if (authority.Length == 0 || authority.AsSpan().IndexOfAny('@', '%') >= 0)
         {
             return false;
@@ -129,6 +171,7 @@ public static class LinkAddress
             IdnMapping mapping = new();
             ascii = Ascii.IsValid(name) ? name.ToLowerInvariant() : mapping.GetAscii(name).ToLowerInvariant();
             unicode = ascii.Contains(Punycode, StringComparison.Ordinal) ? mapping.GetUnicode(ascii) : ascii;
+            // A second line for the readable form alone: where decoding and encoding disagree, it would name another host than the one opened.
             if (unicode != ascii && !string.Equals(mapping.GetAscii(unicode), ascii, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -139,8 +182,10 @@ public static class LinkAddress
             return false;
         }
 
+        // The name as written was looked at already, but an xn-- one is plain ASCII there: only its readable form shows a joiner or
+        // another character no one sees, and the round trip accepts those the scripts' rules allow. So this look is needed by itself.
         string[] labels = ascii.Split('.');
-        if (ascii.Length > MostHostLength || !IsAllVisible(unicode) || labels.Any(label => !IsLabel(label) || (label.StartsWith(Punycode, StringComparison.Ordinal) && unicode == ascii))
+        if (ascii.Length > MostHostLength || !IsAllVisible(unicode) || !labels.All(IsLabel) || !IsReadable(labels, unicode.Split('.'))
             || (IsNumber(labels[^1]) && !IsPlainVersion4(labels)))
         {
             return false;
@@ -149,6 +194,10 @@ public static class LinkAddress
         (host, readable) = (ascii, unicode);
         return true;
     }
+
+    /// <summary>Whether every <c>xn--</c> label was decoded, each by itself. This machine's mapping throws for one that can't be; one that leaves it as it was is caught here.</summary>
+    private static bool IsReadable(string[] labels, string[] readable) => labels.Length == readable.Length
+        && labels.Zip(readable).All(pair => !pair.First.StartsWith(Punycode, StringComparison.Ordinal) || pair.First != pair.Second);
 
     /// <summary>Checked after the name was mapped: a full-width slash or at sign has become a plain one by then.</summary>
     private static bool IsLabel(string label) => label.Length is > 0 and <= MostLabelLength && label.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');

@@ -172,12 +172,82 @@ public sealed class ReplyBlocksTests
         items.Select(line => line.IndexOf(' ', StringComparison.Ordinal)).ShouldBe([1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8, 1]);
     }
 
+    /// <summary>Review of 6aa39be7, m-2.</summary>
+    [Theory]
+    [InlineData("| `a|b` | c |\n|---|---|", "Table: None,None <a|b:C> | c")]
+    [InlineData("|x\\\\|y|\n|---|---|", "Table: None,None x\\ | y")]
+    [InlineData("```\na\n    ```\nb\n```", "Code: a\n    ```\nb")]
+    [InlineData(">\t\tx", "Q Code:   x")]
+    [InlineData("-      x\n\n  1. y", "I ListItem •: x", "II ListItem 1.: y")]
+    public void A_form_at_its_edge(string message, params string[] lines) => ReplyText.Lines(message).ShouldBe(lines);
+
+    /// <summary>A lone carriage return ends a line; with a line feed after it they are one end, also cut between two deltas.</summary>
+    [Fact]
+    public void A_carriage_return_ends_a_line_once()
+    {
+        ReplyText.Lines("10%\r50%").ShouldBe(["Paragraph: 10%\n50%"]);
+        ReplyText.Lines("a\r\nb\r\r\nc").ShouldBe(["Paragraph: a\nb", "Paragraph: c"]);
+        ReplyText.Lines("```\rx\r\n\r```").ShouldBe(["Code: x\n"]);
+    }
+
+    /// <summary>Review of 6aa39be7, s-1: a message made to be many blocks doesn't make many rows.</summary>
+    [Theory]
+    [InlineData("- ")]
+    [InlineData("- a\n")]
+    [InlineData("a\n\n")]
+    [InlineData("***\n")]
+    [InlineData("> # a\n")]
+    [InlineData("```\n```\n")]
+    public void Beyond_the_most_blocks_the_rest_is_one_paragraph_of_source(string repeated)
+    {
+        string message = string.Concat(Enumerable.Repeat(repeated, BlockSplitter.MostBlocks * 2)) + "**z**\u202E\n\n# end\n";
+        IReadOnlyList<TextBlock> blocks = BlockParser.ParseMessage(message);
+
+        blocks.Count.ShouldBeInRange(BlockSplitter.MostBlocks, BlockSplitter.MostBlocks + 1);
+        blocks[^1].Kind.ShouldBe(TextBlockKind.Paragraph);
+        blocks[^1].Within.ShouldBeEmpty();
+        string text = blocks[^1].Spans.ShouldHaveSingleItem().Text;
+        text.ShouldEndWith(repeated == "- " ? "# end" : repeated + "**z**\uFFFD\n\n# end");
+
+        BlockSplitter splitter = new();
+        List<SplitEvent> events = [];
+        foreach (char c in message)
+        {
+            splitter.Append(c.ToString(), events);
+        }
+
+        splitter.Complete(events);
+        events.Where(split => split.Block is not null).Select(split => ReplyText.Line(BlockParser.Parse(split.Block!))).ShouldBe(blocks.Select(ReplyText.Line));
+    }
+
+    [Fact]
+    public void A_message_of_exactly_the_most_blocks_is_all_read()
+    {
+        IReadOnlyList<TextBlock> blocks = BlockParser.ParseMessage(string.Concat(Enumerable.Repeat("- **a**\n", BlockSplitter.MostBlocks)) + "\n\n");
+
+        blocks.Count.ShouldBe(BlockSplitter.MostBlocks);
+        blocks[^1].Kind.ShouldBe(TextBlockKind.ListItem);
+    }
+
+    /// <summary>The one guard for a stored reply (AC-4).</summary>
+    [Fact]
+    public void A_message_that_cannot_be_cut_into_blocks_is_its_source()
+    {
+        List<Exception> failed = [];
+
+        IReadOnlyList<TextBlock> blocks = BlockParser.ParseMessage("**a**\r\n# b\u202E", () => throw new InvalidOperationException(), failed.Add);
+
+        blocks.Select(ReplyText.Line).ShouldBe(["Paragraph: **a**\n# b\uFFFD"]);
+        failed.ShouldHaveSingleItem().ShouldBeOfType<InvalidOperationException>();
+    }
+
     [Fact]
     public void A_block_that_cannot_be_read_is_its_source()
     {
         SplitBlock block = new(TextBlockKind.ListItem, "a **b**", [TextContainer.ListItem], Marker: "1.");
 
         ReplyText.Line(BlockParser.ParseOrSource(block, _ => throw new InvalidOperationException("a **b**"))).ShouldBe("I ListItem 1.: a **b**");
+        ReplyText.Line(BlockParser.ParseOrSource(block with { Marker = "x\u200Dy" }, _ => throw new InvalidOperationException())).ShouldBe("I ListItem x\uFFFDy: a **b**");
         ReplyText.Line(BlockParser.ParseOrSource(block with { Kind = TextBlockKind.Table, Marker = null }, _ => throw new InvalidOperationException())).ShouldBe("I Code: a **b**");
     }
 }

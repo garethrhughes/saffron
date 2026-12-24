@@ -79,6 +79,9 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// <summary>Reads agent and skill files' front matter (feature 0007, section 2). The heads give <c>Saffron.Yaml</c>'s reader.</summary>
     public Definitions.IYamlReader? Yaml { get; init; }
 
+    /// <summary>What cuts a reply into blocks (feature 0041, AC-4). The heads keep the default; a test of what happens when it throws gives its own.</summary>
+    internal Func<Text.IBlockSplitter> NewSplitter { get; init; } = static () => new Text.BlockSplitter();
+
     /// <summary>Where the engine says it has begun to wait, for tests (feature 0014). The heads give none.</summary>
     public EngineSignals Signals { get; init; } = new();
 
@@ -289,6 +292,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             PullRequestHosts = options.PullRequestHosts,
             LinkOpener = options.LinkOpener,
             Signals = options.Signals,
+            NewSplitter = options.NewSplitter,
             Slots = new RunSlots(() => _runSettings.RunningCap),
             SavedRunSettings = _runSettings,
             Files = files,

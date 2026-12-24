@@ -145,6 +145,20 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
   four plain numbers, an empty port, port 0, a host with any sign but letters, digits, `-`, `_` and dots after it was mapped. The canonical
   form drops the usual port, works out `.` and `..`, and encodes quotes, brackets, braces, `|`, `^`, a stray `%` and a second `#`.
 - **D-12** An image inside a link is part of the link's text, with its own address shown.
+- **D-13** A live reply whose splitter throws becomes one plain paragraph, its source so far, and grows as that; the splitter isn't used
+  again. When it ends it is read again whole, as a stored reply is, and that shows its source if it fails too (infosec S-1).
+- **D-14** Prose also loses what draws as nothing and no script needs: U+200B, U+2028, U+2029, U+2060, U+206A to U+206F, U+FEFF, U+FFF9 to
+  U+FFFB and U+E0100 to U+E01EF (S-4). The last pick a written form of some Japanese and Chinese characters: such a character is kept,
+  with U+FFFD after it. A soft hyphen stays.
+- **D-15** For AC-12 a link's text is read as it is shown, full-width letters as plain ones. Looked for anywhere in it: what
+  follows `http://` or `https://`, and a name that begins with `www.`. A dotted name counts at the text's end or before `/`, `:`,
+  `?`, `#` or a sign that looks like a slash, but not in the path of an address. Something after `https://` that can't be read as a host
+  counts as another host, and so does a name with a replaced character in it. A text that is the address itself never does.
+- **D-16** "On this computer or the local network" also takes in `*.localhost`, `0.0.0.0`, `::`, `fc00::/7` and IPv4 addresses inside IPv6.
+- **D-17** Beyond 5,000 blocks in a message the lines that follow are one plain paragraph of source, live and stored, at any cut (review,
+  s-1). A reply of 5,000 blocks is about 100 KB of short list items, past what a model writes in one answer. No line is cut in two, so
+  the count can be one more than that before the rest.
+- **D-18** A lone carriage return ends a line, as `\r\n` does (review, s-2). Until now it was dropped, and `10%\r50%` read as `10%50%`.
 
 ## As built, stream A
 
@@ -152,8 +166,13 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
 Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC-4. The contract is in `ThreadItems.cs`.
 
 - The worst bad input takes 40 steps for each character (`[a](` repeated: an address may open 32 brackets before it is given up), the
-  others at most 9, the same at 100,000 and 200,000 characters.
+  others at most 20 (lines indented under eight nested items), the same at 8,000, 100,000 and 200,000 characters. The test's bound is 24, and
+  45 for that family.
 - AC-7's numbers are as planned; nothing was measured in the view. Stream B measures.
 - Until stream B, `InterimBlockText` shows the new forms as text: a quote's marks, a task's box, tildes, and a link's address after it.
-- A reply's own failure guard is for a block and for a stored message. The splitter on a live stream has none: if it threw, the turn would
-  fail and its text would stay.
+- `LiveMessage` holds a streaming reply and guards the splitter (D-13); `ReplyReader` gives it the splitter and is told of a failure. The log
+  has one line for each message (event 1315) with the exception's type only, live and for a stored message that can't be read. The splitter
+  comes from `EngineOptions.NewSplitter`, which a test replaces.
+- For stream B: `TextLink` says what the dialog needs (`Port`, `IsEncrypted`, `IsLocal`, `OtherHost`), so the view judges no address. The
+  opener still reads the address again: `LinkAddress.Read(address)?.Address == address`.
+- `TextLink`, `TextSpan`, `TableCell`, `TextBlock`, `SplitBlock` and `SplitEvent` print only their type's name (S-5).

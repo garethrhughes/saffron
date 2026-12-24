@@ -80,6 +80,9 @@ internal sealed class InlineParser
     private readonly StepCount _steps;
     private readonly BacktickRuns _ticks;
     private readonly StringBuilder _plain = new();
+
+    /// <summary>How many spaces and tabs <see cref="_plain"/> ends with.</summary>
+    private int _blanks;
     private readonly List<Piece> _pieces = [];
     private readonly Stack<Bracket> _brackets = new();
     private readonly int[] _openersBottom = new int[13];
@@ -135,7 +138,7 @@ internal sealed class InlineParser
             };
             if (used == 0)
             {
-                _plain.Append(c);
+                Plain([c]);
                 used = 1;
             }
 
@@ -170,22 +173,23 @@ internal sealed class InlineParser
             return 0;
         }
 
-        _plain.Append(next);
+        Plain([next]);
         return 2;
     }
 
     private int LineBreak()
     {
-        int length = _plain.Length;
-        while (length > 0 && _plain[length - 1] is ' ' or '\t')
-        {
-            length--;
-            _steps.Add();
-        }
-
-        _plain.Length = length;
-        _plain.Append('\n');
+        _plain.Length -= _blanks;
+        Plain("\n");
         return 1;
+    }
+
+    /// <summary>Adds to the plain text and keeps count of the blanks at its end, so that a line's end never walks back over them.</summary>
+    private void Plain(ReadOnlySpan<char> text)
+    {
+        int kept = text.TrimEnd(" \t").Length;
+        _blanks = text.Length - kept + (kept == 0 ? _blanks : 0);
+        _plain.Append(text);
     }
 
     private int Code(int at)
@@ -194,7 +198,7 @@ internal sealed class InlineParser
         int close = _ticks.Close(at, ticks);
         if (close < 0)
         {
-            _plain.Append('`', ticks);
+            Plain(_text.AsSpan(at, ticks));
             return ticks;
         }
 
@@ -215,7 +219,7 @@ internal sealed class InlineParser
             return 0;
         }
 
-        _plain.Append(decoded);
+        Plain(decoded);
         return length;
     }
 
@@ -236,7 +240,7 @@ internal sealed class InlineParser
         bool canClose = right && (!isWord || !left || signAfter);
         if ((!canOpen && !canClose) || (marker == '~' && count != 2))
         {
-            _plain.Append(marker, count);
+            Plain(_text.AsSpan(at, count));
             return count;
         }
 
@@ -509,7 +513,7 @@ internal sealed class InlineParser
         }
         else
         {
-            _plain.Append(source);
+            Plain(source);
         }
     }
 
@@ -525,6 +529,7 @@ internal sealed class InlineParser
         {
             _pieces.Add(new Piece(PieceKind.Text, _plain.ToString()));
             _plain.Clear();
+            _blanks = 0;
         }
     }
 
@@ -642,7 +647,7 @@ internal sealed class InlineParser
         private readonly List<TextSpan> _spans = [];
         private readonly StringBuilder _run = new();
         private readonly List<char> _shown = [];
-        private readonly Stack<(int Start, int Visible)> _links = new();
+        private readonly Stack<(int Start, int Visible, int Spans)> _links = new();
         private SpanStyles _styles;
         private SpanStyle _runStyle;
         private TextLink? _runLink;
@@ -673,7 +678,7 @@ internal sealed class InlineParser
                         break;
                     case PieceKind.LinkStart:
                         _link = _links.Count == 0 ? piece.Target!.Link : _link;
-                        _links.Push((_shown.Count, _visible));
+                        _links.Push((_shown.Count, _visible, _spans.Count));
                         break;
                     default:
                         EndLink(piece.Target!);
@@ -706,7 +711,7 @@ internal sealed class InlineParser
         /// <summary>The address is shown too when there is no other text, when the link can't be opened and so can't say it, and for an image (AC-3, AC-6).</summary>
         private void EndLink(Target target)
         {
-            (int start, int visible) = _links.Pop();
+            (int start, int visible, int spans) = _links.Pop();
             string address = target.Link?.Address ?? HiddenCharacters.Replace(target.Written);
             string title = target.Title is null || (target.Link is not null && _links.Count == 0) ? string.Empty : $" \"{target.Title}\"";
             if (_visible == visible)
@@ -718,7 +723,29 @@ internal sealed class InlineParser
                 Show($" ({address}{title})", _styles.Style, _link);
             }
 
-            _link = _links.Count == 0 ? null : _link;
+            if (_links.Count == 0)
+            {
+                NameOtherHost(start, spans);
+                _link = null;
+            }
+        }
+
+        /// <summary>The link was made before its text was known. Its spans, one instance for them all, get the one that says what the text names (AC-12).</summary>
+        private void NameOtherHost(int start, int firstSpan)
+        {
+            steps.Add(_shown.Count - start);
+            if (_link is null || LinkAddress.OtherHost(_link, new string(CollectionsMarshal.AsSpan(_shown)[start..])) is not { } other)
+            {
+                return;
+            }
+
+            Flush();
+            TextLink named = _link with { OtherHost = other };
+            for (int index = firstSpan; index < _spans.Count; index++)
+            {
+                steps.Add();
+                _spans[index] = ReferenceEquals(_spans[index].Link, _link) ? _spans[index] with { Link = named } : _spans[index];
+            }
         }
 
         private bool IsShown(string address, int start) => _shown.Count - start == address.Length && CollectionsMarshal.AsSpan(_shown)[start..].SequenceEqual(address);

@@ -33,7 +33,7 @@ public sealed class LinkAddressTests
     {
         TextLink link = LinkAddress.Read(written).ShouldNotBeNull();
 
-        link.ShouldBe(new TextLink(address, host));
+        (link.Address, link.Host, link.ReadableHost, link.Title, link.OtherHost).ShouldBe((address, host, null, null, null));
         LinkAddress.Read(link.Address).ShouldBe(link, "the opener reads it again and compares");
     }
 
@@ -147,6 +147,31 @@ public sealed class LinkAddressTests
         LinkAddress.Read($"https://example.com/a{character}b").ShouldBeNull();
         LinkAddress.Read($"https://exa{character}mple.com/").ShouldBeNull();
         LinkAddress.Read($"https://example.com/\u263a{character}").ShouldBeNull();
+    }
+
+    /// <summary>S-3: each label is looked at by itself, so one that can be read doesn't let through one that can't.</summary>
+    [Theory]
+    [InlineData("xn--a")]
+    [InlineData("xn--example-")]
+    public void A_label_that_cannot_be_read_is_refused_beside_one_that_can(string unreadable)
+    {
+        LinkAddress.Read($"https://{unreadable}.xn--bcher-kva.example/").ShouldBeNull();
+        LinkAddress.Read($"https://xn--bcher-kva.{unreadable}.example/").ShouldBeNull();
+    }
+
+    /// <summary>
+    /// The name is plain ASCII as written, so only the look at the readable host finds the joiner (U+200C, U+200D). The first is
+    /// <c>ab</c> with one between; in the others it stands where the scripts' own rules allow it.
+    /// </summary>
+    [Theory]
+    [InlineData("xn--ab-m1t", "ab")]
+    [InlineData("xn--11b2ezcw70k", "xn--11b2ezc")]
+    [InlineData("xn--11b2ezcs70k", "xn--11b2ezc")]
+    [InlineData("xn--mgba3gch31f060k", "xn--mgba3gch31f")]
+    public void An_ascii_name_that_reads_as_one_with_a_joiner_may_not_be_opened(string joined, string plain)
+    {
+        LinkAddress.Read($"https://{joined}.example/").ShouldBeNull();
+        LinkAddress.Read($"https://{plain}.example/").ShouldNotBeNull();
     }
 
     [Fact]
