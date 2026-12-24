@@ -329,6 +329,22 @@ public sealed class ReplyBlockViewTests : IDisposable
         view.Table!.OfType<Label>().Where(label => label.IsVisible).ShouldBe([.. view.Table!.CellsOf(0), .. view.Table.CellsOf(1)], ignoreOrder: true);
     }
 
+    /// <summary>AC-14: rows take the views of rows that went, and are still read from the first to the last.</summary>
+    [Fact]
+    public void A_long_tables_rows_are_read_in_order_whichever_way_they_came()
+    {
+        ReplyBlockView view = Shown(LongTable(200));
+
+        foreach (double top in new[] { 3000d, 3300, 2800, 0, 200 })
+        {
+            view.ShowPart(top, top + 600);
+
+            Label[] cells = [.. view.Table!.ShownRows.Order().SelectMany(view.Table.CellsOf)];
+            cells.Length.ShouldBeGreaterThan(20);
+            LaidOut.ReadOrder(view.Table).OfType<Label>().Where(cells.Contains).ShouldBe(cells);
+        }
+    }
+
     [Fact]
     public void A_centred_column_is_centred()
     {

@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Windowing;
 
 namespace Saffron.UI.Tests.Support;
 
@@ -14,6 +15,8 @@ internal static class LaidOut
     public const double CharacterWidth = 7;
     public const double LineHeight = 16;
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Layout, List<View>> Orders = [];
+
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
     /// <param name="focused">Told of each element that asks for the keyboard's focus.</param>
     public static void Attach(View root, Action<VisualElement>? focused = null)
@@ -22,6 +25,22 @@ internal static class LaidOut
         {
             element.Handler ??= new StandInHandler { Focused = focused };
         }
+    }
+
+    /// <summary>The views of <paramref name="layout"/> in the order a platform has them: as they were added, but for those that asked for another place.</summary>
+    public static IReadOnlyList<View> ReadOrder(Layout layout)
+    {
+        List<View> order = Orders.GetOrCreateValue(layout);
+        order.RemoveAll(view => !layout.Children.Contains(view));
+        order.AddRange(layout.Children.OfType<View>().Except(order).ToArray());
+        return order;
+    }
+
+    private static void Put(View view, View? next)
+    {
+        List<View> order = (List<View>)ReadOrder((Layout)view.Parent);
+        order.Remove(view);
+        order.Insert(next is null ? order.Count : order.IndexOf(next), view);
     }
 
     /// <summary>The right edge of <paramref name="element"/> in <paramref name="root"/>'s space, from the frames the layout gave.</summary>
@@ -102,6 +121,11 @@ internal static class LaidOut
             if (args is Microsoft.Maui.Handlers.LayoutHandlerUpdate { View: View added })
             {
                 Attach(added, Focused);
+            }
+
+            if (command == SiblingOrder.Command && args is SiblingOrder place)
+            {
+                Put((View)VirtualView!, (View?)place.Next);
             }
 
             // A focus request waits for an answer: the stand-in takes the focus.

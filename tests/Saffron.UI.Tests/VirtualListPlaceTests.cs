@@ -2,6 +2,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.UI.Controls;
+using Saffron.UI.Tests.Support;
 using Shouldly;
 using Xunit;
 
@@ -192,6 +193,28 @@ public sealed class VirtualListPlaceTests
         // In the middle of rows not measured yet: the ones above and below the view's top, no others.
         measured.Count.ShouldBeInRange(1, 4);
         measured.ShouldBeUnique();
+    }
+
+    /// <summary>AC-14: a screen reader takes the rows as the platform has them, and a view used again was somewhere else.</summary>
+    [Fact]
+    public void Rows_are_read_in_order_whichever_way_they_came_into_view()
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 200).Select(_ => new Tall(60)));
+        List<Action> posted = [];
+        VirtualList list = new() { RowTemplate = new TallRows(), RowEstimate = 60, FollowsTail = false, Source = rows, Post = posted.Add };
+        LaidOut.Attach(list);
+        ((IView)list).Arrange(new Rect(0, 0, 400, 300));
+
+        foreach (double top in new[] { 5000d, 5200, 4500, 0, 150 })
+        {
+            ((IScrollViewController)list).SetScrolledPosition(0, top);
+            Run(posted);
+
+            int[] read = [.. LaidOut.ReadOrder((Layout)list.Content).Where(view => view is { IsVisible: true, BindingContext: Tall }).Select(view => rows.LastIndexOf(row => ReferenceEquals(row, view.BindingContext)))];
+            read.Length.ShouldBeGreaterThan(5);
+            read.ShouldBe(read.Order());
+        }
     }
 
     /// <summary>A template that can say how high a row will be, without a view of it, is asked before the row is measured.</summary>
