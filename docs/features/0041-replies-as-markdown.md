@@ -129,6 +129,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - Text is selected in one cell or one block at a time, as it was in one block. Ctrl+C on a table's stop copies all of it.
 - A table that wraps is measured again for each new width while the window is resized.
 - A link that wraps has its focus ring on its first line only, and a pressed one gives no sign but the dialog.
+- Where the desktop first asks which program is to open a link, closing that question reads as a failure, and the dialog comes back to say so.
+- A touch of a link probably does nothing: a press is the mouse's primary button. Tab and Enter work.
 - Links can be pressed on Linux only; on Windows and macOS they stay text with their address.
 - Joiners, variation selectors and soft hyphens stay in a table copied with Ctrl+C, as in prose, also where a code cell shows U+FFFD for one.
 
@@ -278,6 +280,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
 `LabelPartsCannotBePressed` finds the link under the pointer. Fixture: `reply-links`; no fixture opens a page, each writes the address to a file.
 
 - **D-32** A press counts when it begins and ends on the same link within 8 px. The label isn't told to give the press up, so text is selected across links.
+  Only the primary button's release ends it. A press whose release never came by is over once the pointer moves with the button up, its grab breaks or another button goes down.
 - **D-33** The keyboard has a stop for each link: a button with no look but its ring, named with the link's text, that a screen reader is told is a link. They
   are in a layout as large as their label and right after it, so Tab and a screen reader come to them in reading order, in a table cell by cell.
 - **D-34** The native label is given no address, only which characters can be pressed. The link is the object the row held when it was pressed (AC-13b).
@@ -288,6 +291,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
   down to two lines.
 - **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.
 - **D-40** The opener's answer is true when the desktop took the address. False brings the dialog back (DQ-371).
+- **D-41** The focus starts on Cancel, so a screen reader hears the title and that button. Its description says the site and every warning, never the address.
 
 `check-slice1.sh`'s `links` part drives it: the pointer, Tab and Shift+Tab through a table's rows far apart, Enter, the context menu, a quick second press,
 and what was opened; and the dialog's worst case at 960x640.

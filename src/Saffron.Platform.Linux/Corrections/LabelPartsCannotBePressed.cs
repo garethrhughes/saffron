@@ -13,9 +13,6 @@ namespace Saffron.Platform.Linux.Corrections;
 /// </summary>
 public static partial class LabelPartsCannotBePressed
 {
-    /// <summary>GTK's own threshold for a drag: a press that went further is a selection.</summary>
-    private const double MostMoved = 8;
-
     private const string Gtk4 = "libgtk-4.so.1";
     private const string PangoLibrary = "libpango-1.0.so.0";
 
@@ -115,55 +112,70 @@ public static partial class LabelPartsCannotBePressed
 
     private static void Listen(Gtk.Label native, Func<BindableObject?> label)
     {
-        // What a press began on, until it ends: the parts as they were then, as a label can be given another text meanwhile.
-        IPressableParts? began = null;
-        int part = -1;
-        (double X, double Y) start = default;
-        (double X, double Y) pointer = default;
+        PressOnPart pressed = new();
 
         Gtk.GestureClick press = Gtk.GestureClick.New();
         press.SetButton(Gdk.Constants.BUTTON_PRIMARY);
         press.SetPropagationPhase(Gtk.PropagationPhase.Capture);
         press.OnPressed += (sender, args) =>
         {
-            start = pointer = (args.X, args.Y);
-            (began, part) = PartUnder(sender.GetWidget(), pointer);
+            (IPressableParts? parts, int part) = PartUnder(sender.GetWidget(), (args.X, args.Y));
+            pressed.Begin(parts, part, (args.X, args.Y));
         };
+        press.OnCancel += (_, _) => pressed.Lose();
         native.AddController(press);
 
         Gtk.EventControllerMotion motion = Gtk.EventControllerMotion.New();
         motion.OnMotion += (sender, args) =>
         {
-            pointer = (args.X, args.Y);
-            sender.GetWidget()?.SetCursorFromName(PartUnder(sender.GetWidget(), pointer).Part >= 0 ? "pointer" : "text");
+            pressed.Move((args.X, args.Y), sender.GetCurrentEventState().HasFlag(Gdk.ModifierType.Button1Mask));
+            sender.GetWidget()?.SetCursorFromName(PartUnder(sender.GetWidget(), (args.X, args.Y)).Part >= 0 ? "pointer" : "text");
         };
         native.AddController(motion);
 
-        // The label's own gesture claims a press to select with it, and one that is claimed never tells another gesture that it ended. The event itself still comes by.
-        Gtk.EventControllerLegacy release = Gtk.EventControllerLegacy.New();
-        release.SetPropagationPhase(Gtk.PropagationPhase.Capture);
-        release.OnEvent += (sender, _) =>
+        // The label's own gesture claims a press to select with it, and one that is claimed never tells another gesture that it ended.
+        // The event itself still comes by.
+        Gtk.EventControllerLegacy events = Gtk.EventControllerLegacy.New();
+        events.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        events.OnEvent += (sender, _) =>
         {
-            if (began is { } parts && sender.GetCurrentEvent()?.GetEventType() == Gdk.EventType.ButtonRelease)
+            if (sender.GetCurrentEvent() is not { } now)
             {
-                int pressed = part;
-                began = null;
-                (IPressableParts? now, int under) = PartUnder(sender.GetWidget(), pointer);
-                if (ReferenceEquals(now, parts) && under == pressed && Math.Abs(pointer.X - start.X) <= MostMoved && Math.Abs(pointer.Y - start.Y) <= MostMoved)
-                {
-                    parts.Press(pressed);
-                }
+                return false;
+            }
+
+            switch (now.GetEventType())
+            {
+                case Gdk.EventType.ButtonRelease when ButtonOf(now) == Gdk.Constants.BUTTON_PRIMARY:
+                    (IPressableParts? parts, int part) = PartUnder(sender.GetWidget(), pressed.At);
+                    if (pressed.End(parts, part))
+                    {
+                        parts!.Press(part);
+                    }
+
+                    break;
+                case Gdk.EventType.ButtonPress when ButtonOf(now) != Gdk.Constants.BUTTON_PRIMARY:
+                case Gdk.EventType.GrabBroken:
+                    pressed.Lose();
+                    break;
+                default:
+                    break;
             }
 
             return false;
         };
-        native.AddController(release);
+        native.AddController(events);
 
         (IPressableParts? Parts, int Part) PartUnder(Gtk.Widget? widget, (double X, double Y) point) =>
             widget is Gtk.Label text && label() is IPressableText { PressableParts: { } parts } && parts.PartAt(IndexAt(text, point.X, point.Y)) is >= 0 and int found
                 ? (parts, found)
                 : (null, -1);
     }
+
+    private static uint ButtonOf(Gdk.Event button) => gdk_button_event_get_button(button.Handle);
+
+    [LibraryImport(Gtk4)]
+    private static partial uint gdk_button_event_get_button(nint self);
 
     [LibraryImport(Gtk4)]
     private static partial void gtk_label_get_layout_offsets(nint self, out int x, out int y);

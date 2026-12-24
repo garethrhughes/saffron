@@ -515,6 +515,11 @@ public sealed class DialogHost : ContentView
         };
         button.Focused += (_, _) => Presenter?.FocusMoved(index);
         DesignId.SetId(button, DesignIdOf(spec.Text));
+        if (spec.Hint is { } hint)
+        {
+            SemanticProperties.SetHint(button, hint);
+        }
+
         return button;
     }
 

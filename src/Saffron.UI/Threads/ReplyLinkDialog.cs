@@ -50,22 +50,36 @@ internal static class ReplyLinkSentences
             warnings.Add([new DialogRun(NotEncrypted)]);
         }
 
+        DialogLink shown = new(
+            link.Address,
+            link.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{link.Host}:{port}") : link.Host,
+            link.ReadableHost,
+            text == link.Address ? null : Cut(text),
+            link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
+            link.IsLocal ? Local : null);
         return new DialogRequest(
             Title,
             [new DialogRun(WhatTheSiteGets)],
             warnings,
-            [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(Copy, DialogButtonKind.Raised), new DialogButton(Open, DialogButtonKind.Filled)],
+            [new DialogButton(Cancel, DialogButtonKind.Ghost, Said(shown, warnings)), new DialogButton(Copy, DialogButtonKind.Raised), new DialogButton(Open, DialogButtonKind.Filled)],
             FocusedButton: CancelButton,
             CancelButton,
             DialogWidth.Link,
-            Link: new DialogLink(
-                link.Address,
-                link.Port is { } port ? string.Create(CultureInfo.InvariantCulture, $"{link.Host}:{port}") : link.Host,
-                link.ReadableHost,
-                text == link.Address ? null : Cut(text),
-                link.Title is null || link.Title == link.Address ? null : Cut(link.Title),
-                link.IsLocal ? Local : null),
+            Link: shown,
             GuardedButton: OpenButton);
+    }
+
+    /// <summary>What a screen reader hears with the button that has the focus: where the link goes and what to beware of. The address isn't in it.</summary>
+    private static string Said(DialogLink link, IEnumerable<IReadOnlyList<DialogRun>> warnings)
+    {
+        string?[] said =
+        [
+            $"Site: {link.Host}",
+            link.ReadableHost is null ? null : $"Reads as {link.ReadableHost}",
+            link.Note,
+            .. warnings.Select(warning => string.Concat(warning.Select(run => run.Text))),
+        ];
+        return string.Join(' ', said.OfType<string>().Select(sentence => sentence.EndsWith('.') ? sentence : sentence + "."));
     }
 
     /// <summary>On one line's worth of words: a line break in them would make the dialog longer, and is no part of a name.</summary>

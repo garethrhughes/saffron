@@ -198,6 +198,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
         Task done = Press(Plain);
         _harness.Keyboard.Press(Tab);
         _harness.Keyboard.Press(Tab);
+        Wait();
         _harness.Keyboard.Press(Enter);
         await done;
 
@@ -222,6 +223,38 @@ public sealed class ReplyLinkDialogTests : IDisposable
         Click("Open in browser");
         await done;
         _harness.Links.Opened.ShouldBe([Address]);
+    }
+
+    /// <summary>D-37, infosec L-1: the keys wait as the pointer does. Enter is the dialog's own key, Space the button's, which presses it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_key_from_before_the_dialog_could_be_read_does_not_open(bool enter)
+    {
+        Task done = Press(Plain);
+        _harness.Keyboard.Press(Tab);
+        _harness.Keyboard.Press(Tab);
+        _harness.Time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+
+        Key().ShouldBeTrue("nothing behind the dialog gets it");
+        _harness.Links.Opened.ShouldBeEmpty();
+        (_harness.Dialogs.Current is null, _harness.Dialogs.FocusIndex).ShouldBe((false, ReplyLinkSentences.OpenButton), "the focus the user moved there stays");
+
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Key();
+        await done;
+        _harness.Links.Opened.ShouldBe([Address]);
+
+        bool Key()
+        {
+            if (enter)
+            {
+                return _harness.Keyboard.Press(Enter);
+            }
+
+            Click("Open in browser");
+            return true;
+        }
     }
 
     /// <summary>The guard starts again with each dialog.</summary>
@@ -284,8 +317,34 @@ public sealed class ReplyLinkDialogTests : IDisposable
 
     /// <summary>A log or a crash record can hold what a record prints.</summary>
     [Fact]
-    public void Nothing_the_dialog_is_made_of_prints_the_address() =>
-        ReplyLinkSentences.DialogFor(Plain with { Title = Address }, Address).ToString().ShouldNotContain("example");
+    public void Nothing_the_dialog_is_made_of_prints_the_address()
+    {
+        DialogRequest request = ReplyLinkSentences.DialogFor(Plain with { Title = Address }, Address);
+
+        request.ToString().ShouldNotContain("example");
+        request.Buttons.ShouldAllBe(button => !button.ToString().Contains("example", StringComparison.Ordinal), "Cancel's hint names the site");
+    }
+
+    /// <summary>
+    /// Infosec L-3: a screen reader says the title and the button that has the focus. So that one tells where the link goes and what there is to beware of,
+    /// never the address.
+    /// </summary>
+    [Fact]
+    public void Cancel_tells_a_screen_reader_the_site_and_every_warning()
+    {
+        TextLink worst = Plain with { Host = "xn--mnchen-3ya.example", ReadableHost = "münchen.example", Port = 8443, IsEncrypted = false, IsLocal = true, OtherHost = "bank.example" };
+
+        HintOf(worst, failed: true).ShouldBe(
+            "Site: xn--mnchen-3ya.example:8443. Reads as münchen.example. This address is on this computer or the local network. "
+            + "Your browser couldn't be opened. You can copy the address instead. The link's text names another site: bank.example. This connection isn't encrypted.");
+        HintOf(Plain).ShouldBe("Site: docs.example.com.");
+
+        _ = Press(Plain);
+        SemanticProperties.GetHint(ButtonOf("Cancel")).ShouldBe("Site: docs.example.com.");
+        SemanticProperties.GetHint(ButtonOf("Open in browser")).ShouldBeNull();
+
+        static string? HintOf(TextLink link, bool failed = false) => ReplyLinkSentences.DialogFor(link, "x", failed).Buttons[ReplyLinkSentences.CancelButton].Hint;
+    }
 
     /// <summary>PIA 0008: no announcement beyond the dialog itself.</summary>
     [Fact]

@@ -552,6 +552,8 @@ def scenario_links():
     shot("links-dialog")
     check("a press on a link shows the dialog", is_open() and has_label("docs.example.com") and has_label(guide), focused())
     check("Cancel has the focus", (focused() or {}).get("name") == "Cancel", focused())
+    told = find("Cancel").get_description()
+    check("and tells a screen reader the site, not the address", told == "Site: docs.example.com.", told)
     check("and nothing is opened", opened_links() == [], opened_links())
     close()
     shot("links-closed")

@@ -30,7 +30,12 @@ public enum DialogButtonKind
     Filled,
 }
 
-public sealed record DialogButton(string Text, DialogButtonKind Kind);
+/// <param name="Hint">What a screen reader says after the button's name: for the one with the focus, what the user must know before answering.</param>
+public sealed record DialogButton(string Text, DialogButtonKind Kind, string? Hint = null)
+{
+    /// <summary>Its words alone: a hint can name the site a link goes to, which a log must never hold.</summary>
+    public override string ToString() => $"{nameof(DialogButton)} {Text}";
+}
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
@@ -122,7 +127,7 @@ public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Con
 /// <param name="File">A file's text, read-only: drawn in place of the body, with the first button as a cross in the header.</param>
 /// <param name="TitleMark">Words after the title in the secondary ink, as the file view's "Read-only" (DQ-193).</param>
 /// <param name="Link">A reply's link, drawn between the title and the body.</param>
-/// <param name="GuardedButton">A button that takes no press of the pointer until the dialog has been on the screen for a moment (<see cref="DialogPresenter.Press"/>).</param>
+/// <param name="GuardedButton">A button that takes no press, by the pointer or a key, until the dialog has been on the screen for a moment (<see cref="DialogPresenter.Press"/>).</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -170,7 +175,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     private readonly List<IDisposable> _keys = [];
     private TaskCompletionSource<DialogAnswer>? _answer;
 
-    // One for each dialog: it takes no press of the pointer until it is armed, and then waits a moment more.
+    // One for each dialog: its guarded button takes no press until it is armed, and then waits a moment more.
     private CardPointerGuard _guard = new(time ?? TimeProvider.System);
 
     /// <summary>
@@ -329,7 +334,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             }
             else
             {
-                Choose(FocusIndex);
+                _ = Press(FocusIndex);
             }
         })));
         if (request.Check is not null)
@@ -399,7 +404,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     public void Drawn() => _guard.Arm(0);
 
     /// <summary>
-    /// A button was pressed on the screen. False, and nothing chosen, for the guarded one before the dialog could be read (feature 0041, AC-13b): the press
+    /// A button was pressed on the screen, or with Enter. False, and nothing chosen, for the guarded one before the dialog could be read (feature 0041, AC-13b): the press
     /// was meant for what was there before.
     /// </summary>
     public bool Press(int index)

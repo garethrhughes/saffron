@@ -52,6 +52,17 @@ public sealed class AccessibleTextResetTests
         AccessibleTextResetCrashes.JoinedDescription(description, hint).ShouldBe(joined);
     }
 
+    /// <summary>Feature 0041, D-41: a button named by its own text has no description, so what is to be said after its name is one; screen readers read that sooner than a help text.</summary>
+    [Theory]
+    [InlineData("Remove notes", "It asks first.", true, "Remove notes", "It asks first.")]
+    [InlineData(null, "Site: example.com.", true, "Site: example.com.", null)]
+    [InlineData("Remove notes", null, true, "Remove notes", null)]
+    [InlineData("Remove notes", "It asks first.", false, "Remove notes \u2014 It asks first.", null)]
+    public void A_hint_with_no_name_beside_it_is_the_description(string? name, string? hint, bool hasHelpText, string description, string? helpText)
+    {
+        AccessibleTextResetCrashes.TextsFor(name, hint, hasHelpText).ShouldBe((description, helpText));
+    }
+
     /// <summary>
     /// Only a button with nothing but an icon says its name in a tooltip. On anything else the name repeats what is drawn, and lies over it: over
     /// an approval card's own words (2026-12-23).
