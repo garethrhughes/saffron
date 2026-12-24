@@ -243,8 +243,10 @@ it is built, nobody can accept a file, so no project's connection runs.
 - **The acceptance** (migration 0019) keeps the accepted bytes, so that the next question can show what changed. Switches, folders and agents are kept with the way of running,
   and what no longer applies goes in the same write, with the seen definitions and the threads' allowances.
 - **The question** (AC-19) is `ConnectionQuestion`. `CommandCode` says what a command runs, and more than one of these can hold: it fetches, it has code written in it, Saffron can't tell. A package is
-  named only when what fetches it (`npx`, `uvx`, `pipx run`, `docker run`, `deno run` with an address and their kin) is the command itself, by its bare name or in a system folder, or follows `nice`, `nohup` or
-  `timeout 60`, with no option Saffron doesn't know. It is one fixed version only when it is exact and nothing after it is code or fetches; `npm exec` reads options after the package too, so none may follow. Behind any other program, `env` included, nothing is named.
+  named only when what fetches it is the command itself, by its bare name or in a system folder, or follows `nice`, `nohup` or `timeout 60`, and the command has one of the exact shapes that `CommandCode`
+  lists for that tool, each from the tool's own documentation: `npx [-y|--yes] name`, `npm exec [-y|--yes] -- name`, `uvx name`, `docker run [-i] [--rm] image` and their kin. With any other option before the
+  package, or another order, it says only that something is fetched: a tool that takes the word after an option it doesn't know as that option's value runs another word. So `-p`, `--from`, `--spec`, `--python` and `-e KEY` leave nothing named.
+  In such a command a path among the words means "can't tell" too. A named package is one fixed version only when it is exact by its tool's rules (`good@1.2.3-x.tgz` is a file to npm) and nothing after it is code or fetches.
   Two ids are alike when they are drawn nearly the same, differ by a letter or two, or one is the other with a word more. When the user's own file can't be read, the question says that nothing was compared.
   `ProposedConnection.Letters` has each character outside plain ASCII. `LastCommitAsync` asks git, for the question on show only.
 - **A turn** (AC-22). The user's own comes first: a project's connection of the same id is left out and said, and a project's tool that would be offered under the name of one
@@ -256,7 +258,7 @@ it is built, nobody can accept a file, so no project's connection runs.
   `RemoveProjectResult.RemovedValuesLeft` says that one is left, which is listed with the project's name. **Stop using this file** keeps the values unless the user asks for them to be deleted, and lists them.
 - **Events.** `scope` (`project:<stored id>`) is in a tool call, an allowance and what a turn went without; the last has the project's name too. Without it, it is the user's.
 - **Watching.** Each file followed is looked at again every 30 seconds where its watch couldn't be put (the user's limit is used up, a folder that can't be read), said that it lost something, or its project's folder went or came back.
-  A watch that can't be put says so at once, and was put again without end: that ended the app, and is fixed for the user's own file too.
+  A watch that can't be put says so at once, and was put again without end: that ended the app, and is fixed for the user's own file too. It was in 6a's `ConnectionsWatch` (077d4d9c) already, and so in the `.deb` built from it.
 - **A second name.** A project's file with more than one hard link is refused at every read, as a write through the other name is told to nobody who watches this one.
 - **Known limits.**
   - `WhereIs` looks on the user's `PATH` and says where; a start may still refuse that program.
@@ -265,6 +267,7 @@ it is built, nobody can accept a file, so no project's connection runs.
   - A hard link made after a server started, and a write through it, is found at the next turn, start or call, not by the watch: until then the server that was accepted goes on running. No call reaches it after the change.
   - A tool that joins equal files by hard links makes a project's file unusable until it has one name again; the reason says so.
   - A `.saffron` folder that is made while the page is open, in a project that had none, is seen at the page's next change.
+  - A fixed version is that package's only: what it needs in turn can change without the file changing (R-095).
   - `CommandCode` reads words, not programs: a program with a known name that is another one, a package that takes code under an option Saffron doesn't know, and what a script does are not seen. It is a warning, and never says that something is safe.
 - **Provisional words:** the sentences for `file_not_accepted`, `users_is_used` and `users_has_problem`, the thread's lines for a project's file, "This agent comes from the project, so a connection's tool asks every time.",
   and the reasons in `ProjectConnectionAnswers`, `ConnectionChanges` and `ConnectionSettingsService`.
@@ -286,6 +289,7 @@ From infosec's review of 2026-12-24. This stream's engine side is merged only to
 8. What is ignored (`Ignored`), what changed, before and after (`Change`, `Before`), and what was removed (`Removed`).
 9. **The digest that was drawn is what is sent back.** When the file changes while the question is open it is drawn anew, and needs a new press.
 10. **Use the kept values** is an answer of its own (`HasKeptValues`), which names the connection and the new command.
+    The version and the way of running it goes with are taken at the press, not when the page was drawn. A value entry that is open closes when the command changes.
 11. Where a project's agent is picked: the project can rewrite that agent at any time, and every call asks. A project's agent that lost the connection by a change made by hand is shown as not given.
 12. **The project is named** on every row, value and leftover.
 13. `RemoveProjectResult.RemovedValuesLeft` is shown: the project is gone, and a value of it is still in the keychain. Today `NewThreadViewModel` takes any answer but `Removed` for a project that is still there.

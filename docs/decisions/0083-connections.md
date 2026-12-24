@@ -128,7 +128,7 @@ Asked after the security review of 6b's stream C, before any page could accept a
    keys of their other connections; that it can change their connections file and Saffron's records; that the project's author chose the command and an agent
    working there can propose another; that its tools' text can steer an agent into using the other connections, where a tool on Allow runs without
    asking; and that Saffron can't tell whether a program is safe or notice that the program itself changed.
-2. **The accepted file is kept word for word in the database** (owner: "Yes, that's fine"), so that the next question can show what changed. It goes with the next
-   acceptance, Stop using this file, or the project.
-3. **What the user decides about a project's connections is kept in Saffron's database, and the project's name with it, also in the keychain's labels,** which other
+2. **The accepted file is kept word for word in the database** (owner: "Yes, that's fine"), so that the next question can show what changed. A password
+   that its author wrote into a command is copied with it, and the owner was told so. It goes with the next acceptance, Stop using this file, or the project.
+3. **What the user decides about a project's connections is kept in Saffron's database, and the project's name with it, also in threads and in the keychain's labels,** which other
    programs of the user's can read while the keychain is locked (owner: "Yes, that's fine"). None of it is written into the project.

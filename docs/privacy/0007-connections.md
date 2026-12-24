@@ -87,7 +87,7 @@ legal review needed
 - **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): the tools' names, descriptions and input schemas go to Anthropic, and a used
   tool's description can keep being sent in that thread after the connection is removed.
 - **Confirmed later, 2026-12-24** (Gareth Hughes, "Yes, that's fine", twice; ADR 0083, amendment 5): the three rows added with 6b's stream C: the accepted
-  file kept word for word, what the user set for a project's connections, and the project's name, also in the keychain's labels. Since then a project's agent's grant of
+  file kept word for word (a password its author wrote into a command too), what the user set for a project's connections, and the project's name, also in the keychain's labels. Since then a project's agent's grant of
   the user's own connection ends sooner: also when that connection is changed or taken out by hand.
 - **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): what Saffron keeps of allowed tools and of calls without an answer; and
   that other accounts on the computer can normally see the names of an agent's connections and tools while it works.
