@@ -208,6 +208,8 @@ public sealed class ConnectionServersTests : IAsyncDisposable
 
         public string? WhereIs(string command) => null;
 
+        public string? UsualPlaceOf(string command) => null;
+
         public Task<IReadOnlyList<ConnectionOffer>> OfferAsync(IReadOnlyCollection<ConnectionRef> connections, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<ConnectionCallResult> CallAsync(ConnectionRef connection, string tool, string version, JsonElement input, Func<CancellationToken, Task<string?>> refusal, Action<ConnectionCallResult> outcome, CancellationToken cancellationToken) => throw new NotSupportedException();

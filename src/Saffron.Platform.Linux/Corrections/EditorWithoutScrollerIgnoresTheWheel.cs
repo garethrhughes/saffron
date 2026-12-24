@@ -30,19 +30,24 @@ public static class EditorWithoutScrollerIgnoresTheWheel
     private static readonly OncePerInstance<Gtk.Widget> Attached = new();
 
     public static void Register() =>
-        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) =>
-        {
-            if (handler.PlatformView is not Gtk.TextView view || !Attached.TryClaim(view))
-            {
-                return;
-            }
+        EditorHandler.Mapper.AppendToMapping(MappingKey, (handler, _) => Attach(handler.PlatformView));
 
-            Gtk.EventControllerScroll controller = Gtk.EventControllerScroll.New(Gtk.EventControllerScrollFlags.Vertical);
-            // The part of a pixel not yet scrolled, per text view, so a touchpad's small deltas add up (review 0001, 3e m5).
-            double carried = 0;
-            controller.OnScroll += (_, args) => Scroll(view, controller, args.Dy, ref carried);
-            view.AddController(controller);
-        });
+    internal static void Attach(Gtk.Widget? native)
+    {
+        if (native is not Gtk.TextView view || !Attached.TryClaim(view))
+        {
+            return;
+        }
+
+        Gtk.EventControllerScroll controller = Gtk.EventControllerScroll.New(Gtk.EventControllerScrollFlags.Vertical);
+
+        // The part of a pixel not yet scrolled, per text view, so a touchpad's small deltas add up (review 0001, 3e m5).
+        double carried = 0;
+
+        // The view is the controller's own: held here, it would never be let go.
+        controller.OnScroll += (from, args) => from.GetWidget() is Gtk.TextView scrolled && Scroll(scrolled, from, args.Dy, ref carried);
+        view.AddController(controller);
+    }
 
     private static bool Scroll(Gtk.TextView view, Gtk.EventControllerScroll controller, double delta, ref double carried)
     {

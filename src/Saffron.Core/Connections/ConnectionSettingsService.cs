@@ -4,6 +4,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
 using Saffron.Core.Hosting;
 using Saffron.Core.Projects;
+using Saffron.Core.Secrets;
 using Saffron.Core.Storage;
 
 namespace Saffron.Core.Connections;
@@ -18,11 +19,12 @@ internal sealed partial class ConnectionSettingsService(
 {
     public IAsyncEnumerable<ConnectionsState> ObserveAsync(CancellationToken cancellationToken) => states.ObserveAsync(cancellationToken);
 
-    public Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    public Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(values);
         return changes.MakeAsync("add", async () =>
         {
             ConnectionRef connection = ConnectionRef.User(id);
@@ -37,10 +39,15 @@ internal sealed partial class ConnectionSettingsService(
                 return refused;
             }
 
-            ConnectionDefinition meant = new(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], []);
+            ConnectionDefinition meant = new(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], [.. values.Select(value => value.Name)]);
             if (!ConnectionStates.CanEditCommand(meant))
             {
                 return NotShowable();
+            }
+
+            if (await WhyNotAsync(version, meant, [], values, cancellationToken).ConfigureAwait(false) is ConnectionChange not)
+            {
+                return not;
             }
 
             // One of the same name was taken out by hand, or its removal was cut short: what was given of it is not this one's (AC-3).
@@ -49,7 +56,7 @@ internal sealed partial class ConnectionSettingsService(
                 return ConnectionChanges.NotSaved() with { Reason = "Saffron couldn't write its own database, so the connection wasn't added." };
             }
 
-            ConnectionChange written = await WriteAsync(version, id, meant, cancellationToken).ConfigureAwait(false);
+            ConnectionChange written = await KeepThenWriteAsync(meant, values, going => WriteAsync(version, id, meant, going), cancellationToken).ConfigureAwait(false);
             if (written.IsDone && !servers.CanRun)
             {
                 return written with { Reason = "The connection was added, but nothing was started: " + CannotRun };
@@ -57,7 +64,7 @@ internal sealed partial class ConnectionSettingsService(
 
             if (written.IsDone)
             {
-                await servers.RestartAsync(connection, cutOffCalls: true, cancellationToken).ConfigureAwait(false);
+                await servers.RestartAsync(connection, cutOffCalls: true, values.Count == 0 ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
             }
 
             return written;
@@ -122,43 +129,162 @@ internal sealed partial class ConnectionSettingsService(
         }, cancellationToken);
     }
 
-    public Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    public Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(arguments);
-        return ChangeAsync("command", version, connection, async now =>
+        ArgumentNullException.ThrowIfNull(values);
+        return ChangeAsync("command", version, connection, now => ReplaceAsync(version, now, command, arguments, values, cancellationToken), cancellationToken);
+    }
+
+    public Task<ConnectionChange> MoveSettingsAsync(string version, ConnectionRef connection, IReadOnlyList<ConnectionSettingPlace> settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return ChangeAsync("move settings", version, connection, async now =>
         {
-            if (!connection.IsUsers)
+            CommandSetting[] found = [.. CommandSettings.In(now.Command, now.Arguments).Where(each => settings.Contains(new ConnectionSettingPlace(each.Place, each.Name)))];
+            if (found.Length == 0 || found.Length != settings.Count)
             {
-                return OnlyTheFile();
+                return new ConnectionChange(ConnectionChangeOutcome.Gone);
             }
 
-            if (!ConnectionStates.CanEditCommand(now))
-            {
-                return new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "This command has a character that can't be seen. Open the file to change it.");
-            }
-
-            // The folders were allowed for the program it was (ADR 0083, amendment 1), as the values were entered for it.
-            ConnectionDefinition meant = now with { Command = command, Arguments = [.. arguments], ProjectFolders = [] };
-            if (!ConnectionStates.CanEditCommand(meant))
-            {
-                return NotShowable();
-            }
-
-            if (now.RunsAs(meant))
-            {
-                return ConnectionChange.Done;
-            }
-
-            ConnectionChange written = await tools.ReplaceAsync(meant, () => WriteAsync(version, connection.Id, meant, cancellationToken), cancellationToken).ConfigureAwait(false);
-            if (written.IsDone)
-            {
-                servers.ValuesChanged(connection);
-                return await WithAgentsAsync(written, now, meant).ConfigureAwait(false);
-            }
-
-            return written;
+            ConnectionNewValue[] values = [.. found.Select(setting => new ConnectionNewValue(setting.Name, new SecretText(setting.ValueIn(now.Arguments))))];
+            return await ReplaceAsync(version, now, now.Command, CommandSettings.Without(now.Arguments, found), values, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Has <paramref name="now"/> run by another command. The folders were allowed for the program it was (ADR 0083, amendment 1), as the values it has were
+    /// entered for it; <paramref name="given"/> are for the new one.
+    /// </summary>
+    private async Task<ConnectionChange> ReplaceAsync(string version, ConnectionDefinition now, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> given, CancellationToken cancellationToken)
+    {
+        if (!now.Ref.IsUsers)
+        {
+            return OnlyTheFile();
+        }
+
+        if (!ConnectionStates.CanEditCommand(now))
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "This command has a character that can't be seen. Open the file to change it.");
+        }
+
+        ConnectionDefinition meant = now with { Command = command, Arguments = [.. arguments], ProjectFolders = [], EnvironmentNames = [.. now.EnvironmentNames, .. given.Select(value => value.Name)] };
+        if (!ConnectionStates.CanEditCommand(meant))
+        {
+            return NotShowable();
+        }
+
+        if (now.RunsAs(meant))
+        {
+            return ConnectionChange.Done;
+        }
+
+        if (await WhyNotAsync(version, meant, now.EnvironmentNames, given, cancellationToken).ConfigureAwait(false) is ConnectionChange not)
+        {
+            return not;
+        }
+
+        ConnectionChange written = await KeepThenWriteAsync(meant, given, going => tools.ReplaceAsync(meant, () => WriteAsync(version, now.Id, meant, going), going), cancellationToken).ConfigureAwait(false);
+        if (written.IsDone)
+        {
+            servers.ValuesChanged(now.Ref);
+            return await WithAgentsAsync(written, now, meant).ConfigureAwait(false);
+        }
+
+        return written;
+    }
+
+    /// <summary>Why <paramref name="meant"/> can't be written, or be given one of these values; null when it can. With no value the writing itself finds out.</summary>
+    /// <param name="listed">The names the connection has already.</param>
+    private async Task<ConnectionChange?> WhyNotAsync(string version, ConnectionDefinition meant, IReadOnlyList<string> listed, IReadOnlyList<ConnectionNewValue> given, CancellationToken cancellationToken)
+    {
+        if (given.Count == 0)
+        {
+            return null;
+        }
+
+        HashSet<string> names = new(listed, StringComparer.Ordinal);
+        foreach (ConnectionNewValue value in given)
+        {
+            string? reason = ConnectionsFile.WhyNotAName(value.Name) is not null ? NameNotAccepted
+                : !names.Add(value.Name) ? "Two values can't have one name."
+                : ConnectionValues.WhyNot(value.Value);
+            if (reason is not null)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, reason);
+            }
+        }
+
+        ConnectionsEdit possible = await definitions.TryChangeAsync(version, meant.Id, meant, cancellationToken).ConfigureAwait(false);
+        return possible.Text is null ? ConnectionChanges.Told(possible) : null;
+    }
+
+    /// <summary>
+    /// Each value into the keychain, for <paramref name="meant"/>, and then the file (issue #86, AC-44). All or nothing (AC-45): when the file isn't written, whatever
+    /// the reason, those that were kept go again. Once it is, none does.
+    /// </summary>
+    private async Task<ConnectionChange> KeepThenWriteAsync(ConnectionDefinition meant, IReadOnlyList<ConnectionNewValue> given, Func<CancellationToken, Task<ConnectionChange>> write, CancellationToken cancellationToken)
+    {
+        List<string> kept = [];
+        ConnectionChange? change = null;
+        bool isLeft = false;
+        try
+        {
+            foreach (ConnectionNewValue value in given)
+            {
+                // From the first one on nobody's going away stops the rest.
+                CancellationToken going = kept.Count == 0 ? cancellationToken : CancellationToken.None;
+                kept.Add(value.Name);
+                SecretStoreProblem problem = await values.SaveAsync(meant, value.Name, value.Value, projectName: null, going).ConfigureAwait(false);
+                if (problem != SecretStoreProblem.None)
+                {
+                    if (problem != SecretStoreProblem.Failed)
+                    {
+                        // It was never asked to take this one: what is there of that name, if anything, was there before.
+                        kept.Remove(value.Name);
+                    }
+
+                    change = new ConnectionChange(ConnectionChangeOutcome.ValueNotKept, "The keychain didn't take a value.", problem);
+                    break;
+                }
+            }
+
+            change ??= await write(given.Count == 0 ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception refused) when (given.Count > 0 && changes.Written is null && ConnectionChanges.IsNotSaved(refused))
+        {
+            change = ConnectionChanges.NotSaved() with { Reason = "Saffron couldn't write its own database." };
+        }
+        finally
+        {
+            if (changes.Written is null)
+            {
+                isLeft = await TakeBackAsync(meant.Ref, kept).ConfigureAwait(false);
+            }
+        }
+
+        return change with { LeavesValue = isLeft };
+    }
+
+    /// <summary>Deletes values again that nobody pressed to delete, so with no prompt.</summary>
+    /// <returns>Whether one is there still, or may be. It is given to nothing, and is listed.</returns>
+    private async Task<bool> TakeBackAsync(ConnectionRef connection, IReadOnlyList<string> names)
+    {
+        bool isLeft = false;
+        foreach (string name in names)
+        {
+            isLeft |= !await ConnectionChanges.SavedAsync(async () =>
+                await values.DeleteAsync(connection, name, CancellationToken.None, SecretPrompt.Never).ConfigureAwait(false) == SecretStoreProblem.None).ConfigureAwait(false);
+        }
+
+        return isLeft;
+    }
+
+    public Task<int> ProgramLengthAsync(string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Task.Run(() => ProgramLength.Of(text), cancellationToken);
     }
 
     public Task<ConnectionChange> TakeBackFolderAsync(string version, ConnectionRef connection, string folder, CancellationToken cancellationToken)

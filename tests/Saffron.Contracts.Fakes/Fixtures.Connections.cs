@@ -43,6 +43,22 @@ public static partial class Fixtures
     /// <summary>An accepted project's connection, beside the user's own of the same name.</summary>
     public const string ConnectionsProject = "connections-project";
 
+    /// <summary>Issue #86: the Add form with a whole command line in Command, and its parts offered.</summary>
+    public const string ConnectionsLine = "connections-line";
+
+    /// <summary>The same with a setting that was recognised in Arguments and waits for an answer.</summary>
+    public const string ConnectionsSetting = "connections-setting";
+
+    /// <summary>One whose program wasn't found, with the one that could be used.</summary>
+    public const string ConnectionsMissing = "connections-missing";
+
+    /// <summary>One with settings that stand in the file as plain text.</summary>
+    public const string ConnectionsPlain = "connections-plain";
+
+    /// <summary>What is pasted for the two of the Add form. The value is made up.</summary>
+    public const string PastedLine = "npx -y @squirrelnotes.app/mcp-embeddings --root '/home/me/my notes'";
+    public const string PastedSettings = "--stdio\nNOTES_TOKEN=made-up-for-the-fixture";
+
     private static readonly ConnectionRow NotesServer = new(ConnectionRef.User("squirrel-notes"), "npx", ["-y", "@squirrelnotes.app/mcp@1.4.2"], ConnectionRunState.Running)
     {
         CanEditCommand = true,
@@ -67,7 +83,7 @@ public static partial class Fixtures
     {
         ConnectionsState? state = name switch
         {
-            Connections or ConnectionsRemoving or ConnectionsAdding => FakeConnectionSettings.State(NotesServer),
+            Connections or ConnectionsRemoving or ConnectionsAdding or ConnectionsLine or ConnectionsSetting => FakeConnectionSettings.State(NotesServer),
             ConnectionsEmpty => FakeConnectionSettings.Empty(),
             ConnectionsValue => FakeConnectionSettings.State(NotesServer with
             {
@@ -83,6 +99,19 @@ public static partial class Fixtures
                 Problem = "It ended before it said what tools it has.",
                 Tools = [],
                 ToolsListed = false,
+            }),
+            ConnectionsMissing => FakeConnectionSettings.State(NotesServer with
+            {
+                State = ConnectionRunState.Failed,
+                Problem = "Its program wasn't found, or can't be run.",
+                MissingProgram = new ConnectionMissingProgram(IsNameOnly: true, "/home/me/.asdf/shims/npx"),
+                Tools = [],
+                ToolsListed = false,
+            }),
+            ConnectionsPlain => FakeConnectionSettings.State(NotesServer with
+            {
+                Arguments = [.. NotesServer.Arguments, "NOTES_API_KEY=made-up-for-the-fixture", "NOTES_MODEL=small", "UV_CACHE_DIR=/tmp/uv"],
+                State = ConnectionRunState.NotRunning,
             }),
             ConnectionsFolder => FakeConnectionSettings.State(NotesServer with
             {

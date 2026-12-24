@@ -136,6 +136,30 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
     internal void Clear() => ValueText = string.Empty;
 }
 
+/// <summary>A setting that stands in the connection's file as plain text (issue #86, AC-50): its name, and Move it to the keychain or why not. Its value isn't here.</summary>
+/// <param name="place">Where it stands, when it can be moved.</param>
+public sealed class ConnectionPlainSetting(ConnectionDetailViewModel connection, ConnectionSettingPlace? place, string name, string note)
+{
+    public ConnectionDetailViewModel Connection { get; } = connection;
+
+    public string Name { get; } = name;
+
+    /// <summary>Why it can't be moved; empty when there is nothing to say.</summary>
+    public string Note { get; } = note;
+
+    public bool HasNote => Note.Length > 0;
+
+    public bool CanMove => Place is not null;
+
+    public string MoveName => $"Move {Name} of {Connection.Called} to the keychain";
+
+    public IAsyncRelayCommand MoveCommand { get; } = new AsyncRelayCommand(() => place is null ? Task.CompletedTask : connection.MoveAsync([place]), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+
+    internal ConnectionSettingPlace? Place { get; } = place;
+
+    internal bool IsSameAs(ConnectionPlainSetting other) => Name == other.Name && Note == other.Note && Place == other.Place;
+}
+
 /// <summary>A folder of the user's projects that the server is, or would be, given, with its one button.</summary>
 public sealed class ConnectionFolderRow(ConnectionDetailViewModel connection, ConnectionFolder folder, string action, Func<ConnectionFolder, Task> act, string? hint = null)
 {

@@ -5,6 +5,7 @@
 The design was reviewed by infosec before the code (2026-12-23: REQUIRES CHANGES, 3 High, 7 Medium, 5 Low; all taken into the criteria below). Stream C as built: infosec APPROVED WITH EXCEPTION (at `2837056b`), code review PASS WITH COMMENTS (at `32f12ac1`), both of 2026-12-24.
 **Proven live by the owner (2026-12-24, on 0.1.0+202612240531):** Squirrel Notes added on the screen as a local server, given to an agent, and used in a Scratchpad thread with a real model; Saffron asked before each tool call. That is what the slice ends with. The Add form was hard to fill in from a pasted command line (issue #86).
 **Not proven:** a real keychain's prompt (not reported either way); a project's own file with a real server; a real screen reader; the desktop's own program opening the file; Windows and macOS, where the app has no Connections page yet.
+**Then:** [the Add form, issue #86](#the-add-form-issue-86), built 2026-12-24. Code review PASS WITH COMMENTS (at `26060e1d`), infosec APPROVED WITH COMMENTS (at `f6481603`), both of 2026-12-24, with the last points of each closed after it.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), amendment 3 · **Proposal:** [0004](../proposals/0004-connections.md)
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a), 0034 (a repository's commands accepted once), 0010 (Saffron writes its own files), 0037 (Settings)
@@ -400,9 +401,152 @@ A project's connection has the page of the user's own. No frame draws any of it.
 **Left out.** A project's file can't be opened from the page: its path is shown. The question about a file isn't in a thread, only the line that it waits. The Windows and macOS app has no Connections page yet.
 Known on Linux: a button's focus ring, or text that was scrolled, can leave a line 1 or 2 px high behind until that part is drawn again (the platform's gap 31, on every page but the question about a file).
 
+## The Add form, issue #86
+
+2026-12-24. Built, and reviewed as built: code review PASS WITH COMMENTS (at `26060e1d`), infosec APPROVED WITH COMMENTS (at `f6481603`); their points are taken in. Before the build infosec read the criteria at `74f6a2be` (REQUIRES CHANGES in the text: 5 Medium, 8 Low, no exception); all are taken in below. From the owner's first use of the page: a whole command line pasted into Command, then `NAME=value` settings, a key among them, typed into Arguments and saved as plain text.
+
+**Words used here.** A *setting* is a word `NAME=value` whose name has the form of a value's name and whose value isn't empty. Its name can be a *refused* one ([Refused names](#refused-names)): `UV_PUBLISH_TOKEN` and `GIT_TOKEN` are, and carry keys all the same. A *plain setting* is one that stands in a command or its arguments.
+
+### Criteria
+
+**What is recognised, and when**
+- **AC-31** Recognising is pure text work on the page: no shell, no file, no network. Two things aren't the page's own: the rule for a value's name, which moves to `Saffron.Contracts` so that the page and the engine
+  use the same one, and whether a path exists, which is asked through the contract (AC-33). The engine checks every name, value and command again.
+- **AC-32** The form looks at Command and Arguments when text comes in by more than one character at once (a paste, a drop), when the field loses the keyboard, and at Add. While the user types character by
+  character it changes nothing.
+- **AC-33** Command holds a line when it has white space outside a program that exists as typed. Settings are found and masked first, by the text alone. Only then, when the program begins with `/`, the engine is asked for the longest beginning of
+  the text from there up to the next setting, ending at a white space or at its end, that is a file: that is the program, and what follows is split. So no setting is in a path that is looked up. At most 32 are looked at. The answer is only a length, and is dropped when the text is another by then. The text isn't logged.
+- **AC-34** Words are split at spaces and tabs, as `sh` does: another white space, such as the non-breaking space many web pages put into a command, is a sign that isn't understood. They are read with single quotes, double quotes and backslash as `sh` reads them; a backslash at the end of a line joins it to the next. Nothing is expanded. These, where `sh` would give them a meaning, are not understood: `$` and a
+  backtick; `~` at the start of a word or of a setting's value; `*`, `?`, `[`, `{`, `}`, `(`, `)`, `!`; `|`, `;`, `&`, `<`, `>`; `#` at the start of a word; any other line end. Nor are an open quote, a backslash with nothing after it, an argument that is empty or has a line end
+  (the form has one on each line), or more than 64 Ki characters. Then the page says so and names the sign, not the text, and nothing is split, moved or added.
+
+**A command line in Command**
+- **AC-35** A line that is understood is offered as its parts: the program, then each argument by its number, drawn as text from outside, and the settings by name. **Split it** puts the program into Command and the arguments into Arguments, one on each line,
+  before what was typed there already. It adds nothing: the user still presses Add. It is there once every setting of the line has its answer (AC-38). **Put it back** gives the field the line as it was typed, a key in it too, as that is what the user asks for: the masked copies are emptied then, and Add, or leaving the field, offers it all again.
+- **AC-36** Add with a line in Command, understood or not, adds nothing, says why, and takes the keyboard to the offer or to the field. So a command with a space in it is accepted only when that file exists; one that doesn't exist yet can be written in the file by hand. The page says both: what to do with the line, and what to do when it is one program.
+
+**A setting**
+- **AC-37** Settings are looked for before the program of a line (also after `env` with no option), among its arguments, and in Arguments, where a whole line has to be one. As soon as one is recognised its text is out of the plain field and its value is in a
+  masked one, before anything is asked of the engine. Undo in the field doesn't bring it back.
+- **AC-38** Each is an offer, and no answer is chosen beforehand: **Keep it in the keychain**, **Take it out**, and **Leave it as an argument**, which puts the text back where it stood (at the end when the text around it is another by then), exactly as typed, and isn't asked again while that text stays. While one has no answer Add adds nothing, says so and goes to it.
+  Before a program without `env` a setting means nothing without a shell, so there it can't be left. When every setting after `env` is kept or taken out, `env` goes too and the next word is the program; when one is left, `env` stays the program.
+- **AC-39** A refused name is recognised too, and its value masked. The page says that Saffron gives a server no value of that name, and that an argument is saved in the file as plain text. The keychain isn't offered: the answers are **Leave it as an argument** and **Take it out**.
+  Not settings: a word that begins with `-` (but AC-41), and one with nothing after the `=`, or only more of them, as the end of many keys looks like that and the "name" would be the key.
+- **AC-40** A line in Arguments whose value stands whole in one pair of quotes is kept without them, and the offer says so. Left as an argument it keeps them. The same for a plain setting that is moved (AC-51).
+- **AC-41** After `docker run`, `docker container run` and the same of podman, `-e NAME=value`, `--env NAME=value`, `-eNAME=value`, `-e=NAME=value` and `--env=NAME=value` are settings. Kept, the option stays with the name alone, as that is how these pass a value on by its name; taken out, the option goes too.
+  Everywhere else the whole word goes. When the word before it begins with `-`, the offer names that option and says that it stays, so that `-e TOKEN=x --port 3` doesn't become something else unseen.
+- **AC-42** Two values of one name are refused, and the page says to take one out.
+
+**Values in the form**
+- **AC-43** The form has **Add a value**: a name and a masked field, by the rules and checks of the connection's own, up to the 64 a connection can have. An offer that is taken becomes such a row. `ConnectionWords.ValueReach` stands whole over them from the first one or the first offer on, and is read out then.
+- **AC-44** Add carries the values as `SecretText`, and each field is emptied as its text is handed over. In this order, all in the engine's one turn:
+  1. every name, value and argument is checked, and that the file can take the connection, before the keychain is asked. A name that comes twice, or that the connection lists already, is refused here, whatever the page did;
+  2. each value is kept in the keychain, for the command, arguments and value names the connection will have. The press may open its prompt, once;
+  3. the connection is written into the file, with the names only;
+  4. the server is started, with its values.
+- **AC-45** It is all or nothing. When the keychain is locked, missing, refuses or its prompt is dismissed, also after the first value, those already kept are deleted, nothing is written and nothing starts. The same when the file can't be written or has changed.
+  The page says that the connection wasn't added and that no value was kept, and asks for the values again; the names, the command and the arguments stay. A value that couldn't be deleted again is under Kept values nothing uses, with Delete, and the page says that one is left.
+  Taking back covers the names this press tried and no other, the one that failed too when the keychain can't say whether it has it. It opens no second prompt: what can't be deleted without one is listed. Once the file is written nothing is taken back, also when the database fails after it: the page says what wasn't done.
+  Once the first value is kept, going away stops neither the rest nor the taking back. If Saffron ends in between, the value is listed there at the next start.
+- **AC-46** A recognised setting's value is never written into `connections.yml` unless the user pressed **Leave it as an argument**. A failure never turns a value into an argument.
+
+**A program that wasn't found**
+- **AC-47** On the connection's page the reason shows the command that was looked for, drawn as text from outside. For a bare name it says that the program was looked for in the folders of the `PATH` Saffron was started with, which on a desktop can be other ones than in a terminal. That `PATH` isn't shown.
+- **AC-48** For a bare name of the user's own connection the engine looks, in this order, in `~/.asdf/shims`, `~/.local/share/mise/shims`, `~/.volta/bin`, `~/.local/bin`, `~/.cargo/bin` and `~/.bun/bin`. The list is fixed. A program there that can be run is offered by its full path, unless `ProgramRule` would refuse that program: where its links lead, and what its first line says it is run by.
+  Looking runs nothing. **Use this program** changes the command as the page's own Save does (AC-29): it starts nothing, and values that were entered wait for **Use the kept values**, which the page says right there, before the press and after it. The start then has every check it has today. It can still fail, as such a program can need others that aren't on the `PATH`.
+- **AC-49** The thread's line, what the agent is told and the log keep today's words, without the command. The command is in no announcement.
+
+**A plain setting that is there already**
+- **AC-50** The page of a connection with plain settings names each, one with a refused name too, and says that they stand in the file as plain text. When the saved command itself is a whole line, with a setting in it or not, the page says so and offers **Show its parts**, which recognises it as if it were pasted. It is said for as long as it is so, and is no state of the connection.
+- **AC-51** For the user's own, where its command can be changed on the page, each whose name isn't refused has **Move it to the keychain**. The press carries the version, and each argument's place and name, never a value: the engine reads that from the file it checked. First whether the file can take the change, then the keychain, then one write that takes the argument out (or leaves the name, AC-41) and lists the name;
+  when that write fails the value is deleted again and the file is as it was. A name the connection has already, or has twice among its arguments, isn't offered, and the page says why.
+- **AC-52** It is another way of running, so all of AC-29 holds: the connection's other values wait for **Use the kept values**, each tool on Allow asks once, and an allowed folder has to be allowed again. The page says so before the press. What was just moved is for the new command at once, as the user has just answered for it with this command.
+  So this goes the way of a changed command and not of an added name, which carries the other values over. With more than one, **Move all of them to the keychain** does it in one change, all or nothing, so that moving the second doesn't make the first wait. The server ends and isn't started by itself.
+- **AC-53** After any change made on the page that takes a setting out of the file (a move, a Save after a split, an argument deleted by hand and saved), the page says that the old value was in a plain file, who could see it, that backups and older copies may have it still, and that the user should make a new one at the service, turn the old one off there and enter the new one here.
+  That stands there until the value is replaced or the page is left.
+- **AC-54** For a project's connection the page says the same of its plain settings and that Saffron doesn't change the project's file. There is no button.
+
+**A connection's own page**
+- **AC-58** Command and Arguments of the user's own connection recognise the same, in the same way (AC-31 to AC-42), and Save stands where Add does: with a line that isn't split or a setting without an answer it writes nothing. An argument the file has already
+  isn't asked about: that is AC-50's. A setting whose name the connection has already can't be kept in its place: the page says to press Replace at that value. Save carries the new values with the command, in AC-44's order but for the start, and all or nothing (AC-45): after a refusal the file, the values it had and what was typed as the command are as before, and the new values are asked for again.
+  The new values are for the new command. The ones it had wait for **Use the kept values**, tools on Allow ask once and folders go, as with every changed command (AC-29). Cancel, another connection and leaving the page empty the new values.
+
+**Everywhere**
+- **AC-55** What was typed or pasted is in no log, exception, crash record, dump of the page's types (`ToString`) or announcement. The one that keeps a press from being done twice (`Once`) holds no value, and lets its text go when the form is emptied. An announcement says what happened in Saffron's words only, without a name, a word or the sign. The masked field's own reading is as today.
+- **AC-56** When another connection is opened or the page is left, every value in the form goes, in an offer too. Going to another connection keeps the names, with a line that the values were emptied; a line that waited to be split goes back into Command without its settings' values. Leaving the page empties the whole form, as now.
+- **AC-57** All of it by keyboard, at both sizes, with an accessible name that says what each button is for. Recognising moves no focus: it is announced. After Split it the keyboard is in Command; after an answer about a setting, on the next offer or the field it came from.
+
+### Provisional words
+
+`TOKEN`, `npx` and the paths stand for what is there.
+
+| | |
+|---|---|
+| DQ-345 | "This is a whole command line. Saffron needs the program and its arguments apart." · Split it · Put it back · "Split the command line first, or put it back and change it." or, when nothing was taken out of it, "Split the command line first, or change it." · "Saffron can't use this command as it is. Enter the program alone and put its arguments under Arguments. If it is one program with a space in its path, that file isn't there: install it first, or write the connection in the file by hand." |
+| DQ-346 | "Saffron can't split this line: it has a sign that only a shell understands:" and the sign · "…: a quote isn't closed, or it ends in a backslash." · "…: it is too long." · "…: an argument is empty or has a line break. That can be written in the file by hand." |
+| DQ-347 | "TOKEN looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain." · before a program: "TOKEN looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it." · Keep it in the keychain · Leave it as an argument · Take it out · "The quotes around it are left out." · "-e, before it, stays as an argument." · further on in an argument: "TOKEN looks like a setting for the server, further on in an argument. As an argument it is saved in your connections file as plain text. If it is a key, take it out." · "The whole line is left or taken out. Paste a whole command line into Command, where Saffron can split it." · in a line in Command: "The whole argument is left or taken out." · more than one in an argument: "DEBUG and TOKEN look like settings for the server, in one argument. As an argument they are saved in your connections file as plain text. If one of them is a key, take them out." · in one word before a program: "DEBUG and TOKEN look like settings for the server, in one word. Take it out, and add as a value what the server needs." · "Its value has spaces in it." · to a screen reader, when another line is put over the first: "The settings that were taken out of the line before went with it." · "Choose first what to do with each setting." |
+| DQ-348 | "UV_PUBLISH_TOKEN is a name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. As an argument it is saved in your connections file as plain text. If it is a key, take it out." |
+| DQ-349 | "The connection wasn't added, and no value was kept. Enter the values again." · for a command that is changed "The command wasn't changed, and no new value was kept. Enter the new values again." · "Nothing was changed. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the values again." · "There are two values of one name. Take one out." · "The values were emptied when you left the form. Enter them again." |
+| DQ-350 | "Looked for:" and the command · "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal." |
+| DQ-351 | "There is a program of that name here:" and its path · Use this program · "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started." |
+| DQ-352 | "These settings are in your connections file as plain text:" · Move it to the keychain · Move all of them to the keychain · "Moving one changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again." · "There is a value of this name already. To change it, press Replace there." · "It is there twice." · "Saffron gives a server no value of this name." · "It is further on in an argument, so Saffron can't move it." · "It is in the command itself." · "The saved command is a whole command line." · Show its parts · for a project: "These settings are in the project's file as plain text, where everyone who has the project can read them. Saffron doesn't change that file." |
+| DQ-353 | "TOKEN is in the keychain now. Its old value was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it. Make a new one at the service it is for, turn the old one off there, and enter the new one here." Without its first sentence when it wasn't moved. |
+
+### Decided here
+
+- **Split on the page, not in the engine.** The text is there already, and no type of the contract then has to carry a value back (the rule since stream A).
+- **All or nothing** (AC-45). Kept values of a connection that isn't there would have to be found and explained; entering them again is one paste.
+- **The values are asked for again after any refusal,** also for a name that is taken: the field's rule since stream B is that it is empty once its text is handed over.
+- **No "don't say this again"** for a plain setting that is meant to be an argument (AC-50): it would be one more thing to keep, about something that may be a key.
+
+### Known limits
+
+- A key under an option (`--api-key x`, `--api-key=x`, `--header "Authorization: …"`, a password in an address) isn't recognised. The hint under Arguments stays.
+- Further on in one argument (`npx foo TOKEN=…` on one line) a setting is asked about only with a name in capitals; a lower-case one can't be told from ordinary text. Nor are `TOKEN: x` and `TOKEN = x` recognised, anywhere; `"TOKEN": "x"` as words of a line in Command is the same, as the line's quotes go when it is split.
+- Docker's `-eNAME=value` and `-e=NAME=value` are recognised after `run` as the first word (or `container run`), not after an option of docker's own before it, in `docker compose run`, `docker create` or `docker exec`, or behind another program (`sudo docker run`). Nor is `-e` run together with other options (`-iteNAME=value`). `-e NAME=value` as two words is asked about everywhere.
+- For docker and podman any `-e` after `run` counts, also one after the image, which is for the program inside. The user sees what is left before Add.
+- The clipboard, the selection it was copied from, and what a clipboard manager keeps, still have what was copied. Between the paste and the next drawing the plain field has it too, and an assistive program is told of the pasted text before Saffron can do anything.
+- A line that isn't understood stays in Command as it is, a key in it too, also while another connection is open: in memory only, and gone when the page is left.
+- A key typed by hand is in plain sight until the field loses the keyboard.
+- Moving a value doesn't take it out of backups or of older copies of the file, which is why AC-53 asks for a new one.
+
+### Where it goes, and tests
+
+Contracts: `AddAsync` and `SetCommandAsync` take the values; new are the question about a program's length, the move of one or more arguments, and on a row the program looked for, the one that could be used and the plain settings. Core: the order of AC-44 and AC-51 beside `KeepNewAsync`. `Saffron.Mcp`: the fixed list beside `CommandPath`.
+UI: a pure splitter, and one row for a value in the form. No migration, no new package.
+
+Each criterion has a test. Besides those: a canary value in every path, looked for in the log, the announcements, the exceptions and the files; a failure put in at each step of AC-44 and AC-51, with the keychain, the file and the list of kept values looked at after it; the splitter against `sh` itself for lines it understands, and never a split for one it doesn't;
+a name the connection has already, given straight to the engine; a keychain that fails on the second of three values; a database that fails after the file is written; a refused name with the canary in Arguments;
+the drive pastes `npx`-like lines and a key at both sizes, looks for the key in the accessible tree, and tries undo and redo in both fields. (Tried in GTK 4.22 alone first: setting the text from code clears the history of both an `Entry` and a `TextView`.)
+
+**Privacy.** The screening stays as it is. PIA [0007](../privacy/0007-connections.md) gets, with the build, that a value can be entered in the Add form, that a plain setting stays in `connections.yml` when the user leaves it there, and that other accounts on the computer can normally see such an argument while the server runs.
+
+### As built
+
+- **The rule is one last look** at exactly what will be written, the command and each argument, right before Add or Save hands it over (`ConnectionCommandForm.HandOver`): nothing goes while a setting is in it that neither the user left there nor the file has already. The looks before it are for the user's comfort.
+- **What stands around a setting is looked past:** white space, characters that can't be seen, and quotes around the whole, with the comma of a list after them. The quotes and the comma don't go to the keychain; a space at the end of a value does, as it can be meant. Left as an argument it stays as typed.
+- **A setting further on in one argument** (a name in capitals with `=` after white space, as in `export TOKEN=…`, or JSON's `"TOKEN": "…"`) is asked about too. It can't be told from what stands around it, so the whole argument is left or taken out, and the page says that a whole command line goes into Command. On a connection's page it is named and not moved. The same for an argument that begins with a setting and has another one further on (`DEBUG=1 TOKEN=… npx foo`): where the first one's value ends isn't clear, so all are named together and none is kept or moved by itself. In a word before the program they can only be taken out.
+- **A value with white space in it** that would be kept (`TOKEN=… npx foo` on one line) isn't refused, as it can be meant, but the offer says so.
+- **A setting that was left, saved and then taken out of the file** (moved, or by another command) is asked about again when the fields still have it: leaving it was about the file as it was.
+- **Save during another change of the command** (a move, Use this program, a Save before it) waits for it when the fields have a setting that isn't asked about because the file has it, and looks at the fields by what the file has then.
+- **Add or Save that waits** (for such a change, or for the engine's look at a path) isn't done for a user who has opened something else or closed the form by then.
+- **Another line over the first** takes the first one's open offers along: all of them when nothing of the first is left, and else those the new line has a setting of the same name for. A screen reader is told when they go. A command emptied by hand keeps them, as they still wait for an answer.
+- **A setting that waits takes the keyboard itself**, before its buttons, when Add or Save asks for it and after another one was answered: a second press on Enter or Space answers nothing. Tab goes on to the answers (`KeyboardStop.IsRead`).
+- **Leaving the form** looks at the fields once more first, so a key typed and not looked at yet goes too.
+- **A saved line that can't be split** is looked at word by word, so that a setting in it is named too.
+- **Undo.** In the app itself, undo and redo bring nothing back in either field, after a typed line and after a paste (the drive's `form` scenario). GTK forgets a field's history when its text is set from code, so undo stays on.
+- **Leaving a field** is told by the platform's own correction: the GTK backend raises MAUI's `Unfocused` for no view (`TextFieldSaysNoFocusLost`). Only these fields ask for it.
+- **The parts of a line** are where Command and Arguments are, under both fields. At the minimum window the answers to a setting stand one under the other.
+- **After a move or a changed command** the keyboard goes to Start, and to Remove when Start goes dead because other values wait.
+- **A move, or Use this program, while something else is typed in the fields** leaves what was typed. A setting that was just moved and stands in that text still is asked about at Save, so it doesn't go back into the file unseen.
+
+### Answered before the build
+
+By the coordinating session, 2026-12-24, each as proposed: a connection's own page recognises the same (AC-58); a path with a space that doesn't exist is refused, with words that say what to do (AC-36); **Use this program** leaves entered values waiting, and says so there (AC-48). Moving a plain setting takes the stricter form, with nothing looser than AC-29 (AC-52).
+
 ## Provisional words, for the designer
 
-All of the slice, in one list. DQ-316 to DQ-339 are in `ConnectionSentences`, but for the two in `ConnectionWords` that are named; DQ-315 is in `ConnectionWords`; DQ-340 to DQ-342 come from the engine.
+All of the slice as built, in one list; those of issue #86 are in [its section](#the-add-form-issue-86). DQ-316 to DQ-339 are in `ConnectionSentences`, but for the two in `ConnectionWords` that are named; DQ-315 is in `ConnectionWords`; DQ-340 to DQ-342 come from the engine.
 
 | | |
 |---|---|

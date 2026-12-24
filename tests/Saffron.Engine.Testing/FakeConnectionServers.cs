@@ -15,6 +15,11 @@ public sealed class FakeConnectionServers : IConnectionServers
 
     public string? WhereIs(string command) => Programs.GetValueOrDefault(command);
 
+    /// <summary>The programs in the usual folders under the user's home, by name.</summary>
+    public Dictionary<string, string> UsualPlaces { get; } = new(StringComparer.Ordinal);
+
+    public string? UsualPlaceOf(string command) => UsualPlaces.GetValueOrDefault(command);
+
     public Dictionary<string, ConnectionOffer> Offers { get; } = new(StringComparer.Ordinal);
 
     public List<string> Asked { get; } = [];
@@ -142,8 +147,12 @@ public sealed class FakeConnectionServers : IConnectionServers
         Changed?.Invoke();
     }
 
+    /// <summary>Called as a server is about to be started.</summary>
+    public Action<ConnectionRef>? Starting { get; set; }
+
     public Task<bool> RestartAsync(ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken)
     {
+        Starting?.Invoke(connection);
         bool may;
         lock (Standing)
         {

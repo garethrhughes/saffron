@@ -237,9 +237,171 @@ public sealed class ConnectionsViewTests : IDisposable
         Names().ShouldBe(
         [
             "Add connection", "notes, Not running",
-            "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line", "Add and start", "Cancel adding a connection",
+            "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line", "Add a value for the server", "Add and start", "Cancel adding a connection",
         ]);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.AddForm, null)).ShouldBeSameAs(Named<Entry>("Name of the connection"));
+    }
+
+    // --- issue #86: the form under Command and Arguments, and what a connection's page says of them
+
+    private const string Canary = "made-up-value-86ff";
+
+    /// <summary>No text on the page has it; a masked field may.</summary>
+    private void HoldsNoCanary() => _ui.Run(() => Tree(_view).All(part =>
+        part is Entry { IsPassword: true } || !$"{(part as Label)?.Text} {(part as InputView)?.Text} {SemanticProperties.GetDescription(part)} {SemanticProperties.GetHint(part)}".Contains(Canary, StringComparison.Ordinal))).ShouldBeTrue();
+
+    [Fact]
+    public async Task A_command_line_is_drawn_as_its_parts_and_a_setting_waits_without_its_value()
+    {
+        await ShowAsync(Full);
+        _ui.Post(() =>
+        {
+            _page.OpenAddCommand.Execute(null);
+            _page.Add.Command = $"TOKEN={Canary} npx --mode MODE={Canary} -y";
+            _page.Add.Arguments = $"UV_PUBLISH_TOKEN={Canary}";
+        });
+        await _ui.RunAsync(() => _page.Add.Form.RecogniseAsync());
+
+        HoldsNoCanary();
+        Names().Skip(2).ShouldBe(
+        [
+            "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line",
+            "Split the command line into the command and its arguments", "Put the command line back as it was typed",
+            "Keep TOKEN in the keychain", "Take out TOKEN",
+            "Keep MODE in the keychain", "Leave MODE as an argument", "Take out MODE",
+            "Leave UV_PUBLISH_TOKEN as an argument", "Take out UV_PUBLISH_TOKEN",
+            "Add a value for the server", "Add and start", "Cancel adding a connection",
+        ]);
+        Button split = Named<Button>("Split the command line into the command and its arguments");
+        _ui.Run(() => split.IsEnabled).ShouldBeFalse();
+        Texts(ConnectionSentences.LineFound).ShouldHaveSingleItem();
+        Texts("--mode, before it, stays as an argument.").ShouldHaveSingleItem();
+        PlaceOf(Texts(ConnectionWords.ValueReach).Single()).ShouldBeLessThan(PlaceOf(Named<ContentButton>("Add a value for the server")));
+        StackLayout answers = _ui.Run(() => (StackLayout)Named<Button>("Keep MODE in the keychain").Parent);
+        _ui.Post(() => _page.IsNarrow = true);
+        _ui.Run(() => answers.Orientation).ShouldBe(StackOrientation.Vertical, "both are cut off at the minimum window side by side");
+        _ui.Post(() => _page.IsNarrow = false);
+        _ui.Run(() => answers.Orientation).ShouldBe(StackOrientation.Horizontal);
+        ConnectionSettingOffer second = _ui.Run(() => _page.Add.Form.Offers[1]);
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormOffer, second)).ShouldBeOfType<Border>().ShouldSatisfyAllConditions(
+            card => KeyboardStop.GetIsRead(card).ShouldBeTrue("a second press on what asked for it must not answer"),
+            card => AutomationProperties.GetIsInAccessibleTree(card).ShouldBe(true),
+            card => SemanticProperties.GetDescription(card).ShouldBe(second.Text),
+            card => card.GetVisualTreeDescendants().ShouldContain(Named<Button>("Keep MODE in the keychain")));
+
+        _ui.Post(() =>
+        {
+            foreach (ConnectionSettingOffer offer in _page.Add.Form.Offers.ToArray())
+            {
+                (offer.CanKeep ? offer.KeepCommand : offer.TakeOutCommand).Execute(null);
+            }
+        });
+        _ui.Run(() => split.IsEnabled).ShouldBeTrue();
+        _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormSplit, null)).ShouldBeSameAs(split);
+        Entry value = Named<Entry>("Value of TOKEN, hidden");
+        _ui.Run(() => (value.IsPassword, value.Text)).ShouldBe((true, Canary));
+        HoldsNoCanary();
+    }
+
+    /// <summary>Typed a letter at a time, it is no paste: that the field was left is what recognises it (AC-32).</summary>
+    [Theory]
+    [InlineData(true, "Command")]
+    [InlineData(true, "Arguments")]
+    [InlineData(false, "Command")]
+    [InlineData(false, "Arguments")]
+    public async Task A_field_that_is_left_is_looked_at(bool isAdding, string which)
+    {
+        await ShowAsync(Full);
+        if (isAdding)
+        {
+            Press("Add connection");
+        }
+
+        string whose = isAdding ? "the connection" : "notes";
+        InputView field = which == "Command" ? Named<Entry>($"Command of {whose}") : Named<Editor>($"Arguments of {whose}, one on each line");
+        ConnectionCommandForm form = _ui.Run(() => isAdding ? _page.Add.Form : _page.Detail!.Form);
+        _ui.Post(() => field.Text = string.Empty);
+        foreach (char letter in $"TOKEN={Canary}")
+        {
+            _ui.Post(() => field.Text += letter);
+        }
+
+        _ui.Run(() => form.Offers.Count).ShouldBe(0);
+        _ui.Post(() => KeyboardFocus.HasLeft(field));
+        await _ui.Until(() => form.Offers.Count == 1);
+
+        HoldsNoCanary();
+    }
+
+    [Fact]
+    public async Task A_value_by_hand_asks_for_its_name_first()
+    {
+        await ShowAsync(Full);
+        _ui.Post(() =>
+        {
+            _page.OpenAddCommand.Execute(null);
+            _page.Add.Form.AddValueCommand.Execute(null);
+        });
+        ConnectionFormValue row = _ui.Run(() => _page.Add.Form.Values[0]);
+
+        VisualElement? first = _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormValue, row));
+        _ui.Run(() => (first as Entry)?.IsPassword).ShouldBe(false);
+        _ui.Post(() => row.NameText = "TOKEN");
+        VisualElement? then = _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormValue, row));
+        _ui.Run(() => (then as Entry)?.IsPassword).ShouldBe(true);
+        Texts(ConnectionWords.ValueReach).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task A_line_that_is_not_understood_is_said_under_the_fields()
+    {
+        await ShowAsync(Full);
+        _ui.Post(() =>
+        {
+            _page.OpenAddCommand.Execute(null);
+            _page.Add.Command = "npx a && b";
+        });
+        await _ui.RunAsync(() => _page.Add.Form.RecogniseAsync());
+
+        string said = _ui.Run(() => _page.Add.Form.LineProblem);
+        PlaceOf(Texts(said).Single()).ShouldBeGreaterThan(PlaceOf(Named<Editor>("Arguments of the connection, one on each line")));
+        Names().ShouldNotContain("Split the command line into the command and its arguments");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("/home/me/.asdf/shims/npx")]
+    public async Task A_program_that_was_not_found_is_shown_with_the_one_that_could_be_used(string? usual)
+    {
+        await ShowAsync(Full with { Command = "npx", State = ConnectionRunState.Failed, Problem = "Its program wasn't found, or can't be run.", MissingProgram = new ConnectionMissingProgram(true, usual) });
+
+        Texts(ConnectionSentences.LookedFor).ShouldHaveSingleItem();
+        Label command = Texts("npx").Single();
+        _ui.Run(() => (command.TextType, command.LineBreakMode)).ShouldBe((TextType.Text, LineBreakMode.CharacterWrap));
+        Texts(ConnectionSentences.NameOnlyMissing).ShouldHaveSingleItem();
+        Names().Count(name => name == $"Use this program for notes: {usual}").ShouldBe(usual is null ? 0 : 1);
+        Texts(ConnectionSentences.UseChangesCommand).Length.ShouldBe(usual is null ? 0 : 1);
+        if (usual is not null)
+        {
+            PlaceOf(Texts(ConnectionSentences.UseChangesCommand).Single()).ShouldBeLessThan(PlaceOf(Named<Button>($"Use this program for notes: {usual}")));
+        }
+    }
+
+    [Fact]
+    public async Task Settings_in_the_file_are_named_with_a_button_each_and_never_a_value()
+    {
+        // The arguments' own field has them, as the file does: this is about the box under it.
+        ConnectionRow row = Full with { Arguments = [$"TOKEN={Canary}", $"KEY={Canary}", $"UV_X={Canary}"] };
+        await ShowAsync(row);
+
+        Names().Where(name => name.Contains("keychain", StringComparison.Ordinal)).ShouldBe(["Move TOKEN of notes to the keychain", "Move KEY of notes to the keychain", "Move all of them to the keychain: the settings of notes"]);
+        PlaceOf(Texts(ConnectionSentences.MoveChangesCommand).Single()).ShouldBeLessThan(PlaceOf(Named<ContentButton>("Move TOKEN of notes to the keychain")));
+        Texts(ConnectionSentences.SettingRefused).ShouldHaveSingleItem();
+        _ui.Run(() => Tree(_view).OfType<Label>().Any(label => IsShown(label) && label.Text?.Contains(Canary, StringComparison.Ordinal) == true)).ShouldBeFalse();
+
+        ContentButton move = Named<ContentButton>("Move TOKEN of notes to the keychain");
+        await _ui.RunAsync(() => ((IAsyncRelayCommand)move.Command!).ExecuteAsync(null));
+        Texts(_ui.Run(() => _page.Detail!.OldValue)).ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -710,6 +872,23 @@ public sealed class ConnectionsViewTests : IDisposable
             "mistake" => FakeConnectionSettings.WithProject(FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.HasProblem))),
             _ => FakeConnectionSettings.State(),
         };
+    }
+
+    /// <summary>Start is dead once a value waits for another command: the keyboard, which a change of the command had just put there, goes to what is alive.</summary>
+    [Theory]
+    [InlineData("Start notes", "Remove notes")]
+    [InlineData("Remove notes", null)]
+    public async Task The_keyboard_leaves_a_start_that_goes_dead(string from, string? to)
+    {
+        await ShowAsync(Full with { Values = [new ConnectionValueRow("KEY", ConnectionValueState.Kept)] });
+        ((IView)Named<View>(from)).IsFocused = true;
+        List<string> asked = [];
+        _ui.Post(() => Follow(asked));
+
+        _settings.PublishRow(Full with { State = ConnectionRunState.NeedsValue, Values = [new ConnectionValueRow("KEY", ConnectionValueState.ForAnotherCommand)] });
+        await _ui.Until(() => !_page.Detail!.CanStart && (to is null || asked.Count > 0));
+
+        asked.ShouldBe(to is null ? [] : [to]);
     }
 
     /// <summary>Each part that is asked to take the keyboard, by its name at that time.</summary>

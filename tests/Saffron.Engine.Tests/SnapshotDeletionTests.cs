@@ -139,8 +139,7 @@ public sealed class SnapshotDeletionTests : IAsyncDisposable
         ThreadId thread = await RecordedThreadAsync();
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await using IAsyncEnumerator<ChangesBatch> list = _world.Changes.ObserveAsync(thread, ChangesScope.ThisRound, stop.Token).GetAsyncEnumerator(stop.Token);
-        (await list.MoveNextAsync()).ShouldBeTrue();
-        ChangedFile file = ((ChangesReset)list.Current.Deltas[0]).Snapshot.Files.ShouldHaveSingleItem();
+        ChangedFile file = (await SnapshotWorld.RecordedAsync(list)).Files.ShouldHaveSingleItem();
         _world.Git.PatchWaitsFor = new TaskCompletionSource().Task;
         await using IAsyncEnumerator<FileDiffBatch> lines = _world.Changes.ObserveFileAsync(thread, ChangesScope.ThisRound, file.Id, stop.Token).GetAsyncEnumerator(stop.Token);
         Task<bool> reading = lines.MoveNextAsync().AsTask();

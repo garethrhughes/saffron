@@ -183,7 +183,7 @@ internal sealed class ConnectionStates(
                 status = status with { Problem = null };
             }
 
-            rows.Add(Row(connection, status, shown));
+            rows.Add(WithProgram(Row(connection, status, shown), connection));
         }
 
         return rows;
@@ -253,6 +253,22 @@ internal sealed class ConnectionStates(
             FoldersToAllow = [.. folders.Select(Folder)],
             AllowedFolders = [.. connection.ProjectFolders.Select(Folder)],
         };
+    }
+
+    /// <summary>
+    /// What was looked for, when that is why it doesn't run (issue #86, AC-47, AC-48). A program elsewhere is offered only where the command can be changed on the
+    /// page, and only by a path that can be drawn as it is.
+    /// </summary>
+    private ConnectionRow WithProgram(ConnectionRow row, ConnectionDefinition connection)
+    {
+        if (row.ProblemCode != ConnectionCodes.CommandNotFound)
+        {
+            return row;
+        }
+
+        bool isNameOnly = !connection.Command.Contains('/', StringComparison.Ordinal);
+        string? there = isNameOnly && row.CanEditCommand ? servers.UsualPlaceOf(connection.Command) : null;
+        return row with { MissingProgram = new ConnectionMissingProgram(isNameOnly, there is not null && string.Equals(Drawn(there), there, StringComparison.Ordinal) ? there : null) };
     }
 
     /// <summary>What is drawn of it is what is there. A line end counts too, as the page has one argument on each line.</summary>

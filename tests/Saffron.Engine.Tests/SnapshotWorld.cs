@@ -156,6 +156,32 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
         throw new InvalidOperationException("The list ended before it said anything.");
     }
 
+    /// <summary>
+    /// Reads a list that stays open until the recording has ended, and gives what it holds then. Before that it can say "nothing listed yet", and what it says
+    /// of the recording's end would come later, where a test expects something else (issue #89).
+    /// </summary>
+    public static async Task<ChangesSnapshot> RecordedAsync(IAsyncEnumerator<ChangesBatch> list)
+    {
+        ChangesSnapshot? snapshot = null;
+        RecordingState recording = RecordingState.Recording;
+        while (recording == RecordingState.Recording)
+        {
+            (await list.MoveNextAsync().AsTask().WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+            foreach (ChangesDelta delta in list.Current.Deltas)
+            {
+                snapshot = (delta as ChangesReset)?.Snapshot ?? snapshot;
+                recording = delta switch
+                {
+                    ChangesReset reset => reset.Snapshot.Recording,
+                    RecordingChanged changed => changed.Recording,
+                    _ => recording,
+                };
+            }
+        }
+
+        return snapshot.ShouldNotBeNull();
+    }
+
     private static bool IsRecordingPlaceholder(ChangesSnapshot snapshot) =>
         snapshot is { Empty: ChangesEmpty.None, Files.Count: 0, MoreFiles: 0, Recording: RecordingState.Recording };
 

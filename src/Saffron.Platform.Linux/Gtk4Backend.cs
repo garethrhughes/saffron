@@ -2,6 +2,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Platform.Linux.Corrections;
+using Saffron.Platform.Linux.Input;
 using Saffron.Platform.Linux.Windowing;
 
 namespace Saffron.Platform.Linux;
@@ -17,6 +18,7 @@ namespace Saffron.Platform.Linux;
 /// <param name="EditorGutter">The line gutter an editor shows (numbers, changed lines, a refused line), or null for none.</param>
 /// <param name="EditorFrontMatter">The colours of an editor's front matter (fences and keys), or null for an editor not coloured.</param>
 /// <param name="FinishesShortScrolls">True for the scroll views whose clamped programmatic scrolls are finished (feature 0027: the transcript); null registers none.</param>
+/// <param name="IsRead">True for a border that takes the keyboard itself, before the buttons in it (issue #86); null registers none.</param>
 public sealed record Gtk4ControlAdapters(
     Func<BindableObject, string?> CssClassOf,
     string CssClassProperty,
@@ -24,7 +26,9 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, double, bool> EditorNaturalHeight,
     Func<BindableObject, Gtk4EditorGutter?>? EditorGutter = null,
     Func<BindableObject, Gtk4FrontMatterColours?>? EditorFrontMatter = null,
-    Func<BindableObject, bool>? FinishesShortScrolls = null);
+    Func<BindableObject, bool>? FinishesShortScrolls = null,
+    Action<BindableObject>? TextFieldLeft = null,
+    Func<BindableObject, bool>? IsRead = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -81,6 +85,17 @@ public static class Gtk4Backend
         {
             ScrollIsClampedBeforeTheExtentArrives.Register(marked); // feature 0027: a scroll asked for before GTK has the new extent stops short
         }
+
+        if (controls.IsRead is { } isRead)
+        {
+            ContainersAreNotKeyboardStops.Register(isRead); // issue #86: a card that takes the keyboard before its buttons do
+        }
+
+        if (controls.TextFieldLeft is { } left)
+        {
+            TextFieldSaysNoFocusLost.Register(left); // issue #86: nothing raises Unfocused
+        }
+
         return builder;
     }
 }
