@@ -292,8 +292,17 @@ public sealed class FakeWorkspaceService : IWorkspaceService
     private bool Lists(ThreadId thread) =>
         _snapshot.Scratchpad.Concat(_snapshot.Projects.SelectMany(project => project.Threads)).Any(row => row.Id == thread) || _allThreads.Any(row => row.Id == thread);
 
+    /// <summary>What the next reading of a new thread's state fails with; null: it is read.</summary>
+    public Exception? NextNewThreadReadFails { get; set; }
+
     public IAsyncEnumerable<NewThreadState> ObserveNewThreadAsync(ThreadSource source, CancellationToken cancellationToken)
     {
+        if (NextNewThreadReadFails is { } failure)
+        {
+            NextNewThreadReadFails = null;
+            throw failure;
+        }
+
         Feed<NewThreadState> feed;
         lock (_gate)
         {
@@ -318,15 +327,21 @@ public sealed class FakeWorkspaceService : IWorkspaceService
         return Task.CompletedTask;
     }
 
-    public Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
+    /// <summary>Waited for before a draft is stored: a save on its way, or, when it throws, one that fails.</summary>
+    public Func<DraftCall, Task>? SavingDraft { get; set; }
+
+    public async Task SaveDraftAsync(ThreadSource source, string text, CancellationToken cancellationToken)
     {
+        if (SavingDraft is { } saving)
+        {
+            await saving(new DraftCall(source, text)).ConfigureAwait(false);
+        }
+
         lock (_gate)
         {
             _drafts.Add(new DraftCall(source, text));
             _newThreads[source] = StateFor(source) with { DraftText = text };
         }
-
-        return Task.CompletedTask;
     }
 
     private Feed<NewThreadState> FeedFor(ThreadSource source)

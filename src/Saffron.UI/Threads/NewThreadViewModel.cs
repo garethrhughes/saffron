@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
@@ -33,6 +34,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     private readonly ThreadServices _services;
     private readonly IWorkspaceService _workspace;
+    private readonly DraftSaves _saves;
     private readonly Lock _draftGate = new();
     private IReadOnlyList<ProjectRow> _projects = [];
     private WorkspaceOptions? _options;
@@ -56,11 +58,13 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private ITimer? _slowTimer;
     private IReadOnlyList<AgentChoice> _agents = [];
 
-    public NewThreadViewModel(ThreadServices services, IWorkspaceService workspace, ThreadSource source)
+    /// <param name="saves">The window's draft saves, which outlive this form; null: this form's own.</param>
+    public NewThreadViewModel(ThreadServices services, IWorkspaceService workspace, ThreadSource source, DraftSaves? saves = null)
     {
         _services = services;
         _workspace = workspace;
         Source = source;
+        _saves = saves ?? new DraftSaves();
         Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders);
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
@@ -243,7 +247,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private bool _baseIsRemote;
 
     public void Activate() =>
-        _subscription ??= Subscription.Start(token => _workspace.ObserveNewThreadAsync(Source, token), _services.Ui, Apply);
+        _subscription ??= Subscription.Start(ObserveAfterSavesAsync, _services.Ui, Apply);
 
     public void Apply(NewThreadState state)
     {
@@ -285,6 +289,16 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     private static string WithStored(string stored, string typed) =>
         stored.Length == 0 || stored == typed ? typed : typed.Length == 0 ? stored : $"{stored}\n\n{typed}";
 
+    /// <summary>The form's states, once what an earlier form for this source was still saving has been saved, or has failed.</summary>
+    private async IAsyncEnumerable<NewThreadState> ObserveAfterSavesAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await _saves.Last(Source).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await foreach (NewThreadState state in _workspace.ObserveNewThreadAsync(Source, cancellationToken).ConfigureAwait(false))
+        {
+            yield return state;
+        }
+    }
+
     /// <summary>The stored draft as it is now, which the first state carries.</summary>
     private async Task<string> ReadStoredDraftAsync(CancellationToken cancellationToken)
     {
@@ -296,7 +310,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         return string.Empty;
     }
 
-    /// <summary>The form is left before the stored draft was seen: it is read, and what was typed is kept after it.</summary>
+    /// <summary>The form is left before the stored draft was seen: it is read, and what was typed is kept after it. Run as a save, so after those before it.</summary>
     private async Task KeepWithStoredAsync(string typed)
     {
         string stored = await ReadStoredDraftAsync(CancellationToken.None).ConfigureAwait(false);
@@ -788,9 +802,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     {
         if (Composer.Text is { Length: > 0 } typed)
         {
-            DraftSave = Task.Run(() => KeepWithStoredAsync(typed));
+            Save(() => KeepWithStoredAsync(typed));
         }
     }
+
+    private void Save(Func<Task> save) => DraftSave = _saves.Run(Source, save);
 
     private void SaveDraftSoon(string text)
     {
@@ -816,7 +832,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
         if (draft is not null)
         {
-            DraftSave = Task.Run(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
+            Save(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
         }
     }
 
@@ -860,6 +876,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         {
             if (unsettled)
             {
+                await _saves.Last(Source).WaitAsync(cancel.Token).ConfigureAwait(false);
                 unseen = await ReadStoredDraftAsync(cancel.Token).ConfigureAwait(false);
             }
 
@@ -870,7 +887,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             : placement is null
             ? _services.Threads.StartAsync(Source, text, CancellationToken.None)
             : _services.Threads.StartAsync(Source, text, placement, cancel.Token);
-        StartThreadResult result;
+        StartThreadResult? result = null;
         try
         {
             // Cancel gives the form back at once; the service finishes on its own and makes nothing (DQ-54).
@@ -886,11 +903,11 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
             // this form) before the posted end runs: the field lets go of it first (found by the slice 3 live check).
             Interlocked.CompareExchange(ref _startCancel, null, cancel);
             _services.Ui.Post(() => EndMakingWorktree(cancel));
-        }
-
-        if (unsettled)
-        {
-            await EndUnsettledStartAsync(text, unseen, result is ThreadStarted).ConfigureAwait(false);
+            if (unsettled)
+            {
+                // Also when the start threw: the form would otherwise wait for its end for good, and save nothing any more.
+                EndUnsettledStart(text, unseen, result is ThreadStarted);
+            }
         }
 
         if (result is ThreadStarted)
@@ -925,28 +942,29 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// A message sent before the stored draft was seen has ended. Started: that draft, <paramref name="unseen"/>, is saved again, unless it
-    /// is what was sent, and shown in the emptied form. Refused or cancelled: the form settles with it as it does when it arrives.
+    /// A message sent before the stored draft was seen has ended. Started: the form is emptied first, so that nothing that follows can leave
+    /// the message there to be sent twice; then that draft, <paramref name="unseen"/>, is saved again, unless it is what was sent, and shown.
+    /// Refused, cancelled or failed: the form settles with it as it does when it arrives. The save does not wait for the UI thread: the window
+    /// may be closing.
     /// </summary>
-    private async Task EndUnsettledStartAsync(string sent, string unseen, bool started)
+    private void EndUnsettledStart(string sent, string unseen, bool started)
     {
-        bool kept = started && unseen.Length > 0 && unseen != sent;
-        if (kept)
+        if (started)
         {
-            Task save = _workspace.SaveDraftAsync(Source, unseen, CancellationToken.None);
-            DraftSave = save;
-            await save.ConfigureAwait(false);
+            _services.Ui.Post(() =>
+            {
+                _sentUnsettled = sent;
+                EmptyForm();
+            });
+            if (unseen.Length > 0 && unseen != sent)
+            {
+                Save(() => _workspace.SaveDraftAsync(Source, unseen, CancellationToken.None));
+            }
         }
 
         _services.Ui.Post(() =>
         {
             _startingUnsettled = false;
-            if (started)
-            {
-                _sentUnsettled = sent;
-                EmptyForm();
-            }
-
             if (_disposed)
             {
                 KeepTyped();
