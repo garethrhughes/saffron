@@ -56,7 +56,7 @@ internal static class ReplyText
         return run;
     }
 
-    /// <summary>Each link's address and title after its text, unless the text has the address in it already.</summary>
+    /// <summary>Each link's address and title after its text, unless the text is the address.</summary>
     private static IReadOnlyList<TextSpan> WithAddresses(IReadOnlyList<TextSpan> spans)
     {
         if (spans.All(span => span.Link is null))
@@ -81,7 +81,7 @@ internal static class ReplyText
             }
 
             string title = link.Title is null ? string.Empty : $" \"{link.Title}\"";
-            if (title.Length > 0 || !text.Contains(link.Address, StringComparison.Ordinal))
+            if (title.Length > 0 || text != link.Address)
             {
                 shown.Add(new TextSpan($" ({link.Address}{title})"));
             }

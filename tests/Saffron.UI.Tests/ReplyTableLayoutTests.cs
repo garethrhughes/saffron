@@ -30,7 +30,7 @@ public sealed class ReplyTableLayoutTests
         ReplyTableLayout.Share(wanted, room).ShouldBe(widths);
 
     [Fact]
-    public void Only_a_column_narrower_than_its_text_or_uneven_is_measured_cell_by_cell()
+    public void Only_a_column_narrower_than_its_text_or_uneven_is_measured_again()
     {
         Texts texts = new(rows: 3, new Size(50, 3 * Line), new Size(1000, 3 * Line), new Size(40, (3 * Line) + 5));
         texts.Heights[(1, 1)] = 3 * Line;
@@ -39,15 +39,14 @@ public sealed class ReplyTableLayoutTests
         ReplyTableLayout layout = new(3, 3, texts);
         layout.Fit(400, texts);
 
-        texts.Measured.ShouldAllBe(cell => cell.Column != 0);
-        texts.Measured.Count.ShouldBe(6);
+        texts.Measured.ShouldBe([1, 2]);
         layout.Widths.ShouldBe([50 + Padding, 400 - (50 + Padding) - (40 + Padding), 40 + Padding]);
         Enumerable.Range(0, 3).Select(layout.HeightOf).ShouldBe([OneLineRow, OneLineRow + (2 * Line), OneLineRow + 5]);
         layout.Height.ShouldBe((3 * OneLineRow) + (2 * Line) + 5);
         layout.IsWide.ShouldBeFalse();
 
         layout.Fit(400, texts);
-        texts.Measured.Count.ShouldBe(6, "nothing is measured again at the same width");
+        texts.Measured.Count.ShouldBe(2, "nothing is measured again at the same width");
     }
 
     [Fact]
@@ -84,17 +83,16 @@ public sealed class ReplyTableLayoutTests
     {
         public Dictionary<(int Row, int Column), double> Heights { get; } = [];
 
-        public List<(int Row, int Column)> Measured { get; } = [];
+        public List<int> Measured { get; } = [];
 
         double ICellMeasure.Line() => Line;
 
         public Size Column(int column) => columns[column];
 
-        public double Cell(int row, int column, double width)
+        IReadOnlyList<double> ICellMeasure.Heights(int column, double width)
         {
-            row.ShouldBeLessThan(rows);
-            Measured.Add((row, column));
-            return Heights.GetValueOrDefault((row, column), Line);
+            Measured.Add(column);
+            return [.. Enumerable.Range(0, rows).Select(row => Heights.GetValueOrDefault((row, column), Line))];
         }
     }
 }

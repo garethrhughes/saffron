@@ -104,8 +104,8 @@ public sealed class ReplyInlineTests
         const string joiner = "\u200D";
         ReplyText.Spans($"`a{joiner}b`").ShouldBe("<a\uFFFDb:C>");
         BlockParser.ParseMessage($"```x{joiner}\na{joiner}\tb\n```").Single().ShouldSatisfyAllConditions(
-            code => code.Marker.ShouldBe("x\uFFFD"),
-            code => code.Spans.Single().Text.ShouldBe("a\uFFFD\tb"));
+            code => code.Marker.ShouldBeNull(),
+            code => code.Spans.Single().Text.ShouldBe("x\uFFFD\na\uFFFD\tb"));
         ReplyText.Spans($"[a{joiner}b]({A} \"c{joiner}d\")").ShouldBe($"<a\uFFFDb:→{A} 'c\uFFFDd'>");
         ReplyText.Spans($"[a](x{joiner}y)").ShouldBe("a (x\uFFFDy)");
         ReplyText.Spans($"[a](https://example.test/{joiner})").ShouldBe("a (https://example.test/\uFFFD)");

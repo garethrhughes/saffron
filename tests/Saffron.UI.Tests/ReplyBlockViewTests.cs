@@ -34,6 +34,7 @@ public sealed class ReplyBlockViewTests : IDisposable
         { [new TextSpan("the ", Link: Link), new TextSpan("plan", SpanStyle.Strong, Link), new TextSpan(".")], "the plan (https://example.test/a \"T\")." },
         { [new TextSpan("https://example.test/a", Link: Link with { Title = null })], "https://example.test/a" },
         { [new TextSpan("plan", Link: Link with { Title = null })], "plan (https://example.test/a)" },
+        { [new TextSpan("https://good.test/?u=https://example.test/a", Link: Link with { Title = null })], "https://good.test/?u=https://example.test/a (https://example.test/a)" },
         { [new TextSpan("a", SpanStyle.Strikethrough), new TextSpan("b")], "ab" },
     };
 
@@ -99,6 +100,36 @@ public sealed class ReplyBlockViewTests : IDisposable
 
         Show(view, new AgentBlockRow(2, 1, Paragraph("p")));
         Bars(view).ShouldBeEmpty();
+    }
+
+    /// <summary>A list item's own gap is small: the block a list ends before keeps the ordinary one, and a quote round both is still one.</summary>
+    [Fact]
+    public void A_block_after_a_list_starts_after_the_ordinary_gap()
+    {
+        double plain = Shown(Paragraph("q", Quote, Quote)).Frame.Height;
+        const double Above = Metrics.Transcript.RowGap - Metrics.Transcript.ListItemGap;
+        AgentBlockRow row = new(2, 1, Paragraph("q", Quote, Quote)) { EndsList = true, JoinsPrevious = 1 };
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Paragraph), row);
+        double gap = TranscriptRowTemplate.GapUnder(TextBlockKind.Paragraph);
+
+        view.Frame.Height.ShouldBe(plain + Above);
+        TextIn(view).Frame.Y.ShouldBe(Above);
+        Bars(view).Select(bar => (bar.Frame.Top, bar.Frame.Bottom)).ShouldBe([(0, plain + Above - gap), (Above, plain + Above - gap)]);
+
+        row.EndsList = false;
+        LayOut(view);
+        view.Frame.Height.ShouldBe(plain);
+        TextIn(view).Frame.Y.ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_table_after_a_list_shows_the_rows_that_are_in_view()
+    {
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Table), new AgentBlockRow(2, 1, LongTable(10)) { EndsList = true });
+
+        view.ShowPart(0, Metrics.Transcript.RowGap - Metrics.Transcript.ListItemGap);
+
+        view.Table!.ShownRows.ShouldBeEmpty("only the space over it is in view");
     }
 
     [Theory]
@@ -198,6 +229,30 @@ public sealed class ReplyBlockViewTests : IDisposable
 
         ReplyTableFrame.NameOf(table).ShouldStartWith("Table, 1 column, 0 rows: aaa");
         ReplyTableFrame.NameOf(table).Length.ShouldBe(200);
+    }
+
+    [Fact]
+    public void A_cell_says_no_more_of_a_long_column_name_than_the_table_does()
+    {
+        ReplyBlockView view = Shown(new TextBlock(TextBlockKind.Table, [new TextSpan("source")]) { Table = new TextTable([ColumnAlignment.None], [Cell(new string('a', 500))], [[Cell("b")]]) });
+
+        view.ShowPart(0, 5000);
+
+        SemanticProperties.GetDescription(view.Table!.CellsOf(1)[0]).ShouldBe(new string('a', 199) + "…");
+    }
+
+    /// <summary>Views are used again: none keeps what it showed, nor do the labels that measure.</summary>
+    [Fact]
+    public void A_view_let_go_keeps_nothing_of_the_table()
+    {
+        ReplyBlockView view = Shown(Table());
+        view.ShowPart(0, 5000);
+
+        view.BindingContext = null;
+
+        Label[] labels = [.. ((IVisualTreeElement)view.Table!).GetVisualTreeDescendants().OfType<Label>()];
+        labels.Length.ShouldBeGreaterThan(4);
+        labels.ShouldAllBe(label => TextOf(label).Length == 0 && SemanticProperties.GetDescription(label) == null);
     }
 
     [Fact]

@@ -55,7 +55,7 @@ internal sealed class ReplyTableLayout
 
     public double HeightOf(int row) => _tops[row + 1] - _tops[row];
 
-    /// <summary>Lays the table out in <paramref name="room"/>. Cells are measured one by one only in a column that is narrower than its text, or uneven.</summary>
+    /// <summary>Lays the table out in <paramref name="room"/>. Only a column that is narrower than its text, or uneven, is measured again.</summary>
     public void Fit(double room, ICellMeasure measure)
     {
         if (room == Room)
@@ -66,16 +66,14 @@ internal sealed class ReplyTableLayout
         Room = room;
         Widths = Share(_wanted, room);
         Width = Widths.Sum();
+        IReadOnlyList<double>[] heights =
+        [
+            .. Enumerable.Range(0, Widths.Count).Where(column => Widths[column] < _wanted[column] || _isUneven[column])
+                .Select(column => measure.Heights(column, Widths[column] - (2 * Metrics.ReplyTable.CellPaddingHorizontal))),
+        ];
         for (int row = 0; row < Rows; row++)
         {
-            double height = _line;
-            for (int column = 0; column < Widths.Count; column++)
-            {
-                if (Widths[column] < _wanted[column] || _isUneven[column])
-                {
-                    height = Math.Max(height, measure.Cell(row, column, Widths[column] - (2 * Metrics.ReplyTable.CellPaddingHorizontal)));
-                }
-            }
+            double height = heights.Aggregate(_line, (highest, column) => Math.Max(highest, column[row]));
 
             _tops[row + 1] = _tops[row] + Math.Ceiling(height) + (2 * Metrics.ReplyTable.CellPaddingVertical) + Metrics.ReplyTable.Line;
         }
@@ -122,7 +120,7 @@ internal sealed class ReplyTableLayout
 
 /// <summary>
 /// Measures a table's text. A thousand cells one by one, each on one line and then wrapped, hold the window up for half a second, so a
-/// column is measured as one text and a cell only where that can't say how high it is.
+/// column is measured as one text.
 /// </summary>
 internal interface ICellMeasure
 {
@@ -132,6 +130,6 @@ internal interface ICellMeasure
     /// <summary>The size of a column's cells, the header's too, each on a line of its own.</summary>
     Size Column(int column);
 
-    /// <summary>The height of a cell's text at a width.</summary>
-    double Cell(int row, int column, double width);
+    /// <summary>The height of each of a column's cells at a width, the header's first.</summary>
+    IReadOnlyList<double> Heights(int column, double width);
 }

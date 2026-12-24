@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Layouts;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -10,37 +11,32 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// A reply's table (feature 0041, AC-10): its cells wrap in columns that share the width, with a thin line under each row and nothing round
-/// it. A view for each cell of a long table would hold the window up for half a second, so it is measured with labels of its own, and only the
+/// it. A view for each cell of a long table would hold the window up for half a second, so it is measured a column at a time with labels of its own, and only the
 /// rows near what is shown have views (<see cref="ShowPart"/>).
 /// </summary>
 internal sealed class ReplyTable : Layout, ICellMeasure
 {
     private static readonly TextSpan[] EveryStyle = [new("Ag"), new("Ag", SpanStyle.Strong), new("Ag", SpanStyle.Emphasis), new("Ag", SpanStyle.Code)];
 
-    // Labels that only measure, a whole column or a cell at a time.
+    // Labels that only measure: one for a cell of the header, and one for each column's other cells. Those keep their text while the table is
+    // laid out, as giving a label a long column costs more than measuring it.
     private readonly SelectableLabel _headerMeasure = CellLabel(isHeader: true);
-    private readonly SelectableLabel _bodyMeasure = CellLabel(isHeader: false);
+    private readonly List<SelectableLabel> _columnMeasures = [];
     private readonly Dictionary<int, RowViews> _shown = [];
 
     // Views let go, for the next rows: the header's are of their own style.
     private readonly Stack<RowViews> _freeHeaders = [];
     private readonly Stack<RowViews> _freeRows = [];
 
+    // The columns whose measuring label has their text now.
+    private readonly HashSet<int> _columnsShown = [];
+
     private TextTable? _table;
     private ReplyTableLayout? _layout;
 
-    public ReplyTable()
-    {
-        foreach (SelectableLabel measure in Measuring)
-        {
-            AutomationProperties.SetIsInAccessibleTree(measure, false);
-            measure.Opacity = 0;
-            measure.InputTransparent = true;
-            Add(measure);
-        }
-    }
+    public ReplyTable() => AddMeasure(_headerMeasure);
 
-    private SelectableLabel[] Measuring => [_headerMeasure, _bodyMeasure];
+    private IEnumerable<SelectableLabel> Measuring => _columnMeasures.Prepend(_headerMeasure);
 
     /// <summary>The rows that have views, for the tests that a long table has few.</summary>
     internal IReadOnlyCollection<int> ShownRows => _shown.Keys;
@@ -73,9 +69,10 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         _layout.Fit(room, this);
         foreach (SelectableLabel measure in Measuring)
         {
-            measure.FormattedText = null;
-            measure.Text = string.Empty;
+            Clear(measure);
         }
+
+        _columnsShown.Clear();
 
         return _layout;
     }
@@ -120,31 +117,86 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         return label;
     }
 
-    double ICellMeasure.Line() => Math.Max(Measure(_headerMeasure, EveryStyle).Height, Measure(_bodyMeasure, EveryStyle).Height);
+    double ICellMeasure.Line() => Math.Max(Measure(_headerMeasure, EveryStyle).Height, Measure(ColumnMeasure(0), EveryStyle).Height);
 
     Size ICellMeasure.Column(int column)
     {
-        List<TextSpan> spans = [];
-        for (int row = 1; row <= _table!.Rows.Count; row++)
+        Size header = Measure(_headerMeasure, CellAt(0, column));
+        if (_table!.Rows.Count == 0)
         {
-            // A new line goes with the text after it: every span costs time of its own.
-            IReadOnlyList<TextSpan> cell = CellAt(row, column);
-            string line = row == 1 ? string.Empty : "\n";
-            spans.AddRange(cell.Count == 0 ? [new TextSpan(line)] : [cell[0] with { Text = line + cell[0].Text }, .. cell.Skip(1)]);
+            return header;
         }
 
-        Size header = Measure(_headerMeasure, CellAt(0, column));
-        Size body = spans.Count > 0 ? Measure(_bodyMeasure, spans) : Size.Zero;
+        ShowColumn(column);
+        Size body = MeasureNow(ColumnMeasure(column), double.PositiveInfinity);
         return new Size(Math.Max(header.Width, body.Width), header.Height + body.Height);
     }
 
-    double ICellMeasure.Cell(int row, int column, double width) => Measure(row == 0 ? _headerMeasure : _bodyMeasure, CellAt(row, column), width).Height;
+    IReadOnlyList<double> ICellMeasure.Heights(int column, double width)
+    {
+        double header = Measure(_headerMeasure, CellAt(0, column), width).Height;
+        int rows = _table!.Rows.Count;
+        if (rows == 0)
+        {
+            return [header];
+        }
+
+        SelectableLabel label = ColumnMeasure(column);
+        ShowColumn(column);
+        LineHeightsRequest request = new(width);
+        label.Handler?.Invoke(LineHeightsRequest.Command, request);
+
+        // Where the platform can't say, or the text has a break of its own, cell by cell.
+        return request.Heights is { } heights && heights.Count == rows
+            ? [header, .. heights]
+            : [header, .. Enumerable.Range(1, rows).Select(row => Measure(label, CellAt(row, column), width).Height)];
+    }
+
+    private void ShowColumn(int column)
+    {
+        SelectableLabel label = ColumnMeasure(column);
+        if (_columnsShown.Add(column))
+        {
+            List<TextSpan> spans = [];
+            for (int row = 1; row <= _table!.Rows.Count; row++)
+            {
+                // A new line goes with the text after it: every span costs time of its own.
+                IReadOnlyList<TextSpan> cell = CellAt(row, column);
+                string line = row == 1 ? string.Empty : "\n";
+                spans.AddRange(cell.Count == 0 ? [new TextSpan(line)] : [cell[0] with { Text = line + cell[0].Text }, .. cell.Skip(1)]);
+            }
+
+            ReplyText.Show(label, spans);
+        }
+    }
+
+    private SelectableLabel ColumnMeasure(int column)
+    {
+        while (_columnMeasures.Count <= column)
+        {
+            SelectableLabel label = CellLabel(isHeader: false);
+            _columnMeasures.Add(label);
+            AddMeasure(label);
+        }
+
+        return _columnMeasures[column];
+    }
+
+    private void AddMeasure(SelectableLabel measure)
+    {
+        AutomationProperties.SetIsInAccessibleTree(measure, false);
+        measure.Opacity = 0;
+        measure.InputTransparent = true;
+        Add(measure);
+    }
 
     private static Size Measure(SelectableLabel label, IReadOnlyList<TextSpan> spans, double width = double.PositiveInfinity)
     {
         ReplyText.Show(label, spans);
-        return ((IView)label).Measure(width, double.PositiveInfinity);
+        return MeasureNow(label, width);
     }
+
+    private static Size MeasureNow(SelectableLabel label, double width) => ((IView)label).Measure(width, double.PositiveInfinity);
 
     private IReadOnlyList<TextSpan> CellAt(int row, int column) => (row == 0 ? _table!.Header : _table!.Rows[row - 1])[column].Spans;
 
@@ -184,10 +236,16 @@ internal sealed class ReplyTable : Layout, ICellMeasure
             ReplyText.Show(cell, CellAt(row, column));
 
             // AC-14: a cell is read with its column's name.
-            SemanticProperties.SetDescription(cell, isHeader ? null : ReplyText.Plain(table.Header[column].Spans));
+            SemanticProperties.SetDescription(cell, isHeader ? null : ReplyTableFrame.Cut(ReplyText.Plain(table.Header[column].Spans)));
         }
 
         return views;
+    }
+
+    private static void Clear(SelectableLabel label)
+    {
+        label.FormattedText = null;
+        label.Text = string.Empty;
     }
 
     private void LetGo(int row)
@@ -196,7 +254,10 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         views!.Line.IsVisible = false;
         foreach (SelectableLabel cell in views.Cells)
         {
+            // Nothing of a reply is kept in a view that shows none of it.
             cell.IsVisible = false;
+            Clear(cell);
+            SemanticProperties.SetDescription(cell, null);
         }
 
         (row == 0 ? _freeHeaders : _freeRows).Push(views);

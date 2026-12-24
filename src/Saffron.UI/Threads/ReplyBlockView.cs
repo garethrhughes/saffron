@@ -73,7 +73,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     internal ReplyTable? Table => _table?.Table;
 
     /// <summary>A long table gives views only to the rows near what is shown.</summary>
-    public void ShowPart(double top, double bottom) => _table?.ShowPart(top, bottom);
+    public void ShowPart(double top, double bottom) => _table?.ShowPart(top - Above, bottom - Above);
+
+    /// <summary>The space over the block, when a list ends before it.</summary>
+    private double Above => _row is { EndsList: true } ? Metrics.Transcript.RowGap - Metrics.Transcript.ListItemGap : 0;
 
     protected override ILayoutManager CreateLayoutManager() => new Manager(this);
 
@@ -125,6 +128,9 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
             case nameof(AgentBlockRow.JoinsNext):
                 // The bars go on through the space under the row; its height is the same.
                 ((IView)this).InvalidateArrange();
+                break;
+            case nameof(AgentBlockRow.EndsList) or nameof(AgentBlockRow.JoinsPrevious):
+                ((IView)this).InvalidateMeasure();
                 break;
             default:
                 break;
@@ -271,11 +277,12 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 _ = ((IView)bar).Measure(Metrics.Reply.QuoteBar, double.PositiveInfinity);
             }
 
-            return new Size(widthConstraint, Math.Max(height, markerHeight) + Box.VerticalThickness + Gap);
+            return new Size(widthConstraint, Math.Max(height, markerHeight) + Box.VerticalThickness + Gap + view.Above);
         }
 
-        public Size ArrangeChildren(Rect bounds)
+        public Size ArrangeChildren(Rect row)
         {
+            Rect bounds = new(row.X, row.Y + view.Above, row.Width, Math.Max(0, row.Height - view.Above));
             double left = bounds.X + Left;
             double height = Math.Max(0, bounds.Height - Gap);
             double right = bounds.Right - Metrics.Transcript.PaddingHorizontal;
@@ -316,10 +323,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
             }
 
             ArrangeBars(bounds, height);
-            return bounds.Size;
+            return row.Size;
         }
 
-        /// <summary>A quote's bar goes on through the space under the row when the next row is in the same quote, so that they are one.</summary>
+        /// <summary>A quote's bar goes on through the space under the row when the next row is in the same quote, and over it when the one before is, so that they are one.</summary>
         private void ArrangeBars(Rect bounds, double height)
         {
             double x = bounds.X + Metrics.Transcript.PaddingHorizontal;
@@ -333,7 +340,8 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 }
 
                 bool joins = index < (view._row?.JoinsNext ?? 0);
-                ((IView)view._bars[bar]).Arrange(new Rect(x, bounds.Y, Metrics.Reply.QuoteBar, joins ? bounds.Height : height));
+                double over = index < (view._row?.JoinsPrevious ?? 0) ? view.Above : 0;
+                ((IView)view._bars[bar]).Arrange(new Rect(x, bounds.Y - over, Metrics.Reply.QuoteBar, over + (joins ? bounds.Height : height)));
                 bar++;
                 x += Metrics.Reply.QuoteStep;
             }

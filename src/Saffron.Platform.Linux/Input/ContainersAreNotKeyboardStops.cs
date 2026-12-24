@@ -71,6 +71,12 @@ public static class ContainersAreNotKeyboardStops
             if (view is ScrollView { StyleClass: { } classes } && classes.Contains(Corrections.SelectableLabelHandler.NoStopClass))
             {
                 Corrections.SelectableLabelHandler.PassBy(handler.PlatformView);
+
+                // GTK draws a bar over what it scrolls only while the pointer is near, and nothing else says that a table goes on. This one is under
+                // the table, in room of its own, whenever the table is wider than its place.
+                handler.PlatformView?.SetOverlayScrolling(false);
+                handler.PlatformView?.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
+                handler.PlatformView?.AddCssClass(Corrections.Gtk4Stylesheet.LastingBarClass);
             }
         });
         BorderHandler.Mapper.AppendToMapping(ReadKey, (handler, view) =>

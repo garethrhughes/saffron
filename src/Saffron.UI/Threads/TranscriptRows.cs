@@ -67,6 +67,17 @@ public sealed partial class AgentBlockRow : TranscriptRow
     [ObservableProperty]
     public partial int JoinsNext { get; set; }
 
+    /// <summary>The same for the block before it.</summary>
+    [ObservableProperty]
+    public partial int JoinsPrevious { get; set; }
+
+    /// <summary>
+    /// The list the block before is an item of ends there: an item's own gap is small, so this block starts after what the ordinary gap has more. Set before the
+    /// row is measured, or as its block closes.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool EndsList { get; set; }
+
     /// <summary>Puts text on the clipboard, for a table's Ctrl+C; null where there is none.</summary>
     public Action<string>? CopyText { get; init; }
 

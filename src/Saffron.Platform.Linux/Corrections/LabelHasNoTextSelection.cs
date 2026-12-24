@@ -1,7 +1,9 @@
+using System.Text;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
+using Saffron.Contracts.Windowing;
 
 namespace Saffron.Platform.Linux.Corrections;
 
@@ -69,6 +71,39 @@ public sealed class SelectableLabelHandler : LabelHandler
             layout.SetWidth(PlatformView.GetWrap() && !double.IsInfinity(widthConstraint) ? (int)(widthConstraint * Pango.Constants.SCALE) : -1);
             layout.GetPixelSize(out int width, out int height);
             return new Size(width, height);
+        }
+    }
+
+    public override void Invoke(string command, object? args)
+    {
+        if (command == LineHeightsRequest.Command && args is LineHeightsRequest request)
+        {
+            request.Heights = PlatformView?.GetLayout().Copy() is { } layout ? LineHeights(layout, request.Width) : null;
+            return;
+        }
+
+        base.Invoke(command, args);
+    }
+
+    /// <summary>The height of each line of <paramref name="layout"/>'s text, wrapped at <paramref name="width"/>: from where it starts to where the next does.</summary>
+    internal static double[] LineHeights(Pango.Layout layout, double width)
+    {
+        using (layout)
+        {
+            layout.SetWidth((int)(width * Pango.Constants.SCALE));
+            layout.GetSize(out _, out int whole);
+            string text = layout.GetText();
+            List<double> tops = [0];
+            int at = 0;
+            for (int end = text.IndexOf('\n', StringComparison.Ordinal), from = 0; end >= 0; from = end + 1, end = text.IndexOf('\n', from))
+            {
+                at += Encoding.UTF8.GetByteCount(text.AsSpan(from, end + 1 - from));
+                layout.IndexToPos(at, out Pango.Rectangle place);
+                tops.Add(place.Y);
+            }
+
+            tops.Add(whole);
+            return [.. tops.Zip(tops.Skip(1), (top, next) => Math.Ceiling((next - top) / Pango.Constants.SCALE))];
         }
     }
 

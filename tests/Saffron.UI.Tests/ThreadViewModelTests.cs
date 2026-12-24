@@ -119,6 +119,46 @@ public sealed class ThreadViewModelTests : IDisposable
         int[] Joins() => _harness.Ui.Run(() => thread.Rows.Rows.OfType<AgentBlockRow>().Select(row => row.JoinsNext).ToArray());
     }
 
+    /// <summary>Feature 0041: what comes after a list keeps the ordinary gap from it, the same while it streams, closed, and when the thread is opened again.</summary>
+    [Fact]
+    public void The_block_after_a_list_knows_that_the_list_ended()
+    {
+        const TextContainer Item = TextContainer.ListItem;
+        const TextContainer Quote = TextContainer.Quote;
+        TextBlock[] blocks =
+        [
+            Block(TextBlockKind.ListItem, Item),
+            Block(TextBlockKind.ListItem, Item),
+            Block(TextBlockKind.Paragraph, Item),
+            Block(TextBlockKind.ListItem, Item, Item),
+            Block(TextBlockKind.Paragraph, Item),
+            Block(TextBlockKind.ListItem, Item),
+            Block(TextBlockKind.Paragraph),
+            Block(TextBlockKind.ListItem, Quote, Item),
+            Block(TextBlockKind.Paragraph, Quote),
+        ];
+        bool[] ends = [false, false, false, false, false, false, true, false, true];
+        ThreadViewModel thread = Streaming(out _);
+        _harness.Ui.Post(() => thread.Apply(Batch(new MessageClosed(2, WasInterrupted: false), new ItemsAppended([new AgentMessageItem(3, [], IsStreaming: true, WasInterrupted: false)]))));
+
+        for (int index = 0; index < blocks.Length; index++)
+        {
+            int at = index;
+            _harness.Ui.Post(() => thread.Apply(Batch(new BlockOpened(3, at, blocks[at].Kind))));
+            Ends(thread, 3)[at].ShouldBe(at > 0 && blocks[at - 1].Kind == TextBlockKind.ListItem && blocks[at].Kind != TextBlockKind.ListItem, "an open block isn't known to be in the item");
+            _harness.Ui.Post(() => thread.Apply(Batch(new BlockClosed(3, at, blocks[at]))));
+        }
+
+        Ends(thread, 3).ShouldBe(ends);
+        ThreadViewModel opened = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => opened.Apply(Reset(new AgentMessageItem(2, blocks, IsStreaming: false, WasInterrupted: false))));
+        Ends(opened, 2).ShouldBe(ends);
+
+        static TextBlock Block(TextBlockKind kind, params TextContainer[] within) => new(kind, [new TextSpan("x")], Marker: "•") { Within = within };
+
+        bool[] Ends(ThreadViewModel of, long seq) => _harness.Ui.Run(() => of.Rows.Rows.OfType<AgentBlockRow>().Where(row => row.Seq == seq).Select(row => row.EndsList).ToArray());
+    }
+
     /// <summary>Feature 0041: Ctrl+C on a table reaches the clipboard from a row that streamed, one that took its place, and one opened with the thread.</summary>
     [Fact]
     public void Every_blocks_row_can_copy()

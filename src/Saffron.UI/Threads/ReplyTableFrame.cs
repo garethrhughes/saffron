@@ -50,10 +50,13 @@ internal sealed class ReplyTableFrame : Border
     {
         string names = string.Join(", ", table.Header.Select(cell => ReplyText.Plain(cell.Spans)).Where(name => name.Length > 0));
         string name = $"Table, {Count(table.Columns.Count, "column")}, {Count(table.Rows.Count, "row")}{(names.Length > 0 ? ": " + names : string.Empty)}";
-        return name.Length <= LongestName ? name : string.Concat(name.AsSpan(0, LongestName - 1), "…");
+        return Cut(name);
 
         static string Count(int count, string what) => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{count} {what}{(count == 1 ? string.Empty : "s")}");
     }
+
+    /// <summary>What a screen reader is told once for a table and once for every cell is never longer than this.</summary>
+    internal static string Cut(string name) => name.Length <= LongestName ? name : string.Concat(name.AsSpan(0, LongestName - 1), "…");
 
     private bool HandleKey(KeyChord chord)
     {

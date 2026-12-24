@@ -42,8 +42,8 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   a code span in a table, `snake_case_name`, `2 * 3 * 4`, an address with brackets or ending a sentence, a list item with a fence in it.
 - **AC-2** However a text is cut into deltas, the blocks are the same as for the whole text (the existing property, for every new form).
 - **AC-3** Nothing is lost: what is not understood is shown as its source. The existing test's rule covers the new forms. By name: a row
-  with more cells than its header makes the table source; a link's title is carried; a link or image with no text shows its address; a
-  fence's info word is carried whole.
+  with more cells than its header makes the table source; a link's title is carried; a link or image with no text shows its address; the
+  words after a fence are carried whole, as its language or as the first line of the code (AC-9a).
 - **AC-3a** Hidden characters: in code, link text, titles and info words all are replaced, as `HiddenCharacters.Replace` does, line breaks
   and tabs kept. In prose, controls, bidirectional controls, tag characters, the variation selectors' supplement and the characters that
   draw as nothing are (D-14 lists them); joiners that emoji and some scripts need stay, and so does a soft hyphen. An
@@ -60,9 +60,10 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
   and opened. It is openable only when it is absolute `http` or `https` with a host, and has no backslash, white space, control,
   bidirectional or invisible character, no `@` in the host part, no `%` in the host, and at most 2,048 characters, as written and as
   canonical. Entities are decoded before the check. Any other link shows its text and its address as text. The rule is one function.
-- **AC-7** A table of more than 200 rows, 20 columns or 300 cells is shown as its source, as code; so is a block of more than 200 links
-  or 2,000 spans, as text. Beyond 5,000 blocks in a message, the rest is shown as one plain paragraph of its source (D-17). The numbers
-  may go down by measuring; one that goes up has its measurement here. Cells went from 1,000 to 300 (stream B, below).
+- **AC-7** A table of more than 200 rows, 20 columns, 1,000 cells or 30,000 characters in its cells is shown as its source, as code; so
+  is a block of more than 200 links or 2,000 spans, as text. Beyond 5,000 blocks in a message, the rest is shown as one plain paragraph of
+  its source (D-17). The numbers may go down by measuring; one that goes up has its measurement here. The characters came with stream B
+  (measured below): they are counted as written, without the bars and the white space round a cell.
 - **AC-8** Messages stored before this are drawn the new way, with no migration.
 
 ### B, the view
@@ -73,7 +74,9 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - **AC-9a** A reply can't pass for Saffron's own words: it never uses a card's fill, border or radius, a button's look, Saffron's icons, or
   the warn, danger and ok colours. A quote has a bar at its left only, a table thin lines only; a rule doesn't look like the Retried or
   interrupted line, nor a heading like a step's header. A task's box is a mark in the text and takes no focus. All of it stays in the
-  reply's own column. Checked in the renders.
+  reply's own column. Checked in the renders. One exception, accepted by infosec: code has the fill of the tool box's code, with none of the
+  box's edge, round corners or tool name. The line above code is drawn as a label, so it is only ever one language's name: 1 to 20 ASCII
+  letters, digits, `+`, `#`, `-`, `.` or `_`, and all there is after the fence. Anything else is the first line of the code.
 - **AC-11** Pressing a link opens nothing. It shows a dialog with:
   - the host on a line of its own, in ASCII, with its readable form when that differs and the port when it isn't the usual one; not marked
     by colour alone;
@@ -125,7 +128,7 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - A table is a keyboard stop, and its cells' lines follow their column's alignment, on Linux only.
 - Text is selected in one cell or one block at a time, as it was in one block. Ctrl+C on a table's stop copies all of it.
 - A table that wraps is measured again for each new width while the window is resized.
-- The space under the last item of a list is the space between items, whatever comes next, as before.
+- Joiners, variation selectors and soft hyphens stay in a table copied with Ctrl+C, as in prose, also where a code cell shows U+FFFD for one.
 
 ## Provisional words and looks, for the designer (from DQ-360)
 
@@ -135,11 +138,11 @@ DQ-344 asks for a drawing of all of it. Until then the build chooses, close to t
 |---|---|
 | DQ-360 Headings | Level 1 is 17 px, level 2 15.5 px, the others the thread's 14 px, all 600 in `title-ink` |
 | DQ-361 Quotes | A 3 px bar in `border` at the left of each level, 12 px before the words, unbroken from block to block |
-| DQ-362 Lists | 22 px a level; a number too long for that moves its words, not the list |
+| DQ-362 Lists | 22 px a level; a number too long for that moves its words, not the list; 4 px between items, and the thread's 14 px before what comes after the list |
 | DQ-363 Tasks | "☑" and "☐" in place of the bullet, or before the words of a numbered item; read as "Done" and "Not done" |
 | DQ-364 Rules | A line of 120 by 1 px in `border` at the left, so that it isn't the Retried or interrupted line |
 | DQ-365 Code | `term-bg` with square corners and no edge, so that it isn't a tool box (until now it had a border and a 10 px radius), and what the reply calls it in 11 px mono above |
-| DQ-366 Tables | A bold header, a 1 px line under each row, no edge or fill; cells padded 10 by 6 px; columns share the width, none under 120 px unless its text is; a wider one scrolls sideways, with 10 px under it for the bar |
+| DQ-366 Tables | A bold header, a 1 px line under each row, no edge or fill; cells padded 10 by 6 px; columns share the width, none under 120 px unless its text is; a wider one scrolls sideways, with the thread's thin bar under it, in 10 px of its own, always there |
 | DQ-367 A table's focus | One stop with the focus ring round it, named "Table, 3 columns, 12 rows: File, Why, Risk" (200 characters at most). Left and Right scroll a wide one 60 px, Ctrl+C copies its Markdown; nothing says that it was copied |
 | DQ-368 Links, until they can be pressed | The text, then the address and the title in brackets |
 
@@ -218,22 +221,30 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 - **D-20** A list that follows its end works from the end, not from its anchor: as a reply streamed, closed rows were measured again (issue #90).
 - **D-21** A table is measured whole and drawn in part. A view for each cell took 0.6 s for 1,000 cells, so only rows near what is shown have
   views, which are used again. `VirtualList` tells a row that asks for it (`IPartlyShown`) which part that is; no other row is told anything.
-- **D-22** Each column is measured as one text, and a cell by itself only where its column is narrower than its text, or holds something higher than a
-  line. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
+- **D-22** Each column is measured as one text, and once more, still as one text, where it is narrower than its text or holds something higher than a
+  line: Pango says where each line of it starts. The sizes are kept with the row, so that nothing is measured again as it comes and goes. On Linux a cell's size comes from Pango itself: GTK
   first wraps a label as narrow as it can be, which doubled the time.
 - **D-23** Cells are no stops. They take the focus from a press, which copying needs, and lose it as it leaves. The table's scroller is the same,
   as GTK makes one a stop of its own.
 - **D-24** A long address or path wraps inside itself, with no hyphen added. It ran out of the thread before.
-- An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had.
+- **D-25** What follows a list has the difference between the two gaps over it, in its own row. The last item is closed by then, and a closed row
+  is never measured again. An open block doesn't say yet whether it is inside the item, so it has the gap unless it is an item too.
+- **D-26** The bar under a wide table is GTK's own, not drawn over the table, so that it is there without the pointer. The scroller has none for up and
+  down, so the wheel can never stop in it.
+- An open table, and one whose cells can't be had, is its source. A pooled view keeps nothing of the row it had, a
+  table's cells and their descriptions included.
 
 **Measured** (2026-12-25, load average 2 to 5 on 16 cores, no display; Debug, and before the last improvements Release was the same):
 
 | What | Time |
 |---|---|
-| 996 cells, a third of them code, columns wide enough | 55 ms |
-| 996 cells, every one styled, 100 characters and wrapped, the worst | 340 ms (790 ms measured one by one through GTK) |
-| So 300 of the worst, AC-7's new limit | about 100 ms, by that rate |
-| `check-slice1.sh`'s performance step, 5,000 items at 100 tokens a second | p95 5.3 to 6.1 ms, longest 32 ms, no closed row measured again |
-| The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.3 ms, longest 36 ms, no closed row measured again |
+| 995 ordinary cells, 12 characters each, a third of them code | 18 ms |
+| 995 cells of 30 characters, every one styled: at both of AC-7's limits, the worst | 131 to 135 ms |
+| 980 of the same in 20 columns, which wrap | 73 ms |
+| 300 cells of 100 characters, and 400 of 75, every one styled and wrapped | 66 ms and 47 ms |
+| 995 cells of 60 characters, twice the limit | 153 ms, once: beyond this it is the number of styled cells that costs, not their text |
+| Before each column was measured in one go: 996 cells of 100 characters, styled and wrapped | 340 ms (790 ms one by one through GTK) |
+| `check-slice1.sh`'s performance step, 5,000 items at 100 tokens a second | p95 5.3 to 6.9 ms, longest 32 ms, no closed row measured again |
+| The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.9 ms, longest 41 ms, no closed row measured again |
 
 The step now runs both. Its rule that every added row was measured once leaves out the last one, which may still be open.

@@ -541,22 +541,30 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                         break;
                     }
 
-                    if (!closedRow.IsClosed && closed.Block.Kind != closedRow.Kind)
+                    if (closedRow.IsClosed)
+                    {
+                        break;
+                    }
+
+                    AgentBlockRow? before = closedIndex > 0 ? BlockBefore(closedIndex, closed.Seq) : null;
+                    if (closed.Block.Kind != closedRow.Kind)
                     {
                         // It turned out to be another kind (a paragraph that was a table's header): a row's view is made for
                         // one kind, so the row is replaced.
-                        Rows.Replace(closedIndex, new AgentBlockRow(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText });
+                        AgentBlockRow other = new(closed.Seq, closed.BlockIndex, closed.Block) { CopyText = CopyText };
+                        Follow(before, other, closed.Block);
+                        Rows.Replace(closedIndex, other);
                         if (closedIndex + 1 < Rows.Count && Rows[closedIndex + 1] is WritingRow dots)
                         {
                             dots.GapAbove = TranscriptRowTemplate.GapUnder(closed.Block.Kind);
                         }
                     }
-                    else if (closedRow.Close(closed.Block))
+                    else
                     {
+                        Follow(before, closedRow, closed.Block);
+                        closedRow.Close(closed.Block);
                         Rows.Invalidate(closedIndex);
                     }
-
-                    JoinToNext(closedIndex - 1);
 
                     break;
                 case MessageClosed closed:
@@ -1452,13 +1460,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     yield return new ModelLineRow(agent.Seq, _services.Providers.Words.ModelLineName, model);
                 }
 
-                for (int index = 0; index < agent.Blocks.Count; index++)
+                AgentBlockRow? above = null;
+                foreach (AgentBlockRow row in agent.Blocks.Select((block, index) => new AgentBlockRow(agent.Seq, index, block) { CopyText = CopyText }).ToArray())
                 {
-                    yield return new AgentBlockRow(agent.Seq, index, agent.Blocks[index])
-                    {
-                        CopyText = CopyText,
-                        JoinsNext = index + 1 < agent.Blocks.Count ? Shared(agent.Blocks[index], agent.Blocks[index + 1]) : 0,
-                    };
+                    Follow(above, row, row.Block);
+                    yield return above = row;
                 }
 
                 if (agent.WasInterrupted)
@@ -1859,20 +1865,34 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         if (FindWritingRow(opened.Seq) is (int index, WritingRow dots))
         {
             dots.GapAbove = gap;
+            Follow(BlockBefore(index, opened.Seq), block, null);
             InsertRows(index, [block]);
             return;
         }
 
-        InsertRows(IndexAfter(opened.Seq), [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
+        int after = IndexAfter(opened.Seq);
+        Follow(BlockBefore(after, opened.Seq), block, null);
+        InsertRows(after, [block, new WritingRow(opened.Seq) { GapAbove = gap }]);
     }
 
-    /// <summary>A quote that goes on in the next block is drawn as one: the row at <paramref name="index"/> is told, now that the next block has closed.</summary>
-    private void JoinToNext(int index)
+    private AgentBlockRow? BlockBefore(int index, long seq) => index > 0 && Rows[index - 1] is AgentBlockRow row && row.Seq == seq ? row : null;
+
+    /// <summary>
+    /// Tells two rows, one after the other in a message, what they share. A quote that goes on is drawn as one, and a block after the last item of a list
+    /// keeps the ordinary gap from it. What an open block sits in isn't known yet: until it closes, any that is no item ends the list.
+    /// </summary>
+    /// <param name="block">What <paramref name="row"/> shows, or is about to; null while it is open.</param>
+    private static void Follow(AgentBlockRow? previous, AgentBlockRow row, TextBlock? block)
     {
-        if (index >= 0 && Rows[index] is AgentBlockRow { Block: { } block } row && Rows[index + 1] is AgentBlockRow { Block: { } next } nextRow && nextRow.Seq == row.Seq)
+        if (previous?.Block is not { } before)
         {
-            row.JoinsNext = Shared(block, next);
+            return;
         }
+
+        int shared = block is null ? 0 : Shared(before, block);
+        previous.JoinsNext = row.JoinsPrevious = shared;
+        row.EndsList = before.Kind == TextBlockKind.ListItem
+            && (block is null ? row.Kind != TextBlockKind.ListItem : before.Within.Contains(TextContainer.ListItem) && !before.Within.Take(shared).Contains(TextContainer.ListItem));
     }
 
     /// <summary>How many of the things two blocks sit in are the same, outermost first.</summary>
