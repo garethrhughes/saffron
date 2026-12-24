@@ -22,6 +22,7 @@ public sealed class ConnectionSettingOffer
     {
         _form = form;
         Page = form.Page;
+        Names = [setting.Name];
         Name = setting.Name;
         Argument = argument;
         Value = value;
@@ -37,7 +38,8 @@ public sealed class ConnectionSettingOffer
         Note = string.Join(' ', new[]
         {
             CanKeep && setting.IsQuoted ? ConnectionSentences.QuotesLeftOut : string.Empty,
-            setting.OptionBefore is string option ? ConnectionSentences.OptionStays(option.Split(OptionEnds, 2)[0]) : string.Empty,
+            CanKeep && value.Any(char.IsWhiteSpace) ? ConnectionSentences.SpacesInValue : string.Empty,
+            StaysBefore(setting),
         }.Where(each => each.Length > 0));
         KeepCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Keep));
         LeaveCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Leave));
@@ -45,29 +47,37 @@ public sealed class ConnectionSettingOffer
     }
 
     /// <summary>
-    /// For one further on in an argument, or in a word of a line: it can't be told from what stands around it, so the whole of that is left or taken out.
+    /// For one or more further on in an argument, or in a word of a line: they can't be told from what stands around them, so the whole of that is left or taken out.
     /// </summary>
-    internal ConnectionSettingOffer(ConnectionCommandForm form, string name, string argument, bool isFromLine)
+    /// <param name="first">The setting the argument begins with, which docker's option can go with; null when it begins with none.</param>
+    internal ConnectionSettingOffer(ConnectionCommandForm form, IReadOnlyList<string> names, string argument, bool isFromLine, bool isInFront = false, CommandSetting? first = null)
     {
         _form = form;
         Page = form.Page;
-        Name = name;
+        Names = names;
+        Name = ConnectionSentences.Together(names);
         Argument = argument;
         Value = string.Empty;
         IsFromLine = isFromLine;
+        Option = first is { First: int option, Place: int place } && option < place ? first.WithoutValue[0] : null;
         InPlace = [];
-        CanLeave = true;
-        Text = ConnectionSentences.SettingFurtherOn(name);
-        Note = isFromLine ? ConnectionSentences.FurtherOnInWord : ConnectionSentences.FurtherOnInArgument;
+        CanLeave = !isInFront;
+        Text = isInFront ? ConnectionSentences.SettingsInFront(names) : ConnectionSentences.SettingFurtherOn(names);
+        Note = isInFront ? string.Empty : $"{(isFromLine ? ConnectionSentences.FurtherOnInWord : ConnectionSentences.FurtherOnInArgument)} {StaysBefore(first)}".TrimEnd();
         KeepCommand = new RelayCommand(() => { }, () => false);
         LeaveCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.Leave));
         TakeOutCommand = new RelayCommand(() => _form.Answer(this, SettingAnswer.TakeOut));
     }
 
+    private static string StaysBefore(CommandSetting? setting) => setting?.OptionBefore is string option ? ConnectionSentences.OptionStays(option.Split(OptionEnds, 2)[0]) : string.Empty;
+
     /// <summary>The page this is on.</summary>
     public ConnectionsViewModel Page { get; }
 
+    /// <summary>The setting's name; for more than one in the same argument all of their names.</summary>
     public string Name { get; }
+
+    internal IReadOnlyList<string> Names { get; }
 
     public string Text { get; }
 

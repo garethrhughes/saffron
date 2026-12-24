@@ -306,6 +306,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     {
         ConnectionRef connection = Ref;
         SeenConnection seen = See();
+        IReadOnlyList<string> before = Row.Arguments;
         string[] gone = [.. SettingsIn(Row.Command, Row.Arguments).Except(SettingsIn(command, arguments), StringComparer.Ordinal)];
         _handedOver.Add((command, arguments));
         return _replacing = _page.ChangeAsync(seen, change, answer =>
@@ -321,6 +322,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             }
 
             OldValueLeft(gone, kept);
+            Form.TakenOut(before.Except(arguments, StringComparer.Ordinal));
 
             // The engine's state follows; until then this is what the file has. What was typed since stays.
             _page.TookCommand(seen, command, arguments);
@@ -403,11 +405,12 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     /// <summary>The names of the settings of a command as it is run: with those in its first text, which a line has there.</summary>
     private static IEnumerable<string> SettingsIn(string command, IReadOnlyList<string> arguments) =>
-        [.. ConnectionCommandForm.NamesIn(command), .. CommandSettings.In(command, arguments).Select(setting => setting.Name), .. CommandSettings.FurtherOn(command, arguments).Select(mention => mention.Name)];
+        [.. ConnectionCommandForm.NamesIn(command), .. CommandSettings.In(command, arguments).Select(setting => setting.Name), .. CommandSettings.FurtherOn(command, arguments).SelectMany(mention => mention.Names)];
 
     private void ShowPlainSettings(ConnectionRow row)
     {
-        CommandSetting[] found = [.. CommandSettings.In(row.Command, row.Arguments)];
+        IReadOnlyList<CommandMention> several = CommandSettings.FurtherOn(row.Command, row.Arguments);
+        CommandSetting[] found = [.. CommandSettings.In(row.Command, row.Arguments).Where(setting => several.All(mention => mention.Place != setting.Place))];
         List<ConnectionPlainSetting> shown = [.. ConnectionCommandForm.NamesIn(row.Command).Select(name => new ConnectionPlainSetting(this, null, name, ConnectionSentences.SettingInLine))];
         foreach (CommandSetting setting in found)
         {
@@ -419,7 +422,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             shown.Add(new ConnectionPlainSetting(this, CanEditCommand && note.Length == 0 ? new ConnectionSettingPlace(setting.Place, setting.Name) : null, setting.Name, note));
         }
 
-        shown.AddRange(CommandSettings.FurtherOn(row.Command, row.Arguments).Select(mention => new ConnectionPlainSetting(this, null, mention.Name, CanEditCommand ? ConnectionSentences.SettingInArgument : string.Empty)));
+        shown.AddRange(several.SelectMany(mention => mention.Names).Select(name => new ConnectionPlainSetting(this, null, name, CanEditCommand ? ConnectionSentences.SettingInArgument : string.Empty)));
         Listed.Sync(PlainSettings, shown, (line, now) => line.IsSameAs(now), now => now);
         OnPropertyChanged(nameof(HasPlainSettings));
         OnPropertyChanged(nameof(CanMoveAny));

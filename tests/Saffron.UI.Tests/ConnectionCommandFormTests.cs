@@ -362,7 +362,7 @@ public sealed class ConnectionCommandFormTests : IDisposable
     {
         await OpenAddAsync();
         await TypeAsync("npx --mode MODE=\"left x\" -y");
-        Offers.ShouldHaveSingleItem().Note.ShouldBe("--mode, before it, stays as an argument.");
+        Offers.ShouldHaveSingleItem().Note.ShouldBe("Its value has spaces in it. --mode, before it, stays as an argument.");
         Fields.Command.ShouldBe("npx --mode -y");
 
         Press(Offers[0].LeaveCommand);
@@ -560,6 +560,102 @@ public sealed class ConnectionCommandFormTests : IDisposable
         await TypeAsync("npx", line);
         await PressAsync(Add.SaveCommand);
         _settings.Calls.ShouldBe([$"add v0 new npx [{line}]"]);
+    }
+
+    /// <summary>One in front that could be kept, and another one further on: neither is told apart from the other, so the whole argument is asked about.</summary>
+    [Theory]
+    [InlineData("npx", "DEBUG=1 TOKEN=" + Key + " npx foo", "-y")]
+    [InlineData("npx", "\"DEBUG=1 TOKEN=" + Key + "\",", "-y")]
+    [InlineData("npx", "sh DEBUG=1 TOKEN=" + Key, "-y")]
+    [InlineData("npx", "NODE_OPTIONS=1 DEBUG=2 TOKEN=" + Key, "-y")]
+    [InlineData("docker", "run\n-e\nDEBUG=1 TOKEN=" + Key, "run\n-y")]
+    [InlineData("docker", "run\n-e DEBUG=1 TOKEN=" + Key, "run\n-y")]
+    public async Task Two_settings_in_one_argument_are_named_and_answered_together(string command, string arguments, string without)
+    {
+        await OpenAddAsync();
+        await TypeAsync(command, $"{arguments}\n-y");
+
+        ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
+        (offer.CanKeep, offer.CanLeave).ShouldBe((false, true));
+        offer.Text.ShouldContain("DEBUG");
+        offer.Text.ShouldContain("TOKEN");
+        offer.Name.ShouldEndWith("DEBUG and TOKEN");
+        $"{offer.Text}{offer.Note}{offer.Name}{Fields.Arguments}".ShouldNotContain(Key);
+        Press(offer.TakeOutCommand);
+        await PressAsync(Add.SaveCommand);
+        _settings.Calls.ShouldBe([$"add v0 new {command} [{without.Replace('\n', '|')}]"]);
+    }
+
+    [Fact]
+    public async Task Two_settings_in_one_argument_after_an_option_say_that_it_stays()
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx", "--with\nDEBUG=1 MODE=x");
+        Offers.ShouldHaveSingleItem().Note.ShouldEndWith("--with, before it, stays as an argument.");
+    }
+
+    [Fact]
+    public async Task Two_settings_in_one_argument_can_be_left_as_they_stood()
+    {
+        await OpenAddAsync();
+        await TypeAsync("docker", "run\n-e\nDEBUG=1 MODE=left\nimg");
+        Press(Offers.ShouldHaveSingleItem().LeaveCommand);
+        await PressAsync(Add.SaveCommand);
+        _settings.Calls.ShouldBe(["add v0 new docker [run|-e|DEBUG=1 MODE=left|img]"]);
+    }
+
+    /// <summary>Before the program it can't be an argument, and what it would be as a value isn't clear.</summary>
+    [Fact]
+    public async Task Two_settings_in_one_word_before_the_program_can_only_be_taken_out()
+    {
+        await OpenAddAsync();
+        await TypeAsync($"'DEBUG=1 TOKEN={Key}' npx -y");
+
+        ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
+        (offer.Name, offer.CanKeep, offer.CanLeave).ShouldBe(("DEBUG and TOKEN", false, false));
+        offer.Text.ShouldNotContain("As an argument");
+        Press(offer.TakeOutCommand);
+        Fields.Command.ShouldBe("npx -y");
+    }
+
+    /// <summary>An own setting that is only indented, or has docker's option in front, is one and not two.</summary>
+    [Theory]
+    [InlineData("npx", "  TOKEN=" + Key)]
+    [InlineData("docker", "run\n-e TOKEN=" + Key)]
+    public async Task One_setting_is_not_taken_for_two(string command, string arguments)
+    {
+        await OpenAddAsync();
+        await TypeAsync(command, arguments);
+        ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
+        (offer.Name, offer.CanKeep).ShouldBe(("TOKEN", true));
+    }
+
+    [Theory]
+    [InlineData("TOKEN=" + Key + " npx foo", true)]
+    [InlineData("TOKEN=\"" + Key + " b\"", true)]
+    [InlineData("TOKEN=" + Key, false)]
+    [InlineData("UV_TOKEN=" + Key + " b", false)]
+    public async Task A_value_that_would_be_kept_with_white_space_in_it_says_so(string line, bool says)
+    {
+        await OpenAddAsync();
+        await TypeAsync("npx", line);
+        ConnectionSettingOffer offer = Offers.ShouldHaveSingleItem();
+        offer.Note.Contains("Its value has spaces in it.", StringComparison.Ordinal).ShouldBe(says);
+        if (says)
+        {
+            Press(offer.KeepCommand);
+            Values.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
+        }
+    }
+
+    [Fact]
+    public async Task Two_settings_in_one_argument_of_a_saved_file_are_named_and_not_moved()
+    {
+        await ShowAsync(Row(arguments: ["MODE=x", $"DEBUG=1 TOKEN={Key} npx foo"]));
+        _ui.Run(() => Detail.PlainSettings.Select(setting => (setting.Name, setting.CanMove, setting.HasNote)).ToArray()).ShouldBe([("MODE", true, false), ("DEBUG", false, true), ("TOKEN", false, true)]);
+
+        await PressAsync(Detail.MoveAllCommand);
+        _settings.Calls.ShouldBe(["move v0 notes 0:MODE"]);
     }
 
     /// <summary>In a line it is one word of it, in quotes.</summary>
@@ -1170,6 +1266,33 @@ public sealed class ConnectionCommandFormTests : IDisposable
         _settings.Calls.ShouldBe(["move v0 notes 1:TOKEN"]);
         Offers.ShouldHaveSingleItem().Name.ShouldBe("TOKEN");
         _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.ChooseFirst);
+    }
+
+    /// <summary>It was left, and then moved while the fields held it: leaving it was about another file.</summary>
+    [Fact]
+    public async Task A_setting_that_was_left_and_then_moved_is_asked_about_again()
+    {
+        await ShowAsync(Row(arguments: ["-y"]));
+        await TypeAsync(arguments: "-y\nMODE=left");
+        Press(Offers.ShouldHaveSingleItem().LeaveCommand);
+        TaskCompletionSource<ConnectionChange> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() => answer.Task);
+        Task save = Task.CompletedTask;
+        _ui.Post(() =>
+        {
+            save = Detail.SaveCommandCommand.ExecuteAsync(null);
+            Detail.ArgumentsText = "-y\nMODE=left\n-v";
+        });
+        answer.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await save.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        _settings.Answer(ConnectionChange.Done with { Version = "v2" });
+        await PressAsync(_ui.Run(() => Detail.PlainSettings.Single().MoveCommand));
+        Fields.Arguments.ShouldBe("-y\nMODE=left\n-v");
+
+        await PressAsync(Detail.SaveCommandCommand);
+
+        Offers.ShouldHaveSingleItem().Name.ShouldBe("MODE");
+        _settings.Calls.ShouldBe(["command v0 notes npx [-y|MODE=left]", "move v1 notes 1:MODE"]);
     }
 
     [Theory]

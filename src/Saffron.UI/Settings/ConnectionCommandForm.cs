@@ -346,7 +346,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         string[] inFront = [.. words.Select(CommandSettings.NameOf).TakeWhile(name => name is not null).OfType<string>()];
         string[] names = words.Length == inFront.Length ? inFront
             : [.. inFront, .. CommandSettings.In(words[inFront.Length], words[(inFront.Length + 1)..], quotes: !isRead).Select(setting => setting.Name)];
-        return [.. names, .. CommandSettings.FurtherOn(string.Empty, isRead ? words : [command]).Select(mention => mention.Name).Except(names, StringComparer.Ordinal)];
+        return [.. names, .. CommandSettings.FurtherOn(string.Empty, isRead ? words : [command]).SelectMany(mention => mention.Names).Except(names, StringComparer.Ordinal)];
     }
 
     private Task LookAsync(string text, int start, string asked, CommandLineText read)
@@ -531,6 +531,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     {
         int from = before?.Length ?? 0;
         string[] arguments = [.. before ?? [], .. pieces.Select(piece => string.Join(' ', piece.Arguments))];
+        Dictionary<int, CommandMention> several = CommandSettings.FurtherOn(program, arguments).Where(mention => mention.Place >= from).ToDictionary(mention => mention.Place);
         foreach (CommandSetting setting in CommandSettings.In(program, arguments, quotes: !isLine).Where(setting => setting.First >= from))
         {
             HeldText.Piece piece = pieces[setting.Place - from];
@@ -539,13 +540,16 @@ public sealed partial class ConnectionCommandForm : ObservableObject
                 continue;
             }
 
+            several.Remove(setting.Place, out CommandMention? mention);
             if (isLine)
             {
-                DropOlder(setting.Name);
+                DropOlder(mention?.Names ?? [setting.Name]);
             }
 
             bool isListed = _row()?.Values.Any(value => value.Name == setting.Name) == true;
-            ConnectionSettingOffer offer = new(this, setting, piece.Text, setting.ValueIn(arguments), isLine, isInFront, isListed);
+            ConnectionSettingOffer offer = mention is null
+                ? new(this, setting, piece.Text, setting.ValueIn(arguments), isLine, isInFront, isListed)
+                : new(this, mention.Names, piece.Text, isLine, isInFront, setting);
             piece.Offer = offer;
             if (setting.First < setting.Place)
             {
@@ -556,25 +560,28 @@ public sealed partial class ConnectionCommandForm : ObservableObject
             OffersChanged();
         }
 
-        foreach (CommandMention mention in CommandSettings.FurtherOn(program, arguments).Where(mention => mention.Place >= from))
+        foreach (CommandMention mention in several.Values.OrderBy(mention => mention.Place))
         {
             HeldText.Piece piece = pieces[mention.Place - from];
             if (asks(piece.Text) && !_left.Contains(piece.Text))
             {
                 if (isLine)
                 {
-                    DropOlder(mention.Name);
+                    DropOlder(mention.Names);
                 }
 
-                piece.Offer = new ConnectionSettingOffer(this, mention.Name, piece.Text, isLine);
+                piece.Offer = new ConnectionSettingOffer(this, mention.Names, piece.Text, isLine);
                 Offers.Add(piece.Offer);
                 OffersChanged();
             }
         }
     }
 
-    /// <summary>The line was corrected: the older one's setting of the name isn't asked about beside it.</summary>
-    private void DropOlder(string name) => Drop([.. Offers.Where(offer => offer.IsFromLine && offer.Name == name && !IsInLine(offer))]);
+    /// <summary>The line was corrected: the older one's setting of one of the names isn't asked about beside it.</summary>
+    private void DropOlder(IReadOnlyList<string> names) => Drop([.. Offers.Where(offer => offer.IsFromLine && offer.Names.Intersect(names, StringComparer.Ordinal).Any() && !IsInLine(offer))]);
+
+    /// <summary>These went out of the file: that they were once left there doesn't count for writing them into it again.</summary>
+    internal void TakenOut(IEnumerable<string> arguments) => _left.ExceptWith(arguments);
 
     private void OffersChanged()
     {

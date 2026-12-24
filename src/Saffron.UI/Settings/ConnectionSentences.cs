@@ -102,7 +102,15 @@ public static class ConnectionSentences
     public static string SettingInFront(string name) => $"{name} looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
 
     // One further on in an argument, which goes or stays as a whole.
-    public static string SettingFurtherOn(string name) => $"{name} looks like a setting for the server, further on in an argument. As an argument it is saved in your connections file as plain text. If it is a key, take it out.";
+    public static string SettingFurtherOn(IReadOnlyList<string> names) => names is [string name]
+        ? $"{name} looks like a setting for the server, further on in an argument. As an argument it is saved in your connections file as plain text. If it is a key, take it out."
+        : $"{Together(names)} look like settings for the server, in one argument. As an argument they are saved in your connections file as plain text. If one of them is a key, take them out.";
+
+    public static string SettingsInFront(IReadOnlyList<string> names) => $"{Together(names)} {(names is [_] ? "looks like a setting" : "look like settings")} for the server, in one word. Take it out, and add as a value what the server needs.";
+
+    internal static string Together(IReadOnlyList<string> names) => names.Count == 1 ? names[0] : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+
+    public const string SpacesInValue = "Its value has spaces in it.";
 
     public const string FurtherOnInArgument = "The whole line is left or taken out. Paste a whole command line into Command, where Saffron can split it.";
     public const string FurtherOnInWord = "The whole argument is left or taken out.";

@@ -44,6 +44,9 @@ public sealed class CommandSetting
     /// <summary>The value, or the whole setting, stands in quotes, which are not taken as part of it.</summary>
     public bool IsQuoted { get; }
 
+    /// <summary>Where its value begins in its argument: another one is looked for only from there on.</summary>
+    internal int ValueStart => _valueStart;
+
     /// <summary>Its value, of the arguments it was found in.</summary>
     public string ValueIn(IReadOnlyList<string> arguments)
     {
@@ -52,9 +55,10 @@ public sealed class CommandSetting
     }
 }
 
-/// <summary>A setting further on in one argument, where it can't be told from what stands around it (issue #86).</summary>
-/// <param name="Place">The argument it is in.</param>
-public sealed record CommandMention(int Place, string Name);
+/// <summary>An argument with a setting further on in it, which can't be told from what stands around it (issue #86).</summary>
+/// <param name="Place">The argument.</param>
+/// <param name="Names">All that are in it, each once; first the one <see cref="CommandSettings.In"/> finds there, if any.</param>
+public sealed record CommandMention(int Place, IReadOnlyList<string> Names);
 
 /// <summary>
 /// Finds the settings among the arguments of a command (issue #86, AC-37 to AC-41). A setting is a word <c>NAME=value</c> whose name has the form of a
@@ -103,16 +107,25 @@ public static partial class CommandSettings
     }
 
     /// <summary>
-    /// The arguments in which <see cref="In"/> finds no setting, and that have one further on all the same: <c>NAME=value</c> after white space, or
-    /// <c>"NAME": "value"</c>. Only with a name in capitals, as the names of an environment are: so <c>--filter name=x</c> and <c>where id=5</c> are none.
+    /// The arguments that have a setting further on, also behind one that <see cref="In"/> finds: <c>NAME=value</c> after white space, or
+    /// <c>"NAME": "value"</c>. Where the first one's value ends isn't clear then, so it is neither kept nor moved by itself. Only with a name in capitals, as the names of an environment are: so <c>--filter name=x</c> and <c>where id=5</c> are none.
     /// Nor is one with only more '=' after it, as many keys end so.
     /// </summary>
     public static IReadOnlyList<CommandMention> FurtherOn(string command, IReadOnlyList<string> arguments)
     {
-        int[] found = [.. In(command, arguments).Select(setting => setting.Place)];
-        return [.. arguments.Select((argument, place) => (Name: NameFurtherOn().Match(argument).Groups["name"].Value, Place: place))
-            .Where(each => ConnectionValueNames.HasForm(each.Name) && !found.Contains(each.Place))
-            .Select(each => new CommandMention(each.Place, each.Name))];
+        Dictionary<int, CommandSetting> found = In(command, arguments).ToDictionary(setting => setting.Place);
+        List<CommandMention> mentions = [];
+        for (int place = 0; place < arguments.Count; place++)
+        {
+            CommandSetting? first = found.GetValueOrDefault(place);
+            string[] names = [.. NameFurtherOn().Matches(arguments[place], first?.ValueStart ?? 0).Select(match => match.Groups["name"].Value).Where(ConnectionValueNames.HasForm)];
+            if (names.Length > 0)
+            {
+                mentions.Add(new CommandMention(place, [.. (first is null ? names : [first.Name, .. names]).Distinct(StringComparer.Ordinal)]));
+            }
+        }
+
+        return mentions;
     }
 
     /// <summary>Where the first such one begins in a text; the text's length when there is none.</summary>
