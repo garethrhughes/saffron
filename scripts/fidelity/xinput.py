@@ -35,7 +35,7 @@ _d = _x.XOpenDisplay(None)
 if not _d:
     raise SystemExit("cannot open X display")
 
-KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF}
+KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF, "space": 0x20}
 
 
 def _sync():
@@ -90,7 +90,7 @@ def text(string, pause=0.05):
 
 
 def hold(name, down):
-    """Presses a modifier, or lets it go: for a wheel or a drag made with it."""
+    """Presses a key, or lets it go: a modifier for a wheel or a drag made with it, or a key that is to repeat."""
     _t.XTestFakeKeyEvent(_d, _x.XKeysymToKeycode(_d, KEYSYMS[name]), 1 if down else 0, 0)
     _sync()
     time.sleep(0.05)

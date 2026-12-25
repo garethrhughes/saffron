@@ -532,17 +532,22 @@ public sealed class DialogHost : ContentView
                 FocusButton();
             }
         };
-        button.Focused += (_, _) =>
-        {
-            if (Presenter?.FocusMoved(index) == false)
-            {
-                // Not only at the click: a press can end elsewhere, and bring none. Later, as the platform is still moving the focus.
-                Dispatcher.Dispatch(FocusButton);
-            }
-        };
+        button.Focused += (_, _) => Presenter?.FocusMoved(index);
         if (Presenter?.Current?.GuardedButton == index)
         {
-            PressStart.SetBegan(button, isPointer => Presenter?.PressBegan(index, isPointer));
+            PressStart.SetBegan(button, isPointer =>
+            {
+                if (Presenter?.PressBegan(index, isPointer) == false)
+                {
+                    // Not at the click, as a press can end elsewhere and bring none, and not at Focused, which GTK4's backend raises for no button. On the next
+                    // turn, as the platform moves the focus only after this: GTK4's backend runs a plain Dispatch from the UI thread at once.
+                    Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
+                    {
+                        FocusButton();
+                        Presenter?.FocusIsBack();
+                    });
+                }
+            });
         }
 
         DesignId.SetId(button, DesignIdOf(spec.Text));
