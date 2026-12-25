@@ -20,7 +20,7 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-export WEB_SERVER="$REPO/tests/Saffron.Mcp.Tests/Servers/web_server.py"
+WEB_SERVER="$REPO/tests/Saffron.Mcp.Tests/Servers/web_server.py"
 export SERVER="$REPO/tests/Saffron.Mcp.Tests/Servers/server.py"
 export SECRET="keyb0ard-typed-secret"
 CHANNEL="${CHANNEL:-saffron-dev}"
@@ -41,6 +41,11 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   export PROJECT_SIGNALS="$AT/signals/orchard"
   mkdir -p "$PROJECT_SIGNALS"
   for SCENARIO in ${SCENARIOS:-form first second project web import}; do
+    WEB=""
+    if [ "$SCENARIO" = web ]; then
+      python3 -I "$WEB_SERVER" "$SIGNALS" &
+      WEB=$!
+    fi
     if PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" SAFFRON_DATA_HOME="$DATA" \
         AFTER_READY="python3 '$HERE/drive_connections.py' \"\$OUT\" $SCENARIO" \
         "$HERE/run-headless.sh" "$AT/$SCENARIO" --fidelity-fixture engine-connections --theme "${THEME:-dark}" > "$AT/$SCENARIO.log" 2>&1; then
@@ -50,6 +55,10 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
       STATUS=1
     fi
     grep '^FAIL ' "$AT/$SCENARIO.log"
+    if [ -n "$WEB" ]; then
+      kill "$WEB"
+      wait "$WEB" 2> /dev/null
+    fi
   done
   LOGS="$DATA/saffron-fixtures/$CHANNEL/logs"
   [ -n "$(ls -A "$LOGS" 2> /dev/null)" ] || bad "$SIZE: there is no log to look in"

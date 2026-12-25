@@ -115,6 +115,30 @@ public sealed class ConnectionImportViewTests : IDisposable
     }
 
     [Fact]
+    public async Task As_it_is_is_offered_only_while_a_key_would_stay_in_the_command()
+    {
+        await OpenAsync();
+        const string AsItIs = "Add it as it is: store, off";
+        Names().ShouldContain(AsItIs);
+
+        _ui.Run(() => { _page.Import!.Rows[1].Marks[0].MoveCommand.Execute(null); return 0; });
+
+        Names().ShouldNotContain(AsItIs);
+    }
+
+    [Fact]
+    public async Task What_can_not_be_chosen_has_no_tick_or_a_dead_one()
+    {
+        ImportForm whole = new() { Command = [.. Enumerable.Range(0, ConnectionImportRow.LinesShown + 1).Select(at => new ImportText([new ImportPiece("word" + at)]))] };
+        _import.Next = new ConnectionImportRead(Fixtures.ImportList with { Rows = [new ImportRow(0, "long", "long", whole), Fixtures.ImportOlderWay with { Row = 1 }] });
+        await OpenAsync();
+        await _ui.Until(() => _page.Import!.Rows[0].HasMore);
+
+        ContentButton[] ticks = [.. Shown<ContentButton>().Where(button => _ui.Run(() => SemanticProperties.GetDescription(button)?.EndsWith(", off", StringComparison.Ordinal) == true))];
+        _ui.Run(() => ticks.Select(tick => (SemanticProperties.GetDescription(tick), tick.IsEnabled)).ToArray()).ShouldBe([("Add long, off", false)]);
+    }
+
+    [Fact]
     public async Task Without_a_file_picker_it_is_not_offered()
     {
         ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui));

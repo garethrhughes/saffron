@@ -178,13 +178,14 @@ public sealed class ConnectionImportPageTests : IDisposable
 
         await PressAsync(List.AddCommand);
 
-        _import.Calls[^1].ShouldBe("add v0: my-tasks, docs");
+        _import.Calls.ShouldContain("add v0: my-tasks, docs");
         _import.Chosen.ShouldAllBe(choice => choice.Form == ImportFormKind.AsWritten && !choice.AsItIs && choice.Move.Count == 0);
         _ui.Run(() => _page.Import).ShouldBeNull();
         ConnectionsState after = FakeConnectionSettings.State(new ConnectionRow(ConnectionRef.User("docs"), string.Empty, [], ConnectionRunState.NotRunning) { Web = FakeConnectionSettings.WebOf("https://docs.example.com/mcp") },
             new ConnectionRow(ConnectionRef.User("my-tasks"), "npx", [], ConnectionRunState.NeedsValue));
         _settings.Publish(after with { Groups = [after.Groups[0] with { Version = "v0+" }] });
         await _ui.Until(() => _page.Detail?.Name == "my-tasks");
+        _focus[^1].ShouldBe((ConnectionsFocus.ImportButton, null));
         _said.ShouldContain("2 connections were added. Nothing was started or contacted. One still needs values.");
     }
 

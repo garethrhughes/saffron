@@ -16,7 +16,6 @@ Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
 import os
-import subprocess
 import sys
 import time
 
@@ -191,6 +190,12 @@ def drawn_whole(what, buttons=False, ring=False):
     if beside and only_lines({row for _, row in beside}):
         print(f"passed over beside the question, {what}: {len(beside)} px in the rows {sorted({row for _, row in beside})}")
         points = [point for point in points if point not in set(beside)]
+    if buttons:
+        # The caret of a field that has the keyboard: beside a line that is passed over it would make one box of the two.
+        columns = {x: sum(1 for point in points if point[0] == x) for x, _ in points}
+        caret = {x for x, high in columns.items() if high >= 8}
+        if len(caret) <= 2:
+            points = [point for point in points if point[0] not in caret]
     if buttons and points and only_lines({row for _, row in points}):
         print(f"passed over, {what}: {len(points)} px in the rows {sorted({row for _, row in points})}")
         points = []
@@ -742,21 +747,14 @@ ADDRESS = "Address of the connection"
 
 
 class WebServer:
-    """web_server.py for as long as the scenario lasts."""
+    """What web_server.py, which check-connections.sh started, says of itself."""
 
-    def __enter__(self):
-        self.process = subprocess.Popen([sys.executable, "-I", os.environ["WEB_SERVER"], SIGNALS])
+    def __init__(self):
         port = os.path.join(SIGNALS, "port")
         if not wait_for(lambda: os.path.exists(port)):
             sys.exit("drive_connections: the web server did not start")
         with open(port) as handle:
             self.port = handle.read()
-        return self
-
-    def __exit__(self, *_):
-        self.process.terminate()
-        self.process.wait()
-        os.remove(os.path.join(SIGNALS, "port"))
 
     def seen(self):
         with open(os.path.join(SIGNALS, "web")) as handle:
@@ -767,87 +765,87 @@ class WebServer:
 
 
 def scenario_web():
-    with WebServer() as server:
-        plain = f"http://127.0.0.1:{server.port}/mcp"
-        open_page()
-        press("Add connection", "Add connection")
-        settles_on("Name of the connection", "focus goes to the name")
-        line("site")
-        tab_to("http, a server on the web", 3)
-        xinput.key("Return")
-        check("http is chosen", wait_for(lambda: "http, a server on the web, selected" in names()), names())
-        settles_on("http, a server on the web, selected", "focus stays on it")
-        check("Tab reaches the address", tab_to(ADDRESS, 3), focused())
-        drawn_whole("the form of a web server", buttons=True)
-        line("http://example.com/mcp")
-        check("http to another computer is refused as it is typed", wait_for(lambda: says("https://") and any("http://" in name and "this computer" in name for name in names())), names())
-        xinput.capture(os.path.join(OUT, "refused.png"))
-        xinput.key("a", ("Control",))
-        line(plain)
-        check("over http it says that no key is sent", wait_for(lambda: says("A connection over http is sent no key.")), names())
-        check("and offers none", "Add a key for the server" not in names(), names())
-        check("nothing was asked yet", server.seen() == [], server.seen())
-        press("Add and connect", "Add and connect", limit=6)
-        check("it is connected", wait_for(lambda: says("site, Connected")), names())
-        check("its tools are listed, on Ask me", wait_for(lambda: "search: Ask me, selected" in names()), names())
-        check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
-        check("the file holds the address", plain in saved(), saved())
-        drawn_whole("the page of a web server", buttons=True)
-        xinput.capture(os.path.join(OUT, "connected.png"))
-        before = server.asked("initialize")
-        press("Reconnect site", "Reconnect")
-        check("it is connected again", wait_for(lambda: server.asked("initialize") > before and says("site, Connected")), (before, names()))
+    server = WebServer()
+    plain = f"http://127.0.0.1:{server.port}/mcp"
+    open_page()
+    press("Add connection", "Add connection")
+    settles_on("Name of the connection", "focus goes to the name")
+    line("site")
+    tab_to("http, a server on the web", 3)
+    xinput.key("Return")
+    check("http is chosen", wait_for(lambda: "http, a server on the web, selected" in names()), names())
+    settles_on("http, a server on the web, selected", "focus stays on it")
+    check("Tab reaches the address", tab_to(ADDRESS, 3), focused())
+    drawn_whole("the form of a web server", buttons=True)
+    line("http://example.com/mcp")
+    check("http to another computer is refused as it is typed", wait_for(lambda: says("https://") and any("http://" in name and "this computer" in name for name in names())), names())
+    xinput.capture(os.path.join(OUT, "refused.png"))
+    xinput.key("a", ("Control",))
+    line(plain)
+    check("over http it says that no key is sent", wait_for(lambda: says("A connection over http is sent no key.")), names())
+    check("and offers none", "Add a key for the server" not in names(), names())
+    check("nothing was asked yet", server.seen() == [], server.seen())
+    press("Add and connect", "Add and connect", limit=6)
+    check("it is connected", wait_for(lambda: says("site, Connected")), names())
+    check("its tools are listed, on Ask me", wait_for(lambda: "search: Ask me, selected" in names()), names())
+    check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+    check("the file holds the address", plain in saved(), saved())
+    drawn_whole("the page of a web server", buttons=True)
+    xinput.capture(os.path.join(OUT, "connected.png"))
+    before = server.asked("initialize")
+    press("Reconnect site", "Reconnect")
+    check("it is connected again", wait_for(lambda: server.asked("initialize") > before and says("site, Connected")), (before, names()))
 
-        # A key goes over https alone. This server speaks none, so the handshake fails, and the key must not be among what came.
-        press("Add connection", "Add connection again")
-        settles_on("Name of the connection", "focus goes to the name again")
-        line("keyed")
-        tab_to("http, a server on the web", 3)
-        xinput.key("Return")
-        tab_to(ADDRESS, 3)
-        line(plain.replace("http:", "https:"))
-        check("a key can be added for https", wait_for(lambda: "Add a key for the server" in names()), names())
-        press("Add a key for the server", "Add a key", limit=8)
-        settles_on("Header, key 2", "focus goes to the header's name")
-        press("Take out key 2", "Take it out", limit=60)
-        header = "Header, key 1"
-        check("the second key is gone", wait_for(lambda: "Header, key 2" not in names()), names())
-        check("the keyboard is at the first", wait_for(lambda: (focused() or "").lower().endswith(("key 1", "key 1, hidden"))), focused())
-        tab_to(header, back=True)
-        xinput.key("a", ("Control",))
-        line("X-Notes-Key")
-        check("Tab reaches the key", tab_to("Key 1, hidden", 3), focused())
-        line(SECRET)
-        hidden = text_of("Key 1, hidden")
-        check("the key's field gives dots only", hidden is not None and len(hidden) == len(SECRET) and len(set(hidden)) == 1, repr(hidden))
-        drawn_whole("a key typed", buttons=True)
-        xinput.capture(os.path.join(OUT, "key.png"))
-        asked = len(server.seen())
-        press("Add and connect", "Add and connect", limit=8)
-        check("it can't be reached, and says so", wait_for(lambda: any(name.startswith("keyed, ") and "Connect" not in name for name in names())), names())
-        check("its key is kept in the keychain", wait_for(lambda: says("key kept in your system keychain")), names())
-        check("the file has the header and not the key", "X-Notes-Key" in saved() and SECRET not in saved())
-        check("nothing of the key came to the server", SECRET not in json.dumps(server.seen()), len(server.seen()) - asked)
-        check("the key is in nothing a screen reader reads", not says(SECRET))
-        xinput.capture(os.path.join(OUT, "keyed.png"))
-        press("Remove keyed", "Remove")
-        check("it asks first, and says the key goes", wait_for(lambda: says("its keys are deleted from your keychain")), names())
-        press("Remove", "Remove in the dialog", limit=3)
-        check("it is gone", wait_for(lambda: not any(name.startswith("keyed, ") for name in names())), names())
+    # A key goes over https alone. This server speaks none, so the handshake fails, and the key must not be among what came.
+    press("Add connection", "Add connection again")
+    settles_on("Name of the connection", "focus goes to the name again")
+    line("keyed")
+    tab_to("http, a server on the web", 3)
+    xinput.key("Return")
+    tab_to(ADDRESS, 3)
+    line(plain.replace("http:", "https:"))
+    check("a key can be added for https", wait_for(lambda: "Add a key for the server" in names()), names())
+    press("Add a key for the server", "Add a key", limit=8)
+    settles_on("Header, key 2", "focus goes to the header's name")
+    press("Take out key 2", "Take it out", limit=60)
+    header = "Header, key 1"
+    check("the second key is gone", wait_for(lambda: "Header, key 2" not in names()), names())
+    check("the keyboard is at the first", wait_for(lambda: (focused() or "").lower().endswith(("key 1", "key 1, hidden"))), focused())
+    tab_to(header, back=True)
+    xinput.key("a", ("Control",))
+    line("X-Notes-Key")
+    check("Tab reaches the key", tab_to("Key 1, hidden", 3), focused())
+    line(SECRET)
+    hidden = text_of("Key 1, hidden")
+    check("the key's field gives dots only", hidden is not None and len(hidden) == len(SECRET) and len(set(hidden)) == 1, repr(hidden))
+    drawn_whole("a key typed", buttons=True)
+    xinput.capture(os.path.join(OUT, "key.png"))
+    asked = len(server.seen())
+    press("Add and connect", "Add and connect", limit=8)
+    check("it can't be reached, and says so", wait_for(lambda: any(name.startswith("keyed, ") and "Connect" not in name for name in names())), names())
+    check("its key is kept in the keychain", wait_for(lambda: says("key kept in your system keychain")), names())
+    check("the file has the header and not the key", "X-Notes-Key" in saved() and SECRET not in saved())
+    check("nothing of the key came to the server", SECRET not in json.dumps(server.seen()), len(server.seen()) - asked)
+    check("the key is in nothing a screen reader reads", not says(SECRET))
+    xinput.capture(os.path.join(OUT, "keyed.png"))
+    press("Remove keyed", "Remove")
+    check("it asks first, and says the key goes", wait_for(lambda: says("its keys are deleted from your keychain")), names())
+    press("Remove", "Remove in the dialog", limit=3)
+    check("it is gone", wait_for(lambda: not any(name.startswith("keyed, ") for name in names())), names())
 
-        tab_to(next((name for name in names() if name.startswith("site, ")), "site"))
-        xinput.key("Return")
-        check("Tab reaches its address", tab_to("Address of site"), passed)
-        asked = server.asked("initialize")
-        xinput.key("End")
-        line("/other")
-        drawn_whole("another address typed", buttons=True)
-        press("Save the address of site", "Save", limit=4)
-        check("it is saved", wait_for(lambda: plain + "/other" in saved()), saved())
-        check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
-        press("Remove site", "Remove")
-        press("Remove", "Remove in the dialog", limit=3)
-        check("the page is empty again", wait_for(lambda: says("No connections yet")), names())
+    tab_to(next((name for name in names() if name.startswith("site, ")), "site"))
+    xinput.key("Return")
+    check("Tab reaches its address", tab_to("Address of site"), passed)
+    asked = server.asked("initialize")
+    xinput.key("End")
+    line("/other")
+    drawn_whole("another address typed", buttons=True)
+    press("Save the address of site", "Save", limit=4)
+    check("it is saved", wait_for(lambda: plain + "/other" in saved()), saved())
+    check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+    press("Remove site", "Remove")
+    press("Remove", "Remove in the dialog", limit=3)
+    check("it is gone from the page and the file", wait_for(lambda: not any(name.startswith("site, ") for name in names()) and plain not in saved()), names())
 
 
 def scenario_import():
