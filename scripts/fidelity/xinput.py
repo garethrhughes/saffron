@@ -54,11 +54,11 @@ def button(n, down):
     time.sleep(0.03)
 
 
-def click(x, y, n=1):
+def click(x, y, n=1, pause=0.15):
     move(x, y)
     button(n, True)
     button(n, False)
-    time.sleep(0.15)
+    time.sleep(pause)
 
 
 def double_click(x, y):

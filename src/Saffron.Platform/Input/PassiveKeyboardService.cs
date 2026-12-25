@@ -13,6 +13,8 @@ public sealed class PassiveKeyboardService(KeyCapStyle style) : IKeyboardService
 
     public bool IsRepeat => false;
 
+    public TimeSpan PressAge => TimeSpan.Zero;
+
     public string Describe(KeyChord chord) => KeyCapText.Describe(chord, style);
 
     private sealed class NoRegistration : IDisposable

@@ -404,6 +404,7 @@ public sealed class CardIntoViewTests : IDisposable
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
         View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<ApprovalCardRow>().Single()));
         _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.TakesPress(_harness.Ui.Run(() => _thread.Rows.Rows.OfType<ApprovalCardRow>().Single()).AcceptsPointerPress).ShouldBe((true, false));
         ScrolledToTop();
 
         Reset(Approval(requestSeq: 50));
@@ -427,6 +428,7 @@ public sealed class CardIntoViewTests : IDisposable
         Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
         View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<GateCardRow>().Single()));
         _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.TakesPress(_harness.Ui.Run(() => _thread.Rows.Rows.OfType<GateCardRow>().Single()).AcceptsPointerPress).ShouldBe((true, false));
 
         Apply(new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept])));
         GateCardRow rebuilt = _harness.Ui.Run(() =>

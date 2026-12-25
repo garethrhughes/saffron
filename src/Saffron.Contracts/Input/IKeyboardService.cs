@@ -20,6 +20,12 @@ public interface IKeyboardService
     bool IsRepeat { get; }
 
     /// <summary>
+    /// How long ago the key, or the pointer's press or release, that is being handled now was made. It can be long before it is handled, when the window stood still
+    /// meanwhile. Zero outside of one, and for what an assistive technology asks for.
+    /// </summary>
+    TimeSpan PressAge { get; }
+
+    /// <summary>
     /// The chord as this platform writes it on a key cap: "Ctrl K" on Linux and Windows, "\u2318K" on macOS
     /// (ADR 0003, amendment of 2026-11-30).
     /// </summary>

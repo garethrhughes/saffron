@@ -225,6 +225,41 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _harness.Links.Opened.ShouldBe([Address]);
     }
 
+    /// <summary>D-37: a press counts from when it was made. The window can stand still just after it drew the dialog, and handle Tab, Tab, Enter long after.</summary>
+    [Theory]
+    [InlineData("pointer")]
+    [InlineData("Enter")]
+    [InlineData("Space")]
+    public async Task A_press_made_too_early_and_handled_late_does_not_open(string by)
+    {
+        Task done = Press(Plain);
+        _harness.Keyboard.PressAge = CardPointerGuard.Length;
+        _harness.Time.Advance(CardPointerGuard.Length + CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+        _harness.Keyboard.Press(Tab);
+        _harness.Keyboard.Press(Tab);
+
+        One();
+        _harness.Links.Opened.ShouldBeEmpty();
+        _harness.Dialogs.Current.ShouldNotBeNull();
+
+        _harness.Keyboard.PressAge -= TimeSpan.FromMilliseconds(1);
+        One();
+        await done;
+        _harness.Links.Opened.ShouldBe([Address]);
+
+        void One()
+        {
+            if (by == "Enter")
+            {
+                _harness.Keyboard.Press(Enter);
+                return;
+            }
+
+            BeginPress(isPointer: by == "pointer");
+            Click("Open in browser");
+        }
+    }
+
     /// <summary>D-37, infosec L-1: the keys wait as the pointer does. Enter is the dialog's own key, Space the button's, which presses it.</summary>
     [Theory]
     [InlineData(true)]

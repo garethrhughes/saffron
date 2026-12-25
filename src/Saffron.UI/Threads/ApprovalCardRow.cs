@@ -17,10 +17,11 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <param name="answer">What a button does: the thread reads the composer for a Deny's note and calls the engine.</param>
     /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
-    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer, TimeProvider? time = null)
+    /// <param name="pressAge">How long ago the press now handled was made, for the same guard.</param>
+    public ApprovalCardRow(ApprovalCard card, Func<ApprovalCardRow, ApprovalAnswer, Task> answer, TimeProvider? time = null, Func<TimeSpan>? pressAge = null)
         : base(long.MaxValue)
     {
-        _guard = new CardPointerGuard(time ?? TimeProvider.System);
+        _guard = new CardPointerGuard(time ?? TimeProvider.System, pressAge);
         Card = card;
         Title = card.Connection is not null ? RunSentences.ConnectionApprovalTitle : card.Workflow is string workflow ? RunSentences.WorkflowApprovalTitle(workflow) : RunSentences.ApprovalTitle;
         _answer = answer;

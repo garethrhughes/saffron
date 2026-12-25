@@ -180,7 +180,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     private TaskCompletionSource<DialogAnswer>? _answer;
 
     // One for each dialog: its guarded button takes no press until it is armed, and then waits a moment more.
-    private CardPointerGuard _guard = new(time ?? TimeProvider.System);
+    private CardPointerGuard _guard = new(time ?? TimeProvider.System, () => keyboard.PressAge);
 
     // Whether the press of the guarded button that is under way may choose it: said when it begins, as it can end much later.
     private bool? _pressCounts;
@@ -316,7 +316,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         }
 
         _answer = new TaskCompletionSource<DialogAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _guard = new CardPointerGuard(time ?? TimeProvider.System);
+        _guard = new CardPointerGuard(time ?? TimeProvider.System, () => keyboard.PressAge);
         _pressCounts = null;
         _focusGoesBack = false;
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));

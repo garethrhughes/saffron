@@ -141,6 +141,16 @@ public sealed class Harness : IDisposable
 
     public int ProvidersOpened { get; private set; }
 
+    /// <summary>Whether <paramref name="accepts"/> takes a press handled now, and one handled now that was made as long ago as the guard's wait.</summary>
+    public (bool New, bool Old) TakesPress(Func<bool> accepts) => Ui.Run(() =>
+    {
+        bool isNew = accepts();
+        Keyboard.PressAge = Saffron.UI.Threads.CardPointerGuard.Length;
+        bool isOld = accepts();
+        Keyboard.PressAge = TimeSpan.Zero;
+        return (isNew, isOld);
+    });
+
     public void Dispose()
     {
         World.Stop();

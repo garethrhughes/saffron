@@ -47,6 +47,23 @@ public sealed class CardPointerGuardTests
         row.Pressed.ShouldBe(ApprovalAnswer.AllowOnce);
     }
 
+    /// <summary>The window can stand still between a press and its handling: it was aimed at what was there when it was made.</summary>
+    [Fact]
+    public void A_press_made_before_the_guard_had_passed_is_ignored_however_late_it_is_handled()
+    {
+        TimeSpan age = CardPointerGuard.Length;
+        ApprovalCardRow row = Approval(() => age);
+        View view = Bound(row);
+        _time.Advance(CardPointerGuard.Length + JustUnder);
+
+        Button(view, "Allow once").Activate();
+        row.IsPending.ShouldBeTrue();
+
+        age -= TimeSpan.FromMilliseconds(1);
+        Button(view, "Allow once").Activate();
+        row.IsPending.ShouldBeFalse();
+    }
+
     [Fact]
     public void A_focused_button_activated_from_the_keyboard_answers_at_once()
     {
@@ -153,9 +170,9 @@ public sealed class CardPointerGuardTests
         row.Pressed.ShouldBe(nameof(RoundsAnswer.OneMoreRound));
     }
 
-    private ApprovalCardRow Approval() =>
+    private ApprovalCardRow Approval(Func<TimeSpan>? pressAge = null) =>
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", null, "Every command asks first in this thread.",
-            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, _time);
+            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, _time, pressAge);
 
     private static View Bound(TranscriptRow row)
     {

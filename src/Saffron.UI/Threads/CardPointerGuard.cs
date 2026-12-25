@@ -6,7 +6,8 @@ namespace Saffron.UI.Threads;
 /// answer it. Keyboard activation of a focused button is not guarded (D-19: only a focused button answers from the keys,
 /// and focus never jumps to a card by itself).
 /// </summary>
-public sealed class CardPointerGuard(TimeProvider time)
+/// <param name="pressAge">How long ago the press now handled was made (<c>IKeyboardService.PressAge</c>): one made before the wait was over doesn't count, however late the window gets to it.</param>
+public sealed class CardPointerGuard(TimeProvider time, Func<TimeSpan>? pressAge = null)
 {
     /// <summary>
     /// 400 ms. The reveal lands within a frame or two (a few tens of ms), but a click that was already on its way when the
@@ -37,6 +38,6 @@ public sealed class CardPointerGuard(TimeProvider time)
     /// <summary>A reveal moved the card under the pointer: the guard starts again, whatever the request.</summary>
     public void Restart() => _armedAt = time.GetTimestamp();
 
-    /// <summary>True once the guard has passed since the card was first bound for its request; false before it was bound.</summary>
-    public bool AcceptsPointerPress() => _armedFor is not null && time.GetElapsedTime(_armedAt) >= Length;
+    /// <summary>True when the press handled now was made once the guard had passed since the card was first bound for its request; false before it was bound.</summary>
+    public bool AcceptsPointerPress() => _armedFor is not null && time.GetElapsedTime(_armedAt) - (pressAge?.Invoke() ?? TimeSpan.Zero) >= Length;
 }

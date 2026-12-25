@@ -216,6 +216,8 @@ public sealed class ShellViewModelTests
 
         public bool IsRepeat => false;
 
+        public TimeSpan PressAge => TimeSpan.Zero;
+
         public string Describe(KeyChord chord) => $"described:{chord.Modifiers}+{chord.Key}";
     }
 }

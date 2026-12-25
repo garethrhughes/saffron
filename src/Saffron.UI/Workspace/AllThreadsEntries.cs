@@ -27,13 +27,14 @@ public sealed partial class AllThreadsHeading : AllThreadsEntry
 
     /// <param name="resume">What Resume does, on the queue's heading.</param>
     /// <param name="time">The clock the pointer guard reads.</param>
-    public AllThreadsHeading(AllThreadsGroup group, Func<Task> resume, TimeProvider time)
+    /// <param name="pressAge">How long ago the press now handled was made, for the same guard.</param>
+    public AllThreadsHeading(AllThreadsGroup group, Func<Task> resume, TimeProvider time, Func<TimeSpan>? pressAge = null)
     {
         Group = group;
         Name = AllThreadsSentences.GroupName(group);
         Text = Name.ToUpperInvariant();
         _resume = resume;
-        _guard = new CardPointerGuard(time);
+        _guard = new CardPointerGuard(time, pressAge);
     }
 
     public AllThreadsGroup Group { get; }
@@ -84,9 +85,10 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
     /// <param name="act">What the button does.</param>
     /// <param name="open">What a press anywhere else on the row does.</param>
     /// <param name="time">The clock the pointer guard reads.</param>
-    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open, TimeProvider time)
+    /// <param name="pressAge">How long ago the press now handled was made, for the same guard.</param>
+    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open, TimeProvider time, Func<TimeSpan>? pressAge = null)
     {
-        _guard = new CardPointerGuard(time);
+        _guard = new CardPointerGuard(time, pressAge);
         Id = id;
         _act = act;
         _open = open;

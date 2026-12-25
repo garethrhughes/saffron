@@ -17,6 +17,7 @@ captures beside it; exits non-zero when a check fails.
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -609,6 +610,24 @@ def scenario_links():
     check("so Space opens nothing", opened_links() == [], opened_links())
     if is_open():
         close()
+
+    # A press is as old as the display says, not as the window's getting to it: the window stands still just after the dialog was drawn, and has all three
+    # keys to handle once the dialog has long been there.
+    for by in ("Enter", "the pointer"):
+        xinput.click(ox + x + width / 2, oy + y + height / 2, pause=0.1)
+        os.kill(APP_PID, signal.SIGSTOP)
+        if by == "Enter":
+            xinput.key("Tab", pause=0)
+            xinput.key("Tab", pause=0)
+            xinput.key("Return", pause=0)
+        else:
+            xinput.click(*open_button, pause=0)
+        time.sleep(0.8)
+        os.kill(APP_PID, signal.SIGCONT)
+        time.sleep(0.8)
+        check(f"a press by {by} made too early opens nothing when it is handled late", is_open() and opened_links() == [], opened_links())
+        if is_open():
+            close()
 
     # A key that is pressed before the dialog could be read, and held: the display repeats it by itself, long after that.
     for held in ("Return", "space"):

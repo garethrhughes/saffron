@@ -96,6 +96,7 @@ public sealed class QueuedThreadViewTests : IDisposable
         // A header told again does not move the button.
         _harness.Time.Advance(CardPointerGuard.Length);
         _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([new HeaderChanged(_header with { Title = "Named" })])));
+        _harness.TakesPress(thread.Composer.AcceptsStartNowPress).ShouldBe((true, false));
         _harness.Ui.Post(start.Activate);
         await (_harness.Ui.Run(() => thread.Composer.StartNowCommand!.ExecutionTask) ?? Task.FromException(new InvalidOperationException("It was not pressed.")));
         _harness.World.Threads.NowStarts.ShouldBe([Id]);
