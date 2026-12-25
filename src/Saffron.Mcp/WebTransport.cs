@@ -16,8 +16,8 @@ namespace Saffron.Mcp;
 /// address and its answer is that POST's; nothing is listened for, asked again or followed. The library never has the keys: <see cref="WebGate"/> adds them.
 /// </summary>
 /// <param name="end">Told the code, once, of an answer or a wait past which the server is not to go on.</param>
-/// <param name="mayStillSend">Asked before what Saffron sends of its own accord as something ends: whether the connection is still one it may send to.</param>
-internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time, Action<string> end, Func<CancellationToken, Task<bool>> mayStillSend) : IServerTransport, ITransport
+/// <param name="whyNotNow">Asked before every message but a call, which its caller has just asked about: null, or the code why nothing may be sent to this address any more (AC-20).</param>
+internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time, Action<string> end, Func<CancellationToken, Task<string?>> whyNotNow) : IServerTransport, ITransport
 {
     private const string Json = "application/json";
     private const string Events = "text/event-stream";
@@ -25,8 +25,11 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     private const string VersionHeader = "MCP-Protocol-Version";
     private const string VersionKey = "io.modelcontextprotocol/protocolVersion";
 
-    /// <summary>The first version of the protocol that has a request's method and tool in headers, and asks for them.</summary>
-    private const string NamesInHeaders = "2026-07-28";
+    /// <summary>
+    /// The first version of the protocol that has a request's method and tool in headers, and asks for them. From it on only requests are sent over http: a server
+    /// may ask for nothing, a client may not reply, and a call is given up by closing its connection.
+    /// </summary>
+    private const string OnlyRequests = "2026-07-28";
 
     private readonly HttpMessageInvoker _way = new(gate);
 
@@ -56,11 +59,21 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     /// <exception cref="WebFailure">There is none.</exception>
     public async Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
     {
+        if (message is not JsonRpcRequest && IsOnlyRequests(_version))
+        {
+            return;
+        }
+
         Requests.TakeTurn(message);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopped.Token);
         using OnceContent content = new(MessageText.Of(message));
         try
         {
+            if (message is not JsonRpcRequest { Method: RequestLedger.CallMethod } && await whyNotNow(either.Token).ConfigureAwait(false) is string notNow)
+            {
+                throw new WebFailure(notNow);
+            }
+
             await ExchangeAsync(message, content, either.Token).ConfigureAwait(false);
         }
         catch (Exception) when (either.IsCancellationRequested)
@@ -103,7 +116,7 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
         }
 
         using CancellationTokenSource limit = new(ConnectionLimits.Close, time);
-        if (await mayStillSend(limit.Token).ConfigureAwait(false))
+        if (await whyNotNow(limit.Token).ConfigureAwait(false) is null)
         {
             using HttpRequestMessage last = Request(HttpMethod.Delete, _version);
             _session = null;
@@ -121,7 +134,7 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     private async Task ExchangeAsync(JsonRpcMessage message, OnceContent content, CancellationToken cancellationToken)
     {
         JsonRpcRequest? asked = message as JsonRpcRequest;
-        string? version = VersionOf(asked) ?? _version;
+        string? version = asked?.Method == RequestMethods.Initialize ? null : VersionOf(asked) ?? _version;
         using HttpRequestMessage post = Request(HttpMethod.Post, version);
         post.Content = content;
         post.Headers.TryAddWithoutValidation("Accept", $"{Json}, {Events}");
@@ -150,13 +163,19 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
         {
             if (came is not (JsonRpcResponse or JsonRpcError))
             {
+                if (came is JsonRpcRequest && IsOnlyRequests(version))
+                {
+                    continue;
+                }
+
                 await TakeAsync(came, cancellationToken).ConfigureAwait(false);
             }
             else if (((JsonRpcMessageWithId)came).Id.Equals(asked.Id))
             {
-                if (asked.Method == RequestMethods.Initialize && came is JsonRpcResponse { Result: JsonObject first })
+                if (came is JsonRpcResponse { Result: JsonNode result })
                 {
-                    _version = IsVersion(first["protocolVersion"]) ? (string?)first["protocolVersion"] : null;
+                    // What the older handshake settled on, or what the newer way says in each request.
+                    _version = asked.Method != RequestMethods.Initialize ? version : result is JsonObject first && IsVersion(first["protocolVersion"]) ? (string?)first["protocolVersion"] : null;
                 }
 
                 await TakeAsync(came, cancellationToken).ConfigureAwait(false);
@@ -214,22 +233,19 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     /// <summary>The method and the tool's name, only for a version that wants them there. Never an input, whatever a tool's schema asks (AC-11).</summary>
     private static void AddNames(HttpRequestMessage post, JsonRpcMessage message, string? version)
     {
-        if (string.CompareOrdinal(version, NamesInHeaders) < 0)
+        if (message is not JsonRpcRequest request || !IsOnlyRequests(version))
         {
             return;
         }
 
-        string? method = message switch { JsonRpcRequest request => request.Method, JsonRpcNotification told => told.Method, _ => null };
-        if (method is not null)
-        {
-            post.Headers.TryAddWithoutValidation("Mcp-Method", method);
-        }
-
-        if (message is JsonRpcRequest { Method: RequestLedger.CallMethod, Params: JsonObject call } && (string?)call["name"] is string tool)
+        post.Headers.TryAddWithoutValidation("Mcp-Method", request.Method);
+        if (request is { Method: RequestLedger.CallMethod, Params: JsonObject call } && (string?)call["name"] is string tool)
         {
             post.Headers.TryAddWithoutValidation("Mcp-Name", McpHeaderEncoder.EncodeValue(tool));
         }
     }
+
+    private static bool IsOnlyRequests(string? version) => string.CompareOrdinal(version, OnlyRequests) >= 0;
 
     private static string? VersionOf(JsonRpcRequest? request) =>
         request?.Params is JsonObject parameters && parameters["_meta"] is JsonObject about && IsVersion(about[VersionKey]) ? (string?)about[VersionKey] : null;
@@ -407,9 +423,6 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     {
         using CancellationTokenSource limit = new(ConnectionLimits.Close, time);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, _stopped.Token);
-        if (await mayStillSend(either.Token).ConfigureAwait(false))
-        {
-            await SendMessageAsync(new JsonRpcNotification { Method = MessageText.CancelledMethod, Params = new JsonObject { ["requestId"] = MessageText.NumberOf(call) } }, either.Token).ConfigureAwait(false);
-        }
+        await SendMessageAsync(new JsonRpcNotification { Method = MessageText.CancelledMethod, Params = new JsonObject { ["requestId"] = MessageText.NumberOf(call) } }, either.Token).ConfigureAwait(false);
     }
 }

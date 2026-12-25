@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES, and on `116eb1fa`, with its findings fixed: APPROVED WITH COMMENTS; it goes to `main` only together with stream B. The code review is not finished. Stream C's engine side built on a branch of its own (2026-12-25), not yet reviewed; its page and B not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. The owner accepted R-097, for their own servers and for a project's, and import as designed, and confirmed PIA 0007's rows for 6c (Gareth Hughes, 2026-12-25, "Yea to all").
+**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES, and on `116eb1fa`, with its findings fixed: APPROVED WITH COMMENTS; it goes to `main` only together with stream B. The code review of `410e776c`: BLOCK, on two small Majors; both and the rest are fixed, not re-checked yet. Stream C's engine side built on a branch of its own (2026-12-25), infosec on `4e5e0a2e`: APPROVED WITH COMMENTS, its findings fixed there; its page and B not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. The owner accepted R-097, for their own servers and for a project's, and import as designed, and confirmed PIA 0007's rows for 6c (Gareth Hughes, 2026-12-25, "Yea to all").
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -122,6 +122,7 @@ tool's settings file that the user picks, and adds those they choose.
 - A site that wants a browser sign-in and doesn't say so looks like one that wants a key.
 - Saffron asks for no packed answers, and refuses one that comes packed. It speaks HTTP/1.1 only.
 - Whether a query holds a key is told by its name alone (AC-2).
+- A start that fails after the older handshake, and a session ended for what the server sent (an answer too large, for one), closes no session at the server; the server ends it by its own rules.
 - A site that leaves its intermediate certificate out of the handshake is refused, though a browser may open it: Saffron doesn't fetch the missing one (AC-4).
 - A device in the user's network, or this computer, can have a public IPv6 address. AC-6 can't tell it from any other, so a project's name can lead to one.
 
@@ -154,6 +155,9 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 - **Nothing was sent** is said only when nothing of the message had left; such a call isn't one that may have taken effect. 401 and 403 are answers, and a listing that fails for any reason of the web ends the session when no call is running, so the next offer starts anew.
 - **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can give neither the older value to the new address nor the new one to the old, for another path of the same site too.
 - A project's file may name this computer openly, as AC-2 and AC-19 have it; ADR 0083, amendment 6, point 2 now says so, decided by the owner.
+- **AC-20, each message:** for a project's connection the accepted file is looked at before every message: a reply to the server, a cancel, a listing's next page and the closing DELETE too. A call is asked about by its caller just before.
+- **The newest version of the protocol (2026-07-28)** forbids a client to reply over http and has no cancel notice there: closing the call's connection is the cancel. So only requests are sent with it, and what such a server asks is passed over. Older versions still get both.
+- **A name with several addresses:** all are checked first; the next is tried beside one that has said nothing for 250 ms, and at once after one that refuses. The first connection is used and any other closed; the 10 s are for all of them together.
 - **The certificate check** sets .NET's policy always, with no download and no check for revocation (.NET's default); tests add their roots to it.
 
 ## As built, stream C, the engine side

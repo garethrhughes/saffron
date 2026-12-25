@@ -33,8 +33,8 @@ internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web
                 return (null, notNow);
             }
 
-            WebGate gate = new(web.Address, definition.Ref.IsUsers, read.Values, plumbing);
-            _transport = new WebTransport(gate, hasKey: read.Values.Count > 0, host.Time, end, MayStillSendAsync);
+            WebGate gate = new(web.Address, definition.Ref.IsUsers, read.Values, plumbing, host.Time);
+            _transport = new WebTransport(gate, hasKey: read.Values.Count > 0, host.Time, end, WhyNotNowAsync);
             return (_transport, null);
         }
         catch (Exception)
@@ -44,8 +44,8 @@ internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web
         }
 
         // The user's own file says where they want a session closed too: at the address it was. A project's has to be the accepted one still (AC-20).
-        async Task<bool> MayStillSendAsync(CancellationToken cancellationToken) =>
-            definition.Ref.IsUsers || await start.LastLookAsync(cancellationToken).ConfigureAwait(false) is null;
+        async Task<string?> WhyNotNowAsync(CancellationToken cancellationToken) =>
+            definition.Ref.IsUsers ? null : await start.LastLookAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public void Remember()
