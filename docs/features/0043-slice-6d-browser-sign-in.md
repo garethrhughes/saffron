@@ -1,7 +1,7 @@
 # 0043 — Slice 6d: signing in to a web server through the browser
 
 **Date:** 2026-12-25
-**Status:** Built. Both streams passed their reviews (2026-12-26): infosec approved the part for `main`, and the code review's findings are fixed. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
+**Status:** Built. Both streams passed their reviews (2026-12-26): infosec approved the part for `main` with two exceptions, R-094 and R-097's addition, both accepted by the owner on 2026-12-26 ("Yes"), and the code review's findings are fixed. Not yet tried with a real service. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 4 to 6 · **Proposal:** [0004](../proposals/0004-connections.md), section H
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Risk:** R-094, R-097
 **Builds on:** feature 0042 (6c: the web transport, the one way out, values tied to a place); spike V6, part (d); the opener of feature 0041
@@ -191,4 +191,4 @@ Provisional; the words are in `SignInSentences`.
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | The server's sign-in service, which can be another company's |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It keeps what the service gives and reads nothing out of it |
 
-**Result:** PIA [0007](../privacy/0007-connections.md), to be brought up to date with this part before the owner is asked.
+**Result:** PIA [0007](../privacy/0007-connections.md), brought up to date with this part and confirmed by the owner, 2026-12-26.

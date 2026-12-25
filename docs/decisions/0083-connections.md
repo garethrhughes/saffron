@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 **Status:** Accepted. Points 1 to 4 by the owner (Gareth Hughes), 2026-12-23; points 5 to 9 on record
-([0042](0042-what-comes-to-the-owner.md)). 6a, 6b and 6c are built (2026-12-25); 6d is not.
+([0042](0042-what-comes-to-the-owner.md)). All four parts are built (6d: 2026-12-26).
 **Amends:** [0008](0008-process-boundaries.md) ("Saffron opens no listening port"), by point 4 only.
 **Privacy:** PIA [0007](../privacy/0007-connections.md) · **Risks:** R-092, R-093, R-094
 **Proposal:** [0004](../proposals/0004-connections.md)
