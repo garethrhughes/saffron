@@ -1,0 +1,152 @@
+# 0042 — Slice 6c: web servers, and Import a config
+
+**Date:** 2026-12-25
+**Status:** Planned, not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS); all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
+**Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
+**Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
+**Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
+
+## Summary
+
+A connection can be a web server: an https address, and the key it wants, kept in the keychain. Import a config reads the servers out of another
+tool's settings file that the user picks, and adds those they choose.
+
+**It ends when** context7 is imported from a file and an agent uses it. That is the exit of proposal 0001 for slice 6. Sign-in through the browser is 6d.
+
+## Scope
+
+**In:** `url:` and `headers:` in `connections.yml`, the user's and a project's; the network rules; the page's choice of stdio or http; import.
+**Out:** browser sign-in (6d): a server that wants it says so and isn't usable yet. The older SSE transport. Services (slice 10). Export.
+
+## Acceptance criteria
+
+**The file**
+- **AC-1** A connection has either `command:` or `url:`, never both. With `url:` it may have `headers:`, a list of names only, and `tools:` and `agents:`
+  as before. `args:`, `env:` and `project_folders:` beside `url:` are a mistake that the page names with its line. A file with only commands reads as today.
+- **AC-2** One canonical address is shown, digested, stored and contacted: the same string. It is absolute and https; http only when the host is `localhost`, in `127.0.0.0/8` or `::1`. Refused, each with
+  a sentence that never repeats the address: a user name or password in it, a fragment, a control or hidden character, more than 2,048 characters, an IPv4 address in an odd form, `0.0.0.0`, an
+  IPv4 address inside IPv6, a trailing dot, and a query with a name that, percent-decoded, looks like it holds a key (`key`, `token`, `secret`, `pass`, `pwd`, `credential`, `auth`, `sig`, `code`,
+  `session`, as any part of it, in any case): a secret belongs in a header, in the keychain. Beside the field the page says that a key inside the path isn't recognised.
+- **AC-3** A header's name is a token of HTTP, at most 64 characters, compared without case, once each, at most 16. Refused: `Host`, `Content-*`, `Accept*`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
+  `Upgrade`, `Trailer`, `Expect`, `Via`, `Range`, `If-*`, `Cookie`, `Set-Cookie`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Alt-Svc`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`,
+  `X-HTTP-Method-Override`, `X-Original-URL`, `X-Rewrite-URL`, `traceparent`, `tracestate`, `baggage`, `Mcp-*`, `Last-Event-ID`.
+
+**The network**
+- **AC-4** Every request goes through one handler that Saffron makes for each connection and never shares. It allows the connection's exact address only, with POST and DELETE only; anything else fails before a connection is
+  opened. No redirect is followed, to the same host either. No cookies, default credentials, pre-authentication, trace headers, HTTP/3 or Alt-Svc; response headers are capped. Certificates are checked by the system's
+  rules, with no way round. No other `HttpClient` is made in `Saffron.Mcp`, held by a test.
+- **AC-5** The last handler adds the headers' values, to its own copy of the request, after AC-4's check: the library never holds one. A value is printable ASCII with no line break and a length cap, checked when it is
+  saved and when it is sent. No exception's text is logged or shown, only codes. A canary key is looked for in the logs, the database, errors and the thread.
+- **AC-6** The name is resolved once, in the connect step; every address it gives is checked, and the one checked is connected to. A project's address may lead to no loopback, private, link-local, CGNAT, unique-local,
+  multicast or unspecified address, nor to an IPv4 form of one in IPv6. The user's own may lead to a private, CGNAT or unique-local one, for company networks and VPNs, but to none of the others. An address typed as an IP follows
+  the same rules, but for the loopback AC-2 allows. If any address a name gives is refused, there is no connection. `localhost` is 127.0.0.1 or ::1 and is never looked up.
+- **AC-7** The user's proxy settings count for https. AC-6's check is of the site's address, never the proxy's; with a proxy, an address typed as an IP is still checked, by its text, before anything is sent. A connection to this computer uses no proxy.
+- **AC-8** 6a's limits hold: 4 MB a message, as JSON or as an event, counted after unpacking; its times, calls at once, tools and pages. One answer also has a cap on all its bytes and events, so that small events can't go on
+  for ever. A connect takes at most 10 s. The session's id has a length cap, is kept in memory only and is never logged.
+- **AC-9** One approved call leaves Saffron as at most one `tools/call` message, for both kinds of server. A result that asks for more input ends the call with a code and counts as one with no answer, as the server may have begun. A 401 or 403 is an answer (AC-12). Once a request was sent, a cut stream, a time limit, a 404 or a
+  5xx is a call with no answer, so the tool's next call asks. Only a failure before anything was sent is "not sent". A counting server proves it for a result that asks for input, with and without a state; a connection closed
+  before the answer, and in the middle of an event that had an id; a reused connection that had closed; a 404 with a session id; and a 5xx.
+- **AC-10** Only streamable http, set outright: no trying of SSE, no standalone GET stream, no reconnecting or resuming, no sign-in of the library's own, no session taken over, no headers given to the library, a neutral
+  name in place of the address, no logger, and always the constructor that takes Saffron's client. Each is proven against a scripted server, not taken from the library's documents.
+- **AC-11** The server learns the key, what is sent to it, the tool's name, the user's IP address, the time, and the name Saffron. The protocol's version field holds a fixed word that isn't Saffron's version. No system or machine name, project, thread or user name is sent by Saffron itself. No
+  input ever goes into a header, whatever a tool's schema asks, held by a test.
+- **AC-12** 401 and 403 have codes of their own: wants a key, wants a browser sign-in (when the answer says so), or refused the key. Nothing in such an answer is followed or fetched in this part.
+
+**When it is contacted**
+- **AC-13** As for a process: when an offer needs it or the user presses Connect, never by opening the page, by starting Saffron, or in the background. The end of Saffron, Remove and a
+  changed address close the session, within the times 6a has. A connection with a header whose value is missing is not contacted.
+- **AC-14** Off, Ask me and Allow, grants, changed tools, the card with the whole input, a project's workflow that always asks: all as for a local server, held by the same tests run over both kinds.
+
+**Keys and the address**
+- **AC-15** A value belongs to what it was entered for. The digest of how a connection is run takes its kind, the whole address and the headers' names, in a form that can never equal a command's. Each kept value records its kind and, for
+  a web server, its scheme, host and port; those kept before this part count as a command's. The engine, not the page, refuses to read, follow or use again a value for another kind or place. A command's digest stays exactly as it is today, held by a test on a fixed one. If only the path or query of the user's
+  own changes, the page shows the old and the new address whole before "Use the kept values". In a project's file no kept value is offered after any change of the address.
+- **AC-16** For `Authorization`, the value is trimmed; a pasted `Authorization:` line and a `Bearer` already there are recognised; one with no space in it is kept as `Bearer` and the value. The page says which form will be sent, without the value.
+- **AC-17** A connection over http has no `headers:`, in any file. The message says that a local program that needs a key can be added as a command. Beside an http address the page says that whatever listens on that port gets the calls.
+
+**A project's file**
+- **AC-18** `url:` in a repository's file is part of the accepted content. Until the user accepts it no address in it is contacted or looked up. The question shows the whole address, its host apart in ASCII and in its readable form;
+  after a change the old and the new one, and that a command became an address when it did. Addresses and headers' names count in its limit on length, and letters outside ASCII in them are listed.
+- **AC-19** The question says that what an agent sends goes to that site and stays there by its owner's rules, that the project's author chose it, that an agent working in the project can propose another, and that a tool on Allow sends without
+  showing. For an address on this computer it has AC-17's sentence too.
+- **AC-20** Any change to the accepted file ends the session before anything more is sent, the closing DELETE included. Stop using this file and removing the project do the same. The file is looked at again before the first contact, and the acceptance before each call.
+
+**The page**
+- **AC-21** Add has the frame's choice of stdio and http. With http: id, address, and a key with its header's name, `Authorization` unless changed; more headers can be added. A pasted address with a refused part says which part.
+  Nothing typed for one kind is lost by looking at the other.
+- **AC-22** For a web server the words are Connect, Reconnect, Connected and Not connected. Beside the key the page says where it goes, and that a server can repeat it in an answer (ADR 0083, amendment 4), and that the site sees the user's IP address and when Saffron connects. The rest is 6b's.
+- **AC-23** Changing a connection from one kind to the other is not offered: Remove and Add. One changed by hand in the file starts with no value (AC-15).
+
+**Import**
+- **AC-24** Import a config opens the system's file picker. Saffron names, looks for and suggests no file. It reads a regular file once, at most 1 MB of JSON, comments and trailing commas allowed, no deep nesting and no key twice, and changes
+  nothing in it. A mistake is told by its line, never by its text.
+- **AC-25** It takes `mcpServers` or `servers` at the top; the reader drops all else at once, what is under a project's name included. When the file is in a project, a worktree or a Scratchpad, or reached through a link into one, the list
+  says first that an agent could have written it.
+- **AC-26** It lists each server with its id, the whole command with every argument, or the whole address, hidden characters made visible, and the name of each value, saying that the value comes from the file and isn't shown. None is ticked. One that
+  can't be used says why and can't be ticked: SSE, what AC-2, AC-3 or AC-17 refuses, `${…}` in a command, argument or address, a command 6a refuses, a value's name 6b refuses. A part that AC-2 or AC-28 takes for a key is replaced by a mark that says something is hidden: the user can show it in a usable row, and never in a refused address.
+- **AC-27** Every value in `env` and `headers` goes to the keychain, whatever its name. For one that is, or has, `${NAME}` Saffron does not read its own environment: the connection is added and says Needs a value.
+- **AC-28** A key in an argument is looked for with the Add form's own rules (issue #86), and as `--api-key X`, `--token=X`, `Authorization:` or `Bearer`, a password in an address, and the known shapes of keys. Where the Add form can move it to the keychain, that is
+  offered first. "Add it as it is" is for one server at a time, off at first, and says that the key will be in plain text in the connections file and can be read by other programs and other accounts on this computer while the server runs. The page says that Saffron can't recognise every key.
+- **AC-29** One exact shape is offered as a web server instead: command `npx`, perhaps `-y`, the package `mcp-remote` with nothing, one exact version or one tag after `@`, one address that AC-2 takes, and only `--header "Name: value"` options, split at
+  the first colon. Anything else in it, a refused or repeated name, or an alias, git, file or web form of the package, and there is no offer. `${NAME}` is filled only from the same entry's `env`. The row shows both forms, and the command is kept unless the user chooses the other. When the command itself can't be used, for `${NAME}` or another reason of AC-26, the row says so and can be ticked only in its web form, which the user chooses first. An imported value is sent as the file has it: AC-16's `Bearer` is for typed ones.
+- **AC-30** An id that isn't allowed is made into one, and one that is taken gets a number; both can be changed before adding. An existing connection is never changed. Past the 64 a file may have, the list says so before anything is written.
+- **AC-31** Switches, "always allow" lists, working folders and unknown keys of the other tool don't count, and the row says what was left out. An imported connection has no agent, all its tools on Ask me, and is not started or contacted; what was left of an
+  earlier connection of that id is cleared as Add does.
+- **AC-32** Adding is one write of the file, under 6b's rules (AC-9 to AC-11 there), then the values. Values left from an earlier connection of that id are deleted before the file is written; if that fails, nothing is added. If a value can't be kept, the connection stays and says Needs a value. What was read is dropped when the list closes.
+
+**Everywhere**
+- **AC-33** The page meets 6b's criteria on keyboard, screen reader, themes and smallest window.
+- **AC-34** The inventory, PIA 0007, R-092, R-093, R-095, R-097 and the changelog are brought up to date before the merge.
+
+## Decided here
+
+- **D-1** `headers:` has names and the keychain the values, as `env:` does.
+- **D-2** A redirect to the same host is refused too: simpler to hold, and the user can enter the address it leads to.
+- **D-3** Keys in a query are refused, though a few servers want them there: the file isn't the place for a secret, and an address is written to a server's logs.
+- **D-4** Import takes the two shapes above, which most tools write, and no TOML.
+- **D-5** `mcp-remote` is a local program whose only work is to reach a web server. As a web server the key leaves the command line, where other programs can read it.
+- **D-6** No key over http, on this computer either (AC-17). A program that takes the port while the server is down, a command run with the network allowed included, would be sent it with nothing to see. Allowing it would be a security exception for the owner.
+
+## Known limits
+
+- Servers that take their key in the address, that redirect, or that speak only SSE can't be used. A project can't name a server inside the user's private network; the user can add it themselves.
+- With a proxy, the proxy resolves the name, so AC-6 can't be checked.
+- A server that insists on inputs being copied into headers may refuse the call (AC-11).
+- Saffron can't tell who runs a site, or that it changed hands.
+
+## Where it goes
+
+- `Saffron.Core/Connections`: the definition of either kind, its file, rules for addresses and headers, import's reader. No network.
+- `Saffron.Mcp`: the http client and its handler, the only place either is made; `ConnectionPlacementTests` holds it. `IConnectionServers` stays as it is: callers don't know the kind.
+- `Saffron.UI`: the form, the words, the import list. The picker is the platform's, behind the interface Add a file uses.
+
+## Streams
+
+| Stream | What | After |
+|---|---|---|
+| A | The file, the address and header rules, the client, both kinds behind `IConnectionServers`, a project's file, the engine side of the page | infosec on this design |
+| B | The page: the form, the words, the question about a project's address | A |
+| C | Import: the reader and its rules in Core first (beside A), then the list on the page | A for the rules it shares; B for the page |
+
+Tests run against a server in the test process, on 127.0.0.1, with http and with https and a certificate of the test's own. The handler takes its name lookup, its dialling and extra trusted roots through an internal constructor only tests can reach; what the app composes passes none of them, held by a test. Another test, with the app's own
+settings, shows that a certificate the system doesn't trust is refused. No test contacts a real server. The proof with context7 is the owner's, live.
+
+## Privacy screening
+
+| # | Question | Answer | Why |
+|---|---|---|---|
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | Yes | A key for a web server; an address that can name an account |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | The server's operator reads what an agent sends it |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | As 6b: Remove deletes the keys |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | Each web server the user adds or accepts |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It passes calls and results through |
+
+**Result:** PIA [0007](../privacy/0007-connections.md), to be brought up to date with this part.
+
+## Risks
+
+R-097, new, open: what a web server's operator gets, and a project's choice of one. R-092 (an import can add a program that runs as the user), R-093 (answers from the web) and R-095 (packages that change) are reviewed with this part.
+
+## For the designer
+
+The words of AC-22, the import list with its reasons, a key's header name, and the line about a site on this computer.

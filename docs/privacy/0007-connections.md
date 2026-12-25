@@ -1,6 +1,6 @@
 # 0007 — Privacy impact assessment: Connections
 
-**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a), [0040](../features/0040-slice-6b-connections-screen.md) (6b, built); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
+**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a), [0040](../features/0040-slice-6b-connections-screen.md) (6b, built), [0042](../features/0042-slice-6c-web-servers-and-import.md) (6c, planned); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
 **Date:** 2026-12-23
 **Author:** the main session, planning slice 6
 **Confirmed:** the rows on environment values and on what is kept about them, as changed below, by Gareth Hughes, 2026-12-23
@@ -11,7 +11,7 @@
 An agent can call MCP servers the user connects. What it sends reaches that server, and what comes back is stored in the thread
 and goes to the model's provider. 6a is built: a local server gets the calls the user allows, by a card, in a thread or with
 Allow in the file. A refused call's input is stored in the thread too, as every tool call's is. 6b is built: the values a local server
-needs, in the keychain, a project's connections file, and the Connections page. All that is about sign-in and web servers is the design.
+needs, in the keychain, a project's connections file, and the Connections page. Web servers and Import a config (6c) are designed in feature 0042 and not built; browser sign-in (6d) is still the outline of proposal 0004.
 
 ## Data
 
@@ -24,14 +24,18 @@ needs, in the keychain, a project's connections file, and the Connections page. 
 | A connection a turn went without: its id, a code, how many tools (`connection_left_out`) | internal | Saffron; the user's file | so the user knows an agent went without it | the user | event in `saffron.db` | with the thread | nothing the server wrote; the log has the code and number, not the id |
 | How a tool on Allow was described when first seen: the connection's id, the tool's name, digests of the command, the description and the schema (`connection_definition`) | internal | Saffron, from the file and the server | so a tool that changes asks again | the user | `saffron.db` | until the tool is taken off Allow, or Remove, or the page sets it or its connection's command anew, which writes over it; or, once the connection is gone from the file, Saffron's next start at which the file has no problem | digests, never the server's text; the description and the input schema on the card of a changed tool are in memory only |
 | A tool the user allowed in a thread, and a call sent without an answer yet: the connection's id, the tool's name, a digest or the call's number (`thread_connection_allowance`, `thread_connection_call`) | internal | the user's answer; Saffron | to let the tool through there; to ask before a call that may have taken effect is made again | the user | `saffron.db`; the allowance also as an event, with the connection's id | with the thread; an allowance until taken back, Remove, or the tool changes; a call until it is answered or the user allows another | not in a log |
-| Connection definitions and switches | confidential | the user | to start a server and gate its tools | the user; for a project's file, anyone the project is shared with. The command and its arguments: other programs of the user's too and, as a process's arguments can normally be read, **any account on this computer** while the server runs | `.saffron/connections.yml`, `~/.saffron/connections.yml`. Saffron writes only the user's own | until removed | no secret in them, only the values' names, unless one was written among the arguments. The page takes a setting `NAME=value` out of the plain text and offers the keychain; it is saved as an argument only when the user presses **Leave it as an argument** (issue #86). The page names those that are there already and offers to move them, and says to replace the old value at its service. Further on in one argument, one with a name in capitals (`export TOKEN=…`, `"TOKEN": "…"`) is asked about too, and the whole argument is left or taken out. Not recognised: a key under another option, `TOKEN: …`, `TOKEN = …`, and a lower-case name further on in an argument. A file Saffron wrote can be read by the user alone |
+| Connection definitions and switches | confidential | the user | to start a server and gate its tools | the user; for a project's file, anyone the project is shared with. The command and its arguments: other programs of the user's too and, as a process's arguments can normally be read, **any account on this computer** while the server runs | `.saffron/connections.yml`, `~/.saffron/connections.yml`. Saffron writes only the user's own | until removed | no secret in them, only the values' names, unless one was written among the arguments. The page takes a setting `NAME=value` out of the plain text and offers the keychain; it is saved as an argument only when the user presses **Leave it as an argument** (issue #86) or, in Import, chooses **Add it as it is** (6c, planned). The page names those that are there already and offers to move them, and says to replace the old value at its service. Further on in one argument, one with a name in capitals (`export TOKEN=…`, `"TOKEN": "…"`) is asked about too, and the whole argument is left or taken out. Not recognised: a key under another option, `TOKEN: …`, `TOKEN = …`, and a lower-case name further on in an argument. A file Saffron wrote can be read by the user alone |
 | A project's connections file as the user accepted it, word for word: ids, commands, arguments, names of values (`project_connections_file`; built in 6b, stream C) | confidential | the project's file | to use exactly what was accepted, and to show what changed | the user | `saffron.db` | until another content is accepted, Stop using this file, or the project is removed | no value in it, unless the file's author wrote a secret as an argument; not in a log |
 | What the user set for a project's connection, and each project's agent given a connection: ids, tool names, agents' names, a digest of the way of running, the paths of allowed folders (`project_connection_switch`, `project_connection_folder`, `connection_agent`; built in 6b, stream C) | internal | the user | to let through only what they set | the user | `saffron.db` | until taken back, an accepted file runs the connection in another way, Stop using this file, Remove, or the project is removed. A grant of the user's own connection to a project's agent counts only for the way of running it was given for: a change on the page carries it to the new one; after a change by hand, or once the connection is gone from the file, it counts for nothing and is deleted at Saffron's next start at which the user's file has no mistake, or when a connection of that name is added | never in a project's file; not in a log |
 | A project's name beside its connection (built in 6b, stream C) | internal | the project's folder | so a project's connection isn't taken for the user's own | the user; from the keychain's label, any program of the user's, also while the keychain is locked | the keychain item's label; the kept value's record; the event of what a turn went without | with the value; with the thread | not in a log |
 | Environment values (built in 6b; since issue #86 also entered in the Add form, or taken from a pasted command line or an argument) | confidential | the user | to be let in | the user; the server they were entered for, which can pass them on, also in an answer, which is then kept in the thread and sent to the model's provider; any other program of the user's, another connection's server included, which can normally read them from the server while it runs and from the keychain while that is unlocked | OS keychain; the server's environment; if the server repeats one in an answer, the thread | until Delete, Remove or Replace, and in an answer with the thread; one that can't be deleted, or whose connection is gone from the file, is listed on the page until it is | never put by Saffron in a file, log, event, process argument or an agent's hands (canary tests); the page says who else can read one where it is entered; given only to the command, arguments and names they were entered for, until the user says otherwise; not in the system's journal when the server crashes, where the crash handler is one Linux pipes to. Two cases are left: a handler reached by a socket (`core_pattern` beginning with `@`), and a hard core-file limit that was already 0, which Saffron can't raise to 1 and logs (2303). The owner accepted that limit on 2026-12-23 |
-| That a value is kept (built in 6b): the connection's id, the value's name, a digest of the way of running, whether its deletion is owed | internal | the user; Saffron | to give a value to nothing else, and never to forget one | the user. The keychain item's label and attributes hold the id and the name too, so any program of the user's can read those, also while the keychain is locked | `saffron.db` (`setting`, `connections.value.*`); the keychain | with the value. A record that can't be read is listed by its key, to be deleted; one whose key says nothing either is counted in the log | no value and no length of one; not in a log |
-| Keys and sign-in tokens of web servers (design) | confidential | the user; the server's sign-in | to be let in | the user; the server they belong to | OS keychain | until Remove, Disconnect or Replace | never in a file, log, event or process argument |
-| The user's IP address and Saffron's name as a client | internal | the connection itself | needed to connect | a web server's operator | the server's own rules | the server's own rules | only servers the user added or accepted |
+| That a value is kept (built in 6b): the connection's id, the value's name, a digest of the way of running, whether its deletion is owed; for a web server also its scheme, host and port (6c, planned) | internal | the user; Saffron | to give a value to nothing else, and never to forget one | the user. The keychain item's label and attributes hold the id and the name too, so any program of the user's can read those, also while the keychain is locked | `saffron.db` (`setting`, `connections.value.*`); the keychain | with the value. A record that can't be read is listed by its key, to be deleted; one whose key says nothing either is counted in the log | no value and no length of one; not in a log |
+| Keys of web servers (6c, planned) | confidential | the user; a settings file the user imports | to be let in | the user; the server at the address they were entered for, which can repeat one in an answer, which is then kept in the thread and sent to the model's provider; any other program of the user's, from the keychain while that is unlocked | OS keychain; if the server repeats one, the thread | until Delete, Remove or Replace; at the server, its own rules | tied to the scheme, host and port; sent only over https; never in a file, log, event or process argument |
+| Sign-in tokens of web servers (6d, design) | confidential | the server's sign-in | to be let in | the user; the server they belong to | OS keychain | until Remove, Disconnect or Replace | never in a file, log, event or process argument |
+| A web server's address (6c, planned). It can name an account, or hold a secret in its path that Saffron doesn't recognise | confidential | the user; a project's file; an imported file | to reach the server | the user; the server; for a project's file, anyone the project is shared with; the DNS service learns the host's name, and a system proxy the host and port | the connections file; for a project, also the accepted copy in `saffron.db` | with the connection; the accepted copy as above | an address with a password or a key by name in its query is refused; never in a log |
+| The number of a web server's session (6c, planned) | internal | the server | the protocol needs it | the server | memory | until the session closes | length capped; never in a log |
+| A settings file the user imports (6c, planned), whole: other tools' settings and any password in it | confidential | the file the user picks | to find the servers in it | the user | memory only | what isn't a server is dropped as it is read; the rest when the list closes. Only the ticked servers are kept, as connections and values. The file itself is left as it is, keys included | at most 1 MB, read once; never in a log; a mistake is told by its line only |
+| The user's IP address, the time of each contact, and Saffron's name as a client. Saffron contacts the server when an agent that has it starts a turn, or when the user presses Connect, so also when no tool is called | internal | the connection itself | needed to connect | a web server's operator | the server's own rules | the server's own rules | only servers the user added or accepted |
 
 ## Necessity and proportionality
 
@@ -42,6 +46,8 @@ needs, in the keychain, a project's connections file, and the Connections page. 
 ## Transparency
 
 - In the UI: the approval card, the tool's row, and the Connections screen, which says where a server is.
+- For web servers (6c, planned): beside a key the page says where it goes, and that the site sees the user's IP address and when Saffron connects. A project's question shows the whole address and what the site gets.
+  The import list says what is taken from the file.
 - Help or documentation: proposal 0004 and ADR 0083.
 - Terms or privacy policy: Saffron has none; each server has its own.
 - Changelog: an entry with each part.
@@ -61,7 +67,9 @@ needs, in the keychain, a project's connections file, and the Connections page. 
 |---|---|---|---|
 | Private text is sent to a server's operator | Medium | High | Ask me by default, exact input shown; a grant per agent |
 | Notes about other people reach the model provider | Medium | Medium | Only agents the user gave the connection; the user starts the thread |
-| A server misuses the user's account on this computer (R-092) | Low | High | Only servers the user adds or accepts |
+| A server misuses the user's account on this computer (R-092) | Low | High | Only servers the user adds, imports or accepts; an imported file can have been written by an agent when it is in a project, and the list says so |
+| A tricked agent sends what it has read, a project's secrets included, to a web server, or a project's author chose where it goes (R-097) | Medium | High | Ask me by default, exact input shown; the whole address shown before a project's file is accepted; the advice to keep tools that send things on Ask me |
+| A key written into an imported command is saved in plain text, and any account on this computer can normally read it while the server runs | Low | Medium | looked for, and the keychain offered first; adding it as it is is the user's press, for one server at a time; not every key is recognised |
 | Exposure to Saffron's operator | n/a | n/a | There is none |
 
 ## Confidentiality checks
@@ -72,7 +80,9 @@ needs, in the keychain, a project's connections file, and the Connections page. 
 ## Processors and transfers
 
 Each server the user connects, wherever it is; and the model's provider, which already receives tool results and now
-also the tools' names, descriptions and input schemas.
+also the tools' names, descriptions and input schemas. A web server's operator is chosen by the user or by a project's author. Saffron has no
+agreement with them, and can delete its own copy, never theirs. The DNS service and a system proxy are the user's own or their network's, and learn what the row on
+the address says.
 
 ## Applicable regimes and lawful basis
 
@@ -80,7 +90,7 @@ legal review needed
 
 ## Residual risk and decision
 
-- **Residual risk:** a tool on Allow sends without being seen (never in a project's workflow, which always asks), and a local server can do what the user can (R-092, R-093).
+- **Residual risk:** a tool on Allow sends without being seen (never in a project's workflow, which always asks), a local server can do what the user can, and a web server's operator keeps what it gets by its own rules (R-092, R-093, R-097).
 - **Decision:** proceed with conditions
 - **Conditions:** infosec reviews every part; the canary test ships with 6a; the inventory is updated as each part is built.
 - **Decided by:** Gareth Hughes, 2026-12-23 ("Yes. Those are fine"). They answered C-1 to C-4 the same day.
@@ -99,4 +109,6 @@ legal review needed
 - **2026-12-24, with the Add form (issue #86):** the same data in another place on the page. A value can be entered before its connection is there; it is kept only together with the connection, and taken back when that isn't written.
   What is pasted is looked at on the page alone. Of a path with a space in it, Saffron asks the disk whether the file is there, never with a setting in it.
 
-**Review by:** 6c (web servers, and import), or 2027-12-24, whichever is sooner.
+- **2026-12-25, planning 6c:** the rows marked 6c, two harms and the processors' paragraph are new. They wait for Gareth Hughes's confirmation before 6c is merged.
+
+**Review by:** 6d (browser sign-in), or 2027-12-25, whichever is sooner.
