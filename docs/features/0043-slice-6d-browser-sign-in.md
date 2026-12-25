@@ -90,6 +90,7 @@ user enters. The user's own connections and an accepted project's.
 - Saffron can't check who runs the page the user signs in on; it shows its host.
 - A project's file that changes during a renewal withholds the access, and what the renewal gave is dropped and withdrawn. The service may have used up the old refresh token by then. So when the file is back at what was accepted, the user may have to sign in again.
 - The system may ask the user which browser to use. That window is the system's: when the sign-in ends, it can stay, and what it opens later leads to a closed port.
+- When both the database and the keychain refuse a Sign out, the access stays in the keychain and nothing says that it is to go. Nothing uses it while Saffron runs; after a restart it would be used again.
 - If a project's file can't be read just after its new access was kept, Saffron signs out again: without the file nobody can say that the tools on Allow ask once more (AC-27).
 
 ## Where it goes
@@ -118,6 +119,7 @@ The engine is built; the page needs only `IConnectionSignIn`, `ConnectionRow.Sig
 
 - `State`, `CanStart`, `WhyNot`, `Service`, `Since`, and `Attempt.Step`. Reading contacts the server and its service, and the page says so before the press.
 - **Show the row's state, not what a press returned.** Cancel can come too late, and the user is then signed in. Never say "cancelled" because `CancelAsync` returned.
+- **After Sign out,** when it returns `NotSaved`: say that the access may be used again after a restart, and to press Sign out again.
 - **After every sign-in:** "If the page you signed in on never said that it was done, sign out." R-094 counts on it, so take its mark out of the register when it is built.
 - `MayCountAt`, `IsOnlyUntilClosed`, `WantsMore`, `WasDeletedForAddress`. `MayCountAt` can be there while the user is signed in: an access that came later wasn't kept, and wasn't withdrawn either. So the words can't be "you are signed out".
 - `ConnectionsState.SignInsLeft`, for connections that are gone: `ProjectName`, `MayCountAt`, and Sign out while `IsKept`.

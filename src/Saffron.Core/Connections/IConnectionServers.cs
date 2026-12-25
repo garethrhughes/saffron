@@ -293,7 +293,7 @@ public static class ConnectionCodes
     /// </summary>
     public const string MustSignIn = "must_sign_in";
 
-    /// <summary>The site didn't take the access any more, and Saffron has renewed it since. An answer: nothing was done, and the next request has the new one (AC-19).</summary>
+    /// <summary>The site didn't take the access any more, or it ran out while the call waited, and Saffron has renewed it since. Nothing was done, and the next request has the new one (AC-19).</summary>
     public const string AccessRenewed = "access_renewed";
 
     /// <summary>The access ran out, and its renewal failed for now: the service can't be reached, or has a fault. Nothing was done.</summary>
@@ -368,7 +368,7 @@ public static class ConnectionCodes
         WantsKey => "The site wants a key.",
         WantsSignIn => "The site wants the user to sign in with a browser. They can do that on the Connections page.",
         MustSignIn => "The user has to sign in to it on the Connections page first. Nothing was done.",
-        AccessRenewed => "The site didn't take the sign-in any more, and nothing was done. Saffron has renewed it: try again.",
+        AccessRenewed => "The sign-in was renewed just now, and nothing was done. Try again.",
         AccessNotRenewed => "The sign-in has run out, and Saffron couldn't renew it now. Try again later. Nothing was done.",
         AccessNotRead => "Saffron can't read the sign-in, as the keychain is locked or can't be used. Nothing was done.",
         WantsMoreAccess => "The site wants more access than the user gave it. They can sign in again on the Connections page. Nothing was done.",
