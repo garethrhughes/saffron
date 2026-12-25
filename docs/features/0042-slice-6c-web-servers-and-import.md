@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Planned, not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS); all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
+**Status:** Stream A built on a branch (2026-12-25), not yet reviewed; B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS); all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -25,8 +25,10 @@ tool's settings file that the user picks, and adds those they choose.
   as before. `args:`, `env:` and `project_folders:` beside `url:` are a mistake that the page names with its line. A file with only commands reads as today.
 - **AC-2** One canonical address is shown, digested, stored and contacted: the same string. It is absolute and https; http only when the host is `localhost`, in `127.0.0.0/8` or `::1`. Refused, each with
   a sentence that never repeats the address: a user name or password in it, a fragment, a control or hidden character, more than 2,048 characters, an IPv4 address in an odd form, `0.0.0.0`, an
-  IPv4 address inside IPv6, a trailing dot, and a query with a name that, percent-decoded, looks like it holds a key (`key`, `token`, `secret`, `pass`, `pwd`, `credential`, `auth`, `sig`, `code`,
-  `session`, as any part of it, in any case): a secret belongs in a header, in the keychain. Beside the field the page says that a key inside the path isn't recognised.
+  IPv4 address inside IPv6, a trailing dot, and a query with a name that, percent-decoded, looks like it holds a key: one of its words, split where no letter or digit is and where lower case meets upper, is
+  `key`, `apikey`, `token`, `secret`, `password`, `passwd`, `passphrase`, `pass`, `pwd`, `credential`, `credentials`, `auth`, `authorization`, `bearer`, `jwt`, `sig`, `signature`, `session`, `sessionid` or `sid`; or the name
+  without its separators has `apikey`, `accesskey`, `token`, `secret`, `password` or `credential` in it; or it is `code`, alone or beside `auth`. So `design`, `author`, `monkey` and `language_code` pass. A secret belongs in a header, in
+  the keychain. This is a help and not a wall. Beside the field the page says that a key inside the path isn't recognised.
 - **AC-3** A header's name is a token of HTTP, at most 64 characters, compared without case, once each, at most 16. Refused: `Host`, `Content-*`, `Accept*`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`,
   `Upgrade`, `Trailer`, `Expect`, `Via`, `Range`, `If-*`, `Cookie`, `Set-Cookie`, `Origin`, `Referer`, `User-Agent`, `Proxy-*`, `Sec-*`, `Alt-Svc`, `Forwarded`, `X-Forwarded-*`, `X-Real-IP`,
   `X-HTTP-Method-Override`, `X-Original-URL`, `X-Rewrite-URL`, `traceparent`, `tracestate`, `baggage`, `Mcp-*`, `Last-Event-ID`.
@@ -43,13 +45,14 @@ tool's settings file that the user picks, and adds those they choose.
 - **AC-7** The user's proxy settings count for https. AC-6's check is of the site's address, never the proxy's; with a proxy, an address typed as an IP is still checked, by its text, before anything is sent. A connection to this computer uses no proxy.
 - **AC-8** 6a's limits hold: 4 MB a message, as JSON or as an event, counted after unpacking; its times, calls at once, tools and pages. One answer also has a cap on all its bytes and events, so that small events can't go on
   for ever. A connect takes at most 10 s. The session's id has a length cap, is kept in memory only and is never logged.
-- **AC-9** One approved call leaves Saffron as at most one `tools/call` message, for both kinds of server. A result that asks for more input ends the call with a code and counts as one with no answer, as the server may have begun. A 401 or 403 is an answer (AC-12). Once a request was sent, a cut stream, a time limit, a 404 or a
-  5xx is a call with no answer, so the tool's next call asks. Only a failure before anything was sent is "not sent". A counting server proves it for a result that asks for input, with and without a state; a connection closed
-  before the answer, and in the middle of an event that had an id; a reused connection that had closed; a 404 with a session id; and a 5xx.
-- **AC-10** Only streamable http, set outright: no trying of SSE, no standalone GET stream, no reconnecting or resuming, no sign-in of the library's own, no session taken over, no headers given to the library, a neutral
-  name in place of the address, no logger, and always the constructor that takes Saffron's client. Each is proven against a scripted server, not taken from the library's documents.
+- **AC-9** One approved call leaves Saffron as at most one `tools/call` message, for both kinds of server. A result that asks for more input ends the call with a code and counts as one with no answer, as the server may have begun. A 401 or 403 is an answer (AC-12). A 400 that holds the protocol's own error is an answer too. Once a request was sent, a cut stream, a time limit,
+  any 3xx, any other 4xx and a 5xx is a call with no answer, so the tool's next call asks; a 429 says so in a sentence of its own. A redirect also ends the connection (AC-4). Only a failure before anything was sent is "not sent". A counting server proves it for a result that asks for input, with and without a state; a connection closed
+  before the answer, and in the middle of an event that had an id; a reused connection that had closed; a 404 with a session id; a 429; a 3xx; a 400 with and without the protocol's error; and a 5xx.
+- **AC-10** Only streamable http, over a transport of Saffron's own, as for local servers; the library is the client for the protocol and never makes a request itself. No trying of SSE, no standalone GET stream, no reconnecting or
+  resuming, no sign-in, no session taken over; the library is given no header, no session's id, a neutral name in place of the address, and no logger. Connecting takes two to four POSTs: the newest version's question, and the older
+  handshake when that is refused. Each is proven against a scripted server, not taken from the library's documents.
 - **AC-11** The server learns the key, what is sent to it, the tool's name, the user's IP address, the time, and the name Saffron. The protocol's version field holds a fixed word that isn't Saffron's version. No system or machine name, project, thread or user name is sent by Saffron itself. No
-  input ever goes into a header, whatever a tool's schema asks, held by a test.
+  input ever goes into a header, whatever a tool's schema asks, held by a test. `Mcp-Method` and `Mcp-Name` are sent only with a version of the protocol that asks for them (2026-07-28 on); a site's or a proxy's logs can then have the tool's name.
 - **AC-12** 401 and 403 have codes of their own: wants a key, wants a browser sign-in (when the answer says so), or refused the key. Nothing in such an answer is followed or fetched in this part.
 
 **When it is contacted**
@@ -59,7 +62,7 @@ tool's settings file that the user picks, and adds those they choose.
 
 **Keys and the address**
 - **AC-15** A value belongs to what it was entered for. The digest of how a connection is run takes its kind, the whole address and the headers' names, in a form that can never equal a command's. Each kept value records its kind and, for
-  a web server, its scheme, host and port; those kept before this part count as a command's. The engine, not the page, refuses to read, follow or use again a value for another kind or place. A command's digest stays exactly as it is today, held by a test on a fixed one. If only the path or query of the user's
+  a web server, its whole address, as the page has to show the old one; those kept before this part count as a command's. The engine, not the page, refuses to read, follow or use again a value for another kind or place. A command's digest stays exactly as it is today, held by a test on a fixed one. If only the path or query of the user's
   own changes, the page shows the old and the new address whole before "Use the kept values". In a project's file no kept value is offered after any change of the address.
 - **AC-16** For `Authorization`, the value is trimmed; a pasted `Authorization:` line and a `Bearer` already there are recognised; one with no space in it is kept as `Bearer` and the value. The page says which form will be sent, without the value.
 - **AC-17** A connection over http has no `headers:`, in any file. The message says that a local program that needs a key can be added as a command. Beside an http address the page says that whatever listens on that port gets the calls.
@@ -113,6 +116,12 @@ tool's settings file that the user picks, and adds those they choose.
 - With a proxy, the proxy resolves the name, so AC-6 can't be checked.
 - A server that insists on inputs being copied into headers may refuse the call (AC-11).
 - Saffron can't tell who runs a site, or that it changed hands.
+- When Saffron crashes, a session isn't closed at the server; the server ends it by its own rules.
+- When a project's file changes while a request is on its way, the request is cut off, but what has left can't be taken back.
+- A site that closed a kept connection just as a call was sent on it counts as one that didn't answer, so the next call of that tool asks, though the call may not have arrived.
+- A site that wants a browser sign-in and doesn't say so looks like one that wants a key.
+- Saffron asks for no packed answers, and refuses one that comes packed. It speaks HTTP/1.1 only.
+- Whether a query holds a key is told by its name alone (AC-2).
 
 ## Where it goes
 
@@ -130,6 +139,19 @@ tool's settings file that the user picks, and adds those they choose.
 
 Tests run against a server in the test process, on 127.0.0.1, with http and with https and a certificate of the test's own. The handler takes its name lookup, its dialling and extra trusted roots through an internal constructor only tests can reach; what the app composes passes none of them, held by a test. Another test, with the app's own
 settings, shows that a certificate the system doesn't trust is refused. No test contacts a real server. The proof with context7 is the owner's, live.
+
+## As built, stream A
+
+- **Rules** (`Saffron.Core/Connections` and `Saffron.Contracts/Connections`, for import to share): `WebAddress` reads an address into the one canonical text or a fault with a sentence; `WebPlaces` says where one may lead; `ConnectionHeaderNames`
+  and `HeaderValue` hold AC-3, AC-5 and AC-16. Refused beside AC-3's names: `Allow`, `Expires`, `Last-Modified`, `X-HTTP-Method` and `X-Method-Override`.
+- **The transport** (`WebTransport`): one message is one POST and its answer is that POST's. `EventReader` reads events by the standard, with its limits. `RequestLedger`, which both transports share, lets a call leave once; an answer that comes
+  before its request was written is passed over. A body can be written once (`OnceContent`), whatever .NET does with a kept connection.
+- **The way out** (`WebGate`): one for each connection; the exact address, POST and DELETE; the keys are added there to a copy of the request. A proxy is decided once; socks4 is not used, as the name would be looked up here, unchecked.
+- **Limits:** 16 MB and 12,000 events for one answer, 32 KB of headers, 512 characters for a session's id, 10 s to connect, 15 s that an unused connection is kept.
+- **The older handshake:** any refusal of the newest question but a redirect, 401, 403 or 429 is taken for a server that knows only the older one, not just 400 and 404.
+- **Nothing was sent** is said only when nothing of the message had left; such a call isn't one that may have taken effect. 401 and 403 are answers, and a listing refused with one ends the session, so the next offer starts anew.
+- **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can't give the older value to the new address.
+- A project's file may name an address on this computer, as AC-2 and AC-19 have it.
 
 ## Privacy screening
 
