@@ -98,6 +98,24 @@ public sealed class ConnectionImportViewTests : IDisposable
         _ui.Run(() => labels.All(label => label.TextType == TextType.Text && label.LineBreakMode == LineBreakMode.CharacterWrap && label.StyleClass?.Contains("no-hyphens") == true)).ShouldBeTrue();
     }
 
+    /// <summary>AC-36: a mark is a part of the page with a button of its own, and shows what it hides in itself.</summary>
+    [Fact]
+    public async Task A_mark_is_a_box_with_a_button_and_never_a_text_of_the_line()
+    {
+        await OpenAsync();
+
+        ImportMarkView[] marks = Shown<ImportMarkView>();
+        _ui.Run(() => marks.Select(mark => ((IVisualTreeElement)mark).GetVisualTreeDescendants().OfType<ContentButton>().Any(IsShown)).ToArray())
+            .ShouldBe([true, true, true, true, false], "the last is of an address that can't be used");
+        _import.Hidden[(1, ImportFormKind.AsWritten, 0)] = "made-up";
+        ContentButton show = _ui.Run(() => ((IVisualTreeElement)marks[0]).GetVisualTreeDescendants().OfType<ContentButton>().Single());
+
+        _ui.Post(() => show.Command!.Execute(null));
+
+        _ui.Run(() => ((IVisualTreeElement)marks[0]).GetVisualTreeDescendants().OfType<Label>().Where(IsShown).Select(label => label.Text).ToArray()).ShouldBe(["made-up", ConnectionSentences.HideIt]);
+        _ui.Run(() => IsShown(show)).ShouldBeTrue("the keyboard is still on it");
+    }
+
     [Fact]
     public async Task The_keyboard_begins_at_the_top_and_goes_to_what_is_missing()
     {

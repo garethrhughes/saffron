@@ -35,7 +35,9 @@
                         <DataTemplate x:DataType="s:ImportLinePart">
                             <Grid>
                                 <Label Text="{Binding Text}" IsVisible="{Binding IsText}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
-                                <s:ImportMarkView IsVisible="{Binding IsMark}" BindingContext="{Binding Mark}" />
+                                <Grid IsVisible="{Binding IsMark}">
+                                    <s:ImportMarkView BindingContext="{Binding Mark}" />
+                                </Grid>
                             </Grid>
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>

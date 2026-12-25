@@ -27,6 +27,9 @@ public sealed class FakeConnectionImport : IConnectionImport
     /// <summary>What reading waits for, in place of <see cref="Next"/> at once.</summary>
     public Func<Task<ConnectionImportRead>>? Reading { get; set; }
 
+    /// <summary>The same, told when the page wants it no more.</summary>
+    public Func<CancellationToken, Task<ConnectionImportRead>>? ReadingUntil { get; set; }
+
     /// <summary>Done when a file was asked for.</summary>
     public Task Asked => _asked.Task;
 
@@ -51,7 +54,7 @@ public sealed class FakeConnectionImport : IConnectionImport
     {
         Did($"read {path}");
         _asked.TrySetResult();
-        ConnectionImportRead read = Reading is { } reading ? await reading() : Next;
+        ConnectionImportRead read = ReadingUntil is { } until ? await until(cancellationToken) : Reading is { } reading ? await reading() : Next;
         _open = read.Import;
         return read;
     }

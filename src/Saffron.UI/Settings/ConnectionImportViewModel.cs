@@ -514,6 +514,14 @@ public sealed partial class ConnectionImportRow : ObservableObject
             yield return Word(ConnectionQuestionLines.LabelOf(at), form.Command[at], kind, isCut);
         }
 
+        if (form.Command.Count > 0 && form.Refused is null)
+        {
+            foreach (QuestionLine line in ConnectionQuestionLines.OfTheCode(form.Code ?? new ConnectionCode(), ConnectionSentences.ImportFetchesThis, ConnectionSentences.ImportFetchesUnknown, ConnectionSentences.ImportFixedVersion))
+            {
+                yield return line;
+            }
+        }
+
         if (form.Address is { } address)
         {
             yield return Word(ConnectionSentences.AddressLabel, address, kind, isCut);

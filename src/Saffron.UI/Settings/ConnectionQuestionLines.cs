@@ -166,10 +166,26 @@ internal static class ConnectionQuestionLines
             yield return Note(ConnectionSentences.NotFound);
         }
 
-        ConnectionCode code = proposed.Code;
+        foreach (QuestionLine line in OfTheCode(proposed.Code, ConnectionSentences.FetchesThis, ConnectionSentences.FetchesUnknown, ConnectionSentences.FixedVersion))
+        {
+            yield return line;
+        }
+
+        foreach (QuestionLine line in OfTheLetters(proposed, LabelOf))
+        {
+            yield return line;
+        }
+    }
+
+    /// <summary>What a command runs. That a version is fixed never stands alone: it isn't a word for its being safe (feature 0042, AC-47).</summary>
+    /// <param name="known">Said over the packages it fetches, when no version is fixed.</param>
+    /// <param name="unknown">Said when Saffron can't tell what is fetched.</param>
+    /// <param name="isFixed">Said of the one package whose version is.</param>
+    internal static IEnumerable<QuestionLine> OfTheCode(ConnectionCode code, string known, string unknown, Func<string, string> isFixed)
+    {
         if (code.Fetches)
         {
-            yield return Warning(code.Packages.Count == 0 ? ConnectionSentences.FetchesUnknown : code.IsFixed ? ConnectionSentences.FetchesFixed : ConnectionSentences.FetchesThis);
+            yield return Warning(code.Packages.Count == 0 ? unknown : code.IsFixed ? ConnectionSentences.FetchesFixed : known);
             foreach (string package in code.Packages)
             {
                 yield return new QuestionLine(QuestionLineKind.Word, package) { Label = ConnectionSentences.PackageLabel };
@@ -177,7 +193,7 @@ internal static class ConnectionQuestionLines
 
             if (code is { IsFixed: true, Packages: [string one] })
             {
-                yield return Warning(ConnectionSentences.FixedVersion(one));
+                yield return Warning(isFixed(one));
             }
         }
 
@@ -190,11 +206,6 @@ internal static class ConnectionQuestionLines
         if (code.CannotTell || code is { Fetches: false, HasCode: false })
         {
             yield return Warning(ConnectionSentences.CannotTell);
-        }
-
-        foreach (QuestionLine line in OfTheLetters(proposed, LabelOf))
-        {
-            yield return line;
         }
     }
 

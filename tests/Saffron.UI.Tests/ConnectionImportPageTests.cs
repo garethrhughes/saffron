@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Input;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
@@ -115,7 +116,7 @@ public sealed class ConnectionImportPageTests : IDisposable
     {
         await OpenAsync();
 
-        Words(Fixtures.ImportProgram).ShouldBe([("Command", "npx"), ("1", "-y"), ("2", "@orchard/tasks@1.4.2"), ("Value", "TASKS_TOKEN"), ("Value", "TASKS_HOME"), ("Value", "TASKS_NOTE")]);
+        Words(Fixtures.ImportProgram).ShouldBe([("Command", "npx"), ("1", "-y"), ("2", "@orchard/tasks@1.4.2"), ("Package", "@orchard/tasks@1.4.2"), ("Value", "TASKS_TOKEN"), ("Value", "TASKS_HOME"), ("Value", "TASKS_NOTE")]);
         _ui.Run(() => Row(Fixtures.ImportProgram).Lines.Where(line => line.Label == "Value").Select(line => line.Tag).ToArray())
             .ShouldBe([ConnectionSentences.FromTheFile, ConnectionSentences.NeededStill, ConnectionSentences.UnusableValue]);
         Texts(Fixtures.ImportProgram, QuestionLineKind.Note).ShouldBe(["Left out, as it doesn't count here: cwd, alwaysAllow and disabled."]);
@@ -144,25 +145,118 @@ public sealed class ConnectionImportPageTests : IDisposable
             _ui.Run(() => row.IsChosen).ShouldBeFalse();
         }
 
-        Words(Fixtures.ImportRefusedAddress).ShouldBe([("Address", "https://weather.example.com/mcp?api_key=" + ConnectionSentences.HiddenMark)]);
+        ConnectionImportRow address = Row(Fixtures.ImportRefusedAddress);
+        QuestionLine line = _ui.Run(() => address.Lines.Single());
+        (line.Kind, line.Label, line.Parts[0].Text).ShouldBe((QuestionLineKind.Marked, "Address", "https://weather.example.com/mcp?api_key="));
+        ConnectionImportMark mark = line.Parts[1].Mark!;
+        mark.CanShow.ShouldBeFalse();
+        Press(mark.ToggleCommand);
+        _ui.Run(() => mark.Revealed).ShouldBeNull();
+        _import.Calls.ShouldNotContain(call => call.StartsWith("show", StringComparison.Ordinal));
     }
 
+    /// <summary>AC-36, AC-40.</summary>
     [Fact]
-    public async Task What_looks_like_a_key_is_shown_on_a_press_and_hidden_on_another()
+    public async Task What_can_be_a_key_is_shown_on_a_press_and_hidden_on_another()
     {
         await OpenAsync();
         ConnectionImportRow row = Row(Fixtures.ImportMovableKey);
         ConnectionImportMark mark = _ui.Run(() => row.Marks.Single());
-        Words(Fixtures.ImportMovableKey)[5].ShouldBe(("5", "STORE_KEY=" + ConnectionSentences.HiddenMark));
+        QuestionLine line = _ui.Run(() => row.Lines.Single(each => each.Kind == QuestionLineKind.Marked));
+        line.Label.ShouldBe("5");
+        line.Parts.Select(part => part.Text).ShouldBe(["STORE_KEY=", null]);
+        line.Parts[1].Mark.ShouldBe(mark, "the one the keychain is offered for");
+        mark.Text.ShouldBe("STORE_KEY can have a key in it.");
         mark.ShowName.ShouldBe("Show what is hidden in STORE_KEY of store");
 
         Press(mark.ToggleCommand);
-        Words(Fixtures.ImportMovableKey)[5].ShouldBe(("5", "STORE_KEY=" + Key));
+        _ui.Run(() => (mark.Revealed, mark.IsShown, mark.ShowText)).ShouldBe((Key, true, ConnectionSentences.HideIt));
+        _ui.Run(() => row.Lines.Single(each => each.Kind == QuestionLineKind.Marked)).ShouldBeSameAs(line, "the keyboard stays where it is");
         _import.Calls[^1].ShouldBe("show 1 AsWritten 0");
         mark.ShowName.ShouldBe("Hide what is shown in STORE_KEY of store");
 
         Press(mark.ToggleCommand);
-        Words(Fixtures.ImportMovableKey)[5].ShouldBe(("5", "STORE_KEY=" + ConnectionSentences.HiddenMark));
+        _ui.Run(() => (mark.Revealed, mark.IsShown)).ShouldBe((null, false));
+    }
+
+    /// <summary>AC-36: text of the file that looks like a mark is a text.</summary>
+    [Fact]
+    public async Task Text_that_looks_like_a_mark_is_text()
+    {
+        const string Fake = "hidden  Show \u2022\u2022\u2022\u2022";
+        ImportForm form = new() { Command = [new ImportText([new ImportPiece("/bin/x")]), new ImportText([new ImportPiece(Fake)])] };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "x", "x", form)] });
+
+        _ui.Run(() => List.Rows[0].Lines[1]).ShouldSatisfyAllConditions(line => line.Kind.ShouldBe(QuestionLineKind.Word), line => line.Text.ShouldBe(Fake), line => line.Parts.ShouldBeEmpty());
+    }
+
+    /// <summary>AC-36: what isn't there says so.</summary>
+    [Fact]
+    public async Task What_is_not_all_there_says_so()
+    {
+        string longText = new string('a', ConnectionImportRow.RefusedCharacters - 1) + "\U0001F600" + "rest";
+        ImportForm refused = new() { Refused = "No.", Command = [new ImportText([new ImportPiece(longText)])], Values = [new ImportValue("A", ImportValueSource.File)], MoreValues = 3 };
+        ImportForm whole = new() { Command = [new ImportText([new ImportPiece(longText)])] };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "x", "x", refused) { LeftOut = ["cwd", "env"], MoreLeftOut = 1200 }, new ImportRow(1, "y", "y", whole)] });
+
+        QuestionLine cut = _ui.Run(() => List.Rows[0].Lines[0]);
+        (cut.Text, cut.Tag).ShouldBe((new string('a', ConnectionImportRow.RefusedCharacters - 1), ConnectionSentences.CutAfter(ConnectionImportRow.RefusedCharacters)));
+        _ui.Run(() => List.Rows[0].Lines.Where(line => line.Kind == QuestionLineKind.Note).Select(line => line.Text).ToArray())
+            .ShouldBe([ConnectionSentences.MoreValues(3), ConnectionSentences.LeftOutText(["cwd", "env"], 1200)]);
+        ConnectionSentences.LeftOutText(["cwd", "env"], 1200).ShouldEndWith("cwd, env and 1,200 more.");
+        QuestionLine all = _ui.Run(() => List.Rows[1].Lines[0]);
+        (all.Text, all.Tag).ShouldBe((longText, string.Empty));
+    }
+
+    /// <summary>AC-37: whose value goes to the site, in which header.</summary>
+    [Fact]
+    public async Task A_header_names_what_it_is_filled_from()
+    {
+        await OpenAsync();
+
+        QuestionLine[] lines = _ui.Run(() => Row(Fixtures.ImportRemoteOnly).Lines.ToArray());
+        int header = Array.FindIndex(lines, line => line.Label == "Header");
+        (lines[header].Text, lines[header].Tag).ShouldBe(("Authorization", ConnectionSentences.NeededStill));
+        (lines[header + 1].Label, lines[header + 1].Text, lines[header + 1].Tag).ShouldBe(("From", "CALENDAR_TOKEN", ConnectionSentences.SentInThisHeader));
+        lines.ShouldContain(line => line.Label == "Site" && line.Text == "calendar.example.com");
+    }
+
+    /// <summary>AC-47: which package, whether its version is fixed, that it can change all the same, and code in the command itself.</summary>
+    [Fact]
+    public async Task A_command_that_fetches_or_holds_code_says_so()
+    {
+        string[] Of(ConnectionCode? code, string? refused = null)
+        {
+            ImportForm form = new() { Refused = refused, Command = [new ImportText([new ImportPiece("run")])], Code = code };
+            _import.Next = new ConnectionImportRead(Fixtures.ImportList with { Rows = [new ImportRow(0, "x", "x", form)] });
+            return _ui.Run(() => new ConnectionImportViewModel(_page, _import.Next.Import!).Rows[0].Lines.Skip(1).Select(line => line.Text).ToArray());
+        }
+
+        await OpenAsync();
+        Of(new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["a"] }).ShouldBe([ConnectionSentences.ImportFetchesThis, "a"]);
+        Of(new ConnectionCode { CannotTell = false, Fetches = true }).ShouldBe([ConnectionSentences.ImportFetchesUnknown]);
+        string[] isFixed = Of(new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["a@1.0.0"], IsFixed = true });
+        isFixed.ShouldBe([ConnectionSentences.FetchesFixed, "a@1.0.0", ConnectionSentences.ImportFixedVersion("a@1.0.0")]);
+        isFixed[2].ShouldContain("can still change");
+        isFixed[2].ShouldContain("doesn't mean that it is safe");
+        Of(new ConnectionCode { CannotTell = false, HasCode = true }).ShouldBe([ConnectionSentences.HasCode]);
+        Of(new ConnectionCode { HasCode = true, Fetches = true }).ShouldBe([ConnectionSentences.ImportFetchesUnknown, ConnectionSentences.HasCode, ConnectionSentences.CannotTell]);
+        Of(null).ShouldBe([ConnectionSentences.CannotTell], "silence would look like a word for it");
+        Of(null, "No.").ShouldBeEmpty();
+    }
+
+    /// <summary>AC-38: what was agreed to was agreed to of another command.</summary>
+    [Fact]
+    public async Task Moving_a_key_takes_back_as_it_is()
+    {
+        await OpenAsync();
+        ConnectionImportRow row = Row(Fixtures.ImportMovableKey);
+        ConnectionImportMark mark = _ui.Run(() => row.Marks.Single());
+        Press(row.AsItIsCommand);
+        Press(mark.MoveCommand);
+        Press(mark.MoveCommand);
+
+        _ui.Run(() => (mark.IsMoved, row.OffersAsItIs, row.IsAsItIs)).ShouldBe((false, true, false));
     }
 
     // --- choosing
@@ -186,7 +280,9 @@ public sealed class ConnectionImportPageTests : IDisposable
         _settings.Publish(after with { Groups = [after.Groups[0] with { Version = "v0+" }] });
         await _ui.Until(() => _page.Detail?.Name == "my-tasks");
         _focus[^1].ShouldBe((ConnectionsFocus.ImportButton, null));
-        _said.ShouldContain("2 connections were added. Nothing was started or contacted. One still needs values.");
+        const string Done = "2 connections were added. Nothing was started or contacted. You still have to enter values for my-tasks (TASKS_HOME and TASKS_NOTE).";
+        _said.ShouldContain(Done);
+        _ui.Run(() => (_page.ImportDone, _page.HasNotices)).ShouldBe((Done, true));
     }
 
     [Fact]
@@ -305,21 +401,25 @@ public sealed class ConnectionImportPageTests : IDisposable
         _ui.Run(() => row.Problem).ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Values_that_were_not_kept_are_said_and_the_connection_is_there()
+    /// <summary>AC-44: the keychain's no and the database's are two things.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Values_that_were_not_kept_are_said_and_the_connection_is_there(bool isDatabase)
     {
         await OpenAsync();
         _import.Answer = _ => Task.FromResult(new ConnectionImportResult(ConnectionChange.Done with { Version = "v1" })
         {
             Added = [new ImportedConnection(0, ConnectionRef.User("tasks"), ["TASKS_HOME", "TASKS_NOTE", "TASKS_TOKEN"])],
-            Keychain = SecretStoreProblem.Locked,
+            Keychain = isDatabase ? SecretStoreProblem.None : SecretStoreProblem.Locked,
+            IsDatabaseStopped = isDatabase,
         });
         Press(Row(Fixtures.ImportProgram).ChooseCommand);
 
         await PressAsync(List.AddCommand);
 
-        _ui.Run(() => (_page.Import, _page.Problem)).ShouldBe((null, ConnectionSentences.ImportedWithoutValues));
-        _said.ShouldContain("1 connection was added. Nothing was started or contacted. It still needs values.");
+        _ui.Run(() => (_page.Import, _page.Problem)).ShouldBe((null, isDatabase ? ConnectionSentences.ImportedWithoutDatabase : ConnectionSentences.ImportedWithoutValues));
+        _said.ShouldContain("1 connection was added. Nothing was started or contacted. You still have to enter values for tasks (TASKS_HOME, TASKS_NOTE and TASKS_TOKEN).");
     }
 
     [Fact]
@@ -359,7 +459,7 @@ public sealed class ConnectionImportPageTests : IDisposable
         _settings.Publish(FakeConnectionSettings.State(new ConnectionRow(ConnectionRef.User("notes"), "/usr/bin/notes", [], ConnectionRunState.NotRunning)));
         Action[] ways =
         [
-            () => _page.Import!.CancelCommand.Execute(null), () => _page.Groups[0].Rows[0].SelectCommand.Execute(null), () => _page.OpenAddCommand.Execute(null), _page.Hide,
+            () => _page.Import!.CancelCommand.Execute(null), () => _keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape)).ShouldBeTrue(), () => _page.Groups[0].Rows[0].SelectCommand.Execute(null), () => _page.OpenAddCommand.Execute(null), _page.Hide,
         ];
         foreach (Action leave in ways)
         {
@@ -373,7 +473,8 @@ public sealed class ConnectionImportPageTests : IDisposable
             await _ui.Until(() => _page.Import is null);
             await _ui.RunAsync(() => _page.Closing);
             _import.IsOpen.ShouldBeFalse();
-            _ui.Run(() => row.Lines.Any(line => line.Text.Contains(Key, StringComparison.Ordinal))).ShouldBeFalse("nothing that was shown stays");
+            _ui.Run(() => (row.Marks[0].Revealed, mark.Revealed)).ShouldBe((null, null), "nothing that was shown stays");
+            _keyboard.Listening(new KeyChord(KeyModifiers.None, KeyNames.Escape)).ShouldBe(0);
         }
     }
 
@@ -394,6 +495,79 @@ public sealed class ConnectionImportPageTests : IDisposable
         _ui.Run(() => (_page.Import, _page.IsAdding)).ShouldBe((null, true));
         await _ui.RunAsync(() => _page.Closing);
         _import.IsOpen.ShouldBeFalse();
+    }
+
+    /// <summary>AC-41: the reading itself ends, on every way out of the page's import.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Leaving_stops_a_reading_quietly(bool hides)
+    {
+        CancellationToken given = default;
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _import.ReadingUntil = async token =>
+        {
+            given = token;
+            await using CancellationTokenRegistration end = token.Register(ended.SetResult);
+            await ended.Task;
+            throw new OperationCanceledException(token);
+        };
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsRead);
+        Task opening = PressAsync(_page.OpenImportCommand);
+        await _import.Asked;
+
+        _ui.Post(hides ? _page.Hide : () => _page.OpenAddCommand.Execute(null));
+
+        await opening;
+        given.IsCancellationRequested.ShouldBeTrue();
+        _ui.Run(() => (_page.Import, _page.Problem)).ShouldBe((null, string.Empty));
+    }
+
+    /// <summary>AC-42: another change came first. Nothing is tried again by itself; the user's next press is of what is there now.</summary>
+    [Fact]
+    public async Task A_file_that_changed_meanwhile_waits_for_another_press()
+    {
+        await OpenAsync();
+        _import.Answer = _ => Task.FromResult(new ConnectionImportResult(new ConnectionChange(ConnectionChangeOutcome.FileChanged)));
+        Press(Row(Fixtures.ImportProgram).ChooseCommand);
+        await PressAsync(List.AddCommand);
+
+        _import.Calls.Count(call => call.StartsWith("add", StringComparison.Ordinal)).ShouldBe(1);
+        _ui.Run(() => (_page.HasProblem, Row(Fixtures.ImportProgram).IsChosen)).ShouldBe((true, true));
+
+        ConnectionsState now = FakeConnectionSettings.State();
+        _settings.Publish(now with { Groups = [now.Groups[0] with { Version = "v9" }] });
+        await _ui.Until(() => _page.See().Version == "v9");
+        _import.Answer = null;
+        await PressAsync(List.AddCommand);
+
+        _import.Calls.ShouldContain("add v9: tasks");
+        _ui.Run(() => _page.Import).ShouldBeNull();
+    }
+
+    /// <summary>AC-43: said before anything is chosen.</summary>
+    [Fact]
+    public async Task How_many_there_is_room_for_is_said_from_the_start()
+    {
+        await OpenAsync(Fixtures.ImportListTooLong);
+
+        _ui.Run(() => List.Room).ShouldBe("Your connections file has room for 2 more connections.");
+    }
+
+    /// <summary>AC-43: long lines are drawn a part at a time too, and can't be chosen before.</summary>
+    [Fact]
+    public async Task Long_arguments_are_drawn_a_part_at_a_time()
+    {
+        string argument = new('a', ConnectionImportRow.CharactersShown / 2);
+        ImportForm form = new() { Command = [.. Enumerable.Range(0, 5).Select(_ => new ImportText([new ImportPiece(argument)]))], Code = new ConnectionCode() };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "long", "long", form)] });
+        ConnectionImportRow row = _ui.Run(() => List.Rows[0]);
+
+        _ui.Run(() => (row.Lines.Count, row.HasMore, row.CanChoose)).ShouldBe((2, true, false));
+        Press(row.ShowRestCommand);
+        await _ui.Until(() => row.CanChoose);
+        _ui.Run(() => (row.Lines.Count, row.HasMore)).ShouldBe((6, false));
     }
 
     [Fact]
@@ -420,9 +594,9 @@ public sealed class ConnectionImportPageTests : IDisposable
         _ui.Post(() => row.ChooseCommand.CanExecuteChanged += (_, _) => could.Add((row.CanChoose, row.Lines.Count)));
         Press(row.ShowRestCommand);
 
-        await _ui.Until(() => row.Lines.Count == 200);
+        await _ui.Until(() => row.Lines.Count == 201);
         _ui.Run(() => (row.HasMore, row.CanChoose)).ShouldBe((false, true));
-        could.ShouldBe([(true, 200)]);
+        could.ShouldBe([(true, 201)]);
     }
 
     [Fact]

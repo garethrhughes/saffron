@@ -344,6 +344,12 @@ public static class ConnectionSentences
 
     public static string RoomFor(int room, int chosen) => string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more, and {chosen:N0} are chosen.");
 
+    // AC-47: as the question about a project's file, in which "this file stays the same" is of that file.
+    public const string ImportFetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later, and Saffron wouldn't ask you.";
+    public const string ImportFetchesUnknown = "It fetches code from the network when it starts, and runs it. Saffron can't tell what is fetched. That can change later, and Saffron wouldn't ask you.";
+
+    public static string ImportFixedVersion(string package) => $"{FixedVersion(package)} Saffron wouldn't ask you then, and a fixed version doesn't mean that it is safe.";
+
     public static string LeftOutText(IReadOnlyList<string> settings, int more) =>
         $"Left out, as it doesn't count here: {(more == 0 ? Together(settings) : string.Join(", ", settings) + string.Create(CultureInfo.CurrentCulture, $" and {more:N0} more"))}.";
 
