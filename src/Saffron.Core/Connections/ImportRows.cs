@@ -105,11 +105,19 @@ internal static partial class ImportRows
         {
             Refused = refused,
             Command = texts,
+            Code = refused is null ? CodeOf(command, arguments) : null,
             Values = [.. environment.Take(MostNames).Select(value => new ImportValue(NameOf(value.Name), SourceOf(meant, value.Value)))],
             MoreValues = Math.Max(0, environment.Count - MostNames),
             Keys = refused is null ? [.. keys.Select((key, mark) => KeyOf(key, mark, meant, keys))] : [],
         };
         return new ImportCandidate(form, refused is null ? meant : null, Given(meant, environment), hidden, keys);
+    }
+
+    /// <summary>By the rules of the question about a project's file, with no key in what it names.</summary>
+    private static ConnectionCode CodeOf(string command, IReadOnlyList<string> arguments)
+    {
+        ConnectionCode code = CommandCode.Of(command, arguments);
+        return code with { Packages = [.. code.Packages.Select(package => ServerText.OnOneLine(WithoutKeys(package)))] };
     }
 
     private static string? WhyNotProgram(ImportedServer server) =>
@@ -327,23 +335,19 @@ internal static partial class ImportRows
     }
 
     /// <summary>A name for the page: what looks like a key in it is left out, before it is cut, as half a key looks like none.</summary>
-    private static string NameOf(string name)
-    {
-        IReadOnlyList<FoundKey> keys = ImportKeys.In(name);
-        if (keys.Count == 0)
-        {
-            return Cut(name);
-        }
+    private static string NameOf(string name) => Cut(WithoutKeys(name));
 
+    private static string WithoutKeys(string text)
+    {
         StringBuilder left = new();
         int at = 0;
-        foreach (FoundKey key in keys)
+        foreach (FoundKey key in ImportKeys.In(text))
         {
-            left.Append(name, at, key.Start - at).Append('…');
+            left.Append(text, at, key.Start - at).Append('…');
             at = key.End;
         }
 
-        return Cut(left.Append(name, at, name.Length - at).ToString());
+        return at == 0 && left.Length == 0 ? text : left.Append(text, at, text.Length - at).ToString();
     }
 
     private static string Cut(string name) => ServerText.OnOneLine(name.Length <= LongestName ? name : name[..LongestName] + "…");

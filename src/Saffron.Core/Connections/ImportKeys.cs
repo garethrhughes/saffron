@@ -27,6 +27,9 @@ internal static partial class ImportKeys
     /// <summary>Where a value in an address's query ends when the address is in a line with other words.</summary>
     private static readonly SearchValues<char> EndsInLine = SearchValues.Create("& \t\r\n\"'");
 
+    /// <summary>Where a value of JSON that is no text, list or set ends.</summary>
+    private static readonly SearchValues<char> EndsOfWord = SearchValues.Create(" \t\r\n,:{}[]\"'\\");
+
     private static readonly SearchValues<char> Quotes = SearchValues.Create(" \t\r\n\"'");
 
     private static readonly SearchValues<char> EndsOfPath = SearchValues.Create("?# \t\r\n\"'");
@@ -52,14 +55,14 @@ internal static partial class ImportKeys
 
         // Where one such setting ends can't be told, so all of the argument goes.
         found.AddRange(CommandSettings.FurtherOn(command, arguments).Select(mention => new FoundKey(mention.Place, 0, arguments[mention.Place].Length, null)));
-        return Apart(found);
+        return Apart(found, arguments);
     }
 
     /// <summary>In one text by itself, such as a command or a name.</summary>
     public static IReadOnlyList<FoundKey> In(string text) => InArguments(string.Empty, [text]);
 
     /// <summary>In an address Saffron can use, which has neither a user name nor a key's name in its query: what is left is a key by its shape, or by how its part of the path looks.</summary>
-    public static IReadOnlyList<FoundKey> InAddress(string address) => Apart([.. OfShape(address), .. InPath(address, Scheme().Match(address).Length)]);
+    public static IReadOnlyList<FoundKey> InAddress(string address) => Apart([.. OfShape(address), .. InPath(address, Scheme().Match(address).Length)], [address]);
 
     /// <summary>In one it can't use, whatever is wrong with it: all before the last <c>@</c>, and all from the first value of a key's name on, as nobody can say where it ends.</summary>
     public static IReadOnlyList<FoundKey> InRefusedAddress(string address)
@@ -82,7 +85,7 @@ internal static partial class ImportKeys
             found.Add(new FoundKey(0, first.Index + first.Length, address.Length, first.Groups["name"].Value));
         }
 
-        return Apart(found);
+        return Apart(found, [address]);
     }
 
     /// <summary>What an argument is by the one before it: <c>--api-key X</c>, <c>--header "Name: X"</c>, <c>--user me:X</c>, <c>bearer X</c>.</summary>
@@ -194,7 +197,7 @@ internal static partial class ImportKeys
             }
         }
 
-        found.AddRange(QuotedNameBeforeValue().Matches(text).Where(match => IsKeyOf(match.Groups["name"].Value, match.Groups["value"].Value)).Select(match => Of(match.Groups["value"], match.Groups["name"].Value)));
+        found.AddRange(InJson(text));
 
         // A name and a colon, as a header's line is written.
         (int after, string? named) = AfterColon(text, 0);
@@ -232,6 +235,83 @@ internal static partial class ImportKeys
         }
 
         return found;
+    }
+
+    /// <summary>What has a key's name in JSON, or in what is written nearly as JSON, whatever kind of value it is; but not <c>true</c>, <c>false</c> or <c>null</c>, which say nothing.</summary>
+    private static IEnumerable<FoundKey> InJson(string text)
+    {
+        foreach (Match match in NameBeforeColon().Matches(text))
+        {
+            (int start, int end) = JsonValue(text, match.Index + match.Length);
+            if (end > start && WebAddress.IsKeysName(match.Groups["name"].Value) && text[start..end] is not ("true" or "false" or "null") and string value && IsKeyOf(match.Groups["name"].Value, value))
+            {
+                yield return new FoundKey(0, start, end, match.Groups["name"].Value);
+            }
+        }
+    }
+
+    /// <summary>The value that begins there: a text without its quotes, a list or a set with its brackets, or a word. One that isn't closed goes on to the end.</summary>
+    private static (int Start, int End) JsonValue(string text, int start)
+    {
+        if (OpensText(text, start) is int slashes)
+        {
+            int first = start + slashes + 1;
+            int close = CloseOf(text, first, slashes);
+            return (first, close < 0 ? text.Length : close - slashes);
+        }
+
+        if (start == text.Length || text[start] is not ('[' or '{'))
+        {
+            int length = text.AsSpan(start).IndexOfAny(EndsOfWord);
+            return (start, length < 0 ? text.Length : start + length);
+        }
+
+        int depth = 0;
+        for (int at = start; at < text.Length; at++)
+        {
+            if (OpensText(text, at) is int before)
+            {
+                at = CloseOf(text, at + before + 1, before);
+                if (at < 0)
+                {
+                    break;
+                }
+            }
+            else if (text[at] is '[' or '{')
+            {
+                depth++;
+            }
+            else if (text[at] is ']' or '}' && --depth == 0)
+            {
+                return (start, at + 1);
+            }
+        }
+
+        return (start, text.Length);
+    }
+
+    /// <summary>How many backslashes stand before the quote a text begins with there, as it stands in another text; null when none begins.</summary>
+    private static int? OpensText(string text, int start) =>
+        text.AsSpan(start).IndexOfAnyExcept('\\') is >= 0 and int slashes && text[start + slashes] is '"' or '\'' ? slashes : null;
+
+    /// <summary>The quote that closes a text: as the one before <paramref name="start"/>, with as many backslashes before it. -1 for none.</summary>
+    private static int CloseOf(string text, int start, int slashes)
+    {
+        for (int at = text.IndexOf(text[start - 1], start); at >= 0; at = text.IndexOf(text[start - 1], at + 1))
+        {
+            int before = at;
+            while (before > start && text[before - 1] == '\\')
+            {
+                before--;
+            }
+
+            if (at - before == slashes)
+            {
+                return at;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Where a text begins past the white space and quotes in front of it.</summary>
@@ -285,8 +365,11 @@ internal static partial class ImportKeys
 
     private static FoundKey Of(Group found, string? name) => new(0, found.Index, found.Index + found.Length, name);
 
-    /// <summary>In order, with those that lie over each other made one. It is a setting when the first of them is: past a setting's value there is only a quote or a space in its argument.</summary>
-    private static List<FoundKey> Apart(IReadOnlyList<FoundKey> found)
+    /// <summary>
+    /// In order, with those that lie over each other made one. It is a setting when the first of them is, or when only quotes and white space stand before the
+    /// setting's value: past that there is only a quote or a space in its argument.
+    /// </summary>
+    private static List<FoundKey> Apart(IReadOnlyList<FoundKey> found, IReadOnlyList<string> texts)
     {
         List<FoundKey> apart = [];
         foreach (FoundKey key in found.Where(key => key.End > key.Start).OrderBy(key => key.Place).ThenBy(key => key.Start).ThenBy(key => key.Setting is null))
@@ -297,7 +380,8 @@ internal static partial class ImportKeys
                 continue;
             }
 
-            apart[^1] = last with { End = Math.Max(last.End, key.End), Name = last.Name ?? key.Name };
+            bool isSetting = last.Setting is null && key.Setting is not null && AfterQuotes(texts[key.Place], last.Start) >= key.Start;
+            apart[^1] = last with { End = Math.Max(last.End, key.End), Name = isSetting ? key.Name : last.Name ?? key.Name, Setting = isSetting ? key.Setting : last.Setting };
         }
 
         return apart;
@@ -318,11 +402,11 @@ internal static partial class ImportKeys
     [GeneratedRegex("""\G(?:(?:\\*"[^"]*(?:"|\z)|\\*'[^']*(?:'|\z))+\S*|\S+)""", RegexOptions.CultureInvariant)]
     private static partial Regex Word();
 
-    /// <summary>As JSON has it, also where its quotes have backslashes because it stands in another text.</summary>
+    /// <summary>As JSON has it, also where its quotes have backslashes because it stands in another text; or without quotes, after a brace or a comma.</summary>
     [GeneratedRegex(
-        """(?<!\\)(?<slashes>\\*)(?<quote>["'])(?<name>[^"'\\]{1,100})\k<slashes>\k<quote>\s*:\s*\k<slashes>\k<quote>(?<value>(?:(?!(?<!\\)\k<slashes>\k<quote>).)+)""",
-        RegexOptions.CultureInvariant | RegexOptions.Singleline)]
-    private static partial Regex QuotedNameBeforeValue();
+        """(?<!\\)(?<slashes>\\*)(?<quote>["'])(?<name>[^"'\\]{1,100})\k<slashes>\k<quote>\s*:\s*|[{,]\s*(?<name>[A-Za-z_$][A-Za-z0-9_$.-]*)\s*:\s*""",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex NameBeforeColon();
 
     /// <summary>A place another tool fills in, by its name and nothing else: no key, and the user is to see which.</summary>
     [GeneratedRegex("""\A\s*(?:Bearer\s+)?["']?\$\{[A-Za-z_][A-Za-z0-9_]*\}["']?\s*\z""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

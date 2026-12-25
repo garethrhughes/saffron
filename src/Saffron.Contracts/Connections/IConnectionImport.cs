@@ -88,6 +88,12 @@ public sealed record ImportForm
     /// <summary>For a program: the command, then each argument, all of them. Empty for a web server.</summary>
     public IReadOnlyList<ImportText> Command { get; init; } = [];
 
+    /// <summary>
+    /// What the command runs, as for a project's file (feature 0040, AC-19): the row says when it fetches a package, which, and whether its version is fixed. Null for a
+    /// web server and for a form that can't be used.
+    /// </summary>
+    public ConnectionCode? Code { get; init; }
+
     /// <summary>For a web server: its whole address, the canonical one when it can be used. Null for a program.</summary>
     public ImportText? Address { get; init; }
 

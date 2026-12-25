@@ -9,6 +9,7 @@ public static partial class Fixtures
     public static ImportRow ImportProgram { get; } = new(0, "Tasks", "tasks", new ImportForm
     {
         Command = Words("npx", "-y", "@orchard/tasks@1.4.2"),
+        Code = new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["@orchard/tasks@1.4.2"], IsFixed = true },
         Values = [new ImportValue("TASKS_TOKEN", ImportValueSource.File), new ImportValue("TASKS_HOME", ImportValueSource.Missing), new ImportValue("TASKS_NOTE", ImportValueSource.Unusable)],
     })
     {
@@ -18,6 +19,7 @@ public static partial class Fixtures
     /// <summary>A key in an argument that can move to the keychain.</summary>
     public static ImportRow ImportMovableKey { get; } = new(1, "store", "store-2", new ImportForm
     {
+        Code = new ConnectionCode { CannotTell = false, Fetches = true },
         Command = [.. Words("docker", "run", "-i", "--rm", "-e"), Marked("STORE_KEY=", 0), .. Words("orchard/store")],
         Keys = [new ImportKey(0, "STORE_KEY") { CanMove = true }],
     });
@@ -25,6 +27,7 @@ public static partial class Fixtures
     /// <summary>Two keys that can't: they can only be added as they are.</summary>
     public static ImportRow ImportFixedKeys { get; } = new(2, "search", "search", new ImportForm
     {
+        Code = new ConnectionCode(),
         Command = [.. Words("/opt/search/bin/server", "--api-key"), Marked(string.Empty, 0), Marked("postgres://", 1, "@db.example.com/search")],
         Keys = [new ImportKey(0, "--api-key"), new ImportKey(1, null)],
     });
@@ -40,6 +43,7 @@ public static partial class Fixtures
     public static ImportRow ImportRemote { get; } = new(4, "calendar", "calendar", new ImportForm
     {
         Command = [.. Words("npx", "-y", "mcp-remote", "https://calendar.example.com/mcp", "--header"), Marked("Authorization: ", 0)],
+        Code = new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["mcp-remote"] },
         Keys = [new ImportKey(0, "Authorization")],
     })
     {
