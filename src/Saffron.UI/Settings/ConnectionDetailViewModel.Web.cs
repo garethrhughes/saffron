@@ -118,6 +118,7 @@ public sealed partial class ConnectionDetailViewModel
             if (seen.Runs(Row))
             {
                 Row = Row with { Web = web };
+                CloseEntryOfAnotherAddress();
             }
 
             if (untouched)

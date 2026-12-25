@@ -17,6 +17,8 @@ public sealed class ConnectionWebServerTests : IDisposable
     private const string Address = "https://docs.example.com/mcp";
     private const string Elsewhere = "https://docs.example.com/v2/mcp";
 
+    private const string Another = "https://elsewhere.example.org/mcp";
+
     private static readonly ConnectionRef Docs = ConnectionRef.User("docs");
 
     private readonly TestDispatcher _ui = new();
@@ -162,6 +164,101 @@ public sealed class ConnectionWebServerTests : IDisposable
         _settings.Calls.ShouldAllBe(call => !call.StartsWith("save", StringComparison.Ordinal));
         _settings.Saved.ShouldBeNull();
         _ui.Run(() => _page.Problem).ShouldStartWith(ConnectionSentences.FileChanged);
+    }
+
+    /// <summary>The user's own change is another address too: the text beside the field still says that the key goes to the one before (infosec F-1).</summary>
+    [Theory]
+    [InlineData("the change is answered first")]
+    [InlineData("the file's new state comes first")]
+    [InlineData("another address was typed since")]
+    public async Task A_key_being_entered_does_not_go_with_the_users_own_change_of_address(string what)
+    {
+        await ShowAsync(Row(values: new ConnectionValueRow("authorization", ConnectionValueState.Missing) { WrittenAs = "Authorization" }));
+        _ui.Post(() => Detail.AddressField.Text = Another);
+        (Task saving, TaskCompletionSource<ConnectionChange> held) = await SaveTheAddressAsync();
+        ConnectionValueEntry entry = TypeAKey();
+        if (what == "another address was typed since")
+        {
+            _ui.Post(() => Detail.AddressField.Text = Elsewhere);
+        }
+
+        _focus.Clear();
+        if (what == "the file's new state comes first")
+        {
+            _settings.PublishRow(Row(Another, values: new ConnectionValueRow("authorization", ConnectionValueState.Missing)));
+            await _ui.Until(() => _page.Detail!.Row.Web!.Address == Another);
+        }
+
+        held.SetResult(ConnectionChange.Done);
+        await saving;
+
+        _ui.Run(() => (Detail.IsEnteringValue, entry.ValueText, _page.Problem)).ShouldBe((false, string.Empty, ConnectionSentences.KeyEntryClosed));
+        await PressAsync(entry.SaveCommand);
+        _settings.Calls.ShouldAllBe(call => !call.StartsWith("save", StringComparison.Ordinal));
+        _settings.Saved.ShouldBeNull();
+        if (what == "another address was typed since")
+        {
+            _focus.ShouldBeEmpty("the user is typing in the address");
+            Detail.AddressField.Text.ShouldBe(Elsewhere);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_key_saved_while_the_users_new_address_is_on_its_way_is_not_kept_for_that(bool kept)
+    {
+        await ShowAsync(Row(values: new ConnectionValueRow("authorization", kept ? ConnectionValueState.ForAnotherCommand : ConnectionValueState.Missing) { WrittenAs = "Authorization", EnteredFor = kept ? Elsewhere : null }));
+        _ui.Post(() => Detail.AddressField.Text = Another);
+        (Task saving, TaskCompletionSource<ConnectionChange> held) = await SaveTheAddressAsync();
+        Task pressed = kept ? PressAsync(Detail.UseKeptValuesCommand) : PressAsync(TypeAKey().SaveCommand);
+
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await saving;
+        await pressed;
+
+        _settings.Calls.ShouldBe([$"address v0 docs {Another}"]);
+        _settings.Saved.ShouldBeNull();
+        _ui.Run(() => (Detail.IsEnteringValue, Detail.Row.Web!.Address)).ShouldBe((false, Another));
+        _ui.Run(() => _page.Problem).ShouldStartWith(ConnectionSentences.FileChanged);
+    }
+
+    /// <summary>A press that sends no key goes on for the address the user gave it.</summary>
+    [Fact]
+    public async Task Connecting_waits_for_the_users_new_address()
+    {
+        await ShowAsync();
+        _ui.Post(() => Detail.AddressField.Text = Another);
+        (Task saving, TaskCompletionSource<ConnectionChange> held) = await SaveTheAddressAsync();
+        Task pressed = PressAsync(Detail.StartCommand);
+
+        held.SetResult(ConnectionChange.Done with { Version = "v1" });
+        await saving;
+        await pressed;
+
+        _settings.Calls.ShouldBe([$"address v0 docs {Another}", "restart v1 docs ask"]);
+    }
+
+    /// <summary>The engine has been asked, and answers when the test says so.</summary>
+    private async Task<(Task Saving, TaskCompletionSource<ConnectionChange> Held)> SaveTheAddressAsync()
+    {
+        TaskCompletionSource<ConnectionChange> held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.Answer(() =>
+        {
+            asked.SetResult();
+            return held.Task;
+        });
+        Task saving = PressAsync(Detail.SaveAddressCommand);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        return (saving, held);
+    }
+
+    private ConnectionValueEntry TypeAKey()
+    {
+        Press(_ui.Run(() => Detail.Values[0]).EnterCommand);
+        _ui.Post(() => _page.Detail!.ValueEntry!.ValueText = Key);
+        return _ui.Run(() => _page.Detail!.ValueEntry!);
     }
 
     [Fact]

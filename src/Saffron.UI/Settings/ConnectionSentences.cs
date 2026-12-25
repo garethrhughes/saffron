@@ -16,7 +16,7 @@ public static class ConnectionSentences
     public const string AddConnection = "Add connection";
 
     /// <summary>The frame's footer, with the user's file named as it is shown.</summary>
-    public const string Footer = "Saved in ~/.saffron/connections.yml without secrets. Tokens stay in the system keychain. Other tools' MCP settings are read only on import.";
+    public const string Footer = "Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file. Other tools' MCP settings are read only on import.";
     public const string Servers = "MCP servers";
 
     // DQ-316: a connection's state, in words.
@@ -239,6 +239,10 @@ public static class ConnectionSentences
     public const string AddressMissing = "Enter an address first.";
     public const string AddressHere = "Put no key in it: the address is saved as plain text, and Saffron doesn't recognise a key in its path. A key goes under Keys.";
     public const string AddressChangeText = "It counts as another server then: Saffron's connection to it ends, and each tool on Allow asks once before that counts again. Its keys aren't sent there: at the same site they wait until you say so, and anywhere else you enter them again.";
+
+    /// <summary>By the user's own change of address: a key is entered for the one that was beside the field.</summary>
+    public const string KeyEntryClosed = "The address has changed, so the key you were entering wasn't saved. Enter it again if it is for the new address.";
+
     public const string AddressReplaced = "The address was changed in the file. This is how it is now.";
     public const string AddressUsed = "Saffron uses it in this form:";
     public const string OnThisComputer = "This address is on this computer. Whatever program listens on that port gets the calls.";

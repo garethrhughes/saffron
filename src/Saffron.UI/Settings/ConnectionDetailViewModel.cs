@@ -623,6 +623,18 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         _page.Announce(entry.Reach);
     }
 
+    /// <summary>A key is for the address that was there as it was asked for: with another, whoever changed it, what was typed goes, and that is said.</summary>
+    private void CloseEntryOfAnotherAddress()
+    {
+        if (ValueEntry is { } entry && entry.Web?.Address != Row.Web?.Address)
+        {
+            // The keyboard isn't moved: the user can be typing in the address.
+            entry.Clear();
+            ValueEntry = null;
+            _page.Say(ConnectionSentences.KeyEntryClosed);
+        }
+    }
+
     internal void CloseEntry(ConnectionValueEntry entry)
     {
         entry.Clear();
@@ -636,7 +648,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     internal Task SaveValueAsync(ConnectionValueEntry entry, string name, Saffron.Contracts.Common.SecretText value)
     {
         ConnectionRef connection = Ref;
-        SeenConnection seen = See();
+        SeenConnection seen = _page.See(Ref, Row with { Web = entry.Web }, sendsKey: true);
         return _page.ChangeAsync(seen, (settings, version) => settings.SaveValueAsync(version, connection, name, value, CancellationToken.None), change =>
         {
             entry.Answered();
@@ -665,7 +677,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private Task UseKeptValuesAsync()
     {
         ConnectionRef connection = Ref;
-        SeenConnection seen = See();
+        SeenConnection seen = _page.See(Ref, Row, sendsKey: true);
         return _page.ChangeAsync(seen, (settings, version) => settings.UseKeptValuesAsync(version, connection, CancellationToken.None), change => FocusStart(change, seen));
     }
 
@@ -958,6 +970,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
         else
         {
+            CloseEntryOfAnotherAddress();
             if (!changing)
             {
                 TakeCommand(row);

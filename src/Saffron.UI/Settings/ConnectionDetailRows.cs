@@ -84,6 +84,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
     public bool AsksName => FixedName is null;
 
+    /// <summary>The web server it was opened for, which <see cref="Reach"/> names; null for a program's.</summary>
+    internal ConnectionWebRow? Web { get; } = connection.Row.Web;
+
     public string Title { get; } = value is null ? connection.AddValueText : replaces ? $"Replace {value.Shown}" : $"Enter {value.Shown}";
 
     /// <summary>What a value can reach, whole and over the field (AC-13).</summary>

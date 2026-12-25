@@ -776,10 +776,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <param name="about">The connection the change is about, if one that is there.</param>
     /// <param name="row">As it is drawn; null where it doesn't matter what it runs, as for a value's deletion.</param>
     /// <param name="project">For a change of a project's file itself, the project.</param>
-    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null, string? project = null)
+    /// <param name="sendsKey">A key is kept for a web server by it: that is for the address the user saw, and for no other, also when the user changed it meanwhile.</param>
+    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null, string? project = null, bool sendsKey = false)
     {
         string? file = about?.ProjectId ?? project;
-        SeenConnection seen = new(about, file, file is null ? _version : _state?.Groups.FirstOrDefault(group => group.ProjectId == file)?.Version ?? string.Empty, row, _moves);
+        SeenConnection seen = new(about, file, file is null ? _version : _state?.Groups.FirstOrDefault(group => group.ProjectId == file)?.Version ?? string.Empty, row, _moves) { IsForThisAddress = sendsKey && row?.Web is not null };
         _waiting.Add(seen);
         return seen;
     }
@@ -807,7 +808,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                     : await AskEngineAsync(change, version).ConfigureAwait(false);
                 await OnUiAsync(() =>
                 {
-                    Guarded(() => Took(answer, seen, quiet));
+                    Guarded(() => Took(answer, seen, quiet, wasAsked: version is not null));
                     Guarded(() => then?.Invoke(answer));
                     return true;
                 }).ConfigureAwait(false);
@@ -882,7 +883,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
     }
 
-    private void Took(ConnectionChange answer, SeenConnection seen, bool quiet)
+    /// <param name="wasAsked">False when the engine wasn't: what was held back for being older than Saffron's own change still is.</param>
+    private void Took(ConnectionChange answer, SeenConnection seen, bool quiet, bool wasAsked)
     {
         // A project's file is never written, so its version is only ever what the engine tells.
         string given = seen.Version;
@@ -902,7 +904,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             _version = version;
         }
 
-        if (seen.File is null && answer.Outcome == ConnectionChangeOutcome.FileChanged)
+        if (wasAsked && seen.File is null && answer.Outcome == ConnectionChangeOutcome.FileChanged)
         {
             // What was held back for being older than Saffron's own change is what the file is again.
             _superseded.Clear();
@@ -979,6 +981,9 @@ internal sealed class SeenConnection(ConnectionRef? connection, string? file, st
 
     public bool HasRow => _row is not null;
 
+    /// <summary>It isn't taken on by the user's own change of address either: a key goes only to the address that was beside it (feature 0042, F-1).</summary>
+    public bool IsForThisAddress { get; init; }
+
     /// <summary>What the user had opened and left until then.</summary>
     public int Moves { get; } = moves;
 
@@ -986,7 +991,7 @@ internal sealed class SeenConnection(ConnectionRef? connection, string? file, st
 
     public bool SawTheSame(SeenConnection other) => _row is not null && other.Runs(_row);
 
-    public void Take(Func<ConnectionRow, ConnectionRow> change) => _row = _row is null ? null : change(_row);
+    public void Take(Func<ConnectionRow, ConnectionRow> change) => _row = _row is null || IsForThisAddress ? _row : change(_row);
 
     /// <summary>The same program with the same arguments, or the same web server: all of its address.</summary>
     public static bool RunAlike(ConnectionRow one, ConnectionRow other) =>

@@ -1,6 +1,6 @@
 # 0007 — Privacy impact assessment: Connections
 
-**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a), [0040](../features/0040-slice-6b-connections-screen.md) (6b, built), [0042](../features/0042-slice-6c-web-servers-and-import.md) (6c, built on a branch); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
+**Feature:** [0039](../features/0039-slice-6a-connections-engine.md) (6a), [0040](../features/0040-slice-6b-connections-screen.md) (6b, built), [0042](../features/0042-slice-6c-web-servers-and-import.md) (6c, built); each later part's brief links here · **Proposal:** [0004](../proposals/0004-connections.md)
 **Date:** 2026-12-23
 **Author:** the main session, planning slice 6
 **Confirmed:** the rows on environment values and on what is kept about them, as changed below, by Gareth Hughes, 2026-12-23
@@ -11,7 +11,7 @@
 An agent can call MCP servers the user connects. What it sends reaches that server, and what comes back is stored in the thread
 and goes to the model's provider. 6a is built: a local server gets the calls the user allows, by a card, in a thread or with
 Allow in the file. A refused call's input is stored in the thread too, as every tool call's is. 6b is built: the values a local server
-needs, in the keychain, a project's connections file, and the Connections page. Web servers and Import a config (6c, feature 0042) are built on a branch; browser sign-in (6d) is still the outline of proposal 0004.
+needs, in the keychain, a project's connections file, and the Connections page. Web servers and Import a config (6c, feature 0042) are built; browser sign-in (6d) is still the outline of proposal 0004.
 
 ## Data
 
