@@ -125,7 +125,7 @@
                     </VerticalStackLayout>
 
                     <!-- The command (AC-29). The arguments are one on each line, so their field is as high as they are many. -->
-                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsProgram}">
                         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="0" ColumnSpacing="{x:Static d:Metrics+Connections.FieldGap}" IsVisible="{Binding CanEditCommand}">
                             <VerticalStackLayout x:Name="CommandField" Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                                 <Label d:DesignId.Id="label:Command" Text="{x:Static s:ConnectionSentences.CommandLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />

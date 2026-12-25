@@ -96,6 +96,7 @@ public sealed class ConnectionWebFormTests : IDisposable
         _settings.Given.Single().Value.Reveal().ShouldBe(Key);
         await _ui.Until(() => _page.Detail is { IsWeb: true });
         _ui.Run(() => (_page.IsAdding, Web.Keys.Single().ValueText, Web.AddressField.Text, Add.IsWeb)).ShouldBe((false, string.Empty, string.Empty, false));
+        _ui.Run(() => Web.Keys.Single().FieldName).ShouldBe("Key 1, hidden", "the next form counts its keys from the beginning");
     }
 
     [Fact]

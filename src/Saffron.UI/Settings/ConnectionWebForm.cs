@@ -143,6 +143,7 @@ public sealed partial class ConnectionWebForm : ObservableObject
         }
 
         Keys.Clear();
+        _added = 0;
         Keys.Add(First());
         WasEmptied = false;
         AddressField.Take(null);

@@ -24,6 +24,9 @@ public sealed record LiveOverrides(string LoginFolder, string? ModelAlias)
     /// <summary>What Open folder answers, in place of the OS chooser: the throwaway repository check-live.sh made.</summary>
     public const string PickedFolderVariable = "SAFFRON_LIVE_PICK";
 
+    /// <summary>What Import a config's file chooser answers, in place of the OS chooser (check-connections.sh).</summary>
+    public const string PickedFileVariable = "SAFFRON_LIVE_PICK_FILE";
+
     /// <summary>
     /// What the in-memory secret store holds in place of a token, so the Providers card reads Connected. It is never a
     /// credential: <see cref="ExistingLoginLauncher"/> removes it from every start before the CLI sees it.

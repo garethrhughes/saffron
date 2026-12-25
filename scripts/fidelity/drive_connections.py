@@ -10,10 +10,13 @@ Run by check-connections.sh, never directly. No key or click but the keyboard's 
   second   after a relaunch: what was set is there, the value is not asked for; then remove it, Cancel first
   project  a project whose file lists a server: nothing starts before Accept, nor by it; Start does; the file changes, the server ends and the
            question is back, with what changed; it is accepted again, and Stop using this file asks
+  web      a web server on 127.0.0.1: http refuses a key, a key is held for https, its tools, another address, and it is removed; no key is ever sent in the clear
+  import   the file the chooser gives: nothing is chosen, a key is decided about, two are added, and none is started or contacted
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -735,10 +738,170 @@ def scenario_project():
     check("nothing runs", project_servers()[0] == [] and seen("initialize", PROJECT_SIGNALS) == 1, project_servers())
 
 
+ADDRESS = "Address of the connection"
+
+
+class WebServer:
+    """web_server.py for as long as the scenario lasts."""
+
+    def __enter__(self):
+        self.process = subprocess.Popen([sys.executable, "-I", os.environ["WEB_SERVER"], SIGNALS])
+        port = os.path.join(SIGNALS, "port")
+        if not wait_for(lambda: os.path.exists(port)):
+            sys.exit("drive_connections: the web server did not start")
+        with open(port) as handle:
+            self.port = handle.read()
+        return self
+
+    def __exit__(self, *_):
+        self.process.terminate()
+        self.process.wait()
+        os.remove(os.path.join(SIGNALS, "port"))
+
+    def seen(self):
+        with open(os.path.join(SIGNALS, "web")) as handle:
+            return [json.loads(row) for row in handle]
+
+    def asked(self, method):
+        return sum(1 for row in self.seen() if row.get("method") == method)
+
+
+def scenario_web():
+    with WebServer() as server:
+        plain = f"http://127.0.0.1:{server.port}/mcp"
+        open_page()
+        press("Add connection", "Add connection")
+        settles_on("Name of the connection", "focus goes to the name")
+        line("site")
+        tab_to("http, a server on the web", 3)
+        xinput.key("Return")
+        check("http is chosen", wait_for(lambda: "http, a server on the web, selected" in names()), names())
+        settles_on("http, a server on the web, selected", "focus stays on it")
+        check("Tab reaches the address", tab_to(ADDRESS, 3), focused())
+        drawn_whole("the form of a web server", buttons=True)
+        line("http://example.com/mcp")
+        check("http to another computer is refused as it is typed", wait_for(lambda: says("https://") and any("http://" in name and "this computer" in name for name in names())), names())
+        xinput.capture(os.path.join(OUT, "refused.png"))
+        xinput.key("a", ("Control",))
+        line(plain)
+        check("over http it says that no key is sent", wait_for(lambda: says("A connection over http is sent no key.")), names())
+        check("and offers none", "Add a key for the server" not in names(), names())
+        check("nothing was asked yet", server.seen() == [], server.seen())
+        press("Add and connect", "Add and connect", limit=6)
+        check("it is connected", wait_for(lambda: says("site, Connected")), names())
+        check("its tools are listed, on Ask me", wait_for(lambda: "search: Ask me, selected" in names()), names())
+        check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+        check("the file holds the address", plain in saved(), saved())
+        drawn_whole("the page of a web server", buttons=True)
+        xinput.capture(os.path.join(OUT, "connected.png"))
+        before = server.asked("initialize")
+        press("Reconnect site", "Reconnect")
+        check("it is connected again", wait_for(lambda: server.asked("initialize") > before and says("site, Connected")), (before, names()))
+
+        # A key goes over https alone. This server speaks none, so the handshake fails, and the key must not be among what came.
+        press("Add connection", "Add connection again")
+        settles_on("Name of the connection", "focus goes to the name again")
+        line("keyed")
+        tab_to("http, a server on the web", 3)
+        xinput.key("Return")
+        tab_to(ADDRESS, 3)
+        line(plain.replace("http:", "https:"))
+        check("a key can be added for https", wait_for(lambda: "Add a key for the server" in names()), names())
+        press("Add a key for the server", "Add a key", limit=8)
+        settles_on("Header, key 2", "focus goes to the header's name")
+        press("Take out key 2", "Take it out", limit=60)
+        header = "Header, key 1"
+        check("the second key is gone", wait_for(lambda: "Header, key 2" not in names()), names())
+        check("the keyboard is at the first", wait_for(lambda: (focused() or "").lower().endswith(("key 1", "key 1, hidden"))), focused())
+        tab_to(header, back=True)
+        xinput.key("a", ("Control",))
+        line("X-Notes-Key")
+        check("Tab reaches the key", tab_to("Key 1, hidden", 3), focused())
+        line(SECRET)
+        hidden = text_of("Key 1, hidden")
+        check("the key's field gives dots only", hidden is not None and len(hidden) == len(SECRET) and len(set(hidden)) == 1, repr(hidden))
+        drawn_whole("a key typed", buttons=True)
+        xinput.capture(os.path.join(OUT, "key.png"))
+        asked = len(server.seen())
+        press("Add and connect", "Add and connect", limit=8)
+        check("it can't be reached, and says so", wait_for(lambda: any(name.startswith("keyed, ") and "Connect" not in name for name in names())), names())
+        check("its key is kept in the keychain", wait_for(lambda: says("key kept in your system keychain")), names())
+        check("the file has the header and not the key", "X-Notes-Key" in saved() and SECRET not in saved())
+        check("nothing of the key came to the server", SECRET not in json.dumps(server.seen()), len(server.seen()) - asked)
+        check("the key is in nothing a screen reader reads", not says(SECRET))
+        xinput.capture(os.path.join(OUT, "keyed.png"))
+        press("Remove keyed", "Remove")
+        check("it asks first, and says the key goes", wait_for(lambda: says("its keys are deleted from your keychain")), names())
+        press("Remove", "Remove in the dialog", limit=3)
+        check("it is gone", wait_for(lambda: not any(name.startswith("keyed, ") for name in names())), names())
+
+        tab_to(next((name for name in names() if name.startswith("site, ")), "site"))
+        xinput.key("Return")
+        check("Tab reaches its address", tab_to("Address of site"), passed)
+        asked = server.asked("initialize")
+        xinput.key("End")
+        line("/other")
+        drawn_whole("another address typed", buttons=True)
+        press("Save the address of site", "Save", limit=4)
+        check("it is saved", wait_for(lambda: plain + "/other" in saved()), saved())
+        check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+        press("Remove site", "Remove")
+        press("Remove", "Remove in the dialog", limit=3)
+        check("the page is empty again", wait_for(lambda: says("No connections yet")), names())
+
+
+def scenario_import():
+    config = {"mcpServers": {
+        "notes": {"command": "/usr/bin/python3", "args": ["-I", SERVER, SIGNALS, "odd"], "env": {"NOTES_TOKEN": SECRET}},
+        "Site": {"url": "https://example.invalid/mcp", "headers": {"X-Notes-Key": SECRET}},
+        "store": {"command": "store-server", "args": [f"STORE_KEY={SECRET}"]}}}
+    path = os.environ["SAFFRON_LIVE_PICK_FILE"]
+    with open(path, "w") as handle:
+        json.dump(config, handle)
+    began = seen("initialize")
+    open_page()
+    press("Import a config", "Import a config")
+    check("the list is there", wait_for(lambda: "Add notes, off" in names()), names())
+    check("focus goes to its beginning", wait_for(lambda: (focused() or "").startswith("Import from mcp.json")), focused())
+    xinput.key("Return")
+    time.sleep(0.3)
+    check("Enter once more chooses nothing", not any(name.startswith("Add ") and name.endswith(", on") for name in names()), names())
+    check("no value and no key is in what a screen reader reads", not says(SECRET), "")
+    check("each argument is there whole", all(text in names() for text in ("/usr/bin/python3", "-I", SERVER, SIGNALS, "odd")), names())
+    xinput.capture(os.path.join(OUT, "list.png"))
+    drawn_whole("the list", ring=True)
+    press("Add notes, off", "the tick of the first")
+    settles_on("Add notes, on", "focus stays on it")
+    press("Show what is hidden in STORE_KEY of store", "Show")
+    check("it is shown when asked", wait_for(lambda: says(SECRET)), "")
+    xinput.key("Return")
+    check("and hidden again", wait_for(lambda: not says(SECRET)), "")
+    press("Keep it in the keychain: STORE_KEY of store, off", "keep it in the keychain")
+    settles_on("Keep it in the keychain: STORE_KEY of store, on", "focus stays on it")
+    press("Add store, off", "the tick of the last")
+    settles_on("Add store, on", "focus stays on it")
+    xinput.capture(os.path.join(OUT, "chosen.png"))
+    drawn_whole("two chosen", ring=True)
+    add_text = next((name for name in names() if name.startswith("Add 2")), "Add 2 connections")
+    press(add_text, "Add", limit=12)
+    settles_on("Import a config", "focus is back on Import a config")
+    check("both are listed", wait_for(lambda: any(name.startswith("notes, ") for name in names()) and any(name.startswith("store, ") for name in names())), names())
+    check("the file has the names and no value", "NOTES_TOKEN" in saved() and "STORE_KEY" in saved() and SECRET not in saved(), saved())
+    check("nothing was started", seen("initialize") == began, seen("initialize"))
+    with open(path) as handle:
+        check("the imported file is as it was", json.load(handle) == config)
+    os.remove(path)
+    xinput.capture(os.path.join(OUT, "added.png"))
+    tab_to(next((name for name in names() if name.startswith("notes, ")), "notes"), back=True)
+    xinput.key("Return")
+    press("Start notes", "Start")
+    check("it runs with the value from the file", wait_for(lambda: says("notes, Running")) and given_to_servers() == [True], given_to_servers())
+
+
 Atspi.init()
 tree = []
 try:
-    {"form": scenario_form, "first": scenario_first, "second": scenario_second, "project": scenario_project}[SCENARIO]()
+    {"form": scenario_form, "first": scenario_first, "second": scenario_second, "project": scenario_project, "web": scenario_web, "import": scenario_import}[SCENARIO]()
 finally:
     tree = [entry for entry in entries() if entry["name"]]
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

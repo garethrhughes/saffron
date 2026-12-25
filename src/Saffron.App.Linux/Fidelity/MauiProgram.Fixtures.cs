@@ -114,7 +114,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
         services.AddSingleton<Saffron.Contracts.Commits.IPullRequestService>(world.PullRequests);
-        services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder });
+        services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = FixturePickedFolder, FileAnswer = FixturePickedFolder + "/.mcp.json" });
         added = true;
     }
 
@@ -197,7 +197,11 @@ public static partial class MauiProgram
         if (connections)
         {
             // Open folder's answer, as for the live fixture: Saffron takes no project from inside its own data folder.
-            services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = Environment.GetEnvironmentVariable(LiveOverrides.PickedFolderVariable) });
+            services.AddSingleton<IFolderPicker>(new FakeFolderPicker
+            {
+                Answer = Environment.GetEnvironmentVariable(LiveOverrides.PickedFolderVariable),
+                FileAnswer = Environment.GetEnvironmentVariable(LiveOverrides.PickedFileVariable),
+            });
         }
     }
 }
