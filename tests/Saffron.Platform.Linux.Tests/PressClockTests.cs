@@ -9,7 +9,7 @@ public sealed class PressClockTests
 {
     private long _now = 5_000_000;
 
-    private double Age(PressClock clock, uint eventTime)
+    private static double Age(PressClock clock, uint eventTime)
     {
         clock.Handling(eventTime);
         return clock.Age.TotalMilliseconds;
