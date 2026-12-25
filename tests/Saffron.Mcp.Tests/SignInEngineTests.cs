@@ -357,6 +357,49 @@ public sealed class SignInEngineTests : IAsyncLifetime
         _engine.Contacts.ShouldBe(contacts);
     }
 
+    /// <summary>A keychain that doesn't even hear that the user quits is waited for beside the servers and not before them, so quitting takes one wait and not two.</summary>
+    [Fact]
+    public async Task The_servers_end_while_the_keychain_is_still_waited_for()
+    {
+        Func<WebAsked, Task> allowed = _engine.OnAllowed;
+        _engine.OnAllowed = asked => asked.Asks switch
+        {
+            "initialize" => asked.ResultAsync("""{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"s","version":"1"}}""", ("Mcp-Session-Id", "session")),
+            RequestLedger.CallMethod => asked.AnswerAsync(403, headers: ("WWW-Authenticate", "Bearer error=\"insufficient_scope\", scope=\"admin\"")),
+            _ => allowed(asked),
+        };
+        await _engine.CallAsync(await SignedInAsync());
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        TaskCompletionSource prompts = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource answers = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Keychain.Setting = (_, _) =>
+        {
+            prompts.TrySetResult();
+            return answers.Task;
+        };
+        TaskCompletionSource ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Script.Answers["DELETE " + SignInScript.Server + "/mcp"] = asked =>
+        {
+            ends.TrySetResult();
+            return asked.AnswerAsync(200);
+        };
+        await _engine.Engine.ConnectionSignIn.OpenBrowserAsync(SignInEngine.Notes, question.Id, Token);
+        await prompts.Task.WaitAsync(Patience.Limit, Token);
+
+        Task stops = _engine.Engine.StopAsync(Token);
+
+        try
+        {
+            await ends.Task.WaitAsync(Patience.Limit, Token);
+            stops.IsCompleted.ShouldBeFalse("the keychain hasn't answered");
+        }
+        finally
+        {
+            answers.SetResult();
+            await stops.WaitAsync(Patience.Limit, Token);
+        }
+    }
+
     /// <summary>AC-18: the service has given new tokens, or is about to, and may never take the old one again. The database closes after they are kept.</summary>
     [Fact]
     public async Task The_engine_ends_only_once_a_renewal_is_kept()
