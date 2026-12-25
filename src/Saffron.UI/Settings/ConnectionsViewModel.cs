@@ -786,6 +786,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         // Another press while it waits is the same one, wherever on the page it was made.
         if (!_signingOut.Add(connection))
         {
+            LetGo(seen);
             return Task.CompletedTask;
         }
 
@@ -1058,6 +1059,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             }).ConfigureAwait(false);
         }
     }
+
+    /// <summary>How many presses wait for their turn.</summary>
+    internal int Waiting => _waiting.Count;
 
     /// <summary>The press comes to nothing.</summary>
     internal void LetGo(SeenConnection seen) => _waiting.Remove(seen);

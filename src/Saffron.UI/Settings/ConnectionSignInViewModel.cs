@@ -26,13 +26,16 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     private readonly ConnectionDetailViewModel _connection;
     private readonly ConnectionsViewModel _page;
     private readonly IConnectionSignIn? _signIn;
-    private readonly Once _start = new();
+    private Once _start = new();
     private readonly Once _cancel = new();
     private readonly Once _signOut = new();
 
     /// <summary>The question that is drawn, and the dialog it is drawn in. An answer is given for this one and no other.</summary>
     private ConnectionSignInQuestion? _drawn;
     private DialogRequest? _dialog;
+
+    /// <summary>The last press of Sign in.</summary>
+    private SeenConnection? _started;
 
     /// <summary>Where the user was as they pressed Sign in or Read and answer; null when nothing is to open by itself.</summary>
     private int? _follows;
@@ -139,7 +142,19 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     };
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task SignInAsync() => _start.Run(() =>
+    private Task SignInAsync()
+    {
+        if (_started is { IsDropped: true })
+        {
+            // It can still wait for its turn, but comes to nothing: this press isn't the same one.
+            _started = null;
+            _start = new Once();
+        }
+
+        return _start.Run(StartAsync);
+    }
+
+    private Task StartAsync()
     {
         if (_signIn is not { } signIn)
         {
@@ -149,6 +164,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
         ConnectionRef connection = _connection.Ref;
         SeenConnection seen = _page.See(connection, _connection.Row);
         seen.IsSignIn = true;
+        _started = seen;
         _follows = _page.Moves;
         return _page.ChangeAsync(seen, (_, _) => seen.IsDropped ? Task.FromResult(ConnectionChange.Done) : signIn.StartAsync(connection, CancellationToken.None), change =>
         {
@@ -157,7 +173,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
                 _follows = null;
             }
         });
-    });
+    }
 
     [RelayCommand]
     private void Answer()

@@ -902,6 +902,86 @@ public sealed class ConnectionSignInPageTests : IDisposable
         await _ui.Until(() => _dialogs.Current is not null);
     }
 
+    /// <summary>The one that was dropped has no turn yet, and the user presses Sign in again: that is a press of its own.</summary>
+    [Fact]
+    public async Task A_sign_in_after_the_sign_out_counts_while_the_dropped_one_still_waits()
+    {
+        await ShowAsync(Row("again"));
+        TaskCompletionSource<ConnectionChange> first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ConnectionChange> second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => first.Task));
+        _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => second.Task));
+        Task dropped = PressAsync(SignIn.SignInCommand);
+        await PressAsync(SignIn.SignOutCommand);
+        await _ui.Until(() => SignIn.CanSignIn);
+
+        Task again = PressAsync(SignIn.SignInCommand);
+        first.SetResult(ConnectionChange.Done);
+        second.SetResult(ConnectionChange.Done);
+        await dropped;
+        await again;
+
+        _signIn.Calls.ShouldBe(["sign out docs", "start docs"]);
+        await _ui.Until(() => _dialogs.Current is not null);
+    }
+
+    [Fact]
+    public async Task A_sign_out_leaves_the_sign_in_of_another_connection_that_waits()
+    {
+        await ShowAsync(Row("again"), Row("signed in", Wiki));
+        TaskCompletionSource<ConnectionChange> keychain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => keychain.Task));
+        Task start = PressAsync(SignIn.SignInCommand);
+        _ui.Post(() => _page.Groups.Single().Rows.Last().SelectCommand.Execute(null));
+
+        await PressAsync(SignIn.SignOutCommand);
+        keychain.SetResult(ConnectionChange.Done);
+        await start;
+
+        _signIn.Calls.ShouldBe(["sign out wiki", "start docs"]);
+    }
+
+    /// <summary>The same access has a Sign out on its page and one in the list: the second press comes to nothing, and leaves nothing behind.</summary>
+    [Fact]
+    public async Task A_sign_out_in_the_list_while_the_pages_waits_is_the_same_one()
+    {
+        HeldSignIn signIn = new();
+        ConnectionsViewModel page = await ShowHeldAsync(signIn, Row("needed"));
+        _settings.Publish(FakeConnectionSettings.State(Row("needed")) with { SignInsLeft = [new ConnectionSignInLeft(Docs, IsKept: true)] });
+        await _ui.Until(() => page.SignInsLeft.Count == 1);
+        Task press = _ui.RunAsync(() => page.Detail!.SignIn.SignOutCommand.ExecuteAsync(null));
+        await signIn.Asked.Task;
+
+        await _ui.RunAsync(() => page.SignInsLeft.Single().SignOutCommand.ExecuteAsync(null)).WaitAsync(TestContext.Current.CancellationToken);
+
+        _ui.Run(() => page.Waiting).ShouldBe(0);
+        signIn.Answer.SetResult(ConnectionChange.Done);
+        await press;
+        signIn.SignOuts.ShouldBe(1);
+        _ui.Post(page.Hide);
+    }
+
+    [Theory]
+    [InlineData("not asked for", false, new string[0])]
+    [InlineData("ended", false, new string[0])]
+    [InlineData("needed", true, new[] { NotDeleted })]
+    public async Task While_a_sign_out_waits_only_what_still_holds_is_said_beside_it(string withheld, bool isLeft, string[] more)
+    {
+        HeldSignIn signIn = new();
+        ConnectionsViewModel page = await ShowHeldAsync(signIn, Row("signed in"));
+        Task press = _ui.RunAsync(() => page.Detail!.SignIn.SignOutCommand.ExecuteAsync(null));
+        await signIn.Asked.Task;
+
+        _settings.Publish(FakeConnectionSettings.State(Row(withheld)) with { SignInsLeft = isLeft ? [new ConnectionSignInLeft(Docs, IsKept: true)] : [] });
+        await _ui.Until(() => page.Detail!.Row.SignIn == SignInRows.All[withheld]);
+
+        _ui.Run(() => page.Detail!.SignIn.IsShown).ShouldBeTrue();
+        _ui.Run(() => page.Detail!.SignIn.Lines.ToArray()).ShouldBe(["Signing out waits for your keychain.", .. more]);
+        signIn.Answer.SetResult(ConnectionChange.Done);
+        await press;
+        _ui.Post(page.Hide);
+    }
+
     [Fact]
     public async Task After_a_sign_out_no_question_opens_by_itself()
     {
