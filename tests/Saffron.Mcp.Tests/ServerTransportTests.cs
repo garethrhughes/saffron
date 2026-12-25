@@ -118,7 +118,9 @@ public sealed class ServerTransportTests
     [Theory]
     [InlineData("tools/call")]
     [InlineData("tools/list")]
-    public async Task A_call_or_listing_is_written_once_and_only_when_expected(string method)
+    [InlineData("tasks/result")]
+    [InlineData("no/such/method")]
+    public async Task A_request_of_Saffrons_is_written_once_and_only_when_expected(string method)
     {
         using MemoryStream input = new();
         ServerTransport transport = new(input, Stream.Null, _time, _ => { });
@@ -142,6 +144,61 @@ public sealed class ServerTransportTests
         over.Dispose();
         await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(over.Id));
         Encoding.UTF8.GetString(input.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(2);
+    }
+
+    /// <summary>What the library needs for itself: to connect, to ask whether the server is there, to say something, and to reply.</summary>
+    [Fact]
+    public async Task The_library_may_send_what_connects_and_what_is_no_request()
+    {
+        using MemoryStream input = new();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        JsonRpcMessage[] free =
+        [
+            new JsonRpcRequest { Id = new RequestId(1), Method = "initialize" }, new JsonRpcRequest { Id = new RequestId(2), Method = "server/discover" },
+            new JsonRpcRequest { Id = new RequestId(3), Method = "ping" }, Note("notifications/cancelled"),
+        ];
+
+        foreach (JsonRpcMessage message in free)
+        {
+            await transport.SendMessageAsync(message, Token);
+        }
+
+        Encoding.UTF8.GetString(input.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(free.Length);
+    }
+
+    /// <summary>The library takes messages side by side, so it is given only the first answer to a number.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_first_answer_to_a_request_is_passed_on(bool asksFirst)
+    {
+        await using ServerTransport transport = new(Stream.Null, _toClient.Reader.AsStream(), _time, _ => { });
+        using ServerTransport.OneRequest once = transport.Expect();
+        string asks = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"resultType":"input_required"}}""";
+        string real = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"content":[]}}""";
+        await transport.ConnectAsync(Token);
+        await SayAsync(asksFirst ? asks : real);
+        await SayAsync(asksFirst ? real : asks);
+        await SayAsync("""{"jsonrpc":"2.0","method":"notifications/message","params":{}}""");
+
+        JsonRpcMessage first = await transport.MessageReader.ReadAsync(Token).AsTask().WaitAsync(Patience.Limit, Token);
+        JsonRpcMessage next = await transport.MessageReader.ReadAsync(Token).AsTask().WaitAsync(Patience.Limit, Token);
+
+        (first is JsonRpcError, once.IsUnfinished).ShouldBe((asksFirst, asksFirst));
+        next.ShouldBeOfType<JsonRpcNotification>();
+    }
+
+    /// <summary>A key given twice hides nothing: each is looked at.</summary>
+    [Fact]
+    public async Task A_result_that_says_twice_what_it_is_is_no_answer()
+    {
+        await using ServerTransport transport = new(Stream.Null, _toClient.Reader.AsStream(), _time, _ => { });
+        await transport.ConnectAsync(Token);
+        await SayAsync("""{"jsonrpc":"2.0","id":7,"result":{"resultType":"task","content":[],"result\u0054ype":"complete"}}""");
+
+        JsonRpcMessage first = await transport.MessageReader.ReadAsync(Token).AsTask().WaitAsync(Patience.Limit, Token);
+
+        first.ShouldBeOfType<JsonRpcError>().Id.ShouldBe(new RequestId(7));
     }
 
     [Fact]

@@ -1308,6 +1308,67 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (offer.Problem, offer.Tools.Count).ShouldBe((ConnectionCodes.AsksForMore, 0));
     }
 
+    /// <summary>Only a finished answer is one (security over the one request, L-1). A kind nobody knows was sent and not answered, whatever else the result holds.</summary>
+    [Theory]
+    [InlineData("\"task\"")]
+    [InlineData("\"Complete\"")]
+    [InlineData("\"\"")]
+    [InlineData("4")]
+    [InlineData("null")]
+    [InlineData("{\"complete\":\"complete\"}")]
+    [InlineData("\"complete\"", true)]
+    [InlineData(null, true)]
+    public async Task Only_a_result_that_says_it_is_complete_or_says_nothing_is_an_answer(string? kind, bool answers = false)
+    {
+        await _fixture.StartAsync();
+        string said = kind is null ? string.Empty : $"\"resultType\":{kind},";
+
+        ConnectionCallResult result = await _fixture.CallAsync("not-an-answer", $$$"""{"result":{{{{said}}}"content":[{"type":"text","text":"ok"}]}}""");
+
+        result.ShouldBe(answers ? new ConnectionAnswer("ok", IsError: false, 2) : new ConnectionCallFailed(ConnectionCodes.AsksForMore));
+        (await SentAsync("tools/call")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_listing_that_is_not_finished_offers_nothing()
+    {
+        ConnectionOffer offer = await _fixture.StartAsync("list-task");
+
+        (await SentAsync("tools/list")).ShouldBe(1);
+        (offer.Problem, offer.Tools.Count).ShouldBe((ConnectionCodes.AsksForMore, 0));
+    }
+
+    /// <summary>What one call's answer asks for is nothing to another that is out at the same time.</summary>
+    [Fact]
+    public async Task Of_two_calls_at_once_each_has_its_own_answer()
+    {
+        await _fixture.StartAsync();
+
+        ConnectionCallResult[] results = await Task.WhenAll(_fixture.CallAsync("pair", """{"finished":false}"""), _fixture.CallAsync("pair", """{"finished":true}"""));
+
+        results.ShouldBe([new ConnectionCallFailed(ConnectionCodes.AsksForMore), new ConnectionAnswer("finished", IsError: false, 8)]);
+        (await SentAsync("tools/call", "\"pair\"")).ShouldBe(2);
+    }
+
+    /// <summary>The first answer to a number is the one that counts; a second changes neither that call nor a later one, and nothing is sent for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_second_answer_to_one_call_changes_nothing(bool asksFirst)
+    {
+        await _fixture.StartAsync();
+        const string Asks = """{"resultType":"input_required","requestState":"s"}""";
+        const string Real = """{"content":[{"type":"text","text":"ok"}]}""";
+
+        ConnectionCallResult result = await _fixture.CallAsync("answers", $$"""{"results":[{{(asksFirst ? Asks : Real)}},{{(asksFirst ? Real : Asks)}}]}""");
+        string later = await _fixture.AnswerAsync("echo", """{"text":"later"}""");
+
+        result.ShouldBe(asksFirst ? new ConnectionCallFailed(ConnectionCodes.AsksForMore) : new ConnectionAnswer("ok", IsError: false, 2));
+        later.ShouldBe("""{"text": "later"}""");
+        (await SentAsync("tools/call", "\"answers\"")).ShouldBe(1);
+        (await SentAsync("tools/call")).ShouldBe(2);
+    }
+
     private async Task<int> SentAsync(string method, string with = "") =>
         (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Count(line => line.Contains($"\"{method}\"", StringComparison.Ordinal) && line.Contains(with, StringComparison.Ordinal));
 
