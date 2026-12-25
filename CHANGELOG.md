@@ -86,6 +86,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A thread's newest repository no longer turns read-only by chance.** What a command left in the background, such as git's own upkeep after a commit, could still be at work when Saffron looked. Saffron now waits until everything a command started has ended, 5 seconds at most.
 - **One approved call to an MCP server is sent once.** If the server doesn't finish its answer or asks for more, the call now ends there. Its row and the agent are told it may have taken effect, and the tool's next call in that thread asks you first.
 - **A reply no longer goes missing until you reopen the thread.** After a tool call, an agent's message whose text came all at once, not bit by bit, was kept but not shown. It now appears at once.
 - **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.

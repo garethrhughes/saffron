@@ -102,6 +102,21 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
     internal Action? GitFoldersHeld { get; init; }
 
+    /// <summary>For tests: told when a command's first process is held and its program not yet let go (<see cref="SandboxInit"/>).</summary>
+    internal Action? FirstProcessHeld { get; init; }
+
+    /// <summary>For tests: told when bwrap has ended and something of the command has not.</summary>
+    internal Action? LeftBehind { get; init; }
+
+    /// <summary>For tests: told at the end of each command whether everything of it is known to have ended.</summary>
+    internal Action<bool>? AllEnded { get; init; }
+
+    /// <summary>
+    /// How long what a command left is waited for once it has been killed. Only something the kernel can't end, such as a program waiting for a
+    /// file system that doesn't answer, takes any time at all.
+    /// </summary>
+    private static readonly TimeSpan LeftoversWait = TimeSpan.FromSeconds(5);
+
     /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
     internal GitFolderLimits GitLimits { get; init; } = new();
 
@@ -772,10 +787,11 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return policy with { Environment = environment };
     }
 
-    private static BwrapProcess Started(
+    private BwrapProcess Started(
         SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
         IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
     {
+        SandboxInit init = new() { Held = FirstProcessHeld };
         ProcessStartInfo info = new(scoped?.Program ?? BwrapPath)
         {
             UseShellExecute = false,
@@ -785,7 +801,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             StandardInputHandle = nothing,
             WorkingDirectory = "/",
             KillOnParentExit = true,
-            InheritedHandles = [filter, .. files, .. masks],
+            InheritedHandles = [filter, .. files, .. masks, .. init.Inherited],
         };
         List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
         if (scoped is not null)
@@ -797,7 +813,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
 
-        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments))
+        foreach (string argument in init.Arguments.Concat(BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments)))
         {
             info.ArgumentList.Add(argument);
         }
@@ -818,10 +834,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         catch (Exception failure) when (failure is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             process.Dispose();
+            init.Dispose();
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        return new BwrapProcess(process, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
+        init.Started(process.Id);
+        return new BwrapProcess(this, process, init, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
         {
             HidesReflogs = emptied.Count > 0 || resolved.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
@@ -1196,6 +1214,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     [LoggerMessage(EventId = 7007, Level = LogLevel.Warning, Message = "Command refused over the host's sockets: {Reason}; {Seen} listed, {Listening} listening, {Covered} placed to cover")]
     private static partial void SocketsRefused(ILogger logger, string reason, int seen, int listening, int covered);
 
+    private void CannotTellThatAllEnded() => NotKnownToHaveEnded(logger);
+
+    // Issue #91: no path and no program. Also where the kernel has no pidfd, or bwrap failed before it had made a process.
+    [LoggerMessage(EventId = 7008, Level = LogLevel.Debug, Message = "Not known whether everything a command started has ended")]
+    private static partial void NotKnownToHaveEnded(ILogger logger);
+
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);
 
@@ -1211,7 +1235,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 || (held is not null && held.TryGetValue(path, out int descriptor) && said.Contains(string.Create(CultureInfo.InvariantCulture, $" /proc/self/fd/{descriptor}: "), StringComparison.Ordinal)))
             : null;
 
-    private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
+    private sealed class BwrapProcess(LinuxCommandSandbox sandbox, Process process, SandboxInit init, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
     {
         public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
 
@@ -1240,17 +1264,27 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             {
                 // Already gone.
             }
+
+            // Killed before its first process had asked to die with it, bwrap would leave that one to run the program alone.
+            init.Kill();
         }
 
-        public ValueTask DisposeAsync()
+        /// <summary>
+        /// Issue #91: over only when everything the command started has ended, however it ended, so that nothing of it changes a file once the
+        /// folder is let go, and no change of it is taken for somebody else's.
+        /// </summary>
+        public async ValueTask DisposeAsync()
         {
-            if (!process.HasExited)
+            Kill();
+            bool ended = await init.EndedAsync(LeftoversWait, sandbox.LeftBehind).ConfigureAwait(false);
+            if (!ended)
             {
-                Kill();
+                sandbox.CannotTellThatAllEnded();
             }
 
+            sandbox.AllEnded?.Invoke(ended);
+            init.Dispose();
             process.Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }
