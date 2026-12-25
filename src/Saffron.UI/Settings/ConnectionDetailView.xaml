@@ -164,13 +164,13 @@
                             </VerticalStackLayout>
                         </Border>
                         <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
-                            <Button x:Name="SignInButton" d:DesignId.Id="button:Sign in" Text="{Binding SignInText}" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" Style="{StaticResource Control.SmallTextButton}"
+                            <Button x:Name="SignInButton" d:DesignId.Id="button:Sign in" Text="{Binding SignInText}" IsVisible="{Binding CanSignIn}" Style="{StaticResource Control.SmallTextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding SignInName}" />
-                            <Button x:Name="AnswerButton" d:DesignId.Id="button:Read and answer" Text="{x:Static s:SignInSentences.Answer}" Command="{Binding AnswerCommand}" IsVisible="{Binding CanAnswer}" Style="{StaticResource Control.SmallTextButton}"
+                            <Button x:Name="AnswerButton" d:DesignId.Id="button:Read and answer" Text="{x:Static s:SignInSentences.Answer}" IsVisible="{Binding CanAnswer}" Style="{StaticResource Control.SmallTextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding AnswerName}" />
-                            <Button x:Name="CancelSignInButton" d:DesignId.Id="button:Cancel sign-in" Text="{x:Static s:SignInSentences.Cancel}" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" Style="{StaticResource Control.SmallTextButton}"
+                            <Button x:Name="CancelSignInButton" d:DesignId.Id="button:Cancel sign-in" Text="{x:Static s:SignInSentences.Cancel}" IsVisible="{Binding CanCancel}" Style="{StaticResource Control.SmallTextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding CancelName}" />
-                            <Button x:Name="SignOutButton" d:DesignId.Id="button:Sign out" Text="{x:Static s:SignInSentences.SignOut}" Command="{Binding SignOutCommand}" IsVisible="{Binding CanSignOut}" Style="{StaticResource Control.SmallTextButton}"
+                            <Button x:Name="SignOutButton" d:DesignId.Id="button:Sign out" Text="{x:Static s:SignInSentences.SignOut}" IsVisible="{Binding CanSignOut}" Style="{StaticResource Control.SmallTextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" SemanticProperties.Description="{Binding SignOutName}" />
                         </HorizontalStackLayout>
                     </VerticalStackLayout>

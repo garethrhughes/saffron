@@ -29,15 +29,16 @@ public sealed class SignInDialogViewTests
         _host = new DialogHost { Presenter = _dialogs };
     }
 
-    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true, string called = "docs")
+    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true, string called = "docs", Size? window = null)
     {
+        Size size = window ?? new Size(Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
         Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, called, isUsers));
         for (int pass = 0; pass < 2; pass++)
         {
             ManualDispatch.Pump();
             LaidOut.Attach(_host);
-            _ = ((IView)_host).Measure(Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
-            ((IView)_host).Arrange(new Rect(0, 0, Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height));
+            _ = ((IView)_host).Measure(size.Width, size.Height);
+            ((IView)_host).Arrange(new Rect(0, 0, size.Width, size.Height));
             ManualDispatch.Pump();
         }
 
@@ -100,6 +101,30 @@ public sealed class SignInDialogViewTests
         TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.Lasts);
         Labels().Where(label => !IsIn(label, area)).Skip(1).ShouldNotContain(label => TextOf(label).Contains(new string('W', 30), StringComparison.Ordinal), "the title apart");
         Labels().ShouldContain(label => IsIn(label, area) && TextOf(label) == called);
+    }
+
+    /// <summary>In a large window the details stop growing: the dialog stays one that is taken in at a glance.</summary>
+    [Fact]
+    public void The_details_have_a_most_height()
+    {
+        _ = Show(Long, window: new Size(1920, 2000));
+
+        _host.AddressArea.ShouldNotBeNull().HeightRequest.ShouldBe(460);
+    }
+
+    /// <summary>What a fact is, what is new and what is a warning are told by more than the words.</summary>
+    [Fact]
+    public void A_facts_label_a_new_scope_and_a_warning_are_drawn_as_what_they_are()
+    {
+        _ = Show(SignInRows.LongQuestion, isUsers: false);
+
+        Label page = Labels().Single(label => TextOf(label) == "login.example.net");
+        TextOf(((Layout)page.Parent).Children.OfType<Label>().First()).ShouldBe("Page that opens");
+        string[] RowOf(string scope) => [.. ((Layout)Labels().Single(label => TextOf(label) == scope).Parent).Children.OfType<Label>().Select(TextOf)];
+        RowOf("everything\ufffd").ShouldBe(["everything\ufffd", "new"]);
+        RowOf("docs.read").ShouldBe(["docs.read"]);
+        bool IsWarning(string words) => ((Layout)Labels().Single(label => TextOf(label) == words).Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Any();
+        (IsWarning(SignInSentences.ForAllOf), IsWarning("Last time you signed in at old.example.com. This time it is accounts.example.com."), IsWarning(SignInSentences.Lasts)).ShouldBe((true, true, false));
     }
 
     /// <summary>An address is the service's own text: under a label of Saffron's, from its host to its end, and in no sentence.</summary>

@@ -19,15 +19,15 @@ public static class SignInRows
     };
 
     /// <summary>All that a dialog can have to say at once, for a project's connection.</summary>
-    public static readonly ConnectionSignInQuestion LongQuestion = new("q2", new ConnectionSite("xn--orchrd-3ve.example.com:8443") { ReadableHost = "orch\u0430rd.example.com:8443" }, Service,
+    public static readonly ConnectionSignInQuestion LongQuestion = new("q2", new ConnectionSite("xn--orchrd-3ve.example.com:8443") { ReadableHost = "orch\u0430rd.example.com:8443" }, Service with { ReadableHost = "\u0430ccounts.example.com" },
         [new ConnectionSignInScope("docs.read", IsNew: false), new ConnectionSignInScope("everything\ufffd", IsNew: true)])
     {
         ServiceAddress = "https://accounts.example.com/orchard",
-        Page = new ConnectionSite("login.example.net"),
+        Page = new ConnectionSite("login.example.net") { ReadableHost = "l\u043egin.example.net" },
         HostsDiffer = true,
         Lasts = true,
         ForAllOf = "https://xn--orchrd-3ve.example.com:8443/",
-        LastService = new ConnectionSite("old.example.com"),
+        LastService = new ConnectionSite("old.example.com") { ReadableHost = "\u043eld.example.com" },
         LastServiceAddress = "https://old.example.com/",
         ProjectName = "orchard",
         ToolsOnAllow = 3,

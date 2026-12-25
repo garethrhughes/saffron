@@ -341,7 +341,8 @@ public sealed class DialogHost : ContentView
     /// <summary>The design id of the area a dialog's details stand in.</summary>
     public const string DetailsId = "div:dialog details";
 
-    /// <summary>What a dialog has to tell (feature 0043): each on lines of its own, with what is from outside in Geist Mono and never in Saffron's words.</summary>
+    /// <summary>What a dialog has to tell (feature 0043): each on lines of its own. A fact's value and a scope are from outside, and
+    /// stand in Geist Mono. Two warnings name something from outside in their own words, as plain text: the service of last time, and the project.</summary>
     private void AddDetails(DialogDetails details)
     {
         VerticalStackLayout lines = new() { Spacing = Metrics.SignInDialog.LineGap };

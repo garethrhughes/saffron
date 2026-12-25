@@ -15,6 +15,17 @@ public sealed partial class ConnectionDetailView : ContentView
         InitializeComponent();
         KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
         KeyboardFocus.SetLeft(ArgumentsEditor, OnFormFieldLeft);
+        Press(SignInButton, ConnectionSignInButton.SignIn);
+        Press(AnswerButton, ConnectionSignInButton.Answer);
+        Press(CancelSignInButton, ConnectionSignInButton.Cancel);
+        Press(SignOutButton, ConnectionSignInButton.SignOut);
+    }
+
+    /// <summary>These take each other's place, so the page is told of a press as it begins: whether it counts is settled then.</summary>
+    private void Press(Button button, ConnectionSignInButton which)
+    {
+        PressStart.SetBegan(button, isPointer => _connection?.SignIn.PressBegan(which, isPointer));
+        button.Clicked += (_, _) => _connection?.SignIn.Press(which);
     }
 
     /// <summary>The fields of a value, just opened, come into view with what is said over them and their buttons.</summary>

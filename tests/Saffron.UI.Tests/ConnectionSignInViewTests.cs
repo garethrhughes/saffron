@@ -5,6 +5,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -19,6 +20,8 @@ public sealed class ConnectionSignInViewTests : IDisposable
     private readonly TestKeyboard _keyboard = new();
     private readonly FakeConnectionSettings _settings = new();
     private readonly FakeWorld _world = new(TimeProvider.System);
+    private readonly ManualTimeProvider _time = new();
+    private readonly FakeConnectionSignIn _signIn;
     private readonly ConnectionsViewModel _page;
     private readonly ConnectionsView _view;
 
@@ -26,11 +29,12 @@ public sealed class ConnectionSignInViewTests : IDisposable
 
     public ConnectionSignInViewTests()
     {
+        _signIn = new FakeConnectionSignIn(_settings);
         _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui)
         {
-            SignIn = new FakeConnectionSignIn(_settings),
+            SignIn = _signIn,
             Clipboard = new CopiedText([]),
-            Time = new ManualTimeProvider(),
+            Time = _time,
         });
         _view = _ui.Run(() => new ConnectionsView { BindingContext = _page });
     }
@@ -134,6 +138,32 @@ public sealed class ConnectionSignInViewTests : IDisposable
         Shown<Entry>().ShouldNotContain(entry => entry.IsPassword, "there is no field for a secret");
     }
 
+    /// <summary>The keyboard goes on with the sign-in only when it was there: a user who types elsewhere keeps it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task When_the_buttons_change_the_keyboard_is_moved_only_from_the_sign_in(bool isThere)
+    {
+        ManualDispatch.Begin();
+        await ShowAsync(SignInRows.All["reading"]);
+        Button cancel = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == "Cancel signing in to docs");
+        Button signIn = _ui.Run(() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<Button>().Single(each => each.Text == "Sign in"));
+        int asked = 0;
+#pragma warning disable CS0618 // As in ConnectionsViewTests: what a view asks for when it is given the keyboard, with no platform behind it.
+        signIn.FocusChangeRequested += (_, _) => asked++;
+#pragma warning restore CS0618
+        if (isThere)
+        {
+            _ui.Post(() => ((IElementController)cancel).SetValueFromRenderer(VisualElement.IsFocusedPropertyKey, true));
+        }
+
+        _settings.PublishRow(_page.Detail!.Row with { SignIn = SignInRows.All["needed"] });
+        await _ui.Until(() => _page.Detail!.SignIn.CanSignIn);
+        _ui.Post(ManualDispatch.Pump);
+
+        asked.ShouldBe(isThere ? 1 : 0);
+    }
+
     /// <summary>The sign-in ends while the user types an id: its field goes, and the keyboard must go elsewhere.</summary>
     [Fact]
     public async Task The_keyboard_in_the_field_counts_as_in_the_sign_in()
@@ -146,6 +176,30 @@ public sealed class ConnectionSignInViewTests : IDisposable
         _ui.Run(() => detail.IsInSignIn).ShouldBeFalse();
         _ui.Post(() => ((IElementController)field).SetValueFromRenderer(VisualElement.IsFocusedPropertyKey, true));
         _ui.Run(() => detail.IsInSignIn).ShouldBeTrue();
+    }
+
+    /// <summary>Each button does its own work, and none for a press that began before the window had shown it for a moment (code review F2).</summary>
+    [Theory]
+    [InlineData("needed", "Sign in: docs", "start docs")]
+    [InlineData("reading", "Cancel signing in to docs", "cancel docs")]
+    [InlineData("signed in", "Sign out of docs", "sign out docs")]
+    [InlineData("asking", "Read and answer: who gets the access for docs", null)]
+    public async Task A_buttons_press_is_told_of_as_it_begins(string state, string name, string? call)
+    {
+        await ShowAsync(SignInRows.All[state]);
+        Button button = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == name);
+        Action<bool> began = PressStart.GetBegan(button).ShouldNotBeNull();
+        _ui.Post(() => began(true));
+        _time.Advance(CardPointerGuard.Length);
+        _ui.Post(((IButtonController)button).SendClicked);
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(ConnectionRef.User("docs")), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        (_signIn.Calls.Count, _ui.Run(() => _page.Services.Dialogs.Current)).ShouldBe((0, null));
+
+        _ui.Post(() => began(true));
+        _ui.Post(((IButtonController)button).SendClicked);
+
+        await _ui.Until(() => call is null ? _page.Services.Dialogs.Current is not null : _signIn.Calls.Count == 1);
+        _signIn.Calls.ShouldBe(call is null ? [] : [call]);
     }
 
     [Fact]

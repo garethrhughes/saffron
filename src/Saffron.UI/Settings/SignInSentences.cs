@@ -23,7 +23,11 @@ public static class SignInSentences
     public const string Title = "Sign-in";
     public const string NeededText = "This server wants you to sign in.";
     public const string NotAskedForText = "This server hasn't asked for a sign-in.";
-    public const string AgainText = "Saffron can't use that access any more. Sign in again to go on.";
+    public const string AgainText = "Saffron can't use that access any more.";
+
+    // Said only while there is a button for it: not during a sign-in.
+    public const string AgainToGoOn = "Sign in again to go on.";
+    public const string OutToTryAgain = "Press Sign out to try again.";
     public const string ReadingFirst = "When you press the button, Saffron asks this server and the service it names how to sign in, so both are contacted. You then see who gets the access, before your browser opens.";
     public const string ReadingText = "Saffron is asking this server and the service it names how to sign in.";
     public const string AskingText = "Saffron waits for your answer before it opens your browser.";
@@ -36,7 +40,7 @@ public static class SignInSentences
     public const string WantsMore = "This server wants more than you allowed. When you sign in again, you see what is new first.";
     public const string DeletedForAddress = "This connection's address is another now, so Saffron deleted the access.";
     public const string UnusedForAddress = "This connection's address is another now, so Saffron no longer uses the access.";
-    public const string StillKept = "An access of this connection couldn't be deleted, so it is still in your keychain. Saffron uses it for nothing. Press Sign out to try again.";
+    public const string StillKept = "An access of this connection couldn't be deleted, so it is still in your keychain. Saffron uses it for nothing.";
     public const string SignIn = "Sign in";
     public const string SignOut = "Sign out";
     public const string Answer = "Read and answer";
@@ -94,7 +98,9 @@ public static class SignInSentences
     // DQ-383: what is left of sign-ins of connections that are gone.
     public const string LeftTitle = "Sign-ins nothing uses";
     public const string LeftText = "Their connection is gone, or Saffron couldn't delete them. They are used for nothing.";
-    public const string LeftKept = "It is still in your keychain.";
+
+    // DQ-388. It can be an access in the keychain, or only a client id in Saffron's own settings: the engine doesn't say which.
+    public const string LeftKept = "Saffron still has something of it.";
 
     /// <summary>The codes of a sign-in's end that need more than their sentence (Saffron.Core's <c>SignInCodes</c>, which this assembly can't see; a test holds them alike).</summary>
     internal const string WantsClientIdCode = "sign_in_wants_client_id";
@@ -145,7 +151,7 @@ public static class SignInSentences
         return row.State switch
         {
             ConnectionSignInState.SignedIn => $"You are signed in{at}{since}.",
-            ConnectionSignInState.Again => $"You were signed in{at}{since}. {AgainText}",
+            ConnectionSignInState.Again => $"You were signed in{at}{since}. {AgainText}{(row.Attempt is null ? " " + AgainToGoOn : string.Empty)}",
             ConnectionSignInState.Needed => NeededText,
             ConnectionSignInState.NotAskedFor => NotAskedForText,
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.State, "Not a state a sign-in has."),

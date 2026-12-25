@@ -5,6 +5,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -23,6 +24,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
     private readonly FakeConnectionSettings _settings = new();
     private readonly FakeConnectionSignIn _signIn;
     private readonly FakeWorld _world = new(TimeProvider.System);
+    private readonly ManualTimeProvider _time = new();
     private readonly DialogPresenter _dialogs;
     private readonly List<string> _copied = [];
     private readonly List<string> _said = [];
@@ -33,7 +35,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
     {
         _signIn = new FakeConnectionSignIn(_settings);
         _dialogs = new DialogPresenter(_keyboard);
-        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = _signIn, Clipboard = new CopiedText(_copied), Time = new ManualTimeProvider() });
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = _signIn, Clipboard = new CopiedText(_copied), Time = _time });
         _page.Announced += _said.Add;
         _page.FocusAsked += (focus, _) => _focus.Add(focus);
     }
@@ -119,6 +121,49 @@ public sealed class ConnectionSignInPageTests : IDisposable
         string[] shown = _ui.Run(() => ((string, bool)[])[(SignIn.SignInText, SignIn.CanSignIn), ("Answer", SignIn.CanAnswer), ("Cancel", SignIn.CanCancel), ("Sign out", SignIn.CanSignOut)])
             .Where(button => button.Item2).Select(button => button.Item1).ToArray();
         string.Join(", ", shown).ShouldBe(buttons);
+    }
+
+    private const string SaidDone = "If the page you signed in on never said that it was done, sign out.";
+    private const string BothAreContacted = "When you press the button, Saffron asks this server and the service it names how to sign in, so both are contacted. You then see who gets the access, before your browser opens.";
+    private const string InTheBrowser = "Sign in on the page in your browser. Saffron waits for five minutes at most, and you can go on with something else here.";
+    private const string NotDeleted = "An access of this connection couldn't be deleted, so it is still in your keychain. Saffron uses it for nothing.";
+
+    public static TheoryData<string, bool, string[]> Said => new()
+    {
+        { "cannot", false, ["This server wants you to sign in.", "A made-up reason why there can be none."] },
+        { "wants more", false, ["You are signed in to accounts.example.com since 20 December 2026, 09:30.", SaidDone, "This server wants more than you allowed. When you sign in again, you see what is new first.", BothAreContacted] },
+        { "address changed", false, ["This server wants you to sign in.", "This connection's address is another now, so Saffron deleted the access.",
+            "Saffron has deleted an access here, or didn't keep one. accounts.example.com may still count it; you can withdraw it there.", BothAreContacted] },
+        { "needed", true, ["This server wants you to sign in.", $"{NotDeleted} Press Sign out to try again.", BothAreContacted] },
+        { "again", false, ["You were signed in to accounts.example.com since 20 December 2026, 09:30. Saffron can't use that access any more. Sign in again to go on.", BothAreContacted] },
+
+        // Code review F3: while a sign-in is under way there is no Sign out to press, and nothing else to begin.
+        { "waiting", true, ["This server wants you to sign in.", InTheBrowser, NotDeleted] },
+        { "again, waiting", false, ["You were signed in to accounts.example.com since 20 December 2026, 09:30. Saffron can't use that access any more.", InTheBrowser] },
+    };
+
+    /// <summary>All that is said, word for word: a line that is missing is missed (code review F1).</summary>
+    [Theory]
+    [MemberData(nameof(Said))]
+    public async Task Each_state_says_all_there_is_to_say(string name, bool isLeft, string[] said)
+    {
+        _settings.Publish(FakeConnectionSettings.State(Row(name)) with { SignInsLeft = isLeft ? [new ConnectionSignInLeft(Docs, IsKept: true)] : [] });
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsRead && _page.Detail is not null);
+
+        ((string[])[_ui.Run(() => SignIn.Standing), .. Lines]).ShouldBe(said);
+    }
+
+    [Fact]
+    public async Task A_sign_in_under_way_beside_an_access_says_that_the_access_stays_and_how_its_service_reads()
+    {
+        await ShowAsync(Row("signed in") with
+        {
+            SignIn = SignInRows.All["signed in"] with { Service = SignInRows.Service with { ReadableHost = "\u0430ccounts.example.com" }, Attempt = SignInRows.All["waiting"].Attempt },
+        });
+
+        Lines.ShouldBe([
+            "The site is accounts.example.com, which reads as \u0430ccounts.example.com. Look closely: its letters can look like others.", InTheBrowser, "The access you have now stays until then.", SaidDone]);
     }
 
     [Fact]
@@ -314,7 +359,8 @@ public sealed class ConnectionSignInPageTests : IDisposable
         DialogRequest dialog = SignInDialog.For(SignInRows.LongQuestion with { Scopes = scopes }, "docs of orchard", isUsers: false);
 
         string text = TextOf(dialog);
-        foreach (string part in (string[])["Page that opens: login.example.net", "Server reads as: orch\u0430rd.example.com:8443", "from the project orchard.", SignInSentences.ChosenByProject, "Last time you signed in at old.example.com. This time it is accounts.example.com.",
+        foreach (string part in (string[])["Page that opens: login.example.net", "Server reads as: orch\u0430rd.example.com:8443.", "Service reads as: \u0430ccounts.example.com.", "Page that opens reads as: l\u043egin.example.net.", "Last service reads as: \u043eld.example.com.",
+            "from the project orchard.", SignInSentences.ChosenByProject, "Last time you signed in at old.example.com. This time it is accounts.example.com.",
             SignInSentences.ForAllOf, "https://xn--orchrd-3ve.example.com:8443/", "until you withdraw it", SignInSentences.OwnIdForAnother, "It asks for 60 things"])
         {
             text.ShouldContain(part);
@@ -322,6 +368,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
 
         dialog.Details!.Lines.TakeLast(60).Select(line => (line.Words, line.Tag is not null)).ShouldBe(scopes.Select(scope => (scope.Shown, scope.IsNew)));
         dialog.Buttons[0].Hint!.ShouldContain(scopes[^1].Shown);
+        dialog.Buttons[0].Hint!.ShouldStartWith("xn--orchrd-3ve.example.com:8443 will be able to act as you at accounts.example.com, or at login.example.net, whose page opens.");
         dialog.ToString().ShouldNotContain("example");
     }
 
@@ -506,7 +553,107 @@ public sealed class ConnectionSignInPageTests : IDisposable
         Dialog.ShouldBeNull();
     }
 
+    /// <summary>What the user read is what they answer: the engine takes the answer for that question and no other.</summary>
+    [Fact]
+    public async Task The_answer_is_for_the_question_that_was_drawn_also_when_another_comes_before_it_is_handed_over()
+    {
+        await AskedAsync(SignInRows.Question);
+        TaskCompletionSource<ConnectionChange> before = await AnswerBehindAnotherChangeAsync(SignInRows.Question with { Id = "q9" });
+
+        before.SetResult(ConnectionChange.Done);
+
+        await _ui.Until(() => _signIn.Calls.Count == 2);
+        _signIn.Calls.ShouldBe(["start docs", "open docs q1"]);
+    }
+
+    /// <summary>The service took no app by itself after all: the field opens for the user who pressed Open in browser.</summary>
+    [Fact]
+    public async Task An_answer_refused_for_want_of_a_client_id_leads_to_its_field()
+    {
+        await AskedAsync(SignInRows.Question);
+        TaskCompletionSource<ConnectionChange> before = await AnswerBehindAnotherChangeAsync(SignInRows.ClientIdQuestion);
+        _signIn.Answer(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The sign-in service wants a client id."));
+
+        before.SetResult(ConnectionChange.Done);
+
+        await _ui.Until(() => SignIn.IsEntering);
+        _ui.Run(() => SignIn.Entry!.Question.Id).ShouldBe("q3");
+    }
+
+    /// <summary>Presses Open in browser while another change goes on, and has the engine ask <paramref name="now"/> before the answer is its turn.</summary>
+    private async Task<TaskCompletionSource<ConnectionChange>> AnswerBehindAnotherChangeAsync(ConnectionSignInQuestion now)
+    {
+        TaskCompletionSource<ConnectionChange> before = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => before.Task));
+        _ui.Post(() => _dialogs.Choose(SignInDialog.OpenButton));
+        await _ui.Until(() => _dialogs.Current is null);
+        Tell(SignInRows.All["asking"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, now) });
+        await _ui.Until(() => _page.Detail!.Row.SignIn!.Attempt!.Question!.Id == now.Id);
+        return before;
+    }
+
+    [Fact]
+    public async Task When_the_question_goes_the_keyboard_is_asked_for_where_the_dialog_was()
+    {
+        await AskedAsync(SignInRows.Question);
+        _focus.Clear();
+
+        Tell(SignInRows.All["ended"]);
+        await _ui.Until(() => _dialogs.Current is null);
+
+        _ui.Run(() => _focus.ToArray()).ShouldContain(ConnectionsFocus.SignIn);
+    }
+
+    /// <summary>What a late Cancel says is about the connection that was left: it isn't said over another.</summary>
+    [Theory]
+    [InlineData(false, "The access was kept already.")]
+    [InlineData(true, "")]
+    public async Task What_a_late_Cancel_says_is_said_only_to_a_user_who_is_still_there(bool goes, string said)
+    {
+        HeldSignIn signIn = new();
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = signIn, Time = _time });
+        _settings.Publish(FakeConnectionSettings.State(Row("waiting"), Row("not asked for", Wiki)));
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsRead && page.Detail is not null);
+        Task press = _ui.RunAsync(() => page.Detail!.SignIn.CancelCommand.ExecuteAsync(null));
+        await signIn.Asked.Task;
+        if (goes)
+        {
+            _ui.Post(() => page.Groups.Single().Rows.Last().SelectCommand.Execute(null));
+        }
+
+        signIn.Answer.SetResult(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The access was kept already."));
+        await press;
+
+        _ui.Run(() => page.Problem).ShouldBe(said);
+        _ui.Post(page.Hide);
+    }
+
     // --- the client id (AC-24)
+
+    [Fact]
+    public async Task The_field_says_that_the_id_there_is_is_for_another_service()
+    {
+        await AskedAsync(SignInRows.ClientIdQuestion with { ClientId = ConnectionClientIdUse.ForAnother });
+
+        ConnectionClientIdEntry entry = _ui.Run(() => SignIn.Entry!);
+        entry.Intro.ShouldContain("The client id you entered is for another service, or for another address of this connection, so it isn't used.");
+        entry.Kept.ShouldContain("Leave it empty to use none.");
+    }
+
+    /// <summary>The user went from the dialog to the field and is still there: another question opens by itself.</summary>
+    [Fact]
+    public async Task Another_question_opens_also_from_the_field()
+    {
+        await AskedAsync(SignInRows.Question);
+        _ui.Post(() => _dialogs.Choose(SignInDialog.ClientIdButton));
+        await _ui.Until(() => SignIn.Entry is not null);
+
+        Tell(SignInRows.All["asking"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, SignInRows.Question with { Id = "q9" }) });
+
+        await _ui.Until(() => _dialogs.Current is not null);
+        _ui.Run(() => SignIn.IsEntering).ShouldBeFalse();
+    }
 
     [Fact]
     public async Task A_client_id_is_asked_for_at_the_service_by_name_and_goes_to_the_question_that_was_read()
@@ -632,14 +779,15 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _settings.Publish(FakeConnectionSettings.State(Row("needed")) with { SignInsLeft = [new ConnectionSignInLeft(Docs, IsKept: true)] });
         await _ui.Until(() => SignIn.CanSignIn);
         _ui.Run(() => SignIn.CanSignOut).ShouldBeTrue();
-        Lines.ShouldContain(SignInSentences.StillKept);
+        const string StillKept = "An access of this connection couldn't be deleted, so it is still in your keychain. Saffron uses it for nothing. Press Sign out to try again.";
+        Lines.ShouldContain(StillKept);
 
         // Infosec B-6: nothing beside that says that it was deleted.
         ConnectionSignInRow both = SignInRows.All["address changed"];
         _settings.Publish(FakeConnectionSettings.State(Row("address changed")) with { SignInsLeft = [new ConnectionSignInLeft(Docs, IsKept: true)] });
         await _ui.Until(() => SignIn.Lines.Contains(SignInSentences.UnusedForAddress));
         Lines.ShouldContain($"{both.MayCountAt!.Host} may still count this access; you can withdraw it there.");
-        Lines.ShouldNotContain(line => line.Contains("deleted", StringComparison.Ordinal) && line != SignInSentences.StillKept);
+        Lines.ShouldNotContain(line => line.Contains("deleted", StringComparison.Ordinal) && line != StillKept);
 
         await PressAsync(SignIn.SignOutCommand);
         await _ui.Until(() => !SignIn.CanSignOut);
@@ -675,7 +823,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
     [InlineData(false)]
     public async Task Leaving_does_not_take_back_a_sign_out_that_was_pressed(bool isPageLeft)
     {
-        HeldSignOut signIn = new();
+        HeldSignIn signIn = new();
         ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = signIn, Time = new ManualTimeProvider() });
         _settings.Publish(FakeConnectionSettings.State(Row("signed in"), Row("not asked for", Wiki)));
         _ui.Post(page.Show);
@@ -692,6 +840,38 @@ public sealed class ConnectionSignInPageTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sign_out_that_finds_nothing_says_so()
+    {
+        await ShowAsync(Row("signed in"));
+        _signIn.Answer(new ConnectionChange(ConnectionChangeOutcome.Gone));
+
+        await PressAsync(SignIn.SignOutCommand);
+
+        _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.Of(new ConnectionChange(ConnectionChangeOutcome.Gone)));
+        _ui.Run(() => _page.Problem).ShouldNotBeEmpty();
+    }
+
+    /// <summary>The row goes with its button: the next that can be signed out has the keyboard, then one before it, then what is there otherwise.</summary>
+    [Fact]
+    public async Task After_a_sign_out_in_the_list_the_keyboard_goes_to_the_next_there()
+    {
+        ConnectionSignInLeft[] left = [.. ((string[])["ash", "birch", "cedar"]).Select(name => new ConnectionSignInLeft(ConnectionRef.User(name), IsKept: true)), new(ConnectionRef.User("dogwood"), IsKept: false) { MayCountAt = SignInRows.Service }];
+        _settings.Publish(FakeConnectionSettings.State(Row("not asked for")) with { SignInsLeft = left });
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.SignInsLeft.Count == 4);
+        List<string?> asked = [];
+        _page.FocusAsked += (focus, item) => asked.Add(focus == ConnectionsFocus.Leftover ? (item as ConnectionSignInLeftRow)?.Text : focus.ToString());
+
+        foreach (string name in (string[])["birch", "cedar", "ash"])
+        {
+            await PressAsync(_ui.Run(() => _page.SignInsLeft.Single(row => row.Text == name)).SignOutCommand);
+            await _ui.Until(() => _page.SignInsLeft.All(row => row.Text != name));
+        }
+
+        _ui.Run(() => asked.ToArray()).ShouldBe(["cedar", "ash", null]);
+    }
+
+    [Fact]
     public async Task What_is_left_of_a_gone_connection_is_listed_and_signed_out_while_something_is_kept()
     {
         _settings.Publish(FakeConnectionSettings.State(Row("not asked for")) with { SignInsLeft = SignInRows.Left });
@@ -701,12 +881,87 @@ public sealed class ConnectionSignInPageTests : IDisposable
         ConnectionSignInLeftRow[] rows = _ui.Run(() => _page.SignInsLeft.ToArray());
         rows.Select(row => (row.Text.Contains("orchard", StringComparison.Ordinal), row.CanSignOut)).ShouldBe([(false, true), (true, false)]);
         rows[1].Note.ShouldContain("Saffron has deleted an access here, or didn't keep one. login.example.net may still count it");
-        rows[0].Note.ShouldBe("It is still in your keychain. accounts.example.com may still count this access; you can withdraw it there.");
+        rows[0].Note.ShouldBe("Saffron still has something of it. accounts.example.com may still count this access; you can withdraw it there.");
 
         await PressAsync(rows[0].SignOutCommand);
         await _ui.Until(() => _page.SignInsLeft.Count == 1);
         _signIn.Calls.ShouldBe(["sign out mail"]);
     }
+
+    // --- buttons in each other's place
+
+    /// <summary>The second click of two comes down on what took the first one's place: it was meant for what was there (code review F2).</summary>
+    [Theory]
+    [InlineData("needed", ConnectionSignInButton.SignIn, "reading", ConnectionSignInButton.Cancel, "cancel docs")]
+    [InlineData("finishing", ConnectionSignInButton.Cancel, "signed in", ConnectionSignInButton.SignOut, "sign out docs")]
+    [InlineData("signed in", ConnectionSignInButton.SignOut, "needed", ConnectionSignInButton.SignIn, "start docs")]
+    [InlineData("reading", ConnectionSignInButton.Cancel, "asking", ConnectionSignInButton.Answer, null)]
+    public async Task A_press_that_was_on_its_way_to_another_button_does_nothing(string first, ConnectionSignInButton was, string then, ConnectionSignInButton now, string? call)
+    {
+        await ShowAsync(Row(first));
+        _time.Advance(CardPointerGuard.Length);
+        _ui.Post(() => SignIn.PressBegan(was, isPointer: true));
+        _keyboard.HoldsFrames = true;
+        Tell(SignInRows.All[then]);
+        await _ui.Until(() => _page.Detail!.Row.SignIn == SignInRows.All[then]);
+
+        // One that ends here and began on the other button, then one before this was painted, and one just after.
+        _ui.Post(() => SignIn.Press(now));
+        PressAsPointer(now);
+        _ui.Post(_keyboard.Paint);
+        _time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+        PressAsPointer(now);
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        (_signIn.Calls.Count, Dialog).ShouldBe((0, null));
+
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        PressAsPointer(now);
+        await _ui.Until(() => call is null ? _dialogs.Current is not null : _signIn.Calls.Count == 1);
+        if (call is not null)
+        {
+            _signIn.Calls.ShouldBe([call]);
+        }
+    }
+
+    /// <summary>The keyboard goes from Sign in to Cancel, so a key still held would press that too.</summary>
+    [Fact]
+    public async Task A_held_key_does_not_go_on_to_the_next_button()
+    {
+        await ShowAsync(Row("reading"));
+        _time.Advance(CardPointerGuard.Length);
+        _keyboard.IsRepeat = true;
+        PressBy(ConnectionSignInButton.Cancel, isPointer: false);
+
+        _keyboard.IsRepeat = false;
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        _signIn.Calls.ShouldBeEmpty();
+        PressBy(ConnectionSignInButton.Cancel, isPointer: false);
+        await _ui.Until(() => _signIn.Calls.Count == 1);
+    }
+
+    /// <summary>What only the sentences change holds back nothing.</summary>
+    [Fact]
+    public async Task The_wait_begins_again_only_when_the_buttons_change()
+    {
+        await ShowAsync(Row("reading"));
+        _time.Advance(CardPointerGuard.Length);
+        _keyboard.HoldsFrames = true;
+        Tell(SignInRows.All["finishing"]);
+        await _ui.Until(() => SignIn.Lines.Contains(SignInSentences.FinishingText));
+
+        PressAsPointer(ConnectionSignInButton.Cancel);
+
+        await _ui.Until(() => _signIn.Calls.Count == 1);
+        _signIn.Calls.ShouldBe(["cancel docs"]);
+    }
+
+    private void PressAsPointer(ConnectionSignInButton button) => PressBy(button, isPointer: true);
+
+    private void PressBy(ConnectionSignInButton button, bool isPointer) => _ui.Post(() =>
+    {
+        SignIn.PressBegan(button, isPointer);
+        SignIn.Press(button);
+    });
 
     // --- the keyboard and the screen reader
 
@@ -783,8 +1038,21 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _said.Single().ShouldStartWith("docs: Sign in needed. This server wants you to sign in. A made-up reason why it ended.");
     }
 
-    /// <summary>A keychain that takes its time over a Sign out; nothing else is asked for.</summary>
-    private sealed class HeldSignOut : IConnectionSignIn
+    /// <summary>No button comes or goes, and the state's word is the same: what is said is new all the same.</summary>
+    [Fact]
+    public async Task A_new_sentence_is_said_also_when_nothing_else_changes()
+    {
+        await ShowAsync(Row("signed in"));
+        _said.Clear();
+
+        Tell(SignInRows.All["signed in"] with { IsOnlyUntilClosed = true });
+        await _ui.Until(() => SignIn.Lines.Count == 2);
+
+        _said.Single().ShouldEndWith("Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again.");
+    }
+
+    /// <summary>An engine that takes its time over a Cancel or a Sign out; nothing else is asked for.</summary>
+    private sealed class HeldSignIn : IConnectionSignIn
     {
         public TaskCompletionSource<CancellationToken> Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -800,7 +1068,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
 
         public Task<ConnectionChange> OpenBrowserAsync(ConnectionRef connection, string question, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken) => SignOutAsync(connection, cancellationToken);
 
         public Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }

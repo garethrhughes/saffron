@@ -5,8 +5,18 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Settings;
+
+/// <summary>The buttons of <see cref="ConnectionSignInViewModel"/> that take each other's place.</summary>
+public enum ConnectionSignInButton
+{
+    SignIn,
+    Answer,
+    Cancel,
+    SignOut,
+}
 
 /// <summary>
 /// Signing in to a web server, on its connection's page (feature 0043, AC-10, AC-23, AC-24, AC-27, AC-28). What it says is always the row's state and never what a press
@@ -31,6 +41,11 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     /// <summary>The buttons as they were last told of.</summary>
     private (bool SignIn, bool Answer, bool Cancel, bool SignOut) _buttons;
 
+    /// <summary>The buttons take each other's place: Cancel comes where Sign in was, and Sign out where Cancel was. A press meant for the one doesn't count for the other.</summary>
+    private readonly CardPointerGuard _guard;
+    private (bool SignIn, string SignInText, bool Answer, bool Cancel, bool SignOut) _drawnButtons;
+    private (ConnectionSignInButton Button, bool Counts)? _press;
+
     /// <summary>A client id was taken, and the question that has it isn't here yet.</summary>
     private bool _isIdGiven;
 
@@ -39,6 +54,8 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
         _connection = connection;
         _page = connection.Page;
         _signIn = _page.Services.SignIn;
+        _guard = new CardPointerGuard(_page.Services.Time, _page.Services.Keyboard);
+        _guard.Arm(0);
         Show();
     }
 
@@ -88,6 +105,44 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     internal string Said => string.Join(' ', [Standing, .. Lines]);
 
     // --- the user's presses
+
+    /// <summary>
+    /// A press of a button begins, by the pointer or by a key, and whether it counts is settled: not one that began before the buttons there are now had been in view for a
+    /// moment, nor a key that is only still held, as the keyboard goes on to the next button.
+    /// </summary>
+    public void PressBegan(ConnectionSignInButton button, bool isPointer) =>
+        _press = (button, _guard.AcceptsPointerPress() && (isPointer || !_page.Services.Keyboard.IsRepeat));
+
+    /// <summary>The press is made. Where the platform doesn't tell of its beginning, its end is all there is.</summary>
+    public void Press(ConnectionSignInButton button)
+    {
+        bool counts = _press is { } press && press.Button == button ? press.Counts : _guard.AcceptsPointerPress();
+        _press = null;
+        if (counts)
+        {
+            CommandOf(button).Execute(null);
+        }
+    }
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        (bool, string, bool, bool, bool) buttons = (CanSignIn, SignInText, CanAnswer, CanCancel, CanSignOut);
+        if (buttons != _drawnButtons)
+        {
+            _drawnButtons = buttons;
+            _guard.Restart();
+        }
+    }
+
+    private IRelayCommand CommandOf(ConnectionSignInButton button) => button switch
+    {
+        ConnectionSignInButton.SignIn => SignInCommand,
+        ConnectionSignInButton.Answer => AnswerCommand,
+        ConnectionSignInButton.Cancel => CancelCommand,
+        ConnectionSignInButton.SignOut => SignOutCommand,
+        _ => throw new ArgumentOutOfRangeException(nameof(button), button, "Not a button of a sign-in."),
+    };
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SignInAsync() => _start.Run(() =>
@@ -447,7 +502,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
         if (IsLeft)
         {
-            yield return SignInSentences.StillKept;
+            yield return row.Attempt is null ? $"{SignInSentences.StillKept} {SignInSentences.OutToTryAgain}" : SignInSentences.StillKept;
         }
 
         if (CanSignIn)
