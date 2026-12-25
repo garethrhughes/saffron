@@ -34,7 +34,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
     public ConnectionSignInPageTests()
     {
         _signIn = new FakeConnectionSignIn(_settings);
-        _dialogs = new DialogPresenter(_keyboard);
+        _dialogs = new DialogPresenter(_keyboard, _time);
         _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = _signIn, Clipboard = new CopiedText(_copied), Time = _time });
         _page.Announced += _said.Add;
         _page.FocusAsked += (focus, _) => _focus.Add(focus);
@@ -564,6 +564,25 @@ public sealed class ConnectionSignInPageTests : IDisposable
 
         await _ui.Until(() => _signIn.Calls.Count == 2);
         _signIn.Calls.ShouldBe(["start docs", "open docs q1"]);
+    }
+
+    /// <summary>A press on its way to the question that was there does nothing to the one that takes its place.</summary>
+    [Fact]
+    public async Task A_press_straight_after_another_question_opens_nothing()
+    {
+        await AskedAsync(SignInRows.Question);
+        DialogRequest first = Dialog!;
+        _time.Advance(CardPointerGuard.Length);
+        _ui.Run(() => _dialogs.PressBegan(SignInDialog.OpenButton, isPointer: true)).ShouldBeTrue();
+        Tell(SignInRows.All["asking"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, SignInRows.Question with { Id = "q9" }) });
+        await _ui.Until(() => _dialogs.Current is not null && !ReferenceEquals(_dialogs.Current, first));
+
+        _ui.Run(() => _dialogs.Press(SignInDialog.OpenButton)).ShouldBeFalse();
+        _ui.Run(() => _dialogs.PressBegan(SignInDialog.OpenButton, isPointer: true)).ShouldBeFalse();
+        _ui.Run(() => _dialogs.Press(SignInDialog.OpenButton)).ShouldBeFalse();
+
+        Dialog.ShouldNotBeNull();
+        _signIn.Calls.ShouldBe(["start docs"]);
     }
 
     /// <summary>The service took no app by itself after all: the field opens for the user who pressed Open in browser.</summary>
