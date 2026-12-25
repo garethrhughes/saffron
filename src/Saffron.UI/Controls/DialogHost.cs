@@ -180,7 +180,7 @@ public sealed class DialogHost : ContentView
     {
         (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
         (_restoreFocus, _focusPlace) = (null, null);
-        if (restore is null || (place is not { IsStill: false } && restore()))
+        if (restore is null || (place is not { IsStill: false } && restore()) || place?.Again()?.Focus() == true)
         {
             return;
         }
