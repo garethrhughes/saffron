@@ -917,14 +917,18 @@ public sealed class WebServersTests : IAsyncDisposable
     }
 
     /// <summary>One that is refused at once is no reason to wait. The clock stands still.</summary>
-    [Fact]
-    public async Task After_a_place_that_refuses_the_next_one_is_tried_at_once()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_a_place_that_refuses_the_next_one_is_tried_at_once(bool closesAtOnce)
     {
+        // One that was connected and is closed already is no stream (NetworkStream).
+        Exception refusal = closesAtOnce ? new IOException("Not connected.") : new SocketException((int)SocketError.ConnectionRefused);
         IPAddress refuses = IPAddress.Parse("93.184.216.35");
         _fixture.Time = new ManualTimeProvider();
         Lead(refuses, Public);
         Func<IPEndPoint, CancellationToken, Task<Stream>> dial = _fixture.Plumbing.Dial;
-        _fixture.Plumbing = _fixture.Plumbing with { Dial = (place, cancellationToken) => place.Address.Equals(refuses) ? Task.FromException<Stream>(new SocketException((int)SocketError.ConnectionRefused)) : dial(place, cancellationToken) };
+        _fixture.Plumbing = _fixture.Plumbing with { Dial = (place, cancellationToken) => place.Address.Equals(refuses) ? Task.FromException<Stream>(refusal) : dial(place, cancellationToken) };
 
         (await StartSecureAsync()).Problem.ShouldBeNull();
 

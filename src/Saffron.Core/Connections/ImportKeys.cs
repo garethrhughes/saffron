@@ -64,7 +64,8 @@ internal static partial class ImportKeys
     /// <summary>In an address Saffron can use, which has neither a user name nor a key's name in its query: what is left is a key by its shape, or by how its part of the path looks.</summary>
     public static IReadOnlyList<FoundKey> InAddress(string address) => Apart([.. OfShape(address), .. InPath(address, Scheme().Match(address).Length)], [address]);
 
-    /// <summary>In one it can't use, whatever is wrong with it: all before the last <c>@</c>, and all from the first value of a key's name on, as nobody can say where it ends.</summary>
+    /// <summary>In one it can't use, whatever is wrong with it: all before the last <c>@</c>, and to the end, as nobody can say where a key ends,
+    /// all after a key's name, after a <c>#</c>, and after the host's colon when that is no port.</summary>
     public static IReadOnlyList<FoundKey> InRefusedAddress(string address)
     {
         if (address.Length > LongestLookedAt)
@@ -80,7 +81,18 @@ internal static partial class ImportKeys
             found.Add(new FoundKey(0, start, at, null));
         }
 
-        if (QueryName().Matches(address).FirstOrDefault(match => WebAddress.IsKeysName(match.Groups["name"].Value)) is Match first)
+        int fragment = address.IndexOf('#', start);
+        if (fragment >= 0)
+        {
+            found.Add(new FoundKey(0, fragment + 1, address.Length, null));
+        }
+
+        if (NoPort().Match(address, start) is { Success: true } user && !IsPlace().IsMatch(user.Groups["port"].Value))
+        {
+            found.Add(new FoundKey(0, user.Groups["port"].Index, address.Length, null));
+        }
+
+        if (RefusedQueryName().Matches(address).FirstOrDefault(match => WebAddress.IsKeysName(match.Groups["name"].Value)) is Match first)
         {
             found.Add(new FoundKey(0, first.Index + first.Length, address.Length, first.Groups["name"].Value));
         }
@@ -128,10 +140,10 @@ internal static partial class ImportKeys
 
     /// <summary>
     /// Whether what stands beside a name is a key: by the name, unless it is the name of a file, a variable, a name or a number that only has to do with one and
-    /// the value has no known shape of a key. <c>bearer</c> says that the key comes next.
+    /// the value has no known shape of a key; or it is a small number of tokens or a limit. <c>bearer</c> says that the key comes next.
     /// </summary>
     private static bool IsKeyOf(string name, string value) =>
-        WebAddress.IsKeysName(name) && !IsBearer().IsMatch(value) && (!IsAboutKey().IsMatch(name) || Shape().IsMatch(value));
+        WebAddress.IsKeysName(name) && !IsBearer().IsMatch(value) && (!IsAboutKey().IsMatch(name) || Shape().IsMatch(value)) && !(IsCounts().IsMatch(name) && IsCount().IsMatch(value));
 
     private static bool IsHeaderOption(string option) => option is "-H" or "--header" or "--headers";
 
@@ -184,7 +196,7 @@ internal static partial class ImportKeys
                 break;
             }
 
-            int end = isWhole ? text.Length : start + Word().Match(text, start).Length;
+            int end = isWhole ? text.Length : WordEnd(text, start);
             string value = text[start..end];
             if (IsKeyOf(name, value) && (hasSign || !IsOption().IsMatch(value)))
             {
@@ -236,6 +248,12 @@ internal static partial class ImportKeys
 
         return found;
     }
+
+    /// <summary>
+    /// Where a word of a line for a shell ends: at white space, when it is plain or in one pair of quotes with nothing of a shell's in it. Where any other
+    /// ends is a shell's to say, so it goes on to the end of the text.
+    /// </summary>
+    private static int WordEnd(string text, int start) => PlainWord().Match(text, start) is { Success: true } plain ? start + plain.Length : text.Length;
 
     /// <summary>What has a key's name in JSON, or in what is written nearly as JSON, whatever kind of value it is; but not <c>true</c>, <c>false</c> or <c>null</c>, which say nothing.</summary>
     private static IEnumerable<FoundKey> InJson(string text)
@@ -398,9 +416,11 @@ internal static partial class ImportKeys
     [GeneratedRegex("""(?<=\A|[\s"';,=])(?<name>-{0,2}[A-Za-z_][A-Za-z0-9_.-]*)(?:(?<sign>\s*=\s*)|\s+)""", RegexOptions.CultureInvariant)]
     private static partial Regex NameBeforeValue();
 
-    /// <summary>A word of a line for a shell from where it is asked for: what is in quotes, and what follows them at once. Quotes that aren't closed go on to the end.</summary>
-    [GeneratedRegex("""\G(?:(?:\\*"[^"]*(?:"|\z)|\\*'[^']*(?:'|\z))+\S*|\S+)""", RegexOptions.CultureInvariant)]
-    private static partial Regex Word();
+    /// <summary>With no backslash, no quote but a pair around it, and no place that can hold a space: <c>$(...)</c>, <c>${X:-...}</c>, backticks, brackets and braces.</summary>
+    [GeneratedRegex(
+        """\G(?:(?<slashes>\\*)(?<quote>["'])(?:\$\{[A-Za-z0-9_]+\}|[^"'\\`({])*\k<slashes>\k<quote>)?(?:\$\{[A-Za-z0-9_]+\}|[^\s"'\\`({])*(?=\s|\z)""",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex PlainWord();
 
     /// <summary>As JSON has it, also where its quotes have backslashes because it stands in another text; or without quotes, after a brace or a comma.</summary>
     [GeneratedRegex(
@@ -414,6 +434,12 @@ internal static partial class ImportKeys
 
     [GeneratedRegex(@"-(?:file|env|name|limit)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex IsAboutKey();
+
+    [GeneratedRegex(@"(?:tokens|limit)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex IsCounts();
+
+    [GeneratedRegex("""\A["']?[0-9]{1,7}["']?\z""", RegexOptions.CultureInvariant)]
+    private static partial Regex IsCount();
 
     [GeneratedRegex("""\A[\s"']*Bearer\s+(?<value>[\s\S]+)|\bBearer\s+(?<value>[^\s"']+)""", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Bearer();
@@ -436,6 +462,14 @@ internal static partial class ImportKeys
 
     [GeneratedRegex(@"[?&;#](?<name>[^=&;#?\s]+)=", RegexOptions.CultureInvariant)]
     private static partial Regex QueryName();
+
+    /// <summary>With white space before its '=', or without one.</summary>
+    [GeneratedRegex(@"[?&;#](?<name>[^=&;#?\s]+)\s*(?:=|(?=[&;#]))", RegexOptions.CultureInvariant)]
+    private static partial Regex RefusedQueryName();
+
+    /// <summary>What stands after a host's colon and is no number: a password, when the '@' was forgotten.</summary>
+    [GeneratedRegex(@"\G(?:\[[^\]/?#]*\]|[^:/?#\[]*):(?<port>[^/?#]*[^/?#0-9][^/?#]*)", RegexOptions.CultureInvariant)]
+    private static partial Regex NoPort();
 
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9+.-]*:[/\\]*", RegexOptions.CultureInvariant)]
     private static partial Regex Scheme();
