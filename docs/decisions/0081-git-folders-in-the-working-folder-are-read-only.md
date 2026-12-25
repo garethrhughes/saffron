@@ -106,8 +106,9 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
       and of its last change. No content is read. Looked at after each command before the folder is let go, and again as the next one starts,
       while the folder is held. At most 5,000 entries for all the thread's own together; those past that, in order of path, are protected.
     - **The look comes only once everything the command started has ended** (issue #91, 2026-12-25; accepted on record). bwrap ends with its program, and
-      only then does the kernel end what that left in the background. `git commit` leaves a `git maintenance run --detach`, which was seen to change the
-      repository after the look, so the thread's newest one was protected from it. `SandboxInit` holds the first process of the command's
+      only then does the kernel end what that left in the background, which can still change a repository after the look: the thread's own was then
+      protected from it. Seen once, in a test whose git had its automatic maintenance on (`git commit` leaves a `git maintenance run --detach`);
+      Saffron turns that off for commands, but any other program can leave something. `SandboxInit` holds the first process of the command's
       namespace by a pidfd and waits for it, 5 s at most, after every command, timed out and stopped ones too; it also ends that process itself, as a
       bwrap killed before its program began would leave it running. About 2 ms a command. Without a pidfd (Linux before 5.3) it is as it was.
     - Each place is judged by itself: an older repository in a new one stays protected, with the folders above it, and a new `.git` file does not
