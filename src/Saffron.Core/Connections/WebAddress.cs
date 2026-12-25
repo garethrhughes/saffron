@@ -94,6 +94,13 @@ public sealed record WebAddress
         return address is not null;
     }
 
+    /// <summary>The same for an address a sign-in is told of (feature 0043): its query isn't the user's, so what looks like a key there is no mistake of theirs.</summary>
+    internal static bool TryReadAnyQuery(string written, [NotNullWhen(true)] out WebAddress? address)
+    {
+        address = FaultOf(written, out address) is WebAddressFault.None or WebAddressFault.KeyInQuery ? address : null;
+        return address is not null;
+    }
+
     /// <summary>What the user is told, with nothing of the address in it.</summary>
     public static string Sentence(WebAddressFault fault) => fault switch
     {
