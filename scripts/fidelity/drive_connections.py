@@ -828,6 +828,18 @@ def scenario_web():
     check("nothing of the key came to the server", SECRET not in json.dumps(server.seen()), len(server.seen()) - asked)
     check("the key is in nothing a screen reader reads", not says(SECRET))
     xinput.capture(os.path.join(OUT, "keyed.png"))
+    # A key is for the address beside its field: when the user changes that meanwhile, the field closes and nothing of it is kept.
+    press("Replace the key in X-Notes-Key for keyed", "Replace key")
+    field = "Key in X-Notes-Key for keyed, hidden"
+    settles_on(field, "focus goes to the key's field")
+    line("another")
+    check("Shift and Tab reach the address from there", tab_to("Address of keyed", back=True), passed)
+    xinput.key("End")
+    line("/other")
+    press("Save the address of keyed", "Save", limit=4)
+    check("the key's field closes with the new address, and that is said", wait_for(lambda: "/other" in saved() and says("so the key you were entering wasn't saved") and field not in names()), names())
+    check("focus is still on the page", wait_for(lambda: focused() is not None, 4.0), focused())
+    drawn_whole("a key's field closed by another address", buttons=True)
     press("Remove keyed", "Remove")
     check("it asks first, and says the key goes", wait_for(lambda: says("its keys are deleted from your keychain")), names())
     press("Remove", "Remove in the dialog", limit=3)
