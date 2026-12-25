@@ -43,6 +43,18 @@ public sealed class ClickOriginTests
         _origin.Clicked().ShouldBeFalse();
     }
 
+    /// <summary>Feature 0041: a held key activates again before the click; the press began with the first.</summary>
+    [Fact]
+    public void Only_the_first_activate_before_a_click_begins_a_press()
+    {
+        _origin.Activated().ShouldBeTrue();
+        _origin.Activated().ShouldBeFalse();
+        _origin.Clicked();
+        _origin.Activated().ShouldBeTrue();
+        _origin.Forget();
+        _origin.Activated().ShouldBeTrue();
+    }
+
     [Fact]
     public void Forgetting_clears_an_activate_that_brought_no_click()
     {

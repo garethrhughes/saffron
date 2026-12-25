@@ -286,7 +286,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
 - **D-34** The native label is given no address, only which characters can be pressed. The link is the object the row held when it was pressed (AC-13b).
 - **D-35** A view that is let go hides its stops, calls them "Link" and drops their links.
 - **D-36** In a long table the row of the next link and of the one before have views, wherever they are, and so has the row that holds the focus.
-- **D-37** Open in browser takes no press until 400 ms after the dialog was drawn, as a card's buttons (AC-13b), by pointer or key.
+- **D-37** Open in browser takes no press that began before 400 ms after the dialog was drawn, as a card's buttons (AC-13b), by pointer or key, however long it is held, nor a repeat of a held key. Such a press leaves the keyboard where it was.
 - **D-38** The dialog's whole worst case fits 960x640: the longest host, its readable form, every warning and 2,048 characters. The address gives way first,
   down to two lines.
 - **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.

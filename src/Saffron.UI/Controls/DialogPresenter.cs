@@ -17,7 +17,11 @@ public enum DialogRunStyle
 }
 
 /// <summary>A run of a dialog's text (frame Dialogs: "<b>Compare embedding models</b>. Its messages…").</summary>
-public sealed record DialogRun(string Text, DialogRunStyle Style = DialogRunStyle.Plain);
+public sealed record DialogRun(string Text, DialogRunStyle Style = DialogRunStyle.Plain)
+{
+    /// <summary>Its name alone: its text can be a link's words or the site it names, which a log must never hold.</summary>
+    public override string ToString() => nameof(DialogRun);
+}
 
 /// <summary>A dialog button's look, from the frame's three: no border, raised, danger text and border.</summary>
 public enum DialogButtonKind
@@ -178,6 +182,9 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     // One for each dialog: its guarded button takes no press until it is armed, and then waits a moment more.
     private CardPointerGuard _guard = new(time ?? TimeProvider.System);
 
+    // The press of the guarded button that is under way, and whether it may choose it: said when it begins, as it can end much later.
+    private (bool IsPointer, bool Counts)? _press;
+
     /// <summary>
     /// A scroll key was pressed while a file or a link shows (review of 4c stream D, Major 3): the host moves the file's list, or the address. The keys
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
@@ -307,6 +314,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
         _answer = new TaskCompletionSource<DialogAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         _guard = new CardPointerGuard(time ?? TimeProvider.System);
+        _press = null;
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
         CheckFocused = false;
@@ -334,6 +342,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             }
             else
             {
+                PressBegan(FocusIndex, isPointer: false);
                 _ = Press(FocusIndex);
             }
         })));
@@ -404,23 +413,49 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     public void Drawn() => _guard.Arm(0);
 
     /// <summary>
-    /// A button was pressed on the screen, or with Enter. False, and nothing chosen, for the guarded one before the dialog could be read (feature 0041, AC-13b): the press
-    /// was meant for what was there before.
+    /// A press of a button begins, by the pointer or by a key. Whether it counts is settled now for the guarded one (D-37): one that began before the dialog could be read
+    /// doesn't, however long it is held, nor does a key that is only still held.
+    /// </summary>
+    public void PressBegan(int index, bool isPointer)
+    {
+        if (Current?.GuardedButton == index)
+        {
+            _press = (isPointer, _guard.AcceptsPointerPress() && (isPointer || !keyboard.IsRepeat));
+        }
+    }
+
+    /// <summary>
+    /// A button was pressed on the screen, or with Enter. False, and nothing chosen, for the guarded one when the press began before the dialog could be read (feature 0041,
+    /// AC-13b): it was meant for what was there before.
     /// </summary>
     public bool Press(int index)
     {
-        if (Current?.GuardedButton == index && !_guard.AcceptsPointerPress())
+        if (Current?.GuardedButton == index)
         {
-            return false;
+            // Where the platform doesn't tell of a press's beginning, its end is all there is.
+            bool counts = _press?.Counts ?? _guard.AcceptsPointerPress();
+            _press = null;
+            if (!counts)
+            {
+                return false;
+            }
         }
 
         Choose(index);
         return true;
     }
 
-    /// <summary>Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one.</summary>
-    public void FocusMoved(int index)
+    /// <summary>
+    /// Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one. False when it must go back to where it was: a press that
+    /// doesn't count moved it, and a later key would answer with that button.
+    /// </summary>
+    public bool FocusMoved(int index)
     {
+        if (Current?.GuardedButton == index && FocusIndex != index && _press is { IsPointer: true, Counts: false })
+        {
+            return false;
+        }
+
         if (Current is { } request && index >= 0 && index < request.Buttons.Count)
         {
             FocusedFinding = -1;
@@ -428,6 +463,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             FieldFocused = false;
             FocusIndex = index;
         }
+
+        return true;
     }
 
     /// <summary>Keyboard focus moved to a finding by other means (a click): Enter now opens or closes that one.</summary>
@@ -450,6 +487,8 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             return;
         }
 
+        // The user moves it now, wherever a press before was let go.
+        _press = null;
         int fields = request.Field is null ? 0 : 1;
         int findings = request.FindingRows.Count;
         int checks = request.Check is null ? 0 : 1;

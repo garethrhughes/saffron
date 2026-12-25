@@ -14,6 +14,11 @@ public sealed class Gtk4KeyboardService : IKeyboardService
 {
     private readonly Dictionary<KeyChord, List<Func<bool>>> _handlers = [];
 
+    // The keys that are down, by where they are on the keyboard: GTK 4 doesn't say that a press is a repeat.
+    private readonly HashSet<uint> _held = [];
+
+    public bool IsRepeat { get; private set; }
+
     public IDisposable Register(KeyChord chord, Func<bool> handler)
     {
         chord = KeyCapText.Resolve(chord, KeyCapStyle.Words);
@@ -34,12 +39,41 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     {
         Gtk.EventControllerKey controller = Gtk.EventControllerKey.New();
         controller.SetPropagationPhase(Gtk.PropagationPhase.Capture);
-        controller.OnKeyPressed += (_, args) => Dispatch(Gtk4KeyMap.ToChord(
-            args.Keyval,
-            args.State.HasFlag(Gdk.ModifierType.ControlMask),
-            args.State.HasFlag(Gdk.ModifierType.ShiftMask),
-            args.State.HasFlag(Gdk.ModifierType.AltMask)));
+        controller.OnKeyPressed += (_, args) =>
+        {
+            Pressed(args.Keycode);
+            return Dispatch(Gtk4KeyMap.ToChord(
+                args.Keyval,
+                args.State.HasFlag(Gdk.ModifierType.ControlMask),
+                args.State.HasFlag(Gdk.ModifierType.ShiftMask),
+                args.State.HasFlag(Gdk.ModifierType.AltMask)));
+        };
+        controller.OnKeyReleased += (_, args) => Released(args.Keycode);
         window.AddController(controller);
+
+        // A key let go of in another window is never told of here: it must not look held at its next press.
+        window.OnNotify += (_, args) =>
+        {
+            if (args.Pspec.GetName() == Gtk.Window.IsActivePropertyDefinition.UnmanagedName && !window.GetIsActive())
+            {
+                ReleasedAll();
+            }
+        };
+    }
+
+    /// <summary>A key went down, or is held and came again.</summary>
+    internal void Pressed(uint keycode) => IsRepeat = !_held.Add(keycode);
+
+    internal void Released(uint keycode)
+    {
+        _held.Remove(keycode);
+        IsRepeat = false;
+    }
+
+    internal void ReleasedAll()
+    {
+        _held.Clear();
+        IsRepeat = false;
     }
 
     /// <summary>

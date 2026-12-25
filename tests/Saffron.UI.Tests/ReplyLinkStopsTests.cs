@@ -117,6 +117,22 @@ public sealed class ReplyLinkStopsTests : IDisposable
         StopsIn(view).ShouldBeEmpty();
     }
 
+    /// <summary>D-34, infosec L-1: the platform sends the click a moment after the key, and the view can have another row by then.</summary>
+    [Fact]
+    public void A_key_presses_the_link_that_was_there_when_it_was_pressed()
+    {
+        ReplyBlockView view = Show(new ReplyBlockView(TextBlockKind.Paragraph), Row(TwoLinks));
+        ContentButton stop = StopsIn(view)[0];
+
+        stop.BeginKeyboardPress();
+        Show(view, Row(Paragraph(new TextSpan("other", Link: Two)), 1));
+        stop.ActivateFromKeyboard();
+        _opened.ShouldBe([(One, "the plan")]);
+
+        stop.ActivateFromKeyboard();
+        _opened[^1].ShouldBe((Two, "other"), "the next press is of what is there now");
+    }
+
     [Fact]
     public void Each_link_is_one_stop_after_its_text_in_order_on_its_words()
     {

@@ -50,7 +50,15 @@ internal sealed class LinkStops : Layout
         {
             int at = _stops.Count;
             ContentButton stop = new() { IsLink = true, Variant = ButtonVariant.Link, InputTransparent = true };
-            stop.Clicked += (_, _) => Press(_links, at, _open);
+            // The view can be given another row before the click comes: the link is the one that was there when the key was pressed (D-34).
+            (IReadOnlyList<ReplyLink> Links, Action<TextLink, string>? Open)? pressed = null;
+            stop.KeyboardPressBegan += (_, _) => pressed = (_links, _open);
+            stop.Clicked += (_, _) =>
+            {
+                (IReadOnlyList<ReplyLink> from, Action<TextLink, string>? openIt) = pressed ?? (_links, _open);
+                pressed = null;
+                Press(from, at, openIt);
+            };
             _stops.Add(stop);
             Add(stop);
         }
