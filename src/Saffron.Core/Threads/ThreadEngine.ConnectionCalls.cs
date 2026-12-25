@@ -369,7 +369,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>What the row of a call that was sent and never answered says. A code can be of a server that ended for a reason of its own.</summary>
     private static string NoAnswerTail(ConnectionCall made) =>
-        made.Problem is ConnectionCodes.TimedOut or ConnectionCodes.Ended or ConnectionCodes.MessageTooLarge or ConnectionCodes.MessageTooDeep or ConnectionCodes.TooManyRequests or ConnectionCodes.NoAnswer
+        made.Problem is ConnectionCodes.TimedOut or ConnectionCodes.Ended or ConnectionCodes.MessageTooLarge or ConnectionCodes.MessageTooDeep or ConnectionCodes.TooManyRequests or ConnectionCodes.NoAnswer or ConnectionCodes.AsksForMore
             ? ConnectionCodes.Sentence(made.Problem) + " " + MayHaveTakenEffect
             : CutOffTail;
 

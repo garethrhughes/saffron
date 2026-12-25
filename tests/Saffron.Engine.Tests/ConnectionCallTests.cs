@@ -1359,15 +1359,17 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     // --- AC-18: a call that was cut off
 
     /// <summary>No answer after it was sent: the agent and the user are told that it may have taken effect, and the next call asks, on Allow too.</summary>
-    [Fact]
-    public async Task After_a_call_with_no_answer_the_same_tool_asks_before_it_is_used_again()
+    [Theory]
+    [InlineData(ConnectionCodes.TimedOut)]
+    [InlineData(ConnectionCodes.AsksForMore)]
+    public async Task After_a_call_with_no_answer_the_same_tool_asks_before_it_is_used_again(string code)
     {
-        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.TimedOut);
+        _servers.Answer = new ConnectionCallFailed(code);
         await StartAsync("allow");
         ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
 
         _replies.ShouldHaveSingleItem().ShouldSatisfyAllConditions(reply => (reply.Allowed, reply.IsError).ShouldBe((true, true)), reply => reply.Text.ShouldContain(MayHave));
-        (await RowAsync(thread)).ShouldSatisfyAllConditions(row => row.Status.ShouldBe(ToolCallStatus.Failed), row => row.Tail!.ShouldContain(MayHave));
+        (await RowAsync(thread)).ShouldSatisfyAllConditions(row => row.Status.ShouldBe(ToolCallStatus.Failed), row => row.Tail.ShouldBe(ConnectionCodes.Sentence(code) + " It may have taken effect."));
 
         await _fixture.RestartAsync();
         _servers.Answer = new ConnectionAnswer("ok", IsError: false, 2);

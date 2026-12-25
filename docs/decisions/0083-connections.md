@@ -81,7 +81,8 @@ It adds to points 3 and 5.
   tool as it is described now, for every thread. That is kept in Saffron's database, not in the file. Without that button the only way back to
   Allow would be to take the tool off Allow in the file and put it back.
 - **A call that was cut off** ("Ask me") is never made again by Saffron, and the tool's next call in that thread asks, also on Allow, and says the earlier one may have
-  taken effect.
+  taken effect. A call whose answer asks for more, or isn't finished, is such a call: it is sent once, whatever the library would do
+  ([feature 0039](../features/0039-slice-6a-connections-engine.md)).
 - **R-093** ("Accept"): a server's text can steer an agent. Advice given with it: keep tools that write files, run commands or send things on
   Ask me.
 

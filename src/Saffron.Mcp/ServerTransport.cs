@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.Channels;
 using ModelContextProtocol;
@@ -14,11 +16,23 @@ namespace Saffron.Mcp;
 /// reply until the server has read it, and drops a line it cannot read with no word (code review of stream A; infosec F-5). Here:
 /// nothing more is read while <see cref="ConnectionLimits.RequestsAtOnce"/> replies wait to be written; half a character in a text is
 /// replaced; and a line that ends the connection says why.
+///
+/// A request is written once for each time it was asked for here (<see cref="Expect"/>), whatever the library does: by itself it sends one
+/// again, up to ten times, when the result asks for more, and one approved call is one call (ADR 0083). What it may send unasked is only
+/// what connects. A result that doesn't finish the request is no answer: the library is given an error in its place.
 /// </summary>
 /// <param name="end">Told the code, once, of a line or a wait past which the server is not to go on.</param>
 internal sealed class ServerTransport(Stream input, Stream output, TimeProvider time, Action<string> end) : IClientTransport, ITransport
 {
+    public const string ListMethod = "tools/list";
+    public const string CallMethod = "tools/call";
+
     private const string CancelledMethod = "notifications/cancelled";
+    private const string KindKey = "resultType";
+    private const string Complete = "complete";
+
+    /// <summary>Far from the numbers the library gives its own requests, which count from 1.</summary>
+    private const long FirstNumber = 1_000_000;
 
     private static readonly JsonTypeInfo<JsonRpcMessage> Message = McpJsonUtilities.DefaultOptions.GetTypeInfo<JsonRpcMessage>();
 
@@ -27,6 +41,8 @@ internal sealed class ServerTransport(Stream input, Stream output, TimeProvider 
     private readonly SemaphoreSlim _requests = new(ConnectionLimits.RequestsAtOnce);
     private readonly SemaphoreSlim _writing = new(1);
     private readonly CancellationTokenSource _stopped = new();
+    private readonly ConcurrentDictionary<RequestId, OneRequest> _expected = new();
+    private long _number = FirstNumber;
     private volatile string? _code;
     private bool _inputClosed;
 
@@ -46,9 +62,25 @@ internal sealed class ServerTransport(Stream input, Stream output, TimeProvider 
         return Task.FromResult<ITransport>(this);
     }
 
+    /// <summary>
+    /// Lets one request through, once, under the id given back. Every other one but <see cref="Connects"/> is refused before it is written.
+    /// Dispose it when the request is over.
+    /// </summary>
+    public OneRequest Expect()
+    {
+        OneRequest request = new(this, new RequestId(Interlocked.Increment(ref _number)));
+        _expected[request.Id] = request;
+        return request;
+    }
+
     /// <summary>Writes one line whole, or none of it: a cancel stops the wait for its turn, not the writing.</summary>
     public async Task SendMessageAsync(JsonRpcMessage message, CancellationToken cancellationToken = default)
     {
+        if (message is JsonRpcRequest request && !Connects(request.Method) && !(_expected.TryGetValue(request.Id, out OneRequest? expected) && expected.Take()))
+        {
+            throw new NotExpectedException();
+        }
+
         byte[] line = [.. JsonSerializer.SerializeToUtf8Bytes(message, Message), (byte)'\n'];
         await _writing.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -120,6 +152,20 @@ internal sealed class ServerTransport(Stream input, Stream output, TimeProvider 
                 if (Read(line) is not JsonRpcMessage message)
                 {
                     continue;
+                }
+
+                OneRequest? asked = message is JsonRpcResponse or JsonRpcError ? _expected.GetValueOrDefault(((JsonRpcMessageWithId)message).Id) : null;
+                if (asked?.TakeAnswer() is false)
+                {
+                    // The library takes messages side by side, so a second answer could count in place of the first.
+                    continue;
+                }
+
+                if (message is JsonRpcResponse { Result: JsonObject result } answer && !IsFinished(result))
+                {
+                    // The library is given an error in its place, so it has nothing to ask again for.
+                    asked?.IsUnfinished = true;
+                    message = new JsonRpcError { Id = answer.Id, Error = new JsonRpcErrorDetail { Code = (int)McpErrorCode.InternalError, Message = "Not finished." } };
                 }
 
                 if (message is JsonRpcRequest)
@@ -203,6 +249,49 @@ internal sealed class ServerTransport(Stream input, Stream output, TimeProvider 
 
     /// <summary>What <see cref="JsonSerializerOptions.MaxDepth"/> means by 0.</summary>
     private const int DefaultDepth = 64;
+
+    /// <summary>What the library sends by itself to connect, and to ask whether the server is there. None of it does anything at the server.</summary>
+    private static bool Connects(string method) => method is RequestMethods.Initialize or RequestMethods.ServerDiscover or RequestMethods.Ping;
+
+    /// <summary>
+    /// Whether a result says that it is complete, or says nothing of it, as older servers do. Any other word, one that is no text included, is
+    /// something Saffron can't go on with. Each key of the name is looked at: one that is there twice is no way round it.
+    /// </summary>
+    private static bool IsFinished(JsonObject result)
+    {
+        try
+        {
+            return ServerMessages.Element(result).EnumerateObject().All(one =>
+                !one.NameEquals(KindKey) || (one.Value.ValueKind == JsonValueKind.String && one.Value.ValueEquals(Complete)));
+        }
+        catch (Exception failure) when (ServerMessages.IsUnreadable(failure))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>One request that may be written, once.</summary>
+    internal sealed class OneRequest(ServerTransport transport, RequestId id) : IDisposable
+    {
+        private int _taken;
+        private int _answered;
+
+        /// <summary>What the request must be sent with.</summary>
+        public RequestId Id { get; } = id;
+
+        /// <summary>What the server gave for it doesn't finish it.</summary>
+        public volatile bool IsUnfinished;
+
+        public bool Take() => Interlocked.Exchange(ref _taken, 1) == 0;
+
+        /// <summary>Whether what came for it is the first.</summary>
+        public bool TakeAnswer() => Interlocked.Exchange(ref _answered, 1) == 0;
+
+        public void Dispose() => transport._expected.TryRemove(Id, out _);
+    }
+
+    /// <summary>A request nobody asked for, or one that was written already. Nothing was written.</summary>
+    internal sealed class NotExpectedException() : Exception("A request is sent once.");
 
     private sealed class TooDeepException() : Exception("A message is nested past the limit.");
 }
