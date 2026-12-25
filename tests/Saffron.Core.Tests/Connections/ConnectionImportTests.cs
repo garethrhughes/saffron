@@ -519,6 +519,8 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("-c|curl -u me:a\\ made-up-value-91bd https://h.test/", "-c|curl -u me:[*]")]
     [InlineData("-c|server --password $HOME/made-up-value-91bd --more", "-c|server --password [*] --more")]
     [InlineData("-c|server --password 'made-up-value-91bd' --more", "-c|server --password [*] --more")]
+    [InlineData("-c|run \"postgres://me:a made-up-value-91bd@host/db\" --more", "-c|run \"postgres://[*]@host/db\" --more")]
+    [InlineData("-c|run 'https://me:a made-up-value-91bd@host/db' --more", "-c|run 'https://[*]@host/db' --more")]
     [InlineData("--max-tokens|made-up-value-91bd", "--max-tokens|[*]")]
     [InlineData("--max-tokens=12345678", "--max-tokens=[*]")]
     public async Task What_looks_like_a_key_is_hidden_and_asked_about(string arguments, string shown, bool isSetting = false)
@@ -574,6 +576,8 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("-u|1000:1000")]
     [InlineData("localhost:3000/@scope/pack")]
     [InlineData("--filter|name=x y")]
+    [InlineData("-c|run \"postgres://host/db\" \"me@example.com\"")]
+    [InlineData("-c|run postgres://host/db me@example.com")]
     public async Task An_ordinary_argument_is_shown_whole(string arguments)
     {
         ImportForm form = (await RowAsync(Command(arguments.Split('|')))).AsWritten;
@@ -655,7 +659,13 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("https://example.com:80/mcp?a=1#made-up-value-91bd", "https://example.com:80/mcp?a=1#[*]")]
     [InlineData("http://made-up-value-91bd/x@example.com/mcp", "http://[*]@example.com/mcp")]
     [InlineData("https://example.com:${PORT}/mcp", "https://example.com:${PORT}/mcp")]
+    [InlineData("https://example.com/mcp?api_key made-up-value-91bd", "https://example.com/mcp?api_key [*]")]
+    [InlineData("me:made-up-value-91bd", "me:[*]")]
+    [InlineData("//me:made-up-value-91bd", "//me:[*]")]
     [InlineData("http://example.com:8080/mcp", "http://example.com:8080/mcp")]
+    [InlineData("example.com:8080/mcp", "example.com:8080/mcp")]
+    [InlineData("//example.com/mcp", "//example.com/mcp")]
+    [InlineData("http://example.com/mcp?page 1", "http://example.com/mcp?page 1")]
     public async Task In_a_refused_address_all_from_such_a_name_on_is_hidden(string address, string shown)
     {
         ImportForm form = (await RowAsync($$"""{"url":{{JsonSerializer.Serialize(address)}}}""")).AsWritten;
