@@ -73,6 +73,9 @@ public sealed class FakeWorld
     /// <summary>The Connections page's side of the engine (feature 0040). Not joined to the others: a fixture or a test sets what it holds.</summary>
     public FakeConnectionSettings Connections { get; } = new();
 
+    /// <summary>Import a config (feature 0042).</summary>
+    public FakeConnectionImport Import { get; } = new();
+
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();
 
