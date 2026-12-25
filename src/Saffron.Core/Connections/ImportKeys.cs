@@ -383,7 +383,15 @@ internal static partial class ImportKeys
         }
 
         // A password with a '/' in it, written as it is: what follows the colon is no port then.
-        return colon >= 0 && authority[(colon + 1)..].ContainsAnyExceptInRange('0', '9') && !authority.StartsWith("[") && rest.LastIndexOf('@') is > 0 and int last ? (start, start + last) : null;
+        ReadOnlySpan<char> port = authority[(colon + 1)..].TrimEnd("\"'\\;,)");
+        if (colon < 0 || authority.StartsWith("[") || !port.ContainsAnyExceptInRange('0', '9') || IsPlace().IsMatch(port))
+        {
+            return null;
+        }
+
+        // Or with a space in it, where no quotes say how far the address goes: the last '@' before the next address is the furthest it can end.
+        int reach = rest.Contains('@') ? start + rest.Length : SchemeInside().Match(text, start) is { Success: true } next ? next.Index : text.Length;
+        return text.AsSpan(start, reach - start).LastIndexOf('@') is > 0 and int last ? (start, start + last) : null;
     }
 
     private static IEnumerable<FoundKey> OfShape(string text) => text.Length > LongestLookedAt ? [new FoundKey(0, 0, text.Length, null)] : Shape().Matches(text).Select(match => Of(match, null));
