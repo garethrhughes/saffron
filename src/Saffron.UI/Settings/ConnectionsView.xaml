@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Settings, Connections (docs/design/Connections.dc.html; feature 0040): the user's connections, those of each project, and the one that is open. The frame's Services
-     don't work yet and are not drawn (DQ-328). -->
+     don't work yet and are not drawn (DQ-328). Import a config and http came with feature 0042. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"

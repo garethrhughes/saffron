@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES, and on `116eb1fa`, with its findings fixed: APPROVED WITH COMMENTS; it goes to `main` only together with stream B. The code review of `410e776c`: BLOCK, on two small Majors; both and the rest are fixed, not re-checked yet. Stream C's engine side built on a branch of its own (2026-12-25), infosec on `4e5e0a2e`: APPROVED WITH COMMENTS, its findings fixed there; its page and B not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. The owner accepted R-097, for their own servers and for a project's, and import as designed, and confirmed PIA 0007's rows for 6c (Gareth Hughes, 2026-12-25, "Yea to all").
+**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES, and on `116eb1fa`, with its findings fixed: APPROVED WITH COMMENTS; it goes to `main` only together with stream B. The code review of `410e776c`: BLOCK, on two small Majors; both and the rest are fixed, not re-checked yet. Stream C's engine side built on a branch of its own (2026-12-25), infosec on `4e5e0a2e`: APPROVED WITH COMMENTS, its findings fixed there. Stream B, the page of both, is built on a branch (2026-12-25), not yet reviewed. The proof with context7 is still the owner's. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. The owner accepted R-097, for their own servers and for a project's, and import as designed, and confirmed PIA 0007's rows for 6c (Gareth Hughes, 2026-12-25, "Yea to all").
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -176,6 +176,34 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 - **Adding** ends a server that still runs under such a name, deletes old values, forgets agents and tools, writes once, and then keeps the values. After a keychain prompt that was closed no other value is asked for. The list closes once the file has them; anything that stops it
   before that leaves the list open. When the deletion fails after some old values are gone, those stay gone: they were for connections that aren't there.
 
+## As built, stream B, the page
+
+- **Where:** in `Saffron.UI/Settings`. `ConnectionAddressField` and its view (an address, in the form and on a connection's page), `ConnectionWebForm` (the Add form's half for http, with its keys), `ConnectionDetailViewModel.Web.cs`,
+  `ConnectionImportViewModel` and `ConnectionImportView`, `ConnectionsViewModel.Import.cs`. `Controls/CheckFace` is the checkbox of a page. What a key can reach is said by `ConnectionWords` in Contracts, as the UI names no provider itself.
+- **An address** is read by the engine while it is typed (`CheckAddressAsync`, which contacts and looks up nothing). A pasted one is told at once what is wrong with it; a typed one when the field is left or the form is sent. The canonical form is shown when it isn't what was typed, with how the
+  site reads and what a site on this computer means.
+- **Keys** are out of their fields as they are handed over, when the user looks at another connection, and when the page closes. A key that left its field that way has to be entered again or taken out: the server is never added without it unnoticed. The first row, `Authorization`, is left out when nothing was entered in it.
+  Over http there are no fields for keys, and what was typed in them isn't sent.
+- **A changed address** waits for Save; the page says first that it then counts as another server. Kept keys of the same site wait for Use the kept keys, under the old and the new address, both whole.
+- **A project's question** has an Address, a Site and, when it differs, a Reads as line for each web server; what a program can do is said when there is one, what a site gets when there is one.
+- **The import list** stands where a connection's page stands. It takes the keyboard at its beginning, so that Enter once more chooses nothing. Nothing is ticked, and nothing about a key is chosen for the user, the keychain neither: a row with a key can be added once the user has said for each one that it goes to
+  the keychain, or for the whole server that it is added as it is. 50 servers and 60 lines of one are drawn at first; one can be ticked once all of it is drawn. A file with a mistake changes nothing on the page but the notice.
+- The list is dropped when it is closed, when another page or connection is opened, when another file is picked, and when its connections were added. After adding, the first of them is open and the keyboard is on Import a config.
+- **Where it leaves the frame:** the transport is only in the Add form (AC-23), so the page of a connection has no field for it. There is no Services group (slice 10). Import has only a button in the frame.
+- **Held by:** `ConnectionWebServerTests`, `ConnectionWebFormTests`, `ConnectionWebViewsTests`, `ConnectionImportPageTests`, `ConnectionImportViewTests`, `ProjectConnectionsPageTests`; the scenarios `web` and `import` of `scripts/fidelity/check-connections.sh`, with the real engine
+  and a web server on 127.0.0.1, at 1440x900 and 960x640; and geometry guards for the four new states.
+
+## Provisional words, for the designer
+
+| # | Now |
+|---|---|
+| DQ-372 | The words of a web server: Connect · Reconnect · Connected · Connecting · Not connected · Needs a key, and for its values Keys · "key kept in your system keychain" · "no key yet" · Replace · Delete · Add a key |
+| DQ-373 | Its address: "Put no key in it: the address is saved as plain text, and Saffron doesn't recognise a key in its path. A key goes under Keys." · "Saffron uses it in this form:" · "The site is …, which reads as …. Look closely: its letters can look like others." · "This address is on this computer. Whatever program listens on that port gets the calls." · on a change "It counts as another server then: …", with Save and Cancel |
+| DQ-374 | Its keys: a header's name over each masked field · what a key can reach, with the site's name · "It will be sent as the word Bearer and the key." or "It will be sent as you typed it." · "A connection over http is sent no key. A local program that needs a key can be added as a command." · Use the kept keys, under Before and Now |
+| DQ-375 | The Add form: a Transport switch, stdio and http, under the name; Add and connect; "Saffron connects to this server now, so that its tools can be listed. No agent has it until you pick one. The site sees your IP address and when Saffron connects." |
+| DQ-376 | A project's question about a web server: Address, Site, Reads as; "It asks for a key in each of these headers. Each one you enter is sent to this site:"; that a program became a web server, or the other way; what the site gets and who chose it |
+| DQ-377 | Import a config: the whole list. Its sentences on top; each server as in a project's question, with "from the file, not shown", "you enter it after" or "can't be used: you enter it after" beside a value; "… looks like a key.", Show, Keep it in the keychain, Add it as it is with what that means; As a command or As a web server; Name in Saffron; Add this one; Show the rest; how many are chosen, and Add with their number |
+
 ## Privacy screening
 
 | # | Question | Answer | Why |
@@ -186,7 +214,7 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | Yes | Each web server the user adds or accepts |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | It passes calls and results through |
 
-**Result:** PIA [0007](../privacy/0007-connections.md), to be brought up to date with this part.
+**Result:** PIA [0007](../privacy/0007-connections.md), brought up to date with this part.
 
 ## Risks
 
@@ -194,4 +222,4 @@ R-097, new, accepted by the owner (2026-12-25): what a web server's operator get
 
 ## For the designer
 
-The words of AC-22, the import list with its reasons, a key's header name, and the line about a site on this computer.
+DQ-372 to DQ-377, above. DQ-328 (feature 0040) is answered in part by this feature: Import a config and http are drawn, the Services group is not.
