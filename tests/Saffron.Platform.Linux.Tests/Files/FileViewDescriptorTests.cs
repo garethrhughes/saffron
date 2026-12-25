@@ -6,45 +6,96 @@ using Xunit;
 
 namespace Saffron.Platform.Linux.Tests.Files;
 
-/// <summary>No other test opens files while this one counts the process's descriptors.</summary>
-[CollectionDefinition(nameof(DescriptorCounting), DisableParallelization = true)]
-public sealed class DescriptorCounting;
-
-/// <summary>R-070: the root's descriptor is closed after every open beneath it, whether the file opened, led out or was not there.</summary>
-[Collection(nameof(DescriptorCounting))]
+/// <summary>
+/// R-070: the root's descriptor is closed after every open beneath it, whether the file opened, led out, was a folder or was not there. Only descriptors that lead
+/// into this test's own folder count: the rest of the process opens and closes its own meanwhile.
+/// </summary>
 public sealed class FileViewDescriptorTests : IDisposable
 {
     private const int Rounds = 50;
 
-    private readonly string _root = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-file-view-fds-").FullName)!;
+    private readonly string _own = FolderPaths.Resolved(Directory.CreateTempSubdirectory("saffron-file-view-fds-").FullName)!;
+    private readonly string _root;
+    private readonly StatxFileIdentityReader _reader = new();
 
-    public FileViewDescriptorTests() => File.WriteAllText(Path.Combine(_root, "plan.md"), "# Plan\n");
+    public FileViewDescriptorTests()
+    {
+        _root = Path.Combine(_own, "root");
+        Directory.CreateDirectory(Path.Combine(_root, "folder"));
+        File.WriteAllText(Path.Combine(_root, "plan.md"), "# Plan\n");
+        File.WriteAllText(Path.Combine(_own, "outside"), "outside\n");
+    }
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => Directory.Delete(_own, recursive: true);
 
     [Fact]
     public void Opening_beneath_a_root_leaves_no_descriptor_open()
     {
-        StatxFileIdentityReader reader = new();
-        OpenEach(reader);
-        int before = OpenDescriptors();
-
         for (int round = 0; round < Rounds; round++)
         {
-            OpenEach(reader);
+            OpenEach();
         }
 
-        OpenDescriptors().ShouldBe(before);
+        Left().ShouldBeEmpty();
     }
 
-    // One that opens, one that leads out of the root (EXDEV) and one that is not there (ENOENT).
-    private void OpenEach(StatxFileIdentityReader reader)
+    [Fact]
+    public void One_that_is_left_open_is_seen()
     {
-        foreach (string relative in new[] { "plan.md", "../outside", "absent" })
+        using (_reader.OpenRegularFile(_root, "plan.md").Handle.ShouldNotBeNull())
         {
-            using SafeFileHandle? handle = reader.OpenRegularFile(_root, relative).Handle;
+            Left().ShouldBe([Path.Combine(_root, "plan.md")]);
+        }
+
+        Left().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_others_open_and_close_meanwhile_isnt_counted()
+    {
+        string elsewhere = Path.GetTempFileName();
+        using CancellationTokenSource over = new();
+        TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task others = Task.Run(
+            () =>
+            {
+                while (!over.IsCancellationRequested)
+                {
+                    using SafeFileHandle one = File.OpenHandle(elsewhere);
+                    using SafeFileHandle another = File.OpenHandle(elsewhere);
+                    begun.TrySetResult();
+                }
+            },
+            TestContext.Current.CancellationToken);
+        try
+        {
+            await begun.Task.WaitAsync(TestContext.Current.CancellationToken);
+            using SafeFileHandle held = File.OpenHandle(elsewhere);
+
+            for (int round = 0; round < Rounds; round++)
+            {
+                OpenEach();
+                Left().ShouldBeEmpty();
+            }
+        }
+        finally
+        {
+            await over.CancelAsync();
+            await others;
+            File.Delete(elsewhere);
         }
     }
 
-    private static int OpenDescriptors() => Directory.GetFileSystemEntries("/proc/self/fd").Length;
+    // One that opens, one that leads out of the root (EXDEV), one that is a folder and one that is not there (ENOENT).
+    private void OpenEach()
+    {
+        foreach (string relative in new[] { "plan.md", "../outside", "folder", "absent" })
+        {
+            using SafeFileHandle? handle = _reader.OpenRegularFile(_root, relative).Handle;
+        }
+    }
+
+    /// <summary>Where each open descriptor leads that leads into this test's folder. One that is closed as it is looked at leads nowhere, and isn't one that was left.</summary>
+    private string[] Left() =>
+        [.. Directory.GetFileSystemEntries("/proc/self/fd").Select(each => new FileInfo(each).LinkTarget).OfType<string>().Where(target => target.StartsWith(_own, StringComparison.Ordinal))];
 }
