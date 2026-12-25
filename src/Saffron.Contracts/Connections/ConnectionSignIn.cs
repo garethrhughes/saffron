@@ -16,7 +16,10 @@ public interface IConnectionSignIn
     /// <param name="question">The <see cref="ConnectionSignInQuestion.Id"/> of what was shown: another question than that is not answered.</param>
     Task<ConnectionChange> OpenBrowserAsync(ConnectionRef connection, string question, CancellationToken cancellationToken);
 
-    /// <summary>Ends the sign-in, wherever it is. What the user was signed in to before stays.</summary>
+    /// <summary>
+    /// Ends the sign-in. Nothing of it is kept, and what the user was signed in to before stays. <see cref="ConnectionChangeOutcome.NotAccepted"/>, with a sentence, when
+    /// it came too late: the access was kept already, and the row says that the user is signed in.
+    /// </summary>
     Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken);
 
     /// <summary>

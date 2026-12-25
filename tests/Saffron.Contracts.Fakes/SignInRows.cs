@@ -58,7 +58,7 @@ public static class SignInRows
         ["opening"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Opening, Question) },
         ["waiting"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Waiting, Question) },
         ["finishing"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Finishing, Question) },
-        ["again, waiting"] = new(ConnectionSignInState.Again) { Service = Service, Since = Then, Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Waiting, Question) },
+        ["again, waiting"] = new(ConnectionSignInState.Again) { CanStart = true, Service = Service, Since = Then, Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Waiting, Question) },
     };
 
     /// <summary>What is left of connections that are gone.</summary>
