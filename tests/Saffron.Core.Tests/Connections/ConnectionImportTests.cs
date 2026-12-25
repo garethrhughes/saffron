@@ -483,6 +483,15 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("postgres://me:a made-up-value-91bd@host/db", "postgres://[*]@host/db")]
     [InlineData("--api-key-name|made-up-value-91bd.ghp" + "_abcdefghijklmnopqrstuvwxyz0123456789", "--api-key-name|[*]")]
     [InlineData("--api-key-name|ghp" + "_abcdefghijklmnopqrstuvwxyz0123456789", "--api-key-name|[*]")]
+    [InlineData("--config|{\"password\": 12345,\"port\":80}", "--config|{\"password\": [*],\"port\":80}")]
+    [InlineData("{\"password\":-1.5e3}", "{\"password\":[*]}")]
+    [InlineData("{\"apiKey\": [\"made-up-value-91bd\", \"b]\"],\"port\":80}", "{\"apiKey\": [*],\"port\":80}")]
+    [InlineData("{\"token\":{\"value\":\"made-up-value-91bd\"},\"port\":80}", "{\"token\":[*],\"port\":80}")]
+    [InlineData("{\"apiKey\":[[\"a\"],\"made-up-value-91bd", "{\"apiKey\":[*]")]
+    [InlineData("{\\\"apiKey\\\":[\\\"made-up-value-91bd\\\"]}", "{\\\"apiKey\\\":[*]}")]
+    [InlineData("{apiKey:\"made-up-value-91bd\",port:80}", "{apiKey:\"[*]\",port:80}")]
+    [InlineData("{ port: 80, apiKey : 'made-up-value-91bd' }", "{ port: 80, apiKey : '[*]' }")]
+    [InlineData("{apiKey:12345}", "{apiKey:[*]}")]
     public async Task What_looks_like_a_key_is_hidden_and_asked_about(string arguments, string shown, bool isSetting = false)
     {
         string[] given = arguments.Split('|');
@@ -514,6 +523,8 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("--filter name=x")]
     [InlineData("{\"port\":\"80\",\"name\":\"x\"}")]
     [InlineData("--set|image.tag=1.2.3")]
+    [InlineData("{\"password\":null,\"token\":true,\"auth\": false,\"apiKey\":\"\",\"list\":[1,2]}")]
+    [InlineData("{port:80,name:\"x\"}")]
     [InlineData("--config.port=80")]
     [InlineData("--keyboard-layout=us|monkey-name=x")]
     [InlineData("Data Source=h; Timeout=5")]
@@ -643,6 +654,36 @@ public sealed class ConnectionImportTests : IAsyncLifetime
         (await File.ReadAllTextAsync(FilePath, Token)).ShouldNotContain(Canary);
     }
 
+    /// <summary>What downloaded code does can change without Saffron asking (R-095), so the row says that it is fetched, as the question about a project's file does.</summary>
+    [Theory]
+    [InlineData("npx", "-y|@scope/pack@1.2.3", "@scope/pack@1.2.3", true)]
+    [InlineData("npx", "-y|pack", "pack", false)]
+    [InlineData("uvx", "pack", "pack", false)]
+    [InlineData("npx", "-y|--registry|https://h.test/|pack@1.2.3", null, false)]
+    public async Task A_command_that_fetches_a_package_says_which(string command, string arguments, string? package, bool isFixed)
+    {
+        ImportForm form = (await RowAsync($$"""{"command":"{{command}}","args":{{JsonSerializer.Serialize(arguments.Split('|'))}}}""")).AsWritten;
+
+        ConnectionCode code = form.Code.ShouldNotBeNull();
+        (code.Fetches, code.Packages.SingleOrDefault(), code.IsFixed).ShouldBe((true, package, isFixed));
+    }
+
+    [Fact]
+    public async Task What_a_row_runs_is_told_for_a_command_that_can_be_used_and_without_a_key()
+    {
+        (await RowAsync("""{"command":"/opt/server"}""")).AsWritten.Code.ShouldNotBeNull().Fetches.ShouldBeFalse();
+        (await RowAsync("""{"command":"npx","args":["-y","${PACK}"]}""")).AsWritten.Code.ShouldBeNull();
+        (await RowAsync("""{"url":"https://example.com/"}""")).AsWritten.Code.ShouldBeNull();
+        ImportRow remote = await RowAsync(Remote("-y|mcp-remote|https://example.com/"));
+        remote.AsWritten.Code.ShouldNotBeNull().Packages.ShouldBe(["mcp-remote"]);
+        remote.AsWebServer.ShouldNotBeNull().Code.ShouldBeNull();
+
+        string key = "hf" + "_abcdefghijklmnopqrstuvwxyz";
+        ImportRow row = await RowAsync($$"""{"command":"npx","args":["-y","{{key}}"]}""");
+        row.AsWritten.Code.ShouldNotBeNull().Packages.ShouldBe(["…"]);
+        JsonSerializer.Serialize(row).ShouldNotContain(key);
+    }
+
     [Fact]
     public async Task Keys_move_in_whatever_order_they_are_named_and_none_twice()
     {
@@ -662,6 +703,26 @@ public sealed class ConnectionImportTests : IAsyncLifetime
 
         import.Rows[0].AsWritten.Keys.ShouldHaveSingleItem().CanMove.ShouldBeFalse();
         (await AddAsync(import, new ImportChoice(0, "web") { Move = [0] })).Change.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+    }
+
+    /// <summary>The quotes are hidden with the key and are no part of what moves, whatever else says that it is a key.</summary>
+    [Theory]
+    [InlineData("server", "TOKEN=\"made-up-value-91bd\"")]
+    [InlineData("server", "API_KEY='made-up-value-91bd'")]
+    [InlineData("docker", "run|-e|TOKEN=\"made-up-value-91bd\"|image")]
+    [InlineData("docker", "run|--env=API_KEY='made-up-value-91bd'|image")]
+    [InlineData("server", "\"TOKEN=made-up-value-91bd\"")]
+    public async Task A_quoted_setting_with_a_keys_name_moves_without_its_quotes(string command, string arguments)
+    {
+        ConnectionImport import = await ListAsync(OneServer($$"""{"command":"{{command}}","args":{{JsonSerializer.Serialize(arguments.Split('|'))}}}"""));
+        ImportKey key = import.Rows[0].AsWritten.Keys.ShouldHaveSingleItem();
+        key.CanMove.ShouldBeTrue();
+        JsonSerializer.Serialize(import).ShouldNotContain(Canary);
+
+        (await AddAsync(import, new ImportChoice(0, "web") { Move = [key.Hidden] })).Change.IsDone.ShouldBeTrue();
+
+        Kept("web", key.Name.ShouldNotBeNull()).ShouldBe(Canary);
+        (await File.ReadAllTextAsync(FilePath, Token)).ShouldNotContain(Canary);
     }
 
     /// <summary>What the mark hides ends after the closing quote; what moves is what stands in the quotes.</summary>

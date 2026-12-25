@@ -102,7 +102,7 @@ legal review needed
 - **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): what Saffron keeps of allowed tools and of calls without an answer; and
   that other accounts on the computer can normally see the names of an agent's connections and tools while it works.
 - **Confirmed later, 2026-12-25** (Gareth Hughes, "Yea to all"): the rows marked 6c, with the two harms and the processors' paragraph. They were told of the whole address kept in the database with a key, and of
-  a tool's name in a site's logs; and for import, that the whole file is read, that the original keeps its keys, and that a key left in a command is in plain text and other accounts can normally read it.
+  a tool's name in a site's logs; and for import, that the whole picked file is read, other passwords in it included, and only the ticked servers are kept; that the original file keeps the keys; that an imported program runs as them outside the sandbox, and some download code that can change later without Saffron asking; that a file in a project can have been written by an agent, and Saffron warns; and that Saffron can't spot every key written inside a command, and one that stays there is saved as plain text and can normally be read by other accounts on the computer while the server runs.
 
 ## Review
 
@@ -117,5 +117,6 @@ legal review needed
   and the tool's name can be in the logs of the site, of its own proxy, or of a company proxy that opens encrypted traffic. The question to the owner named both.
 
 - **2026-12-25, with the engine side of import:** nothing new to confirm. What isn't a server is dropped as it is read; the values and what the marks hide are in memory until the list closes or its connections are added. The log has that an import was made and how it ended.
+  What the owner was told of import before they answered is under Confirmed later, above. That a row with a key Saffron doesn't recognise isn't asked about was added after the answer, and told to the owner the same day.
 
 **Review by:** 6d (browser sign-in), or 2027-12-25, whichever is sooner.
