@@ -592,6 +592,43 @@ def scenario_links():
     time.sleep(0.4)
     check("a press that comes with the dialog and is held opens nothing", is_open() and opened_links() == [], opened_links())
     check("and leaves the keyboard on Cancel too", (focused() or {}).get("name") == "Cancel", focused())
+    close()
+
+    # Let go somewhere else it is no click at all, but the button had the keyboard: Space goes to the one GTK says has it.
+    xinput.move(ox + x + width / 2, oy + y + height / 2)
+    xinput.button(1, True)
+    xinput.button(1, False)
+    xinput.move(*open_button, 0)
+    xinput.button(1, True)
+    xinput.move(open_button[0], open_button[1] + 120)
+    xinput.button(1, False)
+    time.sleep(1.2)
+    check("a press that is let go off the button leaves the keyboard on Cancel", is_open() and (focused() or {}).get("name") == "Cancel", focused())
+    xinput.key("space")
+    time.sleep(0.8)
+    check("so Space opens nothing", opened_links() == [], opened_links())
+    if is_open():
+        close()
+
+    # A key that is pressed before the dialog could be read, and held: the display repeats it by itself, long after that.
+    for held in ("Return", "space"):
+        for _ in range(3):
+            xinput.click(ox + x + width / 2, oy + y + height / 2)
+            xinput.key("Tab", pause=0)
+            xinput.key("Tab", pause=0)
+            xinput.hold(held, True)
+            time.sleep(2)
+            on = (focused() or {}).get("name")
+            xinput.hold(held, False)
+            time.sleep(0.4)
+            if on == "Open in browser" or opened_links():
+                break
+            if is_open():
+                close()
+        check(f"a held {held} on Open in browser opens nothing", on == "Open in browser" and is_open() and opened_links() == [], (on, opened_links()))
+        close()
+
+    press("the guide")
     time.sleep(0.5)
     xinput.click(*open_button)
     time.sleep(0.6)

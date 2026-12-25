@@ -23,6 +23,9 @@ public sealed class DialogFocusTests : IDisposable
     private readonly Harness _harness = new();
     private readonly List<string> _went = [];
     private readonly Grid _list = new() { BindingContext = "the page" };
+
+    // Held: a view knows its parent only as long as something else keeps it.
+    private readonly ContentPage _page;
     private bool _takes = true;
     private bool _hasMessageBox = true;
 
@@ -35,7 +38,7 @@ public sealed class DialogFocusTests : IDisposable
             return _takes;
         };
         DialogHost host = new() { Presenter = _harness.Dialogs, FocusElsewhere = Elsewhere };
-        _ = new ContentPage { Content = new Grid { Children = { _list, host } } };
+        _page = new ContentPage { Content = new Grid { Children = { _list, host } } };
     }
 
     private bool Elsewhere()
@@ -61,6 +64,7 @@ public sealed class DialogFocusTests : IDisposable
     {
         _ = _harness.Dialogs.AskAsync(new DialogRequest("Delete it?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0));
         ManualDispatch.Pump();
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
         happens();
         _went.ShouldBeEmpty();
         _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, KeyNames.Escape));

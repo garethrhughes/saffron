@@ -258,12 +258,15 @@ public sealed class ReplyLinkDialogTests : IDisposable
     }
 
     /// <summary>
-    /// Infosec L-3: the platform gives a button the keyboard as it is pressed, before the click. After a press that doesn't count, Enter must cancel as before it.
+    /// Infosec L-3 and L-5: the platform gives a button the keyboard as it is pressed, before the click, says so or not, and brings no click when the pointer is let go
+    /// elsewhere. After a press that doesn't count, Enter and Space must cancel as before it.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_press_that_does_not_count_leaves_the_keyboard_where_it_was(bool ends)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_press_that_does_not_count_leaves_the_keyboard_where_it_was(bool isTold, bool ends)
     {
         List<VisualElement> focused = [];
         LaidOut.Attach(_host, focused.Add);
@@ -271,40 +274,54 @@ public sealed class ReplyLinkDialogTests : IDisposable
         focused.Clear();
 
         BeginPress(isPointer: true);
-        RaiseFocused("Open in browser");
+        if (isTold)
+        {
+            RaiseFocused("Open in browser");
+        }
+
         _harness.Dialogs.FocusIndex.ShouldBe(ReplyLinkSentences.CancelButton, "while the pointer is down, too");
+        focused.ShouldBeEmpty("the platform is still moving it");
+        ManualDispatch.Pump();
+        focused.ShouldBe([ButtonOf("Cancel")]);
+        Wait();
         if (ends)
         {
             Click("Open in browser");
+        }
+
+        _harness.Dialogs.Current.ShouldNotBeNull();
+        _harness.Keyboard.Press(Enter).ShouldBeTrue();
+        _harness.Dialogs.Current.ShouldBeNull();
+        _harness.Links.Opened.ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec L-5: once the keyboard is back, a screen reader that goes to Open isn't sent away; nor is Tab before that.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_keyboard_can_still_go_to_open_after_a_press_that_does_not_count(bool byTab)
+    {
+        _ = Press(Plain);
+        BeginPress(isPointer: true);
+        if (byTab)
+        {
+            _harness.Keyboard.Press(Tab);
+            _harness.Keyboard.Press(Tab);
         }
         else
         {
             ManualDispatch.Pump();
         }
 
-        focused.ShouldBe([ButtonOf("Cancel")], "and the platform is told");
-        Wait();
-        _harness.Keyboard.Press(Enter).ShouldBeTrue();
-        _harness.Dialogs.Current.ShouldBeNull();
-        _harness.Links.Opened.ShouldBeEmpty();
-    }
-
-    /// <summary>The press is over once the user moves the keyboard: where Tab goes is where Enter answers.</summary>
-    [Fact]
-    public void The_keyboard_still_goes_to_open_after_a_press_that_was_let_go_elsewhere()
-    {
-        _ = Press(Plain);
-        BeginPress(isPointer: true);
-
-        _harness.Keyboard.Press(Tab);
-        _harness.Keyboard.Press(Tab);
-
-        _harness.Dialogs.FocusMoved(ReplyLinkSentences.OpenButton).ShouldBeTrue();
+        RaiseFocused("Open in browser");
+        ManualDispatch.Pump();
         _harness.Dialogs.FocusIndex.ShouldBe(ReplyLinkSentences.OpenButton);
 
-        // Shift+Tab, then back with the pointer in a press that counts.
-        _harness.Keyboard.Press(new KeyChord(KeyModifiers.Shift, KeyNames.Tab));
-        _harness.Dialogs.FocusMoved(ReplyLinkSentences.OpenButton).ShouldBeTrue("no press is under way");
+        // The pointer has been down all the while.
+        Wait();
+        Click("Open in browser");
+        _harness.Dialogs.Current.ShouldNotBeNull();
+        _harness.Links.Opened.ShouldBeEmpty();
     }
 
     /// <summary>Infosec L-2: a pointer held, or Space, whose click the platform sends later, counts from when it was pressed.</summary>
