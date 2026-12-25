@@ -111,8 +111,8 @@ The engine is built; the page needs only `IConnectionSignIn`, `ConnectionRow.Sig
 
 **The question** (`Attempt.Question`; AC-10, AC-24, AC-27). Show all of it:
 
-- `Server` first, who gets the access, and `Service`. `HostsDiffer` makes it a warning. `Page` when it is there. Each with its `ReadableHost`.
-- Every one of `Scopes`, whole, with `IsNew` marked; `Lasts`; `ForAllOf`; `LastService` with both names.
+- `Server` first, who gets the access, and `Service`. `HostsDiffer` (a host or a port) makes it a warning. `Page` when it is there. Each with its `ReadableHost`. `ServiceAddress` when it has a path.
+- Every one of `Scopes`, whole, with `IsNew` marked; `Lasts`; `ForAllOf`; `LastService` with both names, and when these are the same, both addresses (`LastServiceAddress`, `ServiceAddress`) as they are: it is another service at the same host.
 - `ProjectName` with AC-27's sentence; otherwise `ToolsOnAllow` and `Agents`.
 - `WantsClientId`: the field, the service's host, and `ConnectionSignInQuestion.ReturnAddress`. Open in browser waits for it. `ClientId` = `ForAnother`: say that the id isn't used, and why.
 - Pass on the `Id` of the question that was drawn, never of a newer one.

@@ -145,10 +145,16 @@ public sealed record ConnectionSignInQuestion(string Id, ConnectionSite Server, 
     /// <summary>The return address the user registers with the service for their own client id: the port is another each time.</summary>
     public const string ReturnAddress = "http://127.0.0.1/callback";
 
-    /// <summary>The host of the page that opens, when it is another than <see cref="Service"/>.</summary>
+    /// <summary>
+    /// The service's own address, with the path that tells it from others at the same host. To be shown as it is: printable ASCII, https, at most 2,048 characters, with
+    /// no user name and no query.
+    /// </summary>
+    public required string ServiceAddress { get; init; }
+
+    /// <summary>Where the page that opens is, when it has another host or port than <see cref="Service"/>.</summary>
     public ConnectionSite? Page { get; init; }
 
-    /// <summary>The server and the service, or its page, have different hosts: whether they belong together can't be checked, so this is a warning.</summary>
+    /// <summary>The server and the service, or its page, have different hosts or ports: whether they belong together can't be checked, so this is a warning.</summary>
     public bool HostsDiffer { get; init; }
 
     /// <summary>The access lasts until it is withdrawn.</summary>
@@ -157,8 +163,11 @@ public sealed record ConnectionSignInQuestion(string Id, ConnectionSite Server, 
     /// <summary>The access is for more than the connection's address: for all below this one. Null when it is for that address alone.</summary>
     public string? ForAllOf { get; init; }
 
-    /// <summary>The service of the last sign-in, when it was another.</summary>
+    /// <summary>The service of the last sign-in, when it was another. It can be at the same host as <see cref="Service"/>: then only the addresses tell them apart.</summary>
     public ConnectionSite? LastService { get; init; }
+
+    /// <summary>The address of <see cref="LastService"/>, as <see cref="ServiceAddress"/>; null when that is.</summary>
+    public string? LastServiceAddress { get; init; }
 
     /// <summary>For a project's connection, the project's name as drawn: whoever wrote it chose this server.</summary>
     public string? ProjectName { get; init; }

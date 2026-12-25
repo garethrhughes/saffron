@@ -940,13 +940,17 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         (question.Lasts, question.ProjectName, question.LastService, question.ToolsOnAllow, question.Agents, question.WantsClientId).ShouldBe((true, null, null, 1, 0, false));
     }
 
-    /// <summary>AC-10: one host that isn't the others' is enough, and the page the browser is sent to is named when it is that one.</summary>
+    /// <summary>AC-10: one host or port that isn't the others' is enough, and the page the browser is sent to is named when it is that one.</summary>
     [Theory]
     [InlineData("https://notes.test/", "https://notes.test/authorize", false, null)]
     [InlineData("https://notes.test/", "https://login.example/authorize", true, "login.example")]
     [InlineData("https://accounts.example.org/", "https://accounts.example.org/authorize", true, null)]
     [InlineData("https://accounts.example.org/", "https://login.example:8443/authorize", true, "login.example:8443")]
-    public async Task The_question_names_the_page_when_it_is_elsewhere_and_marks_any_host_that_differs(string issuer, string page, bool differs, string? named)
+    [InlineData("https://notes.test/", "https://notes.test:8443/authorize", true, "notes.test:8443")]
+    [InlineData("https://notes.test:8443/", "https://notes.test:8443/authorize", true, null)]
+    [InlineData("https://notes.test:8443/", "https://notes.test/authorize", true, "notes.test")]
+    [InlineData("https://notes.test:443/", "https://notes.test/authorize", false, null)]
+    public async Task The_question_names_the_page_when_it_is_elsewhere_and_marks_any_host_or_port_that_differs(string issuer, string page, bool differs, string? named)
     {
         await _engine.AskedAsync();
         _engine.Web.Issuer = issuer;
@@ -990,7 +994,27 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         await _engine.Page.SignIn.SignOutAsync(Notes, Token);
         _engine.Web.Issuer = "https://evil.example/";
 
-        (await _engine.QuestionAsync()).LastService.ShouldBe(new ConnectionSite("accounts.example.org"));
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        (question.LastService, question.LastServiceAddress, question.ServiceAddress).ShouldBe((new ConnectionSite("accounts.example.org"), "https://accounts.example.org/", "https://evil.example/"));
+    }
+
+    /// <summary>Many services can be at one host, each with a path or a port of its own: then the addresses tell which. One address written in two ways is one service.</summary>
+    [Theory]
+    [InlineData("https://accounts.example.org/birch", "https://accounts.example.org/orchard", "accounts.example.org", "https://accounts.example.org/birch", "https://accounts.example.org/orchard")]
+    [InlineData("https://accounts.example.org:8443/", "https://accounts.example.org/", "accounts.example.org:8443", "https://accounts.example.org:8443/", "https://accounts.example.org/")]
+    [InlineData("https://accounts.example.org/b", "https://accounts.example.org/\u0431", "accounts.example.org", "https://accounts.example.org/b", "https://accounts.example.org/%D0%B1")]
+    [InlineData("https://accounts.example.org", "https://accounts.example.org/", null, null, "https://accounts.example.org/")]
+    public async Task Another_service_at_the_same_host_is_told_by_its_address(string before, string now, string? last, string? lastAddress, string address)
+    {
+        await _engine.AskedAsync();
+        _engine.Web.Finds = found => found with { Service = found.Service with { Issuer = before } };
+        await _engine.SignInAsync();
+        await _engine.Page.SignIn.SignOutAsync(Notes, Token);
+        _engine.Web.Finds = found => found with { Service = found.Service with { Issuer = now } };
+
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+
+        (question.LastService, question.LastServiceAddress, question.ServiceAddress).ShouldBe((last is null ? null : new ConnectionSite(last), lastAddress, address));
     }
 
     [Fact]
