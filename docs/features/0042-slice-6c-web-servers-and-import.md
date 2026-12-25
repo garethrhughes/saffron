@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES (one fix in code, made; it goes to `main` only together with stream B). B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
+**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES, and on `116eb1fa`, with its findings fixed: APPROVED WITH COMMENTS; it goes to `main` only together with stream B. The code review is not finished. B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. The owner accepted R-097, for their own servers and for a project's, and import as designed, and confirmed PIA 0007's rows for 6c (Gareth Hughes, 2026-12-25, "Yea to all").
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -153,7 +153,7 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 - **The older handshake:** any refusal of the newest question but a redirect, 401, 403 or 429 is taken for a server that knows only the older one, not just 400 and 404.
 - **Nothing was sent** is said only when nothing of the message had left; such a call isn't one that may have taken effect. 401 and 403 are answers, and a listing that fails for any reason of the web ends the session when no call is running, so the next offer starts anew.
 - **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can give neither the older value to the new address nor the new one to the old, for another path of the same site too.
-- A project's file may name this computer openly, as AC-2 and AC-19 have it; ADR 0083, amendment 6, point 2 now says so and waits for the owner.
+- A project's file may name this computer openly, as AC-2 and AC-19 have it; ADR 0083, amendment 6, point 2 now says so, decided by the owner.
 - **The certificate check** sets .NET's policy always, with no download and no check for revocation (.NET's default); tests add their roots to it.
 
 ## Privacy screening
@@ -170,7 +170,7 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 
 ## Risks
 
-R-097, new, open: what a web server's operator gets, and a project's choice of one. R-092 (an import can add a program that runs as the user), R-093 (answers from the web) and R-095 (packages that change) are reviewed with this part.
+R-097, new, accepted by the owner (2026-12-25): what a web server's operator gets, and a project's choice of one. R-092 (an import can add a program that runs as the user), R-093 (answers from the web) and R-095 (packages that change) were reviewed with this part the same day.
 
 ## For the designer
 

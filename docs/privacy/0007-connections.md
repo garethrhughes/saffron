@@ -101,6 +101,8 @@ legal review needed
   the user's own connection ends sooner: also when that connection is changed or taken out by hand.
 - **Confirmed later, 2026-12-23** (Gareth Hughes, "Yes, that's fine"): what Saffron keeps of allowed tools and of calls without an answer; and
   that other accounts on the computer can normally see the names of an agent's connections and tools while it works.
+- **Confirmed later, 2026-12-25** (Gareth Hughes, "Yea to all"): the rows marked 6c, with the two harms and the processors' paragraph. They were told of the whole address kept in the database with a key, and of
+  a tool's name in a site's logs; and for import, that the whole file is read, that the original keeps its keys, and that a key left in a command is in plain text and other accounts can normally read it.
 
 ## Review
 
@@ -109,9 +111,9 @@ legal review needed
 - **2026-12-24, with the Add form (issue #86):** the same data in another place on the page. A value can be entered before its connection is there; it is kept only together with the connection, and taken back when that isn't written.
   What is pasted is looked at on the page alone. Of a path with a space in it, Saffron asks the disk whether the file is there, never with a setting in it.
 
-- **2026-12-25, planning 6c:** the rows marked 6c, two harms and the processors' paragraph are new. They wait for Gareth Hughes's confirmation before 6c is merged.
+- **2026-12-25, planning 6c:** the rows marked 6c, two harms and the processors' paragraph are new. Confirmed by Gareth Hughes the same day (above).
 
-- **2026-12-25, with 6c's stream A:** two things are not as planned, and wait for the same confirmation: the record of a web server's kept value has the whole address, not only its scheme, host and port;
-  and the tool's name can be in the logs of the site, of its own proxy, or of a company proxy that opens encrypted traffic. The question to the owner names both.
+- **2026-12-25, with 6c's stream A:** two things are not as planned, and were confirmed with the rest: the record of a web server's kept value has the whole address, not only its scheme, host and port;
+  and the tool's name can be in the logs of the site, of its own proxy, or of a company proxy that opens encrypted traffic. The question to the owner named both.
 
 **Review by:** 6d (browser sign-in), or 2027-12-25, whichever is sooner.
