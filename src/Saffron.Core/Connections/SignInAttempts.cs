@@ -381,12 +381,11 @@ internal sealed partial class SignInAttempts(SignInParts parts)
     private async Task ReadAsync(Attempt attempt)
     {
         SignInFound found = await parts.Web.FindAsync(attempt.Connection, attempt.Heard, attempt.Over.Token).ConfigureAwait(false);
-        IReadOnlyList<string> granted = await parts.Kept.GrantedAsync(attempt.Connection, attempt.Over.Token).ConfigureAwait(false);
+        IReadOnlyList<string> granted = await parts.Kept.GrantedAsync(attempt.Connection, found.Service.Issuer, attempt.Over.Token).ConfigureAwait(false);
         await CheckAsync(attempt).ConfigureAwait(false);
         lock (_gate)
         {
-            // Only what was allowed at this very service is asked for again: another one's names mean something else (AC-22).
-            attempt.Granted = parts.Kept.StandingOf(attempt.Connection).Kept?.Issuer == found.Service.Issuer ? granted : [];
+            attempt.Granted = granted;
             string[] lasting = found.Service.OffersOfflineAccess ? [SignInRules.OfflineAccess] : [];
             attempt.Scopes = [.. (attempt.Heard is { WantsMore: true } ? attempt.Granted : []).Concat(found.Scopes).Concat(lasting).Distinct(StringComparer.Ordinal)];
             attempt.Found = found;
@@ -493,7 +492,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
     private async Task<bool> KeepAsync(Attempt attempt, SignInEntry entry)
     {
         ConnectionRef connection = attempt.Connection.Ref;
-        bool isAnother = parts.Kept.StandingOf(attempt.Connection).Kept is not { HasEntry: true } kept || kept.Issuer != entry.Issuer || entry.Scopes.Except(attempt.Granted, StringComparer.Ordinal).Any();
+        bool isAnother = parts.Kept.StandingOf(attempt.Connection).Kept is not { HasEntry: true, Owed: false } kept || kept.Issuer != entry.Issuer || entry.Scopes.Except(attempt.Granted, StringComparer.Ordinal).Any();
         bool asksAnew = !connection.IsUsers && isAnother;
         if (asksAnew && await WhyNotAnewAsync(attempt).ConfigureAwait(false) is string code)
         {

@@ -98,7 +98,7 @@ internal sealed partial class SignIns(
 
     /// <summary>One that is to be deleted.</summary>
     /// <param name="only">Null, or the row this was decided on: another that takes its place stays.</param>
-    private sealed class Leaving(ConnectionRef connection, KeptSignIn? only)
+    internal sealed class Leaving(ConnectionRef connection, KeptSignIn? only)
     {
         public ConnectionRef Connection { get; } = connection;
 
@@ -580,9 +580,13 @@ internal sealed partial class SignIns(
         }
     }
 
-    /// <summary>What the user has allowed so far, to show what a sign-in would add; nothing when it can't be read or was for another address.</summary>
-    public async Task<IReadOnlyList<string>> GrantedAsync(ConnectionDefinition connection, CancellationToken cancellationToken) =>
-        await EntryOfAsync(connection.Ref, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false) is SignInEntry entry && entry.Address == connection.Web?.Address.Text ? entry.Scopes : [];
+    /// <summary>
+    /// What the user has allowed so far at <paramref name="issuer"/>, to show what a sign-in would add. Nothing when it can't be read, or was for another address or
+    /// service, whose names mean something else (AC-22); nor for one that is to be deleted, which can be one the user never had.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> GrantedAsync(ConnectionDefinition connection, string issuer, CancellationToken cancellationToken) =>
+        Kept(connection.Ref) is { Owed: false } && await EntryOfAsync(connection.Ref, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false) is SignInEntry entry
+            && entry.Address == connection.Web?.Address.Text && entry.Issuer == issuer ? entry.Scopes : [];
 
     /// <summary>Keeps what the user just signed in to, in place of what was there (AC-21). When the keychain doesn't take it, what was there stays as it was.</summary>
     /// <param name="isWanted">
@@ -625,7 +629,7 @@ internal sealed partial class SignIns(
                 if (refused == SecretStoreProblem.Failed)
                 {
                     // It may have it all the same.
-                    await IsAsBeforeAsync(connection, entry, before, kept, next, isTaken: false).ConfigureAwait(false);
+                    await IsAsBeforeAsync(connection, entry, before, kept, next, refused).ConfigureAwait(false);
                 }
                 else if (!replaces)
                 {
@@ -635,7 +639,7 @@ internal sealed partial class SignIns(
                 return refused;
             }
 
-            if ((problem is null || !isWanted()) && await IsAsBeforeAsync(connection, entry, before, kept, next, isTaken: problem is not null).ConfigureAwait(false))
+            if ((problem is null || !isWanted()) && await IsAsBeforeAsync(connection, entry, before, kept, next, problem).ConfigureAwait(false))
             {
                 throw new OperationCanceledException(cancellationToken);
             }
@@ -668,10 +672,11 @@ internal sealed partial class SignIns(
     /// Has it all be as before a new entry that isn't to stay: the user cancelled as the keychain took it or was about to, or the keychain only said that it failed. No
     /// prompt opens for it: they have just ended one.
     /// </summary>
-    /// <param name="isTaken">The keychain said that it has the new one.</param>
+    /// <param name="answer">What the keychain said of the new one: None when it has it, null when the wait for it was ended.</param>
     /// <returns>False when the new one is there and can't be taken back without leaving the user with none.</returns>
-    private async Task<bool> IsAsBeforeAsync(ConnectionRef connection, SignInEntry entry, SignInEntry? before, KeptSignIn? kept, KeptSignIn next, bool isTaken)
+    private async Task<bool> IsAsBeforeAsync(ConnectionRef connection, SignInEntry entry, SignInEntry? before, KeptSignIn? kept, KeptSignIn next, SecretStoreProblem? answer)
     {
+        bool isTaken = answer == SecretStoreProblem.None;
         bool replaces = kept is { HasEntry: true, Owed: false };
         if (replaces && before is null && !kept!.Needed)
         {
@@ -692,7 +697,7 @@ internal sealed partial class SignIns(
         if (replaces && before is not null)
         {
             problem = await secrets.SetAsync(KeyOf(connection), before.ToText(), LabelOf(connection, kept!.ProjectName), SecretPrompt.Never, CancellationToken.None).ConfigureAwait(false);
-            if (problem == SecretStoreProblem.Locked && !isTaken)
+            if (problem == SecretStoreProblem.Locked && answer is null)
             {
                 // It was locked all along: the prompt that was open was to unlock it, and the one of before is there still.
                 problem = SecretStoreProblem.None;
@@ -754,14 +759,50 @@ internal sealed partial class SignIns(
         return true;
     }, cancellationToken);
 
+    /// <summary>
+    /// From here on nothing uses the access to <paramref name="connection"/>, as it is to be deleted: for a press that has to wait before it can be. Whoever calls this hands
+    /// it on to the deletion, whose turn ends it, and calls <see cref="CountAgain"/> in any case.
+    /// </summary>
+    public Leaving Withhold(ConnectionRef connection) => Withhold(connection, null);
+
+    private Leaving Withhold(ConnectionRef connection, KeptSignIn? only)
+    {
+        Leaving leaving = new(connection, only);
+        lock (_gate)
+        {
+            _leaving.Add(leaving);
+        }
+
+        Changed?.Invoke();
+        return leaving;
+    }
+
+    /// <summary>When the deletion's turn never came, nothing was deleted, and the access counts again. Else this does nothing.</summary>
+    public void CountAgain(Leaving leaving)
+    {
+        bool isStillThere;
+        lock (_gate)
+        {
+            isStillThere = _leaving.Remove(leaving);
+        }
+
+        if (isStillThere)
+        {
+            Changed?.Invoke();
+        }
+    }
+
     /// <summary>The user signs out. From the first moment nothing uses the access; then the keychain lets it go, and last the service is told.</summary>
-    public Task<SecretStoreProblem> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken) =>
-        DeleteAsync(connection, SecretPrompt.Allowed, SignedOut, cancellationToken);
+    /// <param name="leaving">What <see cref="Withhold(ConnectionRef)"/> gave, when it was called before.</param>
+    public Task<SecretStoreProblem> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken, Leaving? leaving = null) =>
+        DeleteAsync(leaving ?? Withhold(connection), SecretPrompt.Allowed, SignedOut, cancellationToken);
 
     private static KeptSignIn SignedOut(KeptSignIn kept) => kept with { HasEntry = false, Owed = false, Needed = true, Issuer = null, Since = null };
 
     /// <summary>The connection is gone, and with it all that is kept of its sign-in.</summary>
-    public Task<SecretStoreProblem> ForgetAsync(ConnectionRef connection, SecretPrompt prompt = SecretPrompt.Allowed) => DeleteAsync(connection, prompt, _ => null, CancellationToken.None);
+    /// <param name="leaving">As for <see cref="SignOutAsync"/>.</param>
+    public Task<SecretStoreProblem> ForgetAsync(ConnectionRef connection, SecretPrompt prompt = SecretPrompt.Allowed, Leaving? leaving = null) =>
+        DeleteAsync(leaving ?? Withhold(connection), prompt, _ => null, CancellationToken.None);
 
     /// <summary>
     /// Deletes the access to an address that is no longer the connection's (AC-21), whoever changed it, and says so. A file with a mistake, a project's the user hasn't
@@ -807,7 +848,7 @@ internal sealed partial class SignIns(
         try
         {
             return await DeleteAsync(
-                connection, SecretPrompt.Never, kept => kept with { HasEntry = false, Owed = false, Needed = false, Address = null, Issuer = null, Since = null }, CancellationToken.None, only: of, addressChanged: true).ConfigureAwait(false);
+                Withhold(connection, only: of), SecretPrompt.Never, kept => kept with { HasEntry = false, Owed = false, Needed = false, Address = null, Issuer = null, Since = null }, CancellationToken.None, addressChanged: true).ConfigureAwait(false);
         }
         catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
         {
@@ -816,36 +857,18 @@ internal sealed partial class SignIns(
         }
     }
 
+    /// <param name="leaving">What is to go. With a row it was decided on, nothing is done to another.</param>
     /// <param name="after">The row once the entry is gone; null for none.</param>
-    /// <param name="only">Null, or the row this was decided on: nothing is done to another.</param>
-    private async Task<SecretStoreProblem> DeleteAsync(
-        ConnectionRef connection, SecretPrompt prompt, Func<KeptSignIn, KeptSignIn?> after, CancellationToken cancellationToken, KeptSignIn? only = null, bool addressChanged = false)
+    private async Task<SecretStoreProblem> DeleteAsync(Leaving leaving, SecretPrompt prompt, Func<KeptSignIn, KeptSignIn?> after, CancellationToken cancellationToken, bool addressChanged = false)
     {
-        Leaving leaving = new(connection, only);
-        lock (_gate)
-        {
-            _leaving.Add(leaving);
-        }
-
         try
         {
-            Changed?.Invoke();
-            SignInEntry? entry = await EntryOfAsync(connection, prompt, cancellationToken).ConfigureAwait(false);
+            SignInEntry? entry = await EntryOfAsync(leaving.Connection, prompt, cancellationToken).ConfigureAwait(false);
             return await AloneAsync(() => DeleteAloneAsync(leaving, entry, prompt, after, addressChanged), cancellationToken).ConfigureAwait(false);
         }
         finally
         {
-            bool isStillThere;
-            lock (_gate)
-            {
-                isStillThere = _leaving.Remove(leaving);
-            }
-
-            if (isStillThere)
-            {
-                // Its turn never came, so nothing was deleted, and the access counts again.
-                Changed?.Invoke();
-            }
+            CountAgain(leaving);
         }
     }
 

@@ -151,9 +151,9 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         return await ReachKeychainAsync(isStored, hears);
     }
 
-    private async Task<TaskCompletionSource> ReachKeychainAsync(bool isStored, bool hears)
+    private async Task<TaskCompletionSource> ReachKeychainAsync(bool isStored, bool hears, ConnectionRef? connection = null)
     {
-        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        ConnectionSignInQuestion question = await _engine.QuestionAsync(connection);
         _engine.Web.Answer = new TaskCompletionSource<SignInAnswer>();
         _engine.Web.Answer.SetResult(new SignInAnswer(Code, null));
         TaskCompletionSource there = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -169,7 +169,7 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
                 await on.Task.WaitAsync(hears ? cancelled : CancellationToken.None);
             }
         };
-        await OpenAsync(question);
+        await OpenAsync(question, connection);
         await there.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
         return on;
     }
@@ -472,14 +472,282 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         using CancellationTokenSource gone = new();
         Task<SecretStoreProblem> goes = _engine.Kept.SignOutAsync(site, gone.Token);
         (await _engine.SentAsync(site)).ShouldBeNull();
+        ConnectionDefinition connection = await _engine.DefinitionAsync(site);
+        bool isTold = false;
+        _engine.Kept.Changed += () => isTold |= _engine.Kept.StandingOf(connection).IsUsable;
 
         await gone.CancelAsync();
 
         await Should.ThrowAsync<OperationCanceledException>(() => goes);
+        isTold.ShouldBeTrue("the page shows it again");
         (await _engine.SentAsync(site)).ShouldNotBeNull();
         (await _engine.RowAsync(site)).State.ShouldBe(ConnectionSignInState.SignedIn);
         on.SetResult();
         await EndedAsync();
+    }
+
+    /// <summary>Signs out of <paramref name="connection"/> on the page, which holds up every other change until the returned one is completed: the keychain asks the user.</summary>
+    private async Task<(TaskCompletionSource GoOn, Task<ConnectionChange> Goes)> SignOutAskedAsync(ConnectionRef connection)
+    {
+        TaskCompletionSource there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Keychain.AfterRead = () =>
+        {
+            _engine.Keychain.AfterRead = null;
+            there.SetResult();
+            return on.Task;
+        };
+        Task<ConnectionChange> goes = _engine.Page.SignIn.SignOutAsync(connection, Token);
+        await there.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+        return (on, goes);
+    }
+
+    /// <summary>Two are signed in to, of which the user's own is in use already.</summary>
+    private async Task<ConnectionRef> TwoAsync()
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        await _engine.AskedAsync(site);
+        await _engine.SignInAsync(site);
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        await _engine.BeginAsync();
+        (await _engine.SentAsync()).ShouldNotBeNull();
+        return site;
+    }
+
+    /// <summary>The page makes one change at a time, and another Sign out can wait for the user. This one counts from the press on all the same, without a gap until it is done.</summary>
+    [Fact]
+    public async Task Nothing_uses_an_access_from_the_press_on_Sign_out_on_though_another_Sign_out_is_asked_about()
+    {
+        ConnectionRef site = await TwoAsync();
+        ConnectionDefinition notes = await _engine.DefinitionAsync();
+        (TaskCompletionSource on, Task<ConnectionChange> first) = await SignOutAskedAsync(site);
+
+        Task<ConnectionChange> goes = _engine.Page.SignIn.SignOutAsync(Notes, Token);
+
+        bool isUsable = _engine.Kept.StandingOf(notes).IsUsable;
+        _engine.Kept.Changed += () => isUsable |= _engine.Kept.StandingOf(notes).IsUsable;
+        ConnectionTokenRead read = await _engine.Kept.ReadAsync(notes, SecretPrompt.Never, Token);
+        ConnectionSignInState state = (await _engine.RowAsync()).State;
+        goes.IsCompleted.ShouldBeFalse();
+        on.SetResult();
+        (await first).ShouldBe(ConnectionChange.Done);
+        (await goes).ShouldBe(ConnectionChange.Done);
+        read.ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        state.ShouldBe(ConnectionSignInState.Needed);
+        isUsable.ShouldBeFalse();
+        _engine.InKeychain().ShouldBeNull();
+    }
+
+    /// <summary>
+    /// The user presses Sign out while something else is being done to the same connection. From then on nothing uses its access, whatever the other makes of it; it is
+    /// deleted, and a later sign-in counts.
+    /// </summary>
+    [Theory]
+    [InlineData("address", ConnectionChangeOutcome.Done)]
+    [InlineData("address, being deleted", ConnectionChangeOutcome.Gone)]
+    [InlineData("removed", ConnectionChangeOutcome.Gone)]
+    [InlineData("before it is stored", ConnectionChangeOutcome.Done)]
+    [InlineData("as it is stored", ConnectionChangeOutcome.Done)]
+    [InlineData("once it is kept", ConnectionChangeOutcome.Done)]
+    public async Task Sign_out_counts_from_the_press_on_while_the_same_connection_is_being_changed(string during, ConnectionChangeOutcome outcome)
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync(), isForbidden: true, SignInFixture.Asks with { WantsMore = true }, Token);
+        ConnectionDefinition before = await _engine.DefinitionAsync();
+        string version = await _engine.VersionAsync();
+        TaskCompletionSource on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ConnectionChange>? change = null;
+        bool isUsable = false;
+        Task<ConnectionChange>? goes = null;
+        if (during == "address")
+        {
+            // Once the file has the new address, and before the access to the old one is looked at.
+            _engine.Servers.Changed += PressOnce;
+            change = _engine.Page.Settings.SetAddressAsync(version, Notes, "https://other.test/mcp", Token);
+            (await change).IsDone.ShouldBeTrue();
+        }
+        else if (during is "address, being deleted" or "removed")
+        {
+            TaskCompletionSource there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _engine.Store.HoldWrite = _ =>
+            {
+                there.TrySetResult();
+                return on.Task;
+            };
+            change = during != "removed" ? _engine.Page.Settings.SetAddressAsync(version, Notes, "https://other.test/mcp", Token) : _engine.Page.Settings.RemoveAsync(version, Notes, Token);
+            await there.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+            Press();
+        }
+        else if (during == "once it is kept")
+        {
+            TaskCompletionSource pressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _engine.Servers.Starting = _ =>
+            {
+                _engine.Servers.Starting = null;
+                Press();
+                pressed.SetResult();
+            };
+            await OpenAsync(await AnsweredAsync());
+            await pressed.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+        }
+        else
+        {
+            on = await ReachKeychainAsync(isStored: during == "as it is stored", hears: false);
+            Press();
+        }
+
+        ConnectionTokenRead read = await _engine.Kept.ReadAsync(before, SecretPrompt.Never, Token);
+        on.TrySetResult();
+        (await goes.ShouldNotBeNull().WaitAsync(Engine.Testing.Patience.Limit, Token)).Outcome.ShouldBe(outcome);
+        if (change is not null)
+        {
+            (await change).IsDone.ShouldBeTrue();
+        }
+
+        read.Token.ShouldBeNull();
+        isUsable.ShouldBeFalse();
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain().ShouldBeNull();
+        _engine.Kept.All.ShouldNotContain(kept => kept.HasEntry || kept.Owed);
+        (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty();
+        await _engine.WriteAsync(SignInFixture.FileOf());
+        await _engine.AskedAsync();
+        (await _engine.SignInAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+        (await _engine.SentAsync()).ShouldNotBeNull("no mark is left");
+
+        void PressOnce()
+        {
+            _engine.Servers.Changed -= PressOnce;
+            Press();
+        }
+
+        void Press()
+        {
+            goes = _engine.Page.SignIn.SignOutAsync(Notes, Token);
+            isUsable = _engine.Kept.StandingOf(before).IsUsable;
+            _engine.Kept.Changed += () => isUsable |= !goes.IsCompleted && _engine.Kept.StandingOf(before).IsUsable;
+        }
+
+        async Task<ConnectionSignInQuestion> AnsweredAsync()
+        {
+            ConnectionSignInQuestion question = await _engine.QuestionAsync();
+            _engine.Web.Answer = new TaskCompletionSource<SignInAnswer>();
+            _engine.Web.Answer.SetResult(new SignInAnswer(Code, null));
+            return question;
+        }
+    }
+
+    [Fact]
+    public async Task A_Sign_out_on_the_page_that_is_given_up_before_its_turn_leaves_the_access_as_it_was()
+    {
+        ConnectionRef site = await TwoAsync();
+        (TaskCompletionSource on, Task<ConnectionChange> first) = await SignOutAskedAsync(site);
+        using CancellationTokenSource gone = new();
+        Task<ConnectionChange> goes = _engine.Page.SignIn.SignOutAsync(Notes, gone.Token);
+        ConnectionToken? meanwhile = await _engine.SentAsync();
+
+        await gone.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => goes);
+        ConnectionToken? after = await _engine.SentAsync();
+        on.SetResult();
+        await first;
+        meanwhile.ShouldBeNull();
+        after.ShouldNotBeNull();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+    }
+
+    /// <summary>It is withheld until its turn, and from there the row says how it stands: a sign-in that comes next isn't withheld with it.</summary>
+    [Fact]
+    public async Task Once_it_is_signed_out_of_nothing_says_that_it_is_still_to_go()
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        ConnectionDefinition notes = await _engine.DefinitionAsync();
+        List<bool> isToGo = [];
+        _engine.Kept.Changed += () =>
+        {
+            if (_engine.Kept.All.Single() is { HasEntry: false, Owed: false })
+            {
+                isToGo.Add(_engine.Kept.StandingOf(notes).Kept!.Owed);
+            }
+        };
+
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+
+        isToGo.ShouldNotBeEmpty();
+        isToGo.ShouldAllBe(each => !each);
+    }
+
+    /// <summary>
+    /// The user signed out, which the keychain refused, and cancelled a sign-in at another service for more just as the keychain took it. What it has by now is no access
+    /// they have, so all that is asked for next is new to them, and a project's tools on Allow ask once more (AC-22, AC-27).
+    /// </summary>
+    [Theory]
+    [InlineData("https://another.example/", "notes.read notes.write")]
+    [InlineData("https://accounts.example.org/", "notes.read notes.write")]
+    [InlineData("https://accounts.example.org/", "")]
+    public async Task What_the_keychain_didnt_give_up_counts_as_nothing_the_user_allowed(string second, string scopes)
+    {
+        string[] asked = scopes.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        _engine.Servers.Stand(new ConnectionServerStatus(await _engine.DefinitionAsync(theirs), ConnectionServerStage.Running, 0)
+        {
+            Listed = new ConnectionOffer(theirs, [FakeTool(theirs)], null),
+        });
+        _engine.Web.Scopes = asked.Length == 0 ? [] : ["notes.read"];
+        await _engine.AskedAsync(theirs);
+        await _engine.SignInAsync(theirs);
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        (await _engine.Page.SignIn.SignOutAsync(theirs, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        string first = _engine.Web.Issuer;
+        _engine.Web.Issuer = second;
+        _engine.Web.Scopes = asked;
+        await ReachKeychainAsync(isStored: true, hears: true, theirs);
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        (await _engine.Page.SignIn.CancelAsync(theirs, Token).WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(ConnectionChange.Done);
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        _engine.InKeychain(theirs).ShouldNotBeNull().ShouldContain("access-2");
+        _engine.Kept.All.ShouldHaveSingleItem().Issuer.ShouldBe(first, "the user never was signed in to the other");
+        string version = (await _engine.StateAsync()).Groups.Single(group => group.ProjectId == _engine.Project).Version;
+        (await _engine.Page.Settings.SetToolAsync(version, theirs, "read", ConnectionSwitch.Allow, "definition", Token)).ShouldBe(ConnectionChange.Done);
+        ConnectionDefinition now = await _engine.DefinitionAsync(theirs);
+        (await IsKnownAsync(now)).ShouldBeTrue();
+        _engine.Web.Issuer = first;
+
+        ConnectionSignInQuestion question = await _engine.QuestionAsync(theirs);
+
+        question.Scopes.Select(scope => (scope.Shown, scope.IsNew)).ShouldBe(asked.Select(scope => (scope, true)));
+        await OpenAsync(question, theirs);
+        (await EndedAsync(theirs)).State.ShouldBe(ConnectionSignInState.SignedIn);
+        (await IsKnownAsync(now)).ShouldBeFalse();
+    }
+
+    /// <summary>It only said that it failed, and then that it is locked: it can have the new one, so neither counts after this run.</summary>
+    [Fact]
+    public async Task What_a_keychain_that_failed_may_have_in_place_of_the_earlier_one_isnt_used_at_the_next_start()
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync(), isForbidden: true, SignInFixture.Asks with { WantsMore = true }, Token);
+        _engine.Keychain.AnswerSet = _ =>
+        {
+            _engine.Keychain.AnswerSet = null;
+            _engine.Keychain.Problem = SecretStoreProblem.Locked;
+            return (SecretStoreProblem.Failed, true);
+        };
+
+        (await _engine.SignInAsync()).ProblemCode.ShouldBe(SignInCodes.NotKept);
+
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-1");
+        (await _engine.RowAsync()).IsOnlyUntilClosed.ShouldBeTrue();
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        await _engine.BeginAsync();
+        (await _engine.SentAsync()).ShouldBeNull();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
     }
 
     /// <summary>What was there before wasn't an access any more, as someone deleted it in the keychain, or one the user had signed out of.</summary>

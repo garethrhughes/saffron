@@ -30,8 +30,11 @@ public interface IConnectionSignIn
 
     /// <summary>
     /// Deletes the access here, and then asks the service to withdraw it, for which nobody waits: <see cref="ConnectionSignInRow.MayCountAt"/> says if it didn't. For
-    /// one that is left of a connection that is gone too (<see cref="ConnectionsState.SignInsLeft"/>).
+    /// one that is left of a connection that is gone too (<see cref="ConnectionsState.SignInsLeft"/>). Nothing uses the access from the call on.
     /// </summary>
+    /// <param name="cancellationToken">
+    /// Gives the Sign out up while it waits for its turn or for the keychain's answer: nothing is deleted then, and the access counts again. So leaving the page must not cancel it.
+    /// </param>
     Task<ConnectionChange> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken);
 }
 

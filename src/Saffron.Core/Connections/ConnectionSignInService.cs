@@ -40,10 +40,24 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
         return changes.MakeAsync("client id", () => attempts.SetClientIdAsync(connection, question, clientId, cancellationToken), cancellationToken);
     }
 
-    public Task<ConnectionChange> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    public async Task<ConnectionChange> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return changes.MakeAsync("sign out", async () =>
+
+        // From the press on, and not only from its turn: another change can be waiting for the user's answer to the keychain.
+        SignIns.Leaving leaving = kept.Withhold(connection);
+        try
+        {
+            return await SignOutAsync(connection, leaving, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            kept.CountAgain(leaving);
+        }
+    }
+
+    private Task<ConnectionChange> SignOutAsync(ConnectionRef connection, SignIns.Leaving leaving, CancellationToken cancellationToken) =>
+        changes.MakeAsync("sign out", async () =>
         {
             await attempts.EndAsync(each => each == connection, SignInCodes.Cancelled).ConfigureAwait(false);
             if (kept.All.FirstOrDefault(each => each.Connection == connection) is not { } row || !(row.HasEntry || row.Owed || row.Client is not null))
@@ -52,7 +66,7 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
             }
 
             bool isThere = await attempts.IsThereAsync(connection, cancellationToken).ConfigureAwait(false);
-            SecretStoreProblem problem = isThere ? await kept.SignOutAsync(connection, cancellationToken).ConfigureAwait(false) : await kept.ForgetAsync(connection).ConfigureAwait(false);
+            SecretStoreProblem problem = isThere ? await kept.SignOutAsync(connection, cancellationToken, leaving).ConfigureAwait(false) : await kept.ForgetAsync(connection, leaving: leaving).ConfigureAwait(false);
             if (servers.Statuses.Any(status => status.Definition.Ref == connection))
             {
                 // What it said with the access goes with it.
@@ -62,7 +76,6 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
 
             return problem == SecretStoreProblem.None ? ConnectionChange.Done : NotDeleted(problem);
         }, cancellationToken);
-    }
 
     public static ConnectionChange NotDeleted(SecretStoreProblem problem) =>
         new(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete the access, so it is still there. Nothing is sent it.", problem);

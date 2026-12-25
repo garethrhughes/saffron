@@ -495,10 +495,13 @@ public sealed class RoundsExhaustedTests : IAsyncDisposable
 
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(rested => rested.Rounds is not null);
+
+        // Read before the answer, which takes the card away.
+        long shown = view.Rounds!.RequestSeq;
         SendBlock other = await Threads.AnswerRoundsAsync(thread, asked - 1, RoundsAnswer.Stop, note: null, Token);
         SendBlock named = await Threads.AnswerRoundsAsync(thread, asked, RoundsAnswer.Stop, note: null, Token);
 
-        (view.Rounds!.RequestSeq, other, named).ShouldBe((asked, SendBlock.ThreadBusy, SendBlock.None));
+        (shown, other, named).ShouldBe((asked, SendBlock.ThreadBusy, SendBlock.None));
     }
 
     [Fact]
