@@ -315,7 +315,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
                     if (!_runs.TryGetValue(connection, out ServerRun? run) || run.Ended.IsCompleted)
                     {
-                        run = new ServerRun(definition, NumberOf(connection), environment, host, _logger, prompt, LastLookAsync, Tell);
+                        run = new ServerRun(definition, NumberOf(connection), new ProcessSide(definition, environment, host), host, _logger, prompt, LastLookAsync, Tell);
                         _runs[connection] = _last[connection] = run;
                         _ = ForgetWhenEndedAsync(connection, run);
                         Tell();

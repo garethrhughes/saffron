@@ -126,23 +126,23 @@ public sealed class ServerTransportTests
         ServerTransport transport = new(input, Stream.Null, _time, _ => { });
         Task SendAsync(RequestId id) => transport.SendMessageAsync(new JsonRpcRequest { Id = id, Method = method }, Token);
 
-        await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(new RequestId(1)));
+        await Should.ThrowAsync<NotExpectedException>(() => SendAsync(new RequestId(1)));
         input.Length.ShouldBe(0);
 
-        using ServerTransport.OneRequest other = transport.Expect();
-        using (ServerTransport.OneRequest once = transport.Expect())
+        using RequestLedger.OneRequest other = transport.Requests.Expect();
+        using (RequestLedger.OneRequest once = transport.Requests.Expect())
         {
             await SendAsync(once.Id);
             long written = input.Length;
-            await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(once.Id));
-            await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(new RequestId(2)));
+            await Should.ThrowAsync<NotExpectedException>(() => SendAsync(once.Id));
+            await Should.ThrowAsync<NotExpectedException>(() => SendAsync(new RequestId(2)));
             input.Length.ShouldBe(written);
         }
 
         await SendAsync(other.Id);
-        ServerTransport.OneRequest over = transport.Expect();
+        RequestLedger.OneRequest over = transport.Requests.Expect();
         over.Dispose();
-        await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(over.Id));
+        await Should.ThrowAsync<NotExpectedException>(() => SendAsync(over.Id));
         Encoding.UTF8.GetString(input.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(2);
     }
 
@@ -173,7 +173,7 @@ public sealed class ServerTransportTests
     public async Task Only_the_first_answer_to_a_request_is_passed_on(bool asksFirst)
     {
         await using ServerTransport transport = new(Stream.Null, _toClient.Reader.AsStream(), _time, _ => { });
-        using ServerTransport.OneRequest once = transport.Expect();
+        using RequestLedger.OneRequest once = transport.Requests.Expect();
         string asks = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"resultType":"input_required"}}""";
         string real = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"content":[]}}""";
         await transport.ConnectAsync(Token);
