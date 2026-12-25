@@ -163,6 +163,8 @@ public sealed partial class ConnectionsView : ContentView
     private static bool IsOf(ContentButton row, string project) =>
         row.BindingContext is ConnectionListRow connection && connection.Row.Ref.ProjectId == project || row.BindingContext is ConnectionFileRow file && file.ProjectId == project;
 
+    private void OnSignOutLeft(object? sender, EventArgs args) => ((sender as BindableObject)?.BindingContext as ConnectionSignInLeftRow)?.Press();
+
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {

@@ -98,7 +98,7 @@ public sealed class SignInDialogViewTests
         View box = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();
         ((IView)box).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height);
         Labels()[0].LineBreakMode.ShouldBe(LineBreakMode.TailTruncation, "the title has one line");
-        TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.Lasts);
+        TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.ForAllOf);
         Labels().Where(label => !IsIn(label, area)).Skip(1).ShouldNotContain(label => TextOf(label).Contains(new string('W', 30), StringComparison.Ordinal), "the title apart");
         Labels().ShouldContain(label => IsIn(label, area) && TextOf(label) == called);
     }

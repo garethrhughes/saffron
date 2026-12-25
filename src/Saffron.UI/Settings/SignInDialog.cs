@@ -65,6 +65,12 @@ internal static class SignInDialog
     /// <summary>Saffron's own short sentences first, then what others choose the length of: that can't push the first out of view.</summary>
     private static IEnumerable<DialogDetail> Details(ConnectionSignInQuestion question, string called, bool isUsers)
     {
+        // Infosec W-1: the warnings too come before any address or long name. What this one is about is further down.
+        if (question.ForAllOf is not null)
+        {
+            yield return DialogDetail.Warning(SignInSentences.ForAllOf);
+        }
+
         if (isUsers)
         {
             yield return DialogDetail.Text(SignInSentences.ToolsAndAgents(question.ToolsOnAllow, question.Agents));
@@ -80,12 +86,6 @@ internal static class SignInDialog
             yield return DialogDetail.Text(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OwnIdUsed : SignInSentences.OwnIdForAnother);
         }
 
-        // The title has one line, and the warning the beginning of the project's name.
-        if (called.Length > LongestTitle || !SignInSentences.IsNamedWhole(question.ProjectName))
-        {
-            yield return DialogDetail.Fact(SignInSentences.ConnectionLabel, called);
-        }
-
         bool isAtTheSameHost = question.LastService is { } before && before.Host == question.Service.Host;
         if (isAtTheSameHost)
         {
@@ -94,7 +94,17 @@ internal static class SignInDialog
         else if (question.LastService is { } last)
         {
             yield return DialogDetail.Warning(SignInSentences.AnotherService(last, question.Service));
-            foreach (DialogDetail line in ReadsAs(SignInSentences.LastServiceLabel, last))
+        }
+
+        // The title has one line, and the warning the beginning of the project's name.
+        if (called.Length > LongestTitle || !SignInSentences.IsNamedWhole(question.ProjectName))
+        {
+            yield return DialogDetail.Fact(SignInSentences.ConnectionLabel, called);
+        }
+
+        if (!isAtTheSameHost && question.LastService is { } lastSite)
+        {
+            foreach (DialogDetail line in ReadsAs(SignInSentences.LastServiceLabel, lastSite))
             {
                 yield return line;
             }
@@ -126,8 +136,7 @@ internal static class SignInDialog
 
         if (question.ForAllOf is string all)
         {
-            yield return DialogDetail.Warning(SignInSentences.ForAllOf);
-            yield return DialogDetail.Literal(all);
+            yield return DialogDetail.Fact(SignInSentences.ForAllOfLabel, all);
         }
 
         if (question.Scopes.Count == 0)

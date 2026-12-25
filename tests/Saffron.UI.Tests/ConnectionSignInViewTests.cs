@@ -202,6 +202,33 @@ public sealed class ConnectionSignInViewTests : IDisposable
         _signIn.Calls.ShouldBe(call is null ? [] : [call]);
     }
 
+    /// <summary>When a row goes, the next one's Sign out comes where its was: the second click of two was meant for the first (code review s1).</summary>
+    [Fact]
+    public async Task A_double_click_on_sign_out_in_the_list_signs_out_of_one()
+    {
+        ConnectionSignInLeft[] left = [new(ConnectionRef.User("ash"), IsKept: true), new(ConnectionRef.User("birch"), IsKept: true)];
+        await ShowAsync(SignInRows.All["not asked for"], left);
+        _time.Advance(CardPointerGuard.Length);
+
+        Click("ash");
+        await _ui.Until(() => _page.SignInsLeft.Count == 1);
+        Click("birch");
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(ConnectionRef.User("docs")), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        _signIn.Calls.ShouldBe(["sign out ash"]);
+
+        _time.Advance(CardPointerGuard.Length);
+        Click("birch");
+        await _ui.Until(() => _signIn.Calls.Count == 2);
+        _signIn.Calls.ShouldBe(["sign out ash", "sign out birch"]);
+
+        void Click(string name)
+        {
+            Button button = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == $"Sign out of {name}, a sign-in nothing uses");
+            _ui.Post(() => PressStart.GetBegan(button).ShouldNotBeNull()(true));
+            _ui.Post(((IButtonController)button).SendClicked);
+        }
+    }
+
     [Fact]
     public async Task What_is_left_of_sign_ins_is_listed_with_Sign_out_only_where_something_is_kept()
     {

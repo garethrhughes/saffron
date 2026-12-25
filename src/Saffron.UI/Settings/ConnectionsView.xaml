@@ -138,7 +138,7 @@
                                             <Label Text="{Binding Text}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                                                    VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
                                             <Button Grid.Column="1" Text="{x:Static s:SignInSentences.SignOut}" IsVisible="{Binding CanSignOut}" Style="{StaticResource Control.SmallTextButton}"
-                                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" Command="{Binding SignOutCommand}" VerticalOptions="Center"
+                                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" c:PressStart.Began="{Binding Began}" Clicked="OnSignOutLeft" VerticalOptions="Center"
                                                     SemanticProperties.Description="{Binding SignOutName}" />
                                             <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                                                    TextColor="{DynamicResource Color.TextSecondary}" />

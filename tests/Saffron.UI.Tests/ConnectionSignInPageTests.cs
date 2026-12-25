@@ -347,9 +347,23 @@ public sealed class ConnectionSignInPageTests : IDisposable
         string.Concat(dialog.Warnings[1].Select(run => run.Text)).ShouldContain(SignInSentences.ChosenByProject);
         string[] lines = [.. dialog.Details!.Lines.Select(line => line.Words)];
         lines.ShouldNotContain(line => line.Contains(SignInSentences.ChosenByProject, StringComparison.Ordinal));
-        lines[..2].ShouldBe([SignInSentences.Lasts, SignInSentences.OwnIdForAnother]);
-        Array.IndexOf(lines, SignInSentences.ForAllOf).ShouldBeGreaterThan(Array.IndexOf(lines, SignInRows.LongQuestion.Server.ReadableHost));
+
+        // Infosec W-1: a warning among them, before any address or long name; what it is about has its place further down.
+        lines[..4].ShouldBe([
+            "The access is for more than this connection's address. The address is below.", SignInSentences.Lasts, SignInSentences.OwnIdForAnother,
+            "Last time you signed in at old.example.com. This time it is accounts.example.com."]);
+        dialog.Details.Lines.ShouldContain(DialogDetail.Fact("The access is for all of", "https://xn--orchrd-3ve.example.com:8443/"));
+        SignInDialog.For(SignInRows.SameHostQuestion, new string('d', 40), isUsers: true).Details!.Lines[1].ShouldBe(DialogDetail.Warning(SignInSentences.AnotherAtTheSameHost));
         lines[^3].ShouldBe(SignInSentences.ScopesTitle(2));
+    }
+
+    [Fact]
+    public void A_projects_choice_is_a_warning_also_when_the_hosts_are_the_same()
+    {
+        DialogRequest dialog = SignInDialog.For(SignInRows.LongQuestion with { HostsDiffer = false }, "docs of orchard", isUsers: false);
+
+        string.Concat(dialog.Warnings.Single().Select(run => run.Text)).ShouldBe($"This connection comes from the project orchard. {SignInSentences.ChosenByProject}");
+        string.Concat(dialog.Body.Select(run => run.Text)).ShouldContain("will be able to act as you at");
     }
 
     [Fact]
@@ -828,15 +842,120 @@ public sealed class ConnectionSignInPageTests : IDisposable
         await _ui.Until(() => _signIn.Calls.Count == 1);
         _signIn.Calls.ShouldBe(["sign out docs"]);
         await press;
-        earlier.IsCompleted.ShouldBeFalse();
 
-        // What is asked for after it still waits for both.
+        // What is asked for after it still waits for the one before it.
+        (earlier.IsCompleted, _ui.Run(() => _page.Before.IsCompleted)).ShouldBe((false, false));
         Task later = _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => _signIn.StartAsync(Docs, CancellationToken.None)));
-        _signIn.Calls.Count.ShouldBe(1);
         keychain.SetResult(ConnectionChange.Done);
         await earlier;
         await later;
         _signIn.Calls.ShouldBe(["sign out docs", "start docs"]);
+    }
+
+    /// <summary>And for the Sign out itself, also when what was before it is done.</summary>
+    [Fact]
+    public async Task What_is_asked_for_after_a_sign_out_waits_for_it()
+    {
+        HeldSignIn signIn = new();
+        ConnectionsViewModel page = await ShowHeldAsync(signIn, Row("signed in"));
+        await _ui.RunAsync(() => page.ChangeAsync(page.See(Docs), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        Task press = _ui.RunAsync(() => page.Detail!.SignIn.SignOutCommand.ExecuteAsync(null));
+        await signIn.Asked.Task;
+
+        _ui.Run(() => page.Before.IsCompleted).ShouldBeFalse();
+        bool isAnswered = false;
+        Task<bool> later = _ui.Run(() =>
+        {
+            TaskCompletionSource<bool> asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _ = page.ChangeAsync(page.See(Docs), (_, _) =>
+            {
+                asked.SetResult(isAnswered);
+                return Task.FromResult(ConnectionChange.Done);
+            });
+            return asked.Task;
+        });
+        isAnswered = true;
+        signIn.Answer.SetResult(ConnectionChange.Done);
+        (await later).ShouldBeTrue();
+        await press;
+        _ui.Post(page.Hide);
+    }
+
+    /// <summary>The user changed their mind: the Sign in that waited before it isn't asked for after it, and no question opens (code review m1).</summary>
+    [Fact]
+    public async Task A_sign_out_drops_the_sign_in_that_waited()
+    {
+        await ShowAsync(Row("again"));
+        TaskCompletionSource<ConnectionChange> keychain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => keychain.Task));
+        Task start = PressAsync(SignIn.SignInCommand);
+
+        await PressAsync(SignIn.SignOutCommand);
+        keychain.SetResult(ConnectionChange.Done);
+        await start;
+
+        (_signIn.Calls.Count, _signIn.Calls[0], Dialog, _ui.Run(() => _page.Problem)).ShouldBe((1, "sign out docs", null, string.Empty));
+
+        // One pressed after it is another.
+        await _ui.Until(() => SignIn.CanSignIn);
+        await PressAsync(SignIn.SignInCommand);
+        await _ui.Until(() => _dialogs.Current is not null);
+    }
+
+    [Fact]
+    public async Task After_a_sign_out_no_question_opens_by_itself()
+    {
+        await ShowAsync(Row("needed"));
+        _signIn.Next = null;
+        await PressAsync(SignIn.SignInCommand);
+        await PressAsync(SignIn.SignOutCommand);
+
+        Tell(SignInRows.All["asking"]);
+
+        await _ui.Until(() => SignIn.CanAnswer);
+        Dialog.ShouldBeNull();
+    }
+
+    /// <summary>The keychain can ask the user first, and that can take long (code review m2).</summary>
+    [Theory]
+    [InlineData("again")]
+    [InlineData("needed")]
+    [InlineData("wants more")]
+    public async Task While_a_sign_out_waits_the_page_says_so_and_offers_no_sign_in(string withheld)
+    {
+        HeldSignIn signIn = new();
+        ConnectionsViewModel page = await ShowHeldAsync(signIn, Row("again"), Row("not asked for", Wiki));
+        ConnectionSignInViewModel Part() => page.Detail!.SignIn;
+        Task press = _ui.RunAsync(() => Part().SignOutCommand.ExecuteAsync(null));
+        await signIn.Asked.Task;
+
+        // The engine withholds the access from the press on, and its row says so.
+        _settings.Publish(FakeConnectionSettings.State(Row(withheld), Row("not asked for", Wiki)));
+        await _ui.Until(() => page.Detail!.Row.SignIn == SignInRows.All[withheld]);
+        _ui.Run(() => (Part().Lines[0], Part().CanSignIn, Part().CanSignOut)).ShouldBe(("Signing out waits for your keychain.", false, true));
+        ((string[])[_ui.Run(() => Part().Standing), .. _ui.Run(() => Part().Lines.ToArray())]).ShouldNotContain(line => line.Contains("Sign in again", StringComparison.Ordinal) || line.Contains("When you", StringComparison.Ordinal));
+
+        // Also for a user who comes back, and another press is the same one.
+        _ui.Post(() => page.Groups.Single().Rows.Last().SelectCommand.Execute(null));
+        _ui.Post(() => page.Groups.Single().Rows.First().SelectCommand.Execute(null));
+        _ui.Run(() => (Part().Lines[0], Part().CanSignIn)).ShouldBe(("Signing out waits for your keychain.", false));
+        Task again = _ui.RunAsync(() => Part().SignOutCommand.ExecuteAsync(null));
+
+        signIn.Answer.SetResult(new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete it."));
+        await press;
+        await again;
+        signIn.SignOuts.ShouldBe(1);
+        _ui.Run(() => (Part().Lines.Any(line => line.Contains("waits for your keychain", StringComparison.Ordinal)), Part().CanSignIn, page.Problem)).ShouldBe((false, true, "The keychain didn't delete it."));
+        _ui.Post(page.Hide);
+    }
+
+    private async Task<ConnectionsViewModel> ShowHeldAsync(HeldSignIn signIn, params ConnectionRow[] rows)
+    {
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = signIn, Time = _time });
+        _settings.Publish(FakeConnectionSettings.State(rows));
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsRead && page.Detail is not null);
+        return page;
     }
 
     [Theory]
@@ -942,6 +1061,50 @@ public sealed class ConnectionSignInPageTests : IDisposable
         {
             _signIn.Calls.ShouldBe([call]);
         }
+    }
+
+    /// <summary>The same button with other words, or a new one beside it: what was under the pointer was read as something else.</summary>
+    [Theory]
+    [InlineData(true, "again", true, ConnectionSignInButton.SignIn, "start docs")]
+    [InlineData(false, "needed", true, ConnectionSignInButton.SignOut, "sign out docs")]
+    public async Task A_change_of_one_button_alone_holds_presses_back_too(bool wasLeft, string then, bool isLeft, ConnectionSignInButton button, string call)
+    {
+        ConnectionSignInLeft[] left = [new(Docs, IsKept: true)];
+        _settings.Publish(FakeConnectionSettings.State(Row("needed")) with { SignInsLeft = wasLeft ? left : [] });
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsRead && _page.Detail is not null);
+        _time.Advance(CardPointerGuard.Length);
+
+        // It ends only after the change, and is told of no other beginning (infosec W-2).
+        _ui.Post(() => SignIn.PressBegan(button, isPointer: true));
+        _settings.Publish(FakeConnectionSettings.State(Row(then)) with { SignInsLeft = isLeft ? left : [] });
+        await _ui.Until(() => _page.Detail!.Row.SignIn == SignInRows.All[then] && SignIn.CanSignOut);
+        _ui.Post(() => SignIn.Press(button));
+        PressAsPointer(button);
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        _signIn.Calls.ShouldBeEmpty();
+
+        _time.Advance(CardPointerGuard.Length);
+        PressAsPointer(button);
+        await _ui.Until(() => _signIn.Calls.Count == 1);
+        _signIn.Calls.ShouldBe([call]);
+    }
+
+    /// <summary>A second Enter, and not one that is held: the keyboard has gone on to the next button by then.</summary>
+    [Fact]
+    public async Task A_new_press_of_a_key_waits_as_a_pointers_does()
+    {
+        await ShowAsync(Row("reading"));
+        _time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+        PressBy(ConnectionSignInButton.Cancel, isPointer: false);
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        _signIn.Calls.ShouldBeEmpty();
+
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        PressBy(ConnectionSignInButton.Cancel, isPointer: false);
+
+        await _ui.Until(() => _signIn.Calls.Count == 1);
+        _signIn.Calls.ShouldBe(["cancel docs"]);
     }
 
     /// <summary>The keyboard goes from Sign in to Cancel, so a key still held would press that too.</summary>
@@ -1077,11 +1240,14 @@ public sealed class ConnectionSignInPageTests : IDisposable
     {
         public TaskCompletionSource<CancellationToken> Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public int SignOuts { get; private set; }
+
         public TaskCompletionSource<ConnectionChange> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<ConnectionChange> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken)
         {
-            Asked.SetResult(cancellationToken);
+            SignOuts++;
+            Asked.TrySetResult(cancellationToken);
             return Answer.Task;
         }
 

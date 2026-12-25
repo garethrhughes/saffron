@@ -25,6 +25,9 @@ public static class SignInSentences
     public const string NotAskedForText = "This server hasn't asked for a sign-in.";
     public const string AgainText = "Saffron can't use that access any more.";
 
+    // DQ-389.
+    public const string SigningOut = "Signing out waits for your keychain.";
+
     // Said only while there is a button for it: not during a sign-in.
     public const string AgainToGoOn = "Sign in again to go on.";
     public const string OutToTryAgain = "Press Sign out to try again.";
@@ -67,7 +70,8 @@ public static class SignInSentences
     public const string ReadsAsLabel = "reads as";
     public const string ChosenByProject = "Whoever wrote this project chose this server. It can use this access at any time, not only when an agent asks.";
     public const string Lasts = "The access lasts until you withdraw it.";
-    public const string ForAllOf = "The access is for more than this connection's address. It is for all of this:";
+    public const string ForAllOf = "The access is for more than this connection's address. The address is below.";
+    public const string ForAllOfLabel = "The access is for all of";
     public const string NoScopes = "The service doesn't say what the access allows.";
     public const string IsNew = "new";
     public const string MoreBelow = "There is more than fits here. Scroll down to read all of it.";
@@ -143,7 +147,8 @@ public static class SignInSentences
 
     /// <summary>How it stands, first in its part of the page.</summary>
     /// <param name="zone">The user's.</param>
-    public static string StandingOf(ConnectionSignInRow row, TimeZoneInfo zone)
+    /// <param name="isOffered">There is a button to sign in with.</param>
+    public static string StandingOf(ConnectionSignInRow row, TimeZoneInfo zone, bool isOffered)
     {
         ArgumentNullException.ThrowIfNull(row);
         string since = row.Since is DateTimeOffset then ? string.Create(CultureInfo.CurrentCulture, $" since {TimeZoneInfo.ConvertTime(then, zone):d MMMM yyyy, HH:mm}") : string.Empty;
@@ -151,7 +156,7 @@ public static class SignInSentences
         return row.State switch
         {
             ConnectionSignInState.SignedIn => $"You are signed in{at}{since}.",
-            ConnectionSignInState.Again => $"You were signed in{at}{since}. {AgainText}{(row.Attempt is null ? " " + AgainToGoOn : string.Empty)}",
+            ConnectionSignInState.Again => $"You were signed in{at}{since}. {AgainText}{(isOffered ? " " + AgainToGoOn : string.Empty)}",
             ConnectionSignInState.Needed => NeededText,
             ConnectionSignInState.NotAskedFor => NotAskedForText,
             _ => throw new ArgumentOutOfRangeException(nameof(row), row.State, "Not a state a sign-in has."),

@@ -173,6 +173,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(services);
         _services = services;
         Add = new ConnectionAddViewModel(this);
+        _leftPresses = new PressesInPlace(services.Time, services.Keyboard);
     }
 
     /// <summary>A sentence for the screen reader. Raised on the UI thread.</summary>
@@ -200,6 +201,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public ObservableCollection<ConnectionSignInLeftRow> SignInsLeft { get; } = [];
 
     public bool HasSignInsLeft => SignInsLeft.Count > 0;
+
+    /// <summary>The connections the user signed out of whose Sign out isn't answered yet. On the UI thread.</summary>
+    private readonly HashSet<ConnectionRef> _signingOut = [];
+
+    /// <summary>For Sign out in that list: when a row goes, the next one's button comes where its was.</summary>
+    private readonly PressesInPlace _leftPresses;
 
     internal bool IsSignInLeft(ConnectionRef connection) => _state?.SignInsLeft.Any(left => left.IsKept && left.Connection == connection) == true;
 
@@ -449,7 +456,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasFileProblems));
         OnPropertyChanged(nameof(HasNotices));
         OnPropertyChanged(nameof(HasLeftovers));
-        Listed.Sync(SignInsLeft, _services.SignIn is null ? [] : state.SignInsLeft, (row, left) => row.Left == left, left => new ConnectionSignInLeftRow(left, SignOutLeftAsync));
+        ConnectionSignInLeftRow[] were = [.. SignInsLeft];
+        Listed.Sync(SignInsLeft, _services.SignIn is null ? [] : state.SignInsLeft, (row, left) => row.Left == left, left => new ConnectionSignInLeftRow(left, SignOutLeftAsync, _leftPresses));
+        if (!were.SequenceEqual(SignInsLeft))
+        {
+            _leftPresses.Restart();
+        }
+
         OnPropertyChanged(nameof(HasSignInsLeft));
 
         // A file with a mistake may list nothing for a moment: what was typed waits for it to be right again, and so does what was open.
@@ -770,14 +783,47 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             return Task.CompletedTask;
         }
 
-        return ChangeAsync(seen, (_, _) => signIn.SignOutAsync(connection, CancellationToken.None), change =>
+        // Another press while it waits is the same one, wherever on the page it was made.
+        if (!_signingOut.Add(connection))
         {
+            return Task.CompletedTask;
+        }
+
+        // The user changed their mind since: a sign-in that hasn't been asked for yet isn't asked for after this.
+        foreach (SeenConnection waiting in _waiting.Where(waiting => waiting.IsSignIn && waiting.Connection == connection))
+        {
+            waiting.IsDropped = true;
+        }
+
+        Task asked = ChangeAsync(seen, (_, _) => signIn.SignOutAsync(connection, CancellationToken.None), change =>
+        {
+            _signingOut.Remove(connection);
+            ShowSignIn(connection);
             SayOf(change, connection, change.Outcome == ConnectionChangeOutcome.NotSaved ? SignInSentences.NotSignedOut : string.Empty);
             if (change.IsDone)
             {
                 done?.Invoke();
             }
         }, quiet: true, atOnce: true);
+        if (Detail is { } detail && detail.Ref == connection)
+        {
+            detail.SignIn.Forget();
+        }
+
+        ShowSignIn(connection);
+        return asked;
+    }
+
+    /// <summary>A Sign out that waits for the keychain; until it is answered a sign-in isn't offered.</summary>
+    internal bool IsSigningOut(ConnectionRef connection) => _signingOut.Contains(connection);
+
+    /// <summary>Draws the connection's page anew, when that is what is open.</summary>
+    private void ShowSignIn(ConnectionRef connection)
+    {
+        if (Detail is { } detail && detail.Ref == connection)
+        {
+            detail.Show(detail.Row);
+        }
     }
 
     /// <summary>The question before a value is deleted, wherever it is listed.</summary>
@@ -891,6 +937,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         _last = atOnce ? Task.WhenAll(before, asked) : asked;
         return asked;
     }
+
+    /// <summary>What a change asked for now would wait for.</summary>
+    internal Task Before => _last;
 
     /// <summary>The version to ask with; null when the connection isn't run as the user saw it.</summary>
     private string? TakeUp(SeenConnection seen)
@@ -1050,6 +1099,11 @@ internal sealed class SeenConnection(ConnectionRef? connection, string? file, st
     private ConnectionRow? _row = row;
 
     public bool HasRow => _row is not null;
+
+    /// <summary>It is a press of Sign in, which a Sign out after it takes back while it waits.</summary>
+    public bool IsSignIn { get; set; }
+
+    public bool IsDropped { get; set; }
 
     /// <summary>It isn't taken on by the user's own change of address either: a key goes only to the address that was beside it (feature 0042, F-1).</summary>
     public bool IsForThisAddress { get; init; }

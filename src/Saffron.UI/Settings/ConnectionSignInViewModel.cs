@@ -5,7 +5,6 @@ using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
-using Saffron.UI.Threads;
 
 namespace Saffron.UI.Settings;
 
@@ -42,9 +41,8 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     private (bool SignIn, bool Answer, bool Cancel, bool SignOut) _buttons;
 
     /// <summary>The buttons take each other's place: Cancel comes where Sign in was, and Sign out where Cancel was. A press meant for the one doesn't count for the other.</summary>
-    private readonly CardPointerGuard _guard;
+    private readonly PressesInPlace _presses;
     private (bool SignIn, string SignInText, bool Answer, bool Cancel, bool SignOut) _drawnButtons;
-    private (ConnectionSignInButton Button, bool Counts)? _press;
 
     /// <summary>A client id was taken, and the question that has it isn't here yet.</summary>
     private bool _isIdGiven;
@@ -54,8 +52,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
         _connection = connection;
         _page = connection.Page;
         _signIn = _page.Services.SignIn;
-        _guard = new CardPointerGuard(_page.Services.Time, _page.Services.Keyboard);
-        _guard.Arm(0);
+        _presses = new PressesInPlace(_page.Services.Time, _page.Services.Keyboard);
         Show();
     }
 
@@ -66,16 +63,19 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     /// <summary>An access of this connection couldn't be deleted (<see cref="ConnectionsState.SignInsLeft"/>).</summary>
     private bool IsLeft => _page.IsSignInLeft(_connection.Ref);
 
+    /// <summary>The user signed out, and the keychain hasn't answered yet: it can be asking them first.</summary>
+    private bool IsSigningOut => _page.IsSigningOut(_connection.Ref);
+
     /// <summary>There is something to say: the server asked for a sign-in, or something is left of one.</summary>
-    public bool IsShown => Row is { } row && (IsLeft || row != new ConnectionSignInRow(ConnectionSignInState.NotAskedFor));
+    public bool IsShown => Row is { } row && (IsLeft || IsSigningOut || row != new ConnectionSignInRow(ConnectionSignInState.NotAskedFor));
 
     /// <summary>How it stands, in one sentence.</summary>
-    public string Standing => Row is { } row ? SignInSentences.StandingOf(row, _page.Services.Time.LocalTimeZone) : string.Empty;
+    public string Standing => Row is { } row ? SignInSentences.StandingOf(row, _page.Services.Time.LocalTimeZone, isOffered: row.Attempt is null && !IsSigningOut) : string.Empty;
 
     /// <summary>All else there is to say of it, a line each.</summary>
     public IReadOnlyList<string> Lines { get; private set; } = [];
 
-    public bool CanSignIn => ButtonsOf(Row, IsLeft).SignIn;
+    public bool CanSignIn => ButtonsOf(Row).SignIn;
 
     public string SignInText => Row?.State is ConnectionSignInState.Again or ConnectionSignInState.SignedIn ? SignInSentences.Again : SignInSentences.SignIn;
 
@@ -86,11 +86,11 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
     public string AnswerName => $"{SignInSentences.Answer}: who gets the access for {_connection.Called}";
 
-    public bool CanCancel => ButtonsOf(Row, IsLeft).Cancel;
+    public bool CanCancel => ButtonsOf(Row).Cancel;
 
     public string CancelName => $"Cancel signing in to {_connection.Called}";
 
-    public bool CanSignOut => ButtonsOf(Row, IsLeft).SignOut;
+    public bool CanSignOut => ButtonsOf(Row).SignOut;
 
     public string SignOutName => $"{SignInSentences.SignOut} of {_connection.Called}";
 
@@ -106,19 +106,13 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
     // --- the user's presses
 
-    /// <summary>
-    /// A press of a button begins, by the pointer or by a key, and whether it counts is settled: not one that began before the buttons there are now had been in view for a
-    /// moment, nor a key that is only still held, as the keyboard goes on to the next button.
-    /// </summary>
-    public void PressBegan(ConnectionSignInButton button, bool isPointer) =>
-        _press = (button, _guard.AcceptsPointerPress() && (isPointer || !_page.Services.Keyboard.IsRepeat));
+    /// <summary>A press of a button begins, by the pointer or by a key.</summary>
+    public void PressBegan(ConnectionSignInButton button, bool isPointer) => _presses.Began(button, isPointer);
 
-    /// <summary>The press is made. Where the platform doesn't tell of its beginning, its end is all there is.</summary>
+    /// <summary>The press is made.</summary>
     public void Press(ConnectionSignInButton button)
     {
-        bool counts = _press is { } press && press.Button == button ? press.Counts : _guard.AcceptsPointerPress();
-        _press = null;
-        if (counts)
+        if (_presses.Counts(button))
         {
             CommandOf(button).Execute(null);
         }
@@ -131,7 +125,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
         if (buttons != _drawnButtons)
         {
             _drawnButtons = buttons;
-            _guard.Restart();
+            _presses.Restart();
         }
     }
 
@@ -154,8 +148,9 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
         ConnectionRef connection = _connection.Ref;
         SeenConnection seen = _page.See(connection, _connection.Row);
+        seen.IsSignIn = true;
         _follows = _page.Moves;
-        return _page.ChangeAsync(seen, (_, _) => signIn.StartAsync(connection, CancellationToken.None), change =>
+        return _page.ChangeAsync(seen, (_, _) => seen.IsDropped ? Task.FromResult(ConnectionChange.Done) : signIn.StartAsync(connection, CancellationToken.None), change =>
         {
             if (!change.IsDone)
             {
@@ -414,9 +409,12 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     internal void Show()
     {
         Lines = [.. LinesOf()];
-        _buttons = ButtonsOf(Row, IsLeft);
+        _buttons = ButtonsOf(Row);
         Tell();
     }
+
+    /// <summary>The user signs out: what was asked for before that opens nothing any more.</summary>
+    internal void Forget() => _follows = null;
 
     /// <summary>The page shows something else: nothing opens by itself any more, and the sign-in goes on.</summary>
     internal void Leave()
@@ -428,13 +426,14 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
     }
 
     /// <summary>With <paramref name="row"/>, a button that is there goes or another comes: the keyboard can't stay where it is. Before it is shown.</summary>
-    internal bool ChangesButtons(ConnectionSignInRow? row) => _signIn is not null && _buttons != ButtonsOf(row, IsLeft);
+    internal bool ChangesButtons(ConnectionSignInRow? row) => _signIn is not null && _buttons != ButtonsOf(row);
 
-    private static (bool SignIn, bool Answer, bool Cancel, bool SignOut) ButtonsOf(ConnectionSignInRow? row, bool isLeft) => (
-        row is { CanStart: true, Attempt: null },
+    /// <summary>While a Sign out waits, Sign out stays where it is, as the keyboard is on it; another press of it is the same one.</summary>
+    private (bool SignIn, bool Answer, bool Cancel, bool SignOut) ButtonsOf(ConnectionSignInRow? row) => (
+        row is { CanStart: true, Attempt: null } && !IsSigningOut,
         row?.Attempt is { Step: ConnectionSignInStep.Asking },
         row?.Attempt is not null,
-        row is { Attempt: null } && (isLeft || row.State is ConnectionSignInState.SignedIn or ConnectionSignInState.Again));
+        row is { Attempt: null } && (IsLeft || IsSigningOut || row.State is ConnectionSignInState.SignedIn or ConnectionSignInState.Again));
 
     private void Tell() => OnPropertyChanged(new PropertyChangedEventArgs(string.Empty));
 
@@ -446,6 +445,11 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
         }
 
         bool isSignedIn = row.State == ConnectionSignInState.SignedIn;
+        if (IsSigningOut)
+        {
+            yield return SignInSentences.SigningOut;
+        }
+
         if (SignInSentences.ReadsAs(row.Service) is string service)
         {
             yield return service;
@@ -465,7 +469,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
             yield return not;
         }
 
-        if (SignInSentences.EndedOf(row, _connection.Ref.IsUsers) is string ended)
+        if (!IsSigningOut && SignInSentences.EndedOf(row, _connection.Ref.IsUsers) is string ended)
         {
             yield return ended;
         }
@@ -481,7 +485,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
             yield return SignInSentences.OnlyUntilClosed;
         }
 
-        if (row is { WantsMore: true, Attempt: null })
+        if (row is { WantsMore: true, Attempt: null } && !IsSigningOut)
         {
             yield return SignInSentences.WantsMore;
         }
@@ -502,7 +506,7 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
         if (IsLeft)
         {
-            yield return row.Attempt is null ? $"{SignInSentences.StillKept} {SignInSentences.OutToTryAgain}" : SignInSentences.StillKept;
+            yield return row.Attempt is null && !IsSigningOut ? $"{SignInSentences.StillKept} {SignInSentences.OutToTryAgain}" : SignInSentences.StillKept;
         }
 
         if (CanSignIn)
@@ -571,8 +575,13 @@ public sealed class ConnectionSignInLeftRow
 {
     private readonly Once _signOut = new();
 
-    internal ConnectionSignInLeftRow(ConnectionSignInLeft left, Func<ConnectionSignInLeftRow, Task> signOut)
+    private readonly PressesInPlace _presses;
+
+    /// <param name="presses">One for all the rows: each comes where the one before it was when that goes.</param>
+    internal ConnectionSignInLeftRow(ConnectionSignInLeft left, Func<ConnectionSignInLeftRow, Task> signOut, PressesInPlace presses)
     {
+        _presses = presses;
+        Began = isPointer => presses.Began(this, isPointer);
         Left = left;
         Text = ConnectionSentences.Called(left.Connection, left.ProjectName);
         string?[] notes = [left.IsKept ? SignInSentences.LeftKept : null, left.MayCountAt is { } at ? SignInSentences.MayCountAt(at, left.IsKept) : null, SignInSentences.ReadsAs(left.MayCountAt)];
@@ -595,4 +604,16 @@ public sealed class ConnectionSignInLeftRow
     public string SignOutName { get; }
 
     public IAsyncRelayCommand SignOutCommand { get; }
+
+    /// <summary>A press of Sign out begins, by the pointer when true.</summary>
+    public Action<bool> Began { get; }
+
+    /// <summary>The press is made.</summary>
+    public void Press()
+    {
+        if (_presses.Counts(this))
+        {
+            SignOutCommand.Execute(null);
+        }
+    }
 }

@@ -1,7 +1,7 @@
 # 0043 — Slice 6d: signing in to a web server through the browser
 
 **Date:** 2026-12-25
-**Status:** Built. Stream B's infosec review (2026-12-25): REQUIRES CHANGES, B-1 to B-7, all built, to be re-checked; its code review is under way. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
+**Status:** Built. Both streams passed their reviews (2026-12-26): infosec approved the part for `main`, and the code review's findings are fixed. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 4 to 6 · **Proposal:** [0004](../proposals/0004-connections.md), section H
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Risk:** R-094, R-097
 **Builds on:** feature 0042 (6c: the web transport, the one way out, values tied to a place); spike V6, part (d); the opener of feature 0041
@@ -144,13 +144,13 @@ A connection in a file that can't be read has no row, so its reason shows once t
 
 ## Stream B, as built
 
-- **Where:** a part "Sign-in" on a web server's page (`ConnectionSignInViewModel`), the words in `SignInSentences`, the dialog in `SignInDialog`. A dialog can now hold details: they are the only part that scrolls, so who gets the access, a project's choice and the buttons stay in view. In the details Saffron's own short sentences come first, then what others choose the length of: hosts, addresses and, last, the scopes under how many there are. Three hosts of 253 of the widest letters fit so at 960x640, with two lines of the details, whatever the project is called: the title has one line, and the warning has at most 30 characters of the project's name, and none of a name with characters that can be much wider or higher than a letter. The details then have the connection's and the project's whole names.
+- **Where:** a part "Sign-in" on a web server's page (`ConnectionSignInViewModel`), the words in `SignInSentences`, the dialog in `SignInDialog`. A dialog can now hold details: they are the only part that scrolls, so who gets the access, a project's choice and the buttons stay in view. In the details Saffron's own short sentences come first, with the warnings that the access is for more than this connection's address and that the last sign-in was at another service; then what others choose the length of: hosts, addresses and, last, the scopes under how many there are. Three hosts of 253 of the widest letters fit so at 960x640, with two lines of the details, whatever the project is called: the title has one line, and the warning has at most 30 characters of the project's name, and none of a name with characters that can be much wider or higher than a letter. The details then have the connection's and the project's whole names.
 - **The dialog opens by itself** only for the user who pressed Sign in and is still on that page. Otherwise the page has Read and answer. When what is asked changes, the dialog is drawn anew before it can be answered. Its other buttons than Cancel take no press in the first 0.4 seconds.
 - **The client id's field is on the page** and not in the dialog; "Use my own client id" leads there.
 - **AC-21's sentence is worded otherwise:** `MayCountAt` can also be an access that was never kept, so the page says "Saffron has deleted an access here, or didn't keep one. … may still count it; you can withdraw it there." While something is still in the keychain, no line says that it was deleted.
 - **A project's connection** is told by its reference and not by `ProjectName`, which can be missing: AC-27's sentence is then there without the name.
-- **A Sign out is asked for at the press,** and waits for no other change on the page, as those can wait for the keychain. Leaving the page doesn't take it back.
-- **Read and answer, Cancel, Sign in and Sign out take each other's place.** So when the buttons change, none takes a press, by the pointer or by a key, in the first 0.4 seconds after they are drawn, as in the dialog. A key that is only held down does nothing.
+- **A Sign out is asked for at the press,** and waits for no other change on the page, as those can wait for the keychain. Leaving the page doesn't take it back. A Sign in that was pressed before it and still waits is dropped, and no question opens by itself after it. Until the keychain has answered, the page says so and offers no Sign in.
+- **Read and answer, Cancel, Sign in and Sign out take each other's place.** So when the buttons change, none takes a press, by the pointer or by a key, in the first 0.4 seconds after they are drawn, as in the dialog. A key that is only held down does nothing. The same goes for Sign out under "Sign-ins nothing uses", where the next row's button comes up when a row goes.
 - **While a sign-in is under way,** the page asks for no button that isn't there: no "Sign in again to go on" and no "Press Sign out to try again".
 - **A Sign out that couldn't be saved** can be pressed again on the connection's page, also after the row asks for a sign-in again.
 
@@ -171,6 +171,8 @@ Provisional; the words are in `SignInSentences`.
 | DQ-386 | While something is still in the keychain: "…, so Saffron no longer uses the access." and "… may still count this access; you can withdraw it there." |
 | DQ-387 | "Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again." |
 | DQ-388 | In "Sign-ins nothing uses": "Saffron still has something of it." It can be an access in the keychain, or only a client id in Saffron's settings, and the engine doesn't say which |
+| DQ-389 | While a Sign out waits: "Signing out waits for your keychain." |
+| DQ-390 | In the dialog's details, at the top: "The access is for more than this connection's address. The address is below.", and further down the address as "The access is for all of" |
 
 ## For the owner
 
