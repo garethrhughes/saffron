@@ -132,6 +132,26 @@ public sealed class ConnectionImportPageTests : IDisposable
         _ui.Run(() => List.Rows[1].Lines.Single(line => line.Kind == QuestionLineKind.Warning).Text).ShouldBe(ConnectionSentences.OnThisComputer);
     }
 
+    /// <summary>AC-46: a site whose letters look like another's is there as it is contacted, and as it reads.</summary>
+    [Fact]
+    public async Task A_site_that_reads_otherwise_is_there_both_ways()
+    {
+        ImportForm form = new() { Address = new ImportText([new ImportPiece("https://xn--orchrd-3ve.example.com/mcp")]), Host = new ImportHost("xn--orchrd-3ve.example.com", "orch\u0430rd.example.com", IsThisComputer: false, IsEncrypted: true) };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "tasks", "tasks", form)] });
+
+        Words(Fixtures.ImportProgram).ShouldBe([("Address", "https://xn--orchrd-3ve.example.com/mcp"), ("Site", "xn--orchrd-3ve.example.com"), ("Reads as", "orch\u0430rd.example.com")]);
+    }
+
+    /// <summary>A line for a shell can leave a quote at the name: it isn't a part of that.</summary>
+    [Fact]
+    public async Task A_mark_is_named_without_a_quote_of_its_line()
+    {
+        ImportForm form = new() { Command = [new ImportText([new ImportPiece("'Authorization: "), new ImportPiece(string.Empty, 0)])], Keys = [new ImportKey(0, "'Authorization")] };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "x", "x", form)] });
+
+        _ui.Run(() => (List.Rows[0].Marks[0].Text, List.Rows[0].Marks[0].ShowName)).ShouldBe(("Authorization can have a key in it.", "Show what is hidden in Authorization of x"));
+    }
+
     [Fact]
     public async Task One_that_cannot_be_used_says_why_and_cannot_be_chosen()
     {
@@ -272,6 +292,22 @@ public sealed class ConnectionImportPageTests : IDisposable
         Press(mark.MoveCommand);
 
         _ui.Run(() => (mark.IsMoved, row.OffersAsItIs, row.IsAsItIs)).ShouldBe((false, true, false));
+    }
+
+    /// <summary>AC-38: it was said of the other form.</summary>
+    [Fact]
+    public async Task The_other_form_takes_back_as_it_is()
+    {
+        await OpenAsync();
+        ConnectionImportRow row = Row(Fixtures.ImportRemote);
+        Press(row.AsItIsCommand);
+        _ui.Run(() => (row.HasTwoForms, row.IsAsItIs)).ShouldBe((true, true));
+
+        Press(row.UseWebServerCommand);
+        _ui.Run(() => row.IsAsItIs).ShouldBeFalse();
+        Press(row.UseCommandCommand);
+
+        _ui.Run(() => (row.OffersAsItIs, row.IsAsItIs)).ShouldBe((true, false));
     }
 
     // --- choosing
@@ -612,6 +648,55 @@ public sealed class ConnectionImportPageTests : IDisposable
         await _ui.Until(() => row.Lines.Count == 201);
         _ui.Run(() => (row.HasMore, row.CanChoose)).ShouldBe((false, true));
         could.ShouldBe([(true, 201)]);
+    }
+
+    /// <summary>AC-33: the button goes only when what comes after it can take the keyboard.</summary>
+    [Fact]
+    public async Task Show_the_rest_hands_the_keyboard_on_before_it_goes()
+    {
+        ImportForm form = new() { Command = [.. Enumerable.Range(0, 200).Select(at => new ImportText([new ImportPiece("word" + at)]))] };
+        await OpenAsync(Fixtures.ImportList with { Rows = [new ImportRow(0, "long", "long", form)] });
+        ConnectionImportRow row = _ui.Run(() => List.Rows[0]);
+        await _ui.Until(() => row.Lines.Count == ConnectionImportRow.LinesShown);
+        List<(object? Item, bool CanChoose)> asked = [];
+        List<bool> shown = [];
+        _ui.Post(() =>
+        {
+            _page.FocusAsked += (focus, item) => asked.Add((focus == ConnectionsFocus.ImportRest ? item : focus, row.CanChoose));
+            row.PropertyChanged += (_, changed) =>
+            {
+                if (changed.PropertyName == nameof(row.HasMore) && !row.HasMore)
+                {
+                    shown.Add(asked.Count == 1);
+                }
+            };
+        });
+
+        Press(row.ShowRestCommand);
+        Press(row.ShowRestCommand);
+
+        await _ui.Until(() => !row.HasMore);
+        asked.ShouldBe([(row, true)]);
+        shown.ShouldAllBe(after => after);
+        _ui.Run(() => row.Lines.Count).ShouldBe(201);
+    }
+
+    [Fact]
+    public async Task The_last_more_servers_hand_the_keyboard_to_the_first_new_one()
+    {
+        await OpenAsync(Fixtures.ImportList with { Rows = [.. Enumerable.Range(0, 120).Select(at => Fixtures.ImportProgram with { Row = at, Id = "tasks-" + at })] });
+        ConnectionImportViewModel list = List;
+        _focus.Clear();
+        Press(list.ShowMoreCommand);
+        await _ui.Until(() => list.Rows.Count == 100);
+        _focus.ShouldBeEmpty("the button is still there");
+        bool? wasThere = null;
+        _ui.Post(() => list.PropertyChanged += (_, changed) => wasThere ??= changed.PropertyName == nameof(list.HasMore) ? _focus.Count == 1 : null);
+
+        Press(list.ShowMoreCommand);
+
+        _focus.ShouldBe([(ConnectionsFocus.ImportNew, _ui.Run(() => list.Rows[100]))]);
+        wasThere.ShouldBe(true);
     }
 
     /// <summary>AC-43: with long commands fewer are drawn together, and none is left out.</summary>

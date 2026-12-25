@@ -148,7 +148,10 @@
                                 </c:ContentButton>
                             </c:WholePixelColumn>
 
-                            <Label Text="{Binding Refused}" IsVisible="{Binding IsRefused}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                            <!-- A stop, as it has no tick: the keyboard gets to why (AC-33). -->
+                            <Border IsVisible="{Binding IsRefused}" StrokeThickness="0" Padding="0" c:KeyboardStop.IsRead="True" AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding RefusedName}">
+                                <Label Text="{Binding Refused}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                            </Border>
                             <c:WholePixelColumn IsVisible="{Binding IsUsable}" Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                                 <Label Text="{x:Static s:ConnectionSentences.IdHere}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                 <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
@@ -167,7 +170,7 @@
             </c:WholePixelColumn>
 
             <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                <Button Text="{Binding MoreText}" IsVisible="{Binding HasMore}" Command="{Binding ShowMoreCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
+                <Button x:Name="MoreButton" Text="{Binding MoreText}" IsVisible="{Binding HasMore}" Command="{Binding ShowMoreCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoreText}" />
                 <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
                 <Label d:DesignId.Id="p:chosen" Text="{Binding ChosenText}" Style="{StaticResource Small}" StyleClass="no-hyphens" />

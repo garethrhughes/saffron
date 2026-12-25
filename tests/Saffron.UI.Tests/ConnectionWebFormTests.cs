@@ -99,6 +99,61 @@ public sealed class ConnectionWebFormTests : IDisposable
         _ui.Run(() => Web.Keys.Single().FieldName).ShouldBe("Key 1, hidden", "the next form counts its keys from the beginning");
     }
 
+    /// <summary>A key typed for one address isn't added at another, and nothing is added for a user who has gone on (AC-13).</summary>
+    [Theory]
+    [InlineData("another address is typed")]
+    [InlineData("another connection is opened")]
+    [InlineData("nothing happens")]
+    public async Task What_happens_while_the_address_is_read_counts(string what)
+    {
+        _settings.Publish(FakeConnectionSettings.State(new ConnectionRow(ConnectionRef.User("wiki"), "/usr/bin/wiki", [], ConnectionRunState.Running)));
+        await OpenAsync(key: what == "another connection is opened" ? null : Key);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        Task saving = PressAsync(Add.SaveCommand);
+
+        switch (what)
+        {
+            case "another address is typed":
+                _ui.Post(() => Web.AddressField.Text = "https://other.example.org/mcp");
+                _ui.Post(() => Web.AddressField.Text = Address);
+                break;
+            case "another connection is opened":
+                Press(_ui.Run(() => _page.Groups.Single().Rows.Single()).SelectCommand);
+                break;
+        }
+
+        held.SetResult();
+        await saving;
+
+        bool isAdded = what == "nothing happens";
+        _settings.Calls.Count(call => call.StartsWith("add", StringComparison.Ordinal)).ShouldBe(isAdded ? 1 : 0);
+        _settings.Given.Count.ShouldBe(isAdded ? 1 : 0);
+        if (what == "another address is typed")
+        {
+            _ui.Run(() => Web.Keys[0].ValueText).ShouldBe(Key, "the user goes on with the form");
+        }
+    }
+
+    /// <summary>The form asked for anew takes a press of its own, and the one before it isn't done as well.</summary>
+    [Fact]
+    public async Task A_press_from_before_the_form_was_asked_for_again_is_let_go()
+    {
+        await OpenAsync(key: Key);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        Task before = PressAsync(Add.SaveCommand);
+        Press(_page.OpenAddCommand);
+        held.SetResult();
+        await before;
+        _settings.Calls.ShouldBeEmpty();
+
+        await PressAsync(Add.SaveCommand);
+
+        _settings.Calls.Count(call => call.StartsWith("add", StringComparison.Ordinal)).ShouldBe(1);
+        _settings.Given.Single().Value.Reveal().ShouldBe(Key);
+    }
+
     [Fact]
     public async Task A_server_without_a_key_is_added_without_one()
     {

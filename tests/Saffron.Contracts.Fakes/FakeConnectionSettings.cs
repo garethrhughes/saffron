@@ -223,9 +223,19 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
     /// <summary>Why <see cref="CheckAddressAsync"/> refuses what it is asked; null for one it takes.</summary>
     public string? RefusedAddress { get; set; }
 
-    public Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken) =>
-        Task.FromResult(RefusedAddress is null && Uri.TryCreate(text, UriKind.Absolute, out Uri? read) && read.Scheme is ("http" or "https") ? new ConnectionAddressCheck(WebOf(text), null)
-            : new ConnectionAddressCheck(null, RefusedAddress ?? "The address doesn't begin with https://."));
+    /// <summary>When set, <see cref="CheckAddressAsync"/> answers once it is done.</summary>
+    public Task? HoldAddress { get; set; }
+
+    public async Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken)
+    {
+        if (HoldAddress is { } hold)
+        {
+            await hold.ConfigureAwait(false);
+        }
+
+        return RefusedAddress is null && Uri.TryCreate(text, UriKind.Absolute, out Uri? read) && read.Scheme is ("http" or "https") ? new ConnectionAddressCheck(WebOf(text), null)
+            : new ConnectionAddressCheck(null, RefusedAddress ?? "The address doesn't begin with https://.");
+    }
 
     public Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken) =>
         ChangeAsync($"address {version} {connection.Id} {address}", version, users => Map(users, connection, row => row with

@@ -94,6 +94,12 @@ public sealed partial class ConnectionsView : ContentView
             return;
         }
 
+        if (focus is ConnectionsFocus.ImportRest or ConnectionsFocus.ImportNew)
+        {
+            AfterMore(focus, item)?.Focus();
+            return;
+        }
+
         if (focus == ConnectionsFocus.StartGone)
         {
             DetailView.LeaveStart();
@@ -108,6 +114,9 @@ public sealed partial class ConnectionsView : ContentView
 
         Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
     }
+
+    /// <summary>What gets the keyboard from a button of the import list that showed more and now goes; null when it isn't on that, and stays.</summary>
+    internal VisualElement? AfterMore(ConnectionsFocus focus, object? item) => ImportView.AfterMore(focus, item);
 
     /// <summary>What gets the keyboard when the connections of <paramref name="project"/> go; null when it is on none of them, and stays.</summary>
     internal VisualElement? AfterReplaced(string project) =>

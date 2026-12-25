@@ -86,6 +86,12 @@ public enum ConnectionsFocus
     /// <summary>What is wrong in the server that is the item, there: its name, or its keys.</summary>
     ImportRow,
 
+    /// <summary>The tick of the server that is the item, there, or what stands in its place, if the keyboard is on the button that showed its rest and now goes.</summary>
+    ImportRest,
+
+    /// <summary>The same of the first new server, if the keyboard is on the button that showed the last ones and now goes.</summary>
+    ImportNew,
+
     /// <summary>The Import a config button.</summary>
     ImportButton,
 
