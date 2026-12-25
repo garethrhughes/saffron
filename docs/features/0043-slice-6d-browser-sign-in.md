@@ -92,8 +92,7 @@ user enters. The user's own connections and an accepted project's.
 - The system may ask the user which browser to use. That window is the system's: when the sign-in ends, it can stay, and what it opens later leads to a closed port.
 - Cancel counts until the keychain has the new access, and at that very moment: it goes again, and the earlier one is put back. If the keychain doesn't take the earlier one back, or never let Saffron read it, the new one stays, as the user would have neither, and Cancel says that it came too late. If the keychain says of neither whether it has it, the earlier one is used until Saffron closes, and the user signs in again after that. If the database doesn't take that either, the next start uses whichever one the keychain has, which can be the one the user cancelled; the row says that they are signed in, and Sign out deletes it.
 - Quitting gives the keychain five seconds, along with the servers. If a first sign-in is cut off, the next start says Sign in again. If one that replaces an earlier access is cut off, the row stays signed in, and the next start may use the new access; the earlier one isn't withdrawn then. Either way Sign out deletes what is there.
-- While the keychain asks the user about one sign-in, everything else that changes an access waits for the answer: another connection's renewal, and the deletion after Sign out, Remove or a changed address. Once a change that deletes an access has begun, that access is used for nothing.
-- A Sign out pressed while another change on the page waits for the keychain begins only after that one; until then the access is still used.
+- While the keychain asks the user about one sign-in, everything else that changes an access waits for the answer: another connection's renewal, and the deletion after Sign out, Remove or a changed address. An access that is to be deleted is used for nothing from the first moment.
 - If Saffron closes before a Sign out has had its turn, the user is still signed in at the next start and has to sign out again.
 - A service can give more than was asked for, and the page doesn't say so: the engine doesn't tell it.
 - When both the database and the keychain refuse a Sign out, the access stays in the keychain and nothing says that it is to go. Nothing uses it while Saffron runs; after a restart it would be used again.
@@ -149,6 +148,7 @@ A connection in a file that can't be read has no row, so its reason shows once t
 - **The client id's field is on the page** and not in the dialog; "Use my own client id" leads there.
 - **AC-21's sentence is worded otherwise:** `MayCountAt` can also be an access that was never kept, so the page says "Saffron has deleted an access here, or didn't keep one. … may still count it; you can withdraw it there." While something is still in the keychain, no line says that it was deleted.
 - **A project's connection** is told by its reference and not by `ProjectName`, which can be missing: AC-27's sentence is then there without the name.
+- **A Sign out is asked for at the press,** and waits for no other change on the page, as those can wait for the keychain. Leaving the page doesn't take it back.
 - **A Sign out that couldn't be saved** can be pressed again on the connection's page, also after the row asks for a sign-in again.
 
 ## Designer questions

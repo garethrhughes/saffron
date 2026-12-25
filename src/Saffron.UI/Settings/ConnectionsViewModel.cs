@@ -761,6 +761,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     }
 
     /// <summary>Has the access deleted here. That it wasn't is said with what follows from it: the state can't say that of a run that isn't there yet.</summary>
+    /// <remarks>At once: the engine withholds the access from then on, and a change before this one can wait for the keychain for as long as the user likes.</remarks>
     /// <param name="done">Run when it was.</param>
     internal Task SignOutAsync(SeenConnection seen, Action? done = null)
     {
@@ -776,7 +777,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             {
                 done?.Invoke();
             }
-        }, quiet: true);
+        }, quiet: true, atOnce: true);
     }
 
     /// <summary>The question before a value is deleted, wherever it is listed.</summary>
@@ -854,14 +855,19 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// Call on the UI thread.
     /// </summary>
     /// <param name="quiet"><paramref name="then"/> says what is to be said, so the page doesn't.</param>
-    internal Task ChangeAsync(SeenConnection seen, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Action<ConnectionChange>? then = null, bool quiet = false)
+    /// <param name="atOnce">It waits for no change before it; those after it wait for it all the same. Only for one that goes by no version of the file.</param>
+    internal Task ChangeAsync(SeenConnection seen, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Action<ConnectionChange>? then = null, bool quiet = false, bool atOnce = false)
     {
         // The last press's; what comes of this one is said when it is known, and isn't cleared by one that waited behind it.
         Say(null);
         Task before = _last;
-        return _last = Task.Run(async () =>
+        Task asked = Task.Run(async () =>
         {
-            await before.ConfigureAwait(false);
+            if (!atOnce)
+            {
+                await before.ConfigureAwait(false);
+            }
+
             try
             {
                 string? version = await OnUiAsync(() => TakeUp(seen)).ConfigureAwait(false);
@@ -882,6 +888,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                 Subscription.Faulted?.Invoke(exception);
             }
         });
+        _last = atOnce ? Task.WhenAll(before, asked) : asked;
+        return asked;
     }
 
     /// <summary>The version to ask with; null when the connection isn't run as the user saw it.</summary>

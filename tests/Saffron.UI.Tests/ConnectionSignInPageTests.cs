@@ -646,6 +646,51 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _signIn.Calls.ShouldBe(["sign out docs", "sign out docs"]);
     }
 
+    /// <summary>The engine withholds the access from the press on, and it can't know of a press that waits here (infosec).</summary>
+    [Fact]
+    public async Task A_sign_out_is_asked_for_at_the_press_also_while_another_change_waits_for_the_keychain()
+    {
+        await ShowAsync(Row("signed in"));
+        TaskCompletionSource<ConnectionChange> keychain = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task earlier = _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => keychain.Task));
+
+        Task press = PressAsync(SignIn.SignOutCommand);
+
+        await _ui.Until(() => _signIn.Calls.Count == 1);
+        _signIn.Calls.ShouldBe(["sign out docs"]);
+        await press;
+        earlier.IsCompleted.ShouldBeFalse();
+
+        // What is asked for after it still waits for both.
+        Task later = _ui.RunAsync(() => _page.ChangeAsync(_page.See(Docs), (_, _) => _signIn.StartAsync(Docs, CancellationToken.None)));
+        _signIn.Calls.Count.ShouldBe(1);
+        keychain.SetResult(ConnectionChange.Done);
+        await earlier;
+        await later;
+        _signIn.Calls.ShouldBe(["sign out docs", "start docs"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Leaving_does_not_take_back_a_sign_out_that_was_pressed(bool isPageLeft)
+    {
+        HeldSignOut signIn = new();
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { SignIn = signIn, Time = new ManualTimeProvider() });
+        _settings.Publish(FakeConnectionSettings.State(Row("signed in"), Row("not asked for", Wiki)));
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsRead && page.Detail is not null);
+        Task press = _ui.RunAsync(() => page.Detail!.SignIn.SignOutCommand.ExecuteAsync(null));
+        CancellationToken token = await signIn.Asked.Task;
+
+        _ui.Post(isPageLeft ? page.Hide : () => page.Groups.Single().Rows.Last().SelectCommand.Execute(null));
+
+        (token.CanBeCanceled, press.IsCompleted).ShouldBe((false, false));
+        signIn.Answer.SetResult(ConnectionChange.Done);
+        await press;
+        _ui.Post(page.Hide);
+    }
+
     [Fact]
     public async Task What_is_left_of_a_gone_connection_is_listed_and_signed_out_while_something_is_kept()
     {
@@ -736,5 +781,27 @@ public sealed class ConnectionSignInPageTests : IDisposable
         Tell(SignInRows.All["ended"]);
 
         _said.Single().ShouldStartWith("docs: Sign in needed. This server wants you to sign in. A made-up reason why it ended.");
+    }
+
+    /// <summary>A keychain that takes its time over a Sign out; nothing else is asked for.</summary>
+    private sealed class HeldSignOut : IConnectionSignIn
+    {
+        public TaskCompletionSource<CancellationToken> Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<ConnectionChange> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ConnectionChange> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken)
+        {
+            Asked.SetResult(cancellationToken);
+            return Answer.Task;
+        }
+
+        public Task<ConnectionChange> StartAsync(ConnectionRef connection, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ConnectionChange> OpenBrowserAsync(ConnectionRef connection, string question, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
