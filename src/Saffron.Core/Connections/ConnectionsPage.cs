@@ -25,6 +25,17 @@ internal sealed record ConnectionsPageParts
 
     public required ConnectionValues Values { get; init; }
 
+    public required SignIns SignIns { get; init; }
+
+    public ISignInWeb SignInWeb { get; init; } = new UnavailableSignInWeb();
+
+    /// <summary>Opens the page of a sign-in in the user's browser; where there is none, no sign-in gets that far.</summary>
+    public ISignInPageOpener SignInPages { get; init; } = new NoSignInPages();
+
+    public required TimeProvider Time { get; init; }
+
+    public required ILogger<SignInAttempts> SignInLogger { get; init; }
+
     public required AgentFolders Agents { get; init; }
 
     public required SeenConnectionTools Tools { get; init; }
@@ -50,16 +61,37 @@ internal sealed class ConnectionsPage
     public ConnectionsPage(ConnectionsPageParts parts)
     {
         ArgumentNullException.ThrowIfNull(parts);
-        ConnectionStates states = new(parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Agents, parts.HomeDirectory, parts.Lifecycle);
+        SignInAttempts attempts = _attempts = new(new SignInParts
+        {
+            Kept = parts.SignIns,
+            Web = parts.SignInWeb,
+            Opener = parts.SignInPages,
+            Files = parts.Files,
+            Current = (connection, cancellationToken) => SignIns.CurrentAsync(parts.Files, connection, cancellationToken),
+            Tools = parts.Tools,
+            Servers = parts.Servers,
+            ProjectName = project => parts.Projects.Find(project)?.Name,
+            Time = parts.Time,
+            Logger = parts.SignInLogger,
+        });
+        ConnectionStates states = new(parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Agents, parts.SignIns, attempts, parts.HomeDirectory, parts.Lifecycle);
         ConnectionChanges changes = new(states, parts.Lifecycle, parts.Logger);
-        ConnectionClearing clearing = new(parts.Values, parts.ProjectFiles, parts.Forget);
+        states.SignInRows = SignIn = new ConnectionSignInService(attempts, parts.SignIns, changes, parts.Servers);
+        ConnectionClearing clearing = new(parts.Values, parts.SignIns, attempts, parts.ProjectFiles, parts.Forget);
         Settings = new ConnectionSettingsService(
-            states, changes, parts.Definitions, parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
-        Answers = new ProjectConnectionAnswers(changes, parts.ProjectFiles, parts.Projects, parts.Git, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
+            states, changes, parts.Definitions, parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.SignIns, parts.Tools, clearing, parts.Lifecycle);
+        Answers = new ProjectConnectionAnswers(changes, parts.ProjectFiles, parts.Projects, parts.Git, parts.Servers, parts.Values, parts.SignIns, parts.Tools, clearing, parts.Lifecycle);
         Import = new ConnectionImportService(changes, parts.Definitions, parts.Yaml, parts.Servers, parts.Values, clearing, parts.Agents, parts.OpenRegular, parts.Lifecycle);
     }
 
+    private readonly SignInAttempts _attempts;
+
+    /// <summary>Saffron closes: a sign-in under way ends, and its port with it.</summary>
+    public Task EndSignInAsync() => _attempts.EndAsync(_ => true, SignInCodes.Cancelled);
+
     public ConnectionSettingsService Settings { get; }
+
+    public ConnectionSignInService SignIn { get; }
 
     public ConnectionImportService Import { get; }
 

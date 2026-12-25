@@ -299,6 +299,9 @@ public static class ConnectionCodes
     /// <summary>The access ran out, and its renewal failed for now: the service can't be reached, or has a fault. Nothing was done.</summary>
     public const string AccessNotRenewed = "access_not_renewed";
 
+    /// <summary>The keychain can't be read, so Saffron doesn't know the access. Nothing was sent.</summary>
+    public const string AccessNotRead = "access_not_read";
+
     /// <summary>The site wants more than the user's sign-in allows it (AC-22). An answer: nothing was done.</summary>
     public const string WantsMoreAccess = "wants_more_access";
 
@@ -366,8 +369,9 @@ public static class ConnectionCodes
         WantsSignIn => "The site wants the user to sign in with a browser. They can do that on the Connections page.",
         MustSignIn => "The user has to sign in to it on the Connections page first. Nothing was done.",
         AccessRenewed => "The site didn't take the sign-in any more, and nothing was done. Saffron has renewed it: try again.",
-        AccessNotRenewed => "The sign-in has run out, and Saffron couldn't renew it now. Nothing was done. Try again later.",
-        WantsMoreAccess => "The site wants more access than the user gave it, and nothing was done. They can sign in again on the Connections page.",
+        AccessNotRenewed => "The sign-in has run out, and Saffron couldn't renew it now. Try again later. Nothing was done.",
+        AccessNotRead => "Saffron can't read the sign-in, as the keychain is locked or can't be used. Nothing was done.",
+        WantsMoreAccess => "The site wants more access than the user gave it. They can sign in again on the Connections page. Nothing was done.",
         AccessRefused => "The site doesn't allow this to the user who is signed in. Nothing was done.",
         KeyRefused => "The site refused the key.",
         TooOften => "The site says it was asked too often. Wait a little.",

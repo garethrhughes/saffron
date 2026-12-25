@@ -76,6 +76,9 @@ public sealed class FakeWorld
     /// <summary>Import a config (feature 0042).</summary>
     public FakeConnectionImport Import { get; } = new();
 
+    /// <summary>The sign-in to a web server (feature 0043); it changes <see cref="Connections"/>.</summary>
+    public FakeConnectionSignIn SignIn => field ??= new FakeConnectionSignIn(Connections);
+
     /// <summary>A thread's commit (feature 0020). Not joined to the others: a fixture or a test sets each thread's state.</summary>
     public FakeCommitService Commits { get; } = new();
 

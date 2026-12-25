@@ -69,6 +69,9 @@ public sealed class ConnectionCommandValuesTests : IAsyncLifetime
             Servers = _servers,
             Values = _values,
             Agents = agents,
+            SignIns = SignInFixture.Unused(_keychain, _store),
+            Time = TimeProvider.System,
+            SignInLogger = NullLogger<SignInAttempts>.Instance,
             Tools = new SeenConnectionTools(_store, TimeProvider.System),
             Forget = (gone, _) =>
             {

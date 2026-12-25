@@ -1,0 +1,494 @@
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+using Saffron.Core.Connections;
+using Saffron.Core.Secrets;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Core.Tests.Connections;
+
+/// <summary>Feature 0043, AC-16 to AC-22: what was signed in to, as it is sent, renewed, refused and deleted.</summary>
+public sealed class SignInsTests : IAsyncLifetime
+{
+    private SignInFixture _engine = null!;
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private static ConnectionRef Notes => SignInFixture.Notes;
+
+    public async ValueTask InitializeAsync() => _engine = await SignInFixture.OpenAsync();
+
+    public ValueTask DisposeAsync() => _engine.DisposeAsync();
+
+    private async Task SignedInAsync(ConnectionRef? connection = null)
+    {
+        await _engine.AskedAsync(connection);
+        (await _engine.SignInAsync(connection)).State.ShouldBe(ConnectionSignInState.SignedIn);
+    }
+
+    /// <summary>Signed in, and the server took the access once.</summary>
+    private async Task<ConnectionToken> ProvenAsync(ConnectionRef? connection = null)
+    {
+        await SignedInAsync(connection);
+        ConnectionToken token = (await _engine.SentAsync(connection)).ShouldNotBeNull();
+        await _engine.Kept.WorkedAsync(await _engine.DefinitionAsync(connection), token);
+        return token;
+    }
+
+    /// <summary>For a definition that was read before.</summary>
+    private async Task<string> RefusedByAsync(ConnectionToken token)
+    {
+        _engine.AgentsWrite = false;
+        ConnectionDefinition before = await _engine.DefinitionAsync();
+        _engine.AgentsWrite = true;
+        return await _engine.Kept.RefusedAsync(before, token, isForbidden: false, SignInFixture.Asks, Token);
+    }
+
+    private async Task<string> RefusedAsync(ConnectionToken? token, ConnectionRef? connection = null, bool isForbidden = false, SignInChallenge? challenge = null, CancellationToken? stop = null) =>
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(connection), token, isForbidden, challenge ?? SignInFixture.Asks, stop ?? Token);
+
+    /// <summary>The next <paramref name="step"/> waits for the returned one to be completed, and says when it is there.</summary>
+    private (TaskCompletionSource There, TaskCompletionSource GoOn) Hold(string step)
+    {
+        TaskCompletionSource there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Web.At = each =>
+        {
+            if (each != step)
+            {
+                return Task.CompletedTask;
+            }
+
+            there.TrySetResult();
+            return on.Task;
+        };
+        return (there, on);
+    }
+
+    [Fact]
+    public async Task What_was_signed_in_to_is_sent_and_is_there_at_the_next_start()
+    {
+        await SignedInAsync();
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-1");
+
+        await _engine.BeginAsync();
+
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+        _engine.Kept.Here(await _engine.DefinitionAsync()).ShouldBeNull("the keychain wasn't asked yet");
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-1");
+        _engine.Keychain.Reads.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task With_no_sign_in_a_server_that_asked_for_one_is_not_contacted_in_a_turn_and_is_for_the_users_press()
+    {
+        ConnectionDefinition notes = await _engine.DefinitionAsync();
+        (await _engine.Kept.ReadAsync(notes, SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, null));
+
+        await _engine.AskedAsync();
+        await _engine.BeginAsync();
+
+        (await _engine.Kept.ReadAsync(notes, SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        (await _engine.Kept.ReadAsync(notes, SecretPrompt.Allowed, Token)).ShouldBe(new ConnectionTokenRead(null, null));
+
+        await _engine.Kept.WorkedAsync(notes, null);
+        (await _engine.Kept.ReadAsync(notes, SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, null));
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.NotAskedFor);
+    }
+
+    [Fact]
+    public async Task A_locked_keychain_is_no_reason_to_sign_in_again()
+    {
+        await SignedInAsync();
+        await _engine.BeginAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+
+        (await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.AccessNotRead));
+
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        (await _engine.SentAsync()).ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("notes.test")]
+    [InlineData("accounts.example.org")]
+    public async Task An_entry_that_is_gone_or_for_another_place_is_sent_nowhere(string? changed)
+    {
+        await SignedInAsync();
+        if (changed is null)
+        {
+            await _engine.Keychain.DeleteAsync(SignIns.KeyOf(Notes), SecretPrompt.Never, Token);
+        }
+        else
+        {
+            _engine.Keychain.Put(SignIns.KeyOf(Notes), _engine.InKeychain()!.Replace(changed, "other.test", StringComparison.Ordinal));
+        }
+
+        await _engine.BeginAsync();
+
+        (await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+    }
+
+    [Fact]
+    public async Task One_that_ran_out_is_renewed_before_it_is_sent_and_kept_before_it_is_used()
+    {
+        await ProvenAsync();
+        _engine.Time.Advance(TimeSpan.FromHours(2));
+        string? kept = null;
+        _engine.Keychain.AfterSet = () => kept = _engine.Kept.Here(_engine.DefinitionAsync().GetAwaiter().GetResult())?.Value.Reveal();
+
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-2");
+
+        kept.ShouldBeNull("it was in use before the keychain had it");
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("refresh-2");
+    }
+
+    [Fact]
+    public async Task An_answer_without_a_refresh_token_keeps_the_old_one()
+    {
+        ConnectionToken token = await ProvenAsync();
+        _engine.Web.Gives = tokens => tokens with { Refresh = null };
+
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
+
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("access-2");
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("refresh-1");
+    }
+
+    [Fact]
+    public async Task However_many_are_refused_with_one_access_it_is_renewed_once()
+    {
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+
+        Task<string>[] refused = [RefusedAsync(token), RefusedAsync(token), RefusedAsync(token)];
+        await there.Task.WaitAsync(Token);
+        on.SetResult();
+
+        (await Task.WhenAll(refused)).ShouldAllBe(code => code == ConnectionCodes.AccessRenewed);
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed, "it was sent before the renewal");
+        _engine.Web.Steps.Count(step => step == "renew").ShouldBe(1);
+    }
+
+    /// <summary>A server that refuses every access: one renewal, and then nothing until the user signs in.</summary>
+    [Fact]
+    public async Task An_access_that_is_refused_before_it_ever_worked_isnt_renewed()
+    {
+        (await RefusedAsync(await ProvenAsync())).ShouldBe(ConnectionCodes.AccessRenewed);
+
+        (await RefusedAsync(await _engine.SentAsync())).ShouldBe(ConnectionCodes.MustSignIn);
+
+        (await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        _engine.Web.Steps.Count(step => step == "renew").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refusal_of_an_access_that_was_replaced_since_says_nothing_of_the_new_one(bool isProven)
+    {
+        await SignedInAsync();
+        ConnectionToken never = (await _engine.SentAsync()).ShouldNotBeNull();
+        await RefusedAsync(isProven ? never : null, isForbidden: true, challenge: SignInFixture.Asks with { WantsMore = true });
+        await _engine.SignInAsync();
+
+        (await RefusedAsync(never)).ShouldBe(ConnectionCodes.AccessRenewed);
+
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+    }
+
+    [Fact]
+    public async Task An_agent_that_could_write_the_users_file_gets_no_renewal()
+    {
+        ConnectionToken token = await ProvenAsync();
+
+        (await RefusedByAsync(token)).ShouldBe(ConnectionCodes.AccessNotRenewed);
+
+        _engine.Web.Steps.ShouldNotContain("renew");
+    }
+
+    [Theory]
+    [InlineData(true, ConnectionCodes.MustSignIn, ConnectionSignInState.Again)]
+    [InlineData(false, ConnectionCodes.AccessNotRenewed, ConnectionSignInState.SignedIn)]
+    public async Task What_the_service_refuses_is_over_and_what_only_failed_is_tried_again(bool isLasting, string code, ConnectionSignInState state)
+    {
+        ConnectionToken token = await ProvenAsync();
+        _engine.Web.At = step => step == "renew" ? throw new SignInException(SignInCodes.NotGiven, isLasting) : Task.CompletedTask;
+
+        (await RefusedAsync(token)).ShouldBe(code);
+
+        (await _engine.RowAsync()).State.ShouldBe(state);
+        _engine.InKeychain().ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task Stop_in_a_thread_ends_the_wait_and_not_the_renewal()
+    {
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        using CancellationTokenSource stop = new();
+        Task<string> refused = RefusedAsync(token, stop: stop.Token);
+        await there.Task.WaitAsync(Token);
+
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => refused);
+        on.SetResult();
+        await _engine.Kept.SettledAsync();
+
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-2");
+    }
+
+    [Fact]
+    public async Task A_renewal_has_a_limit_of_its_own()
+    {
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource there, _) = Hold("renew");
+        Task<string> refused = RefusedAsync(token);
+        await there.Task.WaitAsync(Token);
+
+        _engine.Time.Advance(ConnectionLimits.SignInAnswer);
+
+        (await refused).ShouldBe(ConnectionCodes.AccessNotRenewed);
+    }
+
+    [Theory]
+    [InlineData("out")]
+    [InlineData("removed")]
+    [InlineData("address")]
+    public async Task What_a_renewal_brings_is_dropped_when_what_it_was_for_is_gone(string what)
+    {
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        Task<string> refused = RefusedAsync(token);
+        await there.Task.WaitAsync(Token);
+
+        ConnectionChange change = what switch
+        {
+            "out" => await _engine.Page.SignIn.SignOutAsync(Notes, Token),
+            "removed" => await _engine.Page.Settings.RemoveAsync(await _engine.VersionAsync(), Notes, Token),
+            _ => await _engine.Page.Settings.SetAddressAsync(await _engine.VersionAsync(), Notes, "https://other.test/mcp", Token),
+        };
+        change.IsDone.ShouldBeTrue();
+        on.SetResult();
+
+        (await refused).ShouldNotBe(ConnectionCodes.AccessRenewed);
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain().ShouldBeNull();
+        _engine.Web.Revoked.ShouldBe(["access-1", "access-2"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task A_projects_file_that_changes_during_a_renewal_withholds_the_access_and_drops_what_came()
+    {
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        ConnectionDefinition accepted = await _engine.DefinitionAsync(theirs);
+        ConnectionToken token = await ProvenAsync(theirs);
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        Task<string> refused = RefusedAsync(token, theirs);
+        await there.Task.WaitAsync(Token);
+
+        await _engine.WriteProjectAsync(SignInFixture.FileOf("https://other.test/mcp"));
+        on.SetResult();
+
+        (await refused).ShouldBe(ConnectionCodes.AccessNotRenewed);
+        _engine.InKeychain(theirs).ShouldNotBeNull().ShouldContain("access-1");
+
+        // Nor is one begun, and it counts again with the file.
+        (await _engine.Kept.RefusedAsync(accepted, token, isForbidden: false, SignInFixture.Asks, Token)).ShouldBe(ConnectionCodes.AccessNotRenewed);
+        _engine.Web.Steps.Count(step => step == "renew").ShouldBe(1);
+        await _engine.WriteProjectAsync(SignInFixture.FileOf());
+        (await _engine.SentAsync(theirs)).ShouldNotBeNull().Value.Reveal().ShouldBe("access-1");
+    }
+
+    [Fact]
+    public async Task A_renewal_of_an_entry_that_was_replaced_changes_nothing()
+    {
+        ConnectionToken token = await ProvenAsync();
+        await RefusedAsync(token, isForbidden: true, challenge: SignInFixture.Asks with { WantsMore = true });
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        Task<string> refused = RefusedAsync(token);
+        await there.Task.WaitAsync(Token);
+
+        (await _engine.SignInAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+        on.SetResult();
+
+        (await refused).ShouldBe(ConnectionCodes.AccessRenewed, "there is another access by now");
+        string now = (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal();
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain(now);
+        now.ShouldBe("access-2");
+    }
+
+    [Fact]
+    public async Task What_the_keychain_doesnt_take_is_used_until_Saffron_closes()
+    {
+        ConnectionToken token = await ProvenAsync();
+        _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
+
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
+
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-2");
+        ConnectionSignInRow row = await _engine.RowAsync();
+        (row.State, row.IsOnlyUntilClosed).ShouldBe((ConnectionSignInState.SignedIn, true));
+        await _engine.BeginAsync();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        (await _engine.SentAsync()).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true, ConnectionCodes.WantsMoreAccess)]
+    [InlineData(false, ConnectionCodes.AccessRefused)]
+    public async Task A_403_renews_nothing_and_says_when_the_server_wants_more(bool wantsMore, string code)
+    {
+        ConnectionToken token = await ProvenAsync();
+
+        (await RefusedAsync(token, isForbidden: true, challenge: SignInFixture.Asks with { WantsMore = wantsMore, Scopes = ["notes.write"] })).ShouldBe(code);
+
+        ConnectionSignInRow row = await _engine.RowAsync();
+        (row.State, row.WantsMore, row.CanStart).ShouldBe((ConnectionSignInState.SignedIn, wantsMore, wantsMore));
+        _engine.Web.Steps.ShouldNotContain("renew");
+    }
+
+    [Fact]
+    public async Task Sign_out_deletes_the_entry_and_tells_the_service_and_no_turn_contacts_the_server()
+    {
+        await SignedInAsync();
+
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain().ShouldBeNull();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+        ConnectionSignInRow row = await _engine.RowAsync();
+        (row.State, row.CanStart, row.Service, row.MayCountAt).ShouldBe((ConnectionSignInState.Needed, true, null, null));
+        (await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token)).Problem.ShouldBe(ConnectionCodes.MustSignIn);
+        (await _engine.QuestionAsync()).LastService.ShouldBeNull("it is the same service");
+    }
+
+    [Fact]
+    public async Task What_the_service_doesnt_confirm_is_said()
+    {
+        await SignedInAsync();
+        _engine.Web.Revokes = false;
+
+        await _engine.Page.SignIn.SignOutAsync(Notes, Token);
+        await _engine.Kept.SettledAsync();
+
+        (await _engine.RowAsync()).MayCountAt.ShouldBe(new ConnectionSite("accounts.example.org"));
+        await _engine.Page.Settings.RemoveAsync(await _engine.VersionAsync(), Notes, Token);
+        (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty("there was nothing to withdraw any more");
+    }
+
+    [Fact]
+    public async Task One_the_keychain_doesnt_let_go_is_used_for_nothing_and_stays_on_the_list_until_it_does()
+    {
+        await SignedInAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+
+        (await _engine.Page.Settings.RemoveAsync(await _engine.VersionAsync(), Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+
+        await _engine.Kept.SettledAsync();
+        await _engine.BeginAsync();
+        ConnectionSignInLeft left = (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem();
+        (left.Connection, left.IsKept).ShouldBe((Notes, true));
+
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+        _engine.InKeychain().ShouldBeNull();
+        (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty();
+        await _engine.BeginAsync();
+        _engine.Kept.All.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Signed_out_with_a_keychain_that_refuses_it_isnt_used_when_the_keychain_is_back()
+    {
+        await SignedInAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+
+        (await _engine.SentAsync()).ShouldBeNull();
+        await _engine.BeginAsync();
+        (await _engine.SentAsync()).ShouldBeNull();
+        (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task Another_address_in_the_users_own_file_deletes_the_access_whoever_wrote_it()
+    {
+        await SignedInAsync();
+
+        await _engine.WriteAsync(SignInFixture.FileOf("https://other.test/mcp"));
+
+        ConnectionSignInRow row = await _engine.WhenAsync(row => row.WasDeletedForAddress);
+        row.State.ShouldBe(ConnectionSignInState.NotAskedFor);
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain().ShouldBeNull();
+        await _engine.WriteAsync(SignInFixture.FileOf());
+        (await _engine.SentAsync()).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_file_with_a_mistake_deletes_nothing()
+    {
+        await SignedInAsync();
+        ConnectionDefinition notes = await _engine.DefinitionAsync();
+
+        await _engine.WriteAsync("connections: [");
+        await _engine.StateAsync();
+        await _engine.Kept.ReviewAsync(Notes, Token);
+
+        _engine.InKeychain().ShouldNotBeNull();
+        (await _engine.Kept.ReadAsync(notes, SecretPrompt.Never, Token)).Token.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("https://other.test/mcp", false)]
+    [InlineData(SignInFixture.Address, true)]
+    public async Task Accepting_a_projects_file_deletes_the_access_to_another_address(string address, bool isKept)
+    {
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        await SignedInAsync(theirs);
+        await _engine.WriteProjectAsync(SignInFixture.FileOf(address, "    # another file\n"));
+        await _engine.StateAsync();
+        _engine.InKeychain(theirs).ShouldNotBeNull("only an answer of the user's deletes it");
+
+        await _engine.AcceptAsync();
+
+        await _engine.Kept.SettledAsync();
+        (_engine.InKeychain(theirs) is not null).ShouldBe(isKept);
+    }
+
+    [Fact]
+    public async Task Accepting_a_file_without_the_connection_or_no_longer_using_it_deletes_the_access_also_when_the_values_stay()
+    {
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        await SignedInAsync(theirs);
+        await _engine.WriteProjectAsync("connections:\n  other:\n    url: https://other.test/mcp\n");
+        await _engine.AcceptAsync();
+        _engine.InKeychain(theirs).ShouldBeNull();
+
+        await _engine.WriteProjectAsync(SignInFixture.FileOf());
+        await _engine.AcceptAsync();
+        await SignedInAsync(theirs);
+        (await _engine.Page.Answers.StopUsingAsync(_engine.Project, deleteValues: false, Token)).ShouldBe(ConnectionChange.Done);
+        _engine.InKeychain(theirs).ShouldBeNull();
+        _engine.Kept.All.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_connection_of_the_same_name_later_has_nothing_of_it()
+    {
+        await SignedInAsync();
+        await _engine.WriteAsync("connections: {}\n");
+        (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem().IsKept.ShouldBeTrue();
+
+        (await _engine.Page.Settings.AddWebAsync(await _engine.VersionAsync(), "notes", SignInFixture.Address, [], Token)).IsDone.ShouldBeTrue();
+
+        (await _engine.SentAsync()).ShouldBeNull();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.NotAskedFor);
+    }
+}

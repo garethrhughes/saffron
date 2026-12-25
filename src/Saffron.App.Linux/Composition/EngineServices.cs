@@ -69,6 +69,9 @@ public static class EngineServices
         // link goes through, attached to the window by the shell.
         services.AddGitHubPullRequestHost();
         services.AddSingleton<Gtk4LinkOpener>();
+
+        // Feature 0043, AC-10: only the engine's sign-in has it.
+        services.AddSingleton<Gtk4SignInPageOpener>();
         services.AddSingleton(provider =>
         {
             ILoggerFactory loggers = provider.GetRequiredService<ILoggerFactory>();
@@ -157,6 +160,9 @@ public static class EngineServices
                 LinkOpener = provider.GetRequiredService<Gtk4LinkOpener>(),
 
                 // Feature 0039: the servers behind the user's connections, as the user and outside the command sandbox (R-092).
+                // Feature 0043: signing in to one through the user's browser, and the one port that waits for its answer (R-094, R-097).
+                SignInWeb = new Saffron.Mcp.SignInWeb(TimeProvider.System, loggers.CreateLogger<Saffron.Mcp.SignInWeb>()),
+                SignInPages = provider.GetRequiredService<Gtk4SignInPageOpener>(),
                 ConnectionServers = host => new Saffron.Mcp.McpConnectionServers(host, connectionEnvironment),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
@@ -178,6 +184,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionSignIn);
         return services;
     }
 }

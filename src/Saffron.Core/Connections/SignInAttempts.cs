@@ -1,0 +1,504 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+using Saffron.Core.Text;
+
+namespace Saffron.Core.Connections;
+
+/// <summary>What a sign-in is made with, besides what is kept.</summary>
+internal sealed record SignInParts
+{
+    public required SignIns Kept { get; init; }
+
+    public required ISignInWeb Web { get; init; }
+
+    public required ISignInPageOpener Opener { get; init; }
+
+    public required ConnectionFiles Files { get; init; }
+
+    /// <summary>The connection as its file has it now, when that counts; and whether the file can't say.</summary>
+    public required Func<ConnectionRef, CancellationToken, Task<(ConnectionDefinition? Now, bool IsUnsure)>> Current { get; init; }
+
+    public required SeenConnectionTools Tools { get; init; }
+
+    public required IConnectionServers Servers { get; init; }
+
+    /// <summary>A project's name by its stored id.</summary>
+    public required Func<string, string?> ProjectName { get; init; }
+
+    public required TimeProvider Time { get; init; }
+
+    public required ILogger<SignInAttempts> Logger { get; init; }
+}
+
+/// <summary>
+/// The one sign-in there can be at a time in the whole app (feature 0043, AC-1, AC-10, AC-11). Its order is fixed: the server's and the service's details, the
+/// question, and only after the user's press the port, the registration and the browser. Whatever ends it, the port is closed, nothing is kept and what was there
+/// before stays. The log has how it ended.
+/// </summary>
+internal sealed partial class SignInAttempts(SignInParts parts)
+{
+    private const int HttpsPort = 443;
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<ConnectionRef, string> _ended = [];
+    private Attempt? _now;
+
+    private sealed class Attempt(ConnectionDefinition connection, SignInChallenge? heard)
+    {
+        public ConnectionDefinition Connection { get; } = connection;
+
+        public SignInChallenge? Heard { get; } = heard;
+
+        public string Id { get; } = Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture);
+
+        public CancellationTokenSource Over { get; } = new();
+
+        /// <summary>Why it is ended from outside; the first reason counts.</summary>
+        public string? Reason { get; set; }
+
+        public ConnectionSignInStep Step { get; set; } = ConnectionSignInStep.Reading;
+
+        public SignInFound? Found { get; set; }
+
+        /// <summary>What is asked for: what the server wants now, with what was allowed before, and an access that lasts when the service offers one.</summary>
+        public IReadOnlyList<string> Scopes { get; set; } = [];
+
+        public IReadOnlyList<string> Granted { get; set; } = [];
+
+        public ConnectionsFollower? Follower { get; set; }
+
+        /// <summary>What it does now. Another begins only once this has ended.</summary>
+        public Task Work { get; set; } = Task.CompletedTask;
+
+        public override string ToString() => nameof(Attempt);
+    }
+
+    public event Action? Changed;
+
+    /// <summary>For the page: the sign-in of this connection that is under way, and why its last one ended.</summary>
+    public (ConnectionSignInAttempt? Attempt, string? Ended) Of(ConnectionDefinition connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        lock (_gate)
+        {
+            return _now is Attempt now && now.Connection.Ref == connection.Ref
+                ? (new ConnectionSignInAttempt(now.Step, now.Found is SignInFound found ? Question(now, found, connection) : null), null) : (null, _ended.GetValueOrDefault(connection.Ref));
+        }
+    }
+
+    public async Task<ConnectionChange> StartAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    {
+        if ((await parts.Current(connection, cancellationToken).ConfigureAwait(false)).Now is not ConnectionDefinition now)
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.Gone);
+        }
+
+        if (SignInRules.WhyNot(now) is string not)
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, SignInCodes.Sentence(not));
+        }
+
+        SignInStanding standing = parts.Kept.StandingOf(now);
+        if (standing.Heard is null && standing.Kept is not { Needed: true } && !standing.IsUsable)
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, SignInCodes.Sentence(SignInCodes.NotAskedFor));
+        }
+
+        Attempt attempt = new(now, standing.Heard);
+        lock (_gate)
+        {
+            if (_now is not null)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.SignInRunning, "Another sign-in is under way. Finish or cancel it first.");
+            }
+
+            _now = attempt;
+            _ended.Remove(connection);
+        }
+
+        attempt.Follower = parts.Files.Follow(() => LooseLook(attempt));
+        attempt.Follower.Include([connection.ProjectId]);
+        Begin(attempt, () => ReadAsync(attempt));
+        return ConnectionChange.Done;
+    }
+
+    public ConnectionChange OpenBrowser(ConnectionRef connection, string question)
+    {
+        Attempt attempt;
+        SignInClientId? client;
+        lock (_gate)
+        {
+            if (Asking(connection, question) is not Attempt asking)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.Gone);
+            }
+
+            attempt = asking;
+            client = ClientOf(attempt, attempt.Found!);
+            if (client is null && attempt.Found!.Service.Registration is null)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, SignInCodes.Sentence(SignInCodes.WantsClientId));
+            }
+
+            // From here on a second press finds nothing to answer.
+            attempt.Step = ConnectionSignInStep.Opening;
+        }
+
+        Begin(attempt, () => SignInAsync(attempt, attempt.Found!, client));
+        return ConnectionChange.Done;
+    }
+
+    public async Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken)
+    {
+        string id = clientId.Trim();
+        if (id.Length > ConnectionSignInQuestion.MostClientIdCharacters || (id.Length > 0 && !SignInDocuments.IsClientId(id)))
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "A client id has at most 512 characters, and none that can't be seen or is outside ASCII.");
+        }
+
+        Attempt? attempt;
+        lock (_gate)
+        {
+            attempt = Asking(connection, question);
+        }
+
+        if (attempt is null)
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.Gone);
+        }
+
+        await parts.Kept.SetClientIdAsync(connection, id.Length == 0 ? null : new SignInClientId(id, attempt.Found!.Server.Text, attempt.Found.Service.Issuer), cancellationToken).ConfigureAwait(false);
+        return ConnectionChange.Done;
+    }
+
+    /// <summary>Whether a file has the connection, or can't say.</summary>
+    public async Task<bool> IsThereAsync(ConnectionRef connection, CancellationToken cancellationToken) =>
+        await parts.Current(connection, cancellationToken).ConfigureAwait(false) is { Now: not null } or { IsUnsure: true };
+
+    /// <summary>Ends the sign-in of <paramref name="connection"/> if there is one, and completes once nothing of it goes on.</summary>
+    /// <param name="code">One of <see cref="SignInCodes"/>.</param>
+    /// <returns>Whether there was one.</returns>
+    public async Task<bool> EndAsync(Func<ConnectionRef, bool> connection, string code)
+    {
+        Attempt? attempt;
+        lock (_gate)
+        {
+            attempt = _now is Attempt now && connection(now.Connection.Ref) ? now : null;
+        }
+
+        if (attempt is null)
+        {
+            return false;
+        }
+
+        await StopAsync(attempt, code).ConfigureAwait(false);
+        return true;
+    }
+
+    private Attempt? Asking(ConnectionRef connection, string question) =>
+        _now is { Step: ConnectionSignInStep.Asking, Reason: null } now && now.Connection.Ref == connection && now.Id == question ? now : null;
+
+    /// <summary>The user's own id, when it is for this address and this service (AC-8).</summary>
+    private SignInClientId? ClientOf(Attempt attempt, SignInFound found) =>
+        parts.Kept.StandingOf(attempt.Connection).Kept?.Client is SignInClientId client && client.Address == found.Server.Text && client.Issuer == found.Service.Issuer ? client : null;
+
+    // --- its course
+
+    /// <summary>Has <paramref name="work"/> be what the sign-in does. An exception of it ends the sign-in, and so does its end once there is nothing more to ask.</summary>
+    private void Begin(Attempt attempt, Func<Task> work)
+    {
+        Task done = Task.Run(async () =>
+        {
+            string? code;
+            try
+            {
+                await work().ConfigureAwait(false);
+                code = null;
+            }
+            catch (SignInException refused)
+            {
+                code = refused.Code;
+            }
+            catch (OperationCanceledException)
+            {
+                code = SignInCodes.Cancelled;
+            }
+            catch (Exception failure)
+            {
+                // Its text can have anything in it.
+                Failed(parts.Logger, failure.GetType().Name);
+                code = ConnectionChanges.IsNotSaved(failure) ? SignInCodes.NotSaved : SignInCodes.NotReached;
+            }
+
+            bool isAsking;
+            lock (_gate)
+            {
+                isAsking = code is null && attempt is { Step: ConnectionSignInStep.Asking, Reason: null };
+            }
+
+            if (!isAsking)
+            {
+                Finish(attempt, code);
+            }
+
+            Changed?.Invoke();
+        });
+        lock (_gate)
+        {
+            attempt.Work = done;
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <param name="code">Null when the user is signed in.</param>
+    private void Finish(Attempt attempt, string? code)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_now, attempt))
+            {
+                return;
+            }
+
+            _now = null;
+            code = code is null ? null : attempt.Reason ?? code;
+            if (code is not (null or SignInCodes.Cancelled))
+            {
+                _ended[attempt.Connection.Ref] = code;
+            }
+        }
+
+        attempt.Follower?.Dispose();
+        Ended(parts.Logger, code ?? "done");
+    }
+
+    private async Task StopAsync(Attempt attempt, string code)
+    {
+        Task work;
+        lock (_gate)
+        {
+            attempt.Reason ??= code;
+            work = attempt.Work;
+        }
+
+        await attempt.Over.CancelAsync().ConfigureAwait(false);
+        await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // One that only waited for the user's press has nobody else to end it.
+        Finish(attempt, code);
+        Changed?.Invoke();
+    }
+
+    private void LooseLook(Attempt attempt) => _ = Task.Run(async () =>
+    {
+        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        {
+            await StopAsync(attempt, SignInCodes.Changed).ConfigureAwait(false);
+        }
+    });
+
+    /// <summary>The connection is what the user began with: there, accepted, at the same address and with no key where the access goes.</summary>
+    private async Task<bool> StandsAsync(Attempt attempt)
+    {
+        try
+        {
+            return (await parts.Current(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false)).Now is ConnectionDefinition now && now.RunsAs(attempt.Connection);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private async Task CheckAsync(Attempt attempt)
+    {
+        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        {
+            throw new SignInException(SignInCodes.Changed);
+        }
+
+        attempt.Over.Token.ThrowIfCancellationRequested();
+    }
+
+    private void Go(Attempt attempt, ConnectionSignInStep step)
+    {
+        lock (_gate)
+        {
+            attempt.Step = step;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private async Task ReadAsync(Attempt attempt)
+    {
+        SignInFound found = await parts.Web.FindAsync(attempt.Connection, attempt.Heard, attempt.Over.Token).ConfigureAwait(false);
+        IReadOnlyList<string> granted = await parts.Kept.GrantedAsync(attempt.Connection, attempt.Over.Token).ConfigureAwait(false);
+        await CheckAsync(attempt).ConfigureAwait(false);
+        lock (_gate)
+        {
+            // Only what was allowed at this very service is asked for again: another one's names mean something else (AC-22).
+            attempt.Granted = parts.Kept.StandingOf(attempt.Connection).Kept?.Issuer == found.Service.Issuer ? granted : [];
+            string[] lasting = found.Service.OffersOfflineAccess ? [SignInRules.OfflineAccess] : [];
+            attempt.Scopes = [.. (attempt.Heard is { WantsMore: true } ? attempt.Granted : []).Concat(found.Scopes).Concat(lasting).Distinct(StringComparer.Ordinal)];
+            attempt.Found = found;
+            attempt.Step = ConnectionSignInStep.Asking;
+        }
+    }
+
+    private async Task SignInAsync(Attempt attempt, SignInFound found, SignInClientId? own)
+    {
+        CancellationToken over = attempt.Over.Token;
+        await CheckAsync(attempt).ConfigureAwait(false);
+        SignInSecrets secrets = new();
+        SignInClient client;
+        SignInAnswer answer;
+        string returnAddress;
+        using (CancellationTokenSource limit = new(ConnectionLimits.SignIn, parts.Time))
+        {
+            using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(over, limit.Token);
+            try
+            {
+                await using ISignInPort port = parts.Web.Listen();
+                string path = own is null ? secrets.Path : SignInRules.FixedReturnPath;
+                returnAddress = string.Create(CultureInfo.InvariantCulture, $"http://{SignInRules.ReturnHost}:{port.Number}{path}");
+                client = own is null ? await parts.Web.RegisterAsync(found, returnAddress, either.Token).ConfigureAwait(false) : new SignInClient(own.Id, null, SignInDocuments.NoSecret);
+                SecretText page = SignInRules.PageAddress(found.Service.Page, client.Id, secrets, returnAddress, found.Resource, attempt.Scopes) ?? throw new SignInException(SignInCodes.PageTooLong);
+                await CheckAsync(attempt).ConfigureAwait(false);
+                Go(attempt, ConnectionSignInStep.Waiting);
+                answer = await AnswerAsync(port, new SignInReturn(path, secrets.State, found.Service.Issuer, found.Service.NamesItself), page, either.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!over.IsCancellationRequested)
+            {
+                throw new SignInException(SignInCodes.TimedOut);
+            }
+        }
+
+        Go(attempt, ConnectionSignInStep.Finishing);
+        SignInTokens tokens = await parts.Web.ExchangeAsync(found, client, answer.Code ?? throw new SignInException(answer.Problem ?? SignInCodes.ServiceError), secrets.Verifier, returnAddress, over).ConfigureAwait(false);
+        DateTimeOffset now = parts.Time.GetUtcNow();
+        SignInEntry entry = new(found.Server.Text, found.Service.Issuer, found.Resource, client, found.Service.Token, tokens.Access)
+        {
+            RevocationAddress = found.Service.Revocation,
+            Refresh = tokens.Refresh,
+            Until = SignInEntry.UntilOf(tokens, now),
+            Scopes = tokens.Scopes ?? attempt.Scopes,
+            WasPrivate = found.WasPrivate,
+            Since = now,
+        };
+        try
+        {
+            await KeepAsync(attempt, entry).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Nobody has it, so it is withdrawn too.
+            parts.Kept.Discard(entry, attempt.Connection.Ref);
+            throw;
+        }
+
+        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        {
+            // The file was changed as the keychain took it.
+            await parts.Kept.SignOutAsync(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false);
+            throw new SignInException(SignInCodes.Changed);
+        }
+
+        parts.Servers.ValuesChanged(attempt.Connection.Ref);
+        await parts.Servers.RestartAsync(attempt.Connection.Ref, cutOffCalls: false, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>The port waits before the browser opens, so that no answer comes too soon.</summary>
+    private async Task<SignInAnswer> AnswerAsync(ISignInPort port, SignInReturn expected, SecretText page, CancellationToken cancellationToken)
+    {
+        Task<SignInAnswer> answering = port.AnswerAsync(expected, cancellationToken);
+        if (!await parts.Opener.OpenAsync(page, cancellationToken).ConfigureAwait(false))
+        {
+            await port.DisposeAsync().ConfigureAwait(false);
+            await ((Task)answering).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw new SignInException(SignInCodes.NoBrowser);
+        }
+
+        return await answering.ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A project's tools that are on Allow ask once more when the access is another than the user had when they set them (AC-27). That is put down before the access is
+    /// there, so none is used with it unasked, and again after, for one that was asked about in between. No call waits for a prompt of the keychain's meanwhile.
+    /// </summary>
+    private async Task KeepAsync(Attempt attempt, SignInEntry entry)
+    {
+        ConnectionRef connection = attempt.Connection.Ref;
+        bool isAnother = parts.Kept.StandingOf(attempt.Connection).Kept is not { HasEntry: true } kept || kept.Issuer != entry.Issuer || entry.Scopes.Except(attempt.Granted, StringComparer.Ordinal).Any();
+        bool asksAnew = !connection.IsUsers && isAnother;
+        if (asksAnew)
+        {
+            await AskAnewAsync(attempt).ConfigureAwait(false);
+        }
+
+        await CheckAsync(attempt).ConfigureAwait(false);
+        SecretStoreProblem problem = await parts.Kept.KeepAsync(connection, entry, connection.ProjectId is string project ? parts.ProjectName(project) : null, CancellationToken.None).ConfigureAwait(false);
+        if (problem != SecretStoreProblem.None)
+        {
+            throw new SignInException(SignInCodes.NotKept);
+        }
+
+        if (asksAnew)
+        {
+            await ConnectionChanges.SavedAsync(async () =>
+            {
+                await AskAnewAsync(attempt).ConfigureAwait(false);
+                return true;
+            }).ConfigureAwait(false);
+        }
+    }
+
+    private async Task AskAnewAsync(Attempt attempt)
+    {
+        if ((await parts.Current(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false)).Now is ConnectionDefinition now)
+        {
+            await parts.Tools.ReplaceAsync(now, () => Task.FromResult(ConnectionChange.Done), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    // --- what the user is asked (AC-10, AC-27)
+
+    private ConnectionSignInQuestion Question(Attempt attempt, SignInFound found, ConnectionDefinition now)
+    {
+        WebAddress service = SignInRules.ReadIssuer(found.Service.Issuer)!;
+        KeptSignIn? kept = parts.Kept.StandingOf(attempt.Connection).Kept;
+        SignInClientId? own = ClientOf(attempt, found);
+        return new ConnectionSignInQuestion(
+            attempt.Id, Shown(found.Server), Shown(service), [.. attempt.Scopes.Select(scope => new ConnectionSignInScope(HiddenCharacters.Replace(scope), !attempt.Granted.Contains(scope, StringComparer.Ordinal)))])
+        {
+            Page = found.Service.Page.Host == service.Host ? null : Shown(found.Service.Page),
+            HostsDiffer = found.Server.Host != service.Host || found.Server.Host != found.Service.Page.Host,
+            Lasts = attempt.Scopes.Contains(SignInRules.OfflineAccess, StringComparer.Ordinal),
+            ForAllOf = found.IsForMore ? SignInRules.ReadAddress(found.Resource)?.Text : null,
+            LastService = kept?.LastIssuer is string last && last != found.Service.Issuer ? Shown(last) : null,
+            ProjectName = attempt.Connection.ProjectId is string project && parts.ProjectName(project) is string name ? HiddenCharacters.Replace(name) : null,
+            ToolsOnAllow = now.Tools.Count(tool => tool.Value == ConnectionSwitch.Allow),
+            Agents = now.Agents.Count + now.ProjectAgents.Count,
+            WantsClientId = own is null && found.Service.Registration is null,
+            ClientId = own is not null ? ConnectionClientIdUse.Used : kept?.Client is not null ? ConnectionClientIdUse.ForAnother : ConnectionClientIdUse.None,
+        };
+    }
+
+    /// <summary>A service by its name, for the page; null for one that can't be read.</summary>
+    public static ConnectionSite? Shown(string? issuer) => SignInRules.ReadIssuer(issuer) is WebAddress address ? Shown(address) : null;
+
+    private static ConnectionSite Shown(WebAddress address)
+    {
+        string port = address.Port == HttpsPort ? string.Empty : string.Create(CultureInfo.InvariantCulture, $":{address.Port}");
+        return new ConnectionSite(address.Host + port) { ReadableHost = address.ReadableHost is string readable ? readable + port : null };
+    }
+
+    [LoggerMessage(EventId = 9042, Level = LogLevel.Information, Message = "A sign-in ended: {Outcome}")]
+    private static partial void Ended(ILogger logger, string outcome);
+
+    [LoggerMessage(EventId = 9043, Level = LogLevel.Warning, Message = "A sign-in failed: {Failure}")]
+    private static partial void Failed(ILogger logger, string failure);
+}

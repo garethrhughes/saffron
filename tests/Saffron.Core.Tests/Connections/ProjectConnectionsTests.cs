@@ -99,6 +99,9 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
             Servers = _servers,
             Values = _values,
             Agents = agents,
+            SignIns = SignInFixture.Unused(_keychain, _store),
+            Time = TimeProvider.System,
+            SignInLogger = NullLogger<SignInAttempts>.Instance,
             Tools = _seen,
             Forget = async (gone, token) =>
             {

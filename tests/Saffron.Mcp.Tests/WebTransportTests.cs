@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using ModelContextProtocol.Protocol;
 using Saffron.Contracts.Common;
 using Saffron.Core.Connections;
+using Saffron.Core.Secrets;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -22,7 +23,7 @@ public sealed class WebTransportTests : IAsyncDisposable
     {
         WebAddress.TryRead(_script.Address(), out WebAddress? address, out _).ShouldBeTrue();
         WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
-        return new WebTransport(gate, hasKey: false, TimeProvider.System, _ => { }, _ => Task.FromResult(_whyNot));
+        return new WebTransport(gate, hasKey: false, new WebAccess(new NoConnectionTokens(), ConnectionDefinition.OfWeb("a", new ConnectionWeb(address!, []), new Dictionary<string, Contracts.Connections.ConnectionSwitch>(), []), SecretPrompt.Never), TimeProvider.System, _ => { }, _ => Task.FromResult(_whyNot));
     }
 
     private static JsonRpcMessage Message(string kind) => kind switch

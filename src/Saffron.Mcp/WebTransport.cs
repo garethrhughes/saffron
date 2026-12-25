@@ -16,8 +16,10 @@ namespace Saffron.Mcp;
 /// address and its answer is that POST's; nothing is listened for, asked again or followed. The library never has the keys: <see cref="WebGate"/> adds them.
 /// </summary>
 /// <param name="end">Told the code, once, of an answer or a wait past which the server is not to go on.</param>
+/// <param name="hasKey">It is sent a value of the user's.</param>
+/// <param name="access">What the user signed in to; its token is added by the gate too.</param>
 /// <param name="whyNotNow">Asked before every message but a call, which its caller has just asked about: null, or the code why nothing may be sent to this address any more (AC-20).</param>
-internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time, Action<string> end, Func<CancellationToken, Task<string?>> whyNotNow) : IServerTransport, ITransport
+internal sealed class WebTransport(WebGate gate, bool hasKey, WebAccess access, TimeProvider time, Action<string> end, Func<CancellationToken, Task<string?>> whyNotNow) : IServerTransport, ITransport
 {
     private const string Json = "application/json";
     private const string Events = "text/event-stream";
@@ -74,7 +76,16 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
                 throw new WebFailure(notNow);
             }
 
-            await ExchangeAsync(message, content, either.Token).ConfigureAwait(false);
+            try
+            {
+                await ExchangeAsync(message, content, either.Token).ConfigureAwait(false);
+            }
+            catch (WebFailure renewed) when (renewed.Code == ConnectionCodes.AccessRenewed && message is not JsonRpcRequest { Method: RequestLedger.CallMethod })
+            {
+                // It was refused unread, and it changes nothing: once more with the new access. A call never is (feature 0043, AC-19).
+                using OnceContent again = new(MessageText.Of(message));
+                await ExchangeAsync(message, again, either.Token).ConfigureAwait(false);
+            }
         }
         catch (Exception) when (either.IsCancellationRequested)
         {
@@ -119,6 +130,11 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
         if (await whyNotNow(limit.Token).ConfigureAwait(false) is null)
         {
             using HttpRequestMessage last = Request(HttpMethod.Delete, _version);
+            if (access.Here() is ConnectionToken here)
+            {
+                last.Options.Set(WebGate.Token, here.Value);
+            }
+
             _session = null;
             using HttpResponseMessage response = await _way.SendAsync(last, limit.Token).ConfigureAwait(false);
         }
@@ -135,12 +151,22 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
     {
         JsonRpcRequest? asked = message as JsonRpcRequest;
         string? version = asked?.Method == RequestMethods.Initialize ? null : VersionOf(asked) ?? _version;
+        ConnectionToken? token = await access.TakeAsync(cancellationToken).ConfigureAwait(false);
         using HttpRequestMessage post = Request(HttpMethod.Post, version);
         post.Content = content;
         post.Headers.TryAddWithoutValidation("Accept", $"{Json}, {Events}");
         AddNames(post, message, version);
+        if (token is not null)
+        {
+            post.Options.Set(WebGate.Token, token.Value);
+        }
 
         using HttpResponseMessage response = await _way.SendAsync(post, cancellationToken).ConfigureAwait(false);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            throw new WebFailure(await WhyRefusedAsync(response, token, cancellationToken).ConfigureAwait(false));
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             JsonRpcError refusal = asked is not null && response.StatusCode == HttpStatusCode.BadRequest && await RefusalAsync(response, asked, cancellationToken).ConfigureAwait(false) is JsonRpcError said
@@ -149,6 +175,7 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
             return;
         }
 
+        await access.WorkedAsync(token).ConfigureAwait(false);
         if (asked is null)
         {
             return;
@@ -368,18 +395,23 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, TimeProvider time,
         }
     }
 
+    /// <summary>
+    /// What a 401 or a 403 comes to. A token that ran out is renewed here, once however many were refused with it, and whoever stops waiting for that doesn't stop it. A
+    /// site that names no place to sign in may want a key of the user's instead.
+    /// </summary>
+    private async Task<string> WhyRefusedAsync(HttpResponseMessage response, ConnectionToken? token, CancellationToken cancellationToken)
+    {
+        SignInChallenge? challenge = response.Headers.TryGetValues("WWW-Authenticate", out IEnumerable<string>? ways) ? SignInChallenge.Read(ways) : null;
+        string code = await access.RefusedAsync(token, response.StatusCode == HttpStatusCode.Forbidden, challenge, cancellationToken).ConfigureAwait(false);
+        return hasKey && (code is ConnectionCodes.WantsKey or ConnectionCodes.WantsSignIn) ? ConnectionCodes.KeyRefused : code;
+    }
+
     private WebFailure Refused(HttpResponseMessage response, JsonRpcRequest? asked)
     {
         HttpStatusCode status = response.StatusCode;
         if ((int)status is >= 300 and < 400)
         {
             return Ended(ConnectionCodes.Redirected);
-        }
-
-        if (status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-        {
-            bool saysSignIn = response.Headers.TryGetValues("WWW-Authenticate", out IEnumerable<string>? ways) && ways.Any(way => way.Contains("resource_metadata", StringComparison.OrdinalIgnoreCase));
-            return new WebFailure(hasKey ? ConnectionCodes.KeyRefused : saysSignIn ? ConnectionCodes.WantsSignIn : ConnectionCodes.WantsKey);
         }
 
         if (status == HttpStatusCode.TooManyRequests)

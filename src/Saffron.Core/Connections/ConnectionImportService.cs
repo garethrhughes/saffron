@@ -227,12 +227,14 @@ internal sealed class ConnectionImportService(
         SecretStoreProblem kept = SecretStoreProblem.None;
         bool saved = await ConnectionChanges.SavedAsync(async () =>
         {
+            SecretStoreProblem access = await clearing.ForgetSignInsAsync(connections.Contains).ConfigureAwait(false);
             kept = await clearing.DeleteValuesAsync(connections.Contains).ConfigureAwait(false);
+            kept = access == SecretStoreProblem.None ? kept : access;
             return true;
         }).ConfigureAwait(false);
         if (kept != SecretStoreProblem.None)
         {
-            return new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete a value of an earlier connection with one of these names, so nothing was added.", kept);
+            return new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete a value or a sign-in of an earlier connection with one of these names, so nothing was added.", kept);
         }
 
         foreach (ConnectionRef connection in connections)

@@ -78,6 +78,8 @@ internal sealed partial class ServerRun : IStart
 
     public ConnectionDefinition Definition { get; }
 
+    public SecretPrompt Prompt => _prompt;
+
     /// <summary>The connection's number in the log, which never has its id.</summary>
     public int Number { get; }
 
@@ -304,6 +306,11 @@ internal sealed partial class ServerRun : IStart
         await place.TakeAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (await _side.PrepareAsync(cancellationToken).ConfigureAwait(false) is string notReady)
+            {
+                return new ConnectionCallFailed(notReady);
+            }
+
             // It may have waited minutes for its place, so both are asked again: the caller first, as that takes time.
             if (await RefusalAsync(refusal, cancellationToken).ConfigureAwait(false) is string notNow)
             {

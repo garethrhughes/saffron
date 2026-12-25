@@ -65,6 +65,8 @@ internal sealed class ProcessSide(ConnectionDefinition definition, IReadOnlyDict
         PrivateFiles.DeleteDirectoryOfAnother(host.Paths.ConnectionDirectory(ConnectionScope.FolderName(definition.Ref)));
     }
 
+    public Task<string?> PrepareAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
     public async Task<(IServerTransport? Transport, string? Problem)> OpenAsync(IStart start, Action<string> end, CancellationToken stopping)
     {
         string? problem = await StartAsync(start, stopping).ConfigureAwait(false);

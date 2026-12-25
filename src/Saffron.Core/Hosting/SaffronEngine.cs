@@ -119,6 +119,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// <summary>Opens a pull request's link in the user's browser (feature 0036, AC-14); null: links are not opened.</summary>
     public PullRequests.ILinkOpener? LinkOpener { get; init; }
 
+    /// <summary>What a sign-in to a web server asks of the network, and the port its answer comes to (feature 0043); null: nobody signs in.</summary>
+    public Connections.ISignInWeb? SignInWeb { get; init; }
+
+    /// <summary>Opens the page of a sign-in in the user's browser (feature 0043, AC-10); null: none is opened.</summary>
+    public Connections.ISignInPageOpener? SignInPages { get; init; }
+
     /// <summary>
     /// Makes the servers behind the user's connections (feature 0039; ADR 0083). Given by the Linux head; null, as the other heads leave
     /// it, refuses every connection. The engine ends them when it stops.
@@ -219,6 +225,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Connections.IConnectionServers _connections;
     private readonly Connections.ConnectionsStore _connectionsFile;
     private readonly Connections.ProjectConnections _projectConnections;
+    private readonly Connections.SignIns _signIns;
     private readonly Connections.ConnectionValues _connectionValues;
     private readonly Connections.ConnectionsPage _connectionsPage;
     private readonly ILogger<SaffronEngine> _logger;
@@ -271,9 +278,16 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         _projectConnections = new(yaml, store, projects, options.HomeDirectory, time);
         Connections.ConnectionFiles connectionFiles = new(connections, _projectConnections, time);
         _connectionValues = new Connections.ConnectionValues(logged, store, time);
-        _connections = options.ConnectionServers?.Invoke(new Connections.ConnectionHost(
+        Connections.ISignInWeb signInWeb = options.SignInWeb ?? new Connections.UnavailableSignInWeb();
+        _signIns = new Connections.SignIns(
+            logged, store, signInWeb, (connection, token) => Saffron.Core.Connections.SignIns.CurrentAsync(connectionFiles, connection, token), time, loggers.CreateLogger<Connections.SignIns>());
+        Connections.ConnectionHost host = new(
             connectionFiles, _connectionValues, agentFolders, projects.RegularFileOpener, new Connections.ConnectionProcessMarks(store, time),
-            options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)) ?? new Connections.UnavailableConnectionServers();
+            options.Processes ?? new NoProcessInspector(), options.Paths, time, loggers)
+        {
+            Tokens = _signIns,
+        };
+        _connections = options.ConnectionServers?.Invoke(host) ?? new Connections.UnavailableConnectionServers();
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
@@ -313,6 +327,11 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Git = _git,
             Servers = _connections,
             Values = _connectionValues,
+            SignIns = _signIns,
+            SignInWeb = signInWeb,
+            SignInPages = options.SignInPages ?? new Connections.NoSignInPages(),
+            Time = time,
+            SignInLogger = loggers.CreateLogger<Connections.SignInAttempts>(),
             Agents = agentFolders,
             Tools = _threads.SeenTools,
             Forget = _threads.ForgetConnectionsAsync,
@@ -363,6 +382,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>Feature 0040: the Connections page's side.</summary>
     public Contracts.Connections.IConnectionSettings Connections => _connectionsPage.Settings;
+
+    /// <summary>Feature 0043: signing in to a web server through the browser.</summary>
+    public Contracts.Connections.IConnectionSignIn ConnectionSignIn => _connectionsPage.SignIn;
 
     /// <summary>Feature 0040: the user's answer to a project's connections file.</summary>
     public Contracts.Connections.IProjectConnections ProjectConnections => _connectionsPage.Answers;
@@ -424,7 +446,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0039, AC-13: no turn is left to call one, and the store still takes the rows that say each process is gone.
+            await _connectionsPage.EndSignInAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
             await _connections.DisposeAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
+            await _signIns.EndAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.
             await _threads.EndPullRequestWorkAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -532,7 +556,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>Feature 0040: which values are kept.</summary>
     private async Task LoadConnectionsAsync(CancellationToken cancellationToken)
     {
-        int unreadable = await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false);
+        int unreadable = await _connectionValues.LoadAsync(cancellationToken).ConfigureAwait(false) + await _signIns.LoadAsync(cancellationToken).ConfigureAwait(false);
         if (unreadable > 0)
         {
             ConnectionValuesUnreadable(_logger, unreadable);
@@ -555,7 +579,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         }
     }
 
-    [LoggerMessage(EventId = 1308, Level = LogLevel.Warning, Message = "{Count} records of a connection's value can't be read: the keychain may hold values Saffron doesn't list")]
+    [LoggerMessage(EventId = 1308, Level = LogLevel.Warning, Message = "{Count} records of a connection's value or sign-in can't be read: the keychain may hold values Saffron doesn't list")]
     private static partial void ConnectionValuesUnreadable(ILogger logger, int count);
 
     [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "What connections left behind could not be deleted: {Failure}")]

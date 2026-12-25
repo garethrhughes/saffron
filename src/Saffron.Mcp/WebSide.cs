@@ -8,6 +8,7 @@ namespace Saffron.Mcp;
 internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web, WebPlumbing plumbing, ConnectionHost host) : IServerSide
 {
     private WebTransport? _transport;
+    private WebAccess? _access;
 
     /// <summary>The protocol asks for a word here. Which Saffron the user has is nothing to the server (AC-11).</summary>
     public string ClientVersion => "unstated";
@@ -34,7 +35,8 @@ internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web
             }
 
             WebGate gate = new(web.Address, new WebReach(MayBePrivate: definition.Ref.IsUsers, MayBeHere: true), read.Values, plumbing, host.Time);
-            _transport = new WebTransport(gate, hasKey: read.Values.Count > 0, host.Time, end, WhyNotNowAsync);
+            _access = new WebAccess(host.Tokens, definition, start.Prompt);
+            _transport = new WebTransport(gate, hasKey: read.Values.Count > 0, _access, host.Time, end, WhyNotNowAsync);
             return (_transport, null);
         }
         catch (Exception)
@@ -46,6 +48,20 @@ internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web
         // The user's own file says where they want a session closed too: at the address it was. A project's has to be the accepted one still (AC-20).
         async Task<string?> WhyNotNowAsync(CancellationToken cancellationToken) =>
             definition.Ref.IsUsers ? null : await start.LastLookAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>An access that ran out is renewed before the caller is asked a last time, as that can take long.</summary>
+    public async Task<string?> PrepareAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _access!.TakeAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (WebFailure not)
+        {
+            return not.Code;
+        }
     }
 
     public void Remember()

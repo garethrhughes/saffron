@@ -27,7 +27,7 @@ public sealed partial class ReplyLinkPlacementTests
 
     [Fact]
     public void Only_the_links_folder_opens_a_page() =>
-        FilesWith(OpensAPage()).ShouldBe([Links + "Gtk4LinkOpener.cs", Links + "Gtk4ReplyLinkOpener.cs"]);
+        FilesWith(OpensAPage()).ShouldBe([Links + "Gtk4LinkOpener.cs", Links + "Gtk4ReplyLinkOpener.cs", Links + "Gtk4SignInPageOpener.cs"]);
 
     [Fact]
     public void Nothing_draws_a_link_that_gtk_opens_by_itself() => FilesWith(DrawsALink()).ShouldBeEmpty();
@@ -48,6 +48,30 @@ public sealed partial class ReplyLinkPlacementTests
         ]);
         FilesWith(LinksProperty(), "Saffron.UI").ShouldBe([Dialog, Services]);
         LinksProperty().Count(TextOf(Services)).ShouldBe(1, "it is declared there, and handed to the dialog with everything else");
+    }
+
+    [GeneratedRegex(@"\bISignInPageOpener\b|\bGtk4SignInPageOpener\b")]
+    private static partial Regex SignInOpener();
+
+    /// <summary>Feature 0043, AC-10: the page of a sign-in is opened by the sign-in the user pressed for, and nothing else has the opener.</summary>
+    [Fact]
+    public void Only_a_sign_in_opens_its_page()
+    {
+        const string attempts = "src/Saffron.Core/Connections/SignInAttempts.cs";
+        FilesWith(SignInOpener()).ShouldBe(
+        [
+            "src/Saffron.App.Linux/Composition/EngineServices.cs",
+            "src/Saffron.App.Linux/Gtk4Shell.cs",
+            "src/Saffron.Core/Connections/ConnectionsPage.cs",
+            "src/Saffron.Core/Connections/ISignInWeb.cs",
+            attempts,
+            "src/Saffron.Core/Hosting/SaffronEngine.cs",
+            Links + "Gtk4SignInPageOpener.cs",
+        ]);
+        Regex.Count(TextOf(attempts), @"\bOpener\.OpenAsync\(").ShouldBe(1);
+        string composition = TextOf("src/Saffron.App.Linux/Composition/EngineServices.cs");
+        composition.ShouldContain("SignInPages = provider.GetRequiredService<Gtk4SignInPageOpener>()", Case.Sensitive);
+        composition.ShouldContain("SignInWeb = new Saffron.Mcp.SignInWeb(", Case.Sensitive);
     }
 
     /// <summary>

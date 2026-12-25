@@ -1,0 +1,907 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
+using Saffron.Core.Secrets;
+using Saffron.Core.Storage;
+using Saffron.Core.Text;
+
+namespace Saffron.Core.Connections;
+
+/// <summary>What the database has of one connection's sign-in (feature 0043, AC-16): no token, no scope and nothing the service gave.</summary>
+/// <param name="Address">The connection's address all but the client id is about; null when there is nothing about one.</param>
+/// <param name="HasEntry">The keychain has the entry, or may.</param>
+/// <param name="Owed">Its deletion was asked for: it is used for nothing any more, and stays on the list until the keychain has let it go.</param>
+/// <param name="Needed">The server's last answer asked for a sign-in, and what is kept, if anything, is no good for it.</param>
+internal sealed record KeptSignIn(ConnectionRef Connection, string? Address, bool HasEntry, bool Owed, bool Needed)
+{
+    /// <summary>The service signed in to, and when.</summary>
+    public string? Issuer { get; init; }
+
+    public DateTimeOffset? Since { get; init; }
+
+    /// <summary>The service of the last sign-in, which stays after Sign out (AC-10).</summary>
+    public string? LastIssuer { get; init; }
+
+    /// <summary>The id the user has at a service, with the connection's address and the service it is for (AC-8).</summary>
+    public SignInClientId? Client { get; init; }
+
+    /// <summary>For a project's connection, the project's name when the user signed in.</summary>
+    public string? ProjectName { get; init; }
+
+    public override string ToString() => nameof(KeptSignIn);
+}
+
+internal sealed record SignInClientId(string Id, string Address, string Issuer)
+{
+    public override string ToString() => nameof(SignInClientId);
+}
+
+/// <summary>What the page is told of what became of an access, until Saffron ends or the user signs in again. Nothing of it is kept.</summary>
+/// <param name="AddressChanged">The access was deleted as the connection's address is another.</param>
+/// <param name="MayCountAt">The service that may still count an access Saffron deleted; null for none.</param>
+internal sealed record SignInNotice(bool AddressChanged, string? MayCountAt)
+{
+    public override string ToString() => nameof(SignInNotice);
+}
+
+/// <summary>How a connection's sign-in stands, for the page.</summary>
+internal sealed record SignInStanding(KeptSignIn? Kept, bool IsUsable, bool IsOnlyUntilClosed, SignInChallenge? Heard, SignInNotice? Notice)
+{
+    public override string ToString() => nameof(SignInStanding);
+}
+
+/// <summary>
+/// What the user signed in to (feature 0043, AC-16 to AC-22): the entry in the keychain, one for each connection, and in the database that there is one. An entry says
+/// itself what it is for and is sent to nothing else. A renewal belongs to the entry it began with: when that is gone or another by then, its answer is dropped.
+/// Nothing here opens a browser or a port. A token is never logged.
+/// </summary>
+/// <param name="current">The connection as its file has it now, when that counts; and whether the file can't say.</param>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore's wait handle is never asked for, so there is nothing to dispose.")]
+internal sealed partial class SignIns(
+    ISecretStore secrets, IThreadStore store, ISignInWeb web, Func<ConnectionRef, CancellationToken, Task<(ConnectionDefinition? Now, bool IsUnsure)>> current, TimeProvider time, ILogger<SignIns> logger) : IConnectionTokens
+{
+    public const string SecretKind = "connection-sign-in";
+    public const string SettingPrefix = "connections.signin.";
+
+    // One change of the keychain and the database at a time. No file is read and nobody is asked anything while it is held.
+    private readonly SemaphoreSlim _one = new(1, 1);
+
+    // Guards what is below it.
+    private readonly Lock _gate = new();
+    private readonly Dictionary<ConnectionRef, KeptSignIn> _kept = [];
+    private readonly Dictionary<ConnectionRef, Live> _live = [];
+    private readonly Dictionary<ConnectionRef, (Live Of, Task<string?> Task)> _renewals = [];
+    private readonly Dictionary<ConnectionRef, (string Address, SignInChallenge Challenge)> _heard = [];
+    private readonly Dictionary<ConnectionRef, SignInNotice> _notices = [];
+    private readonly HashSet<Task> _loose = [];
+
+    /// <summary>One entry as it is used. Another object for each: whoever had the one before has another.</summary>
+    private sealed class Live(SignInEntry entry)
+    {
+        public SignInEntry Entry { get; } = entry;
+
+        /// <summary>The server took it once, or it was kept from an earlier run: only then is a 401 its age and not its worth (AC-18).</summary>
+        public bool IsProven { get; set; }
+
+        /// <summary>The keychain doesn't have it.</summary>
+        public bool IsOnlyHere { get; init; }
+
+        public override string ToString() => nameof(Live);
+    }
+
+    /// <summary>Something the page shows is another.</summary>
+    public event Action? Changed;
+
+    public static SecretKey KeyOf(ConnectionRef connection) => new(SecretKind, IdOf(connection));
+
+    /// <summary>The connection as its file has it now, when that counts; and whether the file can't say.</summary>
+    public static async Task<(ConnectionDefinition? Now, bool IsUnsure)> CurrentAsync(ConnectionFiles files, ConnectionRef connection, CancellationToken cancellationToken)
+    {
+        ConnectionsRead read = await files.ReadAsync(connection.ProjectId, cancellationToken).ConfigureAwait(false);
+        return (read.Find(connection), read.Explains(connection));
+    }
+
+    /// <summary>Saffron closes: a renewal under way is given its time, as the service may take the old refresh token once only.</summary>
+    public async Task EndAsync()
+    {
+        Task[] renewals;
+        lock (_gate)
+        {
+            renewals = [.. _renewals.Values.Select(each => each.Task)];
+        }
+
+        await Task.WhenAll(renewals).WaitAsync(ConnectionLimits.Quit, time).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private static string IdOf(ConnectionRef connection) => $"{ConnectionScope.Of(connection)}/{connection.Id}";
+
+    public IReadOnlyList<KeptSignIn> All
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _kept.Values];
+            }
+        }
+    }
+
+    /// <summary>What may still count somewhere, of connections there are and of some that are gone.</summary>
+    public IReadOnlyList<(ConnectionRef Connection, SignInNotice Notice)> Notices
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _notices.Select(each => (each.Key, each.Value))];
+            }
+        }
+    }
+
+    /// <summary>Reads what is kept, at the engine's start. A row that can't be read is one to be deleted: the keychain may have its entry.</summary>
+    /// <returns>How many say nothing at all.</returns>
+    public async Task<int> LoadAsync(CancellationToken cancellationToken)
+    {
+        int unreadable = 0;
+        foreach ((string setting, string json) in await store.ReadSettingsAsync(SettingPrefix, cancellationToken).ConfigureAwait(false))
+        {
+            if (Named(setting[SettingPrefix.Length..]) is not ConnectionRef connection)
+            {
+                unreadable++;
+                continue;
+            }
+
+            lock (_gate)
+            {
+                _kept[connection] = Parse(connection, json) ?? new KeptSignIn(connection, null, HasEntry: true, Owed: true, Needed: false);
+            }
+        }
+
+        return unreadable;
+    }
+
+    // --- as it is used (IConnectionTokens)
+
+    public async Task<ConnectionTokenRead> ReadAsync(ConnectionDefinition connection, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (SignInRules.WhyNot(connection) is not null)
+        {
+            return Nothing;
+        }
+
+        if (Kept(connection.Ref) is { HasEntry: true } kept && kept.Address != connection.Web!.Address.Text)
+        {
+            await ReviewAsync(connection.Ref, cancellationToken).ConfigureAwait(false);
+        }
+
+        (Live? live, string? problem) = await LiveAsync(connection, prompt, cancellationToken).ConfigureAwait(false);
+        if (live is not null && (live.Entry.Until <= time.GetUtcNow() || IsBeingRenewed(connection.Ref)))
+        {
+            problem = await RenewedAsync(connection, live, cancellationToken).ConfigureAwait(false);
+            live = problem is null ? Of(connection.Ref) : null;
+            problem ??= live is null ? ConnectionCodes.MustSignIn : null;
+        }
+
+        if (live is not null)
+        {
+            return new ConnectionTokenRead(new ConnectionToken(live.Entry.Access, live), null);
+        }
+
+        // The user's own press asks a server that wants a sign-in all the same: it may have changed its mind, and it says what it wants.
+        problem ??= IsNeeded(connection) ? ConnectionCodes.MustSignIn : null;
+        return problem == ConnectionCodes.MustSignIn && prompt == SecretPrompt.Allowed ? Nothing : new ConnectionTokenRead(null, problem);
+    }
+
+    private static ConnectionTokenRead Nothing { get; } = new(null, null);
+
+    public ConnectionToken? Here(ConnectionDefinition connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return StandingOf(connection).IsUsable && Of(connection.Ref) is Live live && !(live.Entry.Until <= time.GetUtcNow()) ? new ConnectionToken(live.Entry.Access, live) : null;
+    }
+
+    public async Task WorkedAsync(ConnectionDefinition connection, ConnectionToken? token)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (token?.Of is Live live)
+        {
+            live.IsProven = true;
+            return;
+        }
+
+        bool wasAsked;
+        lock (_gate)
+        {
+            // It goes without a sign-in, whatever it said before.
+            wasAsked = _heard.Remove(connection.Ref);
+        }
+
+        if (wasAsked)
+        {
+            Changed?.Invoke();
+        }
+
+        if (IsNeeded(connection))
+        {
+            await TryAloneAsync(() => Kept(connection.Ref) is { HasEntry: false, Needed: true } kept ? WriteAsync(kept with { Needed = false }) : Task.CompletedTask).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<string> RefusedAsync(ConnectionDefinition connection, ConnectionToken? token, bool isForbidden, SignInChallenge? challenge, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        Hear(connection, challenge);
+        if (SignInRules.WhyNot(connection) is not null)
+        {
+            Changed?.Invoke();
+            return NoConnectionTokens.Asked(challenge);
+        }
+
+        if (token?.Of is not Live sent)
+        {
+            string code = NoConnectionTokens.Asked(challenge);
+            if (code == ConnectionCodes.WantsSignIn)
+            {
+                await NeedAsync(connection, null).ConfigureAwait(false);
+            }
+
+            Changed?.Invoke();
+            return code;
+        }
+
+        if (isForbidden)
+        {
+            // It is known who asks: another access of the same kind changes nothing, so none is asked for (AC-22).
+            sent.IsProven = true;
+            Changed?.Invoke();
+            return challenge is { WantsMore: true } ? ConnectionCodes.WantsMoreAccess : ConnectionCodes.AccessRefused;
+        }
+
+        if (!ReferenceEquals(Of(connection.Ref), sent))
+        {
+            // It was renewed, replaced or deleted since this was sent: nothing is to be renewed for it (AC-18).
+            return Of(connection.Ref) is null ? ConnectionCodes.MustSignIn : ConnectionCodes.AccessRenewed;
+        }
+
+        if (!sent.IsProven || sent.Entry.Refresh is null)
+        {
+            await NeedAsync(connection, sent).ConfigureAwait(false);
+            return ConnectionCodes.MustSignIn;
+        }
+
+        return await RenewedAsync(connection, sent, cancellationToken).ConfigureAwait(false) ?? ConnectionCodes.AccessRenewed;
+    }
+
+    /// <summary>What the server asks for is remembered while Saffron runs. That it wants more than was allowed stays so until the user signs in again (AC-22).</summary>
+    private void Hear(ConnectionDefinition connection, SignInChallenge? challenge)
+    {
+        if (challenge is null || connection.Web is not ConnectionWeb site)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (challenge.WantsMore || !(_heard.TryGetValue(connection.Ref, out (string Address, SignInChallenge Challenge) before) && before.Address == site.Address.Text && before.Challenge.WantsMore))
+            {
+                _heard[connection.Ref] = (site.Address.Text, challenge);
+            }
+        }
+    }
+
+    /// <summary>The entry that may be sent for <paramref name="connection"/>, from the keychain when it isn't here yet.</summary>
+    private async Task<(Live? Live, string? Problem)> LiveAsync(ConnectionDefinition connection, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        KeptSignIn? kept;
+        lock (_gate)
+        {
+            kept = _kept.GetValueOrDefault(connection.Ref);
+            if (kept is not { HasEntry: true, Owed: false } || kept.Address != connection.Web!.Address.Text)
+            {
+                return (null, null);
+            }
+
+            if (_live.TryGetValue(connection.Ref, out Live? here))
+            {
+                return kept.Needed && !here.IsOnlyHere ? (null, null) : (here, null);
+            }
+
+            if (kept.Needed)
+            {
+                return (null, null);
+            }
+        }
+
+        SecretReadResult read = await secrets.GetAsync(KeyOf(connection.Ref), prompt, cancellationToken).ConfigureAwait(false);
+        if (read is SecretUnavailable)
+        {
+            return (null, ConnectionCodes.AccessNotRead);
+        }
+
+        if (read is not SecretFound { Value: SecretText text } || SignInEntry.Read(text) is not SignInEntry entry || entry.Address != kept.Address || entry.Issuer != kept.Issuer)
+        {
+            // Someone deleted it in the keychain, or it is of a sign-in that was cut short.
+            await TryAloneAsync(() => ReferenceEquals(Kept(connection.Ref), kept) ? WriteAsync(kept with { Needed = true }) : Task.CompletedTask).ConfigureAwait(false);
+            return (null, null);
+        }
+
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_kept.GetValueOrDefault(connection.Ref), kept))
+            {
+                // Signed out, or in again, while the keychain was asked.
+                return (_live.GetValueOrDefault(connection.Ref), null);
+            }
+
+            if (!_live.TryGetValue(connection.Ref, out Live? live))
+            {
+                _live[connection.Ref] = live = new Live(entry) { IsProven = true };
+            }
+
+            return (live, null);
+        }
+    }
+
+    private Live? Of(ConnectionRef connection)
+    {
+        lock (_gate)
+        {
+            return _live.GetValueOrDefault(connection);
+        }
+    }
+
+    private KeptSignIn? Kept(ConnectionRef connection)
+    {
+        lock (_gate)
+        {
+            return _kept.GetValueOrDefault(connection);
+        }
+    }
+
+    /// <summary>The server refused the access already, so another request with it would only be refused too.</summary>
+    private bool IsBeingRenewed(ConnectionRef connection)
+    {
+        lock (_gate)
+        {
+            return _renewals.ContainsKey(connection);
+        }
+    }
+
+    private bool IsNeeded(ConnectionDefinition connection) => Kept(connection.Ref) is { Needed: true } kept && kept.Address == connection.Web!.Address.Text;
+
+    /// <summary>The user has to sign in: <paramref name="sent"/> is no good, or there is none. Only while that is still so.</summary>
+    private Task<bool> NeedAsync(ConnectionDefinition connection, Live? sent) => TryAloneAsync(async () =>
+    {
+        KeptSignIn? kept = Kept(connection.Ref);
+        string address = connection.Web!.Address.Text;
+        if (!ReferenceEquals(Of(connection.Ref), sent) || (kept is not null && (kept.Owed || (kept.HasEntry && kept.Address != address))))
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _live.Remove(connection.Ref);
+        }
+
+        if (kept is not { Needed: true } || kept.Address != address)
+        {
+            await WriteAsync((kept ?? new KeptSignIn(connection.Ref, address, HasEntry: false, Owed: false, Needed: true)) with { Address = address, Needed = true }).ConfigureAwait(false);
+        }
+    });
+
+    // --- renewal (AC-18)
+
+    /// <summary>Waits for the one renewal of <paramref name="live"/>, which whoever stops waiting doesn't stop.</summary>
+    /// <returns>Null when there is a new access; else what to say of the request.</returns>
+    private async Task<string?> RenewedAsync(ConnectionDefinition connection, Live live, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task<string?> renewal;
+            bool isIts;
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_live.GetValueOrDefault(connection.Ref), live))
+                {
+                    return _live.ContainsKey(connection.Ref) ? null : ConnectionCodes.MustSignIn;
+                }
+
+                if (!_renewals.TryGetValue(connection.Ref, out (Live Of, Task<string?> Task) under))
+                {
+                    under = (live, Task.Run(() => RenewAsync(connection, live), CancellationToken.None));
+                    _renewals[connection.Ref] = under;
+                }
+
+                (isIts, renewal) = (ReferenceEquals(under.Of, live), under.Task);
+            }
+
+            string? problem = await renewal.WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (isIts)
+            {
+                return problem;
+            }
+        }
+    }
+
+    private async Task<string?> RenewAsync(ConnectionDefinition connection, Live live)
+    {
+        string? problem;
+        try
+        {
+            problem = await AskAnewAsync(connection, live).ConfigureAwait(false);
+        }
+        catch (Exception) when (Forgotten())
+        {
+            throw;
+        }
+
+        Forgotten();
+        Renewed(logger, problem ?? "done");
+        Changed?.Invoke();
+        return problem;
+
+        bool Forgotten()
+        {
+            lock (_gate)
+            {
+                _renewals.Remove(connection.Ref);
+            }
+
+            return false;
+        }
+    }
+
+    private async Task<string?> AskAnewAsync(ConnectionDefinition connection, Live live)
+    {
+        if (!await StandsAsync(connection.Ref, live.Entry.Address).ConfigureAwait(false))
+        {
+            // A project's file that isn't what was accepted withholds the access: it isn't renewed either (AC-21).
+            return ConnectionCodes.AccessNotRenewed;
+        }
+
+        SignInTokens tokens;
+        using (CancellationTokenSource limit = new(ConnectionLimits.SignInAnswer, time))
+        {
+            try
+            {
+                tokens = await web.RenewAsync(live.Entry, connection.Ref.IsUsers, limit.Token).ConfigureAwait(false);
+            }
+            catch (SignInException refused) when (refused.IsLasting)
+            {
+                await NeedAsync(connection, live).ConfigureAwait(false);
+                return Of(connection.Ref) is null ? ConnectionCodes.MustSignIn : null;
+            }
+            catch (Exception fault) when (fault is SignInException or OperationCanceledException)
+            {
+                return ConnectionCodes.AccessNotRenewed;
+            }
+        }
+
+        bool stands = await StandsAsync(connection.Ref, live.Entry.Address).ConfigureAwait(false);
+        SignInEntry entry = live.Entry.With(tokens, time.GetUtcNow());
+        return await AloneAsync(async () =>
+        {
+            if (!stands || !ReferenceEquals(Of(connection.Ref), live) || Kept(connection.Ref) is not { Owed: false } kept)
+            {
+                // What it was for is gone, and what it gave is nobody's.
+                if (Of(connection.Ref) is null)
+                {
+                    Withdraw(entry, connection.Ref, isTold: false);
+                }
+
+                return !stands ? ConnectionCodes.AccessNotRenewed : Of(connection.Ref) is null ? ConnectionCodes.MustSignIn : null;
+            }
+
+            // In the keychain before it is used: some services take the old refresh token once, and never again.
+            SecretStoreProblem problem = await secrets.SetAsync(KeyOf(connection.Ref), entry.ToText(), LabelOf(connection.Ref, kept.ProjectName), SecretPrompt.Never, CancellationToken.None).ConfigureAwait(false);
+            bool isKept = problem == SecretStoreProblem.None;
+            lock (_gate)
+            {
+                _live[connection.Ref] = new Live(entry) { IsOnlyHere = !isKept };
+            }
+
+            if (kept.Needed == isKept)
+            {
+                // What the keychain has is used up, so after this run the user signs in again.
+                await TryAsync(() => WriteAsync(kept with { Needed = !isKept })).ConfigureAwait(false);
+            }
+
+            return null;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>The connection is still there, counts, and is at <paramref name="address"/>.</summary>
+    private async Task<bool> StandsAsync(ConnectionRef connection, string address) =>
+        (await current(connection, CancellationToken.None).ConfigureAwait(false)).Now is ConnectionDefinition now && SignInRules.WhyNot(now) is null && now.Web!.Address.Text == address;
+
+    // --- the user's doing
+
+    /// <summary>How <paramref name="connection"/>'s sign-in stands. Asks neither the keychain nor anybody.</summary>
+    public SignInStanding StandingOf(ConnectionDefinition connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        string? address = connection.Web?.Address.Text;
+        lock (_gate)
+        {
+            KeptSignIn? kept = _kept.GetValueOrDefault(connection.Ref);
+            Live? live = _live.GetValueOrDefault(connection.Ref);
+            (string Address, SignInChallenge Challenge)? heard = _heard.TryGetValue(connection.Ref, out (string Address, SignInChallenge Challenge) said) && said.Address == address ? said : null;
+            bool isUsable = kept is { HasEntry: true, Owed: false } && kept.Address == address && (!kept.Needed || live is { IsOnlyHere: true });
+            return new SignInStanding(kept, isUsable, isUsable && live is { IsOnlyHere: true }, heard?.Challenge, _notices.GetValueOrDefault(connection.Ref));
+        }
+    }
+
+    /// <summary>What the user has allowed so far, to show what a sign-in would add; nothing when it can't be read or was for another address.</summary>
+    public async Task<IReadOnlyList<string>> GrantedAsync(ConnectionDefinition connection, CancellationToken cancellationToken) =>
+        await EntryOfAsync(connection.Ref, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false) is SignInEntry entry && entry.Address == connection.Web?.Address.Text ? entry.Scopes : [];
+
+    /// <summary>Keeps what the user just signed in to, in place of what was there (AC-21). When the keychain doesn't take it, what was there stays as it was.</summary>
+    /// <exception cref="StoreWriteException">The database doesn't take it: then the same holds.</exception>
+    public async Task<SecretStoreProblem> KeepAsync(ConnectionRef connection, SignInEntry entry, string? projectName, CancellationToken cancellationToken)
+    {
+        SignInEntry? before = await EntryOfAsync(connection, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
+        return await AloneAsync(async () =>
+        {
+            KeptSignIn? kept = Kept(connection);
+            KeptSignIn next = new(connection, entry.Address, HasEntry: true, Owed: false, Needed: true) { Issuer = entry.Issuer, Since = entry.Since, LastIssuer = entry.Issuer, Client = kept?.Client, ProjectName = projectName };
+            if (kept is not { HasEntry: true })
+            {
+                // On the list before it is in the keychain, so there is none that Saffron doesn't know of.
+                await WriteAsync(next).ConfigureAwait(false);
+            }
+
+            SecretStoreProblem problem = await secrets.SetAsync(KeyOf(connection), entry.ToText(), LabelOf(connection, projectName), SecretPrompt.Allowed, CancellationToken.None).ConfigureAwait(false);
+            if (problem != SecretStoreProblem.None)
+            {
+                await TryAsync(() => TakeBackAsync(connection, kept, next, problem)).ConfigureAwait(false);
+                return problem;
+            }
+
+            // The keychain has it. When the database doesn't say so, it is used until Saffron ends.
+            await TryAsync(() => WriteAsync(next with { Needed = false })).ConfigureAwait(false);
+            lock (_gate)
+            {
+                _live[connection] = new Live(entry) { IsOnlyHere = _kept.GetValueOrDefault(connection)?.Needed != false };
+                _heard.Remove(connection);
+                _notices.Remove(connection);
+            }
+
+            if (before is { Client.IsOwn: true })
+            {
+                Withdraw(before, connection, isTold: true);
+            }
+
+            return problem;
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The keychain didn't take a new entry. One that only failed may have it all the same.</summary>
+    private async Task TakeBackAsync(ConnectionRef connection, KeptSignIn? before, KeptSignIn next, SecretStoreProblem problem)
+    {
+        if (before is { HasEntry: true })
+        {
+            return;
+        }
+
+        bool isGone = problem != SecretStoreProblem.Failed || await secrets.DeleteAsync(KeyOf(connection), SecretPrompt.Never, CancellationToken.None).ConfigureAwait(false) == SecretStoreProblem.None;
+        await (!isGone ? WriteAsync(next with { Owed = true }) : before is null ? DropAsync(connection) : WriteAsync(before)).ConfigureAwait(false);
+    }
+
+    /// <summary>Withdraws what was given for a sign-in that ended after all, and was never kept.</summary>
+    public void Discard(SignInEntry entry, ConnectionRef connection) => Withdraw(entry, connection, isTold: false);
+
+    /// <summary>The user's own id at a service (AC-8, AC-24); null to have none.</summary>
+    public Task SetClientIdAsync(ConnectionRef connection, SignInClientId? client, CancellationToken cancellationToken) => AloneAsync(async () =>
+    {
+        await WriteAsync((Kept(connection) ?? new KeptSignIn(connection, null, HasEntry: false, Owed: false, Needed: false)) with { Client = client }).ConfigureAwait(false);
+        return true;
+    }, cancellationToken);
+
+    /// <summary>The user signs out. From the first moment nothing uses the access; then the keychain lets it go, and last the service is told.</summary>
+    public Task<SecretStoreProblem> SignOutAsync(ConnectionRef connection, CancellationToken cancellationToken) =>
+        DeleteAsync(connection, SecretPrompt.Allowed, kept => kept with { HasEntry = false, Owed = false, Needed = true, Issuer = null, Since = null }, cancellationToken);
+
+    /// <summary>The connection is gone, and with it all that is kept of its sign-in.</summary>
+    public Task<SecretStoreProblem> ForgetAsync(ConnectionRef connection, SecretPrompt prompt = SecretPrompt.Allowed) => DeleteAsync(connection, prompt, _ => null, CancellationToken.None);
+
+    /// <summary>
+    /// Deletes the access to an address that is no longer the connection's (AC-21), whoever changed it, and says so. A file with a mistake, a project's the user hasn't
+    /// answered about, or one that hasn't the connection, says nothing.
+    /// </summary>
+    public async Task ReviewAsync(ConnectionRef connection, CancellationToken cancellationToken)
+    {
+        if (Kept(connection) is not { HasEntry: true, Owed: false } kept)
+        {
+            return;
+        }
+
+        if (await current(connection, cancellationToken).ConfigureAwait(false) is { Now: ConnectionDefinition now } && now.Web?.Address.Text != kept.Address)
+        {
+            await MovedAsync(connection, kept).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The user accepted a project's file, with <paramref name="connections"/>: an access to another address goes, and all of a connection it hasn't.</summary>
+    /// <returns>Why the keychain has one still.</returns>
+    public async Task<SecretStoreProblem> AcceptedAsync(string projectId, IReadOnlyList<ConnectionDefinition> connections)
+    {
+        SecretStoreProblem left = SecretStoreProblem.None;
+        foreach (KeptSignIn kept in All.Where(kept => kept.Connection.ProjectId == projectId))
+        {
+            ConnectionDefinition? now = connections.FirstOrDefault(each => each.Ref == kept.Connection);
+            SecretStoreProblem problem = now is null ? await ForgetAsync(kept.Connection).ConfigureAwait(false)
+                : kept.HasEntry && now.Web?.Address.Text != kept.Address ? await MovedAsync(kept.Connection, kept).ConfigureAwait(false)
+                : SecretStoreProblem.None;
+            left = left == SecretStoreProblem.None ? problem : left;
+        }
+
+        return left;
+    }
+
+    private async Task<SecretStoreProblem> MovedAsync(ConnectionRef connection, KeptSignIn of)
+    {
+        try
+        {
+            return await DeleteAsync(
+                connection, SecretPrompt.Never, kept => kept with { HasEntry = false, Owed = false, Needed = false, Address = null, Issuer = null, Since = null }, CancellationToken.None, only: of, addressChanged: true).ConfigureAwait(false);
+        }
+        catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
+        {
+            // It is sent nowhere all the same: the entry says which address it is for.
+            return SecretStoreProblem.None;
+        }
+    }
+
+    /// <param name="after">The row once the entry is gone; null for none.</param>
+    /// <param name="only">Null, or the row this was decided on: nothing is done to another.</param>
+    private async Task<SecretStoreProblem> DeleteAsync(
+        ConnectionRef connection, SecretPrompt prompt, Func<KeptSignIn, KeptSignIn?> after, CancellationToken cancellationToken, KeptSignIn? only = null, bool addressChanged = false)
+    {
+        SignInEntry? entry = await EntryOfAsync(connection, prompt, cancellationToken).ConfigureAwait(false);
+        SecretStoreProblem problem = await AloneAsync(async () =>
+        {
+            if (Kept(connection) is not KeptSignIn kept || (only is not null && !ReferenceEquals(kept, only)))
+            {
+                return SecretStoreProblem.None;
+            }
+
+            // The one that is there by now: a renewal can have put another since the keychain was asked.
+            entry = Of(connection)?.Entry ?? entry;
+            lock (_gate)
+            {
+                _live.Remove(connection);
+                _heard.Remove(connection);
+                _notices.Remove(connection);
+            }
+
+            if (kept.HasEntry || kept.Owed)
+            {
+                await WriteAsync(kept with { Owed = true }).ConfigureAwait(false);
+                if (addressChanged)
+                {
+                    Note(connection, notice => notice with { AddressChanged = true });
+                }
+
+                SecretStoreProblem refused = await secrets.DeleteAsync(KeyOf(connection), prompt, CancellationToken.None).ConfigureAwait(false);
+                if (entry is not null)
+                {
+                    Withdraw(entry, connection, isTold: true);
+                }
+
+                if (refused != SecretStoreProblem.None)
+                {
+                    return refused;
+                }
+            }
+
+            await (after(kept) is KeptSignIn next ? WriteAsync(next) : DropAsync(connection)).ConfigureAwait(false);
+            return SecretStoreProblem.None;
+        }, cancellationToken).ConfigureAwait(false);
+        return problem;
+    }
+
+    /// <summary>The entry as it is, whatever its row says of its use; null when there is none that can be read.</summary>
+    private async Task<SignInEntry?> EntryOfAsync(ConnectionRef connection, SecretPrompt prompt, CancellationToken cancellationToken)
+    {
+        if (Of(connection) is Live live)
+        {
+            return live.Entry;
+        }
+
+        return Kept(connection) is { HasEntry: true } && await secrets.GetAsync(KeyOf(connection), prompt, cancellationToken).ConfigureAwait(false) is SecretFound { Value: SecretText text } ? SignInEntry.Read(text) : null;
+    }
+
+    // --- withdrawing at the service (AC-21)
+
+    /// <summary>Tells the service, once, while nobody waits. Only what it doesn't confirm is said.</summary>
+    private void Withdraw(SignInEntry entry, ConnectionRef connection, bool isTold)
+    {
+        Task withdrawal = Task.Run(async () =>
+        {
+            bool isDone;
+            using (CancellationTokenSource limit = new(ConnectionLimits.SignInAnswer, time))
+            {
+                try
+                {
+                    isDone = await web.RevokeAsync(entry, connection.IsUsers, limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (failure is SignInException or OperationCanceledException)
+                {
+                    isDone = false;
+                }
+            }
+
+            Withdrawn(logger, isDone);
+            if (!isDone && isTold)
+            {
+                Note(connection, notice => notice with { MayCountAt = entry.Issuer });
+            }
+        });
+        lock (_gate)
+        {
+            _loose.Add(withdrawal);
+        }
+
+        _ = withdrawal.ContinueWith(
+            done =>
+            {
+                lock (_gate)
+                {
+                    _loose.Remove(done);
+                }
+            },
+            CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void Note(ConnectionRef connection, Func<SignInNotice, SignInNotice> with)
+    {
+        lock (_gate)
+        {
+            _notices[connection] = with(_notices.GetValueOrDefault(connection) ?? new SignInNotice(AddressChanged: false, MayCountAt: null));
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>For tests: whatever goes on by itself has ended.</summary>
+    internal async Task SettledAsync()
+    {
+        while (true)
+        {
+            Task[] loose;
+            lock (_gate)
+            {
+                loose = [.. _loose, .. _renewals.Values.Select(each => each.Task)];
+            }
+
+            if (loose.Length == 0)
+            {
+                return;
+            }
+
+            await Task.WhenAll(loose).ConfigureAwait(false);
+        }
+    }
+
+    // --- the rows
+
+    private static string LabelOf(ConnectionRef connection, string? projectName) => $"Sign-in of the connection {ConnectionWords.Named(connection.Id, projectName is null ? null : HiddenCharacters.Replace(projectName))}";
+
+    /// <summary>What <see cref="IdOf"/> made <paramref name="id"/> of; null when it made no such thing.</summary>
+    private static ConnectionRef? Named(string id)
+    {
+        int last = id.LastIndexOf('/');
+        if (last <= 0 || !ConnectionToolNames.IsId(id[(last + 1)..]))
+        {
+            return null;
+        }
+
+        try
+        {
+            return ConnectionScope.Read(id[..last], id[(last + 1)..]);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    private async Task DropAsync(ConnectionRef connection)
+    {
+        await store.WriteAsync(new WriteCommand([new SetSetting(SettingPrefix + IdOf(connection), null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _kept.Remove(connection);
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>What the store refuses is not so here either.</summary>
+    private async Task WriteAsync(KeptSignIn kept)
+    {
+        Row row = new(kept.Address, kept.HasEntry, kept.Owed, kept.Needed, kept.Issuer, kept.Since, kept.LastIssuer, kept.Client?.Id, kept.Client?.Address, kept.Client?.Issuer, kept.ProjectName);
+        await store.WriteAsync(
+            new WriteCommand([new SetSetting(SettingPrefix + IdOf(kept.Connection), JsonSerializer.Serialize(row, SignInRowJson.Default.Row), time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _kept[kept.Connection] = kept;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private static KeptSignIn? Parse(ConnectionRef connection, string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(json, SignInRowJson.Default.Row) is Row row
+                ? new KeptSignIn(connection, row.Address, row.HasEntry, row.Owed, row.Needed)
+                {
+                    Issuer = row.Issuer,
+                    Since = row.Since,
+                    LastIssuer = row.LastIssuer,
+                    Client = row is { ClientId: string id, ClientAddress: string address, ClientIssuer: string issuer } ? new SignInClientId(id, address, issuer) : null,
+                    ProjectName = row.Project,
+                }
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<T> AloneAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken = default)
+    {
+        await _one.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await work().ConfigureAwait(false);
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    /// <summary>What a turn finds out is put down when it can be. When the database doesn't take it, the next answer says it again.</summary>
+    private Task<bool> TryAloneAsync(Func<Task> work) => AloneAsync(async () =>
+    {
+        await TryAsync(work).ConfigureAwait(false);
+        return true;
+    });
+
+    private static async Task TryAsync(Func<Task> write)
+    {
+        try
+        {
+            await write().ConfigureAwait(false);
+        }
+        catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
+        {
+            // As said.
+        }
+    }
+
+    internal sealed record Row(
+        string? Address, bool HasEntry, bool Owed, bool Needed, string? Issuer, DateTimeOffset? Since, string? LastIssuer, string? ClientId, string? ClientAddress, string? ClientIssuer, string? Project)
+    {
+        public override string ToString() => nameof(Row);
+    }
+
+    [LoggerMessage(EventId = 9045, Level = LogLevel.Information, Message = "A sign-in was renewed: {Outcome}")]
+    private static partial void Renewed(ILogger logger, string outcome);
+
+    [LoggerMessage(EventId = 9046, Level = LogLevel.Information, Message = "A sign-in was withdrawn at its service: {IsDone}")]
+    private static partial void Withdrawn(ILogger logger, bool isDone);
+}
+
+[JsonSerializable(typeof(SignIns.Row))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+internal sealed partial class SignInRowJson : JsonSerializerContext;

@@ -15,7 +15,7 @@ namespace Saffron.Core.Connections;
 /// </summary>
 internal sealed partial class ConnectionSettingsService(
     ConnectionStates states, ConnectionChanges changes, ConnectionsStore definitions, ConnectionFiles files, ProjectConnections projectFiles, ProjectService projects, IConnectionServers servers,
-    ConnectionValues values, SeenConnectionTools tools, ConnectionClearing clearing, EngineLifecycle lifecycle) : IConnectionSettings
+    ConnectionValues values, SignIns signIns, SeenConnectionTools tools, ConnectionClearing clearing, EngineLifecycle lifecycle) : IConnectionSettings
 {
     public IAsyncEnumerable<ConnectionsState> ObserveAsync(CancellationToken cancellationToken) => states.ObserveAsync(cancellationToken);
 
@@ -66,6 +66,13 @@ internal sealed partial class ConnectionSettingsService(
             if (!await ConnectionChanges.SavedAsync(() => clearing.ForgetAgentsAsync(connection)).ConfigureAwait(false) || !await ConnectionChanges.SavedAsync(() => clearing.ForgetToolsAsync(each => each == connection)).ConfigureAwait(false))
             {
                 return ConnectionChanges.NotSaved() with { Reason = "Saffron couldn't write its own database, so the connection wasn't added." };
+            }
+
+            SecretStoreProblem left = SecretStoreProblem.None;
+            if (!await ConnectionChanges.SavedAsync(async () => (left = await clearing.ForgetSignInsAsync(each => each == connection).ConfigureAwait(false)) == SecretStoreProblem.None).ConfigureAwait(false))
+            {
+                return left == SecretStoreProblem.None ? ConnectionChanges.NotSaved() with { Reason = "Saffron couldn't write its own database, so the connection wasn't added." }
+                    : new ConnectionChange(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete the sign-in of an earlier connection with this name, so nothing was added.", left);
             }
 
             ConnectionChange written = await KeepThenWriteAsync(meant, values, going => WriteAsync(version, meant.Id, meant, going), cancellationToken).ConfigureAwait(false);
@@ -238,6 +245,12 @@ internal sealed partial class ConnectionSettingsService(
         if (written.IsDone)
         {
             servers.ValuesChanged(now.Ref);
+            if (now.Web is not null)
+            {
+                await clearing.EndSignInAsync(each => each == now.Ref).ConfigureAwait(false);
+                await signIns.ReviewAsync(now.Ref, CancellationToken.None).ConfigureAwait(false);
+            }
+
             return await WithAgentsAsync(written, now, meant).ConfigureAwait(false);
         }
 

@@ -94,6 +94,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
 
         // Feature 0036, AC-14: the pull request's link opens through GTK's URI launcher, parented to this window. A fixture has none.
         _services.GetService<Saffron.Platform.Linux.Links.Gtk4LinkOpener>()?.Attach(window, page.Dispatcher);
+        _services.GetService<Saffron.Platform.Linux.Links.Gtk4SignInPageOpener>()?.Attach(window, page.Dispatcher);
         _services.GetRequiredService<Saffron.Platform.Linux.Links.Gtk4FileOpener>().Attach(window, page.Dispatcher);
         _services.GetRequiredService<Saffron.Platform.Linux.Links.Gtk4ReplyLinkOpener>().Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);

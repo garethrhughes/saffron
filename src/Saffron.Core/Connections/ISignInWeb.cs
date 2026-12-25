@@ -89,6 +89,9 @@ public interface IConnectionTokens
     /// <param name="prompt"><see cref="SecretPrompt.Allowed"/> while the user's own press is being answered: then a server that wants a sign-in is asked all the same.</param>
     Task<ConnectionTokenRead> ReadAsync(ConnectionDefinition connection, Secrets.SecretPrompt prompt, CancellationToken cancellationToken);
 
+    /// <summary>The token that is here and hasn't run out. Reads, renews and asks nothing.</summary>
+    ConnectionToken? Here(ConnectionDefinition connection);
+
     /// <summary>The server took a request with <paramref name="token"/>, or with none.</summary>
     Task WorkedAsync(ConnectionDefinition connection, ConnectionToken? token);
 
@@ -105,6 +108,8 @@ public interface IConnectionTokens
 public sealed class NoConnectionTokens : IConnectionTokens
 {
     public Task<ConnectionTokenRead> ReadAsync(ConnectionDefinition connection, Secrets.SecretPrompt prompt, CancellationToken cancellationToken) => Task.FromResult(new ConnectionTokenRead(null, null));
+
+    public ConnectionToken? Here(ConnectionDefinition connection) => null;
 
     public Task WorkedAsync(ConnectionDefinition connection, ConnectionToken? token) => Task.CompletedTask;
 
@@ -128,4 +133,10 @@ internal sealed class UnavailableSignInWeb : ISignInWeb
     public Task<SignInTokens> RenewAsync(SignInEntry entry, bool isUsersOwn, CancellationToken cancellationToken) => throw new SignInException(SignInCodes.NotReached, isLasting: false);
 
     public Task<bool> RevokeAsync(SignInEntry entry, bool isUsersOwn, CancellationToken cancellationToken) => Task.FromResult(false);
+}
+
+/// <summary>Where no browser can be opened.</summary>
+public sealed class NoSignInPages : ISignInPageOpener
+{
+    public Task<bool> OpenAsync(SecretText address, CancellationToken cancellationToken) => Task.FromResult(false);
 }

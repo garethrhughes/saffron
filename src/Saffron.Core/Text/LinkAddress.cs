@@ -30,10 +30,13 @@ public static class LinkAddress
     private const string Encoded = "\"<>`{}|^'[]";
 
     /// <summary>The link to <paramref name="written"/>, its entities and escapes already decoded; null when it may not be opened.</summary>
-    public static TextLink? Read(string written, string? title = null)
+    public static TextLink? Read(string written, string? title = null) => Read(written, title, MostLength);
+
+    /// <param name="mostLength">In place of <see cref="MostLength"/>, for an address that isn't a reply's.</param>
+    public static TextLink? Read(string written, string? title, int mostLength)
     {
         ArgumentNullException.ThrowIfNull(written);
-        if (written.Length is 0 or > MostLength || !IsAllVisible(written) || SchemeOf(written) is not { } scheme)
+        if (written.Length == 0 || written.Length > mostLength || !IsAllVisible(written) || SchemeOf(written) is not { } scheme)
         {
             return null;
         }
@@ -50,7 +53,7 @@ public static class LinkAddress
 
         // A second line, which no known input reaches: what was built from checked parts must be read by .NET as the same host with
         // no user name, or the rule above has a hole.
-        return address.Length <= MostLength && Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.UserInfo.Length == 0 && uri.IdnHost == host.Trim('[', ']')
+        return address.Length <= mostLength && Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) && uri.UserInfo.Length == 0 && uri.IdnHost == host.Trim('[', ']')
             ? new TextLink(address, host, readable == host ? null : readable, title)
             {
                 Port = port.Length == 0 ? null : int.Parse(port.AsSpan(1), CultureInfo.InvariantCulture),

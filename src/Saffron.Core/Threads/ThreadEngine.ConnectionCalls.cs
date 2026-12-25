@@ -360,12 +360,13 @@ internal sealed partial class ThreadEngine
 
     /// <summary>The server did answer, with an error of its own. Of any other code nobody can say that nothing was done.</summary>
     private static bool IsAnswer(string code) =>
-        code is ConnectionCodes.InputRefused or ConnectionCodes.ServerError or ConnectionCodes.WantsKey or ConnectionCodes.WantsSignIn or ConnectionCodes.KeyRefused;
+        code is ConnectionCodes.InputRefused or ConnectionCodes.ServerError or ConnectionCodes.WantsKey or ConnectionCodes.WantsSignIn or ConnectionCodes.KeyRefused
+            or ConnectionCodes.MustSignIn or ConnectionCodes.AccessRenewed or ConnectionCodes.AccessNotRenewed or ConnectionCodes.WantsMoreAccess or ConnectionCodes.AccessRefused;
 
     private static string NotSentText(string code)
     {
         string sentence = ConnectionCodes.Sentence(code);
-        return sentence.EndsWith("sent.", StringComparison.Ordinal) ? sentence : sentence + " Nothing was sent.";
+        return sentence.EndsWith("sent.", StringComparison.Ordinal) || sentence.EndsWith("Nothing was done.", StringComparison.Ordinal) ? sentence : sentence + " Nothing was sent.";
     }
 
     /// <summary>What the row of a call that was sent and never answered says. A code can be of a server that ended for a reason of its own.</summary>

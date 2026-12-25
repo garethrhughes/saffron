@@ -11,7 +11,7 @@ namespace Saffron.Core.Connections;
 
 /// <summary>The user's answer about a project's connections file, and its end: that they stop using it, or remove the project (feature 0040, stream C).</summary>
 internal sealed class ProjectConnectionAnswers(
-    ConnectionChanges changes, ProjectConnections projectFiles, ProjectService projects, IGitTool git, IConnectionServers servers, ConnectionValues values, SeenConnectionTools tools,
+    ConnectionChanges changes, ProjectConnections projectFiles, ProjectService projects, IGitTool git, IConnectionServers servers, ConnectionValues values, SignIns signIns, SeenConnectionTools tools,
     ConnectionClearing clearing, EngineLifecycle lifecycle) : IProjectConnections
 {
     public Task<ConnectionChange> AcceptAsync(string projectId, string digest, CancellationToken cancellationToken)
@@ -47,8 +47,13 @@ internal sealed class ProjectConnectionAnswers(
                 : [];
             await AnswerAsync(projectId, standing, [projectFiles.Accepting(projectId, file, standing), .. others.Select(another => new ForgetConnectionAllowances(another))], cancellationToken).ConfigureAwait(false);
 
+            await clearing.EndSignInAsync(others.Contains).ConfigureAwait(false);
+            SecretStoreProblem left = await signIns.AcceptedAsync(projectId, file.Proposed.Connections).ConfigureAwait(false);
+
             // The store has let go of them already; this takes them from the threads that are open, which say so.
-            return others.Length == 0 || await clearing.ForgetToolsAsync(others.Contains).ConfigureAwait(false) ? ConnectionChange.Done : ConnectionChanges.NotSaved();
+            return others.Length == 0 || await clearing.ForgetToolsAsync(others.Contains).ConfigureAwait(false)
+                ? left == SecretStoreProblem.None ? ConnectionChange.Done : ConnectionSignInService.NotDeleted(left)
+                : ConnectionChanges.NotSaved();
         }, cancellationToken);
     }
 
@@ -107,6 +112,7 @@ internal sealed class ProjectConnectionAnswers(
     /// <summary>Ends each server of the project's, whatever runs in it. None starts meanwhile: nothing of the file counts any more.</summary>
     private async Task EndServersOfAsync(string projectId)
     {
+        await clearing.EndSignInAsync(each => each.ProjectId == projectId).ConfigureAwait(false);
         foreach (ConnectionRef connection in servers.Statuses.Select(status => status.Definition.Ref).Where(connection => connection.ProjectId == projectId).ToList())
         {
             await servers.EndAsync(connection, forget: true, CancellationToken.None).ConfigureAwait(false);
@@ -151,11 +157,13 @@ internal sealed class ProjectConnectionAnswers(
         {
             await projectFiles.WriteAsync(() => Task.CompletedTask).ConfigureAwait(false);
             await clearing.ForgetToolsAsync(each => each.ProjectId == projectId).ConfigureAwait(false);
+            SecretStoreProblem access = await clearing.ForgetSignInsAsync(each => each.ProjectId == projectId).ConfigureAwait(false);
             kept = await clearing.DeleteValuesAsync(each => each.ProjectId == projectId).ConfigureAwait(false);
+            kept = access == SecretStoreProblem.None ? kept : access;
         }
         catch (Exception refused) when (ConnectionChanges.IsNotSaved(refused))
         {
-            kept = values.All.Any(value => value.Connection.ProjectId == projectId) ? SecretStoreProblem.Failed : SecretStoreProblem.None;
+            kept = values.All.Any(value => value.Connection.ProjectId == projectId) || signIns.All.Any(each => each.HasEntry && each.Connection.ProjectId == projectId) ? SecretStoreProblem.Failed : SecretStoreProblem.None;
         }
 
         return kept == SecretStoreProblem.None ? RemoveProjectResult.Removed : RemoveProjectResult.RemovedValuesLeft;

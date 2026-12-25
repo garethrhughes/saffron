@@ -50,9 +50,10 @@ internal sealed class ReadingsOfConnections
 
     /// <summary>The same in every part. The records compare their lists by identity, and the engine makes new ones each time; what isn't a list is compared by the record itself.</summary>
     internal static bool IsSame(ConnectionsState one, ConnectionsState other) =>
-        one with { Groups = other.Groups, Leftovers = other.Leftovers, Projects = other.Projects } == other
+        one with { Groups = other.Groups, Leftovers = other.Leftovers, Projects = other.Projects, SignInsLeft = other.SignInsLeft } == other
         && one.Projects.SequenceEqual(other.Projects)
         && one.Leftovers.SequenceEqual(other.Leftovers)
+        && one.SignInsLeft.SequenceEqual(other.SignInsLeft)
         && AreSame(one.Groups, other.Groups, IsSame);
 
     private static bool IsSame(ConnectionGroup one, ConnectionGroup other) =>
@@ -83,13 +84,21 @@ internal sealed class ReadingsOfConnections
             Values = other.Values,
             FoldersToAllow = other.FoldersToAllow,
             AllowedFolders = other.AllowedFolders,
+            SignIn = other.SignIn,
         } == other
+        && IsSame(one.SignIn, other.SignIn)
         && one.Arguments.SequenceEqual(other.Arguments)
         && one.Tools.SequenceEqual(other.Tools)
         && one.Agents.SequenceEqual(other.Agents)
         && one.Values.SequenceEqual(other.Values)
         && one.FoldersToAllow.SequenceEqual(other.FoldersToAllow)
         && one.AllowedFolders.SequenceEqual(other.AllowedFolders);
+
+    private static bool IsSame(ConnectionSignInRow? one, ConnectionSignInRow? other) =>
+        one == other
+        || (one?.Attempt is { Question: { } asked } && other?.Attempt is { Question: { } now }
+            && one with { Attempt = one.Attempt with { Question = asked with { Scopes = now.Scopes } } } == other
+            && asked.Scopes.SequenceEqual(now.Scopes));
 
     private static bool AreSame<T>(IReadOnlyList<T> one, IReadOnlyList<T> other, Func<T, T, bool> same) =>
         one.Count == other.Count && one.Zip(other).All(pair => same(pair.First, pair.Second));

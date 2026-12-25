@@ -110,6 +110,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
+        services.AddSingleton<Saffron.Contracts.Connections.IConnectionSignIn>(world.SignIn);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);

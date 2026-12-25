@@ -19,7 +19,7 @@ namespace Saffron.Core.Connections;
 /// together anew each time one of them changes. Nothing is read, watched or asked while nobody looks, and no file, value or setting is changed here.
 /// </summary>
 internal sealed class ConnectionStates(
-    ConnectionFiles files, ProjectConnections projectFiles, ProjectService projects, IConnectionServers servers, ConnectionValues values, AgentFolders agents, string? homeDirectory, EngineLifecycle lifecycle)
+    ConnectionFiles files, ProjectConnections projectFiles, ProjectService projects, IConnectionServers servers, ConnectionValues values, AgentFolders agents, SignIns signIns, SignInAttempts attempts, string? homeDirectory, EngineLifecycle lifecycle)
 {
     private const string ShownPath = $"~/{AppIdentity.GlobalFolderName}/{ConnectionsFile.FileName}";
 
@@ -31,6 +31,9 @@ internal sealed class ConnectionStates(
 
     private event Action? Pulsed;
 
+    /// <summary>Set where the page is put together, as it needs this for its changes.</summary>
+    public ConnectionSignInService SignInRows { get; set; } = null!;
+
     public async IAsyncEnumerable<ConnectionsState> ObserveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
@@ -40,6 +43,8 @@ internal sealed class ConnectionStates(
         // Before the first read, so nothing changes unseen between the two.
         servers.Changed += Pulse;
         agents.Changed += Pulse;
+        signIns.Changed += Pulse;
+        attempts.Changed += Pulse;
         Pulsed += Pulse;
         ConnectionsFollower watch = files.Follow(Pulse);
         try
@@ -56,6 +61,8 @@ internal sealed class ConnectionStates(
         {
             watch.Dispose();
             Pulsed -= Pulse;
+            attempts.Changed -= Pulse;
+            signIns.Changed -= Pulse;
             agents.Changed -= Pulse;
             servers.Changed -= Pulse;
         }
@@ -109,6 +116,7 @@ internal sealed class ConnectionStates(
             looked.Keychain)
         {
             CanRun = servers.CanRun,
+            SignInsLeft = SignInRows.Left(connection => IsThere(connection, read), project => projects.Find(project)?.Name),
             Projects = [.. projects.All().Select(project => new ConnectionProject(project.Id, Drawn(project.Name)))],
         };
     }
@@ -183,7 +191,9 @@ internal sealed class ConnectionStates(
                 status = status with { Problem = null };
             }
 
-            rows.Add(WithProgram(Row(connection, status, shown), connection));
+            // Whoever changed the address, and wherever: the access to the one before goes as soon as it is seen (feature 0043, AC-21).
+            await signIns.ReviewAsync(connection.Ref, cancellationToken).ConfigureAwait(false);
+            rows.Add(WithProgram(Row(connection, status, shown), connection) with { SignIn = SignInRows.RowOf(connection) });
         }
 
         return rows;
@@ -195,6 +205,9 @@ internal sealed class ConnectionStates(
     /// </summary>
     private bool IsLeft(KeptConnectionValue value, ConnectionsRead read) =>
         value.Owed || (value.Connection.ProjectId is string project ? !IsInAccepted(project, value) : !read.Explains(value.Connection) && read.Find(value.Connection)?.ValueNames.Contains(value.Name, StringComparer.Ordinal) != true);
+
+    private bool IsThere(ConnectionRef connection, ConnectionsRead read) => connection.ProjectId is not string project ? read.Explains(connection) || read.Find(connection) is not null
+        : projects.Find(project) is not null && projectFiles.AcceptedOf(project) is AcceptedConnectionsFile accepted && projectFiles.Parse(accepted)?.Connections.Any(each => each.Id == connection.Id) == true;
 
     private bool IsInAccepted(string projectId, KeptConnectionValue value) =>
         projects.Find(projectId) is not null && projectFiles.AcceptedOf(projectId) is AcceptedConnectionsFile accepted

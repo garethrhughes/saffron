@@ -1,5 +1,6 @@
 using ModelContextProtocol.Client;
 using Saffron.Core.Connections;
+using Saffron.Core.Secrets;
 
 namespace Saffron.Mcp;
 
@@ -32,6 +33,10 @@ internal interface IServerSide : IDisposable
     /// <returns>The way to it, or why there is none.</returns>
     Task<(IServerTransport? Transport, string? Problem)> OpenAsync(IStart start, Action<string> end, CancellationToken stopping);
 
+    /// <summary>Done before a call, and before it is asked a last time whether that may be sent: what can take long and sends nothing of the call.</summary>
+    /// <returns>Null, or the code why the call can't be sent.</returns>
+    Task<string?> PrepareAsync(CancellationToken cancellationToken);
+
     /// <summary>Something was done with it: what it has started since is taken note of.</summary>
     void Remember();
 
@@ -43,6 +48,9 @@ internal interface IServerSide : IDisposable
 /// <summary>What an opening asks of the run it is for.</summary>
 internal interface IStart
 {
+    /// <summary>Whether the user just pressed for it.</summary>
+    SecretPrompt Prompt { get; }
+
     /// <summary>The connection's values, or why there are none. It can wait for the user.</summary>
     Task<ConnectionValuesRead> ValuesAsync();
 

@@ -71,6 +71,9 @@ public static class SignInCodes
 
     public const string NotSaved = "sign_in_not_saved";
 
+    /// <summary>The system's keychain didn't take the access.</summary>
+    public const string NotKept = "sign_in_not_kept";
+
     /// <summary>What to tell the user of <paramref name="code"/>.</summary>
     public static string Sentence(string code) => code switch
     {
@@ -99,6 +102,7 @@ public static class SignInCodes
         Cancelled => "The sign-in was cancelled.",
         Changed => "The connection changed while you signed in, so nothing was kept.",
         NotSaved => "Saffron couldn't write its own database, so you aren't signed in.",
+        NotKept => "The keychain didn't take the access, so you aren't signed in.",
         _ => "It didn't work.",
     };
 

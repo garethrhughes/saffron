@@ -165,6 +165,9 @@ public sealed record ConnectionsState(IReadOnlyList<ConnectionGroup> Groups, IRe
     /// <summary>False where Saffron can start no server on this system. Everything can be changed all the same, and no connection runs.</summary>
     public bool CanRun { get; init; } = true;
 
+    /// <summary>What is left of sign-ins of connections that are gone, or couldn't be deleted (feature 0043).</summary>
+    public IReadOnlyList<ConnectionSignInLeft> SignInsLeft { get; init; } = [];
+
     /// <summary>Every project there is, with a connections file or without: its agents can be given a connection.</summary>
     public IReadOnlyList<ConnectionProject> Projects { get; init; } = [];
 }
@@ -222,6 +225,9 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
 {
     /// <summary>For a web server, where it is; then <see cref="Command"/> is empty. Null for one Saffron runs.</summary>
     public ConnectionWebRow? Web { get; init; }
+
+    /// <summary>For a web server, how signing in to it stands (feature 0043); null for one Saffron runs.</summary>
+    public ConnectionSignInRow? SignIn { get; init; }
 
     /// <summary>Why it is in its state, as a sentence; null when there is nothing to say.</summary>
     public string? Problem { get; init; }
@@ -421,6 +427,9 @@ public enum ConnectionChangeOutcome
 
     /// <summary>The keychain could not delete a value (<see cref="ConnectionChange.Keychain"/>), which is still there and is listed.</summary>
     ValueNotDeleted,
+
+    /// <summary>Another sign-in is under way, and there is one at a time (<see cref="IConnectionSignIn"/>). Nothing was done.</summary>
+    SignInRunning,
 
     /// <summary>Saffron's own database could not be written, so it did not go on: <see cref="ConnectionChange.Reason"/> says what may have been done.</summary>
     NotSaved,
