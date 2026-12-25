@@ -50,6 +50,21 @@ public sealed class DialogPresenterTests
         dialogs.Current.ShouldBeNull();
     }
 
+    /// <summary>A press that began in time on one button says nothing of a press of another that was made too soon.</summary>
+    [Fact]
+    public void A_press_begun_on_one_button_does_not_vouch_for_another()
+    {
+        DialogPresenter dialogs = new(_keyboard, _time);
+        _ = dialogs.ShowAsync(ThreeButtons());
+        _time.Advance(CardPointerGuard.Length);
+        dialogs.PressBegan(1, isPointer: true).ShouldBeTrue();
+        _keyboard.PressAge = CardPointerGuard.Length;
+
+        dialogs.Press(2).ShouldBeFalse();
+
+        dialogs.Current.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task Escape_answers_cancel_and_stops_listening()
     {

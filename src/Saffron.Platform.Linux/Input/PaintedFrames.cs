@@ -9,6 +9,7 @@ public sealed class PaintedFrames
     private readonly List<Action> _next = [];
     private readonly List<Action> _inThis = [];
     private Gdk.FrameClock? _clock;
+    private Action? _request;
 
     /// <summary>Follows the clock of <paramref name="window"/>, for as long as it is mapped: before that a frame can hold nothing.</summary>
     public void Follow(Gtk.Window window)
@@ -55,20 +56,26 @@ public sealed class PaintedFrames
         {
             before.OnBeforePaint -= OnBegan;
             before.OnAfterPaint -= OnPainted;
-
-            // The frame under way ends without being told of.
-            _next.AddRange(_inThis);
-            _inThis.Clear();
         }
 
         _clock = clock;
-        if (clock is null)
+        if (clock is not null)
         {
-            return;
+            clock.OnBeforePaint += OnBegan;
+            clock.OnAfterPaint += OnPainted;
         }
 
-        clock.OnBeforePaint += OnBegan;
-        clock.OnAfterPaint += OnPainted;
+        Runs(clock is null ? null : () => clock.RequestPhase(Gdk.FrameClockPhase.Paint));
+    }
+
+    /// <summary>Another clock runs from now on, or none.</summary>
+    /// <param name="request">Asks it for a frame that paints; null while there is no clock.</param>
+    internal void Runs(Action? request)
+    {
+        // The frame under way ends without being told of.
+        _next.AddRange(_inThis);
+        _inThis.Clear();
+        _request = request;
         Ask();
     }
 
@@ -77,7 +84,7 @@ public sealed class PaintedFrames
     {
         if (_next.Count > 0)
         {
-            _clock?.RequestPhase(Gdk.FrameClockPhase.Paint);
+            _request?.Invoke();
         }
     }
 

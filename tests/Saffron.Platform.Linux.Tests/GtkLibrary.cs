@@ -17,6 +17,19 @@ internal static class GtkLibrary
     /// <summary>Whether there is a display, so that widgets can be made. Reading it makes the library ready.</summary>
     public static bool HasDisplay { get; } = Start();
 
+    /// <summary>Whether that display is an X server's. On a Wayland desktop GTK takes that one, also under Xvfb, and a window there is painted only while somebody can see it.</summary>
+    public static bool IsX11 { get; } = HasDisplay && KindOf(Gdk.Display.GetDefault()!) == "GdkX11Display";
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate nint TypeNameFromInstance(nint instance);
+
+    // The binding has no package for GDK's X11 part, so GLib is asked what the display is.
+    private static string? KindOf(Gdk.Display display)
+    {
+        nint library = NativeLibrary.Load("libgobject-2.0.so.0");
+        return Marshal.PtrToStringUTF8(Marshal.GetDelegateForFunctionPointer<TypeNameFromInstance>(NativeLibrary.GetExport(library, "g_type_name_from_instance"))(display.Handle.DangerousGetHandle()));
+    }
+
     private static bool Start()
     {
         nint library = NativeLibrary.Load(Name);

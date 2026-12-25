@@ -50,4 +50,38 @@ public sealed class PaintedFramesTests
         _frames.Painted();
         _told.ShouldBe(1);
     }
+
+    /// <summary>In a window where nothing moves the next frame comes only when it is asked for, and what was asked for during this one can have gone with it.</summary>
+    [Fact]
+    public void What_was_asked_for_during_a_frame_is_asked_for_again_after_it()
+    {
+        int requests = 0;
+        _frames.Runs(() => requests++);
+        _frames.Began();
+        _frames.After(() => _told++);
+        int during = requests;
+
+        _frames.Painted();
+
+        (_told, requests).ShouldBe((0, during + 1));
+        _frames.Began();
+        _frames.Painted();
+        (_told, requests).ShouldBe((1, during + 1), "nothing waits any more");
+    }
+
+    [Fact]
+    public void What_waited_for_a_frame_the_window_was_hidden_in_is_told_after_one_it_is_there_for()
+    {
+        int requests = 0;
+        _frames.After(() => _told++);
+        _frames.Began();
+        _frames.Runs(null);
+
+        _frames.Runs(() => requests++);
+        (_told, requests).ShouldBe((0, 1));
+        _frames.Began();
+        _frames.Painted();
+
+        _told.ShouldBe(1);
+    }
 }

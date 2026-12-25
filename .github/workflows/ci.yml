@@ -157,12 +157,12 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build Saffron.slnx --no-restore --configuration Debug
 
-      # What a real GTK label shows and how high its lines are (feature 0041). The Linux job has no display and skips these; here none may be.
+      # What a real GTK label shows and how high its lines are, and when a real window has painted (feature 0041). The Linux job has no display and skips these; here none may be.
       - name: The tests on a real GTK label
         shell: bash
         run: |
           xvfb-run --auto-servernum dotnet test --project tests/Saffron.Platform.Linux.Tests --no-build --configuration Debug \
-            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests | tee real-label.txt
+            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 
       # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:

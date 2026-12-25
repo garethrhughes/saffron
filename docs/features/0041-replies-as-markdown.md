@@ -297,7 +297,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
   A display with a clock of its own (X over a network) is measured by its soonest event. If that clock falls behind, presses look too old and are refused until the events of three moments, a second apart, were all as late. A window that stood still once makes no such row.
   Known limits (infosec, 2026-12-25, both Low): a window that is slow by the same amount for over two seconds, with no fresh event, can make such a row; a press that much too early then counts, until the first event that is less late.
   And a key on the Commit panel doesn't wait: "Commit" and "Commit and push" are one button, so Enter pressed just as its text changes does what the new text says. The text changes when the user turns the push switch.
-  Reviewed 2026-12-25 at 8db79ebb: code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS. Owed: `PaintedFramesWindowTests` in CI's display job and off a real desktop, and a test each for three lines of `PaintedFrames` and `DialogPresenter`.
+  Reviewed 2026-12-25 at 8db79ebb: code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS.
 - **D-38** The dialog's whole worst case fits 960x640: the longest host, its readable form, every warning and 2,048 characters. The address gives way first,
   down to two lines.
 - **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.

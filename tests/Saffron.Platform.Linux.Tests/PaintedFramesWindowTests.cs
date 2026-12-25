@@ -5,11 +5,11 @@ using Xunit;
 
 namespace Saffron.Platform.Linux.Tests;
 
-/// <summary>Infosec M-1 over the links, by the frame clock of a real window (skipped without a display, <see cref="GtkLibrary"/>).</summary>
+/// <summary>Infosec M-1 over the links, by the frame clock of a real window (skipped but on an X display, <see cref="GtkLibrary"/>).</summary>
 [Collection(nameof(GLibMainContext))]
 public sealed class PaintedFramesWindowTests
 {
-    public PaintedFramesWindowTests() => Assert.SkipUnless(GtkLibrary.HasDisplay, "GTK has no display here.");
+    public PaintedFramesWindowTests() => Assert.SkipUnless(GtkLibrary.IsX11, "GTK has no X display here.");
 
     [Fact]
     public void What_is_asked_while_the_window_is_not_there_is_told_once_it_is_painted()

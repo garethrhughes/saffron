@@ -22,7 +22,7 @@ Windows' 32,767-character command line; it fails as `arguments_too_long` (risk R
 | Job | Runner | What it does |
 |---|---|---|
 | Linux | `ubuntu-24.04` | The sandbox host's versions (information), locked restore, build (warnings are errors), the sandbox on stock 24.04 (must refuse commands as `user_namespaces_off`), an AppArmor profile for `/usr/bin/bwrap`, tests, `dotnet format --verify-no-changes`, Release build, generated tokens unchanged, the privacy guard, vulnerable-package list |
-| Linux fidelity, one job for each of the three themes | `ubuntu-24.04`, in an `ubuntu:26.04` container (GTK 4.22, Pango 1.57) | Locked restore, build, the tests on a real GTK label (`SelectableLabelTests`, which the Linux job skips as it has no display; none may be skipped here), then the GTK4 head launched under Xvfb: element boxes within 1 px of `docs/design/reference/` and sampled colours equal to the roles, six frames in three themes; the captures are kept as the `fidelity-linux` artifact |
+| Linux fidelity, one job for each of the three themes | `ubuntu-24.04`, in an `ubuntu:26.04` container (GTK 4.22, Pango 1.57) | Locked restore, build, the tests on a real GTK label and window (`SelectableLabelTests` and `PaintedFramesWindowTests`, which the Linux job skips as it has no display; none may be skipped here), then the GTK4 head launched under Xvfb: element boxes within 1 px of `docs/design/reference/` and sampled colours equal to the roles, six frames in three themes; the captures are kept as the `fidelity-linux` artifact |
 | Windows, macOS (**off**, see above) | `windows-2025`, `xcode-27` (Xcode 27.2 selected) | Installs the MAUI workload, locked restore, build of `Saffron.Desktop.slnf` (everything but the GTK4 projects), which includes the `Saffron.App` head, and the test projects that hold on every OS |
 | Semgrep | `ubuntu-24.04` | `p/owasp-top-ten`, `p/secrets`, `p/csharp`, `p/github-actions`; an ERROR finding fails the job |
 
@@ -36,7 +36,7 @@ dotnet test    --solution $R/Saffron.slnx --no-build
 dotnet format  $R/Saffron.slnx --verify-no-changes --no-restore
 node --test    $R/scripts/__tests__/privacy-screening.test.mjs
 H=$(mktemp -d) && env -u DISPLAY -u WAYLAND_DISPLAY XDG_RUNTIME_DIR=$H dotnet test --solution $R/Saffron.slnx --no-build  # as CI: no display
-xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron.Platform.Linux.Tests --no-build --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests  # as the fidelity job
+GDK_BACKEND=x11 xvfb-run --auto-servernum dotnet test --project $R/tests/Saffron.Platform.Linux.Tests --no-build --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests  # as the fidelity job
 $R/scripts/fidelity/check-geometry.sh $R/out/fidelity/$(date +%s)        # Xvfb; shows nothing on the desktop
 $R/scripts/fidelity/check-slice1.sh   $R/out/slice1/$(date +%s)          # input, AT-SPI, frame time, 2x captures; local only
 $R/scripts/fidelity/check-engine.sh   $R/out/engine/$(date +%s)          # the app on the real engine, end to end; local only
