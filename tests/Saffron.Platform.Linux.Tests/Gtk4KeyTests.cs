@@ -52,6 +52,30 @@ public sealed class Gtk4KeyTests
         Gtk4KeyMap.Describe(new KeyChord(KeyModifiers.None, KeyNames.Enter)).ShouldBe("Enter");
     }
 
+    /// <summary>Feature 0041, D-37: GTK doesn't say that a press is a repeat.</summary>
+    [Fact]
+    public void A_key_pressed_again_without_having_been_let_go_is_a_repeat()
+    {
+        const uint Return = 36;
+        const uint Tab = 23;
+        Gtk4KeyboardService keyboard = new();
+
+        After(() => keyboard.Pressed(Return)).ShouldBeFalse();
+        After(() => keyboard.Pressed(Return)).ShouldBeTrue();
+        After(() => keyboard.Pressed(Tab)).ShouldBeFalse("another key");
+        After(() => keyboard.Pressed(Return)).ShouldBeTrue("held all the while");
+        After(() => keyboard.Released(Return)).ShouldBeFalse();
+        After(() => keyboard.Pressed(Return)).ShouldBeFalse();
+        After(keyboard.ReleasedAll).ShouldBeFalse();
+        After(() => keyboard.Pressed(Return)).ShouldBeFalse("it was let go in another window");
+
+        bool After(Action key)
+        {
+            key();
+            return keyboard.IsRepeat;
+        }
+    }
+
     [Fact]
     public void A_registered_handler_gets_its_chord_and_can_consume_it()
     {

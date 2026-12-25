@@ -191,6 +191,9 @@ public sealed class TestKeyboard : IKeyboardService
         });
     }
 
+    /// <summary>What <see cref="Press"/> is from now on: a key pressed, or one still held.</summary>
+    public bool IsRepeat { get; set; }
+
     /// <summary>Called on the thread that asks for a chord's words, as a view does while it is made.</summary>
     public Action<KeyChord>? Describing { get; set; }
 

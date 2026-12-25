@@ -532,7 +532,19 @@ public sealed class DialogHost : ContentView
                 FocusButton();
             }
         };
-        button.Focused += (_, _) => Presenter?.FocusMoved(index);
+        button.Focused += (_, _) =>
+        {
+            if (Presenter?.FocusMoved(index) == false)
+            {
+                // Not only at the click: a press can end elsewhere, and bring none. Later, as the platform is still moving the focus.
+                Dispatcher.Dispatch(FocusButton);
+            }
+        };
+        if (Presenter?.Current?.GuardedButton == index)
+        {
+            PressStart.SetBegan(button, isPointer => Presenter?.PressBegan(index, isPointer));
+        }
+
         DesignId.SetId(button, DesignIdOf(spec.Text));
         if (spec.Hint is { } hint)
         {

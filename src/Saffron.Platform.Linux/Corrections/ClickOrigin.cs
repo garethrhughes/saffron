@@ -10,8 +10,16 @@ public sealed class ClickOrigin
 {
     private bool _activated;
 
-    /// <summary>The button's activate signal ran.</summary>
-    public void Activated() => _activated = true;
+    /// <summary>
+    /// The button's activate signal ran. Returns true when a press begins with it: a held key activates again and again before the click, which GTK sends
+    /// 250 ms after the first.
+    /// </summary>
+    public bool Activated()
+    {
+        bool begins = !_activated;
+        _activated = true;
+        return begins;
+    }
 
     /// <summary>A pointer pressed on the button (seen in the capture phase, before the button's own gesture).</summary>
     public void PointerPressed() => _activated = false;

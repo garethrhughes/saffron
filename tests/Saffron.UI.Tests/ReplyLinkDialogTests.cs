@@ -257,6 +257,115 @@ public sealed class ReplyLinkDialogTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Infosec L-3: the platform gives a button the keyboard as it is pressed, before the click. After a press that doesn't count, Enter must cancel as before it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_press_that_does_not_count_leaves_the_keyboard_where_it_was(bool ends)
+    {
+        List<VisualElement> focused = [];
+        LaidOut.Attach(_host, focused.Add);
+        _ = Press(Plain);
+        focused.Clear();
+
+        BeginPress(isPointer: true);
+        RaiseFocused("Open in browser");
+        _harness.Dialogs.FocusIndex.ShouldBe(ReplyLinkSentences.CancelButton, "while the pointer is down, too");
+        if (ends)
+        {
+            Click("Open in browser");
+        }
+        else
+        {
+            ManualDispatch.Pump();
+        }
+
+        focused.ShouldBe([ButtonOf("Cancel")], "and the platform is told");
+        Wait();
+        _harness.Keyboard.Press(Enter).ShouldBeTrue();
+        _harness.Dialogs.Current.ShouldBeNull();
+        _harness.Links.Opened.ShouldBeEmpty();
+    }
+
+    /// <summary>The press is over once the user moves the keyboard: where Tab goes is where Enter answers.</summary>
+    [Fact]
+    public void The_keyboard_still_goes_to_open_after_a_press_that_was_let_go_elsewhere()
+    {
+        _ = Press(Plain);
+        BeginPress(isPointer: true);
+
+        _harness.Keyboard.Press(Tab);
+        _harness.Keyboard.Press(Tab);
+
+        _harness.Dialogs.FocusMoved(ReplyLinkSentences.OpenButton).ShouldBeTrue();
+        _harness.Dialogs.FocusIndex.ShouldBe(ReplyLinkSentences.OpenButton);
+
+        // Shift+Tab, then back with the pointer in a press that counts.
+        _harness.Keyboard.Press(new KeyChord(KeyModifiers.Shift, KeyNames.Tab));
+        _harness.Dialogs.FocusMoved(ReplyLinkSentences.OpenButton).ShouldBeTrue("no press is under way");
+    }
+
+    /// <summary>Infosec L-2: a pointer held, or Space, whose click the platform sends later, counts from when it was pressed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_press_counts_from_when_it_began(bool isPointer)
+    {
+        Task done = Press(Plain);
+        _harness.Time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+        BeginPress(isPointer);
+        Wait();
+        Click("Open in browser");
+        _harness.Dialogs.Current.ShouldNotBeNull();
+        _harness.Links.Opened.ShouldBeEmpty();
+
+        BeginPress(isPointer);
+        Click("Open in browser");
+        await done;
+        _harness.Links.Opened.ShouldBe([Address]);
+    }
+
+    /// <summary>Infosec L-2: a key that is only still held answers nothing, however long the dialog has been there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_held_key_does_not_open(bool enter)
+    {
+        Task done = Press(Plain);
+        _harness.Keyboard.Press(Tab);
+        _harness.Keyboard.Press(Tab);
+        Wait();
+
+        _harness.Keyboard.IsRepeat = true;
+        Key();
+        _harness.Dialogs.Current.ShouldNotBeNull();
+        _harness.Links.Opened.ShouldBeEmpty();
+
+        _harness.Keyboard.IsRepeat = false;
+        Key();
+        await done;
+        _harness.Links.Opened.ShouldBe([Address]);
+
+        void Key()
+        {
+            if (enter)
+            {
+                _harness.Keyboard.Press(Enter).ShouldBeTrue();
+                return;
+            }
+
+            BeginPress(isPointer: false);
+            Click("Open in browser");
+        }
+    }
+
+    /// <summary>What the platform says as a press of Open in browser begins.</summary>
+    private void BeginPress(bool isPointer) => PressStart.GetBegan(ButtonOf("Open in browser")).ShouldNotBeNull()(isPointer);
+
+    private void RaiseFocused(string text) => ((IView)ButtonOf(text)).IsFocused = true;
+
     /// <summary>The guard starts again with each dialog.</summary>
     [Fact]
     public async Task The_next_link_is_guarded_too()
@@ -381,6 +490,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
 
         request.ToString().ShouldNotContain("example");
         request.Buttons.ShouldAllBe(button => !button.ToString().Contains("example", StringComparison.Ordinal), "Cancel's hint names the site");
+        request.Warnings.SelectMany(line => line).Concat(request.Body).Append(new DialogRun(Address)).ShouldAllBe(run => run.ToString() == nameof(DialogRun));
     }
 
     /// <summary>
