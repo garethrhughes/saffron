@@ -13,6 +13,9 @@ public enum QuestionLineKind
     Word,
     Warning,
     Note,
+
+    /// <summary>A word of an imported file with a part of it hidden.</summary>
+    Marked,
 }
 
 /// <summary>One line of the question about a project's file, as it is drawn.</summary>
@@ -29,6 +32,11 @@ public sealed record QuestionLine(QuestionLineKind Kind, string Text)
 
     /// <summary>The file has nothing there, which is said in Saffron's words.</summary>
     public bool IsEmpty { get; init; }
+
+    /// <summary>What a <see cref="QuestionLineKind.Marked"/> one is made of, in order.</summary>
+    public IReadOnlyList<ImportLinePart> Parts { get; init; } = [];
+
+    internal int Length => Text.Length + Parts.Sum(part => part.Length);
 }
 
 /// <summary>

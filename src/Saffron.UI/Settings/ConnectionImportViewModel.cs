@@ -63,6 +63,9 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
 
     public string RoomText => HasTooMany ? ConnectionSentences.RoomFor(_import.Room, Chosen.Length) : string.Empty;
 
+    /// <summary>Said before anything is chosen, too (AC-43).</summary>
+    public string Room => ConnectionSentences.RoomIs(_import.Room);
+
     private bool CanAdd => _page.CanChange && Chosen.Length > 0;
 
     /// <summary>Done when nothing is being added.</summary>
@@ -87,7 +90,7 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
         AddCommand.NotifyCanExecuteChanged();
     }
 
-    /// <summary>What a mark hides, asked of the engine at the press; nothing of it is kept here but in the line it is drawn in.</summary>
+    /// <summary>What a mark hides, asked of the engine at the press, and held by the mark until it is hidden again.</summary>
     internal string? Reveal(int row, ImportFormKind form, int hidden) => _page.Services.Import?.Show(Id, row, form, hidden);
 
     [RelayCommand]
@@ -219,17 +222,30 @@ public sealed partial class ConnectionImportRow : ObservableObject
     public const int LinesShown = 60;
     private const int LinesAtOnce = 20;
 
+    /// <summary>The same for lines that are long: this many characters, or one line that has more.</summary>
+    public const int CharactersShown = 8_000;
+
+    /// <summary>One text of a form that can't be used is drawn no further than this, and says so. One that can be used is whole.</summary>
+    public const int RefusedCharacters = 2_000;
+
     private readonly ConnectionImportViewModel _list;
     private readonly ImportRow _row;
-    private readonly HashSet<(ImportFormKind Form, int Hidden)> _shown = [];
-    private int _most = LinesShown;
-    private readonly int _count;
+    private readonly Dictionary<(ImportFormKind Form, int Hidden), ConnectionImportMark> _marks = [];
+    private readonly List<QuestionLine> _all;
+    private int _most;
 
     internal ConnectionImportRow(ConnectionImportViewModel list, ImportRow row)
     {
         (_list, _row) = (list, row);
         Id = row.Id;
-        _count = LinesOf().Count;
+        MarksOf(row.AsWritten, ImportFormKind.AsWritten);
+        if (row.AsWebServer is { } web)
+        {
+            MarksOf(web, ImportFormKind.AsWebServer);
+        }
+
+        _all = LinesOf();
+        _most = Together(0, LinesShown);
         MarkCurrent();
         DrawMore();
     }
@@ -252,7 +268,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
     /// <summary>What it runs or reaches, in one form or both, with every text of the file on a line of its own.</summary>
     public ObservableCollection<QuestionLine> Lines { get; } = [];
 
-    public bool HasMore => _count > _most;
+    public bool HasMore => _all.Count > _most;
 
     public string RestName => $"{ConnectionSentences.ShowRest}: {Name}";
 
@@ -285,7 +301,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     public bool IsUsable => !IsRefused;
 
-    public bool CanChoose => !IsRefused && Lines.Count == _count;
+    public bool CanChoose => !IsRefused && Lines.Count == _all.Count;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ChooseName))]
@@ -380,6 +396,18 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     // --- keys
 
+    // One for each, for as long as the list is open: pressing Show leaves the line, and the keyboard, where they are.
+    private void MarksOf(ImportForm form, ImportFormKind kind)
+    {
+        IEnumerable<ImportText> texts = form.Address is { } address ? [.. form.Command, address] : form.Command;
+        foreach (int hidden in texts.SelectMany(text => text.Pieces).Select(piece => piece.Hidden).OfType<int>().Concat(form.Keys.Select(key => key.Hidden)).Distinct())
+        {
+            ImportKey? key = form.Keys.FirstOrDefault(each => each.Hidden == hidden);
+            bool isOneOfMany = key?.Name is not null && form.Keys.Count(each => each.Name == key.Name) > 1;
+            _marks.Add((kind, hidden), new ConnectionImportMark(this, kind, hidden, key, canShow: form.Refused is null, isOneOfMany));
+        }
+    }
+
     /// <summary>A refused form's marks can't be shown, moved or added.</summary>
     private void MarkCurrent()
     {
@@ -388,7 +416,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
         {
             foreach (ImportKey key in Form.Keys)
             {
-                Marks.Add(new ConnectionImportMark(this, key));
+                Marks.Add(_marks[(Kind, key.Hidden)]);
             }
         }
 
@@ -396,34 +424,21 @@ public sealed partial class ConnectionImportRow : ObservableObject
         OnPropertyChanged(nameof(OffersAsItIs));
     }
 
+    /// <summary>What was said of the key that stays was said of another command.</summary>
     internal void Moved()
     {
+        IsAsItIs = false;
         OnPropertyChanged(nameof(OffersAsItIs));
         Changed();
     }
 
-    internal bool IsShown(int hidden) => _shown.Contains((Kind, hidden));
-
-    internal void Toggle(int hidden)
-    {
-        if (!_shown.Remove((Kind, hidden)))
-        {
-            _shown.Add((Kind, hidden));
-        }
-
-        Redraw();
-    }
+    internal string? Reveal(ImportFormKind kind, int hidden) => _list.Reveal(Row, kind, hidden);
 
     internal void HideAll()
     {
-        if (_shown.Count > 0)
+        foreach (ConnectionImportMark mark in _marks.Values)
         {
-            _shown.Clear();
-            Redraw();
-            foreach (ConnectionImportMark mark in Marks)
-            {
-                mark.Changed();
-            }
+            mark.Hide();
         }
     }
 
@@ -436,35 +451,35 @@ public sealed partial class ConnectionImportRow : ObservableObject
         DrawMore();
     }
 
+    /// <summary>How many lines from <paramref name="from"/> on are drawn together: at most <paramref name="lines"/>, and no more characters than the window keeps up with.</summary>
+    private int Together(int from, int lines)
+    {
+        int count = 0;
+        int characters = 0;
+        while (count < lines && from + count < _all.Count && (count == 0 || characters + _all[from + count].Length <= CharactersShown))
+        {
+            characters += _all[from + count].Length;
+            count++;
+        }
+
+        return count;
+    }
+
     private void DrawMore()
     {
-        List<QuestionLine> all = LinesOf();
-        foreach (QuestionLine line in all.Skip(Lines.Count).Take(Math.Min(LinesAtOnce, Math.Min(_most, all.Count) - Lines.Count)).ToArray())
+        foreach (QuestionLine line in _all.Skip(Lines.Count).Take(Math.Min(Together(Lines.Count, LinesAtOnce), _most - Lines.Count)).ToArray())
         {
             Lines.Add(line);
         }
 
         OnPropertyChanged(nameof(HasMore));
-        if (Lines.Count < Math.Min(_most, all.Count))
+        if (Lines.Count < Math.Min(_most, _all.Count))
         {
             _list.Later(DrawMore);
         }
         else
         {
             ChoosableChanged();
-        }
-    }
-
-    /// <summary>Only the lines that say something else now.</summary>
-    private void Redraw()
-    {
-        List<QuestionLine> all = LinesOf();
-        for (int at = 0; at < Lines.Count; at++)
-        {
-            if (Lines[at] != all[at])
-            {
-                Lines[at] = all[at];
-            }
         }
     }
 
@@ -485,7 +500,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
         if (_row.LeftOut.Count > 0)
         {
-            lines.Add(new QuestionLine(QuestionLineKind.Note, ConnectionSentences.LeftOutText(_row.LeftOut)));
+            lines.Add(new QuestionLine(QuestionLineKind.Note, ConnectionSentences.LeftOutText(_row.LeftOut, _row.MoreLeftOut)));
         }
 
         return lines;
@@ -493,23 +508,23 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     private IEnumerable<QuestionLine> LinesOf(ImportForm form, ImportFormKind kind)
     {
+        bool isCut = form.Refused is not null;
         for (int at = 0; at < form.Command.Count; at++)
         {
-            string text = TextOf(form.Command[at], kind);
-            yield return new QuestionLine(QuestionLineKind.Word, text.Length > 0 ? text : ConnectionSentences.EmptyArgument) { Label = ConnectionQuestionLines.LabelOf(at), IsEmpty = text.Length == 0 };
+            yield return Word(ConnectionQuestionLines.LabelOf(at), form.Command[at], kind, isCut);
         }
 
         if (form.Address is { } address)
         {
-            yield return new QuestionLine(QuestionLineKind.Word, TextOf(address, kind)) { Label = ConnectionSentences.AddressLabel };
+            yield return Word(ConnectionSentences.AddressLabel, address, kind, isCut);
         }
 
         if (form.Host is { } host)
         {
-            yield return new QuestionLine(QuestionLineKind.Word, host.Host) { Label = ConnectionSentences.SiteLabel };
+            yield return Word(ConnectionSentences.SiteLabel, host.Host, isCut);
             if (host.ReadableHost is string readable)
             {
-                yield return new QuestionLine(QuestionLineKind.Word, readable) { Label = ConnectionSentences.ReadsAsLabel };
+                yield return Word(ConnectionSentences.ReadsAsLabel, readable, isCut);
             }
 
             if (host.IsThisComputer)
@@ -520,9 +535,8 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
         foreach (ImportValue value in form.Values)
         {
-            yield return new QuestionLine(QuestionLineKind.Word, value.Name)
+            yield return Word(form.Address is null ? ConnectionSentences.ValueLabel : ConnectionSentences.HeaderLabel, value.Name, isCut) with
             {
-                Label = form.Address is null ? ConnectionSentences.ValueLabel : ConnectionSentences.HeaderLabel,
                 Tag = value.Source switch
                 {
                     ImportValueSource.File => ConnectionSentences.FromTheFile,
@@ -530,36 +544,93 @@ public sealed partial class ConnectionImportRow : ObservableObject
                     _ => ConnectionSentences.UnusableValue,
                 },
             };
+            foreach (string from in value.FilledFrom)
+            {
+                yield return Word(ConnectionSentences.FilledFromLabel, from, isCut) with { Tag = ConnectionSentences.SentInThisHeader };
+            }
+        }
+
+        if (form.MoreValues > 0)
+        {
+            yield return new QuestionLine(QuestionLineKind.Note, ConnectionSentences.MoreValues(form.MoreValues));
         }
     }
 
-    private string TextOf(ImportText text, ImportFormKind kind) =>
-        string.Concat(text.Pieces.Select(piece => piece.Hidden is not int hidden ? piece.Text : _shown.Contains((kind, hidden)) && _list.Reveal(Row, kind, hidden) is string shown ? shown : ConnectionSentences.HiddenMark));
+    private QuestionLine Word(string label, ImportText text, ImportFormKind kind, bool isCut)
+    {
+        if (text.Pieces.All(piece => piece.Hidden is null))
+        {
+            return Word(label, string.Concat(text.Pieces.Select(piece => piece.Text)), isCut);
+        }
+
+        // Each on a line of its own: a mark is a part of the page, and no text of the file can look like one (AC-36).
+        ImportLinePart[] parts = [.. text.Pieces.Where(piece => piece.Hidden is not null || piece.Text.Length > 0).Select(piece => piece.Hidden is int hidden ? new ImportLinePart(null, _marks[(kind, hidden)]) : new ImportLinePart(Cut(piece.Text, isCut), null))];
+        return new QuestionLine(QuestionLineKind.Marked, string.Empty) { Label = label, Parts = parts, Tag = CutTag(text.Pieces.Max(piece => piece.Text.Length), isCut) };
+    }
+
+    private static QuestionLine Word(string label, string text, bool isCut) => new(QuestionLineKind.Word, text.Length > 0 ? Cut(text, isCut) : ConnectionSentences.EmptyArgument)
+    {
+        Label = label,
+        IsEmpty = text.Length == 0,
+        Tag = CutTag(text.Length, isCut),
+    };
+
+    // Never within a character of two halves.
+    private static string Cut(string text, bool isCut) => !isCut || text.Length <= RefusedCharacters ? text : text[..(char.IsHighSurrogate(text[RefusedCharacters - 1]) ? RefusedCharacters - 1 : RefusedCharacters)];
+
+    private static string CutTag(int length, bool isCut) => isCut && length > RefusedCharacters ? ConnectionSentences.CutAfter(RefusedCharacters) : string.Empty;
 }
 
-/// <summary>What looks like a key in a command or an address: hidden, until the user presses to see it.</summary>
+/// <summary>A piece of a text of the file as it is, or a mark in place of one.</summary>
+public sealed record ImportLinePart(string? Text, ConnectionImportMark? Mark)
+{
+    public bool IsText => Mark is null;
+
+    public bool IsMark => Mark is not null;
+
+    internal int Length => Text?.Length ?? 0;
+}
+
+/// <summary>What can have a key in it, in a command or an address: hidden, until the user presses to see it.</summary>
 public sealed partial class ConnectionImportMark : ObservableObject
 {
     private readonly ConnectionImportRow _row;
-    private readonly ImportKey _key;
+    private readonly ImportFormKind _form;
+    private readonly ImportKey? _key;
+    private readonly bool _isOneOfMany;
 
-    internal ConnectionImportMark(ConnectionImportRow row, ImportKey key) => (_row, _key) = (row, key);
+    /// <param name="canShow">False in a form that can't be used: what is hidden there is never shown.</param>
+    /// <param name="isOneOfMany">Another has the same name.</param>
+    internal ConnectionImportMark(ConnectionImportRow row, ImportFormKind form, int hidden, ImportKey? key, bool canShow, bool isOneOfMany) =>
+        (_row, _form, Hidden, _key, CanShow, _isOneOfMany) = (row, form, hidden, key, canShow, isOneOfMany);
 
-    internal int Hidden => _key.Hidden;
+    internal int Hidden { get; }
 
-    /// <summary>What it stands beside; without a name, that there is one.</summary>
-    public string Text => ConnectionSentences.LooksLikeAKey(_key.Name);
+    /// <summary>What it stands beside. It can cover more than the key.</summary>
+    public string Text => ConnectionSentences.CanHaveAKey(_key?.Name);
 
-    private bool IsShown => _row.IsShown(Hidden);
+    public bool CanShow { get; }
+
+    /// <summary>What it hides, while the user looks at it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsShown), nameof(IsHidden), nameof(ShowText), nameof(ShowName))]
+    public partial string? Revealed { get; private set; }
+
+    public bool IsShown => Revealed is not null;
+
+    public bool IsHidden => Revealed is null;
 
     public string ShowText => IsShown ? ConnectionSentences.HideIt : ConnectionSentences.ShowIt;
 
-    private string Place => _key.Name ?? string.Create(System.Globalization.CultureInfo.CurrentCulture, $"mark {Hidden + 1}");
+    private string Mark => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"mark {Hidden + 1}");
+
+    private string Place => (_key?.Name is not string name ? Mark : _isOneOfMany ? $"{name}, {Mark}" : name)
+        + (_form == ImportFormKind.AsWebServer && _row.HasTwoForms ? $", {ConnectionSentences.AsWebServer.ToLowerInvariant()}," : string.Empty);
 
     public string ShowName => $"{(IsShown ? "Hide what is shown" : "Show what is hidden")} in {Place} of {_row.Name}";
 
     /// <summary>It can go to the keychain, under its name (AC-28). Offered before the other way.</summary>
-    public bool CanMove => _key.CanMove;
+    public bool CanMove => _key is { CanMove: true };
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MoveName))]
@@ -568,7 +639,7 @@ public sealed partial class ConnectionImportMark : ObservableObject
     public string MoveName => $"{ConnectionSentences.KeepInKeychain}: {Place} of {_row.Name}, {(IsMoved ? "on" : "off")}";
 
     /// <summary>What stays in the command without it.</summary>
-    public string Note => _key.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty;
+    public string Note => _key?.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty;
 
     public bool HasNote => Note.Length > 0;
 
@@ -583,15 +654,7 @@ public sealed partial class ConnectionImportMark : ObservableObject
     }
 
     [RelayCommand]
-    private void Toggle()
-    {
-        _row.Toggle(Hidden);
-        Changed();
-    }
+    private void Toggle() => Revealed = IsShown || !CanShow ? null : _row.Reveal(_form, Hidden);
 
-    internal void Changed()
-    {
-        OnPropertyChanged(nameof(ShowText));
-        OnPropertyChanged(nameof(ShowName));
-    }
+    internal void Hide() => Revealed = null;
 }

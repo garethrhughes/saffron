@@ -173,6 +173,9 @@
                                     SemanticProperties.Description="{Binding KeychainButtonName}" />
                         </Grid>
                     </Border>
+                    <Border Style="{StaticResource Notice}" IsVisible="{Binding HasImportDone}" d:DesignId.Id="div:import done">
+                        <Label Text="{Binding ImportDone}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                    </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasProblem}" d:DesignId.Id="div:problem">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
                             <Label Text="{Binding Problem}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.Danger}" VerticalOptions="Center" />

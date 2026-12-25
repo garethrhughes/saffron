@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- Import a config (feature 0042, AC-24 to AC-32): the servers in the file the user picked. The frame has only its button; the list is provisional (DQ-377). Every text of
-     the file is a label of its own with its place in front, and what looks like a key is a mark until the user presses to see it. -->
+     the file is a label of its own with its place in front, and what can have a key in it is a mark until the user presses to see it. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -26,6 +26,23 @@
         <DataTemplate x:Key="WordLine" x:DataType="s:QuestionLine">
             <s:QuestionWordView />
         </DataTemplate>
+        <!-- A text with a part hidden: each piece on a line of its own, and what is hidden in a box with a button, which no text of the file can look like (AC-36). -->
+        <DataTemplate x:Key="MarkedLine" x:DataType="s:QuestionLine">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.WordGap}">
+                <Label Text="{Binding Label}" WidthRequest="{x:Static d:Metrics+Connections.WordLabelWidth}" Style="{StaticResource Text.Caption}" VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}" />
+                <c:WholePixelColumn Grid.Column="1" Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding Parts}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="s:ImportLinePart">
+                            <Grid>
+                                <Label Text="{Binding Text}" IsVisible="{Binding IsText}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                                <s:ImportMarkView IsVisible="{Binding IsMark}" BindingContext="{Binding Mark}" />
+                            </Grid>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </c:WholePixelColumn>
+                <Label Grid.Column="2" Text="{Binding Tag}" IsVisible="{Binding HasTag}" Style="{StaticResource Text.CaptionMedium}" VerticalOptions="Start" TextColor="{DynamicResource Color.TitleInk}" />
+            </Grid>
+        </DataTemplate>
         <DataTemplate x:Key="WarningLine" x:DataType="s:QuestionLine">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
                 <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
@@ -35,7 +52,7 @@
         <DataTemplate x:Key="NoteLine" x:DataType="s:QuestionLine">
             <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
         </DataTemplate>
-        <s:QuestionLineTemplates x:Key="Lines" Name="{StaticResource HeadingLine}" Heading="{StaticResource HeadingLine}" Word="{StaticResource WordLine}" Warning="{StaticResource WarningLine}" Note="{StaticResource NoteLine}" />
+        <s:QuestionLineTemplates x:Key="Lines" Name="{StaticResource HeadingLine}" Heading="{StaticResource HeadingLine}" Word="{StaticResource WordLine}" Marked="{StaticResource MarkedLine}" Warning="{StaticResource WarningLine}" Note="{StaticResource NoteLine}" />
     </ContentView.Resources>
 
     <c:FormScroll x:Name="Page">
@@ -110,18 +127,13 @@
                                 </Border>
                             </c:WholePixelColumn>
 
-                            <!-- What looks like a key: the keychain first, where it can go there; then the whole server as it is (AC-28). -->
+                            <!-- What can have a key in it: the keychain first, where it can go there; then the whole server as it is (AC-28). -->
                             <c:WholePixelColumn IsVisible="{Binding HasMarks}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
                                 <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}" BindableLayout.ItemsSource="{Binding Marks}">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="s:ConnectionImportMark">
                                             <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
-                                                    <Label Text="{Binding Text}" Style="{StaticResource Small}" StyleClass="no-hyphens" VerticalOptions="Center" />
-                                                    <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding ToggleCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ShowName}">
-                                                        <Label Text="{Binding ShowText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
-                                                    </c:ContentButton>
-                                                </Grid>
+                                                <Label Text="{Binding Text}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
                                                 <c:ContentButton Variant="FileRow" IsVisible="{Binding CanMove}" Command="{Binding MoveCommand}" SemanticProperties.Description="{Binding MoveName}" SemanticProperties.Hint="{Binding Note}">
                                                     <c:CheckFace Text="{x:Static s:ConnectionSentences.KeepInKeychain}" Detail="{Binding Note}" IsOn="{Binding IsMoved}" />
                                                 </c:ContentButton>
@@ -157,6 +169,7 @@
                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoreText}" />
                 <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
                 <Label d:DesignId.Id="p:chosen" Text="{Binding ChosenText}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                <Label d:DesignId.Id="p:room for" Text="{Binding Room}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
                 <Label d:DesignId.Id="p:room" Text="{Binding RoomText}" IsVisible="{Binding HasTooMany}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
                 <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
                     <Button d:DesignId.Id="button:Add chosen" Text="{Binding AddText}" Command="{Binding AddCommand}" Style="{StaticResource Control.TextButton}"

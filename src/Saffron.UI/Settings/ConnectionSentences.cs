@@ -296,7 +296,7 @@ public static class ConnectionSentences
     public const string ImportByAgents = "This file is where agents can write, so an agent could have written it. Read each server as if someone else had sent it to you.";
     public const string ImportText = "Choose the servers to add. Nothing is started or contacted, and no agent has them. Saffron changes nothing in this file, so a key that is in it stays there.";
     public const string ImportRisk = "A program you add runs as you, outside the sandbox, once you start it or an agent you gave it to needs it.";
-    public const string ImportKeys = "Saffron hides what looks like a key, but can't recognise every one. Look at each command before you add it.";
+    public const string ImportKeys = "Saffron hides what can have a key in it, sometimes with other words: press Show to see all of it. It can't recognise every key, so look at each command before you add it.";
     public const string CancelImportName = "Cancel importing";
     public const string AddThis = "Add";
     public const string AddThisOne = "Add this one";
@@ -307,20 +307,23 @@ public static class ConnectionSentences
     public const string FormLabel = "Add it";
     public const string OtherFormWorks = "It can be added as a web server.";
     public const string FromTheFile = "from the file, not shown";
-    public const string NeededStill = "you enter it after";
+    public const string NeededStill = "not in the file: you enter it after";
     public const string UnusableValue = "can't be used: you enter it after";
-    public const string HiddenMark = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+    public const string HiddenPart = "hidden";
+    public const string FilledFromLabel = "From";
+    public const string SentInThisHeader = "sent to the site in this header";
     public const string ShowIt = "Show";
     public const string HideIt = "Hide";
     public const string ShowRest = "Show the rest";
     public const string RestText = "There is more of it. It can be chosen once all of it is shown.";
     public const string AddAsItIs = "Add it as it is";
-    public const string CommandAsItIs = "What isn't kept in the keychain is then in your connections file as plain text, and other programs and other accounts on this computer can read it while the server runs.";
-    public const string AddressAsItIs = "The key is then in your connections file as plain text, where other programs of yours can read it.";
-    public const string KeyToDecide = "There is something in it that looks like a key. Say what to do with it first.";
+    public const string CommandAsItIs = "What isn't kept in the keychain, a key included, is then in your connections file as plain text. Other programs and other accounts on this computer can read it while the server runs.";
+    public const string AddressAsItIs = "What is hidden in the address is then in your connections file as plain text, a key included, where other programs of yours can read it.";
+    public const string KeyToDecide = "A part of it is hidden, as it can have a key in it. Say what to do with it first.";
     public const string TwoOfOneId = "Another one you chose has this name.";
     public const string NothingAdded = "Nothing was added.";
     public const string ImportedWithoutValues = "The connections were added, but your keychain didn't take their values. Enter them on each connection's page.";
+    public const string ImportedWithoutDatabase = "The connections were added, but Saffron's database stopped taking changes, so not all their values were kept. Start Saffron again, then enter them on each connection's page.";
 
     public static string ImportTitle(string file) => $"Import from {file}";
 
@@ -341,15 +344,23 @@ public static class ConnectionSentences
 
     public static string RoomFor(int room, int chosen) => string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more, and {chosen:N0} are chosen.");
 
-    public static string LeftOutText(IReadOnlyList<string> settings) => $"Left out, as it doesn't count here: {Together(settings)}.";
+    public static string LeftOutText(IReadOnlyList<string> settings, int more) =>
+        $"Left out, as it doesn't count here: {(more == 0 ? Together(settings) : string.Join(", ", settings) + string.Create(CultureInfo.CurrentCulture, $" and {more:N0} more"))}.";
 
-    public static string LooksLikeAKey(string? name) => name is null ? "Something in it looks like a key." : $"{name} looks like a key.";
+    public static string MoreValues(int count) => count == 1 ? "It has 1 more value." : string.Create(CultureInfo.CurrentCulture, $"It has {count:N0} more values.");
 
-    public static string ImportedText(int count, int needing)
+    public static string CutAfter(int characters) => string.Create(CultureInfo.CurrentCulture, $"cut after {characters:N0} characters");
+
+    public static string RoomIs(int room) => room == 1 ? "Your connections file has room for 1 more connection." : string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more connections.");
+
+    public static string CanHaveAKey(string? name) => $"{name ?? "What is hidden"} can have a key in it.";
+
+    /// <summary>What was added, and by name what each needs still (AC-44).</summary>
+    public static string ImportedText(IReadOnlyList<(string Id, IReadOnlyList<string> Needs)> added)
     {
-        string added = count == 1 ? "1 connection was added." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} connections were added.");
-        string needs = needing == 0 ? string.Empty : count == 1 ? " It still needs values." : needing == 1 ? " One still needs values." : string.Create(CultureInfo.CurrentCulture, $" {needing:N0} still need values.");
-        return $"{added} Nothing was started or contacted.{needs}";
+        string count = added.Count == 1 ? "1 connection was added." : string.Create(CultureInfo.CurrentCulture, $"{added.Count:N0} connections were added.");
+        string[] needing = [.. added.Where(each => each.Needs.Count > 0).Select(each => $"{each.Id} ({Together(each.Needs)})")];
+        return $"{count} Nothing was started or contacted.{(needing.Length == 0 ? string.Empty : $" You still have to enter values for {Together(needing)}.")}";
     }
 
     // DQ-323: project folders.

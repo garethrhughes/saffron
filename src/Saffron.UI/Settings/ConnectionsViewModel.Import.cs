@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Workspace;
 using Saffron.UI.Infrastructure;
 
@@ -24,6 +25,17 @@ public sealed partial class ConnectionsViewModel
 
     private bool CanImport => CanChange && OffersImport;
 
+    private static readonly KeyChord EscapeChord = new(KeyModifiers.None, KeyNames.Escape);
+    private IDisposable? _importEscape;
+    private CancellationTokenSource? _reading;
+
+    /// <summary>What the last import did, until the user does something else.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasImportDone), nameof(HasNotices))]
+    public partial string ImportDone { get; private set; } = string.Empty;
+
+    public bool HasImportDone => ImportDone.Length > 0;
+
     /// <summary>Done when every list that was left has been dropped by the engine.</summary>
     internal Task Closing { get; private set; } = Task.CompletedTask;
 
@@ -39,9 +51,10 @@ public sealed partial class ConnectionsViewModel
             return;
         }
 
+        CancellationTokenSource reading = new();
         bool goesOn = await OnUiAsync(() =>
         {
-            if (_moves != moves)
+            if (_moves != moves || _subscription is null)
             {
                 return false;
             }
@@ -49,12 +62,13 @@ public sealed partial class ConnectionsViewModel
             // Reading drops the one before it.
             Say(null);
             CloseImport();
+            _reading = reading;
             return true;
         }).ConfigureAwait(false);
         if (goesOn)
         {
             await Closing.ConfigureAwait(false);
-            ConnectionImportRead read = await ReadImportAsync(import, path).ConfigureAwait(false);
+            ConnectionImportRead read = await ReadImportAsync(import, path, reading.Token).ConfigureAwait(false);
             await OnUiAsync(() =>
             {
                 TakeImport(read, moves);
@@ -63,11 +77,16 @@ public sealed partial class ConnectionsViewModel
         }
     });
 
-    private static Task<ConnectionImportRead> ReadImportAsync(IConnectionImport import, string path) => Task.Run(async () =>
+    private static Task<ConnectionImportRead> ReadImportAsync(IConnectionImport import, string path, CancellationToken cancellationToken) => Task.Run(async () =>
     {
         try
         {
-            return await import.ReadAsync(path, CancellationToken.None).ConfigureAwait(false);
+            return await import.ReadAsync(path, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The user went elsewhere: nobody waits for it.
+            return new ConnectionImportRead(null);
         }
 #pragma warning disable CA1031 // The page says that it couldn't be done; nothing of the file is shown.
         catch (Exception exception)
@@ -80,6 +99,7 @@ public sealed partial class ConnectionsViewModel
 
     private void TakeImport(ConnectionImportRead read, int moves)
     {
+        _reading = _moves == moves ? null : _reading;
         if (_moves != moves || _subscription is null)
         {
             // The user went elsewhere meanwhile.
@@ -101,6 +121,11 @@ public sealed partial class ConnectionsViewModel
         LeaveAdd();
         Detail?.Leave();
         Import = new ConnectionImportViewModel(this, import);
+        _importEscape = _services.Keyboard.Register(EscapeChord, () =>
+        {
+            CancelImport();
+            return true;
+        });
         MarkSelection();
         Announce(import.AgentsCanWrite ? ConnectionSentences.ImportByAgents : ConnectionSentences.ServersListed(import.Rows.Count));
         AskFocus(ConnectionsFocus.ImportList);
@@ -109,6 +134,10 @@ public sealed partial class ConnectionsViewModel
     /// <summary>The list goes, and the engine drops what it read: once nothing of it is being added any more.</summary>
     private void CloseImport()
     {
+        _reading?.Cancel();
+        _reading = null;
+        _importEscape?.Dispose();
+        _importEscape = null;
         if (Import is { } open)
         {
             open.Leave();
@@ -167,11 +196,17 @@ public sealed partial class ConnectionsViewModel
         }
 
         SayOf(result.Change, null);
-        Announce(ConnectionSentences.ImportedText(result.Added.Count, result.Added.Count(added => added.NeedsValues.Count > 0)));
-        if (result.Keychain != SecretStoreProblem.None)
+        if (result.IsDatabaseStopped)
+        {
+            Say(ConnectionSentences.ImportedWithoutDatabase);
+        }
+        else if (result.Keychain != SecretStoreProblem.None)
         {
             Say(ConnectionSentences.ImportedWithoutValues);
         }
+
+        ImportDone = ConnectionSentences.ImportedText([.. result.Added.Select(added => (added.Ref.Id, added.NeedsValues))]);
+        Announce(ImportDone);
     }
 
     /// <summary>The engine has the list no more.</summary>

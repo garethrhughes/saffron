@@ -227,7 +227,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public bool CannotRun => !CanRun;
 
     /// <summary>There is something to say over what is open.</summary>
-    public bool HasNotices => HasStopped || CannotRun || HasFileProblems || HasKeychainProblem || HasProblem;
+    public bool HasNotices => HasStopped || CannotRun || HasFileProblems || HasKeychainProblem || HasProblem || HasImportDone;
 
     public bool HasFileProblems => FileProblems.Count > 0;
 
@@ -732,6 +732,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <param name="about">The connection it is about, named when it isn't the one that is open.</param>
     internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
+        ImportDone = string.Empty;
         bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Import is not null || Detail?.Ref != about);
         Problem = named ? $"{Called(about!)}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
