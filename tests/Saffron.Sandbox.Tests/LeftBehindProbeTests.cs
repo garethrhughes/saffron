@@ -23,8 +23,10 @@ public sealed class LeftBehindProbeTests : IDisposable
 
     private static CancellationToken Stop => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task A_command_is_over_only_when_what_it_left_has_ended()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_is_over_only_when_what_it_left_has_ended_or_its_time_is_up(bool endsInTime)
     {
         Assert.SkipUnless(File.Exists("/usr/bin/nsenter"), "nsenter is not installed.");
         string pipe = Path.Combine(_rig.Work, "go");
@@ -35,12 +37,17 @@ public sealed class LeftBehindProbeTests : IDisposable
 
         HeldSandbox? inside = null;
         ConcurrentQueue<string> told = [];
-        CommandRunner runner = Runner(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System))
+        CapturingLogger<LinuxCommandSandbox> log = new();
+        CommandRunner runner = Runner(new LinuxCommandSandbox(log, TestRunner.Sources(HostSocketSources.System))
         {
+            LeftoversWait = endsInTime ? SandboxRig.HangGuard : TimeSpan.Zero,
             LeftBehind = () =>
             {
                 told.Enqueue("something left");
-                inside!.LetGo();
+                if (endsInTime)
+                {
+                    inside!.LetGo();
+                }
             },
             AllEnded = ended => told.Enqueue("all ended: " + ended),
         });
@@ -56,31 +63,58 @@ public sealed class LeftBehindProbeTests : IDisposable
             (await running).ExitCode.ShouldBe(0);
         }
 
-        told.ShouldBe(["something left", "all ended: True", "told, something left: False"]);
+        told.ShouldBe(["something left", "all ended: " + endsInTime, "told, something left: " + !endsInTime]);
+        log.Entries.Count(entry => entry.Id.Id == 7009).ShouldBe(endsInTime ? 0 : 1);
+        log.Entries.ShouldNotContain(entry => entry.Id.Id == 7008);
     }
 
-    /// <summary>bwrap ends while its program is still held back: nothing has asked to die with it yet, and what it made would go on by itself.</summary>
-    [Fact]
-    public async Task A_command_stopped_before_its_program_began_leaves_nothing_that_runs()
+    /// <summary>
+    /// Stopped before the program is let go. bwrap must not go first: its first process has asked nothing yet, would no longer be known as bwrap's, and
+    /// would run the program by itself once the pipe that holds it back closes.
+    /// </summary>
+    [Theory]
+    [InlineData("named")]
+    [InlineData("held")]
+    public async Task A_command_stopped_before_its_program_began_leaves_nothing_that_runs(string when)
     {
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
-        ConcurrentQueue<bool> ended = [];
+        using ManualResetEventSlim asked = new();
+        ConcurrentQueue<string> told = [];
         string tag = "held-" + Guid.NewGuid().ToString("N");
+        void StopNow()
+        {
+            List<ProcessExitHandle> bwrap = ProcessExit.WatchTagged(tag);
+            stop.Cancel();
+            asked.Wait(SandboxRig.HangGuard, Stop).ShouldBeTrue();
+            if (!told.IsEmpty)
+            {
+                // Killed already: let it be gone, as it can be when Saffron looks.
+                Task.WaitAny([.. bwrap.Select(process => process.EndedAsync(SandboxRig.HangGuard))], Stop);
+            }
+
+            bwrap.ForEach(process => process.Dispose());
+            told.Enqueue("looked");
+        }
+
         CommandRunner runner = Runner(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System))
         {
-            FirstProcessHeld = () =>
-            {
-                List<ProcessExitHandle> bwrap = ProcessExit.WatchTagged(tag);
-                stop.Cancel();
-                Task.WaitAny([.. bwrap.Select(process => process.EndedAsync(SandboxRig.HangGuard))], Stop);
-                bwrap.ForEach(process => process.Dispose());
-            },
-            AllEnded = ended.Enqueue,
+            FirstProcessNamed = when == "named" ? StopNow : null,
+            FirstProcessHeld = when == "held" ? StopNow : null,
+            EndAsked = asked.Set,
+            BwrapKilled = () => told.Enqueue("bwrap killed"),
+            AllEnded = ended => told.Enqueue("all ended: " + ended),
         });
 
-        await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, $": {tag}; exec sleep infinity", _rig.Work, SandboxRig.HangGuard, live: null, stop.Token));
+        try
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, $": {tag}; exec sleep infinity", _rig.Work, SandboxRig.HangGuard, live: null, stop.Token));
 
-        ended.ShouldBe([true]);
+            told.Distinct().ShouldBe(["looked", "bwrap killed", "all ended: True"]);
+        }
+        finally
+        {
+            ProcessExit.KillTagged(tag);
+        }
     }
 
     [Theory]
@@ -104,9 +138,22 @@ public sealed class LeftBehindProbeTests : IDisposable
         init.Kill();
         init.Started(Environment.ProcessId);
 
-        (await init.EndedAsync(SandboxRig.HangGuard, left: null)).ShouldBeTrue();
+        (await init.EndedAsync(SandboxRig.HangGuard, left: null)).ShouldBe(LeftOver.Nothing);
         init.Dispose();
         RandomAccess.Read(block, new byte[1], 0).ShouldBe(0);
+    }
+
+    /// <summary>A bwrap that names nothing is not waited for without end.</summary>
+    [Fact]
+    public async Task The_look_for_a_process_that_is_never_named_has_a_limit()
+    {
+        using SandboxInit init = new();
+        using SafeFileHandle silent = File.OpenHandle($"/proc/self/fd/{init.Inherited[0].DangerousGetHandle()}", FileMode.Open, FileAccess.Write);
+        init.Started(Environment.ProcessId);
+
+        await init.LookedAsync(TimeSpan.Zero);
+
+        (await init.EndedAsync(TimeSpan.Zero, left: null)).ShouldBe(LeftOver.NotKnown);
     }
 
     [Fact]

@@ -80,7 +80,8 @@ public sealed record SandboxPolicy(
 public abstract class ThreadRepositories
 {
     /// <summary>
-    /// A command given this ended, everything of it included, and its folder is still held. <paramref name="byItself"/>: it ran to its
+    /// A command given this ended, and its folder is still held. Everything it started has ended too, save where the sandbox cannot tell or could not
+    /// end it in time (<c>SandboxInit</c>): what is left can then still change something, which protects it from the next command. <paramref name="byItself"/>: it ran to its
     /// own end and its status is known; otherwise nothing it made is remembered, and what was known before is left as it was, to be compared with
     /// what is there as the next command starts.
     /// </summary>

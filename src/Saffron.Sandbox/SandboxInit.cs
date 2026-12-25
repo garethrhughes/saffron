@@ -6,6 +6,18 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Saffron.Sandbox;
 
+/// <summary>What of a sandbox has not ended.</summary>
+internal enum LeftOver
+{
+    Nothing,
+
+    /// <summary>It was held and killed, and is there still.</summary>
+    Something,
+
+    /// <summary>Nothing was held: there is no pidfd, or bwrap failed before it had made a process.</summary>
+    NotKnown,
+}
+
 /// <summary>
 /// The first process of one sandbox's pid namespace, held by a pidfd (issue #91). bwrap ends as soon as its program does, and only its own
 /// death has the kernel end what the program left in the background: a commit's <c>git maintenance run --detach</c>, for one, can still be in
@@ -13,8 +25,9 @@ namespace Saffron.Sandbox;
 /// <para>
 /// bwrap names it on <c>--info-fd</c> and holds the program back until <c>--block-fd</c> gives a byte or closes (both in 0.5.0), so it is there to
 /// be held however short the program is. bwrap can fail before that, and the number be another process's by then: only a child of that bwrap is
-/// taken. Neither descriptor reaches the program. Where there is no pidfd (a kernel before
-/// 5.3), nothing is known: what was left may change files a moment longer.
+/// taken, so bwrap must not be killed before Saffron has looked. The program goes on a closed pipe as on a byte. Neither descriptor reaches the
+/// program. Where there is no pidfd (a kernel before 5.3), nothing is held: what was left may change files a moment longer, and a command stopped just
+/// as it starts may run on.
 /// </para>
 /// </summary>
 internal sealed partial class SandboxInit : IDisposable
@@ -46,6 +59,9 @@ internal sealed partial class SandboxInit : IDisposable
         (_info, _infoOfBwrap) = Pipe();
         (_blockOfBwrap, _block) = Pipe();
     }
+
+    /// <summary>For tests: told when bwrap has named the process, before it is looked at.</summary>
+    public Action? Named { get; init; }
 
     /// <summary>For tests: told when the process is held and the program not yet let go.</summary>
     public Action? Held { get; init; }
@@ -80,35 +96,30 @@ internal sealed partial class SandboxInit : IDisposable
         }
     }
 
+    /// <summary>Completes when the process has been looked for, and killed if <see cref="Kill"/> was called; or after <paramref name="most"/>.</summary>
+    public async Task LookedAsync(TimeSpan most) => await _opened.WaitAsync(most).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
     /// <summary>
-    /// Completes when every process of the sandbox has ended. False when that isn't known: there is no pidfd, or <paramref name="most"/> has
-    /// passed. Called once bwrap has ended, so what it would have named is known.
+    /// Completes when every process of the sandbox has ended, or <paramref name="most"/> has passed. Called once bwrap has ended, so what it would
+    /// have named is known.
     /// </summary>
     /// <param name="left">Told when something is left that has not ended yet.</param>
-    public async Task<bool> EndedAsync(TimeSpan most, Action? left)
+    public async Task<LeftOver> EndedAsync(TimeSpan most, Action? left)
     {
-        try
+        await LookedAsync(most).ConfigureAwait(false);
+        if (!_opened.IsCompleted || _process is not SafeFileHandle process)
         {
-            await _opened.WaitAsync(most).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-
-        if (_process is not SafeFileHandle process)
-        {
-            return false;
+            return LeftOver.NotKnown;
         }
 
         if (HasEnded(process, 0))
         {
-            return true;
+            return LeftOver.Nothing;
         }
 
         left?.Invoke();
         return await Task.Factory.StartNew(() => HasEnded(process, (int)most.TotalMilliseconds), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)
-            .ConfigureAwait(false);
+            .ConfigureAwait(false) ? LeftOver.Nothing : LeftOver.Something;
     }
 
     /// <summary>The first process's number, from what bwrap wrote; null when it wrote none, having failed before.</summary>
@@ -133,7 +144,9 @@ internal sealed partial class SandboxInit : IDisposable
 
     private void Open(int bwrap)
     {
-        SafeFileHandle? process = ProcessIn(Written()) is int pid ? ChildOf(bwrap, pid) : null;
+        int? named = ProcessIn(Written());
+        Named?.Invoke();
+        SafeFileHandle? process = named is int pid ? ChildOf(bwrap, pid) : null;
         lock (_gate)
         {
             _process = process;

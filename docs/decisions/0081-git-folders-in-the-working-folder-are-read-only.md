@@ -109,8 +109,10 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
       only then does the kernel end what that left in the background, which can still change a repository after the look: the thread's own was then
       protected from it. Seen once, in a test whose git had its automatic maintenance on (`git commit` leaves a `git maintenance run --detach`);
       Saffron turns that off for commands, but any other program can leave something. `SandboxInit` holds the first process of the command's
-      namespace by a pidfd and waits for it, 5 s at most, after every command, timed out and stopped ones too; it also ends that process itself, as a
-      bwrap killed before its program began would leave it running. About 2 ms a command. Without a pidfd (Linux before 5.3) it is as it was.
+      namespace by a pidfd and waits for it, 5 s at most, after every command, timed out and stopped ones too. Past that the folder is let go all the
+      same, with a warning in the log, and what is left can still change files: a repository it changes is then protected. On a Stop, Saffron holds and kills
+      that process first and bwrap after it: a bwrap killed before its program began would leave it to run alone. About 2 ms a command. Without a pidfd
+      (Linux before 5.3) nothing is held: what was left can go on for a moment, and a Stop just as a command starts can leave the command running.
     - Each place is judged by itself: an older repository in a new one stays protected, with the folders above it, and a new `.git` file does not
       make the folder it names the thread's.
     - The thread's own gets no mount at all: its settings and reflogs are as the thread's commands left them.
