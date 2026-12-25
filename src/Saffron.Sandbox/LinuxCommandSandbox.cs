@@ -102,6 +102,36 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
     internal Action? GitFoldersHeld { get; init; }
 
+    /// <summary>For tests: told before Saffron reads which process bwrap names.</summary>
+    internal Action? FirstProcessAwaited { get; init; }
+
+    /// <summary>For tests: told when bwrap has named a command's first process, before Saffron looks at it.</summary>
+    internal Action? FirstProcessNamed { get; init; }
+
+    /// <summary>For tests: told when a command has been asked to end.</summary>
+    internal Action? EndAsked { get; init; }
+
+    /// <summary>For tests: told when bwrap itself is killed, or was ended already.</summary>
+    internal Action? BwrapKilled { get; init; }
+
+    /// <summary>For tests: told when a command's first process is held and its program not yet let go (<see cref="SandboxInit"/>).</summary>
+    internal Action? FirstProcessHeld { get; init; }
+
+    /// <summary>For tests: told when bwrap has ended and something of the command has not.</summary>
+    internal Action? LeftBehind { get; init; }
+
+    /// <summary>For tests: told at the end of each command whether everything of it is known to have ended.</summary>
+    internal Action<bool>? AllEnded { get; init; }
+
+    /// <summary>How long bwrap may take to name its first process once a command is to end; it has done so within milliseconds of its start. A test sets more.</summary>
+    internal TimeSpan LookWait { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long what a command left is waited for once it has been killed. Only something the kernel can't end, such as a program waiting for a
+    /// file system that doesn't answer, takes any time at all. A test sets less.
+    /// </summary>
+    internal TimeSpan LeftoversWait { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>How much of git a command's folders may hold; a test sets less.</summary>
     internal GitFolderLimits GitLimits { get; init; } = new();
 
@@ -772,10 +802,20 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         return policy with { Environment = environment };
     }
 
-    private static BwrapProcess Started(
+    private BwrapProcess Started(
         SandboxPolicy resolved, ToolchainMounts toolchains, SafeFileHandle filter, SafeFileHandle nothing, List<SafeFileHandle> files, List<SafeFileHandle> masks, string program,
         IReadOnlyList<string> arguments, ScopeWrapper? scoped, IReadOnlyList<string> emptied)
     {
+        SandboxInit init;
+        try
+        {
+            init = new SandboxInit { Awaited = FirstProcessAwaited, Named = FirstProcessNamed, Held = FirstProcessHeld };
+        }
+        catch (IOException failure)
+        {
+            throw new SandboxStartException(SandboxReasons.StartFailed, failure);
+        }
+
         ProcessStartInfo info = new(scoped?.Program ?? BwrapPath)
         {
             UseShellExecute = false,
@@ -785,7 +825,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             StandardInputHandle = nothing,
             WorkingDirectory = "/",
             KillOnParentExit = true,
-            InheritedHandles = [filter, .. files, .. masks],
+            InheritedHandles = [filter, .. files, .. masks, .. init.Inherited],
         };
         List<int> fileFds = [.. files.Select(file => (int)file.DangerousGetHandle())];
         if (scoped is not null)
@@ -797,7 +837,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             }
         }
 
-        foreach (string argument in BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments))
+        foreach (string argument in init.Arguments.Concat(BwrapArguments.For(resolved, (int)filter.DangerousGetHandle(), fileFds, toolchains, program, arguments)))
         {
             info.ArgumentList.Add(argument);
         }
@@ -818,10 +858,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         catch (Exception failure) when (failure is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             process.Dispose();
+            init.Dispose();
             throw new SandboxStartException(SandboxReasons.BwrapMissing, failure);
         }
 
-        return new BwrapProcess(process, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
+        init.Started(process.Id);
+        return new BwrapProcess(this, process, init, PlacesThatMayGo(toolchains, resolved.Files, emptied), toolchains.Held)
         {
             HidesReflogs = emptied.Count > 0 || resolved.Files.Any(file => file.Bytes is { IsEmpty: true }),
         };
@@ -1196,6 +1238,34 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     [LoggerMessage(EventId = 7007, Level = LogLevel.Warning, Message = "Command refused over the host's sockets: {Reason}; {Seen} listed, {Listening} listening, {Covered} placed to cover")]
     private static partial void SocketsRefused(ILogger logger, string reason, int seen, int listening, int covered);
 
+    private void Told(LeftOver left)
+    {
+        if (left == LeftOver.Something)
+        {
+            SomethingLeft(logger, (long)LeftoversWait.TotalMilliseconds);
+        }
+        else if (left == LeftOver.NotKnown)
+        {
+            NotKnownToHaveEnded(logger);
+        }
+
+        AllEnded?.Invoke(left == LeftOver.Nothing);
+    }
+
+    // Issue #91: no path and no program. Where the kernel has no pidfd, or bwrap failed before it had made a process.
+    [LoggerMessage(EventId = 7008, Level = LogLevel.Debug, Message = "Not known whether everything a command started has ended")]
+    private static partial void NotKnownToHaveEnded(ILogger logger);
+
+    // It was killed, and may still change files in a folder that is let go now.
+    [LoggerMessage(EventId = 7009, Level = LogLevel.Warning, Message = "Something a command started has not ended {Milliseconds} ms after it was killed")]
+    private static partial void SomethingLeft(ILogger logger, long milliseconds);
+
+    private void NotLooked() => NotLookedInTime(logger, (long)LookWait.TotalMilliseconds);
+
+    // Killed all the same: its first process may wait for ever, or run the program alone, in the sandbox.
+    [LoggerMessage(EventId = 7010, Level = LogLevel.Warning, Message = "A command was stopped before its first process was held, after {Milliseconds} ms")]
+    private static partial void NotLookedInTime(ILogger logger, long milliseconds);
+
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);
 
@@ -1211,8 +1281,10 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
                 || (held is not null && held.TryGetValue(path, out int descriptor) && said.Contains(string.Create(CultureInfo.InvariantCulture, $" /proc/self/fd/{descriptor}: "), StringComparison.Ordinal)))
             : null;
 
-    private sealed class BwrapProcess(Process process, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
+    private sealed class BwrapProcess(LinuxCommandSandbox sandbox, Process process, SandboxInit init, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
     {
+        private bool _isToldOfNoLook;
+
         public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
 
         public bool HidesReflogs { get; init; }
@@ -1229,6 +1301,24 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
         public void Kill()
         {
+            _ = KillAsync();
+            sandbox.EndAsked?.Invoke();
+        }
+
+        /// <summary>
+        /// Everything of the sandbox first, then bwrap. Killed before it has named its first process, bwrap would leave that one waiting for a word from it for
+        /// ever; killed before Saffron holds it, with nobody's death to die with (it asks for that only once its program is let go), known to nobody, and
+        /// let go when the pipe that holds it back closes. So bwrap lives until Saffron has looked, which is when that process is killed too; nothing of
+        /// the command runs meanwhile. The limit is for a bwrap that hangs; past it the command can still go on alone.
+        /// </summary>
+        private async Task KillAsync()
+        {
+            init.Kill();
+            if (!await init.LookedAsync(sandbox.LookWait).ConfigureAwait(false) && !Interlocked.Exchange(ref _isToldOfNoLook, true))
+            {
+                sandbox.NotLooked();
+            }
+
             try
             {
                 // SIGKILL to bwrap alone: its child, started with --die-with-parent, dies with it, and as the pid namespace's
@@ -1240,17 +1330,21 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
             {
                 // Already gone.
             }
+
+            sandbox.BwrapKilled?.Invoke();
         }
 
-        public ValueTask DisposeAsync()
+        /// <summary>
+        /// Issue #91: over only when everything the command started has ended, however it ended, so that nothing of it changes a file once the
+        /// folder is let go, and no change of it is taken for somebody else's.
+        /// </summary>
+        public async ValueTask DisposeAsync()
         {
-            if (!process.HasExited)
-            {
-                Kill();
-            }
-
+            await KillAsync().ConfigureAwait(false);
+            LeftOver left = await init.EndedAsync(sandbox.LeftoversWait, sandbox.LeftBehind).ConfigureAwait(false);
+            sandbox.Told(left);
+            init.Dispose();
             process.Dispose();
-            return ValueTask.CompletedTask;
         }
     }
 }

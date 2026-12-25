@@ -105,6 +105,17 @@ with the real bwrap and throwaway repositories, and are now tests (`NestedReposi
     - It stays so only while nothing else changes it: every entry in it by path, kind, mode, device, inode, size, and the times of its content
       and of its last change. No content is read. Looked at after each command before the folder is let go, and again as the next one starts,
       while the folder is held. At most 5,000 entries for all the thread's own together; those past that, in order of path, are protected.
+    - **The look comes only once everything the command started has ended** (issue #91, 2026-12-25; accepted on record). bwrap ends with its program, and
+      only then does the kernel end what that left in the background, which can still change a repository after the look: the thread's own was then
+      protected from it. Seen once, in a test whose git had its automatic maintenance on (`git commit` leaves a `git maintenance run --detach`);
+      Saffron turns that off for commands, but any other program can leave something. `SandboxInit` holds the first process of the command's
+      namespace by a pidfd and waits for it, 5 s at most, after every command, timed out and stopped ones too. Past that the folder is let go all the
+      same, with a warning in the log, and what is left can still change files: a repository it changes is then protected. On a Stop, Saffron holds and kills
+      that process first and bwrap after it: a bwrap killed before its program began would leave it to run alone, or waiting for ever. When Saffron
+      has not held it within 1 s, bwrap is killed anyway, with a warning in the log, and the command can then, rarely, go on alone in the sandbox. If
+      Saffron itself dies in that moment, the command can still go on alone, in the sandbox: the pipe that holds it back closes, which bwrap takes for
+      "go" (R-054). About 2 ms a command. Without a pidfd (Linux before 5.3) nothing is held: what was left can go on for a moment, and a Stop just as
+      a command starts can leave the command running.
     - Each place is judged by itself: an older repository in a new one stays protected, with the folders above it, and a new `.git` file does not
       make the folder it names the thread's.
     - The thread's own gets no mount at all: its settings and reflogs are as the thread's commands left them.

@@ -97,7 +97,10 @@ internal sealed partial class SystemProcessTable(
         return false;
     }
 
-    private uint? ParentOf(uint process)
+    private uint? ParentOf(uint process) => ParentIn(proc, process);
+
+    /// <summary>The number of a process's parent, by <paramref name="proc"/>; null when that cannot be read.</summary>
+    internal static uint? ParentIn(string proc, uint process)
     {
         const string Field = "PPid:";
         try
