@@ -2,8 +2,8 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
-using Saffron.UI.Threads;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 

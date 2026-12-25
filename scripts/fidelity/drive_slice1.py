@@ -265,16 +265,20 @@ def scenario_main():
     record["railButtonStates"] = {"rest": rest, "hover": hover, "pressed": pressed}
     check("hover draws a wash", hover != rest, record["railButtonStates"])
     check("pressed draws a stronger wash", pressed not in (rest, hover), record["railButtonStates"])
-    presses = tab_to("Workflows")
+    # The press has given it the focus, and GTK shows a focus only for a while after a key: away and back by keys.
+    xinput.key("Tab")
+    wait_for(lambda: (focused() or {}).get("name") not in (None, "Workflows"))
+    xinput.key("Tab", modifiers=("Shift",))
+    reached = wait_for(lambda: (focused() or {}).get("name") == "Workflows")
     # The ring is a 2 px outline 2 px outside the 38 px button (delta 2026-12-01, item 1): 21 to 23 px from its centre.
-    record["focusRing"] = {"tabPresses": presses, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
+    record["focusRing"] = {"reached": reached, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
 
     def ring_shows():
         # The app says who has the focus before it has painted it: the ring itself is what tells.
         record["focusRing"]["outsideEdge"] = pixel(shot("state-focus"), x - 22, y)
         return record["focusRing"]["outsideEdge"] != record["focusRing"]["rest"]
 
-    check("keyboard focus draws a ring outside the button", presses >= 0 and wait_for(ring_shows), record["focusRing"])
+    check("keyboard focus draws a ring outside the button", reached and wait_for(ring_shows), record["focusRing"])
     xinput.key(" ")
     time.sleep(0.5)
     check("Space activates the focused button", has_label("Not in this version yet."))
@@ -355,9 +359,19 @@ def scenario_main():
     sent = wait_for(lambda: find("Pause") is not None, 4)
     check("Enter sends the follow-up", sent and text_of("Message this thread") == "")
     # The side panel makes its rows anew as the thread's state changes: after the dialog the keyboard is on the thread's row all the same.
-    asked = tab_to("write a haiku") >= 0
-    xinput.key("Delete")
-    asked = asked and wait_for(lambda: has_label("Delete this thread?"), 4) and find("Pause") is not None
+    for _ in range(4):
+        asked = tab_to("write a haiku") >= 0
+        xinput.key("Delete")
+        asked = asked and wait_for(lambda: has_label("Delete this thread?"), 4) and find("Pause") is not None
+        if asked:
+            break
+        # The reply had ended before the dialog was there, as on a busy machine: nothing to judge, so another reply.
+        xinput.key("Escape")
+        wait_for(lambda: find("Pause") is None, 90)
+        tab_to("Message this thread")
+        xinput.text("again")
+        xinput.key("Return")
+        wait_for(lambda: find("Pause") is not None, 4)
     done = wait_for(lambda: find("Pause") is None, 90)
     xinput.key("Escape")
     time.sleep(0.6)

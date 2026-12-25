@@ -1,6 +1,6 @@
 using Saffron.Contracts.Threads;
-using Saffron.UI.Threads;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
