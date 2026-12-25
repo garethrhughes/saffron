@@ -41,6 +41,7 @@ internal sealed class SignInPort : ISignInPort
     {
         _time = time;
         _listener = new TcpListener(IPAddress.Loopback, 0) { ExclusiveAddressUse = true };
+        Listening = _listener.Server;
         try
         {
             _listener.Start(MostConnections);
@@ -55,6 +56,9 @@ internal sealed class SignInPort : ISignInPort
     }
 
     public int Number { get; }
+
+    /// <summary>For a test: the very socket that listens. Once it is closed anybody can have its number, so the number says nothing.</summary>
+    internal Socket Listening { get; }
 
     public async Task<SignInAnswer> AnswerAsync(SignInReturn expected, CancellationToken cancellationToken)
     {
