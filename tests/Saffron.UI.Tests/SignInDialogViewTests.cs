@@ -29,9 +29,9 @@ public sealed class SignInDialogViewTests
         _host = new DialogHost { Presenter = _dialogs };
     }
 
-    private Task<int> Show(ConnectionSignInQuestion question)
+    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true)
     {
-        Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, "docs", isUsers: true));
+        Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, "docs", isUsers));
         for (int pass = 0; pass < 2; pass++)
         {
             ManualDispatch.Pump();
@@ -78,6 +78,26 @@ public sealed class SignInDialogViewTests
         Labels().ShouldContain(label => TextOf(label) == SignInSentences.MoreBelow && !IsIn(label, area));
     }
 
+    /// <summary>Infosec B-1 and B-3, with the longest a host can be, three times.</summary>
+    [Fact]
+    public void The_longest_hosts_leave_the_warnings_the_buttons_and_the_details_in_the_smallest_window()
+    {
+        static ConnectionSite Host(char of) => new($"{string.Join('.', new string(of, 63), new string(of, 63), new string(of, 63), new string(of, 61))}:65535") { ReadableHost = new string('\u0430', 250) };
+        ConnectionSignInQuestion question = SignInRows.LongQuestion with { Server = Host('a'), Service = Host('b'), Page = Host('c'), LastService = Host('d'), ForAllOf = "https://" + new string('e', 2_040) };
+        question.Server.Host.Length.ShouldBe(253 + ":65535".Length);
+        _ = Show(question, isUsers: false);
+
+        ScrollView area = _host.AddressArea.ShouldNotBeNull();
+        foreach (string words in (string[])[question.Server.Host, question.Service.Host, question.Page!.Host, SignInSentences.ChosenByProject])
+        {
+            Labels().ShouldContain(label => !IsIn(label, area) && TextOf(label).Contains(words, StringComparison.Ordinal));
+        }
+
+        View box = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();
+        ((IView)box).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height - (2 * Metrics.Dialog.WindowMargin));
+        TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.Lasts);
+    }
+
     [Fact]
     public void Every_scope_is_drawn_whole_as_a_literal_and_never_as_markup()
     {
@@ -95,10 +115,10 @@ public sealed class SignInDialogViewTests
     [Fact]
     public void A_short_one_has_no_word_of_more_below()
     {
-        _ = Show(SignInRows.Question with { Scopes = [] });
+        _ = Show(SignInRows.Question with { Scopes = [.. SignInRows.Question.Scopes.Take(1)] });
 
         Labels().ShouldNotContain(label => TextOf(label) == SignInSentences.MoreBelow);
-        Labels().ShouldContain(label => TextOf(label) == SignInSentences.NoScopes);
+        Labels().ShouldContain(label => TextOf(label) == SignInSentences.ScopesTitle(1));
     }
 
     [Fact]

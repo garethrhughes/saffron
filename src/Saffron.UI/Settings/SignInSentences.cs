@@ -32,9 +32,10 @@ public static class SignInSentences
     public const string FinishingText = "Your browser has answered. Saffron is fetching the access.";
     public const string EarlierStays = "The access you have now stays until then.";
     public const string SaidDone = "If the page you signed in on never said that it was done, sign out.";
-    public const string OnlyUntilClosed = "Your keychain didn't take the renewed access. When Saffron closes, you have to sign in again.";
+    public const string OnlyUntilClosed = "Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again.";
     public const string WantsMore = "This server wants more than you allowed. When you sign in again, you see what is new first.";
     public const string DeletedForAddress = "This connection's address is another now, so Saffron deleted the access.";
+    public const string UnusedForAddress = "This connection's address is another now, so Saffron no longer uses the access.";
     public const string StillKept = "An access of this connection couldn't be deleted, so it is still in your keychain. Saffron uses it for nothing. Press Sign out to try again.";
     public const string SignIn = "Sign in";
     public const string SignOut = "Sign out";
@@ -48,6 +49,8 @@ public static class SignInSentences
     public const string OwnClientId = "Use my own client id";
     public const string OtherClientId = "Change the client id";
     public const string CannotCheck = "Saffron can't check that the two belong together.";
+    public const string CannotCheckAll = "Saffron can't check that they belong together.";
+    public const string AsksForListed = "It asks for what is listed here.";
     public const string PageLabel = "Page that opens";
     public const string SiteLabel = "Server";
     public const string ServiceLabel = "Service";
@@ -156,10 +159,13 @@ public static class SignInSentences
     };
 
     /// <summary>An access that isn't here any more, or never was, and that its service can count still. It can be there beside another the user is signed in with.</summary>
-    public static string MayCountAt(ConnectionSite service)
+    /// <param name="isLeft">Something of the connection's is still in the keychain, so nothing is said to be deleted.</param>
+    public static string MayCountAt(ConnectionSite service, bool isLeft)
     {
         ArgumentNullException.ThrowIfNull(service);
-        return $"Saffron has deleted an access here, or didn't keep one. {service.Host} may still count it; you can withdraw it there.";
+        return isLeft
+            ? $"{service.Host} may still count this access; you can withdraw it there."
+            : $"Saffron has deleted an access here, or didn't keep one. {service.Host} may still count it; you can withdraw it there.";
     }
 
     public static string? ReadsAs(ConnectionSite? site) => site?.ReadableHost is string readable ? ConnectionSentences.HostReadsAs(site.Host, readable) : null;

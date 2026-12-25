@@ -196,7 +196,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         DialogRequest dialog = Dialog!;
         dialog.Body.ShouldBeEmpty();
         string.Concat(dialog.Warnings.Single().Select(run => run.Text)).ShouldBe(
-            "docs.example.com will be able to act as you at accounts.example.com, with what is listed here. Saffron can't check that the two belong together.");
+            "docs.example.com will be able to act as you at accounts.example.com. It asks for what is listed here. Saffron can't check that the two belong together.");
         dialog.Warnings.Single().Where(run => run.Style == DialogRunStyle.Strong).Select(run => run.Text).ShouldBe(["docs.example.com", "accounts.example.com"]);
         dialog.Buttons.Select(button => button.Text).ShouldBe(["Cancel", "Use my own client id", "Open in browser"]);
         (dialog.FocusedButton, dialog.CancelButton).ShouldBe((0, 0));
@@ -210,6 +210,46 @@ public sealed class ConnectionSignInPageTests : IDisposable
 
         dialog.Warnings.ShouldBeEmpty();
         string.Concat(dialog.Body.Select(run => run.Text)).ShouldContain("will be able to act as you at accounts.example.com");
+    }
+
+    /// <summary>The account at stake is the one at the page that opens, and the server's own service can name any (infosec B-1).</summary>
+    [Fact]
+    public void Another_page_that_opens_is_named_in_the_warning_itself()
+    {
+        DialogRequest dialog = SignInDialog.For(SignInRows.Question with { Page = new ConnectionSite("login.example.net") }, "docs", isUsers: true);
+
+        IReadOnlyList<DialogRun> who = dialog.Warnings.Single();
+        string.Concat(who.Select(run => run.Text)).ShouldBe(
+            "docs.example.com will be able to act as you at accounts.example.com, or at login.example.net, whose page opens. It asks for what is listed here. Saffron can't check that they belong together.");
+        who.Where(run => run.Style == DialogRunStyle.Strong).Select(run => run.Text).ShouldBe(["docs.example.com", "accounts.example.com", "login.example.net"]);
+        dialog.Buttons[0].Hint!.ShouldStartWith(string.Concat(who.Select(run => run.Text)));
+    }
+
+    /// <summary>Nothing is listed, so nothing is promised of a list (infosec B-2).</summary>
+    [Fact]
+    public void A_service_that_says_nothing_of_the_access_is_said_to_in_what_never_scrolls()
+    {
+        DialogRequest dialog = SignInDialog.For(SignInRows.Question with { Scopes = [] }, "docs", isUsers: true);
+
+        string.Concat(dialog.Warnings.Single().Select(run => run.Text)).ShouldBe(
+            "docs.example.com will be able to act as you at accounts.example.com. The service doesn't say what the access allows. Saffron can't check that the two belong together.");
+        TextOf(dialog).ShouldNotContain("listed");
+        dialog.Details!.Lines.ShouldNotContain(line => line.Words == SignInSentences.NoScopes, "once is enough");
+    }
+
+    /// <summary>What others choose the length of can't push Saffron's own words out of the first view (infosec B-3).</summary>
+    [Fact]
+    public void Saffrons_own_short_sentences_come_before_what_others_choose_the_length_of()
+    {
+        DialogRequest dialog = SignInDialog.For(SignInRows.LongQuestion, "docs of orchard", isUsers: false);
+
+        dialog.Warnings.Count.ShouldBe(2);
+        string.Concat(dialog.Warnings[1].Select(run => run.Text)).ShouldContain(SignInSentences.ChosenByProject);
+        string[] lines = [.. dialog.Details!.Lines.Select(line => line.Words)];
+        lines.ShouldNotContain(line => line.Contains(SignInSentences.ChosenByProject, StringComparison.Ordinal));
+        lines[..2].ShouldBe([SignInSentences.Lasts, SignInSentences.OwnIdForAnother]);
+        Array.IndexOf(lines, SignInSentences.ForAllOf).ShouldBeGreaterThan(Array.IndexOf(lines, SignInRows.LongQuestion.Server.ReadableHost));
+        lines[^3].ShouldBe(SignInSentences.ScopesTitle(2));
     }
 
     [Fact]
@@ -539,6 +579,13 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _ui.Run(() => SignIn.CanSignOut).ShouldBeTrue();
         Lines.ShouldContain(SignInSentences.StillKept);
 
+        // Infosec B-6: nothing beside that says that it was deleted.
+        ConnectionSignInRow both = SignInRows.All["address changed"];
+        _settings.Publish(FakeConnectionSettings.State(Row("address changed")) with { SignInsLeft = [new ConnectionSignInLeft(Docs, IsKept: true)] });
+        await _ui.Until(() => SignIn.Lines.Contains(SignInSentences.UnusedForAddress));
+        Lines.ShouldContain($"{both.MayCountAt!.Host} may still count this access; you can withdraw it there.");
+        Lines.ShouldNotContain(line => line.Contains("deleted", StringComparison.Ordinal) && line != SignInSentences.StillKept);
+
         await PressAsync(SignIn.SignOutCommand);
         await _ui.Until(() => !SignIn.CanSignOut);
         _signIn.Calls.ShouldBe(["sign out docs", "sign out docs"]);
@@ -553,7 +600,8 @@ public sealed class ConnectionSignInPageTests : IDisposable
 
         ConnectionSignInLeftRow[] rows = _ui.Run(() => _page.SignInsLeft.ToArray());
         rows.Select(row => (row.Text.Contains("orchard", StringComparison.Ordinal), row.CanSignOut)).ShouldBe([(false, true), (true, false)]);
-        rows[1].Note.ShouldContain("login.example.net may still count it");
+        rows[1].Note.ShouldContain("Saffron has deleted an access here, or didn't keep one. login.example.net may still count it");
+        rows[0].Note.ShouldBe("It is still in your keychain. accounts.example.com may still count this access; you can withdraw it there.");
 
         await PressAsync(rows[0].SignOutCommand);
         await _ui.Until(() => _page.SignInsLeft.Count == 1);
@@ -569,7 +617,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _focus.Clear();
 
         Tell(SignInRows.All["wants more"] with { IsOnlyUntilClosed = true });
-        await _ui.Until(() => SignIn.Lines.Contains(SignInSentences.OnlyUntilClosed));
+        await _ui.Until(() => SignIn.Lines.Contains("Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again."));
         _focus.ShouldNotContain(ConnectionsFocus.SignInChanging);
 
         List<(ConnectionsFocus, bool CanCancel)> asked = [];

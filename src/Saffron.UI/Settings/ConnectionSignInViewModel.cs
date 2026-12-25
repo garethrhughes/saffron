@@ -433,12 +433,12 @@ public sealed partial class ConnectionSignInViewModel : ObservableObject
 
         if (row.WasDeletedForAddress)
         {
-            yield return SignInSentences.DeletedForAddress;
+            yield return IsLeft ? SignInSentences.UnusedForAddress : SignInSentences.DeletedForAddress;
         }
 
         if (row.MayCountAt is { } counts)
         {
-            yield return SignInSentences.MayCountAt(counts);
+            yield return SignInSentences.MayCountAt(counts, IsLeft);
             if (SignInSentences.ReadsAs(counts) is string reads)
             {
                 yield return reads;
@@ -520,7 +520,7 @@ public sealed class ConnectionSignInLeftRow
     {
         Left = left;
         Text = ConnectionSentences.Called(left.Connection, left.ProjectName);
-        string?[] notes = [left.IsKept ? SignInSentences.LeftKept : null, left.MayCountAt is { } at ? SignInSentences.MayCountAt(at) : null, SignInSentences.ReadsAs(left.MayCountAt)];
+        string?[] notes = [left.IsKept ? SignInSentences.LeftKept : null, left.MayCountAt is { } at ? SignInSentences.MayCountAt(at, left.IsKept) : null, SignInSentences.ReadsAs(left.MayCountAt)];
         Note = string.Join(' ', notes.OfType<string>());
         SignOutName = $"{SignInSentences.SignOut} of {Text}, a sign-in nothing uses";
         SignOutCommand = new AsyncRelayCommand(() => _signOut.Run(() => signOut(this)), AsyncRelayCommandOptions.AllowConcurrentExecutions);

@@ -4,7 +4,7 @@ using Saffron.UI.Controls;
 namespace Saffron.UI.Settings;
 
 /// <summary>
-/// What the user reads before their browser opens (feature 0043, AC-10, AC-27; R-097). Who gets the access stands first and never scrolls away; then all that is to be
+/// What the user reads before their browser opens (feature 0043, AC-10, AC-27; R-097). Who gets the access stands first, then whether a project chose it, and neither scrolls away; then all that is to be
 /// known of it, each on a line of its own; last what is asked for, as only that has a length a service chooses. The address that opens is not in it.
 /// </summary>
 internal static class SignInDialog
@@ -17,20 +17,22 @@ internal static class SignInDialog
     /// <param name="isUsers">It is the user's own and no project's. A project's can come without the project's name.</param>
     public static DialogRequest For(ConnectionSignInQuestion question, string called, bool isUsers)
     {
-        List<DialogRun> who =
-        [
-            new(question.Server.Host, DialogRunStyle.Strong),
-            new(" will be able to act as you at "),
-            new(question.Service.Host, DialogRunStyle.Strong),
-            new($", with what is listed here. {SignInSentences.CannotCheck}"),
-        ];
+        List<DialogRun> who = [.. Who(question)];
+        List<IReadOnlyList<DialogRun>> warnings = question.HostsDiffer ? [who] : [];
+        if (!isUsers)
+        {
+            warnings.Add([new DialogRun(SignInSentences.FromProject(question.ProjectName))]);
+        }
+
         List<DialogDetail> details = [.. Details(question, isUsers)];
+        IReadOnlyList<DialogRun>[] stays = question.HostsDiffer ? [.. warnings] : [who, .. warnings];
+        IEnumerable<string> fixedWords = stays.Select(runs => string.Concat(runs.Select(run => run.Text)));
         return new DialogRequest(
             $"Sign in to {called}",
             question.HostsDiffer ? [] : who,
-            question.HostsDiffer ? [who] : [],
+            warnings,
             [
-                new DialogButton(SignInSentences.Cancel, DialogButtonKind.Ghost, string.Join(' ', [string.Concat(who.Select(run => run.Text)), .. details.Select(detail => detail.Said)])),
+                new DialogButton(SignInSentences.Cancel, DialogButtonKind.Ghost, string.Join(' ', [.. fixedWords, .. details.Select(detail => detail.Said)])),
                 new DialogButton(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OtherClientId : SignInSentences.OwnClientId, DialogButtonKind.Raised),
                 new DialogButton(SignInSentences.OpenBrowser, DialogButtonKind.Filled),
             ],
@@ -40,8 +42,50 @@ internal static class SignInDialog
             Details: new DialogDetails(details, SignInSentences.MoreBelow));
     }
 
+    /// <summary>The account at stake can be the one at the page that opens: the server's own service can name any page (R-097). So its host stands here and doesn't scroll.</summary>
+    private static IEnumerable<DialogRun> Who(ConnectionSignInQuestion question)
+    {
+        yield return new DialogRun(question.Server.Host, DialogRunStyle.Strong);
+        yield return new DialogRun(" will be able to act as you at ");
+        yield return new DialogRun(question.Service.Host, DialogRunStyle.Strong);
+        if (question.Page is { } page)
+        {
+            yield return new DialogRun(", or at ");
+            yield return new DialogRun(page.Host, DialogRunStyle.Strong);
+            yield return new DialogRun(", whose page opens");
+        }
+
+        string asks = question.Scopes.Count == 0 ? SignInSentences.NoScopes : SignInSentences.AsksForListed;
+        yield return new DialogRun($". {asks} {(question.Page is null ? SignInSentences.CannotCheck : SignInSentences.CannotCheckAll)}");
+    }
+
+    /// <summary>Saffron's own short sentences first, then what others choose the length of: that can't push the first out of view.</summary>
     private static IEnumerable<DialogDetail> Details(ConnectionSignInQuestion question, bool isUsers)
     {
+        if (isUsers)
+        {
+            yield return DialogDetail.Text(SignInSentences.ToolsAndAgents(question.ToolsOnAllow, question.Agents));
+        }
+
+        if (question.Lasts)
+        {
+            yield return DialogDetail.Text(SignInSentences.Lasts);
+        }
+
+        if (question.ClientId != ConnectionClientIdUse.None)
+        {
+            yield return DialogDetail.Text(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OwnIdUsed : SignInSentences.OwnIdForAnother);
+        }
+
+        if (question.LastService is { } last)
+        {
+            yield return DialogDetail.Warning(SignInSentences.AnotherService(last, question.Service));
+            foreach (DialogDetail line in ReadsAs(SignInSentences.LastServiceLabel, last))
+            {
+                yield return line;
+            }
+        }
+
         foreach (DialogDetail line in (DialogDetail[])[.. ReadsAs(SignInSentences.SiteLabel, question.Server), .. ReadsAs(SignInSentences.ServiceLabel, question.Service)])
         {
             yield return line;
@@ -56,35 +100,14 @@ internal static class SignInDialog
             }
         }
 
-        yield return isUsers ? DialogDetail.Text(SignInSentences.ToolsAndAgents(question.ToolsOnAllow, question.Agents)) : DialogDetail.Warning(SignInSentences.FromProject(question.ProjectName));
-        if (question.LastService is { } last)
-        {
-            yield return DialogDetail.Warning(SignInSentences.AnotherService(last, question.Service));
-            foreach (DialogDetail line in ReadsAs(SignInSentences.LastServiceLabel, last))
-            {
-                yield return line;
-            }
-        }
-
         if (question.ForAllOf is string all)
         {
             yield return DialogDetail.Warning(SignInSentences.ForAllOf);
             yield return DialogDetail.Literal(all);
         }
 
-        if (question.Lasts)
-        {
-            yield return DialogDetail.Text(SignInSentences.Lasts);
-        }
-
-        if (question.ClientId != ConnectionClientIdUse.None)
-        {
-            yield return DialogDetail.Text(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OwnIdUsed : SignInSentences.OwnIdForAnother);
-        }
-
         if (question.Scopes.Count == 0)
         {
-            yield return DialogDetail.Text(SignInSentences.NoScopes);
             yield break;
         }
 
