@@ -65,8 +65,7 @@ internal static class ReplyLinkSentences
             FocusedButton: CancelButton,
             CancelButton,
             DialogWidth.Link,
-            Link: shown,
-            GuardedButton: OpenButton);
+            Link: shown);
     }
 
     /// <summary>What a screen reader hears with the button that has the focus: where the link goes and what to beware of. The address isn't in it.</summary>

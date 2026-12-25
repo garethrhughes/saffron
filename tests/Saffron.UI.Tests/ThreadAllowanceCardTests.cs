@@ -1,4 +1,5 @@
 using Saffron.Contracts.Threads;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -23,7 +24,8 @@ public sealed class ThreadAllowanceCardTests : IDisposable
         {
             answers?.Add(answer);
             return Task.CompletedTask;
-        });
+        },
+        new TestKeyboard());
 
     // AC-3
 

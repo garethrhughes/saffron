@@ -11,12 +11,13 @@ Scenarios: "main" (accessibility tree, Tab order, composer keys, token entry, st
 events, delete, button states, drag, maximise, close) "minimise", "tables" (a reply's tables: the wheel over a wide
 one's bar, and the order their cells are read in), "links" (a reply's links: the pointer, the keyboard, the dialog)
 "links-minimum" (that dialog at its fullest in the smallest window)
-and "links-streaming" (a link's dialog while the reply streams on, on reply-long). Writes <out-dir>/drive.json and
+and "links-streaming" (a link's dialog while the reply streams on, on reply-slow). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -264,11 +265,20 @@ def scenario_main():
     record["railButtonStates"] = {"rest": rest, "hover": hover, "pressed": pressed}
     check("hover draws a wash", hover != rest, record["railButtonStates"])
     check("pressed draws a stronger wash", pressed not in (rest, hover), record["railButtonStates"])
-    presses = tab_to("Workflows")
+    # The press has given it the focus, and GTK shows a focus only for a while after a key: away and back by keys.
+    xinput.key("Tab")
+    wait_for(lambda: (focused() or {}).get("name") not in (None, "Workflows"))
+    xinput.key("Tab", modifiers=("Shift",))
+    reached = wait_for(lambda: (focused() or {}).get("name") == "Workflows")
     # The ring is a 2 px outline 2 px outside the 38 px button (delta 2026-12-01, item 1): 21 to 23 px from its centre.
-    ring = pixel(shot("state-focus"), x - 22, y)
-    record["focusRing"] = {"tabPresses": presses, "outsideEdge": ring, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
-    check("keyboard focus draws a ring outside the button", presses >= 0 and ring != record["focusRing"]["rest"], record["focusRing"])
+    record["focusRing"] = {"reached": reached, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
+
+    def ring_shows():
+        # The app says who has the focus before it has painted it: the ring itself is what tells.
+        record["focusRing"]["outsideEdge"] = pixel(shot("state-focus"), x - 22, y)
+        return record["focusRing"]["outsideEdge"] != record["focusRing"]["rest"]
+
+    check("keyboard focus draws a ring outside the button", reached and wait_for(ring_shows), record["focusRing"])
     xinput.key(" ")
     time.sleep(0.5)
     check("Space activates the focused button", has_label("Not in this version yet."))
@@ -348,7 +358,24 @@ def scenario_main():
     xinput.key("Return")
     sent = wait_for(lambda: find("Pause") is not None, 4)
     check("Enter sends the follow-up", sent and text_of("Message this thread") == "")
-    done = wait_for(lambda: find("Pause") is None, 12)
+    # The side panel makes its rows anew as the thread's state changes: after the dialog the keyboard is on the thread's row all the same.
+    for _ in range(4):
+        asked = tab_to("write a haiku") >= 0
+        xinput.key("Delete")
+        asked = asked and wait_for(lambda: has_label("Delete this thread?"), 4) and find("Pause") is not None
+        if asked:
+            break
+        # The reply had ended before the dialog was there, as on a busy machine: nothing to judge, so another reply.
+        xinput.key("Escape")
+        wait_for(lambda: find("Pause") is None, 90)
+        tab_to("Message this thread")
+        xinput.text("again")
+        xinput.key("Return")
+        wait_for(lambda: find("Pause") is not None, 4)
+    done = wait_for(lambda: find("Pause") is None, 90)
+    xinput.key("Escape")
+    time.sleep(0.6)
+    check("after a dialog the keyboard is on its thread's row, though the thread ended meanwhile", asked and done and (focused() or {}).get("name") == "write a haiku", (asked, focused()))
     check("the reply finishes", done)
     shot("thread-done")
     xinput.key("Prior")
@@ -610,6 +637,24 @@ def scenario_links():
     if is_open():
         close()
 
+    # A press is as old as the display says, not as the window's getting to it: the window stands still just after the dialog was drawn, and has all three
+    # keys to handle once the dialog has long been there.
+    for by in ("Enter", "the pointer"):
+        xinput.click(ox + x + width / 2, oy + y + height / 2, pause=0.1)
+        os.kill(APP_PID, signal.SIGSTOP)
+        if by == "Enter":
+            xinput.key("Tab", pause=0)
+            xinput.key("Tab", pause=0)
+            xinput.key("Return", pause=0)
+        else:
+            xinput.click(*open_button, pause=0)
+        time.sleep(0.8)
+        os.kill(APP_PID, signal.SIGCONT)
+        time.sleep(0.8)
+        check(f"a press by {by} made too early opens nothing when it is handled late", is_open() and opened_links() == [], opened_links())
+        if is_open():
+            close()
+
     # A key that is pressed before the dialog could be read, and held: the display repeats it by itself, long after that.
     for held in ("Return", "space"):
         for _ in range(3):
@@ -727,7 +772,7 @@ def scenario_links():
 
 
 def scenario_links_streaming():
-    """AC-14 on the reply-long fixture: while a link's dialog is open the reply streams on, and the view the link was in is used for other rows."""
+    """AC-14 on the reply-slow fixture: while a link's dialog is open the reply streams on, and the view the link was in is used for other rows."""
     ox, oy = origin()
     box = "Message this thread"
 
@@ -744,38 +789,57 @@ def scenario_links_streaming():
                     return True
         return False
 
+    def again():
+        # To the end first: Shift+Tab can have gone to a link above the view, and a thread the user scrolled up in stays where it is.
+        xinput.move(ox + 900, oy + 400)
+        for _ in range(200):
+            xinput.button(5, True)
+            xinput.button(5, False)
+        time.sleep(0.4)
+        xinput.click(*centre(find(box)))
+        xinput.text("again")
+        xinput.key("Return")
+
     for by in ("Enter", "a press"):
-        for _ in range(4):
+        tries = []
+        for _ in range(6):
             wait_for(lambda: len(link_nodes()) > 5, 10)
             reached = reach()
             link = name()
             if by == "a press":
-                x, y, width, height = box_of(find(link, ("link",)))
+                node = find(link, ("link",))
+                if node is None:
+                    # The reply streamed on and took it out of view meanwhile: nothing to press, so nothing to judge.
+                    tries.append([link, False, False])
+                    gone = False
+                    wait_for(lambda: find("Pause") is None, 120)
+                    again()
+                    continue
+                x, y, width, height = box_of(node)
                 xinput.click(ox + x + width / 2, oy + y + height / 2)
             else:
                 xinput.key("Return")
             opened = wait_for(lambda: has_label("Open this link?"), 2)
-            if reached and opened and find(link, ("link",)) is not None and link.startswith("page 19"):
-                # The reply had ended: again.
+            # Shift+Tab to a link above the view scrolls up to it, as it should, and the thread then follows its end no more: that link stays where it is,
+            # as does one of a reply that had ended. There is nothing to judge: another try.
+            gone = reached and opened and wait_for(lambda: find(link, ("link",)) is None or find("Pause") is None, 120) and find(link, ("link",)) is None
+            tries.append([link, opened, gone])
+            if gone:
+                break
+            if opened:
                 xinput.key("Escape")
                 time.sleep(0.4)
-            elif opened:
-                break
-            xinput.click(*centre(find(box)))
-            xinput.text("again")
-            xinput.key("Return")
-        gone = wait_for(lambda: find(link, ("link",)) is None, 20)
-        check(f"by {by}: a link's row goes far while its dialog is open", opened and gone, link)
+            wait_for(lambda: find("Pause") is None, 120)
+            again()
+        check(f"by {by}: a link's row goes far while its dialog is open", gone, tries)
         before = [entry["name"] for _, entry in link_nodes()]
         xinput.key("Escape")
         time.sleep(0.6)
         after = [entry["name"] for _, entry in link_nodes()]
         check(f"by {by}: the message box has the keyboard, not another link", name() == box, focused())
         check(f"by {by}: and the thread stays at its end", int(after[-1].split(".")[0].split()[-1]) >= int(before[-1].split(".")[0].split()[-1]), (before[-1:], after[-1:]))
-        wait_for(lambda: find("Pause") is None, 40)
-        xinput.click(*centre(find(box)))
-        xinput.text("again")
-        xinput.key("Return")
+        wait_for(lambda: find("Pause") is None, 120)
+        again()
         time.sleep(1.0)
 
 

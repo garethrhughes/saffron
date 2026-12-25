@@ -33,10 +33,11 @@ public sealed class ConnectionCallViewTests : IDisposable
         {
             answers?.Add(answer);
             return Task.CompletedTask;
-        });
+        },
+        new TestKeyboard());
 
     private static ApprovalCardRow Changed(string? description, bool cut = false, string? takes = null) =>
-        new(Card(accept: true).Card with { Connection = new ConnectionAsk("mail", "send", OffersThread: true, OffersAccept: true) { Description = description, DescriptionIsCut = cut, Takes = takes } }, (_, _) => Task.CompletedTask);
+        new(Card(accept: true).Card with { Connection = new ConnectionAsk("mail", "send", OffersThread: true, OffersAccept: true) { Description = description, DescriptionIsCut = cut, Takes = takes } }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
     private static T Part<T>(View view, string id) where T : Element => Tree(view).OfType<T>().Single(part => DesignId.GetId(part) == id);
 
@@ -222,7 +223,7 @@ public sealed class ConnectionCallViewTests : IDisposable
     [Fact]
     public void No_button_takes_a_click_until_the_card_has_been_there_for_a_moment()
     {
-        ApprovalCardRow row = new(Changed("Finds").Card, (_, _) => Task.CompletedTask, _harness.Time);
+        ApprovalCardRow row = new(Changed("Finds").Card, (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time);
         View view = Bound(row);
 
         ContentButton[] buttons = [.. Tree(view).OfType<ContentButton>()];
@@ -248,7 +249,7 @@ public sealed class ConnectionCallViewTests : IDisposable
     {
         View view = Bound(Changed("Finds", cut: true, takes: "{}"));
 
-        view.BindingContext = new ApprovalCardRow(new ApprovalCard(6, 5, "run", ToolKind.Command, "ls", null, "Rule.", ApprovalOfferKind.None, null, 0), (_, _) => Task.CompletedTask);
+        view.BindingContext = new ApprovalCardRow(new ApprovalCard(6, 5, "run", ToolKind.Command, "ls", null, "Rule.", ApprovalOfferKind.None, null, 0), (_, _) => Task.CompletedTask, new TestKeyboard());
 
         Buttons(view).ShouldBe(["Allow once", "Deny"]);
         Part<Label>(view, TranscriptRowTemplate.CardConnectionId).IsVisible.ShouldBeFalse();

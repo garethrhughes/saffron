@@ -36,8 +36,8 @@ public sealed class ApprovalCardTests : IDisposable
     public void A_workflows_run_step_names_the_workflow_in_the_cards_title_and_an_agents_call_does_not()
     {
         // Feature 0016, section 6: "<workflow> wants to run a command" (PLACEHOLDER, DQ-168).
-        ApprovalCardRow step = new(Card() with { Workflow = "Build with review" }, (_, _) => System.Threading.Tasks.Task.CompletedTask);
-        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+        ApprovalCardRow step = new(Card() with { Workflow = "Build with review" }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
+        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.Title, step.AccessibleName).ShouldBe(("Build with review wants to run a command", "Build with review wants to run a command"));
         agent.Title.ShouldBe(RunSentences.ApprovalTitle);
@@ -51,7 +51,7 @@ public sealed class ApprovalCardTests : IDisposable
     public void A_project_commands_card_says_which_source_it_came_from(ProjectCommandOrigin origin, string sentence)
     {
         // Feature 0034, AC-9: one sentence per source (PLACEHOLDER words, DQ-238), for a run step and an agent's call alike.
-        ApprovalCardRow step = new(Card() with { Source = new RunCommandSource("check", AgentOrigin.Project) { Origin = origin } }, (_, _) => System.Threading.Tasks.Task.CompletedTask);
+        ApprovalCardRow step = new(Card() with { Source = new RunCommandSource("check", AgentOrigin.Project) { Origin = origin } }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));
     }
@@ -64,7 +64,7 @@ public sealed class ApprovalCardTests : IDisposable
     public void A_run_steps_card_names_where_its_command_came_from(string? command, AgentOrigin from, string sentence)
     {
         // Infosec L-1 (final review): PLACEHOLDER words, DQ-187.
-        ApprovalCardRow step = new(Card() with { Workflow = "Build with review", Source = new RunCommandSource(command, from) }, (_, _) => System.Threading.Tasks.Task.CompletedTask);
+        ApprovalCardRow step = new(Card() with { Workflow = "Build with review", Source = new RunCommandSource(command, from) }, (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (step.HasSource, step.SourceSentence).ShouldBe((true, sentence));
     }
@@ -72,7 +72,7 @@ public sealed class ApprovalCardTests : IDisposable
     [Fact]
     public void An_agents_card_names_no_source()
     {
-        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask);
+        ApprovalCardRow agent = new(Card(), (_, _) => System.Threading.Tasks.Task.CompletedTask, new TestKeyboard());
 
         (agent.HasSource, agent.SourceSentence).ShouldBe((false, string.Empty));
     }

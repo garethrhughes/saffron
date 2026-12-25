@@ -662,8 +662,8 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
         await using IAsyncEnumerator<ChangesBatch> batches = _world.Changes.ObserveAsync(thread, ChangesScope.ThisRound, stop.Token).GetAsyncEnumerator(stop.Token);
 
-        (await batches.MoveNextAsync()).ShouldBeTrue();
-        ChangesSnapshot first = batches.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ChangesReset>().Snapshot;
+        // The thread's first snapshot can still be recorded as the list opens.
+        ChangesSnapshot first = await SnapshotWorld.RecordedAsync(batches);
         turn.Release();
         (await batches.MoveNextAsync()).ShouldBeTrue();
         ChangesDelta recording = batches.Current.Deltas.ShouldHaveSingleItem();
@@ -671,7 +671,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         (await batches.MoveNextAsync()).ShouldBeTrue();
         ChangesSnapshot second = batches.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ChangesReset>().Snapshot;
 
-        (first.Empty, first.Recording, first.ThreadIsWorking).ShouldBe((ChangesEmpty.NoRoundYet, RecordingState.Idle, true));
+        (first.Empty, first.ThreadIsWorking).ShouldBe((ChangesEmpty.NoRoundYet, true));
         recording.ShouldBe(new RecordingChanged(RecordingState.Recording, ThreadIsWorking: false));
         second.Files.Select(file => file.Path).ShouldBe(["a.txt"]);
         await stop.CancelAsync();
@@ -710,6 +710,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", string.Concat(Enumerable.Range(1, 3000).Select(line => $"line {line}\n")))));
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         await _world.AttemptsAsync(thread, 2);
+        await _world.ListAsync(thread, ChangesScope.ThisRound);
         int before = _world.Git.CallThreads.Count;
         using OwnThread reader = new();
 

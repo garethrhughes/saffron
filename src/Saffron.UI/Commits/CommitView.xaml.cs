@@ -26,6 +26,7 @@ public sealed partial class CommitView : ContentView
         if (_panel is not null)
         {
             _panel.CancelPushFocusRequested += FocusCancelPush;
+            CommitButton.AcceptsPointerPress = PushButton.AcceptsPointerPress = OpenPullRequestButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
         }
     }
 

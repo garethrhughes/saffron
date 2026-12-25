@@ -380,7 +380,7 @@
                         IsVisible="{Binding IsPushing}" VerticalOptions="Center" d:DesignId.Id="button:Cancel push"
                         SemanticProperties.Description="{Binding CancelName}"
                         Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" />
-                <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Commit primary" VerticalOptions="Center"
+                <c:ContentButton x:Name="CommitButton" Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Commit primary" VerticalOptions="Center"
                                  IsEnabled="{Binding CanCommit}" IsVisible="{Binding ShowsCommitButton}"
                                  SemanticProperties.Description="{Binding CommitButtonText}"
                                  Command="{Binding CommitCommand}">
@@ -394,7 +394,7 @@
                     </Border>
                 </c:ContentButton>
                 <!-- Feature 0035, AC-10 (DQ-244): nothing to commit, but commits to push. -->
-                <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Push primary" VerticalOptions="Center"
+                <c:ContentButton x:Name="PushButton" Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Push primary" VerticalOptions="Center"
                                  IsVisible="{Binding ShowsPushOffer}" IsEnabled="{Binding CanSendPullRequest}" SemanticProperties.Description="{Binding PushPrimaryName}"
                                  Command="{Binding PushCommand}">
                     <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+CommitPanel.PrimaryPadding}"
@@ -407,7 +407,7 @@
                     </Border>
                 </c:ContentButton>
                 <!-- Feature 0036 (AC-7; DQ-252): everything pushed, and the thread has no pull request. -->
-                <c:ContentButton Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Open PR primary" VerticalOptions="Center"
+                <c:ContentButton x:Name="OpenPullRequestButton" Grid.Column="3" Variant="Primary" d:DesignId.Id="button:Open PR primary" VerticalOptions="Center"
                                  IsVisible="{Binding ShowsOpenOffer}" IsEnabled="{Binding CanSendPullRequest}"
                                  SemanticProperties.Description="{x:Static m:CommitSentences.OpenPullRequest}"
                                  Command="{Binding OpenPullRequestCommand}">

@@ -90,6 +90,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 ### Fixed
 
 - **A command is over only when everything it started has ended.** What one left in the background could go on for a moment, and a repository the thread had just made then became read-only to it. A command stopped just as it started could run on by itself. Saffron now waits, 5 seconds at most.
+- **A press made too early never answers.** A new card, a dialog's buttons but Cancel, and Commit, Push or Open pull request in the Commit panel take no click until you have seen them for 0.4 seconds. A second click meant for Commit could push, and a slow window could let a click answer a new card.
 - **One approved call to an MCP server is sent once.** If the server doesn't finish its answer or asks for more, the call now ends there. Its row and the agent are told it may have taken effect, and the tool's next call in that thread asks you first.
 - **A reply no longer goes missing until you reopen the thread.** After a tool call, an agent's message whose text came all at once, not bit by bit, was kept but not shown. It now appears at once.
 - **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.

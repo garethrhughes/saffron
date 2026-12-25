@@ -15,6 +15,9 @@ public static partial class Fixtures
     public const string ReplyLinks = "reply-links";
     public const string ReplyLong = "reply-long";
 
+    /// <summary>The same as <see cref="ReplyLong"/>, slow enough for a script to Tab to a link of it and open its dialog before it ends.</summary>
+    public const string ReplySlow = "reply-slow";
+
     /// <summary>What the long reply has, for its performance step (AC-17).</summary>
     public const int LongReplyTables = 20;
     public const int LongReplyLinks = 200;
@@ -22,6 +25,7 @@ public static partial class Fixtures
 
     // Four times the usual, so that all of it streams in the ten seconds the performance step measures.
     private const double LongReplyTokensPerSecond = 400;
+    private const double SlowReplyTokensPerSecond = 80;
     private const int LongReplyTableRows = 8;
     private const int LongTableRows = 99;
 
@@ -169,12 +173,12 @@ public static partial class Fixtures
     }
 
     /// <summary>AC-17: the same reply twice, once there already and once streaming under it.</summary>
-    private static FakeWorld LongMarkdown(TimeProvider? time)
+    private static FakeWorld LongMarkdown(TimeProvider? time, double tokensPerSecond = LongReplyTokensPerSecond)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
         TextBlock[] reply = [.. Enumerable.Range(0, LongReplyTables).SelectMany(LongPart)];
         AddWorkingScratchpadThread(world, [new UserMessageItem(1, "Go through all of it."), new AgentMessageItem(2, reply, IsStreaming: false, WasInterrupted: false), new UserMessageItem(3, "Again.")]);
-        world.TokensPerSecond = LongReplyTokensPerSecond;
+        world.TokensPerSecond = tokensPerSecond;
         world.Reply = [.. reply.Select(block => Block(string.Concat(block.Spans.Select(span => span.Text)), block))];
         return world;
     }

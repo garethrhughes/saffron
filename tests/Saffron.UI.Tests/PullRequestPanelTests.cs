@@ -5,6 +5,7 @@ using Saffron.Contracts.Threads;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -44,7 +45,7 @@ public sealed class PullRequestPanelTests : IDisposable
     public PullRequestPanelTests()
     {
         _harness.World.CommitDrafts.Draft = Message;
-        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread)
+        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread, new CardPointerGuard(_harness.Time, _harness.Keyboard))
         {
             PullRequests = _harness.World.PullRequests,
         };

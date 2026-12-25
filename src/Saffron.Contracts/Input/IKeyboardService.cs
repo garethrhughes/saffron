@@ -4,7 +4,7 @@ namespace Saffron.Contracts.Input;
 /// Key chords seen before the focused control handles them. MAUI has no cross-platform key API, so each
 /// platform supplies this.
 /// </summary>
-public interface IKeyboardService
+public interface IKeyboardService : IPressTiming
 {
     /// <summary>
     /// Calls <paramref name="handler"/> when <paramref name="chord"/> is pressed anywhere in the window. The
