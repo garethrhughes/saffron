@@ -88,6 +88,82 @@ public sealed class PressClockTests
         Age(clock, 4_999_700).ShouldBe(300);
     }
 
+    /// <summary>Code review of the links, F6: a display's clock that fell behind made every press look too old, for good.</summary>
+    [Theory]
+    [InlineData(5_000_000)]
+    [InlineData(1_000)]
+    public void A_clock_that_falls_behind_mends_itself_and_every_press_until_then_is_old(int display)
+    {
+        PressClock clock = new(() => _now);
+        long behind = _now - display;
+        Age(clock, (uint)display);
+        _now += 2_000;
+        Age(clock, (uint)(_now - behind)).ShouldBe(0);
+
+        behind += 5_000;
+        foreach (int late in (int[])[0, 20, 5])
+        {
+            _now += 1_000;
+            Age(clock, (uint)(_now - behind - late)).ShouldBe(5_000 + late);
+        }
+
+        _now += 1_000;
+        Age(clock, (uint)(_now - behind)).ShouldBe(0);
+        _now += 1_000;
+        Age(clock, (uint)(_now - behind - 700)).ShouldBe(700);
+    }
+
+    /// <summary>What a window handles after it stood still is old, however much of it there is, and however often that happens.</summary>
+    [Fact]
+    public void Late_events_of_one_moment_or_as_late_as_no_other_are_not_taken_for_a_clock()
+    {
+        PressClock clock = new(() => _now);
+        Age(clock, (uint)_now);
+
+        foreach (int late in (int[])[900, 900, 900, 900, 880])
+        {
+            Age(clock, (uint)(_now - late)).ShouldBe(late);
+        }
+
+        foreach (int late in (int[])[600, 900, 600, 900, 1_400])
+        {
+            _now += 2_000;
+            Age(clock, (uint)(_now - late)).ShouldBe(late);
+        }
+
+        // One in time between them says that the clock is as it was.
+        foreach (int late in (int[])[900, 900, 0, 900, 900])
+        {
+            _now += 2_000;
+            Age(clock, (uint)(_now - late)).ShouldBe(late);
+        }
+    }
+
+    /// <summary>What begins the clock anew can be late itself, and so can what the window had to handle with it.</summary>
+    [Fact]
+    public void What_comes_in_the_moment_the_clock_is_begun_in_does_not_count()
+    {
+        PressClock clock = new(() => _now);
+        Age(clock, 1_000).ShouldBe(Unknown);
+        Age(clock, 1_010).ShouldBe(Unknown);
+
+        _now += 1_000;
+        Age(clock, 2_200).ShouldBe(0, "the soonest there was");
+        _now += 1_000;
+        Age(clock, 2_800).ShouldBe(400);
+    }
+
+    [Fact]
+    public void A_clock_that_jumps_ahead_holds_one_press_back()
+    {
+        PressClock clock = new(() => _now);
+        Age(clock, 5_000_000).ShouldBe(0);
+        _now += 2_000;
+        Age(clock, 5_009_000).ShouldBe(Unknown);
+        _now += 1_000;
+        Age(clock, 5_010_000).ShouldBe(0);
+    }
+
     [Fact]
     public void The_clocks_can_wrap()
     {

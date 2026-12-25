@@ -211,7 +211,7 @@ public sealed class CardPointerGuardTests
     [Fact]
     public void A_guard_armed_for_a_new_request_starts_again()
     {
-        CardPointerGuard guard = new(_time);
+        CardPointerGuard guard = new(_time, new TestKeyboard());
         guard.Arm(1);
         _time.Advance(CardPointerGuard.Length);
 
@@ -224,7 +224,7 @@ public sealed class CardPointerGuardTests
     [Fact]
     public void A_guard_armed_again_for_the_same_request_keeps_its_start()
     {
-        CardPointerGuard guard = new(_time);
+        CardPointerGuard guard = new(_time, new TestKeyboard());
         guard.Arm(1);
         _time.Advance(CardPointerGuard.Length);
 
@@ -237,7 +237,7 @@ public sealed class CardPointerGuardTests
     public void Restarting_the_guard_starts_it_again_for_the_same_request()
     {
         // Round 4 (infosec R3-1): a reveal moved the card under the pointer.
-        CardPointerGuard guard = new(_time);
+        CardPointerGuard guard = new(_time, new TestKeyboard());
         guard.Arm(1);
         _time.Advance(CardPointerGuard.Length);
 
@@ -252,7 +252,7 @@ public sealed class CardPointerGuardTests
     {
         // Round 4 (infosec R3-2): a wall clock set back an hour must not hold a press back for that hour.
         SteppedClock clock = new();
-        CardPointerGuard guard = new(clock);
+        CardPointerGuard guard = new(clock, new TestKeyboard());
         guard.Arm(1);
 
         clock.Step(CardPointerGuard.Length, wallClockBy: TimeSpan.FromHours(-1));
@@ -262,12 +262,12 @@ public sealed class CardPointerGuardTests
 
     [Fact]
     public void A_card_never_shown_takes_no_pointer_press() =>
-        new CardPointerGuard(_time).AcceptsPointerPress().ShouldBeFalse();
+        new CardPointerGuard(_time, new TestKeyboard()).AcceptsPointerPress().ShouldBeFalse();
 
     [Fact]
     public void A_pointer_press_on_a_sign_off_card_just_shown_is_ignored()
     {
-        GateCardRow row = new(new GateCard(9, "brief_ok", [], [GateAnswers.Accept]), (_, _) => Task.CompletedTask, time: _time);
+        GateCardRow row = new(new GateCard(9, "brief_ok", [], [GateAnswers.Accept]), (_, _) => Task.CompletedTask, new TestKeyboard(), time: _time);
         View view = Bound(row);
         _time.Advance(JustUnder);
 
@@ -279,7 +279,7 @@ public sealed class CardPointerGuardTests
     [Fact]
     public void A_pointer_press_on_a_rounds_card_once_the_guard_has_passed_answers_it()
     {
-        RoundsCardRow row = new(new RoundsCard(9, 3, "reviewer"), (_, _) => Task.CompletedTask, _time);
+        RoundsCardRow row = new(new RoundsCard(9, 3, "reviewer"), (_, _) => Task.CompletedTask, new TestKeyboard(), _time);
         View view = Bound(row);
         _time.Advance(CardPointerGuard.Length);
 
@@ -290,7 +290,7 @@ public sealed class CardPointerGuardTests
 
     private ApprovalCardRow Approval(TestKeyboard? presses = null) =>
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", null, "Every command asks first in this thread.",
-            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, _time, presses);
+            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, presses ?? new TestKeyboard(), _time);
 
     private static View Bound(TranscriptRow row)
     {

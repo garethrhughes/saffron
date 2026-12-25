@@ -710,6 +710,7 @@ public sealed class ChangesServiceTests : IAsyncDisposable
         Fixture.Provider.Enqueue(_world.Editing(folder => SnapshotWorld.Write(folder, "a.txt", string.Concat(Enumerable.Range(1, 3000).Select(line => $"line {line}\n")))));
         ThreadId thread = await _world.RunAsync(SnapshotWorld.Worktree);
         await _world.AttemptsAsync(thread, 2);
+        await _world.ListAsync(thread, ChangesScope.ThisRound);
         int before = _world.Git.CallThreads.Count;
         using OwnThread reader = new();
 

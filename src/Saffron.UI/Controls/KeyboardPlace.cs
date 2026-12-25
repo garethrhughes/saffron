@@ -17,7 +17,8 @@ internal interface IKeyboardRow
 internal sealed class KeyboardPlace
 {
     // Whether two binding contexts are one row: the same one, or what a list has made anew of the same thing.
-    private static bool IsSameRow(object? one, object? other) => one is IKeyboardRow row && other is IKeyboardRow now ? row.Place is { } place && place.Equals(now.Place) : Equals(one, other);
+    private static bool IsSameRow(object? one, object? other) =>
+        ReferenceEquals(one, other) || (one is IKeyboardRow row && other is IKeyboardRow now ? row.Place is { } place && place.Equals(now.Place) : Equals(one, other));
 
     private readonly VisualElement _root;
     private readonly VisualElement _view;

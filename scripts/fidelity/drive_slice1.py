@@ -267,9 +267,14 @@ def scenario_main():
     check("pressed draws a stronger wash", pressed not in (rest, hover), record["railButtonStates"])
     presses = tab_to("Workflows")
     # The ring is a 2 px outline 2 px outside the 38 px button (delta 2026-12-01, item 1): 21 to 23 px from its centre.
-    ring = pixel(shot("state-focus"), x - 22, y)
-    record["focusRing"] = {"tabPresses": presses, "outsideEdge": ring, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
-    check("keyboard focus draws a ring outside the button", presses >= 0 and ring != record["focusRing"]["rest"], record["focusRing"])
+    record["focusRing"] = {"tabPresses": presses, "rest": pixel(f"{OUT}/state-rest.png", x - 22, y)}
+
+    def ring_shows():
+        # The app says who has the focus before it has painted it: the ring itself is what tells.
+        record["focusRing"]["outsideEdge"] = pixel(shot("state-focus"), x - 22, y)
+        return record["focusRing"]["outsideEdge"] != record["focusRing"]["rest"]
+
+    check("keyboard focus draws a ring outside the button", presses >= 0 and wait_for(ring_shows), record["focusRing"])
     xinput.key(" ")
     time.sleep(0.5)
     check("Space activates the focused button", has_label("Not in this version yet."))
@@ -788,7 +793,15 @@ def scenario_links_streaming():
             reached = reach()
             link = name()
             if by == "a press":
-                x, y, width, height = box_of(find(link, ("link",)))
+                node = find(link, ("link",))
+                if node is None:
+                    # The reply streamed on and took it out of view meanwhile: nothing to press, so nothing to judge.
+                    tries.append([link, False, False])
+                    gone = False
+                    wait_for(lambda: find("Pause") is None, 120)
+                    again()
+                    continue
+                x, y, width, height = box_of(node)
                 xinput.click(ox + x + width / 2, oy + y + height / 2)
             else:
                 xinput.key("Return")

@@ -162,6 +162,34 @@ public sealed class DialogFocusTests : IDisposable
             ((IVisualTreeElement)panel).GetVisualTreeDescendants().OfType<ContentButton>().SingleOrDefault(row => row.BindingContext is SidePanelEntry { Thread: { } its } && its == id));
     }
 
+    /// <summary>"New thread" stands for no thread or project, and while its list was left alone it is the row it was (code review of the links, F5).</summary>
+    [Fact]
+    public void A_row_of_the_side_panel_that_stands_for_nothing_is_still_itself()
+    {
+        _list.Add(Focused(new ContentButton { BindingContext = new SidePanelEntry(SidePanelEntryKind.ScratchpadThread, "New thread") }));
+
+        WhileADialogIsOpen(() => { });
+
+        _went.ShouldBe(["back"]);
+    }
+
+    [Fact]
+    public void A_row_that_was_made_anew_but_is_hidden_does_not_get_it()
+    {
+        SidePanelEntry Row() => new(SidePanelEntryKind.ScratchpadThread, "First") { Thread = new ThreadId("first") };
+        ContentButton button = Focused(new ContentButton { BindingContext = Row() });
+        ContentButton anew = new() { BindingContext = Row() };
+        _list.Add(button);
+        _list.Add(new ContentView { Content = anew, IsVisible = false });
+        List<VisualElement> focused = [];
+        LaidOut.Attach(anew, focused.Add);
+
+        WhileADialogIsOpen(() => button.BindingContext = "another");
+
+        focused.ShouldBeEmpty();
+        _went.ShouldBe(["elsewhere"]);
+    }
+
     /// <summary>A page of Settings has none: a button whose row was read again meanwhile is still the nearest there is, and the keyboard isn't lost.</summary>
     [Fact]
     public void Where_there_is_no_message_box_it_goes_back_all_the_same()

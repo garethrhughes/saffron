@@ -8,8 +8,8 @@ namespace Saffron.UI.Threads;
 /// answer it. Keyboard activation of a focused button is not guarded (D-19: only a focused button answers from the keys,
 /// and focus never jumps to a card by itself).
 /// </summary>
-/// <param name="presses">How long ago the press now handled was made: one made before the wait was over doesn't count, however late the window gets to it; and when the card was painted. Null counts from the start itself.</param>
-public sealed class CardPointerGuard(TimeProvider time, IPressTiming? presses = null)
+/// <param name="presses">How long ago the press now handled was made: one made before the wait was over doesn't count, however late the window gets to it; and when the card was painted.</param>
+public sealed class CardPointerGuard(TimeProvider time, IPressTiming presses)
 {
     /// <summary>
     /// 400 ms. The reveal lands within a frame or two (a few tens of ms), but a click that was already on its way when the
@@ -46,12 +46,6 @@ public sealed class CardPointerGuard(TimeProvider time, IPressTiming? presses = 
     {
         _shownAt = null;
         int start = ++_starts;
-        if (presses is null)
-        {
-            _shownAt = time.GetTimestamp();
-            return;
-        }
-
         presses.AfterPaint(() =>
         {
             if (start == _starts)
@@ -62,5 +56,5 @@ public sealed class CardPointerGuard(TimeProvider time, IPressTiming? presses = 
     }
 
     /// <summary>True when the press handled now was made once the guard had passed since the card was first painted for its request; false before that.</summary>
-    public bool AcceptsPointerPress() => _armedFor is not null && _shownAt is { } shown && time.GetElapsedTime(shown) - (presses?.PressAge ?? TimeSpan.Zero) >= Length;
+    public bool AcceptsPointerPress() => _armedFor is not null && _shownAt is { } shown && time.GetElapsedTime(shown) - presses.PressAge >= Length;
 }

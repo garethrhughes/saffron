@@ -49,6 +49,30 @@ public sealed class QuestionCardTests : IDisposable
     private Task Press(QuestionCardRow card, string label) =>
         _harness.Ui.RunAsync(() => card.Buttons.Single(button => button.Label == label).Command.ExecuteAsync(null));
 
+    /// <summary>Feature 0041, D-37: every way a card comes to a thread gives its guard the age of the press.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void A_press_made_before_the_card_could_be_read_does_not_count_however_the_card_came(bool isGate, bool comesWithTheThread)
+    {
+        RoundsCard rounds = new(40, 3, "reviewer");
+        ThreadViewModel thread = _harness.Ui.Run(() => comesWithTheThread ? Shown(isGate ? null : rounds, isGate ? Gate : null) : Shown());
+        if (!comesWithTheThread)
+        {
+            _harness.Ui.Post(() => thread.Apply(new ThreadDeltaBatch([isGate ? new GateCardChanged(Gate) : new RoundsCardChanged(rounds)])));
+        }
+
+        QuestionCardRow card = _harness.Ui.Run(() => thread.Rows[^1].ShouldBeAssignableTo<QuestionCardRow>())!;
+        card.Arm();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.Keyboard.PressAge = TimeSpan.FromMilliseconds(1);
+        card.AcceptsPointerPress().ShouldBeFalse();
+        _harness.Keyboard.PressAge = TimeSpan.Zero;
+        card.AcceptsPointerPress().ShouldBeTrue();
+    }
+
     [Fact]
     public void The_rounds_card_says_how_many_rounds_were_used_and_which_agent_from_fixed_words()
     {
@@ -266,7 +290,7 @@ public sealed class QuestionCardTests : IDisposable
     public void The_check_failing_before_any_change_says_where_the_check_came_from(ProjectCommandOrigin origin, string sentence)
     {
         // Feature 0034, AC-9 (PLACEHOLDER words, DQ-238).
-        GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckOrigin = origin }, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Gate with { Kind = GateCardKind.CheckFailsBefore, Answers = ["accept"], CheckOrigin = origin }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.HasBody, card.Body).ShouldBe((true, sentence));
     }
@@ -274,7 +298,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void A_sign_off_card_has_no_source_sentence()
     {
-        new GateCardRow(Gate, (_, _) => Task.CompletedTask).HasBody.ShouldBeFalse();
+        new GateCardRow(Gate, (_, _) => Task.CompletedTask, new TestKeyboard()).HasBody.ShouldBeFalse();
     }
 
     private static readonly GateCard Commands = new(RequestSeq: 12, "project-commands", [], [GateAnswers.Accept, GateAnswers.NotNow])
@@ -287,7 +311,7 @@ public sealed class QuestionCardTests : IDisposable
     public void The_commands_card_asks_whether_to_accept_and_says_what_accepting_does()
     {
         // Feature 0034, AC-7 (PLACEHOLDER words, DQ-237).
-        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.Title, card.Body).ShouldBe((RunSentences.AcceptCommandsTitle, RunSentences.AcceptCommandsBody));
     }
@@ -295,7 +319,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_commands_card_lists_each_command_by_name_its_line_as_a_literal_and_where_it_came_from()
     {
-        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         card.Fields.Select(field => (field.Name, field.Kind, string.Join('|', field.Lines), field.Note)).ShouldBe(
         [
@@ -310,7 +334,7 @@ public sealed class QuestionCardTests : IDisposable
     public void A_command_another_source_overrides_says_so_after_where_it_came_from(ProjectCommandOrigin by, string note)
     {
         // Review round 2, Major 1 (PLACEHOLDER words, DQ-237): Accept trusts it too, so the card shows it, marked.
-        GateCardRow card = new(Commands with { Commands = [new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = by }] }, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Commands with { Commands = [new CommandToAccept("test", "echo never-shown", ProjectCommandOrigin.Agent) { ShadowedBy = by }] }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         card.Fields.Single().Note.ShouldBe(note);
     }
@@ -318,7 +342,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_commands_card_offers_accept_filled_and_not_now_raised_and_no_stop()
     {
-        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe([("Accept", QuestionButtonLook.PrimaryBordered), ("Not now", QuestionButtonLook.Raised)]);
     }
@@ -326,7 +350,7 @@ public sealed class QuestionCardTests : IDisposable
     [Fact]
     public void The_commands_card_takes_no_feedback_and_says_the_thread_waits_for_it()
     {
-        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask);
+        GateCardRow card = new(Commands, (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (card.TakesRevise, card.HasHint, card.FillerText).ShouldBe((false, false, RunSentences.CommandsWaiting));
     }
@@ -350,7 +374,7 @@ public sealed class QuestionCardTests : IDisposable
         GateCardRow outside = Card<GateCardRow>(_harness.Ui.Run(() => Shown(gate: Gate with { Agent = "architect" })));
 
         outside.Hint.ShouldBeEmpty();
-        new GateCardRow(Gate with { Agent = "architect", Round = 1, Answers = ["ship"] }, (_, _) => Task.CompletedTask).Hint.ShouldBeEmpty();
+        new GateCardRow(Gate with { Agent = "architect", Round = 1, Answers = ["ship"] }, (_, _) => Task.CompletedTask, new TestKeyboard()).Hint.ShouldBeEmpty();
     }
 
     [Fact]

@@ -135,25 +135,14 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
     public List<string> EventKindsOf(ThreadId thread) => Fixture.Column($"SELECT kind FROM event WHERE thread_id = '{thread.Value}' ORDER BY seq");
 
     /// <summary>
-    /// The list the Changes panel is first given for <paramref name="scope"/>. While a snapshot is still being taken the
-    /// panel is told "nothing listed yet" before the list (review R9); that placeholder is passed over. A snapshot's event
-    /// is written before its recording ends, so a test that waited for the event can open the panel inside that window
-    /// (CI run 47016839797).
+    /// What the Changes panel lists for <paramref name="scope"/> once no snapshot is being taken. A snapshot's event is written before its recording ends, so a test that
+    /// waited for the event can open the panel inside that window: it is told "nothing listed yet" first (review R9, CI run 47016839797), then the list, then that the
+    /// recording ended (issue #89).
     /// </summary>
     public async Task<ChangesSnapshot> ListAsync(ThreadId thread, ChangesScope scope)
     {
-        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        stop.CancelAfter(WaitLimit);
-        await foreach (ChangesBatch batch in Changes.ObserveAsync(thread, scope, stop.Token))
-        {
-            ChangesSnapshot snapshot = batch.Deltas.ShouldHaveSingleItem().ShouldBeOfType<ChangesReset>().Snapshot;
-            if (!IsRecordingPlaceholder(snapshot))
-            {
-                return snapshot;
-            }
-        }
-
-        throw new InvalidOperationException("The list ended before it said anything.");
+        await using IAsyncEnumerator<ChangesBatch> list = Changes.ObserveAsync(thread, scope, Token).GetAsyncEnumerator(Token);
+        return await RecordedAsync(list);
     }
 
     /// <summary>
@@ -179,11 +168,8 @@ internal sealed class SnapshotWorld(EngineFixture? fixture = null) : IAsyncDispo
             }
         }
 
-        return snapshot.ShouldNotBeNull();
+        return snapshot.ShouldNotBeNull() with { Recording = recording };
     }
-
-    private static bool IsRecordingPlaceholder(ChangesSnapshot snapshot) =>
-        snapshot is { Empty: ChangesEmpty.None, Files.Count: 0, MoreFiles: 0, Recording: RecordingState.Recording };
 
     /// <summary>Everything a file's stream sends, batch by batch, to its end.</summary>
     public async Task<List<FileDiffBatch>> OpenAsync(ThreadId thread, ChangesScope scope, string fileId)

@@ -294,6 +294,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
   The wait starts when the first frame that holds the button was painted (`IPressTiming.AfterPaint`, the window's frame clock), and again when a card is moved into view. A window that is hidden paints nothing, and nothing in it takes a press; the wait
   starts once it is seen. A head with no frame clock starts it at once. The 400 ms are counted to when the press was made, as the display says (`IPressTiming.PressAge`), not to when Saffron handled it, and a press counts by how it began, however long it is
   held. A press whose age isn't known, or is over 60 s, is refused and the clock is read anew for the next.
+  A display with a clock of its own (X over a network) is measured by its soonest event. If that clock falls behind, presses look too old and are refused until the events of three moments, a second apart, were all as late: a window that stood still makes no such row.
 - **D-38** The dialog's whole worst case fits 960x640: the longest host, its readable form, every warning and 2,048 characters. The address gives way first,
   down to two lines.
 - **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.

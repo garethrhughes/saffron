@@ -38,7 +38,7 @@ public abstract partial class QuestionCardRow : TranscriptRow
     /// <param name="answer">What a button does: the thread reads the composer, calls the engine, and says what it refused.</param>
     /// <param name="time">The clock the pointer guard reads (round 2, infosec L-1); the system's when none is given.</param>
     /// <param name="presses">When the press now handled was made, and when the card was painted, for the same guard.</param>
-    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null, IPressTiming? presses = null)
+    protected QuestionCardRow(Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null)
         : base(long.MaxValue)
     {
         _guard = new CardPointerGuard(time ?? TimeProvider.System, presses);
@@ -146,8 +146,8 @@ public abstract partial class QuestionCardRow : TranscriptRow
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
 public sealed class RoundsCardRow : QuestionCardRow
 {
-    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, TimeProvider? time = null, IPressTiming? presses = null)
-        : base(answer, time, presses)
+    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null)
+        : base(answer, presses, time)
     {
         Card = card;
 
@@ -202,8 +202,8 @@ public sealed class RoundsCardRow : QuestionCardRow
 public sealed class GateCardRow : QuestionCardRow
 {
     /// <param name="openPath">Opens a shown path in the file view (AC-7).</param>
-    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, Action<string>? openPath = null, TimeProvider? time = null, IPressTiming? presses = null)
-        : base(answer, time, presses)
+    public GateCardRow(GateCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, Action<string>? openPath = null, TimeProvider? time = null)
+        : base(answer, presses, time)
     {
         Card = card;
         if (card.Kind == GateCardKind.ProjectCommands)
