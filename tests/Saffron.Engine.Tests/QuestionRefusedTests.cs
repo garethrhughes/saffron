@@ -179,7 +179,10 @@ public sealed class QuestionRefusedTests : WorkflowQuestionWorld
         ThreadId thread = await StartThreadAsync();
         await gate.Reached.WaitAsync(Patience.Limit, Token);
         Fixture.Provider.Enqueue(new FakeTurn().Emit(new TurnFailed(RunErrorKind.CredentialRejected, Retryable: true, RetryAfter: null, "rejected")));
-        await Fixture.RunThreadAsync("Another", ThreadState.Failed);
+        await using ThreadView another = Fixture.Observe(await Fixture.RunThreadAsync("Another", ThreadState.Failed));
+
+        // The rejection is marked after the thread's end is published (corrections log 35), and its own write is not the one to refuse.
+        await another.WaitForAsync(seen => seen.Composer?.Block == SendBlock.CredentialRejected);
         bool refused = false;
         Store!.FailWrite = command => refused = command.Ops is [SetSetting];
 

@@ -269,6 +269,9 @@ public sealed class FakeProvider : IProvider
     /// <summary>What CheckRuntime answers: null when the pinned file is as it was, or a refusal code.</summary>
     public string? CheckResult { get; set; }
 
+    /// <summary>Called as the pinned file is checked again, before the answer; one that waits holds back what the answer changes.</summary>
+    public Action? CheckStarted { get; set; }
+
     /// <summary>What the next preflight answers: by default a pass that included the worktree canary run.</summary>
     public PreflightResult PreflightResult { get; set; } = new(Passed: true, Code: null, WorktreeIsolationChecked: true);
 
@@ -529,6 +532,7 @@ public sealed class FakeProvider : IProvider
     public string? CheckRuntime(RuntimePin pin)
     {
         Interlocked.Increment(ref _checkCalls);
+        CheckStarted?.Invoke();
         return CheckResult;
     }
 
