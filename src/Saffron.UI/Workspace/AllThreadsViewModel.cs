@@ -54,7 +54,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         _services = services;
         _open = open;
-        _headings = [.. Enum.GetValues<AllThreadsGroup>().Select(group => new AllThreadsHeading(group, ResumeAsync, services.Time, () => services.Keyboard.PressAge))];
+        _headings = [.. Enum.GetValues<AllThreadsGroup>().Select(group => new AllThreadsHeading(group, ResumeAsync, services.Time, services.Keyboard))];
         NewThreadCommand = newThread;
         RelayCommand<AllThreadsFilterItem> select = new(item => Choose(item!.Filter));
         Filters =
@@ -412,7 +412,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     {
         if (!_threads.TryGetValue(id, out AllThreadsThread? thread))
         {
-            thread = new AllThreadsThread(id, ActAsync, opened => _open(opened.Id), _services.Time, () => _services.Keyboard.PressAge);
+            thread = new AllThreadsThread(id, ActAsync, opened => _open(opened.Id), _services.Time, _services.Keyboard);
             _threads.Add(id, thread);
         }
 

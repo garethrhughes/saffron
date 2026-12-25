@@ -7,6 +7,8 @@ namespace Saffron.Platform.Linux.Tests;
 /// <summary>Feature 0041, D-37: a press is as old as the display says, however late the window handles it.</summary>
 public sealed class PressClockTests
 {
+    private static readonly double Unknown = TimeSpan.MaxValue.TotalMilliseconds;
+
     private long _now = 5_000_000;
 
     private static double Age(PressClock clock, uint eventTime)
@@ -44,7 +46,7 @@ public sealed class PressClockTests
     public void A_display_with_a_clock_of_its_own_is_measured_by_its_soonest_event()
     {
         PressClock clock = new(() => _now);
-        Age(clock, 1_000).ShouldBe(0);
+        Age(clock, 1_000).ShouldBe(Unknown, "nothing says how old the first is");
         _now += 1_000;
         Age(clock, 1_700).ShouldBe(300);
         _now += 1_000;
@@ -54,14 +56,36 @@ public sealed class PressClockTests
     }
 
     [Fact]
-    public void A_display_whose_clock_has_changed_does_not_hold_every_press_back()
+    public void A_display_whose_clock_has_changed_holds_one_press_back_and_not_the_next()
     {
         PressClock clock = new(() => _now);
         Age(clock, 4_999_999).ShouldBe(1);
         _now += 1_000;
-        Age(clock, 1_000).ShouldBe(0);
+        Age(clock, 1_000).ShouldBe(Unknown);
         _now += 1_000;
         Age(clock, 1_800).ShouldBe(200);
+    }
+
+    /// <summary>Infosec L-1: it was taken for a new one. What the window gets to after it is as old as it is.</summary>
+    [Fact]
+    public void A_press_older_than_a_minute_is_not_taken_for_a_new_one()
+    {
+        PressClock clock = new(() => _now);
+        Age(clock, 4_999_999).ShouldBe(1);
+        _now += 70_000;
+
+        Age(clock, 5_000_500).ShouldBe(Unknown);
+        Age(clock, 5_069_800).ShouldBe(200);
+        Age(clock, 5_070_000).ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_display_clock_that_goes_back_to_ours_is_read_at_once()
+    {
+        PressClock clock = new(() => _now);
+        Age(clock, 1_000).ShouldBe(Unknown);
+
+        Age(clock, 4_999_700).ShouldBe(300);
     }
 
     [Fact]

@@ -169,11 +169,7 @@ public sealed class DialogHost : ContentView
         // The buttons have native widgets only once the dialog is shown.
         // The thread's own dispatcher: the window's, as Show runs on the UI thread. A test's thread has none, and the
         // dialog is still built and its keys still reach it (re-review of stream D, 1).
-        Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(() =>
-        {
-            FocusButton();
-            Presenter?.Drawn();
-        });
+        Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(FocusButton);
     }
 
     private void GiveFocusBack()
@@ -533,7 +529,7 @@ public sealed class DialogHost : ContentView
             }
         };
         button.Focused += (_, _) => Presenter?.FocusMoved(index);
-        if (Presenter?.Current?.GuardedButton == index)
+        if (index != Presenter?.Current?.CancelButton)
         {
             PressStart.SetBegan(button, isPointer =>
             {

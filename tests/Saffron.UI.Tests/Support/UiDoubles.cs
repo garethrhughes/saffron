@@ -197,6 +197,33 @@ public sealed class TestKeyboard : IKeyboardService
     /// <summary>How long ago what the test presses from now on was made.</summary>
     public TimeSpan PressAge { get; set; }
 
+    private readonly List<Action> _unpainted = [];
+
+    /// <summary>The window paints nothing until <see cref="Paint"/>; otherwise every frame is painted at once.</summary>
+    public bool HoldsFrames { get; set; }
+
+    public void AfterPaint(Action painted)
+    {
+        if (HoldsFrames)
+        {
+            _unpainted.Add(painted);
+            return;
+        }
+
+        painted();
+    }
+
+    /// <summary>A frame that holds everything there is now was painted.</summary>
+    public void Paint()
+    {
+        Action[] painted = [.. _unpainted];
+        _unpainted.Clear();
+        foreach (Action one in painted)
+        {
+            one();
+        }
+    }
+
     /// <summary>Called on the thread that asks for a chord's words, as a view does while it is made.</summary>
     public Action<KeyChord>? Describing { get; set; }
 

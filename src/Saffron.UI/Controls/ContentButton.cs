@@ -240,15 +240,25 @@ public sealed class ContentButton : ContentView
     /// </summary>
     public Func<bool>? AcceptsPointerPress { get; set; }
 
+    // What was settled as the pointer went down; null when that wasn't told, or the press has ended.
+    private bool? _pressCounts;
+
+    /// <summary>
+    /// Called by the platform's native button as a pointer goes down on it, before <see cref="Activate"/>: a press that began too early doesn't count, however long it
+    /// is held (infosec L-2 over the links).
+    /// </summary>
+    public void BeginPointerPress() => _pressCounts = AcceptsPointerPress?.Invoke();
+
     /// <summary>What a click does. Called by the platform's native button for a pointer press.</summary>
     public void Activate()
     {
-        if (AcceptsPointerPress?.Invoke() == false)
+        // Asked again as it ends: something else can have come under the pointer meanwhile.
+        bool began = _pressCounts != false;
+        _pressCounts = null;
+        if (began && AcceptsPointerPress?.Invoke() != false)
         {
-            return;
+            Run();
         }
-
-        Run();
     }
 
     /// <summary>Space or Enter on the focused button, or an assistive technology's activate action: never guarded.</summary>

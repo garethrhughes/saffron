@@ -218,6 +218,8 @@ public sealed class ShellViewModelTests
 
         public TimeSpan PressAge => TimeSpan.Zero;
 
+        public void AfterPaint(Action painted) => painted();
+
         public string Describe(KeyChord chord) => $"described:{chord.Modifiers}+{chord.Key}";
     }
 }

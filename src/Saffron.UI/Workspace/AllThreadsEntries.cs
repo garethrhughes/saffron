@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
@@ -27,14 +28,14 @@ public sealed partial class AllThreadsHeading : AllThreadsEntry
 
     /// <param name="resume">What Resume does, on the queue's heading.</param>
     /// <param name="time">The clock the pointer guard reads.</param>
-    /// <param name="pressAge">How long ago the press now handled was made, for the same guard.</param>
-    public AllThreadsHeading(AllThreadsGroup group, Func<Task> resume, TimeProvider time, Func<TimeSpan>? pressAge = null)
+    /// <param name="presses">When the press now handled was made, and when the card was painted, for the same guard.</param>
+    public AllThreadsHeading(AllThreadsGroup group, Func<Task> resume, TimeProvider time, IPressTiming? presses = null)
     {
         Group = group;
         Name = AllThreadsSentences.GroupName(group);
         Text = Name.ToUpperInvariant();
         _resume = resume;
-        _guard = new CardPointerGuard(time, pressAge);
+        _guard = new CardPointerGuard(time, presses);
     }
 
     public AllThreadsGroup Group { get; }
@@ -85,10 +86,10 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
     /// <param name="act">What the button does.</param>
     /// <param name="open">What a press anywhere else on the row does.</param>
     /// <param name="time">The clock the pointer guard reads.</param>
-    /// <param name="pressAge">How long ago the press now handled was made, for the same guard.</param>
-    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open, TimeProvider time, Func<TimeSpan>? pressAge = null)
+    /// <param name="presses">When the press now handled was made, and when the card was painted, for the same guard.</param>
+    public AllThreadsThread(ThreadId id, Func<AllThreadsThread, Task> act, Func<AllThreadsThread, Task> open, TimeProvider time, IPressTiming? presses = null)
     {
-        _guard = new CardPointerGuard(time, pressAge);
+        _guard = new CardPointerGuard(time, presses);
         Id = id;
         _act = act;
         _open = open;

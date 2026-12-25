@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
@@ -51,17 +52,134 @@ public sealed class CardPointerGuardTests
     [Fact]
     public void A_press_made_before_the_guard_had_passed_is_ignored_however_late_it_is_handled()
     {
-        TimeSpan age = CardPointerGuard.Length;
-        ApprovalCardRow row = Approval(() => age);
+        TestKeyboard presses = new() { PressAge = CardPointerGuard.Length };
+        ApprovalCardRow row = Approval(presses);
         View view = Bound(row);
         _time.Advance(CardPointerGuard.Length + JustUnder);
 
         Button(view, "Allow once").Activate();
         row.IsPending.ShouldBeTrue();
 
-        age -= TimeSpan.FromMilliseconds(1);
+        presses.PressAge -= TimeSpan.FromMilliseconds(1);
         Button(view, "Allow once").Activate();
         row.IsPending.ShouldBeFalse();
+    }
+
+    /// <summary>Infosec M-1: making a card ready to be drawn can take the window seconds, and until it is painted the user sees what was there before.</summary>
+    [Fact]
+    public void A_press_made_after_a_card_was_bound_but_before_it_was_painted_is_ignored()
+    {
+        TestKeyboard presses = new() { HoldsFrames = true };
+        ApprovalCardRow row = Approval(presses);
+        View view = Bound(row);
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Button(view, "Allow once").Activate();
+        row.IsPending.ShouldBeTrue("nobody has seen it");
+
+        presses.Paint();
+        presses.PressAge = TimeSpan.FromSeconds(1);
+        Button(view, "Allow once").Activate();
+        row.IsPending.ShouldBeTrue();
+
+        presses.PressAge = TimeSpan.Zero;
+        _time.Advance(CardPointerGuard.Length);
+        Button(view, "Allow once").Activate();
+        row.Pressed.ShouldBe(ApprovalAnswer.AllowOnce);
+    }
+
+    [Fact]
+    public void A_card_moved_into_view_waits_until_it_is_painted_there()
+    {
+        TestKeyboard presses = new() { HoldsFrames = true };
+        CardPointerGuard guard = new(_time, presses);
+        guard.Arm(1);
+        presses.Paint();
+        _time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeTrue();
+
+        guard.Restart();
+        _time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeFalse();
+
+        presses.Paint();
+        _time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
+    /// <summary>The paint of what was there before says nothing of what is there now.</summary>
+    [Fact]
+    public void Only_the_last_start_counts_its_paint()
+    {
+        HeldPaints presses = new();
+        CardPointerGuard guard = new(_time, presses);
+        guard.Arm(1);
+        guard.Arm(2);
+
+        presses.Asked[0]();
+        _time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeFalse();
+
+        presses.Asked[1]();
+        _time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
+    /// <summary>Infosec L-2: it was aimed at what was there as it began, however long the button is held.</summary>
+    [Fact]
+    public void A_press_that_began_too_early_is_ignored_when_it_ends_later()
+    {
+        ApprovalCardRow row = Approval();
+        ContentButton button = Button(Bound(row), "Allow once");
+        _time.Advance(JustUnder);
+        button.BeginPointerPress();
+        _time.Advance(CardPointerGuard.Length);
+
+        button.Activate();
+        row.IsPending.ShouldBeTrue();
+
+        button.BeginPointerPress();
+        button.Activate();
+        row.Pressed.ShouldBe(ApprovalAnswer.AllowOnce);
+    }
+
+    /// <summary>A card can take the place of the one a press began on, before the press ends.</summary>
+    [Fact]
+    public void A_press_does_not_answer_a_card_that_came_under_it()
+    {
+        View view = Bound(Approval());
+        ContentButton button = Button(view, "Allow once");
+        _time.Advance(CardPointerGuard.Length);
+        button.BeginPointerPress();
+        ApprovalCardRow next = Approval();
+        view.BindingContext = next;
+
+        button.Activate();
+
+        next.IsPending.ShouldBeTrue();
+    }
+
+    /// <summary>An assistive technology's action is no pointer's, also after a press that was let go elsewhere.</summary>
+    [Fact]
+    public void A_press_let_go_elsewhere_holds_no_key_back()
+    {
+        ApprovalCardRow row = Approval();
+        ContentButton button = Button(Bound(row), "Deny");
+        button.BeginPointerPress();
+
+        button.ActivateFromKeyboard();
+
+        row.Pressed.ShouldBe(ApprovalAnswer.Deny);
+    }
+
+    [Fact]
+    public void A_press_of_an_unknown_age_is_ignored()
+    {
+        TestKeyboard presses = new() { PressAge = TimeSpan.MaxValue };
+        CardPointerGuard guard = new(_time, presses);
+        guard.Arm(1);
+        _time.Advance(TimeSpan.FromDays(1));
+
+        guard.AcceptsPointerPress().ShouldBeFalse();
     }
 
     [Fact]
@@ -170,9 +288,9 @@ public sealed class CardPointerGuardTests
         row.Pressed.ShouldBe(nameof(RoundsAnswer.OneMoreRound));
     }
 
-    private ApprovalCardRow Approval(Func<TimeSpan>? pressAge = null) =>
+    private ApprovalCardRow Approval(TestKeyboard? presses = null) =>
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", null, "Every command asks first in this thread.",
-            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, _time, pressAge);
+            ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, _time, presses);
 
     private static View Bound(TranscriptRow row)
     {
@@ -184,6 +302,15 @@ public sealed class CardPointerGuardTests
     private static ContentButton Button(View view, string name) =>
         ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
             .Single(button => SemanticProperties.GetDescription(button) == name);
+
+    private sealed class HeldPaints : IPressTiming
+    {
+        public List<Action> Asked { get; } = [];
+
+        public TimeSpan PressAge => TimeSpan.Zero;
+
+        public void AfterPaint(Action painted) => Asked.Add(painted);
+    }
 
     // A wall clock and a monotonic timestamp that move apart, as when the user sets the system time.
     private sealed class SteppedClock : TimeProvider

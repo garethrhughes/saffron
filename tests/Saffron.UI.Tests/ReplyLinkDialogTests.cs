@@ -172,6 +172,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
     public async Task Copy_address_copies_the_string_that_was_shown_and_opens_nothing()
     {
         Task done = Press(Plain);
+        Wait();
         Click("Copy address");
         await done;
 
@@ -439,9 +440,11 @@ public sealed class ReplyLinkDialogTests : IDisposable
     [Fact]
     public void Time_before_the_dialog_was_drawn_does_not_count()
     {
+        _harness.Keyboard.HoldsFrames = true;
         _ = new ReplyLinkDialog(_harness.Services).OpenAsync(Plain, "the guide");
-        Wait();
         LayOut();
+        Wait();
+        _harness.Keyboard.Paint();
 
         Click("Open in browser");
         _harness.Dialogs.Current.ShouldNotBeNull();
@@ -514,6 +517,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
         texts.ShouldContain(Address);
         _harness.Ui.Run(() =>
         {
+            Wait();
             Click("Copy address");
             return 0;
         });

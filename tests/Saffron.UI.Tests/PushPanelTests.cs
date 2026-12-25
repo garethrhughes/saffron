@@ -5,6 +5,7 @@ using Saffron.Testing;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -36,7 +37,7 @@ public sealed class PushPanelTests : IDisposable
 
     public PushPanelTests()
     {
-        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread);
+        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread, new CardPointerGuard(_harness.Time, _harness.Keyboard));
     }
 
     public void Dispose()

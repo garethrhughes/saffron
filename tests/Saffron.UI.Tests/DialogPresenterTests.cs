@@ -1,6 +1,7 @@
 using Saffron.Contracts.Input;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -16,6 +17,7 @@ public sealed class DialogPresenterTests
     private static readonly KeyChord Space = new(KeyModifiers.None, KeyNames.Space);
 
     private readonly TestKeyboard _keyboard = new();
+    private readonly ManualTimeProvider _time = new();
 
     private static DialogRequest ThreeButtons() => new(
         "Delete this thread?",
@@ -28,7 +30,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Showing_a_request_makes_it_current_with_focus_on_the_named_button()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
 
         _ = dialogs.ShowAsync(ThreeButtons() with { FocusedButton = 1 });
 
@@ -39,7 +41,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task Choosing_a_button_answers_with_its_index_and_closes_the_dialog()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<int> answer = dialogs.ShowAsync(ThreeButtons());
 
         dialogs.Choose(2);
@@ -51,7 +53,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task Escape_answers_cancel_and_stops_listening()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<int> answer = dialogs.ShowAsync(ThreeButtons() with { CancelButton = 0, FocusedButton = 2 });
 
         _keyboard.Press(Escape).ShouldBeTrue();
@@ -63,7 +65,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Tab_and_shift_tab_cycle_the_buttons_inside_the_dialog()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.ShowAsync(ThreeButtons());
 
         _keyboard.Press(Tab).ShouldBeTrue();
@@ -78,9 +80,10 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task Enter_chooses_the_button_that_has_focus()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<int> answer = dialogs.ShowAsync(ThreeButtons());
         _keyboard.Press(Tab);
+        _time.Advance(CardPointerGuard.Length);
 
         _keyboard.Press(Enter).ShouldBeTrue();
 
@@ -90,7 +93,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task A_second_dialog_while_one_shows_is_answered_cancel_at_once_and_the_first_stays()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.ShowAsync(ThreeButtons());
 
         int second = await dialogs.ShowAsync(ThreeButtons() with { Title = "Other", CancelButton = 2 });
@@ -102,7 +105,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Keys_are_not_taken_while_no_dialog_shows()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
 
         (_keyboard.Press(Escape), _keyboard.Press(Tab), _keyboard.Press(Enter)).ShouldBe((false, false, false));
         dialogs.Current.ShouldBeNull();
@@ -120,7 +123,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void A_finding_opened_by_the_request_starts_open_and_the_others_closed()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
 
         _ = dialogs.ShowAsync(WithFindings());
 
@@ -130,7 +133,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Shift_Tab_from_the_first_button_reaches_the_last_finding_and_Enter_there_opens_it_without_answering()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<int> answer = dialogs.ShowAsync(WithFindings());
 
         _keyboard.Press(ShiftTab).ShouldBeTrue();
@@ -145,7 +148,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Toggling_an_open_finding_closes_it()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.ShowAsync(WithFindings());
 
         dialogs.ToggleFinding(0);
@@ -156,7 +159,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Tab_from_the_last_button_goes_round_to_the_first_finding_then_the_buttons()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.ShowAsync(WithFindings() with { FocusedButton = 2 });
 
         _keyboard.Press(Tab);
@@ -176,7 +179,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void The_checkbox_is_a_stop_between_the_findings_and_the_buttons_and_Space_or_Enter_turns_it()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.AskAsync(WithCheck());
         dialogs.IsChecked.ShouldBeTrue();
 
@@ -199,7 +202,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task The_answer_carries_the_checkbox_as_it_was_when_a_button_was_chosen()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<DialogAnswer> on = dialogs.AskAsync(WithCheck());
         dialogs.Choose(1);
         (await on).ShouldBe(new DialogAnswer(1, true));
@@ -225,7 +228,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void A_dialog_with_a_field_opens_with_focus_in_the_field()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
 
         _ = dialogs.AskAsync(TokenDialog());
 
@@ -235,7 +238,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void Tab_goes_from_the_field_to_the_buttons_and_back()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.AskAsync(TokenDialog());
 
         _keyboard.Press(Tab);
@@ -249,9 +252,10 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task Enter_in_the_field_saves_and_the_answer_carries_what_was_typed()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<DialogAnswer> answer = dialogs.AskAsync(TokenDialog());
         dialogs.SetFieldText("github_pat_typed");
+        _time.Advance(CardPointerGuard.Length);
 
         _keyboard.Press(Enter).ShouldBeTrue();
 
@@ -262,7 +266,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public async Task Cancel_carries_nothing_typed_and_the_field_is_emptied()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         Task<DialogAnswer> answer = dialogs.AskAsync(TokenDialog());
         dialogs.SetFieldText("github_pat_typed");
 
@@ -274,7 +278,7 @@ public sealed class DialogPresenterTests
     [Fact]
     public void A_new_dialog_starts_with_its_field_empty()
     {
-        DialogPresenter dialogs = new(_keyboard);
+        DialogPresenter dialogs = new(_keyboard, _time);
         _ = dialogs.AskAsync(TokenDialog());
         dialogs.SetFieldText("github_pat_typed");
         dialogs.Choose(1);

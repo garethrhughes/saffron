@@ -18,11 +18,14 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     private readonly HashSet<uint> _held = [];
 
     private readonly PressClock _clock = new(static () => GLib.Functions.GetMonotonicTime() / 1000);
+    private readonly PaintedFrames _frames = new();
     private bool _isHandling;
 
     public bool IsRepeat { get; private set; }
 
     public TimeSpan PressAge => _clock.Age;
+
+    public void AfterPaint(Action painted) => _frames.After(painted);
 
     public IDisposable Register(KeyChord chord, Func<bool> handler)
     {
@@ -42,6 +45,8 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     /// <summary>Starts listening on <paramref name="window"/>. Call once, on the UI thread.</summary>
     public void Attach(Gtk.Window window)
     {
+        _frames.Follow(window);
+
         // Before every other controller, and it claims nothing: when each event was made, for as long as it is handled. GTK tells it of no key.
         Gtk.EventControllerLegacy events = Gtk.EventControllerLegacy.New();
         events.SetPropagationPhase(Gtk.PropagationPhase.Capture);

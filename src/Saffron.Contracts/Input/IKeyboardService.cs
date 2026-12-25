@@ -4,7 +4,7 @@ namespace Saffron.Contracts.Input;
 /// Key chords seen before the focused control handles them. MAUI has no cross-platform key API, so each
 /// platform supplies this.
 /// </summary>
-public interface IKeyboardService
+public interface IKeyboardService : IPressTiming
 {
     /// <summary>
     /// Calls <paramref name="handler"/> when <paramref name="chord"/> is pressed anywhere in the window. The
@@ -18,12 +18,6 @@ public interface IKeyboardService
     /// is called for each repeat as for the first press.
     /// </summary>
     bool IsRepeat { get; }
-
-    /// <summary>
-    /// How long ago the key, or the pointer's press or release, that is being handled now was made. It can be long before it is handled, when the window stood still
-    /// meanwhile. Zero outside of one, and for what an assistive technology asks for.
-    /// </summary>
-    TimeSpan PressAge { get; }
 
     /// <summary>
     /// The chord as this platform writes it on a key cap: "Ctrl K" on Linux and Windows, "\u2318K" on macOS

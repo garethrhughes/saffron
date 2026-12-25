@@ -122,7 +122,8 @@ public static partial class MauiProgram
         KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName,
         KeyboardActivate: button => button.ActivateFromKeyboard(),
         IsLink: static button => button.IsLink,
-        KeyboardPressBegan: static button => button.BeginKeyboardPress());
+        KeyboardPressBegan: static button => button.BeginKeyboardPress(),
+        PointerPressBegan: static button => button.BeginPointerPress());
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(
