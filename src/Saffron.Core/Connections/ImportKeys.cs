@@ -367,9 +367,10 @@ internal static partial class ImportKeys
     {
         int before = start - scheme.Length - 1;
         int stop = isWhole ? -1 : text.AsSpan(start).IndexOfAny(' ', '\t', '\n');
-        if (!isWhole && before >= 0 && text[before] is '"' or '\'' && text.IndexOf(text[before], start) is >= 0 and int close)
+        if (stop >= 0 && before >= 0 && text[before] is '"' or '\'')
         {
-            stop = close - start;
+            // In quotes a space is part of it. A quote before the first space may be part of it too, so it never ends it sooner.
+            stop = Math.Max(stop, text.IndexOf(text[before], start) - start);
         }
 
         ReadOnlySpan<char> rest = stop < 0 ? text.AsSpan(start) : text.AsSpan(start, stop);

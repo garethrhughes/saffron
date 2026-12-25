@@ -521,6 +521,9 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("-c|server --password 'made-up-value-91bd' --more", "-c|server --password [*] --more")]
     [InlineData("-c|run \"postgres://me:a made-up-value-91bd@host/db\" --more", "-c|run \"postgres://[*]@host/db\" --more")]
     [InlineData("-c|run 'https://me:a made-up-value-91bd@host/db' --more", "-c|run 'https://[*]@host/db' --more")]
+    [InlineData("-c|run \"https://me:a\\\"made-up-value-91bd@host/db\"", "-c|run \"https://[*]@host/db\"")]
+    [InlineData("-c|run 'https://me:a'made-up-value-91bd@host/db", "-c|run 'https://[*]@host/db")]
+    [InlineData("-c|run 'https://me:a'made-up-value-91bd@host/db --more", "-c|run 'https://[*]@host/db --more")]
     [InlineData("--max-tokens|made-up-value-91bd", "--max-tokens|[*]")]
     [InlineData("--max-tokens=12345678", "--max-tokens=[*]")]
     public async Task What_looks_like_a_key_is_hidden_and_asked_about(string arguments, string shown, bool isSetting = false)
