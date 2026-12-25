@@ -63,8 +63,8 @@ legal review needed
   is read whole only by scrolling; a public name can lead to a local address, as Saffron looks nothing up; and a site can act on the request
   with the user's logins (R-096).
 - **Decision:** proceed with conditions
-- **Conditions:** the owner confirms this assessment and answers for R-096 before the links are merged; infosec reviews streams A and B as built.
-- **Decided by:** Claude (main session), 2026-12-25, on Gareth Hughes's behalf, pending their review.
+- **Conditions:** the owner confirms this assessment and answers for R-096 before the links are merged (done, 2026-12-25); infosec reviews streams A and B as built.
+- **Decided by:** Claude (main session), 2026-12-25, confirmed by Gareth Hughes the same day ("Yea to all").
 
 ## Review
 
