@@ -15,8 +15,9 @@ import threading
 FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
+PAIR = threading.Barrier(2)
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later", "crash", "more"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later", "crash", "more", "pair", "answers"]
 answers = {}
 inside = most = listings = asked_more = 0
 
@@ -109,6 +110,16 @@ def call(number, name, given):
             text(number, "done")
         else:
             result(number, **more(given["state"], given["requests"]))
+    elif name == "pair":
+        # Both are here before either is answered.
+        PAIR.wait()
+        if given["finished"]:
+            text(number, "finished")
+        else:
+            result(number, **more(state=True, requests=False))
+    elif name == "answers":
+        for one in given["results"]:
+            send({"id": number, "result": one})
     elif name == "never":
         signal("reached")
     elif name == "hold":
@@ -260,6 +271,8 @@ for line in sys.stdin:
         if "second-list-late" in WORDS and listings == 2:
             late = tools(params.get("cursor"))
             threading.Thread(target=lambda n=number: (signal("listing"), wait("answer-list"), result(n, **late)), daemon=True).start()
+        elif "list-task" in WORDS:
+            result(number, resultType="task", **tools(params.get("cursor")))
         elif "list-more" in WORDS:
             result(number, **more(state=True, requests=False))
         elif "no-list" in WORDS and there("listing"):

@@ -417,7 +417,7 @@ internal sealed partial class ServerRun
     }
 
     /// <summary>
-    /// One request and its result, as JSON. It is sent once: when its answer asks for more, or the library would send it again, this throws
+    /// One request and its result, as JSON. It is sent once: when its result doesn't finish it, or the library would send it again, this throws
     /// <see cref="AskedForMoreException"/>. The library sends the server a cancel when <paramref name="cancellationToken"/> is cancelled.
     /// </summary>
     private async Task<JsonElement> AskAsync(string method, JsonObject parameters, CancellationToken cancellationToken)
@@ -428,7 +428,7 @@ internal sealed partial class ServerRun
             JsonRpcResponse response = await _client!.SendRequestAsync(new JsonRpcRequest { Id = once.Id, Method = method, Params = parameters }, cancellationToken).ConfigureAwait(false);
             return ServerMessages.Element(response.Result);
         }
-        catch (Exception failure) when (once.WasAskedForMore || failure is ServerTransport.NotExpectedException)
+        catch (Exception failure) when (once.IsUnfinished || failure is ServerTransport.NotExpectedException)
         {
             throw new AskedForMoreException();
         }

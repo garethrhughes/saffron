@@ -212,7 +212,7 @@ public static class ConnectionCodes
     /// <summary>The server answered with an error of the protocol, or with something that is not an answer.</summary>
     public const string ServerError = "server_error";
 
-    /// <summary>The server asked for more instead of answering, which Saffron does not give: a request is sent once. Whether it did anything of it nobody can say.</summary>
+    /// <summary>The server asked for more, or gave another result that is not complete, and Saffron does not go on with it: a request is sent once. Whether it did anything of it nobody can say.</summary>
     public const string AsksForMore = "asks_for_more";
 
     /// <summary>The server says the input, or the tool's name, is not one it takes.</summary>
@@ -290,7 +290,7 @@ public static class ConnectionCodes
         Ended => "It stopped.",
         MessageTooLarge => "It sent a message that is too large, and was ended.",
         ServerError => "It answered with an error.",
-        AsksForMore => "It asked for more instead of answering, and Saffron doesn't give it that.",
+        AsksForMore => "It didn't finish its answer, and Saffron can't go on with it.",
         InputRefused => "It doesn't take this input.",
         InputNotSent => "The input is too large, isn't an object or holds a broken character. It wasn't sent.",
         NotRunning => "It isn't running. The next turn starts it.",
