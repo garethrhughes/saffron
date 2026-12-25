@@ -70,6 +70,9 @@ public static partial class Fixtures
     /// <summary>A web server that wants a sign-in, before the user pressed anything (feature 0043).</summary>
     public const string ConnectionsSignInNeeded = "connections-sign-in-needed";
 
+    /// <summary>The same, and once the user asks, the server takes its time to answer: for the drive, which looks at what a double click does then.</summary>
+    public const string ConnectionsSignInSlow = "connections-sign-in-slow";
+
     /// <summary>The user is in their browser.</summary>
     public const string ConnectionsSignInWaiting = "connections-sign-in-waiting";
 
@@ -174,7 +177,7 @@ public static partial class Fixtures
             }),
             ConnectionsFileProblem => Broken(FakeConnectionSettings.State(NotesServer)),
             ConnectionsWeb => FakeConnectionSettings.State(DocsServer, NotesServer),
-            ConnectionsSignInNeeded => SignsIn("needed"),
+            ConnectionsSignInNeeded or ConnectionsSignInSlow => SignsIn("needed"),
             ConnectionsSignInWaiting => SignsIn("waiting"),
             ConnectionsSignInSignedIn => FakeConnectionSettings.State(DocsServer with { Values = [], SignIn = SignInRows.All["signed in"] with { MayCountAt = SignInRows.Service } }, NotesServer),
             ConnectionsSignInAgain => SignsIn("again") with { SignInsLeft = SignInRows.Left },
@@ -199,6 +202,11 @@ public static partial class Fixtures
 
         FakeWorld world = Connected(time, FixtureScreen.Connections);
         world.Connections.Publish(state);
+        if (name == ConnectionsSignInSlow)
+        {
+            world.SignIn.Next = null;
+        }
+
         world.Import.Next = new ConnectionImportRead(ImportListOfAgents);
         world.Connections.LastCommit = (_, digest) => Task.FromResult(new LastCommitAnswer(digest, name == ConnectionsQuestion ? CommittedContent.Same : CommittedContent.Different));
         return world;

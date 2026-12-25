@@ -13,7 +13,8 @@ Run by check-connections.sh, never directly. No key or click but the keyboard's 
   web      a web server on 127.0.0.1: http refuses a key, a key is held for https, its tools, another address, and it is removed; no key is ever sent in the clear
   import   the file the chooser gives: nothing is chosen, a key is decided about, two are added, and none is started or contacted
   sign-in  feature 0043, on the fake, which contacts nobody and opens nothing: the dialog before the browser, Escape, a client id, waiting, elsewhere and back, Cancel
-  sign-out the same page signed in: Sign out
+  sign-in-twice  the same, with a server that takes its time: a double click on Sign in, and on Cancel, counts for the button it was made on and no other
+  sign-out the same page signed in: Sign out, with a double click
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -985,12 +986,55 @@ def scenario_sign_in():
     xinput.capture(os.path.join(OUT, "cancelled.png"))
 
 
+def both_at(one, other):
+    """A place in the window that is in both of the boxes; None when they have none."""
+    left, top = max(one.x, other.x), max(one.y, other.y)
+    right, bottom = min(one.x + one.width, other.x + other.width), min(one.y + one.height, other.y + other.height)
+    return ((left + right) // 2, (top + bottom) // 2) if right > left and bottom > top else None
+
+
+def twice(at):
+    """As a person double-clicks who is not fast: the window has shown what the first click did before the second comes."""
+    xinput.click(*at, pause=0.2)
+    xinput.click(*at)
+
+
+def scenario_sign_in_twice():
+    sign_in, cancel = "Sign in: docs", "Cancel signing in to docs"
+    wait_for(lambda: sign_in in names())
+    first = box_of(sign_in)
+    press(sign_in, "Sign in")
+    check("the server is asked", wait_for(lambda: cancel in names()), names())
+    second = box_of(cancel)
+    settles_on(cancel, "Cancel has the keyboard")
+    xinput.key("Return")
+    check("a key cancels at once", wait_for(lambda: sign_in in names()), names())
+    at = both_at(first, second)
+    check("Cancel comes where Sign in was", at is not None, (first.y, second.y))
+    if at is None:
+        return
+    time.sleep(0.6)  # longer than the page refuses a press after its buttons changed
+    twice(at)
+    check("a double click on Sign in begins one", wait_for(lambda: cancel in names()), names())
+    time.sleep(0.6)
+    check("and doesn't cancel it", cancel in names() and sign_in not in names(), names())
+    twice(at)
+    check("a double click on Cancel ends it", wait_for(lambda: sign_in in names()), names())
+    time.sleep(0.6)
+    check("and doesn't begin another", sign_in in names() and cancel not in names(), names())
+    xinput.capture(os.path.join(OUT, "twice.png"))
+
+
 def scenario_sign_out():
     check("it says where the user is signed in", wait_for(lambda: says("You are signed in to accounts.example.com since")), names())
     check("and what to do when the page never said it was done", says("If the page you signed in on never said that it was done, sign out."), names())
-    press("Sign out of docs", "Sign out")
+    tab_to("Sign out of docs")
+    box = box_of("Sign out of docs")
+    twice((box.x + box.width // 2, box.y + box.height // 2))
     check("the sign-in is gone", wait_for(lambda: "Sign in: docs" in names() and not says("You are signed in to")), names())
     settles_on("Sign in: docs", "focus goes to Sign in")
+    time.sleep(0.6)
+    check("and a double click begins no sign-in", not says("will be able to act as you"), names())
     drawn_whole("signed out", buttons=True)
 
 
@@ -998,7 +1042,7 @@ Atspi.init()
 tree = []
 try:
     {"form": scenario_form, "first": scenario_first, "second": scenario_second, "project": scenario_project, "web": scenario_web, "import": scenario_import,
-     "sign-in": scenario_sign_in, "sign-out": scenario_sign_out}[SCENARIO]()
+     "sign-in": scenario_sign_in, "sign-in-twice": scenario_sign_in_twice, "sign-out": scenario_sign_out}[SCENARIO]()
 finally:
     tree = [entry for entry in entries() if entry["name"]]
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

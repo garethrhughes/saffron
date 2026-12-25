@@ -5,7 +5,7 @@
 #
 #   scripts/fidelity/check-connections.sh <empty out-dir> [Debug]
 #
-# Runs drive_connections.py's scenarios form, first, second, project, web and import (feature 0042; its web server is on 127.0.0.1 and no other is asked), sign-in and sign-out (feature 0043; on the fake: no server is asked and no browser opened), at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
+# Runs drive_connections.py's scenarios form, first, second, project, web and import (feature 0042; its web server is on 127.0.0.1 and no other is asked), sign-in, sign-in-twice and sign-out (feature 0043; on the fake: no server is asked and no browser opened), at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
 # that was typed is in no file, no log names the connection, its command or its folder, and no server is left running.
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), ffmpeg. SIZES and SCENARIOS narrow what runs; THEME is light, sepia or dark (dark when not given).
 set -u
@@ -40,10 +40,11 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   export SAFFRON_LIVE_PICK_FILE="$AT/mcp.json"
   export PROJECT_SIGNALS="$AT/signals/orchard"
   mkdir -p "$PROJECT_SIGNALS"
-  for SCENARIO in ${SCENARIOS:-form first second project web import sign-in sign-out}; do
+  for SCENARIO in ${SCENARIOS:-form first second project web import sign-in sign-in-twice sign-out}; do
     FIXTURE=engine-connections
     case "$SCENARIO" in
       sign-in) FIXTURE=connections-sign-in-needed ;;
+      sign-in-twice) FIXTURE=connections-sign-in-slow ;;
       sign-out) FIXTURE=connections-sign-in-signed-in ;;
     esac
     WEB=""
