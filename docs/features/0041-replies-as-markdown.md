@@ -1,7 +1,7 @@
 # 0041 — Replies drawn as Markdown
 
 **Date:** 2026-12-25
-**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is built. Stream B is built: the drawing, then the links, their dialog and the opener. The links wait for the owner's answers on R-096 and PIA 0008 before they are merged, and for their review.
+**Status:** Planned. The design was reviewed by infosec before stream B (2026-12-25: REQUIRES CHANGES, 8 Medium, 4 Low; all taken into the criteria below; then APPROVED WITH COMMENTS, also in). Stream A is built. Stream B is built: the drawing, then the links, their dialog and the opener. The owner accepted R-096 and confirmed PIA 0008 on 2026-12-25. The links were reviewed (infosec: APPROVED WITH COMMENTS; code review: BLOCK on where the keyboard goes after the dialog); the findings are fixed.
 **Source:** Issue #87; the owner, 2026-12-24.
 **Decision:** [ADR 0084](../decisions/0084-replies-are-drawn-as-markdown.md) · **Privacy:** PIA [0008](../privacy/0008-links-in-replies.md) · **Risk:** R-096
 **Builds on:** feature 0001, section 6.5 (the subset, the splitter), feature 0033 (the virtual list), feature 0036 (the link opener)
