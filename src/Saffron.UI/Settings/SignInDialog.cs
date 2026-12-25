@@ -39,7 +39,7 @@ internal static class SignInDialog
             FocusedButton: CancelButton,
             CancelButton,
             DialogWidth.Link,
-            Details: new DialogDetails(details, SignInSentences.MoreBelow));
+            Details: details.Count == 0 ? null : new DialogDetails(details, SignInSentences.MoreBelow));
     }
 
     /// <summary>The account at stake can be the one at the page that opens: the server's own service can name any page (R-097). So its host stands here and doesn't scroll.</summary>
@@ -77,7 +77,12 @@ internal static class SignInDialog
             yield return DialogDetail.Text(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OwnIdUsed : SignInSentences.OwnIdForAnother);
         }
 
-        if (question.LastService is { } last)
+        bool isAtTheSameHost = question.LastService is { } before && before.Host == question.Service.Host;
+        if (isAtTheSameHost)
+        {
+            yield return DialogDetail.Warning(SignInSentences.AnotherAtTheSameHost);
+        }
+        else if (question.LastService is { } last)
         {
             yield return DialogDetail.Warning(SignInSentences.AnotherService(last, question.Service));
             foreach (DialogDetail line in ReadsAs(SignInSentences.LastServiceLabel, last))
@@ -98,6 +103,16 @@ internal static class SignInDialog
             {
                 yield return line;
             }
+        }
+
+        if (isAtTheSameHost && question.LastServiceAddress is string address)
+        {
+            yield return DialogDetail.Fact(SignInSentences.LastTimeLabel, address);
+            yield return DialogDetail.Fact(SignInSentences.ThisTimeLabel, question.ServiceAddress);
+        }
+        else if (new Uri(question.ServiceAddress).AbsolutePath != "/")
+        {
+            yield return DialogDetail.Fact(SignInSentences.ServiceAddressLabel, question.ServiceAddress);
         }
 
         if (question.ForAllOf is string all)

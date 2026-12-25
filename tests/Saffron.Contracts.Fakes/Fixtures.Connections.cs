@@ -88,6 +88,9 @@ public static partial class Fixtures
     /// <summary>The same for a project's connection, with all it can have to say.</summary>
     public const string ConnectionsSignInDialogAll = "connections-sign-in-dialog-all";
 
+    /// <summary>The same with the longest a service can choose: hosts of 253 characters and a port, and addresses of 2,048.</summary>
+    public const string ConnectionsSignInDialogLongest = "connections-sign-in-dialog-longest";
+
     /// <summary>The field for the user's own client id.</summary>
     public const string ConnectionsSignInClientId = "connections-sign-in-client-id";
 
@@ -177,9 +180,8 @@ public static partial class Fixtures
             ConnectionsSignInAgain => SignsIn("again") with { SignInsLeft = SignInRows.Left },
             ConnectionsSignInEnded => SignsIn("ended"),
             ConnectionsSignInDialog => SignsIn("asking"),
-            ConnectionsSignInDialogAll => FakeConnectionSettings.WithProject(
-                FakeConnectionSettings.State(NotesServer),
-                FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: "orchard", rows: SignsInServer("asking all") with { Ref = new ConnectionRef("p1", "orchard-docs") })),
+            ConnectionsSignInDialogAll => SignsInProject(SignInRows.LongQuestion),
+            ConnectionsSignInDialogLongest => SignsInProject(LongestSignInQuestion),
             ConnectionsSignInClientId => SignsIn("asking for an id"),
             ConnectionsQuestion => Asks(FetchesOrchard),
             ConnectionsQuestionWeb => Asks(WebOrchard),
@@ -203,6 +205,31 @@ public static partial class Fixtures
     }
 
     private static ConnectionsState SignsIn(string how) => FakeConnectionSettings.State(SignsInServer(how), NotesServer);
+
+    /// <summary>What <see cref="ConnectionsSignInDialogLongest"/> asks.</summary>
+    public static ConnectionSignInQuestion LongestSignInQuestion { get; } = SignInRows.LongQuestion with
+    {
+        Server = LongestSite('m'),
+        Service = LongestSite('w'),
+        ServiceAddress = LongestAddress('b'),
+        Page = LongestSite('m'),
+        LastService = LongestSite('w'),
+        LastServiceAddress = LongestAddress('d'),
+        ForAllOf = LongestAddress('e'),
+    };
+
+    private static ConnectionSite LongestSite(char of) =>
+        new($"{string.Join('.', new string(of, 63), new string(of, 63), new string(of, 63), new string(of, 61))}:65535") { ReadableHost = new string('\u0430', 250) };
+
+    private static string LongestAddress(char of) => $"https://accounts.example.com/{new string(of, 2_019)}";
+
+    private static ConnectionsState SignsInProject(ConnectionSignInQuestion question) => FakeConnectionSettings.WithProject(
+        FakeConnectionSettings.State(NotesServer),
+        FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: "orchard", rows: SignsInServer("needed") with
+        {
+            Ref = new ConnectionRef("p1", "orchard-docs"),
+            SignIn = SignInRows.All["needed"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, question) },
+        }));
 
     private static ConnectionRow SignsInServer(string how) => DocsServer with { State = ConnectionRunState.NotRunning, ToolsListed = false, Tools = [], Values = [], SignIn = SignInRows.All[how] };
 

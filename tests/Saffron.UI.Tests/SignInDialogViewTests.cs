@@ -82,9 +82,9 @@ public sealed class SignInDialogViewTests
     [Fact]
     public void The_longest_hosts_leave_the_warnings_the_buttons_and_the_details_in_the_smallest_window()
     {
-        static ConnectionSite Host(char of) => new($"{string.Join('.', new string(of, 63), new string(of, 63), new string(of, 63), new string(of, 61))}:65535") { ReadableHost = new string('\u0430', 250) };
-        ConnectionSignInQuestion question = SignInRows.LongQuestion with { Server = Host('a'), Service = Host('b'), Page = Host('c'), LastService = Host('d'), ForAllOf = "https://" + new string('e', 2_040) };
+        ConnectionSignInQuestion question = Fixtures.LongestSignInQuestion;
         question.Server.Host.Length.ShouldBe(253 + ":65535".Length);
+        question.ServiceAddress.Length.ShouldBe(2_048);
         _ = Show(question, isUsers: false);
 
         ScrollView area = _host.AddressArea.ShouldNotBeNull();

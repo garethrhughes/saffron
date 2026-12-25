@@ -237,6 +237,31 @@ public sealed class ConnectionSignInPageTests : IDisposable
         dialog.Details!.Lines.ShouldNotContain(line => line.Words == SignInSentences.NoScopes, "once is enough");
     }
 
+    [Fact]
+    public void With_nothing_else_to_tell_there_is_no_empty_area() =>
+        SignInDialog.For(SignInRows.Question with { Scopes = [] }, "docs of orchard", isUsers: false).Details.ShouldBeNull();
+
+    /// <summary>Two services can share a host: its name twice would say nothing (infosec B-5).</summary>
+    [Fact]
+    public void Another_service_at_the_same_host_is_told_by_both_addresses()
+    {
+        ConnectionSignInQuestion question = SignInRows.SameHostQuestion;
+        DialogDetail[] lines = [.. SignInDialog.For(question, "docs", isUsers: true).Details!.Lines];
+
+        lines.ShouldContain(DialogDetail.Warning("Last time you signed in at another service on the same host. Both addresses are below."));
+        lines.ShouldContain(DialogDetail.Fact("Service last time", question.LastServiceAddress!));
+        lines.ShouldContain(DialogDetail.Fact("Service this time", question.ServiceAddress));
+        lines.Count(line => line.Words == question.ServiceAddress).ShouldBe(1);
+        lines.ShouldNotContain(line => line.Words.Contains("This time it is", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("https://accounts.example.com/", false)]
+    [InlineData("https://accounts.example.com/orchard", true)]
+    public void The_services_path_is_shown_when_it_has_one(string address, bool isShown) =>
+        SignInDialog.For(SignInRows.Question with { ServiceAddress = address }, "docs", isUsers: true).Details!.Lines
+            .Contains(DialogDetail.Fact("Service's address", address)).ShouldBe(isShown);
+
     /// <summary>What others choose the length of can't push Saffron's own words out of the first view (infosec B-3).</summary>
     [Fact]
     public void Saffrons_own_short_sentences_come_before_what_others_choose_the_length_of()

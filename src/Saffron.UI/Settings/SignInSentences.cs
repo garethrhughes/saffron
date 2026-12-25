@@ -55,6 +55,10 @@ public static class SignInSentences
     public const string SiteLabel = "Server";
     public const string ServiceLabel = "Service";
     public const string LastServiceLabel = "Last service";
+    public const string ServiceAddressLabel = "Service's address";
+    public const string ThisTimeLabel = "Service this time";
+    public const string LastTimeLabel = "Service last time";
+    public const string AnotherAtTheSameHost = "Last time you signed in at another service on the same host. Both addresses are below.";
     public const string ReadsAsLabel = "reads as";
     public const string ChosenByProject = "Whoever wrote this project chose this server. It can use this access at any time, not only when an agent asks.";
     public const string Lasts = "The access lasts until you withdraw it.";

@@ -290,6 +290,7 @@ public sealed partial class Gtk4Shell
                 connections.Detail?.SignIn.AnswerCommand.Execute(null);
                 break;
             case Fixtures.ConnectionsSignInDialogAll:
+            case Fixtures.ConnectionsSignInDialogLongest:
                 connections.Groups[1].Rows[0].SelectCommand.Execute(null);
                 connections.Detail?.SignIn.AnswerCommand.Execute(null);
                 break;

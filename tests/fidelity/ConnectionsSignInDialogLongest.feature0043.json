@@ -1,0 +1,158 @@
+{
+ "frame": "ConnectionsSignInDialogLongest",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the same with the longest hosts and addresses a service can choose. (DQ-378 to DQ-387, provisional).",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:MCP servers"
+  },
+  {
+   "id": "button:connection squirrel-notes"
+  },
+  {
+   "id": "p:orchard"
+  },
+  {
+   "id": "button:Connections file of the project orchard"
+  },
+  {
+   "id": "button:connection orchard-docs, from the project orchard"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "h2:name"
+  },
+  {
+   "id": "span:state"
+  },
+  {
+   "id": "button:Restart"
+  },
+  {
+   "id": "p:origin"
+  },
+  {
+   "id": "div:sign-in"
+  },
+  {
+   "id": "p:sign-in standing"
+  },
+  {
+   "id": "button:Cancel sign-in"
+  },
+  {
+   "id": "span:Environment"
+  },
+  {
+   "id": "h3:Tools it offers"
+  },
+  {
+   "id": "h3:Agents that can use it"
+  },
+  {
+   "id": "span:architect"
+  },
+  {
+   "id": "button:Add"
+  },
+  {
+   "id": "dialog",
+   "reference": "dialog:content"
+  },
+  {
+   "id": "div:dialog"
+  },
+  {
+   "id": "div:dialog details"
+  },
+  {
+   "id": "button:dialog Cancel"
+  },
+  {
+   "id": "button:dialog Use my own client id"
+  },
+  {
+   "id": "button:dialog Open in browser"
+  }
+ ]
+}

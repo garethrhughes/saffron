@@ -1,7 +1,7 @@
 # 0043 — Slice 6d: signing in to a web server through the browser
 
 **Date:** 2026-12-25
-**Status:** Built, stream B not yet reviewed. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
+**Status:** Built. Stream B's infosec review (2026-12-25): REQUIRES CHANGES, B-1 to B-7, all built, to be re-checked; its code review is under way. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 4 to 6 · **Proposal:** [0004](../proposals/0004-connections.md), section H
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Risk:** R-094, R-097
 **Builds on:** feature 0042 (6c: the web transport, the one way out, values tied to a place); spike V6, part (d); the opener of feature 0041
@@ -40,7 +40,7 @@ user enters. The user's own connections and an accepted project's.
 
 **The browser and the port**
 
-- **AC-10** Before anything opens, a dialog says first who gets the access: "**evil.example** will be able to act as you at **accounts.example.org**, with what is listed here. Saffron can't check that the two belong together." When the hosts differ, this is a warning. It shows the issuer's host, and the host of the page that opens when that is another, each with its readable form. Every scope is shown whole, with hidden characters replaced, as the service's own words. With `offline_access` it says that the access lasts until it is withdrawn. If the service differs from the last sign-in's, it says so and names both. Open in browser has 0041's guard. An opener of its own has 0041's rules on form and launch and is reachable only from this dialog. The whole address is at most 8,192 characters, otherwise the sign-in ends; as it holds `state`, it is never shown, copied or logged.
+- **AC-10** Before anything opens, a dialog says first who gets the access: "**evil.example** will be able to act as you at **accounts.example.org**. It asks for what is listed here. Saffron can't check that the two belong together." When another page opens, its host is in that sentence too: "…, or at **login.example.net**, whose page opens". When the service lists nothing, the sentence says instead that the service doesn't say what the access allows. When the hosts or their ports differ, this is a warning. It shows the issuer's host, its address when that has a path, and the host of the page that opens when that is another, each host with its readable form. Every scope is shown whole, with hidden characters replaced, as the service's own words. With `offline_access` it says that the access lasts until it is withdrawn. If the service differs from the last sign-in's, it says so and names both, by their addresses when they are at the same host. Open in browser has 0041's guard. An opener of its own has 0041's rules on form and launch and is reachable only from this dialog. The whole address is at most 8,192 characters, otherwise the sign-in ends; as it holds `state`, it is never shown, copied or logged.
 - **AC-11** The order is fixed. Sign in reads the server's and the service's details, which contacts the service, and the page says so. Nothing is registered and no port opens before the press on Open in browser. Then: port, registration, browser. The listener is on 127.0.0.1 only, on a port the system picks and shared with no other socket, until the first valid answer, Cancel, leaving the app or five minutes; it is closed before the code is exchanged, and when any step fails. The dialog can be left; the connection's row says that Saffron waits. Another address for the connection, its removal, or a change of the accepted file ends the sign-in at every step, also during the exchange, and nothing is stored.
 - **AC-12** It takes `GET` of one path with this sign-in's `state` (256 bits, compared in constant time). With registration, the path holds 128 random bits. With a client id of the user's it is the fixed path `/callback`, guarded by `state`, and the page shows the exact return address to register, `http://127.0.0.1/callback`. Anything else gets an empty 404 and changes nothing, as does an answer with `code`, `state`, `iss` or `error` given twice. At most 8 connections at once, 8 KiB of head, 5 s each; when all are taken, the oldest that sent no whole request is dropped. `Host` must be 127.0.0.1 with the port.
 - **AC-13** The answer's page is Saffron's own fixed text, "You can go back to Saffron. It shows whether you are signed in.", with nothing of the request in it, no script, no link, and headers that forbid caching, framing and referrers. An error answer is told by a code of Saffron's, never by the service's text.
@@ -83,7 +83,7 @@ user enters. The user's own connections and an accepted project's.
 
 - The address the browser is opened with can stand in its command line, which other accounts on this computer can normally read. It holds the path, `state`, the client's id and the code challenge. Someone who has these can start a sign-in of their own with the same challenge and send its answer to the port first: the verifier fits, and the user is then signed in to **the other's** account, where the agent sends its data. PKCE doesn't stop this, and no full remedy is known that ordinary services support (R-094; AC-28).
 - A code in the browser's history is used up, and is of no use without the verifier.
-- A hostile server can name an honest, well-known service. Saffron shows who gets the access and can't check that the two belong together.
+- A hostile server can name an honest, well-known service, or a service of its own that opens a well-known one's page. Saffron shows who gets the access and can't check that the two belong together.
 - Anyone can register the name "Saffron" with a service.
 - A service that takes neither registration nor a client id of the user's can't be used. The protocol's newer way, a public file that says who the app is, is not in this part (see "For the owner").
 - A service that allows only a return address with a fixed port can't be used, as the system picks the port.
@@ -92,6 +92,7 @@ user enters. The user's own connections and an accepted project's.
 - The system may ask the user which browser to use. That window is the system's: when the sign-in ends, it can stay, and what it opens later leads to a closed port.
 - Cancel counts until the keychain has the new access, and at that very moment: it goes again, and the earlier one is put back. If the keychain doesn't take the earlier one back, or never let Saffron read it, the new one stays, as the user would have neither, and Cancel says that it came too late. If the keychain says of neither whether it has it, the earlier one is used until Saffron closes, and the user signs in again after that.
 - Quitting gives the keychain five seconds, along with the servers. If it is cut off, the next start says Sign in again, and Sign out clears what is there.
+- A service can give more than was asked for, and the page doesn't say so: the engine doesn't tell it.
 - When both the database and the keychain refuse a Sign out, the access stays in the keychain and nothing says that it is to go. Nothing uses it while Saffron runs; after a restart it would be used again.
 - If a project's file can't be read just after its new access was kept, Saffron signs out again: without the file nobody can say that the tools on Allow ask once more (AC-27).
 
@@ -140,10 +141,10 @@ A connection in a file that can't be read has no row, so its reason shows once t
 
 ## Stream B, as built
 
-- **Where:** a part "Sign-in" on a web server's page (`ConnectionSignInViewModel`), the words in `SignInSentences`, the dialog in `SignInDialog`. A dialog can now hold details: they are the only part that scrolls, so who gets the access and the buttons stay in view. The scopes come last in it, under how many there are.
+- **Where:** a part "Sign-in" on a web server's page (`ConnectionSignInViewModel`), the words in `SignInSentences`, the dialog in `SignInDialog`. A dialog can now hold details: they are the only part that scrolls, so who gets the access, a project's choice and the buttons stay in view. In the details Saffron's own short sentences come first, then what others choose the length of: hosts, addresses and, last, the scopes under how many there are. Three hosts of 253 of the widest letters fit so at 960x640, with two lines of the details.
 - **The dialog opens by itself** only for the user who pressed Sign in and is still on that page. Otherwise the page has Read and answer. When what is asked changes, the dialog is drawn anew before it can be answered. Its other buttons than Cancel take no press in the first 0.4 seconds.
 - **The client id's field is on the page** and not in the dialog; "Use my own client id" leads there.
-- **AC-21's sentence is worded otherwise:** `MayCountAt` can also be an access that was never kept, so the page says "Saffron has deleted an access here, or didn't keep one. … may still count it; you can withdraw it there."
+- **AC-21's sentence is worded otherwise:** `MayCountAt` can also be an access that was never kept, so the page says "Saffron has deleted an access here, or didn't keep one. … may still count it; you can withdraw it there." While something is still in the keychain, no line says that it was deleted.
 - **A project's connection** is told by its reference and not by `ProjectName`, which can be missing: AC-27's sentence is then there without the name.
 - **A Sign out that couldn't be saved** can be pressed again on the connection's page, also after the row asks for a sign-in again.
 
@@ -159,11 +160,15 @@ Provisional; the words are in `SignInSentences`.
 | DQ-381 | The field for a client id: the service's name over it, the return address with Copy, what Saffron can't take, Use this client id and Back |
 | DQ-382 | What is added to why a sign-in ended |
 | DQ-383 | "Sign-ins nothing uses", under the list, with Sign out while something is kept |
+| DQ-384 | The dialog's warning when another page opens (", or at …, whose page opens … that they belong together") or nothing is listed ("The service doesn't say what the access allows."), and a project's choice as a second warning that doesn't scroll |
+| DQ-385 | "Last time you signed in at another service on the same host. Both addresses are below.", with Service last time and Service this time; Service's address when it has a path |
+| DQ-386 | While something is still in the keychain: "…, so Saffron no longer uses the access." and "… may still count this access; you can withdraw it there." |
+| DQ-387 | "Saffron couldn't make sure that this access is kept. When it closes, you have to sign in again." |
 
 ## For the owner
 
 1. **R-094, the port.** While the user signs in, for at most five minutes, Saffron listens on this computer for the browser's answer. Other programs here can reach that port but can't normally use what they find. One exception: a program or account that sees the address the browser opens could answer first and sign Saffron in to *its* account, and the agent's data would go there.
-2. **Who gets the access (added to R-097), a security exception.** The server gets access to the user's account at the service, within what the page lists, and can use it without Saffron until it runs out or is withdrawn. A dishonest server can name a well-known service. For a project's server, whoever wrote the project chose it.
+2. **Who gets the access (added to R-097), a security exception.** The server gets access to the user's account at the service and can use it without Saffron until it runs out or is withdrawn. The page lists what is asked for, in the service's own words. The service can say nothing about it, or give more. A dishonest server can name a well-known service, or a service of its own that opens a well-known one's page: the access can then be to the user's account there. The page names all of them first, and Saffron can't check that they belong together. For a project's server, whoever wrote the project chose it.
 3. **How Saffron says who it is.** Registration (AC-8) should work with many services today, but the protocol has marked it as going away, not before the middle of 2027. The newer way needs a small public file on the web that names Saffron and its return address. Recommended: leave it out now and add it when a server the owner wants needs it.
 4. **PIA 0007's rows for 6d.**
 

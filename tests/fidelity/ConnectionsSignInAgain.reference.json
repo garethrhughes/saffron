@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInAgain (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-383, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-387, provisional).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -245,7 +245,7 @@
    "x": 314,
    "y": 239.2,
    "w": 299,
-   "h": 278
+   "h": 261
   },
   {
    "tag": "p",
