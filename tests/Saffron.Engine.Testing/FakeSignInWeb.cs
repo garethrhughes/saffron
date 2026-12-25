@@ -21,6 +21,9 @@ public sealed class FakeSignInWeb : ISignInWeb, ISignInPageOpener
 
     public IReadOnlyList<string> Scopes { get; set; } = ["notes.read"];
 
+    /// <summary>What is found, in place of what the rest says.</summary>
+    public Func<SignInFound, SignInFound> Finds { get; set; } = found => found;
+
     public bool TakesApps { get; set; } = true;
 
     public bool OffersOfflineAccess { get; set; }
@@ -68,7 +71,7 @@ public sealed class FakeSignInWeb : ISignInWeb, ISignInPageOpener
             Revocation = AddressOf("revoke"),
             OffersOfflineAccess = OffersOfflineAccess,
         };
-        return new SignInFound(connection.Web!.Address, connection.Ref.IsUsers, connection.Web.Address.Text, service, heard is { Scopes.Count: > 0 } ? heard.Scopes : Scopes);
+        return Finds(new SignInFound(connection.Web!.Address, connection.Ref.IsUsers, connection.Web.Address.Text, service, heard is { Scopes.Count: > 0 } ? heard.Scopes : Scopes));
     }
 
     private WebAddress AddressOf(string path) => WebAddress.TryRead(Issuer + path, out WebAddress? address, out _) ? address : throw new InvalidOperationException(path);

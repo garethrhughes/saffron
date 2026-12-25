@@ -37,6 +37,7 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     private SqliteThreadStore _database = null!;
     private InterceptingStore _store = null!;
     private ConnectionValues _values = null!;
+    private SignIns _signIns = null!;
     private ConnectionsStore _definitions = null!;
     private ConnectionsPage _page = null!;
 
@@ -72,7 +73,7 @@ public sealed class ConnectionImportTests : IAsyncLifetime
             Servers = _servers,
             Values = _values,
             Agents = agents,
-            SignIns = SignInFixture.Unused(_keychain, _store),
+            SignIns = _signIns = SignInFixture.Unused(_keychain, _store),
             Time = TimeProvider.System,
             SignInLogger = NullLogger<SignInAttempts>.Instance,
             Tools = new SeenConnectionTools(_store, TimeProvider.System),
@@ -1152,6 +1153,29 @@ public sealed class ConnectionImportTests : IAsyncLifetime
         _values.All.Select(value => value.Name).ShouldBe(["TOKEN", "MORE"], ignoreOrder: true);
         _forgotten.ShouldBe([ConnectionRef.User("tools")]);
         _servers.Done.ShouldContain("forget tools");
+    }
+
+    /// <summary>Feature 0043, AC-21: what the user signed in to for one of that name is not the new one's.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_earlier_ones_sign_in_goes_before_the_file_is_written(bool deletes)
+    {
+        ConnectionRef tools = ConnectionRef.User("tools");
+        SignInEntry entry = new("https://tools.test/", "https://accounts.example.org/", "https://tools.test/", new SignInClient("mine", null, SignInDocuments.NoSecret), SignInRules.ReadAddress("https://accounts.example.org/token")!, new SecretText("made-up-access"));
+        await _signIns.KeepAsync(tools, entry, null, () => true, Token);
+        ConnectionImport import = await ListAsync(Two);
+        string? atDeletion = null;
+        _keychain.AfterDelete = () => atDeletion ??= File.ReadAllText(FilePath);
+        _keychain.Problem = deletes ? SecretStoreProblem.None : SecretStoreProblem.Locked;
+
+        ConnectionImportResult added = await AddAsync(import, new ImportChoice(0, "tools"));
+
+        added.Change.Outcome.ShouldBe(deletes ? ConnectionChangeOutcome.Done : ConnectionChangeOutcome.ValueNotDeleted);
+        atDeletion.ShouldBe(deletes ? Existing : null);
+        (_keychain.Peek(SignIns.KeyOf(tools)) is null).ShouldBe(deletes);
+        _signIns.All.Count.ShouldBe(deletes ? 0 : 1);
+        ((await DefinitionAsync("tools")) is not null).ShouldBe(deletes);
     }
 
     private async Task LeaveOldAsync()

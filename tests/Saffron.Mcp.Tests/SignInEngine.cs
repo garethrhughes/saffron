@@ -59,7 +59,8 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
     /// <summary>What the keychain has but for the provider's token, which a thread needs.</summary>
     public int EntriesKept => Keychain.Count - 1;
 
-    public ShiftableTimeProvider Time { get; } = new();
+    /// <summary>What Saffron gives anything as it closes is among what waits for the test.</summary>
+    public ShiftableTimeProvider Time { get; } = new() { Shortest = ConnectionLimits.Quit };
 
     public SaffronEngine Engine { get; private set; } = null!;
 
@@ -202,9 +203,20 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
         return await WhenAsync(row => row.Attempt is null);
     }
 
+    public TaskCompletionSource BrowserOpened { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>False: the user leaves the page as it is.</summary>
+    public bool ComesBack { get; set; } = true;
+
     public async Task<bool> OpenAsync(SecretText address, CancellationToken cancellationToken)
     {
         Opened.Enqueue(address.Reveal());
+        BrowserOpened.TrySetResult();
+        if (!ComesBack)
+        {
+            return true;
+        }
+
         Dictionary<string, string> asked = QueryOf(address.Reveal());
         Uri back = new(asked["redirect_uri"]);
         using Socket browser = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);

@@ -32,6 +32,18 @@ internal sealed record SignInParts
     public required ILogger<SignInAttempts> Logger { get; init; }
 }
 
+/// <summary>What became of a sign-in that was to be ended.</summary>
+internal enum SignInEnd
+{
+    /// <summary>There was none.</summary>
+    None,
+
+    Ended,
+
+    /// <summary>The access was kept already.</summary>
+    TooLate,
+}
+
 /// <summary>
 /// The one sign-in there can be at a time in the whole app (feature 0043, AC-1, AC-10, AC-11). Its order is fixed: the server's and the service's details, the
 /// question, and only after the user's press the port, the registration and the browser. Whatever ends it, the port is closed, nothing is kept and what was there
@@ -58,6 +70,9 @@ internal sealed partial class SignInAttempts(SignInParts parts)
         /// <summary>Why it is ended from outside; the first reason counts.</summary>
         public string? Reason { get; set; }
 
+        /// <summary>The user is signed in with what it brought: from here on nothing ends it.</summary>
+        public bool IsKept { get; set; }
+
         public ConnectionSignInStep Step { get; set; } = ConnectionSignInStep.Reading;
 
         public SignInFound? Found { get; set; }
@@ -67,6 +82,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
         public IReadOnlyList<string> Granted { get; set; } = [];
 
+        /// <summary>There from before anybody can end this, so whoever does disposes of it.</summary>
         public ConnectionsFollower? Follower { get; set; }
 
         /// <summary>What it does now. Another begins only once this has ended.</summary>
@@ -101,25 +117,31 @@ internal sealed partial class SignInAttempts(SignInParts parts)
         }
 
         SignInStanding standing = parts.Kept.StandingOf(now);
-        if (standing.Heard is null && standing.Kept is not { Needed: true } && !standing.IsUsable)
+        if (standing.Heard is null && standing.Kept is not ({ Needed: true } or { Owed: true }) && !standing.IsUsable)
         {
             return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, SignInCodes.Sentence(SignInCodes.NotAskedFor));
         }
 
         Attempt attempt = new(now, standing.Heard);
-        lock (_gate)
-        {
-            if (_now is not null)
-            {
-                return new ConnectionChange(ConnectionChangeOutcome.SignInRunning, "Another sign-in is under way. Finish or cancel it first.");
-            }
-
-            _now = attempt;
-            _ended.Remove(connection);
-        }
-
         attempt.Follower = parts.Files.Follow(() => LooseLook(attempt));
         attempt.Follower.Include([connection.ProjectId]);
+        bool isAnother;
+        lock (_gate)
+        {
+            isAnother = _now is not null;
+            if (!isAnother)
+            {
+                _now = attempt;
+                _ended.Remove(connection);
+            }
+        }
+
+        if (isAnother)
+        {
+            attempt.Follower.Dispose();
+            return new ConnectionChange(ConnectionChangeOutcome.SignInRunning, "Another sign-in is under way. Finish or cancel it first.");
+        }
+
         Begin(attempt, () => ReadAsync(attempt), isWhole: false);
         return ConnectionChange.Done;
     }
@@ -179,8 +201,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
     /// <summary>Ends the sign-in of <paramref name="connection"/> if there is one, and completes once nothing of it goes on.</summary>
     /// <param name="code">One of <see cref="SignInCodes"/>.</param>
-    /// <returns>Whether there was one.</returns>
-    public async Task<bool> EndAsync(Func<ConnectionRef, bool> connection, string code)
+    public async Task<SignInEnd> EndAsync(Func<ConnectionRef, bool> connection, string code)
     {
         Attempt? attempt;
         lock (_gate)
@@ -190,11 +211,26 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
         if (attempt is null)
         {
-            return false;
+            return SignInEnd.None;
         }
 
         await StopAsync(attempt, code).ConfigureAwait(false);
-        return true;
+        lock (_gate)
+        {
+            return attempt.IsKept ? SignInEnd.TooLate : SignInEnd.Ended;
+        }
+    }
+
+    /// <summary>Forgets why the last sign-in ended, for connections that are gone: one of the same name later isn't theirs.</summary>
+    public void Forget(Func<ConnectionRef, bool> gone)
+    {
+        lock (_gate)
+        {
+            foreach (ConnectionRef each in _ended.Keys.Where(gone).ToArray())
+            {
+                _ended.Remove(each);
+            }
+        }
     }
 
     private Attempt? Asking(ConnectionRef connection, string question) =>
@@ -255,6 +291,8 @@ internal sealed partial class SignInAttempts(SignInParts parts)
     /// <param name="code">Null when the user is signed in.</param>
     private void Finish(Attempt attempt, string? code)
     {
+        // Before anybody is told that it is over. It can come twice.
+        attempt.Follower?.Dispose();
         lock (_gate)
         {
             if (!ReferenceEquals(_now, attempt))
@@ -270,7 +308,6 @@ internal sealed partial class SignInAttempts(SignInParts parts)
             }
         }
 
-        attempt.Follower?.Dispose();
         Ended(parts.Logger, code ?? "done");
     }
 
@@ -416,6 +453,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
         string? changed = await WhyOverAsync(attempt).ConfigureAwait(false);
         if (unasked is not null || changed == SignInCodes.Changed)
         {
+            SetKept(attempt, false);
             await parts.Kept.SignOutAsync(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false);
         }
 
@@ -463,13 +501,31 @@ internal sealed partial class SignInAttempts(SignInParts parts)
         }
 
         await CheckAsync(attempt).ConfigureAwait(false);
-        SecretStoreProblem problem = await parts.Kept.KeepAsync(connection, entry, connection.ProjectId is string project ? parts.ProjectName(project) : null, CancellationToken.None).ConfigureAwait(false);
+        SecretStoreProblem problem = await parts.Kept.KeepAsync(connection, entry, connection.ProjectId is string project ? parts.ProjectName(project) : null, IsWanted, attempt.Over.Token).ConfigureAwait(false);
         if (problem != SecretStoreProblem.None)
         {
             throw new SignInException(SignInCodes.NotKept);
         }
 
+        SetKept(attempt, true);
         return asksAnew;
+
+        // Whichever is first counts, this or what ends the sign-in: both are said under the lock.
+        bool IsWanted()
+        {
+            lock (_gate)
+            {
+                return attempt.IsKept = attempt.Reason is null;
+            }
+        }
+    }
+
+    private void SetKept(Attempt attempt, bool isKept)
+    {
+        lock (_gate)
+        {
+            attempt.IsKept = isKept;
+        }
     }
 
     /// <summary>Has the tools that are on Allow ask once more. Null when they do; else why nobody can say that they do.</summary>

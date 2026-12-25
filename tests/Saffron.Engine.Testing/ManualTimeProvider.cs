@@ -46,6 +46,18 @@ public sealed class ManualTimeProvider : TimeProvider
         return timer;
     }
 
+    /// <summary>The timers that are armed now: one that nobody disposed of is still among them.</summary>
+    public int ArmedTimers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count;
+            }
+        }
+    }
+
     /// <summary>Waits from <see cref="ArmedAtAsync"/> not yet answered or cancelled.</summary>
     public int ArmedWaiters
     {

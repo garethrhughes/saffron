@@ -24,7 +24,12 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
     public async Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return await attempts.EndAsync(each => each == connection, SignInCodes.Cancelled).WaitAsync(cancellationToken).ConfigureAwait(false) ? ConnectionChange.Done : new ConnectionChange(ConnectionChangeOutcome.Gone);
+        return await attempts.EndAsync(each => each == connection, SignInCodes.Cancelled).WaitAsync(cancellationToken).ConfigureAwait(false) switch
+        {
+            SignInEnd.None => new ConnectionChange(ConnectionChangeOutcome.Gone),
+            SignInEnd.TooLate => new ConnectionChange(ConnectionChangeOutcome.NotAccepted, "The access was kept already, so you are signed in. Sign out to end that."),
+            _ => ConnectionChange.Done,
+        };
     }
 
     public Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken)
@@ -76,7 +81,7 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
         KeptSignIn? now = standing.Kept?.Address == connection.Web.Address.Text ? standing.Kept : null;
         ConnectionSignInState state = standing.IsUsable ? ConnectionSignInState.SignedIn
             : now is { HasEntry: true, Owed: false } ? ConnectionSignInState.Again
-            : now is { Needed: true } || standing.Heard is not null ? ConnectionSignInState.Needed
+            : now is { Needed: true } or { Owed: true } || standing.Heard is not null ? ConnectionSignInState.Needed
             : ConnectionSignInState.NotAskedFor;
         string? not = SignInRules.WhyNot(connection);
         bool wantsMore = standing is { IsUsable: true, Heard.WantsMore: true };

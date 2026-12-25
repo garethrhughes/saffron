@@ -172,6 +172,32 @@ public sealed class SignInsTests : IAsyncLifetime
         _engine.Web.Steps.Count(step => step == "renew").ShouldBe(1);
     }
 
+    /// <summary>The new access is there a moment before the renewal is over: a request that comes in between is given it, and renews nothing.</summary>
+    [Fact]
+    public async Task A_request_that_comes_as_a_renewal_ends_doesnt_begin_another()
+    {
+        ConnectionToken token = await ProvenAsync();
+        ConnectionDefinition connection = await _engine.DefinitionAsync();
+        _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
+        TaskCompletionSource writes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Store.HoldWrite = _ =>
+        {
+            writes.TrySetResult();
+            return written.Task;
+        };
+        Task<string> refused = RefusedAsync(token);
+        await writes.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+
+        // Nothing on its way has to wait for anything but the renewal, so it is there, or waits for that, when the call is back.
+        Task<ConnectionTokenRead> asks = _engine.Kept.ReadAsync(connection, SecretPrompt.Never, Token);
+        written.SetResult();
+
+        (await refused).ShouldBe(ConnectionCodes.AccessRenewed);
+        (await asks).Token.ShouldNotBeNull().Value.Reveal().ShouldBe("access-2");
+        _engine.Web.Steps.Count(step => step == "renew").ShouldBe(1);
+    }
+
     /// <summary>A server that refuses every access: one renewal, and then nothing until the user signs in.</summary>
     [Fact]
     public async Task An_access_that_is_refused_before_it_ever_worked_isnt_renewed()
@@ -336,7 +362,7 @@ public sealed class SignInsTests : IAsyncLifetime
         {
             // It has read what is there, and waits for the renewal's turn to end.
             _engine.Keychain.AfterSet = null;
-            keeps = _engine.Kept.KeepAsync(Notes, another, null, Token);
+            keeps = _engine.Kept.KeepAsync(Notes, another, null, () => true, Token);
         };
 
         (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
@@ -359,6 +385,64 @@ public sealed class SignInsTests : IAsyncLifetime
         };
 
         (await _engine.SentAsync()).ShouldBeNull();
+    }
+
+    /// <summary>The database is asked before the keychain is, and that takes its time: a request in between finds nothing to send, and has nothing renewed.</summary>
+    [Theory]
+    [InlineData("out", true, true)]
+    [InlineData("out", true, false)]
+    [InlineData("out", false, true)]
+    [InlineData("out", false, false)]
+    [InlineData("removed", true, true)]
+    [InlineData("removed", false, true)]
+    [InlineData("address", true, true)]
+    [InlineData("address", false, true)]
+    public async Task Nothing_is_sent_or_renewed_from_the_press_on_Sign_out_on(string what, bool isHere, bool hasRunOut)
+    {
+        await ProvenAsync();
+        if (!isHere)
+        {
+            await _engine.BeginAsync();
+        }
+
+        ConnectionDefinition connection = await _engine.DefinitionAsync();
+        string version = await _engine.VersionAsync();
+        _engine.Time.Advance(hasRunOut ? TimeSpan.FromHours(2) : TimeSpan.Zero);
+        TaskCompletionSource writes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Store.HoldWrite = write =>
+        {
+            if (!write.Ops.OfType<Saffron.Core.Storage.SetSetting>().Any(set => set.Key.StartsWith(SignIns.SettingPrefix, StringComparison.Ordinal)))
+            {
+                return null;
+            }
+
+            writes.TrySetResult();
+            return written.Task;
+        };
+        (TaskCompletionSource renews, TaskCompletionSource renewed) = Hold("renew");
+        Task<ConnectionChange> gone = what switch
+        {
+            "out" => _engine.Page.SignIn.SignOutAsync(Notes, Token),
+            "removed" => _engine.Page.Settings.RemoveAsync(version, Notes, Token),
+            _ => _engine.Page.Settings.SetAddressAsync(version, Notes, "https://other.test/mcp", Token),
+        };
+        await writes.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+
+        Task<ConnectionTokenRead> asks = _engine.Kept.ReadAsync(connection, SecretPrompt.Never, Token);
+        await Task.WhenAny(asks, renews.Task).WaitAsync(Engine.Testing.Patience.Limit, Token);
+        written.SetResult();
+        ConnectionChange change = await gone;
+        renewed.SetResult();
+
+        change.IsDone.ShouldBeTrue();
+        (await asks).Token.ShouldBeNull();
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Steps.ShouldNotContain("renew");
+        _engine.InKeychain().ShouldBeNull();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+        _engine.Kept.All.ShouldNotContain(kept => kept.HasEntry || kept.Owed);
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
     /// <summary>The same for a request that waited for a renewal, or for the keychain, while another took its place.</summary>
@@ -396,7 +480,7 @@ public sealed class SignInsTests : IAsyncLifetime
         async Task KeepElsewhereAsync()
         {
             _engine.Store.FailWrite = _ => true;
-            (await _engine.Kept.KeepAsync(Notes, elsewhere, null, Token)).ShouldBe(SecretStoreProblem.None);
+            (await _engine.Kept.KeepAsync(Notes, elsewhere, null, () => true, Token)).ShouldBe(SecretStoreProblem.None);
         }
     }
 
@@ -407,7 +491,7 @@ public sealed class SignInsTests : IAsyncLifetime
         ConnectionToken token = await ProvenAsync();
         string mine = _engine.InKeychain()!.Replace("\"client_is_own\":true", "\"client_is_own\":false", StringComparison.Ordinal);
         mine.ShouldNotBe(_engine.InKeychain());
-        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine)).ShouldNotBeNull(), null, Token);
+        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine)).ShouldNotBeNull(), null, () => true, Token);
         await _engine.Kept.SettledAsync();
         _engine.Web.Revoked.Clear();
         ConnectionToken sent = (await _engine.SentAsync()).ShouldNotBeNull();
@@ -415,7 +499,7 @@ public sealed class SignInsTests : IAsyncLifetime
         (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
         Task<string> refused = RefusedAsync(sent);
         await there.Task.WaitAsync(Token);
-        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine.Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull(), null, Token);
+        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine.Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull(), null, () => true, Token);
         on.SetResult();
 
         await refused;
@@ -457,7 +541,7 @@ public sealed class SignInsTests : IAsyncLifetime
         await SignedInAsync();
         SignInEntry elsewhere = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace(SignInFixture.Address, "https://other.test/mcp", StringComparison.Ordinal))).ShouldNotBeNull();
         _engine.Store.FailWrite = _ => true;
-        await _engine.Kept.KeepAsync(Notes, elsewhere, null, Token);
+        await _engine.Kept.KeepAsync(Notes, elsewhere, null, () => true, Token);
 
         (await _engine.SentAsync()).ShouldBeNull();
         _engine.Kept.Here(await _engine.DefinitionAsync()).ShouldBeNull();
@@ -510,6 +594,125 @@ public sealed class SignInsTests : IAsyncLifetime
         (await _engine.QuestionAsync()).LastService.ShouldBeNull("it is the same service");
     }
 
+    /// <summary>AC-21: what the server was given goes with the access, and nothing says that something failed.</summary>
+    [Fact]
+    public async Task Signing_out_ends_the_server()
+    {
+        await SignedInAsync();
+        _engine.Servers.Stand(new ConnectionServerStatus(await _engine.DefinitionAsync(), ConnectionServerStage.Running, 0));
+
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+
+        _engine.Servers.Done[^1].ShouldBe("end notes");
+        ConnectionServerStatus status = _engine.Servers.Statuses.ShouldHaveSingleItem();
+        (status.Stage, status.Problem).ShouldBe((ConnectionServerStage.Gone, null));
+    }
+
+    /// <summary>Sign out had read what is there as a renewal put another in its place: that one is withdrawn.</summary>
+    [Fact]
+    public async Task One_that_was_renewed_as_the_user_was_about_to_sign_out_is_withdrawn_as_renewed()
+    {
+        ConnectionToken token = await ProvenAsync();
+        Task<SecretStoreProblem>? goes = null;
+        _engine.Keychain.AfterSet = () => goes = _engine.Kept.SignOutAsync(Notes, Token);
+
+        await RefusedAsync(token);
+        (await goes.ShouldNotBeNull()).ShouldBe(SecretStoreProblem.None);
+
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-2"]);
+        _engine.InKeychain().ShouldBeNull();
+    }
+
+    /// <summary>AC-18: the service may take the old refresh token once only, so Saffron doesn't go before the new one is kept.</summary>
+    [Fact]
+    public async Task Saffron_closes_only_once_a_renewal_is_kept_or_its_time_is_up()
+    {
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        Task<string> refused = RefusedAsync(token);
+        await there.Task.WaitAsync(Token);
+
+        Task late = _engine.Kept.EndAsync();
+        bool waits = !late.IsCompleted;
+        _engine.Time.Advance(ConnectionLimits.Quit);
+        await late.WaitAsync(Engine.Testing.Patience.Limit, Token);
+        Task ends = _engine.Kept.EndAsync();
+        waits &= !ends.IsCompleted;
+        on.SetResult();
+        waits.ShouldBeTrue();
+        await ends;
+
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("access-2");
+        (await refused).ShouldBe(ConnectionCodes.AccessRenewed);
+    }
+
+    /// <summary>AC-22: the server knows who asks, so the access is a good one. A 401 later is its age.</summary>
+    [Fact]
+    public async Task An_access_that_got_a_403_has_worked_and_is_renewed_after_a_later_401()
+    {
+        await SignedInAsync();
+        ConnectionToken token = (await _engine.SentAsync()).ShouldNotBeNull();
+
+        await RefusedAsync(token, isForbidden: true);
+
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
+    }
+
+    [Fact]
+    public async Task That_the_server_wants_more_is_said_until_the_user_signs_in_again()
+    {
+        ConnectionToken token = await ProvenAsync();
+        await RefusedAsync(token, isForbidden: true, challenge: SignInFixture.Asks with { WantsMore = true, Scopes = ["notes.write"] });
+
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
+
+        (await _engine.RowAsync()).WantsMore.ShouldBeTrue("a 401 since says nothing of it");
+        (await _engine.QuestionAsync()).Scopes.Select(scope => scope.Shown).ShouldContain("notes.write");
+        await _engine.Page.SignIn.CancelAsync(Notes, Token);
+        await _engine.SignInAsync();
+        (await _engine.RowAsync()).WantsMore.ShouldBeFalse();
+    }
+
+    /// <summary>AC-16: the keychain may have its entry, which nobody can say anything of. It is used for nothing, and is there to be deleted.</summary>
+    [Theory]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("[]")]
+    public async Task A_row_that_cant_be_read_is_one_to_delete(string json)
+    {
+        string? key = null;
+        _engine.Store.BeforeWrite = write => key = write.Ops.OfType<Saffron.Core.Storage.SetSetting>().FirstOrDefault(set => set.Key.StartsWith(SignIns.SettingPrefix, StringComparison.Ordinal))?.Key ?? key;
+        await SignedInAsync();
+        await _engine.Store.WriteAsync(new Saffron.Core.Storage.WriteCommand([new Saffron.Core.Storage.SetSetting(key.ShouldNotBeNull(), json, _engine.Time.GetUtcNow())], Flush: true), Token);
+
+        await _engine.BeginAsync();
+
+        (await _engine.SentAsync()).ShouldBeNull();
+        ConnectionSignInLeft left = (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem();
+        (left.Connection, left.IsKept).ShouldBe((Notes, true));
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+        _engine.InKeychain().ShouldBeNull();
+        (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-16: the keychain has it and the database doesn't say so, so the next run won't use it. The page says that.</summary>
+    [Fact]
+    public async Task One_the_database_doesnt_know_of_is_used_until_Saffron_closes()
+    {
+        await _engine.AskedAsync();
+        _engine.Store.FailWrite = write => write.Ops.OfType<Saffron.Core.Storage.SetSetting>().Any(set => set.ValueJson?.Contains("\"has_entry\":true,\"owed\":false,\"needed\":false", StringComparison.Ordinal) == true);
+
+        ConnectionSignInRow row = await _engine.SignInAsync();
+
+        _engine.Store.FailWrite.ShouldBeNull("the write was refused");
+        (row.State, row.IsOnlyUntilClosed).ShouldBe((ConnectionSignInState.SignedIn, true));
+        (await _engine.SentAsync()).ShouldNotBeNull();
+        await _engine.BeginAsync();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        (await _engine.SentAsync()).ShouldBeNull();
+    }
+
     [Fact]
     public async Task What_the_service_doesnt_confirm_is_said()
     {
@@ -543,6 +746,31 @@ public sealed class SignInsTests : IAsyncLifetime
         (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty();
         await _engine.BeginAsync();
         _engine.Kept.All.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-20: a turn knows that the user signed out, whether or not the keychain let the access go. The user can sign in again all the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_a_Sign_out_the_keychain_refused_no_turn_contacts_the_server_until_the_user_signs_in_again(bool takes)
+    {
+        await SignedInAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+        ConnectionDefinition connection = await _engine.DefinitionAsync();
+
+        for (int turn = 0; turn < 3; turn++)
+        {
+            (await _engine.Kept.ReadAsync(connection, SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        }
+
+        ConnectionSignInRow row = await _engine.RowAsync();
+        (row.State, row.CanStart).ShouldBe((ConnectionSignInState.Needed, true));
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        _engine.Keychain.AnswerSet = takes ? null : _ => (SecretStoreProblem.Locked, false);
+        (await _engine.SignInAsync()).State.ShouldBe(takes ? ConnectionSignInState.SignedIn : ConnectionSignInState.Needed);
+        ((await _engine.SentAsync())?.Value.Reveal()).ShouldBe(takes ? "access-2" : null);
+        (await _engine.StateAsync()).SignInsLeft.Count.ShouldBe(takes ? 0 : 1, "what the user signed out of is still there");
     }
 
     [Fact]
