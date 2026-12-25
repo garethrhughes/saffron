@@ -121,31 +121,49 @@ public sealed class InMemorySecretStore : ISecretStore
         return read;
     }
 
-    public Task<SecretStoreProblem> SetAsync(SecretKey key, SecretText value, string label, SecretPrompt prompt, CancellationToken cancellationToken)
+    /// <summary>
+    /// Waited for before a value is stored and again once it is, as with a prompt that stays open; told which, and the call's own token. What it throws, the call throws: a
+    /// cancelled one can have stored the value or not, as with the real keychain.
+    /// </summary>
+    public Func<bool, CancellationToken, Task>? Setting { get; set; }
+
+    public async Task<SecretStoreProblem> SetAsync(SecretKey key, SecretText value, string label, SecretPrompt prompt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(value);
+        Func<bool, CancellationToken, Task>? setting = Setting;
+        if (setting is not null)
+        {
+            await setting(false, cancellationToken).ConfigureAwait(false);
+        }
+
+        SecretStoreProblem problem = Store(key, value, label, prompt);
+        if (setting is not null)
+        {
+            await setting(true, cancellationToken).ConfigureAwait(false);
+        }
+
+        return problem;
+    }
+
+    private SecretStoreProblem Store(SecretKey key, SecretText value, string label, SecretPrompt prompt)
+    {
         lock (_gate)
         {
             if (Unavailable(prompt) is SecretStoreProblem problem)
             {
-                return Task.FromResult(problem);
+                return problem;
             }
 
             (SecretStoreProblem Problem, bool HasIt)? answer = AnswerSet?.Invoke(key);
             if (answer is { HasIt: false })
             {
-                return Task.FromResult(answer.Value.Problem);
+                return answer.Value.Problem;
             }
 
             Labels.Add(label);
             _items[key] = value.Reveal();
             AfterSet?.Invoke();
-            if (answer is not null)
-            {
-                return Task.FromResult(answer.Value.Problem);
-            }
-
-            return Task.FromResult(SecretStoreProblem.None);
+            return answer?.Problem ?? SecretStoreProblem.None;
         }
     }
 

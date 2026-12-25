@@ -93,7 +93,7 @@ internal sealed class SignInFixture : IAsyncDisposable
         await ProjectFiles.LoadAsync(await new ConnectionsStore(new YamlDotNetReader(), _root, new AgentFolders(() => [])).ReadAsync(Token), Token);
         AgentFolders agents = new(() => AgentsWrite ? [_root] : []);
         _users = new ConnectionsStore(new YamlDotNetReader(), _root, agents);
-        Files = new ConnectionFiles(_users, ProjectFiles);
+        Files = new ConnectionFiles(_users, ProjectFiles, Time);
         Kept = new SignIns(Keychain, Store, Web, (connection, token) => SignIns.CurrentAsync(Files, connection, token), Time, Log.Of<SignIns>());
         (await Kept.LoadAsync(Token)).ShouldBe(0);
         Tools = new SeenConnectionTools(Store, TimeProvider.System);

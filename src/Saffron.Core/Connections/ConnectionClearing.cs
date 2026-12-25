@@ -18,6 +18,7 @@ internal sealed class ConnectionClearing(ConnectionValues values, SignIns signIn
     public async Task<SecretStoreProblem> ForgetSignInsAsync(Func<ConnectionRef, bool> gone)
     {
         await EndSignInAsync(gone).ConfigureAwait(false);
+        attempts.Forget(gone);
         SecretStoreProblem kept = SecretStoreProblem.None;
         foreach (KeptSignIn each in signIns.All.Where(each => gone(each.Connection)))
         {

@@ -446,8 +446,10 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             await _threads.PauseAllAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0039, AC-13: no turn is left to call one, and the store still takes the rows that say each process is gone.
-            await _connectionsPage.EndSignInAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            // The servers' time doesn't begin only when a sign-in's has gone by: from their end on it can start none.
+            Task signInEnds = _connectionsPage.EndSignInAsync();
             await _connections.DisposeAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false);
+            await signInEnds.WaitAsync(cancellationToken).ConfigureAwait(false);
             await _signIns.EndAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
 
             // Feature 0036: the checks waits and the merge watch end before the store closes; a wait with time left resumes next start.

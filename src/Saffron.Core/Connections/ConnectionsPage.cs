@@ -61,6 +61,7 @@ internal sealed class ConnectionsPage
     public ConnectionsPage(ConnectionsPageParts parts)
     {
         ArgumentNullException.ThrowIfNull(parts);
+        _time = parts.Time;
         SignInAttempts attempts = _attempts = new(new SignInParts
         {
             Kept = parts.SignIns,
@@ -85,12 +86,14 @@ internal sealed class ConnectionsPage
     }
 
     private readonly SignInAttempts _attempts;
+    private readonly TimeProvider _time;
 
     /// <summary>For a test, which can act in the moment something is told.</summary>
     internal SignInAttempts Attempts => _attempts;
 
-    /// <summary>Saffron closes: a sign-in under way ends, and its port with it.</summary>
-    public Task EndSignInAsync() => _attempts.EndAsync(_ => true, SignInCodes.Cancelled);
+    /// <summary>Saffron closes: a sign-in under way ends, and its port with it. A keychain that doesn't answer isn't waited for.</summary>
+    public async Task EndSignInAsync() =>
+        await ((Task)_attempts.EndAsync(_ => true, SignInCodes.Cancelled)).WaitAsync(ConnectionLimits.Quit, _time).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
     public ConnectionSettingsService Settings { get; }
 

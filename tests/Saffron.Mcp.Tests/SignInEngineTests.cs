@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
 using Saffron.Core.Providers;
@@ -300,5 +302,81 @@ public sealed class SignInEngineTests : IAsyncLifetime
         await _engine.Engine.StopAsync(Token).WaitAsync(Patience.Limit, Token);
 
         _engine.EntriesKept.ShouldBe(0);
+    }
+
+    /// <summary>AC-11: leaving the app closes the port, while the user is still in their browser.</summary>
+    [Fact]
+    public async Task The_port_closes_with_Saffron()
+    {
+        await _engine.OfferAsync();
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        _engine.ComesBack = false;
+        await _engine.Engine.ConnectionSignIn.OpenBrowserAsync(SignInEngine.Notes, question.Id, Token);
+        await _engine.BrowserOpened.Task.WaitAsync(Patience.Limit, Token);
+        int port = new Uri(SignInEngine.QueryOf(_engine.Opened.ShouldHaveSingleItem())["redirect_uri"]).Port;
+        using Socket browser = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await browser.ConnectAsync(IPAddress.Loopback, port, Token);
+
+        await _engine.Engine.StopAsync(Token).WaitAsync(Patience.Limit, Token);
+
+        // By a connection there was, as anybody can have the port's number by now.
+        (await HeardAsync().WaitAsync(Patience.Limit, Token)).ShouldBe(0);
+
+        async Task<int> HeardAsync()
+        {
+            try
+            {
+                return await browser.ReceiveAsync(new byte[1], Token);
+            }
+            catch (SocketException)
+            {
+                return 0;
+            }
+        }
+    }
+
+    /// <summary>The keychain's prompt is open as the user quits: it is closed, nothing is kept, and no server is started with the access.</summary>
+    [Fact]
+    public async Task The_engine_ends_while_the_keychain_waits_for_the_user_and_nothing_is_kept()
+    {
+        await _engine.OfferAsync();
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        TaskCompletionSource prompts = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Keychain.Setting = (_, cancelled) =>
+        {
+            prompts.TrySetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancelled);
+        };
+        await _engine.Engine.ConnectionSignIn.OpenBrowserAsync(SignInEngine.Notes, question.Id, Token);
+        await prompts.Task.WaitAsync(Patience.Limit, Token);
+        int contacts = _engine.Contacts;
+
+        await _engine.Engine.StopAsync(Token).WaitAsync(Patience.Limit, Token);
+
+        _engine.EntriesKept.ShouldBe(0);
+        _engine.Contacts.ShouldBe(contacts);
+    }
+
+    /// <summary>AC-18: the service has given new tokens, or is about to, and may never take the old one again. The database closes after they are kept.</summary>
+    [Fact]
+    public async Task The_engine_ends_only_once_a_renewal_is_kept()
+    {
+        ConnectionOffer offer = await SignedInAsync();
+        _engine.Expire();
+        (Task asked, TaskCompletionSource answers) = HoldTokens();
+        using CancellationTokenSource stop = new();
+        Task<ConnectionCallResult> call = _engine.CallAsync(offer, stop.Token);
+        await asked;
+        await stop.CancelAsync();
+        await call;
+        await _engine.Servers.EndAsync(SignInEngine.Notes, forget: false, Token);
+
+        Task stops = _engine.Engine.StopAsync(Token);
+        await Task.WhenAny(stops, _engine.Time.ArmedAsync(wait => wait == ConnectionLimits.Quit, Token));
+        stops.IsCompleted.ShouldBeFalse("it waits for the renewal");
+        answers.SetResult();
+        await stops.WaitAsync(Patience.Limit, Token);
+
+        _engine.Keychain.Labels.Count(label => label.StartsWith("Sign-in", StringComparison.Ordinal)).ShouldBe(2, "the first access, and the new one before Saffron ended");
     }
 }

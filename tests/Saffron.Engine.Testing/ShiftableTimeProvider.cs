@@ -9,8 +9,11 @@ namespace Saffron.Engine.Testing;
 /// </summary>
 public sealed class ShiftableTimeProvider : TimeProvider
 {
-    /// <summary>The shortest timer that waits for <see cref="Advance"/>.</summary>
+    /// <summary>The shortest timer that waits for <see cref="Advance"/>, unless <see cref="Shortest"/> says otherwise.</summary>
     public static readonly TimeSpan LongTimer = TimeSpan.FromSeconds(10);
+
+    /// <summary>The shortest timer of this clock that waits for <see cref="Advance"/>.</summary>
+    public TimeSpan Shortest { get; init; } = LongTimer;
 
     private readonly Lock _gate = new();
     private readonly List<LongTimerEntry> _timers = [];
@@ -36,7 +39,7 @@ public sealed class ShiftableTimeProvider : TimeProvider
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
-        if (dueTime < LongTimer && dueTime != Timeout.InfiniteTimeSpan)
+        if (dueTime < Shortest && dueTime != Timeout.InfiniteTimeSpan)
         {
             return System.CreateTimer(callback, state, dueTime, period);
         }
