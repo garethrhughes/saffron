@@ -1260,6 +1260,12 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     [LoggerMessage(EventId = 7009, Level = LogLevel.Warning, Message = "Something a command started has not ended {Milliseconds} ms after it was killed")]
     private static partial void SomethingLeft(ILogger logger, long milliseconds);
 
+    private void NotLooked() => NotLookedInTime(logger, (long)LookWait.TotalMilliseconds);
+
+    // Killed all the same: its first process may wait for ever, or run the program alone, in the sandbox.
+    [LoggerMessage(EventId = 7010, Level = LogLevel.Warning, Message = "A command was stopped before its first process was held, after {Milliseconds} ms")]
+    private static partial void NotLookedInTime(ILogger logger, long milliseconds);
+
     [LoggerMessage(EventId = 7003, Level = LogLevel.Debug, Message = "Host sockets laid over in a command: {Count}")]
     private static partial void SocketsCovered(ILogger logger, int count);
 
@@ -1277,6 +1283,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
 
     private sealed class BwrapProcess(LinuxCommandSandbox sandbox, Process process, SandboxInit init, IReadOnlyList<string> covered, IReadOnlyDictionary<string, int> held) : ISandboxProcess
     {
+        private bool _isToldOfNoLook;
+
         public string? StoppedAtCover(string controlText) => CoverIn(controlText, covered, held);
 
         public bool HidesReflogs { get; init; }
@@ -1301,12 +1309,16 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         /// Everything of the sandbox first, then bwrap. Killed before it has named its first process, bwrap would leave that one waiting for a word from it for
         /// ever; killed before Saffron holds it, with nobody's death to die with (it asks for that only once its program is let go), known to nobody, and
         /// let go when the pipe that holds it back closes. So bwrap lives until Saffron has looked, which is when that process is killed too; nothing of
-        /// the command runs meanwhile. The limit is for a bwrap that hangs.
+        /// the command runs meanwhile. The limit is for a bwrap that hangs; past it the command can still go on alone.
         /// </summary>
         private async Task KillAsync()
         {
             init.Kill();
-            await init.LookedAsync(sandbox.LookWait).ConfigureAwait(false);
+            if (!await init.LookedAsync(sandbox.LookWait).ConfigureAwait(false) && !Interlocked.Exchange(ref _isToldOfNoLook, true))
+            {
+                sandbox.NotLooked();
+            }
+
             try
             {
                 // SIGKILL to bwrap alone: its child, started with --die-with-parent, dies with it, and as the pid namespace's

@@ -87,6 +87,7 @@ public sealed class LeftBehindProbeTests : IDisposable
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
         using ManualResetEventSlim asked = new();
         ConcurrentQueue<string> told = [];
+        CapturingLogger<LinuxCommandSandbox> log = new();
         string tag = "held-" + Guid.NewGuid().ToString("N");
         void StopNow()
         {
@@ -103,7 +104,7 @@ public sealed class LeftBehindProbeTests : IDisposable
             told.Enqueue("looked");
         }
 
-        CommandRunner runner = Runner(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System))
+        CommandRunner runner = Runner(new LinuxCommandSandbox(log, TestRunner.Sources(HostSocketSources.System))
         {
             LookWait = SandboxRig.HangGuard,
             FirstProcessAwaited = when == "not named yet" ? StopNow : null,
@@ -120,6 +121,38 @@ public sealed class LeftBehindProbeTests : IDisposable
 
             told.Distinct().ShouldBe(["looked", "bwrap killed", "all ended: True"]);
             ProcessExit.WatchTagged(tag).ShouldBeEmpty();
+            log.Entries.ShouldNotContain(entry => entry.Id.Id == 7010);
+        }
+        finally
+        {
+            ProcessExit.KillTagged(tag);
+        }
+    }
+
+    /// <summary>bwrap is not waited for without end: past the limit it is killed all the same. What it leaves may go on alone then, so the log says so, once.</summary>
+    [Fact]
+    public async Task A_bwrap_killed_before_Saffron_has_looked_is_a_warning()
+    {
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Stop);
+        using ManualResetEventSlim killed = new();
+        CapturingLogger<LinuxCommandSandbox> log = new();
+        string tag = "held-" + Guid.NewGuid().ToString("N");
+        CommandRunner runner = Runner(new LinuxCommandSandbox(log, TestRunner.Sources(HostSocketSources.System))
+        {
+            LookWait = TimeSpan.Zero,
+            FirstProcessNamed = () =>
+            {
+                stop.Cancel();
+                killed.Wait(SandboxRig.HangGuard, Stop).ShouldBeTrue();
+            },
+            BwrapKilled = killed.Set,
+        });
+
+        try
+        {
+            await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, $": {tag}; exec sleep infinity", _rig.Work, SandboxRig.HangGuard, live: null, stop.Token));
+
+            log.Entries.Count(entry => entry.Id.Id == 7010).ShouldBe(1);
         }
         finally
         {

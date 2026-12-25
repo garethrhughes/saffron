@@ -99,8 +99,12 @@ internal sealed partial class SandboxInit : IDisposable
         }
     }
 
-    /// <summary>Completes when the process has been looked for, and killed if <see cref="Kill"/> was called; or after <paramref name="most"/>.</summary>
-    public async Task LookedAsync(TimeSpan most) => await _opened.WaitAsync(most).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    /// <summary>Completes when the process has been looked for, and killed if <see cref="Kill"/> was called; or after <paramref name="most"/>, with false.</summary>
+    public async Task<bool> LookedAsync(TimeSpan most)
+    {
+        await _opened.WaitAsync(most).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        return _opened.IsCompleted;
+    }
 
     /// <summary>
     /// Completes when every process of the sandbox has ended, or <paramref name="most"/> has passed. Called once bwrap has ended, so what it would
