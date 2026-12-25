@@ -605,7 +605,9 @@ public sealed class ConnectionSignInPageTests : IDisposable
         TaskCompletionSource<ConnectionChange> before = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _ui.Post(() => _ = _page.ChangeAsync(_page.See(Docs), (_, _) => before.Task));
         _ui.Post(() => _dialogs.Choose(SignInDialog.OpenButton));
-        await _ui.Until(() => _dialogs.Current is null);
+
+        // The dialog is gone before the page has its answer: another question in between would have it asked anew, and nothing handed over.
+        await _ui.Until(() => SignIn.CanAnswer);
         Tell(SignInRows.All["asking"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, now) });
         await _ui.Until(() => _page.Detail!.Row.SignIn!.Attempt!.Question!.Id == now.Id);
         return before;
