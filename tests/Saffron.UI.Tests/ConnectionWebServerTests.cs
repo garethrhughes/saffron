@@ -116,6 +116,35 @@ public sealed class ConnectionWebServerTests : IDisposable
         _focus[^1].Focus.ShouldBe(ConnectionsFocus.StartButton);
     }
 
+    [Theory]
+    [InlineData("another address is typed")]
+    [InlineData("another connection is opened")]
+    public async Task An_address_is_not_saved_once_the_user_has_gone_on(string what)
+    {
+        await ShowAsync(Row(), Row() with { Ref = ConnectionRef.User("wiki") });
+        _ui.Post(() => Detail.AddressField.Text = Elsewhere);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        ConnectionDetailViewModel detail = Detail;
+        Task saving = PressAsync(detail.SaveAddressCommand);
+
+        if (what == "another connection is opened")
+        {
+            Press(_ui.Run(() => _page.Groups.Single().Rows.Single(row => row.Name == "wiki")).SelectCommand);
+        }
+        else
+        {
+            _ui.Post(() => detail.AddressField.Text = Another);
+        }
+
+        _focus.Clear();
+        held.SetResult();
+        await saving;
+
+        _settings.Calls.ShouldBeEmpty();
+        _focus.ShouldBeEmpty("the keyboard stays with the user");
+    }
+
     [Fact]
     public async Task A_refused_address_says_which_part_and_changes_nothing()
     {
@@ -309,6 +338,7 @@ public sealed class ConnectionWebServerTests : IDisposable
         _ui.Run(() => (Detail.CanAddValueHere, Detail.AddressField.IsThisComputer, Detail.AddressField.IsHttp)).ShouldBe((true, false, false));
     }
 
+    /// <summary>AC-15, and AC-46: an imported web server is one like any other.</summary>
     [Fact]
     public async Task Before_the_kept_keys_are_used_the_old_and_the_new_address_are_there_whole()
     {

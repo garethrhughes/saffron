@@ -867,10 +867,29 @@ def scenario_import():
         "store": {"command": "store-server", "args": [f"STORE_KEY={SECRET}"]},
         "tasks": {"command": "npx", "args": ["-y", "tasks-server@1.0.0"], "env": {"TASKS_HOME": "${HOME}"}}}}
     path = os.environ["SAFFRON_LIVE_PICK_FILE"]
+
+    # Long commands: a button that showed more goes, and the keyboard goes on in the server it was for, not to the window's first control.
+    words = {f"long-{at}": {"command": "/usr/bin/true", "args": [f"word{word}" for word in range(75 if at == 0 else 58)]} for at in range(10)}
+    words["long-1"] = {"command": "/usr/bin/true", "type": "sse", "url": "https://example.invalid/sse"}
+    with open(path, "w") as handle:
+        json.dump({"mcpServers": words}, handle)
+    open_page()
+    press("Import a config", "Import a config")
+    check("the long list is there", wait_for(lambda: "Show the rest: long-0" in names()), names())
+    press("Show the rest: long-0", "Show the rest")
+    settles_on("Add long-0, off", "the keyboard is on the tick of the server whose rest was shown")
+    more = next((name for name in names() if name.startswith("Show ") and "more" in name), "")
+    last = "Add long-9, off"
+    check("a server is left to be shown", more != "" and last not in names(), names())
+    press(more, "Show more servers")
+    # Its name, as it can't be ticked before all its lines are drawn.
+    settles_on("Name in Saffron: long-9", "the keyboard is in the first server that was new")
+    xinput.key("Escape")
+    check("Escape closes the long list", wait_for(lambda: last not in names()), names())
+
     with open(path, "w") as handle:
         json.dump(config, handle)
     began = seen("initialize")
-    open_page()
     press("Import a config", "Import a config")
     check("the list is there", wait_for(lambda: "Add notes, off" in names()), names())
     xinput.key("Escape")

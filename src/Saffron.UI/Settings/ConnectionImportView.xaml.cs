@@ -45,6 +45,21 @@ public sealed partial class ConnectionImportView : ContentView
         return Intro;
     }
 
+    /// <summary>What gets the keyboard from the button that showed more and now goes; null when it isn't on that, and stays.</summary>
+    internal VisualElement? AfterMore(ConnectionsFocus focus, object? item)
+    {
+        if (item is not ConnectionImportRow row || RowOf(item) is not { } there)
+        {
+            return null;
+        }
+
+        Button? pressed = focus == ConnectionsFocus.ImportNew ? MoreButton : there.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => button.Command == row.ShowRestCommand);
+        return pressed is null || !KeyboardFocus.IsIn(pressed) ? null
+            : row.CanChoose ? Buttons(there).First(button => button.Command == row.ChooseCommand)
+            : row.IsUsable ? there.GetVisualTreeDescendants().OfType<Entry>().First()
+            : there.GetVisualTreeDescendants().OfType<Border>().First(KeyboardStop.GetIsRead);
+    }
+
     private View? RowOf(object? item) => ServerRows.Children.OfType<View>().FirstOrDefault(row => ReferenceEquals(row.BindingContext, item));
 
     private static IEnumerable<ContentButton> Buttons(View row) => row.GetVisualTreeDescendants().OfType<ContentButton>();

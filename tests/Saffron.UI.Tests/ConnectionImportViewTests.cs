@@ -144,6 +144,29 @@ public sealed class ConnectionImportViewTests : IDisposable
         Target(ConnectionsFocus.ImportButton, null).ShouldBe("Import a config");
     }
 
+    /// <summary>AC-33: what the keyboard goes to when a button that showed more goes, if it was on that.</summary>
+    [Fact]
+    public async Task After_showing_more_the_keyboard_is_in_the_server_it_was_for()
+    {
+        ImportForm many = new() { Command = [.. Enumerable.Range(0, ConnectionImportRow.LinesShown + 1).Select(at => new ImportText([new ImportPiece("word" + at)]))] };
+        _import.Next = new ConnectionImportRead(Fixtures.ImportList with { Rows = [Fixtures.ImportProgram with { Row = 0 }, new ImportRow(1, "refused", "refused", many with { Refused = "No." }), new ImportRow(2, "long", "long", many), .. Enumerable.Range(3, 60).Select(at => Fixtures.ImportProgram with { Row = at })] });
+        await OpenAsync();
+        ConnectionImportRow[] rows = _ui.Run(() => _page.Import!.Rows.ToArray());
+        await _ui.Until(() => rows[2].Lines.Count == ConnectionImportRow.LinesShown);
+        string? After(ConnectionsFocus focus, object? item) => _ui.Run(() => _view.AfterMore(focus, item) is { } to ? SemanticProperties.GetDescription(to) : null);
+        void Focus(string name) => _ui.Post(() => ((IView)((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<Button>().Single(button => SemanticProperties.GetDescription(button) == name)).IsFocused = true);
+
+        After(ConnectionsFocus.ImportRest, rows[1]).ShouldBeNull("the keyboard is elsewhere and stays");
+        After(ConnectionsFocus.ImportNew, rows[0]).ShouldBeNull();
+
+        Focus(rows[1].RestName);
+        After(ConnectionsFocus.ImportRest, rows[1]).ShouldBe("refused: No.");
+        Focus(rows[2].RestName);
+        After(ConnectionsFocus.ImportRest, rows[2]).ShouldBe(rows[2].IdFieldName, "it can't be ticked yet");
+        Focus(_ui.Run(() => _page.Import!.MoreText));
+        After(ConnectionsFocus.ImportNew, rows[0]).ShouldBe(rows[0].ChooseName);
+    }
+
     [Fact]
     public async Task As_it_is_is_offered_only_while_a_key_would_stay_in_the_command()
     {
