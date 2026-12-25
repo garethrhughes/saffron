@@ -161,7 +161,7 @@ public sealed class WebAsked
         Head = head;
         Headers = [.. lines.Skip(1).Select(line => (line[..line.IndexOf(':', StringComparison.Ordinal)], line[(line.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim()))];
         Body = body;
-        Message = body.Length == 0 ? null : JsonElement.Parse(body);
+        Message = body.Length == 0 || Header("Content-Type")?.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase) == true ? null : JsonElement.Parse(body);
     }
 
     /// <summary>Which connection it came on, from 1.</summary>
@@ -179,6 +179,10 @@ public sealed class WebAsked
     public string Body { get; }
 
     public JsonElement? Message { get; }
+
+    /// <summary>What a form that was sent has, each value decoded, in its order.</summary>
+    public IReadOnlyList<(string Name, string Value)> Form =>
+        [.. Body.Split('&', StringSplitOptions.RemoveEmptyEntries).Select(part => part.Split('=', 2)).Select(pair => (WebUtility.UrlDecode(pair[0]), WebUtility.UrlDecode(pair[1])))];
 
     /// <summary>The method of the protocol; null for an answer and for a request with no body.</summary>
     public string? Asks => Message is JsonElement message && message.TryGetProperty("method", out JsonElement method) ? method.GetString() : null;

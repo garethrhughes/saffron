@@ -94,6 +94,12 @@ public static class ConnectionLimits
     /// <summary>How long one address of a web server is tried by itself before the next is tried beside it: a name can have one that this network can't reach.</summary>
     public static TimeSpan NextPlace { get; } = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>How long the browser's answer is waited for (feature 0043, AC-11).</summary>
+    public static TimeSpan SignIn { get; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long one request of a sign-in may take, and a renewal, which nobody's Stop ends (AC-18).</summary>
+    public static TimeSpan SignInAnswer { get; } = TimeSpan.FromSeconds(30);
+
     /// <summary>How long a connection to a web server is kept for the next request. Short, as one the server has closed meanwhile costs the call its answer.</summary>
     public static TimeSpan Idle { get; } = TimeSpan.FromSeconds(15);
 }

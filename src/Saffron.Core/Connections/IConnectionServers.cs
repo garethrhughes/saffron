@@ -287,6 +287,24 @@ public static class ConnectionCodes
     /// <summary>The same, and it says that it wants a sign-in in a browser.</summary>
     public const string WantsSignIn = "wants_sign_in";
 
+    /// <summary>
+    /// The site's last answer asked for a sign-in, and there is none that is still good: it isn't contacted until the user signs in (feature 0043, AC-20). Nothing was
+    /// sent, or it answered that nothing was done.
+    /// </summary>
+    public const string MustSignIn = "must_sign_in";
+
+    /// <summary>The site didn't take the access any more, and Saffron has renewed it since. An answer: nothing was done, and the next request has the new one (AC-19).</summary>
+    public const string AccessRenewed = "access_renewed";
+
+    /// <summary>The access ran out, and its renewal failed for now: the service can't be reached, or has a fault. Nothing was done.</summary>
+    public const string AccessNotRenewed = "access_not_renewed";
+
+    /// <summary>The site wants more than the user's sign-in allows it (AC-22). An answer: nothing was done.</summary>
+    public const string WantsMoreAccess = "wants_more_access";
+
+    /// <summary>The site refused this to the user it is signed in for. An answer: nothing was done.</summary>
+    public const string AccessRefused = "access_refused";
+
     /// <summary>The site refused the key it was sent, or what the key may do. An answer: nothing was done.</summary>
     public const string KeyRefused = "key_refused";
 
@@ -345,7 +363,12 @@ public static class ConnectionCodes
         PlaceRefused => "Its address leads to this computer or into a private network, where this connection can't go. Nothing was sent.",
         Redirected => "The site points to another address, which Saffron doesn't follow. If you trust that address, enter it instead.",
         WantsKey => "The site wants a key.",
-        WantsSignIn => "The site wants you to sign in with a browser, which Saffron can't do yet.",
+        WantsSignIn => "The site wants the user to sign in with a browser. They can do that on the Connections page.",
+        MustSignIn => "The user has to sign in to it on the Connections page first. Nothing was done.",
+        AccessRenewed => "The site didn't take the sign-in any more, and nothing was done. Saffron has renewed it: try again.",
+        AccessNotRenewed => "The sign-in has run out, and Saffron couldn't renew it now. Nothing was done. Try again later.",
+        WantsMoreAccess => "The site wants more access than the user gave it, and nothing was done. They can sign in again on the Connections page.",
+        AccessRefused => "The site doesn't allow this to the user who is signed in. Nothing was done.",
         KeyRefused => "The site refused the key.",
         TooOften => "The site says it was asked too often. Wait a little.",
         SiteError => "The site answered with an error, or not as a connection's server does.",
@@ -356,7 +379,11 @@ public static class ConnectionCodes
 
 /// <summary>What Core gives the servers: the file, the values, the record for the start-up sweep, and the process facts it ends trees with.</summary>
 public sealed record ConnectionHost(
-    ConnectionFiles Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers);
+    ConnectionFiles Definitions, IConnectionValues Values, AgentFolders Agents, Func<string, string, FileOpening>? OpenRegular, IConnectionProcessMarks Marks, IProcessInspector Processes, IAppPaths Paths, TimeProvider Time, ILoggerFactory Loggers)
+{
+    /// <summary>What the user signed in to (feature 0043).</summary>
+    public IConnectionTokens Tokens { get; init; } = new NoConnectionTokens();
+}
 
 /// <summary>
 /// The record of a server's process that may outlive the app (feature 0039, AC-13; ADR 0025, point 9): in the same table as a runtime's,

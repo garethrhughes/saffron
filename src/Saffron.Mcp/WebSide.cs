@@ -33,7 +33,7 @@ internal sealed class WebSide(ConnectionDefinition definition, ConnectionWeb web
                 return (null, notNow);
             }
 
-            WebGate gate = new(web.Address, definition.Ref.IsUsers, read.Values, plumbing, host.Time);
+            WebGate gate = new(web.Address, new WebReach(MayBePrivate: definition.Ref.IsUsers, MayBeHere: true), read.Values, plumbing, host.Time);
             _transport = new WebTransport(gate, hasKey: read.Values.Count > 0, host.Time, end, WhyNotNowAsync);
             return (_transport, null);
         }

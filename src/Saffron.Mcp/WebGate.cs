@@ -8,26 +8,37 @@ using Saffron.Core.Connections;
 
 namespace Saffron.Mcp;
 
+/// <summary>Where a <see cref="WebGate"/> may lead besides the public web.</summary>
+/// <param name="MayBePrivate">Into the user's private network: for a connection of their own (feature 0042, AC-6), and for its sign-in only when the server is there too (feature 0043, AC-4).</param>
+/// <param name="MayBeHere">To this computer, when the address names it: for a sign-in only when the connection's own address does.</param>
+internal readonly record struct WebReach(bool MayBePrivate, bool MayBeHere);
+
 /// <summary>
-/// The one way out to a web server, made for one connection and never shared (feature 0042, AC-4 to AC-7). It lets through a POST or a DELETE of the connection's
-/// exact address and nothing else, and only then adds the headers' values, to a request of its own that nobody else has. Behind it no redirect is followed, no
+/// The one way out to a web server, made for one connection and never shared (feature 0042, AC-4 to AC-7), or for one request of a sign-in (feature 0043, AC-3). It
+/// lets through a POST or a DELETE (<see cref="Lets"/>) of its exact address and nothing else, and only then adds the headers' values, or the token the user signed in
+/// for (<see cref="Token"/>), to a request of its own that nobody else has. Behind it no redirect is followed, no
 /// cookie kept, nothing of the user's or the system's sent, and each address the name leads to is looked at before one of them is connected to.
 /// </summary>
 internal sealed class WebGate : DelegatingHandler
 {
+    /// <summary>Set on a request, it is sent as <c>Authorization: Bearer</c>. Only what asks through here has it, and it is in no header until the last step (feature 0043, AC-17).</summary>
+    public static readonly HttpRequestOptionsKey<SecretText> Token = new("saffron.token");
+
+    private const string Authorization = "Authorization";
+
     private readonly WebAddress _address;
-    private readonly bool _isUsersOwn;
+    private readonly WebReach _reach;
     private readonly IReadOnlyDictionary<string, SecretText> _keys;
     private readonly WebPlumbing _plumbing;
     private readonly TimeProvider _time;
     private readonly Uri? _proxy;
 
-    /// <param name="isUsersOwn">The connection is in the user's own file, and may lead into their private network.</param>
+    /// <param name="reach">Where it may lead besides the public web.</param>
     /// <param name="keys">The headers' values, by name.</param>
-    public WebGate(WebAddress address, bool isUsersOwn, IReadOnlyDictionary<string, SecretText> keys, WebPlumbing plumbing, TimeProvider time)
+    public WebGate(WebAddress address, WebReach reach, IReadOnlyDictionary<string, SecretText> keys, WebPlumbing plumbing, TimeProvider time)
     {
         _address = address;
-        _isUsersOwn = isUsersOwn;
+        _reach = reach;
         _keys = keys;
         _plumbing = plumbing;
         _time = time;
@@ -76,12 +87,17 @@ internal sealed class WebGate : DelegatingHandler
     /// <summary>What a request is to be made for: another object of the same text is refused no less than another text.</summary>
     public Uri Address { get; }
 
+    public IReadOnlyList<HttpMethod> Lets { get; init; } = [HttpMethod.Post, HttpMethod.Delete];
+
+    /// <summary>The last connection was made to an address of a private network. Through a proxy only an address typed as a number says so.</summary>
+    public bool WentPrivate { get; private set; }
+
     protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken) => throw new NotSupportedException();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (!ReferenceEquals(request.RequestUri, Address) || (request.Method != HttpMethod.Post && request.Method != HttpMethod.Delete)
-            || (_address.Number is IPAddress number && !_address.IsThisComputer && !WebPlaces.MayBeContacted(number, _isUsersOwn)))
+        if (!ReferenceEquals(request.RequestUri, Address) || !Lets.Contains(request.Method)
+            || (_address.IsThisComputer ? !_reach.MayBeHere : _address.Number is IPAddress number && !WebPlaces.MayBeContacted(number, _reach.MayBePrivate)))
         {
             throw new WebFailure(ConnectionCodes.PlaceRefused);
         }
@@ -106,6 +122,12 @@ internal sealed class WebGate : DelegatingHandler
             }
         }
 
+        if (request.Options.TryGetValue(Token, out SecretText? token)
+            && (!_address.IsEncrypted || sent.Headers.NonValidated.Contains(Authorization) || HeaderValue.WhyNot(token) is not null || !sent.Headers.TryAddWithoutValidation(Authorization, "Bearer " + token.Reveal())))
+        {
+            throw new WebFailure(ConnectionCodes.MustSignIn);
+        }
+
         HttpResponseMessage response = await base.SendAsync(sent, cancellationToken).ConfigureAwait(false);
         response.RequestMessage = request;
         return response;
@@ -117,24 +139,29 @@ internal sealed class WebGate : DelegatingHandler
     private async Task<Stream> ConnectAsync(DnsEndPoint asked, CancellationToken cancellationToken)
     {
         IPAddress[] places = _proxy is not null ? await LookedUpAsync(asked.Host, cancellationToken).ConfigureAwait(false) : await PlacesAsync(cancellationToken).ConfigureAwait(false);
-        return await FirstAsync([.. places.Select(place => new IPEndPoint(place, asked.Port))], cancellationToken).ConfigureAwait(false);
+        (Stream way, IPAddress place) = await FirstAsync([.. places.Select(place => new IPEndPoint(place, asked.Port))], cancellationToken).ConfigureAwait(false);
+        WentPrivate = _proxy is null ? WebPlaces.IsPrivate(place) : _address.Number is IPAddress number && WebPlaces.IsPrivate(number);
+        return way;
     }
 
     /// <summary>
     /// A connection to the first of <paramref name="places"/> that gives one, all of which have been looked at. Each has a short time by itself; one that says nothing
     /// is then no longer waited for alone, and one that refuses makes way at once.
     /// </summary>
-    private async Task<Stream> FirstAsync(IPEndPoint[] places, CancellationToken cancellationToken)
+    private async Task<(Stream Way, IPAddress Place)> FirstAsync(IPEndPoint[] places, CancellationToken cancellationToken)
     {
         using CancellationTokenSource over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         List<Task<Stream>> dialling = [];
+        Dictionary<Task<Stream>, IPAddress> at = [];
         try
         {
             for (int next = 0; next < places.Length || dialling.Count > 0;)
             {
                 if (next < places.Length)
                 {
-                    dialling.Add(_plumbing.Dial(places[next++], over.Token));
+                    Task<Stream> dial = _plumbing.Dial(places[next], over.Token);
+                    dialling.Add(dial);
+                    at[dial] = places[next++].Address;
                 }
 
                 Task alone = next < places.Length ? Task.Delay(ConnectionLimits.NextPlace, _time, over.Token) : Task.Delay(Timeout.Infinite, over.Token);
@@ -149,7 +176,7 @@ internal sealed class WebGate : DelegatingHandler
                 dialling.Remove(dialled);
                 try
                 {
-                    return await dialled.ConfigureAwait(false);
+                    return (await dialled.ConfigureAwait(false), at[dialled]);
                 }
                 catch (Exception failure) when (failure is SocketException or IOException)
                 {
@@ -178,7 +205,7 @@ internal sealed class WebGate : DelegatingHandler
         }
 
         IPAddress[] places = _address.Number is IPAddress number ? [number] : await LookedUpAsync(_address.Host, cancellationToken).ConfigureAwait(false);
-        return places.All(place => WebPlaces.MayBeContacted(place, _isUsersOwn)) ? places : throw new WebFailure(ConnectionCodes.PlaceRefused);
+        return places.All(place => WebPlaces.MayBeContacted(place, _reach.MayBePrivate)) ? places : throw new WebFailure(ConnectionCodes.PlaceRefused);
     }
 
     private async Task<IPAddress[]> LookedUpAsync(string host, CancellationToken cancellationToken)

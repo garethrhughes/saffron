@@ -11,10 +11,10 @@ internal sealed class OnceContent : HttpContent
     private readonly byte[] _body;
     private int _written;
 
-    public OnceContent(byte[] body)
+    public OnceContent(byte[] body, string type = "application/json")
     {
         _body = body;
-        Headers.TryAddWithoutValidation("Content-Type", "application/json");
+        Headers.TryAddWithoutValidation("Content-Type", type);
     }
 
     /// <summary>The writing has begun, so the server may have the message. While it is false nothing of it has left Saffron.</summary>

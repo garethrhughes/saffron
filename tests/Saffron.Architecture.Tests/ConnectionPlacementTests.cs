@@ -65,13 +65,29 @@ public sealed partial class ConnectionPlacementTests
 
         FilesWith(@"new\s+HttpClient\b|HttpClientHandler|HttpClient\s+\w+\s*=|WebRequest|WebClient|TcpClient|ClientWebSocket").ShouldBeEmpty();
         FilesWith(@"\bSocketsHttpHandler\b").ShouldBe(["WebGate.cs"]);
-        FilesWith(@"\bWebGate\s+\w+\s*=\s*new\(|\bnew\s+WebGate\b").ShouldBe(["WebSide.cs"]);
-        FilesWith(@"\bHttpMessageInvoker\b").ShouldBe(["WebTransport.cs"]);
+        FilesWith(@"\bWebGate\s+\w+\s*=\s*new\(|\bnew\s+WebGate\b").Order(StringComparer.Ordinal).ShouldBe(["SignInWeb.cs", "WebSide.cs"]);
+        FilesWith(@"\bHttpMessageInvoker\b").Order(StringComparer.Ordinal).ShouldBe(["SignInWeb.cs", "WebTransport.cs"]);
         FilesWith(@"\bnew\s*Socket\b|\bnew\(place\.AddressFamily|\bDns\.").ShouldBe(["WebPlumbing.cs"]);
         FilesWith(@"RemoteCertificateValidationCallback|DangerousAccept").ShouldBeEmpty();
         FilesWith(@"\bRoots\s*:|\bRoots\s*=(?!=)").ShouldBe(["WebPlumbing.cs"]);
 
         string?[] FilesWith(string pattern) => [.. files.Where(file => Regex.IsMatch(File.ReadAllText(file), pattern)).Select(Path.GetFileName)];
+    }
+
+    /// <summary>
+    /// Feature 0043, AC-12 and AC-26: one socket of Saffron's is ever listened on from the network's side, a sign-in's, and on this computer alone. The
+    /// registries' forwarder has a port too, in a command's own network and never in this computer's.
+    /// </summary>
+    [Fact]
+    public void Only_a_sign_in_listens_on_a_port()
+    {
+        string[] files = [.. SourceFiles(RepositoryRoot.Combine("src")).Where(file => file.EndsWith(".cs", StringComparison.Ordinal))];
+
+        string port = files.Where(file => Regex.IsMatch(File.ReadAllText(file), @"\bTcpListener\b|\bHttpListener\b|\bIPAddress\.(IPv6)?Any\b.*\b(Bind|Listen)|WebApplication")).ShouldHaveSingleItem();
+
+        Path.GetFileName(port).ShouldBe("SignInPort.cs");
+        Regex.Matches(File.ReadAllText(port), @"new\s+TcpListener\(([^)]*)\)").Select(match => match.Groups[1].Value).ShouldBe(["IPAddress.Loopback, 0"]);
+        files.Where(file => Regex.IsMatch(File.ReadAllText(file), @"\.Bind\((?!new UnixDomainSocketEndPoint)")).Select(Path.GetFileName).ShouldBe(["RegistryForward.cs"]);
     }
 
     /// <summary>The guard on the guard: the same search finds them where they are allowed to be.</summary>

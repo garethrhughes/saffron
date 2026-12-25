@@ -21,7 +21,7 @@ public sealed class WebGateTests : IAsyncDisposable
     private WebGate Gate(params (string Name, string Value)[] keys)
     {
         WebAddress.TryRead(_script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
-        return new WebGate(address!, isUsersOwn: true, keys.ToDictionary(key => key.Name, key => new SecretText(key.Value)), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [WebServerStub.Certificate("localhost")] }, TimeProvider.System);
+        return new WebGate(address!, new WebReach(MayBePrivate: true, MayBeHere: true), keys.ToDictionary(key => key.Name, key => new SecretText(key.Value)), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [WebServerStub.Certificate("localhost")] }, TimeProvider.System);
     }
 
     [Theory]
@@ -54,7 +54,7 @@ public sealed class WebGateTests : IAsyncDisposable
     public void The_app_checks_a_certificate_by_the_systems_roots_and_fetches_nothing_for_it()
     {
         WebAddress.TryRead("https://example.com/", out WebAddress? address, out _).ShouldBeTrue();
-        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem, TimeProvider.System);
+        using WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem, TimeProvider.System);
 
         X509ChainPolicy policy = gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().SslOptions.CertificateChainPolicy.ShouldNotBeNull();
 
@@ -79,13 +79,52 @@ public sealed class WebGateTests : IAsyncDisposable
     {
         await using WebScript script = new();
         WebAddress.TryRead(script.Address(), out WebAddress? address, out _).ShouldBeTrue();
-        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText> { ["X-Key"] = new("made-up") }, WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
+        using WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText> { ["X-Key"] = new("made-up") }, WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
         using HttpMessageInvoker way = new(gate);
         using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
 
         (await Should.ThrowAsync<WebFailure>(() => way.SendAsync(request, Token))).Code.ShouldBe(ConnectionCodes.NeedsValues);
 
         script.Server.Connections.ShouldBe(0);
+    }
+
+    /// <summary>Feature 0043, AC-17: the token is in no header before the last step, goes to an https address only, and never beside or in place of a key of the connection's.</summary>
+    [Fact]
+    public async Task A_token_is_added_last_as_a_Bearer()
+    {
+        using X509Certificate2 certificate = WebServerStub.Certificate("localhost");
+        await using WebScript script = new(certificate);
+        WebAddress.TryRead(script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
+        using WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] }, TimeProvider.System);
+        using HttpMessageInvoker way = new(gate);
+        using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
+        request.Options.Set(WebGate.Token, new SecretText("made-up"));
+
+        using HttpResponseMessage response = await way.SendAsync(request, Token);
+
+        script.Server.Asked.Single().Header("Authorization").ShouldBe("Bearer made-up");
+        request.Headers.ShouldBeEmpty();
+        response.RequestMessage.ShouldBe(request);
+    }
+
+    [Theory]
+    [InlineData("http", "", "made-up")]
+    [InlineData("https", "authorization", "made-up")]
+    [InlineData("https", "", "a\nb")]
+    public async Task A_token_that_may_not_go_there_or_fits_in_no_header_goes_nowhere(string scheme, string key, string token)
+    {
+        await using WebScript plain = new();
+        WebAddress.TryRead(scheme == "http" ? plain.Address() : _script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
+        using WebGate gate = new(
+            address!, new WebReach(MayBePrivate: true, MayBeHere: true), key.Length == 0 ? new Dictionary<string, SecretText>() : new Dictionary<string, SecretText> { [key] = new("own") },
+            WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
+        using HttpMessageInvoker way = new(gate);
+        using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
+        request.Options.Set(WebGate.Token, new SecretText(token));
+
+        (await Should.ThrowAsync<WebFailure>(() => way.SendAsync(request, Token))).Code.ShouldBe(ConnectionCodes.MustSignIn);
+
+        (plain.Server.Connections, _script.Server.Connections).ShouldBe((0, 0));
     }
 
     /// <summary>With a policy of Saffron's own, .NET still asks that the certificate is one for a server.</summary>
@@ -95,7 +134,7 @@ public sealed class WebGateTests : IAsyncDisposable
         using X509Certificate2 certificate = WebServerStub.Certificate(["localhost"], purpose: "1.3.6.1.5.5.7.3.2");
         await using WebScript script = new(certificate);
         WebAddress.TryRead(script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
-        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] }, TimeProvider.System);
+        using WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] }, TimeProvider.System);
         using HttpMessageInvoker way = new(gate);
         using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
 

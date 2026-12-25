@@ -21,7 +21,7 @@ public sealed class WebTransportTests : IAsyncDisposable
     private WebTransport Transport()
     {
         WebAddress.TryRead(_script.Address(), out WebAddress? address, out _).ShouldBeTrue();
-        WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
+        WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
         return new WebTransport(gate, hasKey: false, TimeProvider.System, _ => { }, _ => Task.FromResult(_whyNot));
     }
 

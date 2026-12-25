@@ -20,8 +20,9 @@ public static class WebPlaces
     }
 
     /// <summary>A private or CGNAT address of version 4, or a unique-local one of version 6.</summary>
-    private static bool IsPrivate(IPAddress address)
+    public static bool IsPrivate(IPAddress address)
     {
+        ArgumentNullException.ThrowIfNull(address);
         byte[] bytes = (Version4In(address) ?? address).GetAddressBytes();
         return bytes.Length == Version4Length
             ? bytes is [10, ..] or [172, >= 16 and <= 31, ..] or [192, 168, ..] or [100, >= 64 and <= 127, ..]

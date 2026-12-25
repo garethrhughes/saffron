@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using System.Text;
 using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
 
 namespace Saffron.Core.Connections;
 
@@ -41,6 +42,16 @@ public static class SignInRules
 
     /// <summary>All that Saffron says in the address the browser is opened with.</summary>
     private static readonly string[] PageParameters = ["response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method", "resource"];
+
+    /// <summary>Why <paramref name="connection"/> can't be signed in to at all (AC-2, AC-4), as one of <see cref="SignInCodes"/>; null when it can.</summary>
+    public static string? WhyNot(ConnectionDefinition connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.Web is not ConnectionWeb web ? SignInCodes.NotAskedFor
+            : !web.Address.IsEncrypted ? SignInCodes.NotEncrypted
+            : web.HeaderKeys.Contains(ConnectionHeaderNames.Key(ConnectionHeaderNames.Authorization), StringComparer.Ordinal) ? SignInCodes.HasKey
+            : null;
+    }
 
     /// <summary>
     /// An address of a sign-in in the form it is contacted, or null when it can't be one: https, with no user name, password or fragment, at most 2,048 characters,
