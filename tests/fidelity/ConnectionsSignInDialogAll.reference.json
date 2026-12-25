@@ -371,23 +371,23 @@
    "tag": "div",
    "label": "dialog",
    "x": 420,
-   "y": 142.62,
+   "y": 119.62,
    "w": 600,
-   "h": 614
+   "h": 660
   },
   {
    "tag": "div",
    "label": "dialog details",
    "x": 441,
-   "y": 308.38,
+   "y": 285.38,
    "w": 558,
-   "h": 381
+   "h": 427
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
    "x": 637,
-   "y": 705.38,
+   "y": 728.38,
    "w": 69,
    "h": 33
   },
@@ -395,7 +395,7 @@
    "tag": "button",
    "label": "dialog Use my own client id",
    "x": 714,
-   "y": 705.38,
+   "y": 728.38,
    "w": 151,
    "h": 33
   },
@@ -403,7 +403,7 @@
    "tag": "button",
    "label": "dialog Open in browser",
    "x": 873,
-   "y": 705.38,
+   "y": 728.38,
    "w": 126,
    "h": 33
   }

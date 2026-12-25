@@ -51,6 +51,7 @@ public static class SignInSentences
     public const string CannotCheck = "Saffron can't check that the two belong together.";
     public const string CannotCheckAll = "Saffron can't check that they belong together.";
     public const string AsksForListed = "It asks for what is listed here.";
+    public const string ConnectionLabel = "Connection";
     public const string PageLabel = "Page that opens";
     public const string SiteLabel = "Server";
     public const string ServiceLabel = "Service";
@@ -194,8 +195,24 @@ public static class SignInSentences
     public static string ToolsAndAgents(int tools, int agents) =>
         string.Create(CultureInfo.CurrentCulture, $"{(tools == 1 ? "1 tool of this connection is" : $"{tools:N0} tools of this connection are")} on Allow, and {(agents == 1 ? "1 agent has it" : $"{agents:N0} agents have it")}.");
 
-    /// <param name="project">As drawn; null when nobody knows its name.</param>
-    public static string FromProject(string? project) => project is null ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {project}. {ChosenByProject}";
+    /// <summary>
+    /// The most of a project's name in the warning, its ellipsis included: a folder's name can come from a repository's author, and must leave the rest in view.
+    /// </summary>
+    internal const int LongestName = 30;
+
+    /// <param name="project">As drawn; null when nobody knows its name. The warning does without one that no count can bound.</param>
+    public static string FromProject(string? project) =>
+        project is null || !project.All(IsOfOrdinaryWidth) ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {Cut(project)}. {ChosenByProject}";
+
+    /// <summary>The warning has the whole name, so the details needn't.</summary>
+    internal static bool IsNamedWhole(string? project) => project is null || (project.Length <= LongestName && project.All(IsOfOrdinaryWidth));
+
+    private static string Cut(string name) => name.Length <= LongestName ? name : $"{name.AsSpan(0, LongestName - 1)}\u2026";
+
+    /// <summary>Latin, Greek, Cyrillic, and the scripts whose characters are one square each. Elsewhere one can be as wide as many, and marks can stand on each other.</summary>
+    private static bool IsOfOrdinaryWidth(char character) =>
+        character is (>= ' ' and <= '\u052f') or (>= '\u3040' and <= '\u30ff') or (>= '\u3400' and <= '\u9fff') or (>= '\uac00' and <= '\ud7a3') or '\ufffd'
+        && CharUnicodeInfo.GetUnicodeCategory(character) is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.Control);
 
     public static string AnotherService(ConnectionSite last, ConnectionSite now)
     {

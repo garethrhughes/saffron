@@ -237,6 +237,36 @@ public sealed class ConnectionSignInPageTests : IDisposable
         dialog.Details!.Lines.ShouldNotContain(line => line.Words == SignInSentences.NoScopes, "once is enough");
     }
 
+    /// <summary>A folder's name can come from a repository's author: it can't push the rest out of view.</summary>
+    [Theory]
+    [InlineData(30, 0, "")]
+    [InlineData(31, 29, "\u2026")]
+    public void A_long_project_name_is_cut_in_the_warning_and_whole_in_the_details(int length, int kept, string mark)
+    {
+        string name = new('n', length);
+        DialogRequest dialog = SignInDialog.For(SignInRows.Question with { ProjectName = name }, $"docs, from the project {name}", isUsers: false);
+
+        string shown = kept == 0 ? name : name[..kept] + mark;
+        dialog.Warnings[1].Single().Text.ShouldStartWith($"This connection comes from the project {shown}. Whoever");
+        dialog.Details!.Lines.ShouldContain(DialogDetail.Fact("Connection", $"docs, from the project {name}"));
+    }
+
+    /// <summary>One character can be as wide as half the dialog, or as high as many lines: then the warning does without the name, and the details have it.</summary>
+    [Theory]
+    [InlineData("or\ufdfd", false)]
+    [InlineData("o\u0301\u0301\u0301r", false)]
+    [InlineData("or\U0001242B", false)]
+    [InlineData("Ob\u00e4_2 (n)", true)]
+    [InlineData("\u0441\u0430\u0434", true)]
+    [InlineData("\u679c\u6a39\u5712", true)]
+    public void A_project_is_named_in_the_warning_only_by_characters_of_an_ordinary_width(string name, bool isNamed)
+    {
+        DialogRequest dialog = SignInDialog.For(SignInRows.Question with { ProjectName = name }, $"d, from the project {name}", isUsers: false);
+
+        dialog.Warnings[1].Single().Text.ShouldStartWith(isNamed ? $"This connection comes from the project {name}. Whoever" : "This connection comes from a project. Whoever");
+        dialog.Details!.Lines.Contains(DialogDetail.Fact("Connection", $"d, from the project {name}")).ShouldBe(!isNamed);
+    }
+
     [Fact]
     public void With_nothing_else_to_tell_there_is_no_empty_area() =>
         SignInDialog.For(SignInRows.Question with { Scopes = [] }, "docs of orchard", isUsers: false).Details.ShouldBeNull();

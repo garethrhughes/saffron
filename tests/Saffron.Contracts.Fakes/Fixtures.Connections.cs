@@ -180,8 +180,8 @@ public static partial class Fixtures
             ConnectionsSignInAgain => SignsIn("again") with { SignInsLeft = SignInRows.Left },
             ConnectionsSignInEnded => SignsIn("ended"),
             ConnectionsSignInDialog => SignsIn("asking"),
-            ConnectionsSignInDialogAll => SignsInProject(SignInRows.LongQuestion),
-            ConnectionsSignInDialogLongest => SignsInProject(LongestSignInQuestion),
+            ConnectionsSignInDialogAll => SignsInProject(SignInRows.LongQuestion, "orchard-docs"),
+            ConnectionsSignInDialogLongest => SignsInProject(LongestSignInQuestion, LongestConnection),
             ConnectionsSignInClientId => SignsIn("asking for an id"),
             ConnectionsQuestion => Asks(FetchesOrchard),
             ConnectionsQuestionWeb => Asks(WebOrchard),
@@ -216,18 +216,22 @@ public static partial class Fixtures
         LastService = LongestSite('w'),
         LastServiceAddress = LongestAddress('d'),
         ForAllOf = LongestAddress('e'),
+        ProjectName = new string('W', 255),
     };
+
+    /// <summary>The connection it is about: its name is the project author's too.</summary>
+    public static string LongestConnection { get; } = new('W', 64);
 
     private static ConnectionSite LongestSite(char of) =>
         new($"{string.Join('.', new string(of, 63), new string(of, 63), new string(of, 63), new string(of, 61))}:65535") { ReadableHost = new string('\u0430', 250) };
 
     private static string LongestAddress(char of) => $"https://accounts.example.com/{new string(of, 2_019)}";
 
-    private static ConnectionsState SignsInProject(ConnectionSignInQuestion question) => FakeConnectionSettings.WithProject(
+    private static ConnectionsState SignsInProject(ConnectionSignInQuestion question, string connection) => FakeConnectionSettings.WithProject(
         FakeConnectionSettings.State(NotesServer),
-        FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: "orchard", rows: SignsInServer("needed") with
+        FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: question.ProjectName!, rows: SignsInServer("needed") with
         {
-            Ref = new ConnectionRef("p1", "orchard-docs"),
+            Ref = new ConnectionRef("p1", connection),
             SignIn = SignInRows.All["needed"] with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Asking, question) },
         }));
 

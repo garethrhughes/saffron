@@ -13,6 +13,9 @@ internal static class SignInDialog
     public const int ClientIdButton = 1;
     public const int OpenButton = 2;
 
+    /// <summary>The most characters of a connection that surely fit in the title's one line.</summary>
+    private const int LongestTitle = 30;
+
     /// <param name="called">What the connection is called on the page.</param>
     /// <param name="isUsers">It is the user's own and no project's. A project's can come without the project's name.</param>
     public static DialogRequest For(ConnectionSignInQuestion question, string called, bool isUsers)
@@ -24,7 +27,7 @@ internal static class SignInDialog
             warnings.Add([new DialogRun(SignInSentences.FromProject(question.ProjectName))]);
         }
 
-        List<DialogDetail> details = [.. Details(question, isUsers)];
+        List<DialogDetail> details = [.. Details(question, called, isUsers)];
         IReadOnlyList<DialogRun>[] stays = question.HostsDiffer ? [.. warnings] : [who, .. warnings];
         IEnumerable<string> fixedWords = stays.Select(runs => string.Concat(runs.Select(run => run.Text)));
         return new DialogRequest(
@@ -60,7 +63,7 @@ internal static class SignInDialog
     }
 
     /// <summary>Saffron's own short sentences first, then what others choose the length of: that can't push the first out of view.</summary>
-    private static IEnumerable<DialogDetail> Details(ConnectionSignInQuestion question, bool isUsers)
+    private static IEnumerable<DialogDetail> Details(ConnectionSignInQuestion question, string called, bool isUsers)
     {
         if (isUsers)
         {
@@ -75,6 +78,12 @@ internal static class SignInDialog
         if (question.ClientId != ConnectionClientIdUse.None)
         {
             yield return DialogDetail.Text(question.ClientId == ConnectionClientIdUse.Used ? SignInSentences.OwnIdUsed : SignInSentences.OwnIdForAnother);
+        }
+
+        // The title has one line, and the warning the beginning of the project's name.
+        if (called.Length > LongestTitle || !SignInSentences.IsNamedWhole(question.ProjectName))
+        {
+            yield return DialogDetail.Fact(SignInSentences.ConnectionLabel, called);
         }
 
         bool isAtTheSameHost = question.LastService is { } before && before.Host == question.Service.Host;

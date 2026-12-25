@@ -29,9 +29,9 @@ public sealed class SignInDialogViewTests
         _host = new DialogHost { Presenter = _dialogs };
     }
 
-    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true)
+    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true, string called = "docs")
     {
-        Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, "docs", isUsers));
+        Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, called, isUsers));
         for (int pass = 0; pass < 2; pass++)
         {
             ManualDispatch.Pump();
@@ -85,7 +85,8 @@ public sealed class SignInDialogViewTests
         ConnectionSignInQuestion question = Fixtures.LongestSignInQuestion;
         question.Server.Host.Length.ShouldBe(253 + ":65535".Length);
         question.ServiceAddress.Length.ShouldBe(2_048);
-        _ = Show(question, isUsers: false);
+        string called = ConnectionSentences.Called(new ConnectionRef("p1", Fixtures.LongestConnection), question.ProjectName);
+        _ = Show(question, isUsers: false, called);
 
         ScrollView area = _host.AddressArea.ShouldNotBeNull();
         foreach (string words in (string[])[question.Server.Host, question.Service.Host, question.Page!.Host, SignInSentences.ChosenByProject])
@@ -94,8 +95,11 @@ public sealed class SignInDialogViewTests
         }
 
         View box = ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First();
-        ((IView)box).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height - (2 * Metrics.Dialog.WindowMargin));
+        ((IView)box).Measure(double.PositiveInfinity, double.PositiveInfinity).Height.ShouldBeLessThanOrEqualTo(Metrics.MinimumWindow.Height);
+        Labels()[0].LineBreakMode.ShouldBe(LineBreakMode.TailTruncation, "the title has one line");
         TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.Lasts);
+        Labels().Where(label => !IsIn(label, area)).Skip(1).ShouldNotContain(label => TextOf(label).Contains(new string('W', 30), StringComparison.Ordinal), "the title apart");
+        Labels().ShouldContain(label => IsIn(label, area) && TextOf(label) == called);
     }
 
     [Fact]

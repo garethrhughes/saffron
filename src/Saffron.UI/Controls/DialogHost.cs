@@ -455,6 +455,11 @@ public sealed class DialogHost : ContentView
             title.LineBreakMode = LineBreakMode.TailTruncation;
             DesignId.SetId(title, "h3:" + request.Title);
         }
+        else if (request.Details is not null)
+        {
+            // A name in it can be long, and what the dialog has to tell needs the room.
+            title.LineBreakMode = LineBreakMode.TailTruncation;
+        }
 
         return title;
     }

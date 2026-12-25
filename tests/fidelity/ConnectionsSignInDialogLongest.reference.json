@@ -233,7 +233,7 @@
   },
   {
    "tag": "p",
-   "label": "orchard",
+   "label": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 324,
    "y": 216.35,
    "w": 279,
@@ -241,7 +241,7 @@
   },
   {
    "tag": "button",
-   "label": "Connections file of the project orchard",
+   "label": "Connections file of the project WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 314,
    "y": 236.85,
    "w": 299,
@@ -249,7 +249,7 @@
   },
   {
    "tag": "button",
-   "label": "connection orchard-docs, from the project orchard",
+   "label": "connection WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW, from the project WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 314,
    "y": 273.7,
    "w": 299,
@@ -268,13 +268,13 @@
    "label": "name",
    "x": 648,
    "y": 149.68,
-   "w": 110,
+   "w": 1068,
    "h": 24
   },
   {
    "tag": "span",
    "label": "state",
-   "x": 770,
+   "x": 1728,
    "y": 153.3,
    "w": 147,
    "h": 17
@@ -293,13 +293,13 @@
    "x": 648,
    "y": 195,
    "w": 640,
-   "h": 19
+   "h": 114
   },
   {
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 337.4,
+   "y": 432.4,
    "w": 640,
    "h": 107
   },
@@ -307,7 +307,7 @@
    "tag": "p",
    "label": "sign-in standing",
    "x": 648,
-   "y": 362.8,
+   "y": 457.8,
    "w": 640,
    "h": 18
   },
@@ -315,7 +315,7 @@
    "tag": "button",
    "label": "Cancel sign-in",
    "x": 648,
-   "y": 414.8,
+   "y": 509.8,
    "w": 62,
    "h": 30
   },
@@ -323,7 +323,7 @@
    "tag": "span",
    "label": "Environment",
    "x": 648,
-   "y": 462.8,
+   "y": 557.8,
    "w": 640,
    "h": 17
   },
@@ -331,7 +331,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 528.2,
+   "y": 623.2,
    "w": 640,
    "h": 15
   },
@@ -339,7 +339,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 596.15,
+   "y": 691.15,
    "w": 640,
    "h": 15
   },
@@ -347,7 +347,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 620.1,
+   "y": 715.1,
    "w": 87,
    "h": 25
   },
@@ -355,7 +355,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 620.1,
+   "y": 715.1,
    "w": 44,
    "h": 25
   },
@@ -379,9 +379,9 @@
    "tag": "div",
    "label": "dialog details",
    "x": 441,
-   "y": 483.88,
+   "y": 502.88,
    "w": 558,
-   "h": 312
+   "h": 293
   },
   {
    "tag": "button",
