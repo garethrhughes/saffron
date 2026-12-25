@@ -11,8 +11,9 @@ public interface IConnectionImport
 {
     /// <summary>
     /// Reads the file at <paramref name="path"/>, which the user picked, once, and holds its servers in memory until <see cref="Close"/> or until some are added.
-    /// Writes nothing, starts and contacts nothing, and asks the keychain nothing.
+    /// Writes nothing, starts and contacts nothing, and asks the keychain nothing. When another file is picked before this one is read, this one gives no list.
     /// </summary>
+    /// <param name="cancellationToken">For a page that goes before there is a list to close: nothing is held then. A list it was given all the same is still to be closed.</param>
     Task<ConnectionImportRead> ReadAsync(string path, CancellationToken cancellationToken);
 
     /// <summary>What <see cref="ImportPiece.Hidden"/> hides, as drawn, when the user presses to see it. Null when the form can't be used (AC-26), or the list is closed.</summary>
@@ -36,7 +37,9 @@ public interface IConnectionImport
 /// <param name="Line">Where, counted from 1; null when it is no one line.</param>
 public sealed record ConnectionImportRead(ConnectionImport? Import, string? Reason = null, int? Line = null);
 
-/// <summary>What the picked file has. Every text is as drawn: hidden characters are visible as codes.</summary>
+/// <summary>
+/// What the picked file has. Every text is as drawn: hidden characters are visible as codes. In a name, what looks like a key is an ellipsis, with nothing to press.
+/// </summary>
 /// <param name="Id">Opaque.</param>
 /// <param name="FileName">Without its folder.</param>
 /// <param name="Rows">In the file's order. None is chosen from the start.</param>
@@ -62,6 +65,9 @@ public sealed record ImportRow(int Row, string Name, string Id, ImportForm AsWri
 
     /// <summary>The other tool's settings for it that don't count here, by name: its switches, "always allow" lists, a working folder.</summary>
     public IReadOnlyList<string> LeftOut { get; init; } = [];
+
+    /// <summary>How many more there are than <see cref="LeftOut"/> has: a file can have any number.</summary>
+    public int MoreLeftOut { get; init; }
 
     /// <summary>Whether it can be chosen, in one form or the other.</summary>
     public bool CanBeAdded => AsWritten.Refused is null || AsWebServer is not null;
@@ -91,6 +97,9 @@ public sealed record ImportForm
     /// <summary>The values it is given, by name. Each is from the file, isn't shown, and goes to the keychain.</summary>
     public IReadOnlyList<ImportValue> Values { get; init; } = [];
 
+    /// <summary>How many more there are than <see cref="Values"/> has. Only for a form that can't be used: no connection can have so many.</summary>
+    public int MoreValues { get; init; }
+
     /// <summary>
     /// What looks like a key in the command or the address. For each the user says that it moves to the keychain, where <see cref="ImportKey.CanMove"/>, which is
     /// offered first; or, for the whole row, that it is added as it is (<see cref="ImportChoice.AsItIs"/>). Saffron doesn't recognise every key.
@@ -109,7 +118,14 @@ public sealed record ImportPiece(string Text, int? Hidden = null);
 public sealed record ImportHost(string Host, string? ReadableHost, bool IsThisComputer, bool IsEncrypted);
 
 /// <param name="Name">As drawn.</param>
-public sealed record ImportValue(string Name, ImportValueSource Source);
+public sealed record ImportValue(string Name, ImportValueSource Source)
+{
+    /// <summary>
+    /// For a header of the web server that a command only reaches (<see cref="ImportRow.AsWebServer"/>): the names under the entry's <c>env</c> that its value takes
+    /// in, as drawn, in order. The page says of each that it goes to the site in this header. Empty for any other value.
+    /// </summary>
+    public IReadOnlyList<string> FilledFrom { get; init; } = [];
+}
 
 public enum ImportValueSource
 {
@@ -154,6 +170,9 @@ public sealed record ConnectionImportResult(ConnectionChange Change, int? Row = 
 
     /// <summary>Why the keychain didn't take a value; <see cref="SecretStoreProblem.None"/> when it took all it was given.</summary>
     public SecretStoreProblem Keychain { get; init; }
+
+    /// <summary>Saffron's own database stopped taking anything once the file was written, so no value was kept from there on, whatever <see cref="Keychain"/> says.</summary>
+    public bool IsDatabaseStopped { get; init; }
 }
 
 /// <param name="NeedsValues">The names of the values it has to be given still, as drawn.</param>
