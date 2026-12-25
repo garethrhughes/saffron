@@ -852,7 +852,8 @@ def scenario_import():
     config = {"mcpServers": {
         "notes": {"command": "/usr/bin/python3", "args": ["-I", SERVER, SIGNALS, "odd"], "env": {"NOTES_TOKEN": SECRET}},
         "Site": {"url": "https://example.invalid/mcp", "headers": {"X-Notes-Key": SECRET}},
-        "store": {"command": "store-server", "args": [f"STORE_KEY={SECRET}"]}}}
+        "store": {"command": "store-server", "args": [f"STORE_KEY={SECRET}"]},
+        "tasks": {"command": "npx", "args": ["-y", "tasks-server@1.0.0"], "env": {"TASKS_HOME": "${HOME}"}}}}
     path = os.environ["SAFFRON_LIVE_PICK_FILE"]
     with open(path, "w") as handle:
         json.dump(config, handle)
@@ -860,11 +861,16 @@ def scenario_import():
     open_page()
     press("Import a config", "Import a config")
     check("the list is there", wait_for(lambda: "Add notes, off" in names()), names())
+    xinput.key("Escape")
+    check("Escape closes it", wait_for(lambda: "Add notes, off" not in names() and focused() == "Import a config"), focused())
+    xinput.key("Return")
+    check("and it opens again", wait_for(lambda: "Add tasks, off" in names()), names())
     check("focus goes to its beginning", wait_for(lambda: (focused() or "").startswith("Import from mcp.json")), focused())
     xinput.key("Return")
     time.sleep(0.3)
     check("Enter once more chooses nothing", not any(name.startswith("Add ") and name.endswith(", on") for name in names()), names())
     check("no value and no key is in what a screen reader reads", not says(SECRET), "")
+    check("what is fetched, and that it can change, are said", says("tasks-server@1.0.0") and says("doesn't mean that it is safe"), names())
     check("each argument is there whole", all(text in names() for text in ("/usr/bin/python3", "-I", SERVER, SIGNALS, "odd")), names())
     xinput.capture(os.path.join(OUT, "list.png"))
     drawn_whole("the list", ring=True)
@@ -872,18 +878,23 @@ def scenario_import():
     settles_on("Add notes, on", "focus stays on it")
     press("Show what is hidden in STORE_KEY of store", "Show")
     check("it is shown when asked", wait_for(lambda: says(SECRET)), "")
+    settles_on("Hide what is shown in STORE_KEY of store", "focus stays on it")
+    xinput.capture(os.path.join(OUT, "shown.png"))
     xinput.key("Return")
     check("and hidden again", wait_for(lambda: not says(SECRET)), "")
     press("Keep it in the keychain: STORE_KEY of store, off", "keep it in the keychain")
     settles_on("Keep it in the keychain: STORE_KEY of store, on", "focus stays on it")
-    press("Add store, off", "the tick of the last")
+    press("Add store, off", "the tick of the second")
     settles_on("Add store, on", "focus stays on it")
+    press("Add tasks, off", "the tick of the last")
+    settles_on("Add tasks, on", "focus stays on it")
     xinput.capture(os.path.join(OUT, "chosen.png"))
-    drawn_whole("two chosen", ring=True)
-    add_text = next((name for name in names() if name.startswith("Add 2")), "Add 2 connections")
+    drawn_whole("three chosen", ring=True)
+    add_text = next((name for name in names() if name.startswith("Add 3")), "Add 3 connections")
     press(add_text, "Add", limit=12)
     settles_on("Import a config", "focus is back on Import a config")
-    check("both are listed", wait_for(lambda: any(name.startswith("notes, ") for name in names()) and any(name.startswith("store, ") for name in names())), names())
+    check("what is still to be entered is said, and stays", wait_for(lambda: says("3 connections were added.") and says("tasks (TASKS_HOME)")), names())
+    check("they are listed", wait_for(lambda: any(name.startswith("notes, ") for name in names()) and any(name.startswith("store, ") for name in names())), names())
     check("the file has the names and no value", "NOTES_TOKEN" in saved() and "STORE_KEY" in saved() and SECRET not in saved(), saved())
     check("nothing was started", seen("initialize") == began, seen("initialize"))
     with open(path) as handle:

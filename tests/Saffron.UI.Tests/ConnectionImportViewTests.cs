@@ -98,6 +98,18 @@ public sealed class ConnectionImportViewTests : IDisposable
         _ui.Run(() => labels.All(label => label.TextType == TextType.Text && label.LineBreakMode == LineBreakMode.CharacterWrap && label.StyleClass?.Contains("no-hyphens") == true)).ShouldBeTrue();
     }
 
+    /// <summary>AC-39: also when nothing in the file was recognised.</summary>
+    [Fact]
+    public async Task That_not_every_key_is_recognised_is_said_when_none_was()
+    {
+        _import.Next = new ConnectionImportRead(Fixtures.ImportList with { Rows = [Fixtures.ImportProgram] });
+        await OpenAsync();
+
+        Shown<ImportMarkView>().ShouldBeEmpty();
+        _ui.Run(() => Shown<Label>().Select(label => label.Text).ToArray()).ShouldContain(ConnectionSentences.ImportKeys);
+        ConnectionSentences.ImportKeys.ShouldContain("can't recognise every key");
+    }
+
     /// <summary>AC-36: a mark is a part of the page with a button of its own, and shows what it hides in itself.</summary>
     [Fact]
     public async Task A_mark_is_a_box_with_a_button_and_never_a_text_of_the_line()
