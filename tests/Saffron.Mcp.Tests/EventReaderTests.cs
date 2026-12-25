@@ -51,14 +51,15 @@ public sealed class EventReaderTests
 
     /// <summary>Small ones that never end: by their number, by their bytes, and those that say nothing.</summary>
     [Theory]
-    [InlineData("data: a\n\n")]
-    [InlineData("event: other\ndata: a\n\n")]
-    [InlineData(": x\n\n")]
-    [InlineData("\n")]
-    [InlineData(": a line that ends no event, over and over again\n")]
-    public async Task A_stream_without_end_is_left(string over)
+    [InlineData("data: a\n\n", true)]
+    [InlineData("event: other\ndata: a\n\n", true)]
+    [InlineData(": x\n\n", true)]
+    [InlineData("\n", true)]
+    [InlineData(": a line that ends no event, over and over again\n", false)]
+    public async Task A_stream_without_end_is_left(string over, bool byNumber)
     {
-        EventReader events = new(new Endless(Encoding.UTF8.GetBytes(over)));
+        using Endless stream = new(Encoding.UTF8.GetBytes(over));
+        EventReader events = new(stream);
 
         await Should.ThrowAsync<MessageTooLargeException>(async () =>
         {
@@ -66,6 +67,10 @@ public sealed class EventReaderTests
             {
             }
         });
+
+        // It reads some at a time, so a little more than was needed.
+        int most = byNumber ? ConnectionLimits.AnswerEvents * over.Length : ConnectionLimits.AnswerBytes;
+        stream.Given.ShouldBeInRange(most, most + (32 * 1024));
     }
 
     private static Task<byte[]?> NextAsync(string text) => new EventReader(new MemoryStream(Encoding.UTF8.GetBytes(text))).NextAsync(Token);
@@ -78,6 +83,8 @@ public sealed class EventReaderTests
     private sealed class Endless(byte[] over) : MemoryStream
     {
         private int _at;
+
+        public int Given => _at;
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {

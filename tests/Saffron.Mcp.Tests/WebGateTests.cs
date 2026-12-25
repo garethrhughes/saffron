@@ -21,7 +21,7 @@ public sealed class WebGateTests : IAsyncDisposable
     private WebGate Gate(params (string Name, string Value)[] keys)
     {
         WebAddress.TryRead(_script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
-        return new WebGate(address!, isUsersOwn: true, keys.ToDictionary(key => key.Name, key => new SecretText(key.Value)), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [WebServerStub.Certificate("localhost")] });
+        return new WebGate(address!, isUsersOwn: true, keys.ToDictionary(key => key.Name, key => new SecretText(key.Value)), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [WebServerStub.Certificate("localhost")] }, TimeProvider.System);
     }
 
     [Theory]
@@ -54,7 +54,7 @@ public sealed class WebGateTests : IAsyncDisposable
     public void The_app_checks_a_certificate_by_the_systems_roots_and_fetches_nothing_for_it()
     {
         WebAddress.TryRead("https://example.com/", out WebAddress? address, out _).ShouldBeTrue();
-        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem);
+        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem, TimeProvider.System);
 
         X509ChainPolicy policy = gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().SslOptions.CertificateChainPolicy.ShouldNotBeNull();
 
@@ -64,6 +64,30 @@ public sealed class WebGateTests : IAsyncDisposable
         gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().SslOptions.RemoteCertificateValidationCallback.ShouldBeNull();
     }
 
+    /// <summary>AC-8. .NET keeps this time by its own clock, so here it is what it was told.</summary>
+    [Fact]
+    public void Reaching_a_site_has_a_limit()
+    {
+        using WebGate gate = Gate();
+
+        gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().ConnectTimeout.ShouldBe(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>AC-17: the file's reader refuses such a connection first. Should one come here all the same, its key goes nowhere.</summary>
+    [Fact]
+    public async Task A_key_is_never_added_to_a_request_over_http()
+    {
+        await using WebScript script = new();
+        WebAddress.TryRead(script.Address(), out WebAddress? address, out _).ShouldBeTrue();
+        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText> { ["X-Key"] = new("made-up") }, WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
+        using HttpMessageInvoker way = new(gate);
+        using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
+
+        (await Should.ThrowAsync<WebFailure>(() => way.SendAsync(request, Token))).Code.ShouldBe(ConnectionCodes.NeedsValues);
+
+        script.Server.Connections.ShouldBe(0);
+    }
+
     /// <summary>With a policy of Saffron's own, .NET still asks that the certificate is one for a server.</summary>
     [Fact]
     public async Task A_certificate_for_something_else_than_a_server_is_refused()
@@ -71,7 +95,7 @@ public sealed class WebGateTests : IAsyncDisposable
         using X509Certificate2 certificate = WebServerStub.Certificate(["localhost"], purpose: "1.3.6.1.5.5.7.3.2");
         await using WebScript script = new(certificate);
         WebAddress.TryRead(script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
-        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] });
+        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] }, TimeProvider.System);
         using HttpMessageInvoker way = new(gate);
         using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
 

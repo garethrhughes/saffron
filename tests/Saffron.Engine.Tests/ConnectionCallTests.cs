@@ -1703,6 +1703,31 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         view.ToolCalls.ShouldAllBe(row => !row.Tail!.Contains(MayHave));
     }
 
+    /// <summary>The runtime gave up on a call that was on its way, and it was noted as one that may have taken effect. What is found out later takes that back from nobody.</summary>
+    [Fact]
+    public async Task A_call_that_was_given_up_on_stays_one_that_may_have_taken_effect()
+    {
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.NotReached);
+        TurnGate gate = new();
+        Task<CommandReply>? call = null;
+        await StartAsync("allow");
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            call = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await _servers.CallSent.Task.WaitAsync(stop);
+        }).Emit(new ToolResult("c1", ToolOutcome.Failed, "Timed out.", 0)).Wait(gate).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.ToolCalls.Any(row => row.Status == ToolCallStatus.Failed));
+
+        _servers.HoldAnswer.SetResult();
+        CommandReply reply = await call!.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        reply.Text.ShouldContain(MayHave);
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
+    }
+
     /// <summary>Feature 0042, AC-9: of these nobody can say what the site did.</summary>
     [Theory]
     [InlineData(ConnectionCodes.Broken)]
