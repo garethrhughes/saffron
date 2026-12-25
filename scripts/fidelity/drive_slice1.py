@@ -771,6 +771,12 @@ def scenario_links_streaming():
         return False
 
     def again():
+        # To the end first: Shift+Tab can have gone to a link above the view, and a thread the user scrolled up in stays where it is.
+        xinput.move(ox + 900, oy + 400)
+        for _ in range(200):
+            xinput.button(5, True)
+            xinput.button(5, False)
+        time.sleep(0.4)
         xinput.click(*centre(find(box)))
         xinput.text("again")
         xinput.key("Return")
