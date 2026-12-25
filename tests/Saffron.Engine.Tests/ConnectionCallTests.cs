@@ -690,12 +690,17 @@ public sealed class ConnectionCallTests : IAsyncDisposable
             return save.Task;
         };
 
+        // The call is made once the thread is on the view: this store holds a write before it is in line, so a view that opened during the hold
+        // would read a thread without the call's row.
+        TurnGate begin = new();
+
         // The runtime ends only when the call has its reply, so the turn is stopping and not over when the decision is saved.
-        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Wait(begin).Host(async (host, stop) =>
         {
             stop.Register(stopped.SetResult);
             _replies.Add(await host.CallConnectionToolAsync(Request("c1", Find, "{}"), CancellationToken.None));
         }).Emit(new TurnCompleted()));
+        begin.Release();
         await saving.Task.WaitAsync(Patience.Limit, Token);
         Task pause = Threads.PauseAsync(_thread, Token);
         await stopped.Task.WaitAsync(Patience.Limit, Token);
