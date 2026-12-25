@@ -20,14 +20,16 @@ public sealed class WebServerStub : IAsyncDisposable
     private readonly CancellationTokenSource _closing = new();
     private readonly ConcurrentDictionary<TcpClient, bool> _open = new();
     private readonly Func<WebAsked, Task> _answer;
-    private readonly X509Certificate2? _certificate;
+    private readonly SslStreamCertificateContext? _certificate;
     private int _connections;
 
     /// <param name="answer">Done for each request, one after another for those of one connection. One it leaves unanswered ends the connection.</param>
     public WebServerStub(Func<WebAsked, Task> answer, X509Certificate2? certificate = null)
     {
         _answer = answer;
-        _certificate = certificate;
+
+        // Offline: a server too would fetch the issuer it lacks, and a test that counts who asks for it would count this.
+        _certificate = certificate is null ? null : SslStreamCertificateContext.Create(certificate, additionalCertificates: null, offline: true);
         _listener.Start();
         _ = AcceptAsync();
     }
@@ -40,9 +42,35 @@ public sealed class WebServerStub : IAsyncDisposable
     public int Connections => Volatile.Read(ref _connections);
 
     /// <summary>A certificate nobody trusts, for these names.</summary>
-    public static X509Certificate2 Certificate(params string[] names)
+    public static X509Certificate2 Certificate(params string[] names) => Certificate(names, purpose: null);
+
+    /// <param name="purpose">The one thing it may be used for, by its number; null for anything.</param>
+    public static X509Certificate2 Certificate(string[] names, string? purpose)
     {
         using RSA key = RSA.Create(2048);
+        CertificateRequest request = Request(key, names);
+        if (purpose is not null)
+        {
+            request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(purpose)], critical: true));
+        }
+
+        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+    }
+
+    /// <summary>One for <paramref name="name"/> whose issuer the server doesn't send: the certificate says that it can be fetched at <paramref name="issuerAt"/>.</summary>
+    public static X509Certificate2 CertificateIssuedElsewhere(string name, string issuerAt)
+    {
+        using RSA issuerKey = RSA.Create(2048);
+        using X509Certificate2 issuer = Request(issuerKey, ["issuer.test"]).CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow.AddDays(2));
+        using RSA key = RSA.Create(2048);
+        CertificateRequest request = Request(key, [name], isIssuer: false);
+        request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(ocspUris: null, caIssuersUris: [issuerAt]));
+        using X509Certificate2 issued = request.Create(issuer, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1), [1, 2, 3, 4]);
+        return issued.CopyWithPrivateKey(key);
+    }
+
+    private static CertificateRequest Request(RSA key, string[] names, bool isIssuer = true)
+    {
         CertificateRequest request = new("CN=" + names[0], key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         SubjectAlternativeNameBuilder also = new();
         foreach (string name in names)
@@ -51,8 +79,8 @@ public sealed class WebServerStub : IAsyncDisposable
         }
 
         request.CertificateExtensions.Add(also.Build());
-        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: true, false, 0, critical: true));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(certificateAuthority: isIssuer, false, 0, critical: true));
+        return request;
     }
 
     public async ValueTask DisposeAsync()
@@ -90,7 +118,7 @@ public sealed class WebServerStub : IAsyncDisposable
             if (_certificate is not null)
             {
                 SslStream secure = new(stream);
-                await secure.AuthenticateAsServerAsync(_certificate);
+                await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificateContext = _certificate }, _closing.Token);
                 stream = secure;
             }
 

@@ -194,7 +194,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             SecretKey key = KeyOf(connection.Ref, name);
             KeptConnectionValue? before = _kept.GetValueOrDefault(key);
             KeptConnectionValue kept = new(connection.Ref, name, string.Empty, Owed: false) { ProjectName = projectName, Address = connection.Web?.Address.Text };
-            bool isElsewhere = before is { Owed: false } && !before.MayServe(connection);
+            bool isElsewhere = before is { Owed: false } && (!before.MayServe(connection) || before.Address != kept.Address);
             if (before is null || isElsewhere)
             {
                 // From here on the keychain may have either value, and neither place may be sent the other's. Whatever stops this in the middle, it is for none.

@@ -434,6 +434,24 @@ public sealed class WebServersTests : IAsyncDisposable
         _secure.Server.Asked.ShouldBeEmpty();
     }
 
+    /// <summary>A certificate can name a place to fetch its issuer from. That would be a request to anywhere the site likes, past the one way out.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Nothing_is_fetched_from_where_a_certificate_says(bool systemsRules)
+    {
+        await using WebServerStub elsewhere = new(asked => asked.AnswerAsync(404));
+        using X509Certificate2 certificate = WebServerStub.CertificateIssuedElsewhere(Name, $"http://127.0.0.1:{elsewhere.Port}/issuer.crt");
+        await using WebScript site = new(certificate);
+        Lead(Public);
+        _fixture.Plumbing = systemsRules ? _fixture.Plumbing with { Roots = null } : _fixture.Plumbing;
+        await _fixture.WriteAsync(ServersFixture.Web(ServersFixture.Id, site.Address("https", Name)));
+
+        (await _fixture.OfferAsync()).Problem.ShouldBe(ConnectionCodes.NotTrusted);
+
+        (elsewhere.Connections, site.Server.Asked.Count).ShouldBe((0, 0));
+    }
+
     [Fact]
     public async Task A_certificate_for_another_name_is_refused()
     {

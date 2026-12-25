@@ -140,12 +140,14 @@ public sealed class WebValuesTests : IAsyncLifetime
 
     /// <summary>The keychain has the old key or the new one and nobody can say which: whatever stops Saffron there, neither place is sent it, nor offered it.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_new_key_that_was_cut_short_is_given_to_neither_place(bool inKeychain)
+    [InlineData("https://example.org/mcp", true)]
+    [InlineData("https://example.org/mcp", false)]
+    [InlineData("https://example.com/v2", true)]
+    [InlineData("https://example.com/v2", false)]
+    public async Task A_new_key_that_was_cut_short_is_given_to_neither_place(string address, bool inKeychain)
     {
         await SaveAsync(Docs, "old");
-        ConnectionDefinition now = At("https://example.org/mcp");
+        ConnectionDefinition now = At(address);
         int writes = 0;
         _store.FailWrite = _ => ++writes > 1;
         _keychain.AnswerSet = inKeychain ? null : _ => throw new OperationCanceledException();

@@ -51,13 +51,24 @@ internal sealed class WebGate : DelegatingHandler
             ResponseDrainTimeout = ConnectionLimits.Close,
             ConnectCallback = async (asked, cancellationToken) => await ConnectAsync(asked.DnsEndPoint, cancellationToken).ConfigureAwait(false),
         };
-        if (plumbing.Roots is X509Certificate2Collection roots)
+        way.SslOptions.CertificateChainPolicy = ChainPolicy(plumbing.Roots);
+        InnerHandler = way;
+    }
+
+    /// <summary>
+    /// How a site's certificate is checked: by the system's own roots. Nothing is fetched for it: a certificate can name any place for an issuer it lacks, and
+    /// .NET would ask there itself, past this one way out.
+    /// </summary>
+    private static X509ChainPolicy ChainPolicy(X509Certificate2Collection? roots)
+    {
+        X509ChainPolicy policy = new() { DisableCertificateDownloads = true, RevocationMode = X509RevocationMode.NoCheck };
+        if (roots is not null)
         {
-            way.SslOptions.CertificateChainPolicy = new X509ChainPolicy { TrustMode = X509ChainTrustMode.CustomRootTrust, RevocationMode = X509RevocationMode.NoCheck };
-            way.SslOptions.CertificateChainPolicy.CustomTrustStore.AddRange(roots);
+            policy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+            policy.CustomTrustStore.AddRange(roots);
         }
 
-        InnerHandler = way;
+        return policy;
     }
 
     /// <summary>What a request is to be made for: another object of the same text is refused no less than another text.</summary>

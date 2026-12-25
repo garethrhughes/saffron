@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Saffron.Contracts.Common;
 using Saffron.Core.Connections;
@@ -47,6 +48,36 @@ public sealed class WebGateTests : IAsyncDisposable
     {
         WebPlumbing.OfSystem.Roots.ShouldBeNull();
         WebPlumbing.OfSystem.LookUp.ShouldBe(Dns.GetHostAddressesAsync);
+    }
+
+    [Fact]
+    public void The_app_checks_a_certificate_by_the_systems_roots_and_fetches_nothing_for_it()
+    {
+        WebAddress.TryRead("https://example.com/", out WebAddress? address, out _).ShouldBeTrue();
+        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem);
+
+        X509ChainPolicy policy = gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().SslOptions.CertificateChainPolicy.ShouldNotBeNull();
+
+        (policy.DisableCertificateDownloads, policy.RevocationMode, policy.TrustMode, policy.VerificationFlags)
+            .ShouldBe((true, X509RevocationMode.NoCheck, X509ChainTrustMode.System, X509VerificationFlags.NoFlag));
+        policy.CustomTrustStore.ShouldBeEmpty();
+        gate.InnerHandler.ShouldBeOfType<SocketsHttpHandler>().SslOptions.RemoteCertificateValidationCallback.ShouldBeNull();
+    }
+
+    /// <summary>With a policy of Saffron's own, .NET still asks that the certificate is one for a server.</summary>
+    [Fact]
+    public async Task A_certificate_for_something_else_than_a_server_is_refused()
+    {
+        using X509Certificate2 certificate = WebServerStub.Certificate(["localhost"], purpose: "1.3.6.1.5.5.7.3.2");
+        await using WebScript script = new(certificate);
+        WebAddress.TryRead(script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
+        using WebGate gate = new(address!, isUsersOwn: true, new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] });
+        using HttpMessageInvoker way = new(gate);
+        using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
+
+        await Should.ThrowAsync<HttpRequestException>(() => way.SendAsync(request, Token));
+
+        script.Server.Asked.ShouldBeEmpty();
     }
 
     /// <summary>What was found out after the message had begun to leave is no word that nothing was sent, whatever it says of itself: .NET may have been trying again.</summary>
