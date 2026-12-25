@@ -1,7 +1,7 @@
 # 0084 — Replies are drawn as Markdown, by Saffron's own parser
 
 **Date:** 2026-12-25
-**Status:** Accepted on record (ADR 0042); the owner asked for it on 2026-12-24: "the chat should render things as markdown". Points 3 and 4 were told to the owner the same day.
+**Status:** Accepted on record (ADR 0042); the owner asked for it on 2026-12-24: "the chat should render things as markdown". Points 3 and 4 were told to the owner the same day. The owner accepted links and R-096 on 2026-12-25 ("Yea to all"). Built (feature 0041).
 **Feature:** [0041](../features/0041-replies-as-markdown.md) · **Issue:** #87 · **Amends:** decision A-6 of feature 0001 (a fixed subset)
 
 ## Decision
