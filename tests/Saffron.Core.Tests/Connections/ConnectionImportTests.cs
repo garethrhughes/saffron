@@ -524,6 +524,11 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("-c|run \"https://me:a\\\"made-up-value-91bd@host/db\"", "-c|run \"https://[*]@host/db\"")]
     [InlineData("-c|run 'https://me:a'made-up-value-91bd@host/db", "-c|run 'https://[*]@host/db")]
     [InlineData("-c|run 'https://me:a'made-up-value-91bd@host/db --more", "-c|run 'https://[*]@host/db --more")]
+    [InlineData("-c|run \"x postgres://me:a made-up-value-91bd@host/db\"", "-c|run \"x postgres://[*]@host/db\"")]
+    [InlineData("-c|run \"postgres://me:a made-up-value-91bd@host/db", "-c|run \"postgres://[*]@host/db")]
+    [InlineData("-c|run \"postgres://me:a\\\" made-up-value-91bd@host/db\"", "-c|run \"postgres://[*]@host/db\"")]
+    [InlineData("-c|run \"postgres://me:a made-up\\\"-value-91bd@host/db\"", "-c|run \"postgres://[*]@host/db\"")]
+    [InlineData("-c|run \"postgres://me:1 made-up-value-91bd@host/db\"", "-c|run \"postgres://[*]@host/db\"")]
     [InlineData("--max-tokens|made-up-value-91bd", "--max-tokens|[*]")]
     [InlineData("--max-tokens=12345678", "--max-tokens=[*]")]
     public async Task What_looks_like_a_key_is_hidden_and_asked_about(string arguments, string shown, bool isSetting = false)
@@ -581,6 +586,12 @@ public sealed class ConnectionImportTests : IAsyncLifetime
     [InlineData("--filter|name=x y")]
     [InlineData("-c|run \"postgres://host/db\" \"me@example.com\"")]
     [InlineData("-c|run postgres://host/db me@example.com")]
+    [InlineData("-c|run https://host:8080 --to me@example.com")]
+    [InlineData("-c|run https://host:8080/a --to me@example.com")]
+    [InlineData("-c|run https://host --to me@example.com")]
+    [InlineData("-c|run \"https://host:8080\" --to me@example.com")]
+    [InlineData("-c|run https://host:8080; mail me@example.com")]
+    [InlineData("-c|run https://host:${PORT} --to me@example.com")]
     public async Task An_ordinary_argument_is_shown_whole(string arguments)
     {
         ImportForm form = (await RowAsync(Command(arguments.Split('|')))).AsWritten;
@@ -633,6 +644,12 @@ public sealed class ConnectionImportTests : IAsyncLifetime
         Drawn((await RowAsync(Command("AGE-SECRET-KEY-1" + new string('Q', 58)))).AsWritten)[1].ShouldBe("[*]");
         (await RowAsync("""{"command":"docker","args":["run","-u","node:node","--user=node:node","image"]}""")).AsWritten.Keys.ShouldBeEmpty();
     }
+
+    /// <summary>What is hidden of one address ends before the next.</summary>
+    [Fact]
+    public async Task Each_address_of_a_line_has_its_own_key() =>
+        Drawn((await RowAsync(Command("-c", "run postgres://me:a made-up@host/db https://me:made-up@example.com/"))).AsWritten)[2]
+            .ShouldBe("run postgres://[*]@host/db https://[*]@example.com/");
 
     [Theory]
     [InlineData("--model|pplx-embed-context-v1")]
