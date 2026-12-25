@@ -137,7 +137,11 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
                 services.GetService<Saffron.Contracts.Sandbox.IRegistrySettings>() is { } registries ? new RegistryAccessViewModel(registries, ui) : null,
                 services.GetService<IRunSettings>() is { } running ? new GeneralSettingsViewModel(running, ui) : null,
                 services.GetService<Saffron.Contracts.Connections.IConnectionSettings>() is { } connections
-                    ? new ConnectionsViewModel(new ConnectionsServices(connections, services.GetRequiredService<Saffron.Contracts.Connections.IProjectConnections>(), threads.Threads, threads.Dialogs, threads.Keyboard, ui, services.GetService<IFileOpener>()))
+                    ? new ConnectionsViewModel(new ConnectionsServices(connections, services.GetRequiredService<Saffron.Contracts.Connections.IProjectConnections>(), threads.Threads, threads.Dialogs, threads.Keyboard, ui, services.GetService<IFileOpener>())
+                    {
+                        Import = services.GetService<Saffron.Contracts.Connections.IConnectionImport>(),
+                        FileChooser = services.GetRequiredService<IFolderPicker>() as IFileChooser,
+                    })
                     : null));
     }
 

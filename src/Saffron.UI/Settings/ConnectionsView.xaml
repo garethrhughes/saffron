@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- Settings, Connections (docs/design/Connections.dc.html; feature 0040): the user's connections, those of each project, and the one that is open. The frame's Services,
-     Import a config and http don't work yet and are not drawn (DQ-328). -->
+<!-- Settings, Connections (docs/design/Connections.dc.html; feature 0040): the user's connections, those of each project, and the one that is open. The frame's Services
+     don't work yet and are not drawn (DQ-328). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -48,7 +48,7 @@
     </ContentView.Resources>
 
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="0">
-        <Grid Grid.Row="0" d:DesignId.Id="header:connections" Padding="{x:Static d:Metrics+Providers.HeaderPadding}" ColumnDefinitions="*,Auto"
+        <Grid Grid.Row="0" d:DesignId.Id="header:connections" Padding="{x:Static d:Metrics+Providers.HeaderPadding}" ColumnDefinitions="*,Auto,Auto"
               ColumnSpacing="{x:Static d:Metrics+Connections.HeaderGap}">
             <VerticalStackLayout Spacing="{x:Static d:Metrics+Providers.HeaderGap}">
                 <Label d:DesignId.Id="h1:Connections" Text="{Binding Title}" Style="{StaticResource Text.PageTitle}" HeightRequest="{x:Static d:Metrics+Connections.TitleHeight}"
@@ -56,7 +56,10 @@
                 <Label d:DesignId.Id="p:subtitle" Text="{x:Static s:ConnectionSentences.Subtitle}" Style="{StaticResource Text.BodyWrap}"
                        TextColor="{DynamicResource Color.TextSecondary}" />
             </VerticalStackLayout>
-            <c:ContentButton Grid.Column="1" x:Name="AddButton" Variant="Primary" d:DesignId.Id="button:Add connection" VerticalOptions="Center"
+            <Button Grid.Column="1" x:Name="ImportButton" d:DesignId.Id="button:Import a config" Text="{x:Static s:ConnectionSentences.ImportConfig}" IsVisible="{Binding OffersImport}" Command="{Binding OpenImportCommand}"
+                    VerticalOptions="Center" Style="{StaticResource Control.TextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}"
+                    SemanticProperties.Description="{x:Static s:ConnectionSentences.ImportConfig}" />
+            <c:ContentButton Grid.Column="2" x:Name="AddButton" Variant="Primary" d:DesignId.Id="button:Add connection" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static s:ConnectionSentences.AddConnection}"
                              IsEnabled="{Binding CanChange}" Command="{Binding OpenAddCommand}">
                 <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.HeaderButtonPadding}" BackgroundColor="{DynamicResource Color.Primary}">
@@ -300,6 +303,10 @@
 
                 <Grid Grid.Row="1" IsVisible="{Binding ShowsFile}">
                     <s:ConnectionFileView x:Name="FileView" BindingContext="{Binding File}" />
+                </Grid>
+
+                <Grid Grid.Row="1" IsVisible="{Binding ShowsImport}">
+                    <s:ConnectionImportView x:Name="ImportView" BindingContext="{Binding Import}" />
                 </Grid>
             </Grid>
         </Grid>

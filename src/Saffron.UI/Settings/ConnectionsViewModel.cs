@@ -7,6 +7,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 
@@ -16,7 +17,14 @@ namespace Saffron.UI.Settings;
 /// <param name="Projects">Takes the user's answers about a project's file.</param>
 /// <param name="Threads">Where the agents to choose from come from.</param>
 /// <param name="Files">Opens the connections file; null when the head can't, and the page then says where the file is.</param>
-public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectConnections Projects, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null);
+public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectConnections Projects, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null)
+{
+    /// <summary>Reads another tool's settings file; null when the head has none, and Import a config isn't offered.</summary>
+    public IConnectionImport? Import { get; init; }
+
+    /// <summary>The system's file picker, for the same.</summary>
+    public IFileChooser? FileChooser { get; init; }
+}
 
 /// <summary>Where the page's focus goes after a press took away what had it.</summary>
 public enum ConnectionsFocus
@@ -71,6 +79,15 @@ public enum ConnectionsFocus
 
     /// <summary>The first empty field of the key that is the item, there; with none, Add a key.</summary>
     FormKey,
+
+    /// <summary>The beginning of the list of Import a config, where Enter chooses nothing.</summary>
+    ImportList,
+
+    /// <summary>What is wrong in the server that is the item, there: its name, or its keys.</summary>
+    ImportRow,
+
+    /// <summary>The Import a config button.</summary>
+    ImportButton,
 
     /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
     NotNow,
@@ -164,7 +181,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The Add form is on the page, in place of a connection.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone))]
+    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone), nameof(ShowsImport))]
     public partial bool IsAdding { get; private set; }
 
     /// <summary>The engine has said how things stand.</summary>
@@ -180,11 +197,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>What is on the page, if anything, was read before, and may be old by now.</summary>
     public bool HasStopped => IsUnread;
 
-    public bool ShowsDetail => !IsAdding && File is null && Detail is not null;
+    public bool ShowsDetail => !IsAdding && Import is null && File is null && Detail is not null;
 
-    public bool ShowsFile => !IsAdding && File is not null;
+    public bool ShowsFile => !IsAdding && Import is null && File is not null;
 
-    public bool ShowsNone => !IsAdding && IsRead && File is null && Detail is null;
+    public bool ShowsNone => !IsAdding && Import is null && IsRead && File is null && Detail is null;
 
     /// <summary>What the user could answer last.</summary>
     internal SeenQuestions Seen { get; } = new();
@@ -199,7 +216,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The user's file has no mistake, so it can be changed.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenAddCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenAddCommand), nameof(OpenImportCommand))]
     public partial bool CanChange { get; private set; }
 
     /// <summary>False where no server can be started on this system.</summary>
@@ -429,7 +446,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         shown ??= file is null ? rows.FirstOrDefault() : null;
-        if (shown is null && file is null && !IsAdding && !_hadSomething)
+        if (shown is null && file is null && !IsAdding && Import is null && !_hadSomething)
         {
             file = groups.FirstOrDefault(group => group.File?.Question is not null);
         }
@@ -538,6 +555,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         _moves++;
         _wanted = null;
+        CloseImport();
     }
 
     private void Select(ConnectionListRow row)
@@ -714,7 +732,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <param name="about">The connection it is about, named when it isn't the one that is open.</param>
     internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
-        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Detail?.Ref != about);
+        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Import is not null || Detail?.Ref != about);
         Problem = named ? $"{Called(about!)}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
         if (HasProblem && _subscription is not null)

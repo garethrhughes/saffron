@@ -1,0 +1,128 @@
+using Microsoft.Maui.Controls;
+using Saffron.Contracts.Connections;
+using Saffron.Contracts.Fakes;
+using Saffron.UI.Controls;
+using Saffron.UI.Settings;
+using Saffron.UI.Tests.Support;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0042, AC-24 to AC-28 and AC-33: what the list of Import a config draws, from its XAML.</summary>
+public sealed class ConnectionImportViewTests : IDisposable
+{
+    private readonly TestDispatcher _ui = new();
+    private readonly TestKeyboard _keyboard = new();
+    private readonly FakeConnectionSettings _settings = new();
+    private readonly FakeConnectionImport _import = new() { Next = new ConnectionImportRead(Fixtures.ImportListOfAgents) };
+    private readonly FakeWorld _world = new(TimeProvider.System);
+    private readonly ConnectionsViewModel _page;
+    private readonly ConnectionsView _view;
+
+    static ConnectionImportViewTests() => PopoverHeightTests.Prepare();
+
+    public ConnectionImportViewTests()
+    {
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui)
+        {
+            Import = _import,
+            FileChooser = new TestFolderPicker { FileAnswer = "/home/me/.mcp.json" },
+        });
+        _view = _ui.Run(() => new ConnectionsView { BindingContext = _page });
+    }
+
+    public void Dispose() => _ui.Post(_page.Hide);
+
+    private async Task OpenAsync()
+    {
+        _ui.Post(_page.Show);
+        await _ui.Until(() => _page.IsRead);
+        await _ui.RunAsync(() => _page.OpenImportCommand.ExecuteAsync(null));
+        await _ui.Until(() => _page.Import is { } open && open.Rows.Count == open.Count);
+    }
+
+    private static bool IsShown(Element part)
+    {
+        for (Element? at = part; at is not null; at = at.Parent)
+        {
+            if (at is VisualElement { IsVisible: false })
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private T[] Shown<T>() where T : Element => _ui.Run(() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<T>().Where(IsShown).ToArray());
+
+    private string?[] Names() => _ui.Run(() => Shown<View>().Where(part => part is Button or ContentButton or Entry).Select(part => SemanticProperties.GetDescription(part)).ToArray());
+
+    [Fact]
+    public async Task Every_control_says_what_it_is_of()
+    {
+        await OpenAsync();
+
+        string?[] names = Names();
+        names.ShouldAllBe(name => !string.IsNullOrEmpty(name));
+        foreach (string name in (string[])["Import a config", "Name in Saffron: Tasks", "Add Tasks, off", "Show what is hidden in STORE_KEY of store", "Keep it in the keychain: STORE_KEY of store, off", "Add it as it is: search, off", "Cancel importing"])
+        {
+            names.ShouldContain(name);
+        }
+    }
+
+    [Fact]
+    public async Task Whoever_could_have_written_the_file_is_said_before_all_that_is_in_it()
+    {
+        await OpenAsync();
+
+        string?[] texts = _ui.Run(() => Shown<Label>().Select(label => label.Text).ToArray());
+        int warned = Array.IndexOf(texts, ConnectionSentences.ImportByAgents);
+        warned.ShouldBeInRange(0, Array.IndexOf(texts, "Tasks"));
+        texts.Count(text => text == ConnectionSentences.CommandAsItIs).ShouldBeGreaterThan(0);
+        foreach (string said in (string[])[ConnectionSentences.ImportText, ConnectionSentences.ImportRisk, ConnectionWords.ImportReach, ConnectionSentences.ImportKeys])
+        {
+            Array.IndexOf(texts, said).ShouldBeInRange(warned, Array.IndexOf(texts, "Tasks"));
+        }
+    }
+
+    [Fact]
+    public async Task Texts_of_the_file_are_never_read_as_markup_or_given_hyphens()
+    {
+        await OpenAsync();
+
+        string[] outside = [.. Fixtures.ImportList.Rows.Select(row => row.Name), "@orchard/tasks@1.4.2", @"--root\u{200B}"];
+        Label[] labels = [.. Shown<Label>().Where(label => outside.Contains(_ui.Run(() => label.Text)))];
+        labels.Length.ShouldBeGreaterThanOrEqualTo(outside.Length);
+        _ui.Run(() => labels.All(label => label.TextType == TextType.Text && label.LineBreakMode == LineBreakMode.CharacterWrap && label.StyleClass?.Contains("no-hyphens") == true)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task The_keyboard_begins_at_the_top_and_goes_to_what_is_missing()
+    {
+        await OpenAsync();
+        ConnectionImportRow store = _ui.Run(() => _page.Import!.Rows[1]);
+        ConnectionImportRow search = _ui.Run(() => _page.Import!.Rows[2]);
+        ConnectionImportRow tasks = _ui.Run(() => _page.Import!.Rows[0]);
+
+        string? Target(ConnectionsFocus focus, object? item) => _ui.Run(() => SemanticProperties.GetDescription(_view.TargetOf(focus, item)!));
+        Target(ConnectionsFocus.ImportList, null)!.ShouldStartWith("Import from .mcp.json. " + ConnectionSentences.ImportByAgents);
+        Target(ConnectionsFocus.ImportRow, store).ShouldBe("Keep it in the keychain: STORE_KEY of store, off");
+        Target(ConnectionsFocus.ImportRow, search).ShouldBe("Add it as it is: search, off");
+        Target(ConnectionsFocus.ImportRow, tasks).ShouldBe("Name in Saffron: Tasks");
+        Target(ConnectionsFocus.ImportButton, null).ShouldBe("Import a config");
+    }
+
+    [Fact]
+    public async Task Without_a_file_picker_it_is_not_offered()
+    {
+        ConnectionsViewModel page = new(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui));
+        ConnectionsView view = _ui.Run(() => new ConnectionsView { BindingContext = page });
+        _ui.Post(page.Show);
+        await _ui.Until(() => page.IsRead);
+
+        _ui.Run(() => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Button>().Single(button => SemanticProperties.GetDescription(button) == "Import a config").IsVisible).ShouldBeFalse();
+        _ui.Post(page.Hide);
+    }
+}

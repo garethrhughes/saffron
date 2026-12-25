@@ -222,7 +222,7 @@ internal static class ConnectionQuestionLines
         return words.Select((word, at) => Said(new QuestionLine(QuestionLineKind.Word, word) { Label = LabelOf(at), Tag = at >= first && at < words.Length - last ? tag : string.Empty }));
     }
 
-    private static string LabelOf(int argument) => argument == 0 ? ConnectionSentences.CommandLabel : argument.ToString(CultureInfo.CurrentCulture);
+    internal static string LabelOf(int argument) => argument == 0 ? ConnectionSentences.CommandLabel : argument.ToString(CultureInfo.CurrentCulture);
 
     private static QuestionLine Value(string name, bool isHeader, string tag) => new(QuestionLineKind.Word, name) { Label = isHeader ? ConnectionSentences.HeaderLabel : ConnectionSentences.ValueWord, Tag = tag };
 

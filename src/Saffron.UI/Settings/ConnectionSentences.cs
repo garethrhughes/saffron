@@ -291,6 +291,67 @@ public static class ConnectionSentences
     public const string KeysAsked = "It asks for a key in each of these headers. Each one you enter is sent to this site:";
     public const string KeptForAnotherAddress = "You entered keys for this name when it was something else. Accept doesn't send them to this site: you enter them again on its own page.";
 
+    // DQ-377: Import a config.
+    public const string ImportConfig = "Import a config";
+    public const string ImportByAgents = "This file is where agents can write, so an agent could have written it. Read each server as if someone else had sent it to you.";
+    public const string ImportText = "Choose the servers to add. Nothing is started or contacted, and no agent has them. Saffron changes nothing in this file, so a key that is in it stays there.";
+    public const string ImportRisk = "A program you add runs as you, outside the sandbox, once you start it or an agent you gave it to needs it.";
+    public const string ImportKeys = "Saffron hides what looks like a key, but can't recognise every one. Look at each command before you add it.";
+    public const string CancelImportName = "Cancel importing";
+    public const string AddThis = "Add";
+    public const string AddThisOne = "Add this one";
+    public const string IdHere = "Name in Saffron";
+    public const string AsCommand = "As a command";
+    public const string AsWebServer = "As a web server";
+    public const string TwoFormsText = "This command only reaches a web server. Saffron can connect to it itself, without the command.";
+    public const string FormLabel = "Add it";
+    public const string OtherFormWorks = "It can be added as a web server.";
+    public const string FromTheFile = "from the file, not shown";
+    public const string NeededStill = "you enter it after";
+    public const string UnusableValue = "can't be used: you enter it after";
+    public const string HiddenMark = "\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022";
+    public const string ShowIt = "Show";
+    public const string HideIt = "Hide";
+    public const string ShowRest = "Show the rest";
+    public const string RestText = "There is more of it. It can be chosen once all of it is shown.";
+    public const string AddAsItIs = "Add it as it is";
+    public const string CommandAsItIs = "What isn't kept in the keychain is then in your connections file as plain text, and other programs and other accounts on this computer can read it while the server runs.";
+    public const string AddressAsItIs = "The key is then in your connections file as plain text, where other programs of yours can read it.";
+    public const string KeyToDecide = "There is something in it that looks like a key. Say what to do with it first.";
+    public const string TwoOfOneId = "Another one you chose has this name.";
+    public const string NothingAdded = "Nothing was added.";
+    public const string ImportedWithoutValues = "The connections were added, but your keychain didn't take their values. Enter them on each connection's page.";
+
+    public static string ImportTitle(string file) => $"Import from {file}";
+
+    public static string NotImported(string reason, int? line) => (line is int at ? string.Create(CultureInfo.CurrentCulture, $"Line {at:N0}: ") : string.Empty) + $"{reason} Nothing was imported.";
+
+    public static string ServersListed(int count) => count == 1 ? "1 server is listed, and not chosen." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} servers are listed, and none is chosen.");
+
+    public static string ShowMoreServers(int count) => string.Create(CultureInfo.CurrentCulture, $"Show {count:N0} more");
+
+    public static string ChosenOf(int count) => count == 0 ? "None chosen yet." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} chosen.");
+
+    public static string AddChosen(int count) => count switch
+    {
+        0 => "Add connections",
+        1 => "Add 1 connection",
+        _ => string.Create(CultureInfo.CurrentCulture, $"Add {count:N0} connections"),
+    };
+
+    public static string RoomFor(int room, int chosen) => string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more, and {chosen:N0} are chosen.");
+
+    public static string LeftOutText(IReadOnlyList<string> settings) => $"Left out, as it doesn't count here: {Together(settings)}.";
+
+    public static string LooksLikeAKey(string? name) => name is null ? "Something in it looks like a key." : $"{name} looks like a key.";
+
+    public static string ImportedText(int count, int needing)
+    {
+        string added = count == 1 ? "1 connection was added." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} connections were added.");
+        string needs = needing == 0 ? string.Empty : count == 1 ? " It still needs values." : needing == 1 ? " One still needs values." : string.Create(CultureInfo.CurrentCulture, $" {needing:N0} still need values.");
+        return $"{added} Nothing was started or contacted.{needs}";
+    }
+
     // DQ-323: project folders.
     public const string FoldersTitle = "Project folders";
     public const string FolderRefused = "It wasn't started, because it is given a folder where agents can change files without asking.";

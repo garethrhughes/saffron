@@ -473,4 +473,7 @@ public static class ConnectionWords
     /// <param name="host">Where the key goes, as drawn.</param>
     public static string KeyReach(string host) =>
         $"Saffron keeps it in your keychain and sends it only to {host}, with every request. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while your keychain is unlocked. The site also sees your IP address and when Saffron connects.";
+
+    /// <summary>The same over the list of Import a config, for the values it takes from the file (feature 0042, AC-27). DQ-377.</summary>
+    public const string ImportReach = "Values from the file go to your keychain, and each is given only to its own server, which can pass it on. If a server repeats one in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read them while your keychain is unlocked or the server runs.";
 }

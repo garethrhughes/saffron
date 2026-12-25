@@ -65,6 +65,11 @@ public sealed partial class ConnectionsView : ContentView
             }
         }
 
+        if (focus == ConnectionsFocus.ImportRow)
+        {
+            ImportView.BringRow(item);
+        }
+
         if (focus == ConnectionsFocus.FormShown)
         {
             return;
@@ -132,6 +137,8 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.FormAddress or ConnectionsFocus.FormKey when _connections is { IsAdding: true } => WebView.TargetOf(focus, item),
+        ConnectionsFocus.ImportList or ConnectionsFocus.ImportRow => ImportView.TargetOf(focus, item),
+        ConnectionsFocus.ImportButton => ImportButton.IsEnabled ? ImportButton : AddOrFirst,
         ConnectionsFocus.AddButton => AddOrFirst,
         ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
@@ -157,6 +164,7 @@ public sealed partial class ConnectionsView : ContentView
         None.Padding = AddForm.Padding = WithRest(Metrics.Connections.DetailPadding, rest);
         DetailView.FitColumn(column, rest);
         FileView.FitColumn(rest);
+        ImportView.FitColumn(rest);
         if (_connections is not null)
         {
             _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);

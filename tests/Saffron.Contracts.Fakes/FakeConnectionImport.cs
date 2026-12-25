@@ -11,6 +11,7 @@ public sealed class FakeConnectionImport : IConnectionImport
 {
     private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
+    private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private ConnectionImport? _open;
 
     /// <summary>What reading any file gives.</summary>
@@ -21,6 +22,12 @@ public sealed class FakeConnectionImport : IConnectionImport
 
     /// <summary>What adding answers, in place of all of them being added. The list stays open unless the file has them.</summary>
     public Func<IReadOnlyList<ImportChoice>, Task<ConnectionImportResult>>? Answer { get; set; }
+
+    /// <summary>What reading waits for, in place of <see cref="Next"/> at once.</summary>
+    public Func<Task<ConnectionImportRead>>? Reading { get; set; }
+
+    /// <summary>Done when a file was asked for.</summary>
+    public Task Asked => _asked.Task;
 
     /// <summary>What was asked, in order.</summary>
     public IReadOnlyList<string> Calls
@@ -39,11 +46,13 @@ public sealed class FakeConnectionImport : IConnectionImport
 
     public bool IsOpen => _open is not null;
 
-    public Task<ConnectionImportRead> ReadAsync(string path, CancellationToken cancellationToken)
+    public async Task<ConnectionImportRead> ReadAsync(string path, CancellationToken cancellationToken)
     {
         Did($"read {path}");
-        _open = Next.Import;
-        return Task.FromResult(Next);
+        _asked.TrySetResult();
+        ConnectionImportRead read = Reading is { } reading ? await reading() : Next;
+        _open = read.Import;
+        return read;
     }
 
     public string? Show(string import, int row, ImportFormKind form, int hidden)
