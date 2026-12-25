@@ -161,7 +161,8 @@ public sealed class VirtualListLayout(double estimate, double overscan)
 
     /// <summary>The rows to realise for a viewport at <paramref name="offset"/>: those in view and within the overscan above and below. Beyond a row in view that is
     /// higher than the view, they are those near its end instead, at least one: the keyboard goes only to what has a view, and couldn't leave that row for the next (feature 0041).</summary>
-    public RowRange Range(double offset, double viewport)
+    /// <param name="withNeighbours">False where the view is only leaving: nothing is reached from there, and a neighbour can be costly.</param>
+    public RowRange Range(double offset, double viewport, bool withNeighbours = true)
     {
         if (Count == 0)
         {
@@ -178,7 +179,7 @@ public sealed class VirtualListLayout(double estimate, double overscan)
             top += _heights[last];
         }
 
-        double limit = TopOf(last) < offset + viewport && _heights[last] > viewport ? top + overscan : 0;
+        double limit = withNeighbours && TopOf(last) < offset + viewport && _heights[last] > viewport ? top + overscan : 0;
         while (last + 1 < Count && top < limit)
         {
             last++;
@@ -186,7 +187,7 @@ public sealed class VirtualListLayout(double estimate, double overscan)
         }
 
         double start = TopOf(first);
-        limit = start + _heights[first] > offset && _heights[first] > viewport ? start - overscan : start;
+        limit = withNeighbours && start + _heights[first] > offset && _heights[first] > viewport ? start - overscan : start;
         while (first > 0 && start > limit)
         {
             first--;

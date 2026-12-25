@@ -195,6 +195,36 @@ public sealed class VirtualListPlaceTests
         measured.ShouldBeUnique();
     }
 
+    /// <summary>
+    /// D-30's neighbours of a row higher than the view are for the keyboard, where the view is going. The place a scroll is leaving is drawn once more, and
+    /// opening a thread of long tables would make one there for nothing.
+    /// </summary>
+    [Fact]
+    public void Only_where_the_view_is_going_has_a_row_higher_than_it_neighbours()
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 80).Select(_ => new Tall(3000)));
+        List<Action> posted = [];
+        List<double> asked = [];
+        List<int> measured = [];
+        VirtualList list = new() { RowTemplate = new TallRows(), RowEstimate = 60, FollowsTail = true, Source = rows, Post = posted.Add };
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+        list.RowMeasured += measured.Add;
+
+        ((IView)list).Arrange(new Rect(0, 0, 400, 900));
+        measured.Order().ShouldBe([0, 78, 79]);
+
+        Run(posted);
+        ((IScrollViewController)list).SetScrolledPosition(0, asked[^1]);
+        measured.Clear();
+        ((IScrollViewController)list).SetScrolledPosition(0, asked[^1] - 4000);
+        Run(posted);
+
+        list.RealisedViewAt(77).ShouldNotBeNull();
+        list.RealisedViewAt(79).ShouldNotBeNull();
+        measured.ShouldBe([77]);
+    }
+
     /// <summary>AC-14: a screen reader takes the rows as the platform has them, and a view used again was somewhere else.</summary>
     [Fact]
     public void Rows_are_read_in_order_whichever_way_they_came_into_view()

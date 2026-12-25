@@ -241,7 +241,7 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
   widgets' order. The labels that only measure are not shown, so they are in no tree.
 - **D-30** GTK scrolls what takes the focus into view, and of something higher than the view showed the far end: Tab to a table of a hundred rows went to its end,
   and past any link before it. The thread now shows such a thing from the side it was reached from, and leaves it when it fills the view. For that, the rows after and before
-  one higher than the view have views too, as Tab goes only to what has one.
+  one higher than the view have views too, as Tab goes only to what has one. Only where the view is going: the place a scroll is leaving gets none.
 - **D-31** A heading's level is known as it closes. Until then it has the thread's heading size and no level. One that closes as level 1 or 2 is drawn larger, by a view
   made in that size: its row is replaced, as in D-19. A label given another style was measured at its new line height with its old font, 2 to 5 px off, so no view
   changes its size. A heading is as high streamed, loaded and scrolled back to.
@@ -258,9 +258,9 @@ Core, for the opener), `HtmlEntities` the entities, `StepCount` the count for AC
 | 300 cells of 100 characters, every one styled and wrapped | 78 to 81 ms |
 | 995 cells of 60 characters, twice the limit | 153 ms, once: beyond this it is the number of styled cells that costs, not their text |
 | Before each column was measured in one go: 996 cells of 100 characters, styled and wrapped | 340 ms (790 ms one by one through GTK) |
-| Opening a thread of 40 tables, 294 styled cells each: longest stall | 660 to 680 ms (1.3 s before D-28); about half of it makes the first cells' views |
-| Switching back to it, its tables measured again as their rows are new | 100 to 135 ms (580 to 690 ms before) |
-| The same with 40 plain tables of 24 rows and 4 columns, opened | 280 to 320 ms (350 to 390 ms before) |
+| Opening a thread of 40 tables, 294 styled cells each: longest stall | 880 to 950 ms (1.3 s before D-28, 640 to 680 ms before D-30): the table before the last is made too, for the keyboard; about half of it makes the first cells' views |
+| Switching back to it, its tables measured again as their rows are new | 145 to 170 ms (580 to 690 ms before D-28, 105 to 135 ms before D-30) |
+| The same with 40 plain tables of 24 rows and 4 columns, opened | 285 to 320 ms (350 to 390 ms before D-28) |
 | The same with 40 pairs of short paragraphs, opened | 150 ms, before and after |
 | `check-slice1.sh`'s performance step, 5,000 items at 100 tokens a second | p95 5.3 to 6.9 ms, longest 32 ms, no closed row measured again |
 | The same for a reply of 20 tables and 200 links under another such, at 400 tokens a second | p95 7.8 to 8.9 ms, longest 41 ms, no closed row measured again |
