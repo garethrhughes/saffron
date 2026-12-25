@@ -24,6 +24,12 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
               Deny, reached with Tab again, answers
   box         message-box and message-box-new-thread (issues #83 and #84): the box is as high as its lines, from its form's least to six, then it
   box-new     scrolls with the caret in view; deleted, it is its least again; and with its text set from code twice the app still answers
+  press       two-waiting (feature 0041, D-37): the second click of a double click never answers the next request, nor does one the window gets to
+              late, Allow once pressed when it is seen answers
+  action      waiting-approval: an assistive program's action answers at once
+  commit      changes-ws-done, with Push off: the second click meant for Commit never pushes, nor does one the window gets to late; Push pressed when it is
+              seen does, and Enter on Commit commits and a second Enter pushes nothing
+  (press and commit are run in the smallest window too)
 Writes <out-dir>/drive.json; exits non-zero when a check fails. The fixture's fakes answer as the engine would.
 
 GTK 4 names a container only when it has a role that can be named: Saffron.Platform.Linux makes a content view or
@@ -33,6 +39,7 @@ card and its command box are checked as named groups.
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -48,7 +55,10 @@ from gi.repository import Atspi  # noqa: E402
 import xinput  # noqa: E402
 
 OUT = sys.argv[1]
-SCENARIO = sys.argv[2] if len(sys.argv) > 2 else "allow"
+SCENARIO, *FORMS = (sys.argv[2] if len(sys.argv) > 2 else "allow").split("+")
+LATE = "late" in FORMS
+KEYS = "keys" in FORMS
+APP_PID = int(os.environ.get("APP_PID", "0"))
 BUTTONS = ("push button", "button")
 GROUPS = ("grouping", "group", "panel")
 CARD = "The agent wants to run a command"
@@ -456,7 +466,91 @@ def scenario_box_new():
     message_box(NEW_THREAD, least=68, most=138, line=22, inset=2)
 
 
+def node_of(name, roles=BUTTONS):
+    """The last that shows with that name: the thread's header has a Commit button too, before the panel's."""
+    for node in reversed(list(walk())):
+        try:
+            if node.get_name() == name and node.get_role_name() in roles and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return node
+        except Exception:  # noqa: BLE001  it went away while the tree was read
+            continue
+    return None
+
+
+def middle(name):
+    left, top = corner()
+    box = node_of(name).get_extents(Atspi.CoordType.WINDOW)
+    return left + box.x + box.width / 2, top + box.y + box.height / 2
+
+
+def click_late(at):
+    """A click made now that the window gets to once what it shows has long been there."""
+    os.kill(APP_PID, signal.SIGSTOP)
+    xinput.click(*at, pause=0)
+    time.sleep(0.8)
+    os.kill(APP_PID, signal.SIGCONT)
+    time.sleep(1.0)
+
+
+def scenario_press():
+    time.sleep(1.0)
+    check("the card shows the oldest", named("Command: echo a", GROUPS) is not None)
+    at = middle(ALLOW)
+    if LATE:
+        xinput.click(*at, pause=0.12)
+        click_late(at)
+    else:
+        # The second click of a slow double click: what the first one brought is there by now, and nobody has read it.
+        xinput.click(*at, pause=0.2)
+        xinput.click(*at, pause=1.0)
+    check("a click when the card was seen answers it", named("Command: echo a", GROUPS) is None)
+    check("the click after it does not answer the next request", named("Command: echo b", GROUPS) is not None)
+    xinput.capture(f"{OUT}/next.png")
+    xinput.click(*middle(ALLOW))
+    check("which a click made when it is seen answers", wait_for(card_gone))
+
+
+def scenario_action():
+    wait_for(lambda: node_of(ALLOW) is not None)
+    node_of(ALLOW).get_action_iface().do_action(0)
+    check("an assistive program's action answers", wait_for(card_gone))
+
+
+def scenario_commit():
+    push = "Push to origin, as feat/provider-interface"
+    wait_for(lambda: node_of("Commit and push") is not None)
+    switch = next((entry["name"] for entry in entries() if entry["role"] in (*BUTTONS, "toggle button", "switch") and entry["name"].startswith("Push")), None)
+    record["switch"] = switch
+    check("Push can be turned off", switch is not None and tab_to(switch) >= 0, switch)
+    xinput.key(" ")
+    check("so the panel offers Commit", wait_for(lambda: node_of("Commit") is not None and node_of("Commit and push") is None))
+    time.sleep(0.6)
+    at = middle("Commit")
+    if KEYS:
+        check("Tab reaches Commit", tab_to("Commit") >= 0)
+        xinput.key("Return")
+        time.sleep(0.2)
+        xinput.key("Return")
+        time.sleep(1.0)
+    elif LATE:
+        xinput.click(*at, pause=0.12)
+        click_late(at)
+    else:
+        # The second click of a slow double click: what the first one brought is there by now, and nobody has read it.
+        xinput.click(*at, pause=0.2)
+        xinput.click(*at, pause=1.0)
+    xinput.capture(f"{OUT}/committed.png")
+    check("it commits, and pushes nothing", node_of(push) is not None, [entry["name"] for entry in entries() if entry["role"] in BUTTONS][-8:])
+    left, top = middle(push)
+    record["places"] = [at, [left, top]]
+    check("Push is where Commit was", abs(at[0] - left) < 40 and abs(at[1] - top) < 12, record["places"])
+    xinput.click(left, top)
+    check("Push pressed when it is seen pushes", wait_for(lambda: node_of(push) is None))
+    xinput.capture(f"{OUT}/pushed.png")
+
+
 SCENARIOS = {
+    "press": scenario_press, "action": scenario_action, "commit": scenario_commit,
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
     "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
     "connection-long": scenario_connection_long, "names": scenario_names,

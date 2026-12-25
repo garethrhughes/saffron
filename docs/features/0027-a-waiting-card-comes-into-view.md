@@ -30,8 +30,8 @@ keyboard flag (L-4); both are fixed below, with the reviewer's minors.
    keyboard focus (a button or a keyboard stop in it, from the keyboard or a click) is kept shown, bound and placed where
    its row is while the card scrolls the view away from it, so the focus stays on that row. Once focus leaves it, the
    list's next change lets it go.
-9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is first bound for its request, and again
-   whenever a reveal brings it into view. A "more waiting" update or a rebuild of the same request does not start the
+9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is first painted for its request (as first
+   built: bound; feature 0041, D-37), and again whenever a reveal brings it into view. A "more waiting" update or a rebuild of the same request does not start the
    400 ms again. A focused button activated with Space or Enter answers at once; a pointer click after a stray activate is
    still a pointer click. The 400 ms is measured on a monotonic clock.
 10. **AC-10.** A list given other rows is not moved by a card in the rows it showed before.
@@ -107,7 +107,7 @@ true. A card that replaces another, at the bottom, follows like any other row.
     moves the focus on, as before round 4. When the card is rebuilt for the same request, focus is not moved to the new
     card's matching button; a keyboard user on the card loses it then, as before round 4.
 - **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
-  after the card's view is first bound for its request. Round 3: a rebind, or a "more waiting" update of the same request
+  after the card's view is first bound for its request (since feature 0041's D-37: first painted, by the frame clock). Round 3: a rebind, or a "more waiting" update of the same request
   (a new row that keeps the old row's guard), does not start it again. Round 4 (infosec R3-1, R3-2): a reveal restarts
   it (`Restart`), and it measures with `TimeProvider.GetTimestamp` and `GetElapsedTime`, so a system clock set back cannot
   hold presses back. With no deferral, a reveal always comes with a new row whose guard starts at its first bind, so the

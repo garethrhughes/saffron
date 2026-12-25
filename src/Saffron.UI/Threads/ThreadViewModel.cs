@@ -121,7 +121,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
         Changes.ProvidersRequested += services.OpenProviders;
-        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests };
+        Commit = new CommitViewModel(services.Commits, services.CommitDrafts, services.Ui, services.Dialogs, id, new CardPointerGuard(services.Time, services.Keyboard)) { Rules = services.ReviewRules, ThreadFiles = services.Files, PullRequests = services.PullRequests };
         Commit.WholeDiffRequested += ShowWholeDiff;
         Commit.OfferChanged += OnCommitOfferChanged;
         Commit.Announced += OnChangesAnnounced;
@@ -138,7 +138,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
 
         // Feature 0031, AC-6: Remove in the permission chip's list withdraws the allowance; the engine's composer state follows.
         Composer.WithdrawAllowance = allowance => Task.Run(() => _services.Threads.WithdrawAllowanceAsync(Id, allowance, CancellationToken.None));
@@ -503,8 +503,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
-                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _files.Open, _services.Time)
-                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Time) : null);
+                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time)
+                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Keyboard, _services.Time) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
@@ -592,14 +592,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case RoundsCardChanged changed:
                     if (changed.Card is not null || _question is RoundsCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Time));
+                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _services.Time));
                     }
 
                     break;
                 case GateCardChanged changed:
                     if (changed.Card is not null || _question is GateCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _files.Open, _services.Time));
+                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time));
                     }
 
                     break;
@@ -1813,7 +1813,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _approval = new ApprovalCardRow(card, AnswerFromCardAsync, _services.Time);
+        _approval = new ApprovalCardRow(card, AnswerFromCardAsync, _services.Keyboard, _services.Time);
         if (previous is not null)
         {
             _approval.KeepGuardOf(previous);

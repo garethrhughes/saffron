@@ -35,7 +35,7 @@ public enum SidePanelEntryKind
 }
 
 /// <summary>One line of the side panel (docs/design/WsNew.dc.html, aside "Projects and threads").</summary>
-public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayCommand<SidePanelEntry>? select = null)
+public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayCommand<SidePanelEntry>? select = null) : IKeyboardRow
 {
     public SidePanelEntryKind Kind { get; } = kind;
 
@@ -46,6 +46,9 @@ public sealed class SidePanelEntry(SidePanelEntryKind kind, string text, IRelayC
 
     /// <summary>The project a project row opens a new thread in (feature 0004, section 9.1); null for every other row.</summary>
     public string? ProjectId { get; init; }
+
+    /// <summary>The thread or the project: the panel makes all of its rows anew when one of them changes.</summary>
+    object? IKeyboardRow.Place => Thread is not null || ProjectId is not null ? (Kind, Thread, ProjectId) : null;
 
     /// <summary>A project whose folder was moved or deleted: drawn in the secondary ink, followed by "missing" (DQ-51).</summary>
     public bool IsMissing { get; init; }

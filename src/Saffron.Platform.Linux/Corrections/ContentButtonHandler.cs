@@ -29,6 +29,7 @@ namespace Saffron.Platform.Linux.Corrections;
 /// empty for none. <paramref name="KeyShortcutsProperty"/> names the property whose change re-reads it.
 /// </param>
 /// <param name="KeyboardPressBegan">Told at the activate signal, which GTK sends 250 ms before the click it brings (feature 0041).</param>
+/// <param name="PointerPressBegan">Told as a pointer goes down on the button; <paramref name="Activate"/> comes when it is let go there.</param>
 /// <param name="IsLink">Whether a screen reader is told that the button is a link; asked once, as the native button is made.</param>
 public sealed record ContentButtonAdapter<TButton>(
     Action<TButton> Activate,
@@ -41,7 +42,8 @@ public sealed record ContentButtonAdapter<TButton>(
     string? KeyShortcutsProperty = null,
     Action<TButton>? KeyboardActivate = null,
     Func<TButton, bool>? IsLink = null,
-    Action<TButton>? KeyboardPressBegan = null)
+    Action<TButton>? KeyboardPressBegan = null,
+    Action<TButton>? PointerPressBegan = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -251,7 +253,14 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
-    private void OnPointerPressed(Gtk.GestureClick sender, Gtk.GestureClick.PressedSignalArgs args) => _origin.PointerPressed();
+    private void OnPointerPressed(Gtk.GestureClick sender, Gtk.GestureClick.PressedSignalArgs args)
+    {
+        _origin.PointerPressed();
+        if (VirtualView is { } view)
+        {
+            _adapter.PointerPressBegan?.Invoke(view);
+        }
+    }
 
     private void OnUnrealize(Gtk.Widget sender, EventArgs args) => _origin.Forget();
 

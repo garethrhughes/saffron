@@ -2,6 +2,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -23,7 +24,8 @@ public sealed class NetworkCardTests
             {
                 answers?.Add(answer);
                 return Task.CompletedTask;
-            });
+            },
+            new TestKeyboard());
 
     private static View Bound(TranscriptRow row)
     {
@@ -95,7 +97,7 @@ public sealed class NetworkCardTests
     {
         ApprovalCardRow row = new(
             new ApprovalCard(5, 4, "Bash", ToolKind.Command, "ls", "List it", "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
-            (_, _) => Task.CompletedTask);
+            (_, _) => Task.CompletedTask, new TestKeyboard());
 
         (row.HasLead, row.Body).ShouldBe((false, "List it"));
     }
@@ -152,7 +154,7 @@ public sealed class NetworkCardTests
     {
         ApprovalCardRow row = new(
             new ApprovalCard(5, 4, "Bash", ToolKind.Command, "ls", null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
-            (_, _) => Task.CompletedTask);
+            (_, _) => Task.CompletedTask, new TestKeyboard());
 
         VisibleButtons(Bound(row)).ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
     }

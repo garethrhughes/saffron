@@ -4,6 +4,7 @@ using Saffron.Contracts.Threads;
 using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -34,7 +35,7 @@ public sealed class CommitPanelTests : IDisposable
 
     public CommitPanelTests()
     {
-        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread);
+        _panel = new CommitViewModel(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread, new CardPointerGuard(_harness.Time, _harness.Keyboard));
     }
 
     public void Dispose()
@@ -690,7 +691,7 @@ public sealed class CommitPanelTests : IDisposable
 
     private CommitViewModel WithRules()
     {
-        CommitViewModel panel = new(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread)
+        CommitViewModel panel = new(_harness.World.Commits, _harness.World.CommitDrafts, _harness.Ui, _harness.Dialogs, Thread, new CardPointerGuard(_harness.Time, _harness.Keyboard))
         {
             Rules = _harness.World.ReviewRules,
             ThreadFiles = _harness.World.Files,

@@ -1,10 +1,13 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
+using Saffron.UI.Workspace;
 using Shouldly;
 using Xunit;
 
@@ -112,6 +115,78 @@ public sealed class DialogFocusTests : IDisposable
             }
         });
 
+        _went.ShouldBe(["elsewhere"]);
+    }
+
+    /// <summary>The side panel makes all its rows anew when a thread changes: the keyboard goes to the row of the thread or project it was on, wherever that is now.</summary>
+    [Theory]
+    [InlineData("the row's thread changes", true)]
+    [InlineData("another thread changes", true)]
+    [InlineData("another thread comes before it", true)]
+    [InlineData("its thread is deleted", false)]
+    public void A_row_of_the_side_panel_that_was_made_anew_gets_it(string what, bool isThere)
+    {
+        PopoverHeightTests.Prepare();
+        using Harness harness = new(Fixtures.Create(Fixtures.WsNew)!);
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        List<VisualElement> focused = [];
+        void Apply(params WorkspaceDelta[] deltas) => harness.Ui.Post(() => workspace.Apply(new WorkspaceDeltaBatch(deltas)));
+        Apply(new WorkspaceReset(harness.World.Workspace.Snapshot));
+        SidePanelView panel = new() { BindingContext = workspace };
+        _list.Add(panel);
+        LaidOut.Attach(panel, focused.Add);
+        ThreadRow thread = harness.World.Workspace.Snapshot.Projects[0].Threads[1];
+        Focused(RowOf(thread.Id)!);
+        ThreadRow first = new(new ThreadId("first"), "First", ThreadState.Working, ThreadStateReason.None);
+        string project = harness.World.Workspace.Snapshot.Projects[0].Id;
+
+        WhileADialogIsOpen(() =>
+        {
+            Apply(what switch
+            {
+                "the row's thread changes" => new ThreadRowChanged(thread with { State = ThreadState.NeedsYou }, project, 0),
+                "another thread changes" => new ThreadRowChanged(harness.World.Workspace.Snapshot.Projects[0].Threads[0] with { State = ThreadState.Done }, project, 0),
+                "another thread comes before it" => new ThreadRowChanged(first, project, 0),
+                _ => new ThreadRowRemoved(thread.Id),
+            });
+            LaidOut.Attach(panel, focused.Add);
+        });
+
+        // The platform gives it back itself where the row has the same view.
+        VisualElement? now = _went.SequenceEqual(["back"]) ? RowOf(thread.Id) : focused.SingleOrDefault();
+        now.ShouldBe(RowOf(thread.Id));
+        (now is not null).ShouldBe(isThere);
+        _went.Contains("elsewhere").ShouldBe(!isThere);
+
+        ContentButton? RowOf(ThreadId id) => harness.Ui.Run(() =>
+            ((IVisualTreeElement)panel).GetVisualTreeDescendants().OfType<ContentButton>().SingleOrDefault(row => row.BindingContext is SidePanelEntry { Thread: { } its } && its == id));
+    }
+
+    /// <summary>"New thread" stands for no thread or project, and while its list was left alone it is the row it was (code review of the links, F5).</summary>
+    [Fact]
+    public void A_row_of_the_side_panel_that_stands_for_nothing_is_still_itself()
+    {
+        _list.Add(Focused(new ContentButton { BindingContext = new SidePanelEntry(SidePanelEntryKind.ScratchpadThread, "New thread") }));
+
+        WhileADialogIsOpen(() => { });
+
+        _went.ShouldBe(["back"]);
+    }
+
+    [Fact]
+    public void A_row_that_was_made_anew_but_is_hidden_does_not_get_it()
+    {
+        SidePanelEntry Row() => new(SidePanelEntryKind.ScratchpadThread, "First") { Thread = new ThreadId("first") };
+        ContentButton button = Focused(new ContentButton { BindingContext = Row() });
+        ContentButton anew = new() { BindingContext = Row() };
+        _list.Add(button);
+        _list.Add(new ContentView { Content = anew, IsVisible = false });
+        List<VisualElement> focused = [];
+        LaidOut.Attach(anew, focused.Add);
+
+        WhileADialogIsOpen(() => button.BindingContext = "another");
+
+        focused.ShouldBeEmpty();
         _went.ShouldBe(["elsewhere"]);
     }
 

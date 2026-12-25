@@ -68,6 +68,7 @@ public sealed class AllThreadsPausedTests : IDisposable
         await ShowAsync();
         _harness.Time.Advance(CardPointerGuard.Length);
         ContentButton resume = Resume();
+        _harness.TakesPress(resume.AcceptsPointerPress!).ShouldBe((true, false));
 
         _harness.Ui.Post(key ? resume.ActivateFromKeyboard : resume.Activate);
         await _harness.Ui.Until(() => !Heading().IsPaused);

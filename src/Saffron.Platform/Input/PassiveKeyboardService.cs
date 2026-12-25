@@ -13,6 +13,15 @@ public sealed class PassiveKeyboardService(KeyCapStyle style) : IKeyboardService
 
     public bool IsRepeat => false;
 
+    public TimeSpan PressAge => TimeSpan.Zero;
+
+    /// <summary>At once: these heads tell of no frames yet, and the wait begins as the view is made.</summary>
+    public void AfterPaint(Action painted)
+    {
+        ArgumentNullException.ThrowIfNull(painted);
+        painted();
+    }
+
     public string Describe(KeyChord chord) => KeyCapText.Describe(chord, style);
 
     private sealed class NoRegistration : IDisposable

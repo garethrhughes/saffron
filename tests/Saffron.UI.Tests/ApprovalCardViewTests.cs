@@ -2,6 +2,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
@@ -26,7 +27,7 @@ public sealed class ApprovalCardViewTests
 
     private static ApprovalCardRow CardRow(ApprovalOfferKind offer = ApprovalOfferKind.Exact, int more = 0, string? reason = "It adds a dev dependency.") =>
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", reason, "Every command asks first in this thread.", offer, OfferLabel: null, more),
-            (_, _) => Task.CompletedTask);
+            (_, _) => Task.CompletedTask, new TestKeyboard());
 
     private static ContentButton Button(View view, string name) =>
         Tree(view).OfType<ContentButton>().Single(button => SemanticProperties.GetDescription(button) == name);
@@ -73,7 +74,7 @@ public sealed class ApprovalCardViewTests
     public void A_run_steps_card_draws_where_its_command_came_from_on_its_own_line()
     {
         ApprovalCard card = CardRow().Card with { Workflow = "Build with review", Source = new RunCommandSource("check", AgentOrigin.Project) };
-        View view = Bound(new ApprovalCardRow(card, (_, _) => Task.CompletedTask));
+        View view = Bound(new ApprovalCardRow(card, (_, _) => Task.CompletedTask, new TestKeyboard()));
 
         Label source = Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardSourceId);
         (source.Text, source.IsVisible).ShouldBe(("From this project's .saffron/commands.yml (check).", true));

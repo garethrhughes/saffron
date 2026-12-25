@@ -610,7 +610,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
             new SnapshotPayload(SnapshotKinds.Baseline, SnapshotOutcomes.Failed, Code: SnapshotCodes.RepositoryUnreachable),
             new SnapshotPayload(SnapshotKinds.LateBaseline, SnapshotOutcomes.Written, 0, attempts[1].Commit),
         ]);
-        (await ThreadSnapshotAsync(thread)).ChangesNotRecorded.ShouldBeFalse();
+        await SaysChangesAreRecordedAsync(thread);
     }
 
     [Fact]
@@ -648,7 +648,7 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         await _world.SendAsync(thread, turn: 2);
         List<SnapshotPayload> attempts = await _world.AttemptsAsync(thread, 3);
         attempts[2].ShouldBe(new SnapshotPayload(SnapshotKinds.AfterTurn, SnapshotOutcomes.Written, 1, attempts[2].Commit, Changed: true, Gap: true));
-        (await ThreadSnapshotAsync(thread)).ChangesNotRecorded.ShouldBeFalse();
+        await SaysChangesAreRecordedAsync(thread);
     }
 
     [Fact]
@@ -799,6 +799,22 @@ public sealed class SnapshotMomentTests : IAsyncDisposable
         {
             EngineFixture.FilesContaining(Fixture.LogDirectory, secret).ShouldBeEmpty(secret);
         }
+    }
+
+    /// <summary>A snapshot's event is written before the thread says its changes are recorded again: this waits for that to be said (as issue #89).</summary>
+    private async Task SaysChangesAreRecordedAsync(ThreadId thread)
+    {
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        stop.CancelAfter(Patience);
+        await foreach (ThreadDeltaBatch batch in _world.Threads.ObserveAsync(thread, 50, stop.Token))
+        {
+            if (batch.Deltas.Any(delta => delta is ThreadReset { Snapshot.ChangesNotRecorded: false } or ChangesRecordingChanged { NotRecorded: false }))
+            {
+                return;
+            }
+        }
+
+        throw new InvalidOperationException("The thread ended before it said so.");
     }
 
     private async Task<ThreadSnapshot> ThreadSnapshotAsync(ThreadId thread)

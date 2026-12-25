@@ -3,12 +3,23 @@ using Microsoft.Maui.Controls;
 
 namespace Saffron.UI.Controls;
 
+/// <summary>The binding context of a row whose list makes all of its rows anew when one of them changes.</summary>
+internal interface IKeyboardRow
+{
+    /// <summary>What the row stands for, equal in the row made anew; null for one the keyboard is never on.</summary>
+    object? Place { get; }
+}
+
 /// <summary>
 /// The view the keyboard is on, and what it showed then (feature 0041, AC-14). A list uses its views again: by the time the focus is to come back, the same view can
 /// be another row's, or hidden, and the focus would go to another link or take the list to its other end.
 /// </summary>
 internal sealed class KeyboardPlace
 {
+    // Whether two binding contexts are one row: the same one, or what a list has made anew of the same thing.
+    private static bool IsSameRow(object? one, object? other) =>
+        ReferenceEquals(one, other) || (one is IKeyboardRow row && other is IKeyboardRow now ? row.Place is { } place && place.Equals(now.Place) : Equals(one, other));
+
     private readonly VisualElement _root;
     private readonly VisualElement _view;
     private readonly object? _row;
@@ -44,18 +55,28 @@ internal sealed class KeyboardPlace
     {
         get
         {
-            if (!Equals(_view.BindingContext, _row) || !Equals(KeyboardFocus.GetShows(_view), _shows))
+            if (!IsSameRow(_view.BindingContext, _row) || !Equals(KeyboardFocus.GetShows(_view), _shows))
             {
                 return false;
             }
 
-            VisualElement at = _view;
-            while (at.IsVisible && at.Parent is VisualElement parent)
-            {
-                at = parent;
-            }
-
-            return at.IsVisible && ReferenceEquals(at, _root);
+            return IsShown(_view);
         }
+    }
+
+    /// <summary>The view that shows the row now, where its list was made anew meanwhile; null when there is none, or the row can't be told.</summary>
+    public VisualElement? Again() => _row is not IKeyboardRow ? null
+        : ((IVisualTreeElement)_root).GetVisualTreeDescendants().OfType<VisualElement>()
+            .FirstOrDefault(view => view.GetType() == _view.GetType() && IsSameRow(view.BindingContext, _row) && Equals(KeyboardFocus.GetShows(view), _shows) && IsShown(view));
+
+    private bool IsShown(VisualElement view)
+    {
+        VisualElement at = view;
+        while (at.IsVisible && at.Parent is VisualElement parent)
+        {
+            at = parent;
+        }
+
+        return at.IsVisible && ReferenceEquals(at, _root);
     }
 }

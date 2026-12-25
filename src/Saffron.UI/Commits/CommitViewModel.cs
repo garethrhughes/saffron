@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Changes;
@@ -5,6 +6,7 @@ using Saffron.Contracts.Commits;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Commits;
 
@@ -107,10 +109,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _draftCancel;
     private string? _draftTree;
     private bool _settingDraft;
+
+    private readonly CardPointerGuard _primary;
+    private (int Kind, string Text) _primaryShown;
     private bool _typed;
 
-    public CommitViewModel(ICommitService? commits, ICommitMessageDrafts? drafts, IUiDispatcher ui, DialogPresenter dialogs, ThreadId thread)
+    public CommitViewModel(ICommitService? commits, ICommitMessageDrafts? drafts, IUiDispatcher ui, DialogPresenter dialogs, ThreadId thread, CardPointerGuard primary)
     {
+        _primary = primary;
         _commits = commits;
         _drafts = drafts;
         _ui = ui;
@@ -546,6 +552,36 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>The Commit button is drawn: always, but where Push takes its place or a push is under way.</summary>
     public bool ShowsCommitButton => !CanOfferPush && !CanOfferOpen && !IsPushing;
 
+    /// <summary>
+    /// Asked before a pointer press on the footer's primary button. Commit, Push and Open a pull request take turns there, so the second click of one would press the next,
+    /// which sends the branch off the computer. A key is never held back.
+    /// </summary>
+    public bool AcceptsPrimaryPress() => _primary.AcceptsPointerPress();
+
+    /// <summary>What the primary button does, as it is drawn; a change of it is another button in the same place.</summary>
+    private (int Kind, string Text) Primary =>
+        ShowsPushOffer ? (1, PushButtonText) : ShowsOpenOffer ? (2, string.Empty) : ShowsCommitButton ? (3, CommitButtonText) : (0, string.Empty);
+
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(ShowsPushOffer) or nameof(ShowsOpenOffer) or nameof(ShowsCommitButton) or nameof(PushButtonText) or nameof(CommitButtonText))
+        {
+            WatchPrimary();
+        }
+    }
+
+    private void WatchPrimary(bool isNew = false)
+    {
+        (int, string) primary = Primary;
+        if (isNew || primary != _primaryShown)
+        {
+            _primaryShown = primary;
+            _primary.Arm(0);
+            _primary.Restart();
+        }
+    }
+
     /// <summary>A push is under way: the footer shows its progress and Cancel (DQ-246).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsPushOffer), nameof(ShowsCommitButton), nameof(ShowsStatus), nameof(CanAnswerPublish), nameof(ShowsOpenOffer))]
@@ -795,6 +831,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _readFailed = false;
             FollowReadFailed();
             ReadAgain = RefreshAsync();
+        }
+
+        if (shown && !_shown)
+        {
+            WatchPrimary(isNew: true);
         }
 
         _open = open;

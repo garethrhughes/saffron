@@ -81,6 +81,7 @@ public sealed class AllThreadsPressAndFocusTests : IDisposable
         (now.Thread.ActCommand.ExecutionTask is null).ShouldBeTrue();
 
         _harness.Time.Advance(CardPointerGuard.Length);
+        _harness.TakesPress(now.ActionButton.AcceptsPointerPress!).ShouldBe((true, false));
         _harness.Ui.Post(now.ActionButton.Activate);
         await now.Thread.ActCommand.ExecutionTask!;
         _harness.World.Threads.Retries.Select(retry => retry.Item1).ShouldBe([Second]);

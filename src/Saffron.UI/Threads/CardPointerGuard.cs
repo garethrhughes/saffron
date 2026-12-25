@@ -1,12 +1,15 @@
+using Saffron.Contracts.Input;
+
 namespace Saffron.UI.Threads;
 
 /// <summary>
-/// Feature 0027, round 2 (infosec L-1): a card that waits for the user ignores a pointer press for a short while after it is
-/// bound or brought into view, so a click aimed at whatever was under the pointer before the card moved there does not
+/// Feature 0027, round 2 (infosec L-1): a card that waits for the user ignores a pointer press until a short while after it is
+/// painted where it was bound or brought into view, so a click aimed at whatever was under the pointer before the card moved there does not
 /// answer it. Keyboard activation of a focused button is not guarded (D-19: only a focused button answers from the keys,
 /// and focus never jumps to a card by itself).
 /// </summary>
-public sealed class CardPointerGuard(TimeProvider time)
+/// <param name="presses">How long ago the press now handled was made: one made before the wait was over doesn't count, however late the window gets to it; and when the card was painted.</param>
+public sealed class CardPointerGuard(TimeProvider time, IPressTiming presses)
 {
     /// <summary>
     /// 400 ms. The reveal lands within a frame or two (a few tens of ms), but a click that was already on its way when the
@@ -15,9 +18,10 @@ public sealed class CardPointerGuard(TimeProvider time)
     /// </summary>
     public static readonly TimeSpan Length = TimeSpan.FromMilliseconds(400);
 
-    // A timestamp, not the wall clock (round 4, infosec R3-2): a system time set back must not hold presses back.
-    private long _armedAt;
+    // A timestamp, not the wall clock (round 4, infosec R3-2): a system time set back must not hold presses back. Null until what is guarded has been painted.
+    private long? _shownAt;
     private long? _armedFor;
+    private int _starts;
 
     /// <summary>
     /// The card's view was bound for <paramref name="request"/>: the guard starts, unless it already started for that request
@@ -31,12 +35,26 @@ public sealed class CardPointerGuard(TimeProvider time)
         }
 
         _armedFor = request;
-        _armedAt = time.GetTimestamp();
+        Restart();
     }
 
-    /// <summary>A reveal moved the card under the pointer: the guard starts again, whatever the request.</summary>
-    public void Restart() => _armedAt = time.GetTimestamp();
+    /// <summary>
+    /// A reveal moved the card under the pointer: the guard starts again, whatever the request. Until the window has painted it there no press counts, and the wait begins
+    /// then: laying a card out can take long, and the user still sees what was there before (infosec M-1 over the links).
+    /// </summary>
+    public void Restart()
+    {
+        _shownAt = null;
+        int start = ++_starts;
+        presses.AfterPaint(() =>
+        {
+            if (start == _starts)
+            {
+                _shownAt = time.GetTimestamp();
+            }
+        });
+    }
 
-    /// <summary>True once the guard has passed since the card was first bound for its request; false before it was bound.</summary>
-    public bool AcceptsPointerPress() => _armedFor is not null && time.GetElapsedTime(_armedAt) >= Length;
+    /// <summary>True when the press handled now was made once the guard had passed since the card was first painted for its request; false before that.</summary>
+    public bool AcceptsPointerPress() => _armedFor is not null && _shownAt is { } shown && time.GetElapsedTime(shown) - presses.PressAge >= Length;
 }
