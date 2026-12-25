@@ -1,0 +1,315 @@
+{
+ "frame": "ConnectionsAddingWebMinimum (no frame)",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the Add form for a web server, with one key (DQ-372 to DQ-377, provisional).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "top-bar",
+   "x": 0,
+   "y": 0,
+   "w": 960,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "text",
+   "label": "Saffron",
+   "x": 79,
+   "y": 12.575,
+   "w": 47,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 215.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "span",
+   "label": "fixture-banner",
+   "x": 383,
+   "y": 10.025,
+   "w": 350,
+   "h": 23
+  },
+  {
+   "tag": "span",
+   "label": "status-pill",
+   "x": 745,
+   "y": 9.3,
+   "w": 97,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 860,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 860,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 892,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 924,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 596
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 590,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 596
+  },
+  {
+   "tag": "main",
+   "label": "content",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 596
+  },
+  {
+   "tag": "header",
+   "label": "connections",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 101
+  },
+  {
+   "tag": "h1",
+   "label": "Connections",
+   "x": 328,
+   "y": 62,
+   "w": 324,
+   "h": 27
+  },
+  {
+   "tag": "p",
+   "label": "subtitle",
+   "x": 328,
+   "y": 93,
+   "w": 324,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Import a config",
+   "x": 664,
+   "y": 80,
+   "w": 118,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add connection",
+   "x": 794,
+   "y": 80.075,
+   "w": 142,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "label": "list",
+   "x": 304,
+   "y": 146,
+   "w": 320,
+   "h": 494
+  },
+  {
+   "tag": "p",
+   "label": "MCP servers",
+   "x": 324,
+   "y": 164,
+   "w": 279,
+   "h": 14
+  },
+  {
+   "tag": "button",
+   "label": "connection squirrel-notes",
+   "x": 314,
+   "y": 184.5,
+   "w": 299,
+   "h": 34
+  },
+  {
+   "tag": "p",
+   "label": "footer",
+   "x": 324,
+   "y": 564,
+   "w": 279,
+   "h": 54
+  },
+  {
+   "tag": "section",
+   "label": "add",
+   "x": 624,
+   "y": 146,
+   "w": 336,
+   "h": 891
+  },
+  {
+   "tag": "div",
+   "label": "transport",
+   "x": 648,
+   "y": 415.45,
+   "w": 120,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "stdio",
+   "x": 650,
+   "y": 417.45,
+   "w": 61,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "http",
+   "x": 713,
+   "y": 417.45,
+   "w": 53,
+   "h": 27
+  },
+  {
+   "tag": "input",
+   "label": "address",
+   "x": 648,
+   "y": 488,
+   "w": 288,
+   "h": 34
+  },
+  {
+   "tag": "div",
+   "label": "form keys",
+   "x": 648,
+   "y": 599,
+   "w": 288,
+   "h": 387
+  },
+  {
+   "tag": "p",
+   "label": "key reach",
+   "x": 648,
+   "y": 650.4,
+   "w": 288,
+   "h": 140
+  },
+  {
+   "tag": "div",
+   "label": "form key Header, key 1",
+   "x": 648,
+   "y": 798,
+   "w": 288,
+   "h": 162
+  },
+  {
+   "tag": "p",
+   "label": "sent as",
+   "x": 659,
+   "y": 933.8,
+   "w": 266,
+   "h": 18
+  }
+ ]
+}

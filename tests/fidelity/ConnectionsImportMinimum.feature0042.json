@@ -1,0 +1,142 @@
+{
+ "frame": "ConnectionsImportMinimum",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, provisional).",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:MCP servers"
+  },
+  {
+   "id": "button:connection squirrel-notes"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "section:import"
+  },
+  {
+   "id": "div:import intro"
+  },
+  {
+   "id": "h2:import"
+  },
+  {
+   "id": "div:agents could have"
+  },
+  {
+   "id": "div:import 0 Tasks"
+  },
+  {
+   "id": "div:import 1 store"
+  },
+  {
+   "id": "div:import 2 search"
+  },
+  {
+   "id": "div:import 3 docs"
+  },
+  {
+   "id": "div:import 4 calendar"
+  },
+  {
+   "id": "div:import 5 calendar"
+  },
+  {
+   "id": "div:import 6 metrics"
+  },
+  {
+   "id": "div:import 7 weather"
+  },
+  {
+   "id": "div:import 8 o\\u{200B}dd"
+  },
+  {
+   "id": "p:chosen"
+  },
+  {
+   "id": "p:room for"
+  },
+  {
+   "id": "button:Add chosen"
+  }
+ ]
+}

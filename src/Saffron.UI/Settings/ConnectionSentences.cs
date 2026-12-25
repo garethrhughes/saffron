@@ -16,7 +16,7 @@ public static class ConnectionSentences
     public const string AddConnection = "Add connection";
 
     /// <summary>The frame's footer, with the user's file named as it is shown.</summary>
-    public const string Footer = "Saved in ~/.saffron/connections.yml without secrets. Tokens stay in the system keychain. Other tools' MCP settings are not read.";
+    public const string Footer = "Saved in ~/.saffron/connections.yml without secrets. Tokens stay in the system keychain. Other tools' MCP settings are read only on import.";
     public const string Servers = "MCP servers";
 
     // DQ-316: a connection's state, in words.

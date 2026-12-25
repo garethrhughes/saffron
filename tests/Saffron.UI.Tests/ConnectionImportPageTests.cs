@@ -245,6 +245,21 @@ public sealed class ConnectionImportPageTests : IDisposable
         Of(null, "No.").ShouldBeEmpty();
     }
 
+    /// <summary>One file can name two servers the same, in two of its folders: each control says which it is of.</summary>
+    [Fact]
+    public async Task Two_servers_of_one_name_are_told_apart_by_a_screen_reader()
+    {
+        await OpenAsync();
+        ConnectionImportRow one = Row(Fixtures.ImportRemote), other = Row(Fixtures.ImportRemoteOnly), alone = Row(Fixtures.ImportProgram);
+
+        one.Name.ShouldBe(other.Name);
+        string[] Said(ConnectionImportRow row) => _ui.Run(() =>
+            new[] { row.ChooseName, row.IdFieldName, row.RestName, row.CommandFormName, row.WebFormName, row.AsItIsName, row.DesignId }.Concat(row.Marks.SelectMany(mark => new[] { mark.ShowName, mark.MoveName })).ToArray());
+        Said(one).Intersect(Said(other)).ShouldBeEmpty();
+        Said(one)[0].ShouldBe("Add calendar, number 5 on the list, off");
+        Said(alone)[0].ShouldBe($"Add {alone.Name}, off");
+    }
+
     /// <summary>AC-38: what was agreed to was agreed to of another command.</summary>
     [Fact]
     public async Task Moving_a_key_takes_back_as_it_is()
@@ -597,6 +612,24 @@ public sealed class ConnectionImportPageTests : IDisposable
         await _ui.Until(() => row.Lines.Count == 201);
         _ui.Run(() => (row.HasMore, row.CanChoose)).ShouldBe((false, true));
         could.ShouldBe([(true, 201)]);
+    }
+
+    /// <summary>AC-43: with long commands fewer are drawn together, and none is left out.</summary>
+    [Fact]
+    public async Task Fewer_servers_are_drawn_together_when_their_commands_are_long()
+    {
+        ImportForm form = new() { Command = [.. Enumerable.Range(0, 49).Select(at => new ImportText([new ImportPiece("word" + at)]))] };
+        await OpenAsync(Fixtures.ImportList with { Rows = [.. Enumerable.Range(0, 25).Select(at => new ImportRow(at, "long", "long-" + at, form))] });
+        ConnectionImportViewModel list = List;
+        await _ui.Until(() => list.Rows.Count == 10);
+        _ui.Run(() => (List.HasMore, List.MoreText)).ShouldBe((true, ConnectionSentences.ShowMoreServers(10)));
+
+        Press(List.ShowMoreCommand);
+        await _ui.Until(() => list.Rows.Count == 20);
+        _ui.Run(() => (List.HasMore, List.MoreText)).ShouldBe((true, ConnectionSentences.ShowMoreServers(5)));
+        Press(List.ShowMoreCommand);
+        await _ui.Until(() => list.Rows.Count == 25);
+        _ui.Run(() => List.HasMore).ShouldBeFalse();
     }
 
     [Fact]

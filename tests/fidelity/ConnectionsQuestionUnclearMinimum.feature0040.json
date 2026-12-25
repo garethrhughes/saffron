@@ -73,6 +73,9 @@
    "id": "p:subtitle"
   },
   {
+   "id": "button:Import a config"
+  },
+  {
    "id": "button:Add connection"
   },
   {

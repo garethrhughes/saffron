@@ -1,0 +1,371 @@
+{
+ "frame": "ConnectionsImportMinimum (no frame)",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the list of a config's servers, from a file agents can write (DQ-372 to DQ-377, provisional).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "top-bar",
+   "x": 0,
+   "y": 0,
+   "w": 960,
+   "h": 44
+  },
+  {
+   "tag": "button",
+   "label": "Toggle side panel",
+   "x": 12,
+   "y": 8,
+   "w": 28,
+   "h": 28
+  },
+  {
+   "tag": "svg",
+   "label": "Saffron mark",
+   "x": 52,
+   "y": 12.5,
+   "w": 19,
+   "h": 19
+  },
+  {
+   "tag": "text",
+   "label": "Saffron",
+   "x": 79,
+   "y": 12.575,
+   "w": 47,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Search threads, agents and commands",
+   "x": 215.5,
+   "y": 8,
+   "w": 440,
+   "h": 28
+  },
+  {
+   "tag": "span",
+   "label": "fixture-banner",
+   "x": 409,
+   "y": 10.025,
+   "w": 324,
+   "h": 23
+  },
+  {
+   "tag": "span",
+   "label": "status-pill",
+   "x": 745,
+   "y": 9.3,
+   "w": 97,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "label": "Window controls",
+   "x": 860,
+   "y": 10,
+   "w": 88,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Minimise",
+   "x": 860,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 892,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 924,
+   "y": 10,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "nav",
+   "label": "Destinations",
+   "x": 0,
+   "y": 44,
+   "w": 56,
+   "h": 596
+  },
+  {
+   "tag": "button",
+   "label": "New thread",
+   "x": 9,
+   "y": 56,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workspace",
+   "x": 9,
+   "y": 106,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Workflows",
+   "x": 9,
+   "y": 148,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Agents and skills",
+   "x": 9,
+   "y": 190,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Run history",
+   "x": 9,
+   "y": 232,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Settings",
+   "x": 9,
+   "y": 590,
+   "w": 38,
+   "h": 38
+  },
+  {
+   "tag": "aside",
+   "label": "Settings sections",
+   "x": 56,
+   "y": 44,
+   "w": 248,
+   "h": 596
+  },
+  {
+   "tag": "main",
+   "label": "content",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 596
+  },
+  {
+   "tag": "header",
+   "label": "connections",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 101
+  },
+  {
+   "tag": "h1",
+   "label": "Connections",
+   "x": 328,
+   "y": 62,
+   "w": 324,
+   "h": 27
+  },
+  {
+   "tag": "p",
+   "label": "subtitle",
+   "x": 328,
+   "y": 93,
+   "w": 324,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Import a config",
+   "x": 664,
+   "y": 80,
+   "w": 118,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add connection",
+   "x": 794,
+   "y": 80.075,
+   "w": 142,
+   "h": 32
+  },
+  {
+   "tag": "div",
+   "label": "list",
+   "x": 304,
+   "y": 146,
+   "w": 320,
+   "h": 494
+  },
+  {
+   "tag": "p",
+   "label": "MCP servers",
+   "x": 324,
+   "y": 164,
+   "w": 279,
+   "h": 14
+  },
+  {
+   "tag": "button",
+   "label": "connection squirrel-notes",
+   "x": 314,
+   "y": 184.5,
+   "w": 299,
+   "h": 34
+  },
+  {
+   "tag": "p",
+   "label": "footer",
+   "x": 324,
+   "y": 564,
+   "w": 279,
+   "h": 54
+  },
+  {
+   "tag": "section",
+   "label": "import",
+   "x": 624,
+   "y": 146,
+   "w": 336,
+   "h": 4492
+  },
+  {
+   "tag": "div",
+   "label": "import intro",
+   "x": 648,
+   "y": 166,
+   "w": 288,
+   "h": 482
+  },
+  {
+   "tag": "h2",
+   "label": "import",
+   "x": 648,
+   "y": 166,
+   "w": 288,
+   "h": 25
+  },
+  {
+   "tag": "div",
+   "label": "agents could have",
+   "x": 648,
+   "y": 199,
+   "w": 288,
+   "h": 57
+  },
+  {
+   "tag": "div",
+   "label": "import 0 Tasks",
+   "x": 648,
+   "y": 666,
+   "w": 288,
+   "h": 596
+  },
+  {
+   "tag": "div",
+   "label": "import 1 store",
+   "x": 648,
+   "y": 1280,
+   "w": 288,
+   "h": 557
+  },
+  {
+   "tag": "div",
+   "label": "import 2 search",
+   "x": 648,
+   "y": 1855,
+   "w": 288,
+   "h": 484
+  },
+  {
+   "tag": "div",
+   "label": "import 3 docs",
+   "x": 648,
+   "y": 2357,
+   "w": 288,
+   "h": 210
+  },
+  {
+   "tag": "div",
+   "label": "import 4 calendar",
+   "x": 648,
+   "y": 2585,
+   "w": 288,
+   "h": 784
+  },
+  {
+   "tag": "div",
+   "label": "import 5 calendar",
+   "x": 648,
+   "y": 3387,
+   "w": 288,
+   "h": 637
+  },
+  {
+   "tag": "div",
+   "label": "import 6 metrics",
+   "x": 648,
+   "y": 4042,
+   "w": 288,
+   "h": 117
+  },
+  {
+   "tag": "div",
+   "label": "import 7 weather",
+   "x": 648,
+   "y": 4177,
+   "w": 288,
+   "h": 190
+  },
+  {
+   "tag": "div",
+   "label": "import 8 o\\u{200B}dd",
+   "x": 648,
+   "y": 4385,
+   "w": 288,
+   "h": 124
+  },
+  {
+   "tag": "p",
+   "label": "chosen",
+   "x": 648,
+   "y": 4536,
+   "w": 288,
+   "h": 18
+  },
+  {
+   "tag": "p",
+   "label": "room for",
+   "x": 648,
+   "y": 4562,
+   "w": 288,
+   "h": 35
+  },
+  {
+   "tag": "button",
+   "label": "Add chosen",
+   "x": 648,
+   "y": 4605,
+   "w": 128,
+   "h": 33
+  }
+ ]
+}

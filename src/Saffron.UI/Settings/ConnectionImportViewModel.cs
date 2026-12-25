@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Common;
@@ -17,10 +18,13 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
     public const int RowsShown = 50;
     private const int RowsAtOnce = 5;
 
+    /// <summary>And fewer servers when they have long commands: the window stands still while it draws, whoever's lines they are.</summary>
+    public const int LinesShown = 500;
+
     private readonly ConnectionsViewModel _page;
     private readonly ConnectionImport _import;
     private readonly Once _add = new();
-    private int _most = RowsShown;
+    private int _most;
     private int _revision;
     private bool _hasLeft;
 
@@ -28,6 +32,7 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
     {
         (_page, _import) = (page, import);
         page.PropertyChanged += OnPageChanged;
+        _most = Next();
         DrawMore();
     }
 
@@ -50,7 +55,7 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
 
     public bool HasMore => _import.Rows.Count > _most;
 
-    public string MoreText => ConnectionSentences.ShowMoreServers(Math.Min(_import.Rows.Count - Count, RowsShown));
+    public string MoreText => ConnectionSentences.ShowMoreServers(Next());
 
     private ConnectionImportRow[] Chosen => [.. Rows.Where(row => row.IsChosen)];
 
@@ -96,11 +101,22 @@ public sealed partial class ConnectionImportViewModel : ObservableObject
     [RelayCommand]
     private void ShowMore()
     {
-        _most += RowsShown;
+        _most += Next();
         DrawMore();
         OnPropertyChanged(nameof(HasMore));
         OnPropertyChanged(nameof(MoreText));
     }
+
+    /// <summary>How many servers the next press draws, or the opening: at least one, while there are any.</summary>
+    private int Next()
+    {
+        int lines = 0;
+        return _import.Rows.Skip(_most).Take(RowsShown).TakeWhile((row, at) => (lines += ConnectionImportRow.LinesAtFirst(row)) <= LinesShown || at == 0).Count();
+    }
+
+    /// <summary>Which on the list <paramref name="row"/> is, from 1, when it shares its name; null when the name alone tells it from the others.</summary>
+    internal int? PlaceOfNamesake(ImportRow row) =>
+        _import.Rows.Any(other => other.Row != row.Row && other.Name == row.Name) ? _import.Rows.TakeWhile(other => other.Row != row.Row).Count() + 1 : null;
 
     /// <summary>The next servers now, and the rest a few at a time with the window drawn in between.</summary>
     private void DrawMore()
@@ -237,6 +253,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
     internal ConnectionImportRow(ConnectionImportViewModel list, ImportRow row)
     {
         (_list, _row) = (list, row);
+        SaidAs = list.PlaceOfNamesake(row) is { } place ? $"{row.Name}, number {place.ToString(CultureInfo.InvariantCulture)} on the list" : row.Name;
         Id = row.Id;
         MarksOf(row.AsWritten, ImportFormKind.AsWritten);
         if (row.AsWebServer is { } web)
@@ -255,7 +272,11 @@ public sealed partial class ConnectionImportRow : ObservableObject
     /// <summary>As the file calls it.</summary>
     public string Name => _row.Name;
 
-    public string DesignId => $"div:import {Name}";
+    /// <summary>What the names of its controls call it for a screen reader: with its place on the list when another server there has the same name.</summary>
+    internal string SaidAs { get; }
+
+    /// <summary>With its place, as two servers of one file can have the same name.</summary>
+    public string DesignId => $"div:import {Row} {Name}";
 
     /// <summary>What it is to be called here.</summary>
     [ObservableProperty]
@@ -263,14 +284,14 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     internal string Called => Id.AsSpan().Trim().IsEmpty ? Name : Id.Trim();
 
-    public string IdFieldName => $"{ConnectionSentences.IdHere}: {Name}";
+    public string IdFieldName => $"{ConnectionSentences.IdHere}: {SaidAs}";
 
     /// <summary>What it runs or reaches, in one form or both, with every text of the file on a line of its own.</summary>
     public ObservableCollection<QuestionLine> Lines { get; } = [];
 
     public bool HasMore => _all.Count > _most;
 
-    public string RestName => $"{ConnectionSentences.ShowRest}: {Name}";
+    public string RestName => $"{ConnectionSentences.ShowRest}: {SaidAs}";
 
     /// <summary>What looks like a key in the form that would be added.</summary>
     public ObservableCollection<ConnectionImportMark> Marks { get; } = [];
@@ -286,9 +307,9 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     public bool IsAsCommand => !IsAsWebServer;
 
-    public string CommandFormName => $"{ConnectionSentences.AsCommand}: {Name}" + (IsAsCommand ? ConnectionSentences.Selected : string.Empty);
+    public string CommandFormName => $"{ConnectionSentences.AsCommand}: {SaidAs}" + (IsAsCommand ? ConnectionSentences.Selected : string.Empty);
 
-    public string WebFormName => $"{ConnectionSentences.AsWebServer}: {Name}" + (IsAsWebServer ? ConnectionSentences.Selected : string.Empty);
+    public string WebFormName => $"{ConnectionSentences.AsWebServer}: {SaidAs}" + (IsAsWebServer ? ConnectionSentences.Selected : string.Empty);
 
     private ImportFormKind Kind => IsAsWebServer ? ImportFormKind.AsWebServer : ImportFormKind.AsWritten;
 
@@ -307,7 +328,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(ChooseName))]
     public partial bool IsChosen { get; private set; }
 
-    public string ChooseName => $"{ConnectionSentences.AddThis} {Name}, {(IsChosen ? "on" : "off")}";
+    public string ChooseName => $"{ConnectionSentences.AddThis} {SaidAs}, {(IsChosen ? "on" : "off")}";
 
     /// <summary>A key is in it that hasn't been moved, so it goes into the user's file unless this one isn't added.</summary>
     public bool OffersAsItIs => Marks.Any(mark => !mark.IsMoved);
@@ -319,7 +340,7 @@ public sealed partial class ConnectionImportRow : ObservableObject
 
     public string AsItIsText => IsAsWebServer || _row.AsWritten.Address is not null ? ConnectionSentences.AddressAsItIs : ConnectionSentences.CommandAsItIs;
 
-    public string AsItIsName => $"{ConnectionSentences.AddAsItIs}: {Name}, {(IsAsItIs ? "on" : "off")}";
+    public string AsItIsName => $"{ConnectionSentences.AddAsItIs}: {SaidAs}, {(IsAsItIs ? "on" : "off")}";
 
     internal bool HasUndecided => OffersAsItIs && !IsAsItIs;
 
@@ -463,6 +484,13 @@ public sealed partial class ConnectionImportRow : ObservableObject
         }
 
         return count;
+    }
+
+    /// <summary>About how many lines <paramref name="row"/> has before the user asks for the rest.</summary>
+    internal static int LinesAtFirst(ImportRow row)
+    {
+        static int Of(ImportForm? form) => form is null ? 0 : form.Command.Count + form.Values.Count + 1;
+        return Math.Min(LinesShown, Of(row.AsWritten) + Of(row.AsWebServer));
     }
 
     private void DrawMore()
@@ -635,7 +663,7 @@ public sealed partial class ConnectionImportMark : ObservableObject
     private string Place => (_key?.Name is not string name ? Mark : _isOneOfMany ? $"{name}, {Mark}" : name)
         + (_form == ImportFormKind.AsWebServer && _row.HasTwoForms ? $", {ConnectionSentences.AsWebServer.ToLowerInvariant()}," : string.Empty);
 
-    public string ShowName => $"{(IsShown ? "Hide what is shown" : "Show what is hidden")} in {Place} of {_row.Name}";
+    public string ShowName => $"{(IsShown ? "Hide what is shown" : "Show what is hidden")} in {Place} of {_row.SaidAs}";
 
     /// <summary>It can go to the keychain, under its name (AC-28). Offered before the other way.</summary>
     public bool CanMove => _key is { CanMove: true };
@@ -644,7 +672,7 @@ public sealed partial class ConnectionImportMark : ObservableObject
     [NotifyPropertyChangedFor(nameof(MoveName))]
     public partial bool IsMoved { get; private set; }
 
-    public string MoveName => $"{ConnectionSentences.KeepInKeychain}: {Place} of {_row.Name}, {(IsMoved ? "on" : "off")}";
+    public string MoveName => $"{ConnectionSentences.KeepInKeychain}: {Place} of {_row.SaidAs}, {(IsMoved ? "on" : "off")}";
 
     /// <summary>What stays in the command without it.</summary>
     public string Note => _key?.OptionBefore is string option ? ConnectionSentences.OptionStays(option) : string.Empty;
