@@ -29,9 +29,6 @@ internal sealed record Listing(IReadOnlyList<ReadTool> Tools, int LeftOut, bool 
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "EndAsync frees the process and its streams; _slots and _stopping hold nothing to free, and a call still letting go of one would throw if it were disposed.")]
 internal sealed partial class ServerRun
 {
-    private const string ListMethod = "tools/list";
-    private const string CallMethod = "tools/call";
-
     private readonly ConnectionHost _host;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly ILogger _logger;
@@ -335,7 +332,7 @@ internal sealed partial class ServerRun
                 }
             }
 
-            JsonElement result = await AskAsync(CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, cancellationToken).ConfigureAwait(false);
+            JsonElement result = await AskAsync(ServerTransport.CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, cancellationToken).ConfigureAwait(false);
             return ServerMessages.Answer(result) is ConnectionAnswer answer ? answer : new ConnectionCallFailed(ConnectionCodes.ServerError);
         }
         finally
@@ -394,7 +391,7 @@ internal sealed partial class ServerRun
                 parameters["cursor"] = cursor;
             }
 
-            JsonElement result = await AskAsync(ListMethod, parameters, cancellationToken).ConfigureAwait(false);
+            JsonElement result = await AskAsync(ServerTransport.ListMethod, parameters, cancellationToken).ConfigureAwait(false);
             bytes += JsonMarshal.GetRawUtf8Value(result).Length;
             if (ServerMessages.Page(result, ConnectionLimits.Tools - tools.Count, _definedBy) is not ToolPage read)
             {
@@ -419,11 +416,22 @@ internal sealed partial class ServerRun
         return new Listing(tools, leftOut, true, null);
     }
 
-    /// <summary>One request and its result, as JSON. The library sends the server a cancel when <paramref name="cancellationToken"/> is cancelled.</summary>
+    /// <summary>
+    /// One request and its result, as JSON. It is sent once: when its answer asks for more, or the library would send it again, this throws
+    /// <see cref="AskedForMoreException"/>. The library sends the server a cancel when <paramref name="cancellationToken"/> is cancelled.
+    /// </summary>
     private async Task<JsonElement> AskAsync(string method, JsonObject parameters, CancellationToken cancellationToken)
     {
-        JsonRpcResponse response = await _client!.SendRequestAsync(new JsonRpcRequest { Method = method, Params = parameters }, cancellationToken).ConfigureAwait(false);
-        return ServerMessages.Element(response.Result);
+        using ServerTransport.OneRequest once = _transport!.Expect();
+        try
+        {
+            JsonRpcResponse response = await _client!.SendRequestAsync(new JsonRpcRequest { Id = once.Id, Method = method, Params = parameters }, cancellationToken).ConfigureAwait(false);
+            return ServerMessages.Element(response.Result);
+        }
+        catch (Exception failure) when (once.WasAskedForMore || failure is ServerTransport.NotExpectedException)
+        {
+            throw new AskedForMoreException();
+        }
     }
 
     /// <summary>What went wrong, as one of Saffron's codes. An exception's text can hold what the server sent: it goes nowhere, and its type to the log.</summary>
@@ -435,6 +443,11 @@ internal sealed partial class ServerRun
         if (PassedLimit() is string passed)
         {
             return passed;
+        }
+
+        if (failure is AskedForMoreException)
+        {
+            return ConnectionCodes.AsksForMore;
         }
 
         if (failure is McpProtocolException { ErrorCode: McpErrorCode.InvalidParams })

@@ -171,6 +171,10 @@ nothing of grants or switches; those are in `ConnectionsStore.ReadAsync`. The an
 - *The library, 2.5.0*, read at the commit its assembly names: it connects a transport once for each client, also when it falls back to the
   older handshake, and writes one reply to each request. When a reply can't be written it tries a second, so `ServerTransport` makes
   room only for one that was written. `ServerTransportTests` holds this against the package.
+- *A request is sent once* (2026-12-25). The library sends the same request again, up to ten times, when a result asks for more
+  (`resultType: "input_required"`). `ServerTransport` writes a `tools/call` or a `tools/list` only when `ServerRun` expects it, once, under
+  the number it was given, and gives the library an error in place of such a result. The call ends with `asks_for_more`: it was sent and
+  not answered, so the tool's next call in that thread asks (AC-18). A listing that asks for more has that code too.
 
 **Refuse programs, ask about folders** (owner, 2026-12-23; ADR 0083, amendment 1; confirmed the same day, once told what an agent could do
 through such a folder: "Yes, when I approve"):

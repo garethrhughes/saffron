@@ -86,6 +86,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **One approved call to an MCP server is sent once.** If the server asks for more instead of answering, the call now ends there. Its row and the agent are told it may have taken effect, and the tool's next call in that thread asks you first.
 - **A reply no longer goes missing until you reopen the thread.** After a tool call, an agent's message whose text came all at once, not bit by bit, was kept but not shown. It now appears at once.
 - **A panel closed by key gives the keyboard back.** On Linux, a thread's right panel that you opened by its key from Pause, Changes or ⋯ and closed from inside sent the keyboard to the message box. It now goes back to that button.
 - **Saffron no longer closes when it can't watch your connections file.** If the system's limit on watched files was used up, or `.saffron` couldn't be read, the whole app ended. Saffron now goes on, tries again every 30 seconds, and reads the file itself at each turn and call.

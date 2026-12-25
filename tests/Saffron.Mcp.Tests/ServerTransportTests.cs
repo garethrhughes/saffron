@@ -114,6 +114,36 @@ public sealed class ServerTransportTests
         input.Closed.ShouldBeTrue();
     }
 
+    /// <summary>What is written is Saffron's to say, not the library's: a call or a listing goes once for each time it was asked for, and is refused before it is written.</summary>
+    [Theory]
+    [InlineData("tools/call")]
+    [InlineData("tools/list")]
+    public async Task A_call_or_listing_is_written_once_and_only_when_expected(string method)
+    {
+        using MemoryStream input = new();
+        ServerTransport transport = new(input, Stream.Null, _time, _ => { });
+        Task SendAsync(RequestId id) => transport.SendMessageAsync(new JsonRpcRequest { Id = id, Method = method }, Token);
+
+        await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(new RequestId(1)));
+        input.Length.ShouldBe(0);
+
+        using ServerTransport.OneRequest other = transport.Expect();
+        using (ServerTransport.OneRequest once = transport.Expect())
+        {
+            await SendAsync(once.Id);
+            long written = input.Length;
+            await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(once.Id));
+            await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(new RequestId(2)));
+            input.Length.ShouldBe(written);
+        }
+
+        await SendAsync(other.Id);
+        ServerTransport.OneRequest over = transport.Expect();
+        over.Dispose();
+        await Should.ThrowAsync<ServerTransport.NotExpectedException>(() => SendAsync(over.Id));
+        Encoding.UTF8.GetString(input.ToArray()).Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(2);
+    }
+
     [Fact]
     public async Task A_cancel_ends_the_wait_for_a_turn_to_write_and_nothing_of_it_is_written()
     {

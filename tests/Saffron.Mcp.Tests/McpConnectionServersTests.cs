@@ -250,7 +250,7 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
 
         asked.RootElement.EnumerateObject().Select(answer => (answer.Name, answer.Value.GetProperty("code").GetInt32())).ShouldBe(
             [("sampling/createMessage", -32601), ("elicitation/create", -32601), ("roots/list", -32601)]);
-        (await _fixture.CallAsync("input-required")).ShouldBeOfType<ConnectionCallFailed>().Code.ShouldBe(ConnectionCodes.ServerError);
+        (await _fixture.CallAsync("input-required")).ShouldBeOfType<ConnectionCallFailed>().Code.ShouldBe(ConnectionCodes.AsksForMore);
         string first = (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Single(line => line.Contains("\"initialize\"", StringComparison.Ordinal));
         using JsonDocument initialize = JsonDocument.Parse(first);
         initialize.RootElement.GetProperty("params").GetProperty("capabilities").EnumerateObject().ShouldBeEmpty();
@@ -1279,6 +1279,37 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         ]);
         _fixture.Marks.There.ShouldBeEmpty();
     }
+
+    /// <summary>One approved call is sent once (ADR 0083). The library by itself asks again when a result wants more, up to ten times.</summary>
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, true, 1)]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 1000)]
+    [InlineData(true, true, 1000)]
+    public async Task A_call_whose_answer_asks_for_more_is_sent_once(bool state, bool requests, int times)
+    {
+        await _fixture.StartAsync();
+
+        ConnectionCallResult result = await _fixture.CallAsync("more", JsonSerializer.Serialize(new { state, requests, times }));
+
+        // The server reads line by line, so what was sent before this is in the file by now.
+        (await _fixture.AnswerAsync("echo", """{"text":"after"}""")).ShouldBe("""{"text": "after"}""");
+        (await SentAsync("tools/call", "\"more\"")).ShouldBe(1);
+        result.ShouldBe(new ConnectionCallFailed(ConnectionCodes.AsksForMore));
+    }
+
+    [Fact]
+    public async Task A_listing_whose_answer_asks_for_more_is_asked_for_once()
+    {
+        ConnectionOffer offer = await _fixture.StartAsync("list-more");
+
+        (await SentAsync("tools/list")).ShouldBe(1);
+        (offer.Problem, offer.Tools.Count).ShouldBe((ConnectionCodes.AsksForMore, 0));
+    }
+
+    private async Task<int> SentAsync(string method, string with = "") =>
+        (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Count(line => line.Contains($"\"{method}\"", StringComparison.Ordinal) && line.Contains(with, StringComparison.Ordinal));
 
     [Fact]
     public async Task An_error_of_the_servers_is_a_code_and_never_its_text()

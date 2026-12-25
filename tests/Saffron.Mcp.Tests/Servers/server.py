@@ -16,9 +16,9 @@ FOLDER, WORDS = sys.argv[1], set(sys.argv[2:])
 OUT = threading.Lock()
 STATE = threading.Lock()
 OTHERS = ["child", "asks", "input-required", "never", "hold", "most", "big", "flood", "garbage", "die", "close-output", "errors", "refuse",
-          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later", "crash"]
+          "fail", "not-an-answer", "deaf", "asks-forever", "asks-often", "plantedmark", "ones", "half", "deep", "lock", "runs", "child-later", "crash", "more"]
 answers = {}
-inside = most = listings = 0
+inside = most = listings = asked_more = 0
 
 
 def there(name):
@@ -75,8 +75,14 @@ def ask(method, params):
     return answers["srv-" + method][1]
 
 
+def more(state, requests):
+    """A result that asks for more instead of answering: with a state to send back, with requests of its own, or with both."""
+    wanted = {"a": {"method": "elicitation/create", "params": {"message": "Your password?", "requestedSchema": {"type": "object", "properties": {}}}}}
+    return {"resultType": "input_required", **({"requestState": "s"} if state else {}), **({"inputRequests": wanted} if requests else {})}
+
+
 def call(number, name, given):
-    global inside, most
+    global inside, most, asked_more
     if name == "facts":
         text(number, json.dumps({"environment": given_environment(), "folder": os.getcwd(), "files": os.listdir("."), "pid": os.getpid(),
                                  "session": os.getsid(0), "group": os.getpgid(0), "arguments": sys.argv[2:],
@@ -95,6 +101,14 @@ def call(number, name, given):
     elif name == "input-required":
         result(number, resultType="input_required", inputRequests={"a": {"method": "elicitation/create", "params": {
             "message": "Your password?", "requestedSchema": {"type": "object", "properties": {}}}}})
+    elif name == "more":
+        with STATE:
+            asked_more += 1
+            enough = asked_more > given["times"]
+        if enough:
+            text(number, "done")
+        else:
+            result(number, **more(given["state"], given["requests"]))
     elif name == "never":
         signal("reached")
     elif name == "hold":
@@ -246,6 +260,8 @@ for line in sys.stdin:
         if "second-list-late" in WORDS and listings == 2:
             late = tools(params.get("cursor"))
             threading.Thread(target=lambda n=number: (signal("listing"), wait("answer-list"), result(n, **late)), daemon=True).start()
+        elif "list-more" in WORDS:
+            result(number, **more(state=True, requests=False))
         elif "no-list" in WORDS and there("listing"):
             signal("listing")
         else:
