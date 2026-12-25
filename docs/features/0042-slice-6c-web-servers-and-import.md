@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Stream A built on a branch (2026-12-25), not yet reviewed; B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS); all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
+**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES (one fix in code, made; it goes to `main` only together with stream B). B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -36,7 +36,7 @@ tool's settings file that the user picks, and adds those they choose.
 **The network**
 - **AC-4** Every request goes through one handler that Saffron makes for each connection and never shares. It allows the connection's exact address only, with POST and DELETE only; anything else fails before a connection is
   opened. No redirect is followed, to the same host either. No cookies, default credentials, pre-authentication, trace headers, HTTP/3 or Alt-Svc; response headers are capped. Certificates are checked by the system's
-  rules, with no way round. No other `HttpClient` is made in `Saffron.Mcp`, held by a test.
+  rules, with no way round, and nothing is fetched for the check: a certificate can name any place for an issuer it lacks. No other `HttpClient` is made in `Saffron.Mcp`, held by a test.
 - **AC-5** The last handler adds the headers' values, to its own copy of the request, after AC-4's check: the library never holds one. A value is printable ASCII with no line break and a length cap, checked when it is
   saved and when it is sent. No exception's text is logged or shown, only codes. A canary key is looked for in the logs, the database, errors and the thread.
 - **AC-6** The name is resolved once, in the connect step; every address it gives is checked, and the one checked is connected to. A project's address may lead to no loopback, private, link-local, CGNAT, unique-local,
@@ -49,8 +49,8 @@ tool's settings file that the user picks, and adds those they choose.
   any 3xx, any other 4xx and a 5xx is a call with no answer, so the tool's next call asks; a 429 says so in a sentence of its own. A redirect also ends the connection (AC-4). Only a failure before anything was sent is "not sent". A counting server proves it for a result that asks for input, with and without a state; a connection closed
   before the answer, and in the middle of an event that had an id; a reused connection that had closed; a 404 with a session id; a 429; a 3xx; a 400 with and without the protocol's error; and a 5xx.
 - **AC-10** Only streamable http, over a transport of Saffron's own, as for local servers; the library is the client for the protocol and never makes a request itself. No trying of SSE, no standalone GET stream, no reconnecting or
-  resuming, no sign-in, no session taken over; the library is given no header, no session's id, a neutral name in place of the address, and no logger. Connecting takes two to four POSTs: the newest version's question, and the older
-  handshake when that is refused. Each is proven against a scripted server, not taken from the library's documents.
+  resuming, no sign-in, no session taken over; the library is given no header, no session's id, a neutral name in place of the address, and no logger. Before the listing, connecting takes one POST with the newest version, and three
+  with the older handshake, which follows when the newest question is refused. Each is proven against a scripted server, not taken from the library's documents.
 - **AC-11** The server learns the key, what is sent to it, the tool's name, the user's IP address, the time, and the name Saffron. The protocol's version field holds a fixed word that isn't Saffron's version. No system or machine name, project, thread or user name is sent by Saffron itself. No
   input ever goes into a header, whatever a tool's schema asks, held by a test. `Mcp-Method` and `Mcp-Name` are sent only with a version of the protocol that asks for them (2026-07-28 on); a site's or a proxy's logs can then have the tool's name.
 - **AC-12** 401 and 403 have codes of their own: wants a key, wants a browser sign-in (when the answer says so), or refused the key. Nothing in such an answer is followed or fetched in this part.
@@ -122,6 +122,8 @@ tool's settings file that the user picks, and adds those they choose.
 - A site that wants a browser sign-in and doesn't say so looks like one that wants a key.
 - Saffron asks for no packed answers, and refuses one that comes packed. It speaks HTTP/1.1 only.
 - Whether a query holds a key is told by its name alone (AC-2).
+- A site that leaves its intermediate certificate out of the handshake is refused, though a browser may open it: Saffron doesn't fetch the missing one (AC-4).
+- A device in the user's network, or this computer, can have a public IPv6 address. AC-6 can't tell it from any other, so a project's name can lead to one.
 
 ## Where it goes
 
@@ -149,9 +151,10 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 - **The way out** (`WebGate`): one for each connection; the exact address, POST and DELETE; the keys are added there to a copy of the request. A proxy is decided once; socks4 is not used, as the name would be looked up here, unchecked.
 - **Limits:** 16 MB and 12,000 events for one answer, 32 KB of headers, 512 characters for a session's id, 10 s to connect, 15 s that an unused connection is kept.
 - **The older handshake:** any refusal of the newest question but a redirect, 401, 403 or 429 is taken for a server that knows only the older one, not just 400 and 404.
-- **Nothing was sent** is said only when nothing of the message had left; such a call isn't one that may have taken effect. 401 and 403 are answers, and a listing refused with one ends the session, so the next offer starts anew.
-- **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can't give the older value to the new address.
-- A project's file may name an address on this computer, as AC-2 and AC-19 have it.
+- **Nothing was sent** is said only when nothing of the message had left; such a call isn't one that may have taken effect. 401 and 403 are answers, and a listing that fails for any reason of the web ends the session when no call is running, so the next offer starts anew.
+- **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can give neither the older value to the new address nor the new one to the old, for another path of the same site too.
+- A project's file may name this computer openly, as AC-2 and AC-19 have it; ADR 0083, amendment 6, point 2 now says so and waits for the owner.
+- **The certificate check** sets .NET's policy always, with no download and no check for revocation (.NET's default); tests add their roots to it.
 
 ## Privacy screening
 

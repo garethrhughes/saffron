@@ -136,11 +136,12 @@ Asked after the security review of 6b's stream C, before any page could accept a
 
 ## Amendment 6 (on record, 2026-12-25): how 6c applies the points above
 
-Decided under [0042](0042-what-comes-to-the-owner.md) while planning [feature 0042](../features/0042-slice-6c-web-servers-and-import.md), after infosec's review of the design. Each is the stricter reading.
+Decided under [0042](0042-what-comes-to-the-owner.md) while planning [feature 0042](../features/0042-slice-6c-web-servers-and-import.md), after infosec's review of the design. Each is the stricter reading, but for point 2, which the owner decides.
 
 1. **No key is sent over http,** to this computer either: another program could be listening on the port. Allowing it would be a security exception for the owner.
-2. **A project's file can't lead to a server inside the user's private network or on this computer by a name or an address.** The user can add one inside their network to their own file. With a proxy,
-   which looks the name up itself, this holds only for an address typed as an IP.
+2. **Waiting for the owner, with R-097** (looser than it was first written here, 2026-12-25; infosec's text): **a project's file can't lead into the user's private network, by a name or an address, nor to this computer by a name that hides it.**
+   It may name this computer openly (`localhost`, 127.0.0.0/8, `::1`); the question then says that whatever listens on that port gets the calls. With a proxy this holds only for an address typed as an IP.
+   A public IPv6 address of a device in the user's network can't be told apart. The user can add a server inside their network to their own file.
 3. **A key belongs to the scheme, host and port it was entered for** (point 6), and the engine holds that, not the page.
 4. **Only the exact address is contacted.** Redirects and the older SSE transport are refused, and so is an address with a password, or with a query name that
    looks like a key's. A key in the path isn't recognised.
