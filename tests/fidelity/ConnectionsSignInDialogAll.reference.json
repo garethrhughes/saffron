@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInDialogAll (no frame)",
- "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-387, provisional).",
+ "title": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, provisional).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -371,23 +371,23 @@
    "tag": "div",
    "label": "dialog",
    "x": 420,
-   "y": 119.62,
+   "y": 92.12,
    "w": 600,
-   "h": 660
+   "h": 715
   },
   {
    "tag": "div",
    "label": "dialog details",
    "x": 441,
-   "y": 285.38,
+   "y": 257.88,
    "w": 558,
-   "h": 427
+   "h": 462
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
    "x": 637,
-   "y": 728.38,
+   "y": 755.88,
    "w": 69,
    "h": 33
   },
@@ -395,7 +395,7 @@
    "tag": "button",
    "label": "dialog Use my own client id",
    "x": 714,
-   "y": 728.38,
+   "y": 755.88,
    "w": 151,
    "h": 33
   },
@@ -403,7 +403,7 @@
    "tag": "button",
    "label": "dialog Open in browser",
    "x": 873,
-   "y": 728.38,
+   "y": 755.88,
    "w": 126,
    "h": 33
   }

@@ -954,6 +954,7 @@ def scenario_sign_in():
     check("Escape ends the sign-in", wait_for(lambda: says("docs, Sign in needed") and not says("will be able to act as you")), names())
     settles_on(sign_in, "focus is back on Sign in")
 
+    time.sleep(0.6)  # longer than the page refuses a press after its buttons changed
     xinput.key("Return")
     settles_on("Cancel", "it asks again")
     time.sleep(0.6)  # longer than the dialog refuses a press that was on its way
@@ -1007,8 +1008,9 @@ def scenario_sign_in_twice():
     check("the server is asked", wait_for(lambda: cancel in names()), names())
     second = box_of(cancel)
     settles_on(cancel, "Cancel has the keyboard")
+    time.sleep(0.6)
     xinput.key("Return")
-    check("a key cancels at once", wait_for(lambda: sign_in in names()), names())
+    check("a key cancels", wait_for(lambda: sign_in in names()), names())
     at = both_at(first, second)
     check("Cancel comes where Sign in was", at is not None, (first.y, second.y))
     if at is None:

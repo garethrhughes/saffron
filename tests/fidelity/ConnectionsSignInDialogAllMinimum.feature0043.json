@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInDialogAllMinimum",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-387, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the same for a project's connection, with all it can have to say. (DQ-378 to DQ-388, provisional).",
  "elements": [
   {
    "id": "header:top-bar"

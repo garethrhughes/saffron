@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSignInAgainMinimum",
- "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-387, provisional).",
+ "note": "Feature 0043, slice 6d. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: the access is no good any more, and something is left of two connections that are gone. (DQ-378 to DQ-388, provisional).",
  "elements": [
   {
    "id": "header:top-bar"
