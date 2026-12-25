@@ -102,6 +102,24 @@ public sealed class SignInDialogViewTests
         Labels().ShouldContain(label => IsIn(label, area) && TextOf(label) == called);
     }
 
+    /// <summary>An address is the service's own text: under a label of Saffron's, from its host to its end, and in no sentence.</summary>
+    [Fact]
+    public void Both_addresses_are_drawn_whole_each_under_its_label()
+    {
+        ConnectionSignInQuestion question = Fixtures.LongestSignInQuestion;
+        _ = Show(question, isUsers: false);
+
+        ScrollView area = _host.AddressArea.ShouldNotBeNull();
+        foreach ((string label, string address) in ((string, string)[])[(SignInSentences.LastTimeLabel, question.LastServiceAddress!), (SignInSentences.ThisTimeLabel, question.ServiceAddress)])
+        {
+            Label drawn = Labels().Single(one => TextOf(one).Contains(address, StringComparison.Ordinal));
+            TextOf(drawn).ShouldBe(address);
+            (drawn.LineBreakMode, drawn.TextType, drawn.MaxLines).ShouldBe((LineBreakMode.CharacterWrap, TextType.Text, -1));
+            IsIn(drawn, area).ShouldBeTrue();
+            TextOf(((Layout)drawn.Parent).Children.OfType<Label>().First()).ShouldBe(label);
+        }
+    }
+
     [Fact]
     public void Every_scope_is_drawn_whole_as_a_literal_and_never_as_markup()
     {
