@@ -167,13 +167,14 @@ public sealed class InMemorySecretStore : ISecretStore
         }
     }
 
+    /// <summary>As the Linux keychain does, a locked one that has no such item says that it is gone: it knows what it has, and not what is in it.</summary>
     public Task<SecretStoreProblem> DeleteAsync(SecretKey key, SecretPrompt prompt, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             if (Unavailable(prompt) is SecretStoreProblem problem)
             {
-                return Task.FromResult(problem);
+                return Task.FromResult(problem == SecretStoreProblem.Locked && !_items.ContainsKey(key) ? SecretStoreProblem.None : problem);
             }
 
             _items.Remove(key);

@@ -326,6 +326,162 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         _engine.InKeychain().ShouldBeNull();
     }
 
+    /// <summary>
+    /// The user signed out of it, and the locked keychain has it still. Another sign-in that ends with the keychain locked leaves it there, so it stays on the list, and
+    /// Sign out or Remove can delete it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task After_a_Cancel_what_the_user_signed_out_of_before_is_on_the_list_still(bool removes)
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.ValueNotDeleted);
+        await ReachKeychainAsync(isStored: false, hears: true);
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+
+        (await _engine.Page.SignIn.CancelAsync(Notes, Token).WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(ConnectionChange.Done);
+
+        await IsLeftUntilDeletedAsync(removes);
+    }
+
+    /// <summary>The keychain has the new one though it said that it failed, and is locked by the time it is to be deleted.</summary>
+    [Fact]
+    public async Task What_a_keychain_that_failed_has_and_wont_give_up_is_on_the_list()
+    {
+        await _engine.AskedAsync();
+        _engine.Keychain.AnswerSet = _ =>
+        {
+            _engine.Keychain.AnswerSet = null;
+            _engine.Keychain.Problem = SecretStoreProblem.Locked;
+            return (SecretStoreProblem.Failed, true);
+        };
+
+        (await _engine.SignInAsync()).ProblemCode.ShouldBe(SignInCodes.NotKept);
+
+        _engine.Kept.All.ShouldHaveSingleItem().LastIssuer.ShouldBeNull("the user never was signed in to it");
+        await IsLeftUntilDeletedAsync(removes: false);
+    }
+
+    private async Task IsLeftUntilDeletedAsync(bool removes)
+    {
+        for (int run = 0; run < 2; run++)
+        {
+            _engine.InKeychain().ShouldNotBeNull().ShouldContain("access-1");
+            (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem().IsKept.ShouldBeTrue();
+            (await _engine.SentAsync()).ShouldBeNull();
+            await _engine.BeginAsync();
+        }
+
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        ConnectionChange change = removes ? await _engine.Page.Settings.RemoveAsync(await _engine.VersionAsync(), Notes, Token) : await _engine.Page.SignIn.SignOutAsync(Notes, Token);
+        change.IsDone.ShouldBeTrue();
+        _engine.InKeychain().ShouldBeNull();
+        (await _engine.StateAsync()).SignInsLeft.ShouldBeEmpty();
+    }
+
+    /// <summary>The earlier access was no good any more, so it isn't put to use again when nobody can say whether the keychain has it (AC-20).</summary>
+    [Fact]
+    public async Task After_a_Cancel_an_access_that_needed_another_sign_in_needs_it_still()
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync(), isForbidden: false, SignInFixture.Asks, Token);
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        await ReachKeychainAsync(isStored: true, hears: true);
+        _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Failed, false);
+
+        (await _engine.Page.SignIn.CancelAsync(Notes, Token).WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(ConnectionChange.Done);
+
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        (await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+    }
+
+    /// <summary>What the user signed out of doesn't count as signed in: the row of the new one is written before the keychain is asked, and without it nothing is kept.</summary>
+    [Fact]
+    public async Task With_a_database_that_takes_nothing_what_the_user_signed_out_of_isnt_replaced()
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        _engine.Keychain.Problem = SecretStoreProblem.Locked;
+        await _engine.Page.SignIn.SignOutAsync(Notes, Token);
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        _engine.Store.FailWrite = _ => true;
+
+        (await _engine.SignInAsync()).ProblemCode.ShouldBe(SignInCodes.NotSaved);
+
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("access-1");
+        (await _engine.StateAsync()).SignInsLeft.ShouldHaveSingleItem();
+    }
+
+    /// <summary>The keychain asks the user about one sign-in, for as long as they like. Meanwhile another connection's access is used for nothing once it is to go.</summary>
+    [Theory]
+    [InlineData("out", true, false)]
+    [InlineData("out", true, true)]
+    [InlineData("out", false, false)]
+    [InlineData("removed", true, false)]
+    [InlineData("removed", false, true)]
+    [InlineData("address", true, false)]
+    [InlineData("address", false, true)]
+    public async Task Nothing_uses_an_access_that_is_to_go_while_the_keychain_asks_about_another(string what, bool isHere, bool hasRunOut)
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        await _engine.AskedAsync(site);
+        (await _engine.SignInAsync(site)).State.ShouldBe(ConnectionSignInState.SignedIn);
+        await _engine.Kept.WorkedAsync(await _engine.DefinitionAsync(site), await _engine.SentAsync(site));
+        await _engine.WriteProjectAsync(SignInFixture.FileOf("https://other.test/mcp"));
+        IReadOnlyList<ConnectionDefinition> moved = (await _engine.ProjectFiles.ReadFileAsync(_engine.Project, Token)).Proposed.Connections;
+        await _engine.WriteProjectAsync(SignInFixture.FileOf());
+        if (!isHere)
+        {
+            await _engine.BeginAsync();
+        }
+
+        TaskCompletionSource on = await ReachKeychainAsync(isStored: false, hears: false, replaces: false);
+        _engine.Time.Advance(hasRunOut ? TimeSpan.FromHours(2) : TimeSpan.Zero);
+        ConnectionDefinition connection = await _engine.DefinitionAsync(site);
+
+        Task<SecretStoreProblem> goes = what switch
+        {
+            "out" => _engine.Kept.SignOutAsync(site, Token),
+            "removed" => _engine.Kept.AcceptedAsync(_engine.Project, []),
+            _ => _engine.Kept.AcceptedAsync(_engine.Project, moved),
+        };
+
+        goes.IsCompleted.ShouldBeFalse("the keychain asks about the other one");
+        (await _engine.Kept.ReadAsync(connection, SecretPrompt.Never, Token).WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        _engine.Kept.Here(connection).ShouldBeNull();
+        (await _engine.RowAsync(site)).State.ShouldBe(ConnectionSignInState.Needed);
+        _engine.Web.Steps.ShouldNotContain("renew");
+        on.SetResult();
+        (await goes.WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(SecretStoreProblem.None);
+        _engine.InKeychain(site).ShouldBeNull();
+        (await _engine.SentAsync(site)).ShouldBeNull();
+    }
+
+    /// <summary>Whoever pressed Sign out went before its turn came: nothing was deleted, so nothing is withheld.</summary>
+    [Fact]
+    public async Task A_Sign_out_that_is_given_up_before_its_turn_leaves_the_access_as_it_was()
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        await _engine.AskedAsync(site);
+        await _engine.SignInAsync(site);
+        TaskCompletionSource on = await ReachKeychainAsync(isStored: false, hears: false, replaces: false);
+        using CancellationTokenSource gone = new();
+        Task<SecretStoreProblem> goes = _engine.Kept.SignOutAsync(site, gone.Token);
+        (await _engine.SentAsync(site)).ShouldBeNull();
+
+        await gone.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => goes);
+        (await _engine.SentAsync(site)).ShouldNotBeNull();
+        (await _engine.RowAsync(site)).State.ShouldBe(ConnectionSignInState.SignedIn);
+        on.SetResult();
+        await EndedAsync();
+    }
+
     /// <summary>What was there before wasn't an access any more, as someone deleted it in the keychain, or one the user had signed out of.</summary>
     [Theory]
     [InlineData(true)]

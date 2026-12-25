@@ -445,6 +445,198 @@ public sealed class SignInsTests : IAsyncLifetime
         (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
     }
 
+    /// <summary>The keychain asks the user about another connection's sign-in until the returned one is completed: every other change waits for that.</summary>
+    private async Task<(TaskCompletionSource GoOn, Task Asks)> AskAboutAnotherAsync(ConnectionRef another, string address = SignInFixture.Address)
+    {
+        TaskCompletionSource there = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Keychain.Setting = (_, _) =>
+        {
+            there.TrySetResult();
+            return on.Task;
+        };
+        SignInEntry entry = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace(SignInFixture.Address, address, StringComparison.Ordinal).Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull();
+        Task asks = _engine.Kept.KeepAsync(another, entry, null, () => true, Token);
+        await there.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+        return (on, asks);
+    }
+
+    /// <summary>The database takes its time over what a refusal says: a request in between isn't given the refused access from the keychain, as one that worked before.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_access_that_was_refused_is_given_to_nobody_while_that_is_written_down(bool isTaken)
+    {
+        await SignedInAsync();
+        ConnectionToken token = (await _engine.SentAsync()).ShouldNotBeNull();
+        TaskCompletionSource writes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Store.HoldWrite = write =>
+        {
+            writes.TrySetResult();
+            return written.Task;
+        };
+        _engine.Store.FailWrite = _ => !isTaken;
+
+        Task<string> refused = RefusedAsync(token);
+        await Task.WhenAny(writes.Task, refused).WaitAsync(Engine.Testing.Patience.Limit, Token);
+        ConnectionTokenRead read = await _engine.Kept.ReadAsync(await _engine.DefinitionAsync(), SecretPrompt.Never, Token);
+        written.SetResult();
+
+        read.ShouldBe(new ConnectionTokenRead(null, ConnectionCodes.MustSignIn));
+        (await refused).ShouldBe(ConnectionCodes.MustSignIn);
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.Again);
+        _engine.Web.Steps.ShouldNotContain("renew");
+    }
+
+    /// <summary>AC-18: what is put back is as good as it was. One that never worked isn't renewed when it is refused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_access_that_is_used_again_after_a_Cancel_is_renewed_only_if_it_had_worked(bool isProven)
+    {
+        await SignedInAsync();
+        if (isProven)
+        {
+            await _engine.Kept.WorkedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync());
+        }
+
+        SignInEntry another = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull();
+        _engine.Keychain.Setting = (isStored, _) =>
+        {
+            // Cancelled as it was stored; what was there can't be put back.
+            _engine.Keychain.Setting = isStored ? null : _engine.Keychain.Setting;
+            _engine.Keychain.AnswerSet = isStored ? _ => (SecretStoreProblem.Failed, false) : null;
+            return isStored ? throw new OperationCanceledException() : Task.CompletedTask;
+        };
+        await Should.ThrowAsync<OperationCanceledException>(() => _engine.Kept.KeepAsync(Notes, another, null, () => false, Token));
+        ConnectionToken token = (await _engine.SentAsync()).ShouldNotBeNull();
+        token.Value.Reveal().ShouldBe("access-1");
+
+        (await RefusedAsync(token)).ShouldBe(isProven ? ConnectionCodes.AccessRenewed : ConnectionCodes.MustSignIn);
+    }
+
+    [Fact]
+    public async Task A_request_the_keychain_answers_after_the_press_on_Sign_out_gets_nothing_though_its_turn_hasnt_come()
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        await SignedInAsync();
+        await _engine.BeginAsync();
+        (TaskCompletionSource on, Task asks) = await AskAboutAnotherAsync(site);
+        Task<SecretStoreProblem>? goes = null;
+        _engine.Keychain.AfterRead = () =>
+        {
+            _engine.Keychain.AfterRead = null;
+            goes = _engine.Kept.SignOutAsync(Notes, Token);
+            return Task.CompletedTask;
+        };
+
+        (await _engine.SentAsync()).ShouldBeNull();
+
+        goes.ShouldNotBeNull().IsCompleted.ShouldBeFalse();
+        on.SetResult();
+        await asks;
+        (await goes).ShouldBe(SecretStoreProblem.None);
+    }
+
+    [Fact]
+    public async Task A_refusal_after_the_press_on_Sign_out_has_nothing_renewed_though_its_turn_hasnt_come()
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        ConnectionToken token = await ProvenAsync();
+        (TaskCompletionSource on, Task asks) = await AskAboutAnotherAsync(site);
+        Task<SecretStoreProblem> goes = _engine.Kept.SignOutAsync(Notes, Token);
+
+        try
+        {
+            (await RefusedAsync(token).WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(ConnectionCodes.MustSignIn);
+            _engine.Web.Steps.ShouldNotContain("renew");
+        }
+        finally
+        {
+            on.SetResult();
+        }
+
+        await asks;
+        (await goes).ShouldBe(SecretStoreProblem.None);
+    }
+
+    /// <summary>The renewal is kept, as the Sign out may yet be given up; whoever waited for it gets nothing.</summary>
+    [Fact]
+    public async Task A_renewal_that_ends_after_the_press_on_Sign_out_gives_nothing_though_its_turn_hasnt_come()
+    {
+        ConnectionRef site = await _engine.AddProjectAsync();
+        await ProvenAsync();
+        SignInEntry another = SignInEntry.Read(new SecretText(_engine.InKeychain()!)).ShouldNotBeNull();
+        _engine.Time.Advance(TimeSpan.FromHours(2));
+        TaskCompletionSource on = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<SecretStoreProblem>? asks = null;
+        Task<SecretStoreProblem>? goes = null;
+        _engine.Keychain.AfterSet = () =>
+        {
+            // Both wait for the renewal's turn to end, in this order, and the first then waits for the user.
+            _engine.Keychain.AfterSet = null;
+            _engine.Keychain.Setting = (_, _) => on.Task;
+            asks = _engine.Kept.KeepAsync(site, another, null, () => true, Token);
+            goes = _engine.Kept.SignOutAsync(Notes, Token);
+        };
+
+        (await _engine.SentAsync()).ShouldBeNull();
+
+        _engine.Web.Steps.ShouldContain("renew");
+        goes.ShouldNotBeNull().IsCompleted.ShouldBeFalse();
+        on.SetResult();
+        await asks.ShouldNotBeNull();
+        (await goes).ShouldBe(SecretStoreProblem.None);
+        _engine.InKeychain().ShouldBeNull();
+    }
+
+    /// <summary>The access to the address of before is to go, and the user signs in at the new one meanwhile: that one stays, and is withheld from nobody.</summary>
+    [Fact]
+    public async Task What_takes_the_place_of_an_access_to_another_address_isnt_withheld_with_it()
+    {
+        const string Other = "https://other.test/mcp";
+        await SignedInAsync();
+        await _engine.BeginAsync();
+        await _engine.WriteAsync(SignInFixture.FileOf(Other));
+        ConnectionDefinition now = await _engine.DefinitionAsync();
+        (TaskCompletionSource on, Task asks) = await AskAboutAnotherAsync(Notes, Other);
+        TaskCompletionSource isToGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Kept.Changed += () =>
+        {
+            if (_engine.Kept.StandingOf(now).Kept is { Owed: true })
+            {
+                isToGo.TrySetResult();
+            }
+        };
+        Task goes = _engine.Kept.ReviewAsync(Notes, Token);
+        bool? isUsable = null;
+        _engine.Kept.Changed += () =>
+        {
+            if (isUsable is null && _engine.Kept.All.Single() is { Address: Other, Needed: false })
+            {
+                isUsable = _engine.Kept.StandingOf(now).IsUsable;
+            }
+        };
+
+        try
+        {
+            // Whoever looks at the page once it is to go doesn't wait for it too.
+            await isToGo.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+            await _engine.Kept.ReviewAsync(Notes, Token).WaitAsync(Engine.Testing.Patience.Limit, Token);
+        }
+        finally
+        {
+            on.SetResult();
+        }
+
+        await asks;
+        await goes;
+
+        isUsable.ShouldBe(true);
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("another");
+    }
+
     /// <summary>The same for a request that waited for a renewal, or for the keychain, while another took its place.</summary>
     [Theory]
     [InlineData(true)]
