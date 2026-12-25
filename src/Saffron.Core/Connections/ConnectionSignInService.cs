@@ -70,9 +70,10 @@ internal sealed class ConnectionSignInService(SignInAttempts attempts, SignIns k
             return null;
         }
 
+        // The attempt first: what it kept is there before it is over, so no row says that it is over and that nothing came of it.
+        (ConnectionSignInAttempt? attempt, string? ended) = attempts.Of(connection);
         SignInStanding standing = kept.StandingOf(connection);
         KeptSignIn? now = standing.Kept?.Address == connection.Web.Address.Text ? standing.Kept : null;
-        (ConnectionSignInAttempt? attempt, string? ended) = attempts.Of(connection);
         ConnectionSignInState state = standing.IsUsable ? ConnectionSignInState.SignedIn
             : now is { HasEntry: true, Owed: false } ? ConnectionSignInState.Again
             : now is { Needed: true } || standing.Heard is not null ? ConnectionSignInState.Needed

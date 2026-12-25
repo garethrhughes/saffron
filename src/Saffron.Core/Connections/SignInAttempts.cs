@@ -120,7 +120,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
         attempt.Follower = parts.Files.Follow(() => LooseLook(attempt));
         attempt.Follower.Include([connection.ProjectId]);
-        Begin(attempt, () => ReadAsync(attempt));
+        Begin(attempt, () => ReadAsync(attempt), isWhole: false);
         return ConnectionChange.Done;
     }
 
@@ -146,7 +146,7 @@ internal sealed partial class SignInAttempts(SignInParts parts)
             attempt.Step = ConnectionSignInStep.Opening;
         }
 
-        Begin(attempt, () => SignInAsync(attempt, attempt.Found!, client));
+        Begin(attempt, () => SignInAsync(attempt, attempt.Found!, client), isWhole: true);
         return ConnectionChange.Done;
     }
 
@@ -207,50 +207,49 @@ internal sealed partial class SignInAttempts(SignInParts parts)
     // --- its course
 
     /// <summary>Has <paramref name="work"/> be what the sign-in does. An exception of it ends the sign-in, and so does its end once there is nothing more to ask.</summary>
-    private void Begin(Attempt attempt, Func<Task> work)
+    /// <param name="isWhole">The sign-in is over when <paramref name="work"/> is; without it, work that went well leaves it to the user's answer or <see cref="StopAsync"/>.</param>
+    private void Begin(Attempt attempt, Func<Task> work, bool isWhole)
     {
-        Task done = Task.Run(async () =>
-        {
-            string? code;
-            try
-            {
-                await work().ConfigureAwait(false);
-                code = null;
-            }
-            catch (SignInException refused)
-            {
-                code = refused.Code;
-            }
-            catch (OperationCanceledException)
-            {
-                code = SignInCodes.Cancelled;
-            }
-            catch (Exception failure)
-            {
-                // Its text can have anything in it.
-                Failed(parts.Logger, failure.GetType().Name);
-                code = ConnectionChanges.IsNotSaved(failure) ? SignInCodes.NotSaved : SignInCodes.NotReached;
-            }
-
-            bool isAsking;
-            lock (_gate)
-            {
-                isAsking = code is null && attempt is { Step: ConnectionSignInStep.Asking, Reason: null };
-            }
-
-            if (!isAsking)
-            {
-                Finish(attempt, code);
-            }
-
-            Changed?.Invoke();
-        });
         lock (_gate)
         {
-            attempt.Work = done;
+            // As one, so that work which is over at once and followed by the next doesn't take its place.
+            attempt.Work = Task.Run(async () =>
+            {
+                string? code = await CourseAsync(work).ConfigureAwait(false);
+                if (isWhole || code is not null)
+                {
+                    Finish(attempt, code);
+                }
+
+                Changed?.Invoke();
+            });
         }
 
         Changed?.Invoke();
+    }
+
+    /// <summary>Null when it went well.</summary>
+    private async Task<string?> CourseAsync(Func<Task> work)
+    {
+        try
+        {
+            await work().ConfigureAwait(false);
+            return null;
+        }
+        catch (SignInException refused)
+        {
+            return refused.Code;
+        }
+        catch (OperationCanceledException)
+        {
+            return SignInCodes.Cancelled;
+        }
+        catch (Exception failure)
+        {
+            // Its text can have anything in it.
+            Failed(parts.Logger, failure.GetType().Name);
+            return ConnectionChanges.IsNotSaved(failure) ? SignInCodes.NotSaved : SignInCodes.NotReached;
+        }
     }
 
     /// <param name="code">Null when the user is signed in.</param>
@@ -347,6 +346,8 @@ internal sealed partial class SignInAttempts(SignInParts parts)
             attempt.Found = found;
             attempt.Step = ConnectionSignInStep.Asking;
         }
+
+        Changed?.Invoke();
     }
 
     private async Task SignInAsync(Attempt attempt, SignInFound found, SignInClientId? own)

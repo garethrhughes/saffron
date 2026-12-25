@@ -86,6 +86,9 @@ internal sealed class ConnectionsPage
 
     private readonly SignInAttempts _attempts;
 
+    /// <summary>For a test, which can act in the moment something is told.</summary>
+    internal SignInAttempts Attempts => _attempts;
+
     /// <summary>Saffron closes: a sign-in under way ends, and its port with it.</summary>
     public Task EndSignInAsync() => _attempts.EndAsync(_ => true, SignInCodes.Cancelled);
 

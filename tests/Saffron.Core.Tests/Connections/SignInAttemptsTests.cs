@@ -218,6 +218,29 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         _engine.Web.Revoked.ShouldBe(["access-1"]);
     }
 
+    /// <summary>The press can come before the reading that led to the question has ended. That end isn't the sign-in's.</summary>
+    [Fact]
+    public async Task Open_in_browser_pressed_the_moment_the_question_is_there_goes_on()
+    {
+        await _engine.AskedAsync();
+        ConnectionDefinition connection = await _engine.DefinitionAsync();
+        _engine.Web.Answer.SetResult(new SignInAnswer(Code, null));
+        TaskCompletionSource<ConnectionChange> pressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SignInAttempts attempts = _engine.Page.Attempts;
+        attempts.Changed += () =>
+        {
+            if (attempts.Of(connection).Attempt is { Step: ConnectionSignInStep.Asking, Question.Id: string question })
+            {
+                pressed.TrySetResult(attempts.OpenBrowser(Notes, question));
+            }
+        };
+
+        (await _engine.Page.SignIn.StartAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+        (await pressed.Task.WaitAsync(Engine.Testing.Patience.Limit, Token)).ShouldBe(ConnectionChange.Done);
+
+        (await EndedAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+    }
+
     /// <summary>And later than that: the keychain has just taken it.</summary>
     [Fact]
     public async Task A_change_as_the_keychain_takes_it_deletes_it_again()
