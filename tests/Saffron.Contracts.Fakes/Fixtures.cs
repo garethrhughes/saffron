@@ -103,7 +103,7 @@ public static partial class Fixtures
     private const string SetupCommand = "claude setup-token";
     private const int LongThreadSeed = 20261130;
     private const int LongReplyParagraphs = 400;
-    private const int ScriptedReplyRepeats = 12;
+    private const int ScriptedReplyRepeats = 36;
 
     public static readonly ThreadId MainThread = new("fixture-model-calls");
     public static readonly ThreadId WorkflowFileThread = new("fixture-workflow-file");

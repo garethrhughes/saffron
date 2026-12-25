@@ -349,7 +349,14 @@ def scenario_main():
     xinput.key("Return")
     sent = wait_for(lambda: find("Pause") is not None, 4)
     check("Enter sends the follow-up", sent and text_of("Message this thread") == "")
-    done = wait_for(lambda: find("Pause") is None, 12)
+    # The side panel makes its rows anew as the thread's state changes: after the dialog the keyboard is on the thread's row all the same.
+    asked = tab_to("write a haiku") >= 0
+    xinput.key("Delete")
+    asked = asked and wait_for(lambda: has_label("Delete this thread?"), 4) and find("Pause") is not None
+    done = wait_for(lambda: find("Pause") is None, 90)
+    xinput.key("Escape")
+    time.sleep(0.6)
+    check("after a dialog the keyboard is on its thread's row, though the thread ended meanwhile", asked and done and (focused() or {}).get("name") == "write a haiku", (asked, focused()))
     check("the reply finishes", done)
     shot("thread-done")
     xinput.key("Prior")
@@ -763,8 +770,14 @@ def scenario_links_streaming():
                     return True
         return False
 
+    def again():
+        xinput.click(*centre(find(box)))
+        xinput.text("again")
+        xinput.key("Return")
+
     for by in ("Enter", "a press"):
-        for _ in range(4):
+        tries = []
+        for _ in range(6):
             wait_for(lambda: len(link_nodes()) > 5, 10)
             reached = reach()
             link = name()
@@ -774,17 +787,18 @@ def scenario_links_streaming():
             else:
                 xinput.key("Return")
             opened = wait_for(lambda: has_label("Open this link?"), 2)
-            if reached and opened and find(link, ("link",)) is not None and link.startswith("page 19"):
-                # The reply had ended: again.
+            # Shift+Tab to a link above the view scrolls up to it, as it should, and the thread then follows its end no more: that link stays where it is,
+            # as does one of a reply that had ended. There is nothing to judge: another try.
+            gone = reached and opened and wait_for(lambda: find(link, ("link",)) is None or find("Pause") is None, 40) and find(link, ("link",)) is None
+            tries.append([link, opened, gone])
+            if gone:
+                break
+            if opened:
                 xinput.key("Escape")
                 time.sleep(0.4)
-            elif opened:
-                break
-            xinput.click(*centre(find(box)))
-            xinput.text("again")
-            xinput.key("Return")
-        gone = wait_for(lambda: find(link, ("link",)) is None, 20)
-        check(f"by {by}: a link's row goes far while its dialog is open", opened and gone, link)
+            wait_for(lambda: find("Pause") is None, 40)
+            again()
+        check(f"by {by}: a link's row goes far while its dialog is open", gone, tries)
         before = [entry["name"] for _, entry in link_nodes()]
         xinput.key("Escape")
         time.sleep(0.6)
@@ -792,9 +806,7 @@ def scenario_links_streaming():
         check(f"by {by}: the message box has the keyboard, not another link", name() == box, focused())
         check(f"by {by}: and the thread stays at its end", int(after[-1].split(".")[0].split()[-1]) >= int(before[-1].split(".")[0].split()[-1]), (before[-1:], after[-1:]))
         wait_for(lambda: find("Pause") is None, 40)
-        xinput.click(*centre(find(box)))
-        xinput.text("again")
-        xinput.key("Return")
+        again()
         time.sleep(1.0)
 
 
