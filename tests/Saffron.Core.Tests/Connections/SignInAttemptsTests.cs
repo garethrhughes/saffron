@@ -639,6 +639,52 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Whoever listens fails as they are told: the Sign out didn't happen, so nothing is withheld for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_Sign_out_that_fails_as_it_begins_withholds_nothing(bool isOnThePage)
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        _engine.Kept.Changed += Fail;
+
+        await Should.ThrowAsync<TimeZoneNotFoundException>(async () => await (isOnThePage ? _engine.Page.SignIn.SignOutAsync(Notes, Token) : (Task)_engine.Kept.SignOutAsync(Notes, Token)));
+
+        _engine.Kept.Changed -= Fail;
+        (await _engine.SentAsync()).ShouldNotBeNull();
+        (await _engine.RowAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
+
+        static void Fail() => throw new TimeZoneNotFoundException("No other code throws this.");
+    }
+
+    /// <summary>For a connection that is gone too, the deletion's turn ends the mark, and not the end of the Sign out: what is signed in to in between counts.</summary>
+    [Fact]
+    public async Task Signing_out_of_a_connection_that_is_gone_withholds_nothing_that_comes_after_the_deletion()
+    {
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        ConnectionDefinition notes = await _engine.DefinitionAsync();
+        SignInEntry another = SignInEntry.Read(new SecretText(_engine.InKeychain()!)).ShouldNotBeNull();
+        _engine.Servers.Stand(new ConnectionServerStatus(notes, ConnectionServerStage.Running, 0));
+        await _engine.WriteAsync("connections:\n  other:\n    url: https://other.test/mcp\n");
+        bool? isUsable = null;
+        _engine.Servers.Changed += () =>
+        {
+            // The server is ended after the deletion, and before the Sign out is over.
+            if (isUsable is null)
+            {
+                _engine.Kept.All.ShouldBeEmpty();
+                _engine.Kept.KeepAsync(Notes, another, null, () => true, Token).GetAwaiter().GetResult().ShouldBe(SecretStoreProblem.None);
+                isUsable = _engine.Kept.StandingOf(notes).IsUsable;
+            }
+        };
+
+        (await _engine.Page.SignIn.SignOutAsync(Notes, Token)).ShouldBe(ConnectionChange.Done);
+
+        isUsable.ShouldBe(true);
+    }
+
     [Fact]
     public async Task A_Sign_out_on_the_page_that_is_given_up_before_its_turn_leaves_the_access_as_it_was()
     {
@@ -724,6 +770,32 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         await OpenAsync(question, theirs);
         (await EndedAsync(theirs)).State.ShouldBe(ConnectionSignInState.SignedIn);
         (await IsKnownAsync(now)).ShouldBeFalse();
+    }
+
+    /// <summary>The keychain has the access to another service than the row names, so what that one allowed isn't what the user had: at either service all is new.</summary>
+    [Theory]
+    [InlineData("https://another.example/")]
+    [InlineData("https://accounts.example.org/")]
+    public async Task What_a_keychain_that_failed_has_of_another_service_counts_as_nothing_the_user_allowed(string next)
+    {
+        _engine.Web.Scopes = ["notes.read"];
+        await _engine.AskedAsync();
+        await _engine.SignInAsync();
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync(), isForbidden: true, SignInFixture.Asks with { WantsMore = true }, Token);
+        _engine.Web.Issuer = "https://another.example/";
+        _engine.Keychain.AnswerSet = _ =>
+        {
+            _engine.Keychain.AnswerSet = null;
+            _engine.Keychain.Problem = SecretStoreProblem.Locked;
+            return (SecretStoreProblem.Failed, true);
+        };
+        (await _engine.SignInAsync()).ProblemCode.ShouldBe(SignInCodes.NotKept);
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        await _engine.BeginAsync();
+        _engine.InKeychain().ShouldNotBeNull().ShouldContain("another.example");
+        _engine.Web.Issuer = next;
+
+        (await _engine.QuestionAsync()).Scopes.Select(scope => (scope.Shown, scope.IsNew)).ShouldBe([("notes.read", true)]);
     }
 
     /// <summary>It only said that it failed, and then that it is locked: it can have the new one, so neither counts after this run.</summary>
