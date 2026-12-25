@@ -1,5 +1,6 @@
 using Saffron.Contracts.Connections;
 using Saffron.Core.Connections;
+using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -196,9 +197,9 @@ public sealed class SignInEngineTests : IAsyncLifetime
         answers.SetResult();
 
         (await call).ShouldBeOfType<ConnectionCallFailed>();
-        _engine.Keychain.Count.ShouldBe(0);
+        _engine.EntriesKept.ShouldBe(0);
         (await _engine.OfferAsync()).Problem.ShouldBe(ConnectionCodes.MustSignIn);
-        _engine.Keychain.Count.ShouldBe(0);
+        _engine.EntriesKept.ShouldBe(0);
     }
 
     [Fact]
@@ -210,7 +211,7 @@ public sealed class SignInEngineTests : IAsyncLifetime
         ConnectionSignInRow row = await _engine.SignInAsync();
 
         row.ProblemCode.ShouldBe(SignInCodes.Changed);
-        _engine.Keychain.Count.ShouldBe(0);
+        _engine.EntriesKept.ShouldBe(0);
     }
 
     [Fact]
@@ -227,14 +228,17 @@ public sealed class SignInEngineTests : IAsyncLifetime
         (await _engine.QuestionAsync()).Scopes.Select(scope => (scope.Shown, scope.IsNew)).ShouldBe([("read", false), ("write", false), ("admin", true)]);
     }
 
-    /// <summary>AC-25: the tokens, the code, what guards the answer and the address that was opened, in everything Saffron writes.</summary>
+    /// <summary>AC-25: the tokens, the code, the client's secret, what guards the answer and the address that was opened, in everything Saffron writes.</summary>
     [Fact]
-    public async Task Nothing_secret_of_a_sign_in_is_in_a_log_the_database_or_any_file()
+    public async Task Nothing_secret_of_a_sign_in_is_in_a_log_an_event_or_any_file()
     {
+        _engine.Script.Answers["GET " + SignInScript.Service + SignInScript.ServiceDetails] = asked => asked.JsonAsync(_engine.Script.ServiceOf(""","token_endpoint_auth_methods_supported":["client_secret_post"]"""));
+        _engine.Script.Answers["POST " + SignInScript.Service + "/register"] = asked =>
+            asked.JsonAsync($$"""{"client_id":"client-1","client_secret":"secret-canary","token_endpoint_auth_method":"client_secret_post","redirect_uris":{{asked.Message!.Value.GetProperty("redirect_uris").GetRawText()}}}""", 201);
         ConnectionOffer offer = await SignedInAsync();
-        _engine.Expire();
-        await _engine.CallAsync(offer);
-        await _engine.CallAsync(offer);
+        CommandReply refused = await _engine.ThreadCallsAsync(_engine.Expire);
+        CommandReply answered = await _engine.ThreadCallsAsync(() => { });
+        (refused.IsError, answered.IsError).ShouldBe((true, false), refused.Text + " / " + answered.Text);
         _engine.BeforeGiven = _ => throw new InvalidOperationException("the service is gone");
         _engine.Expire();
         (await _engine.CallAsync(offer)).ShouldBe(new ConnectionCallFailed(ConnectionCodes.AccessNotRenewed));
@@ -243,9 +247,11 @@ public sealed class SignInEngineTests : IAsyncLifetime
         Dictionary<string, string> opened = SignInEngine.QueryOf(_engine.Opened.ShouldHaveSingleItem());
         string verifier = _engine.Script.Asked.Single(asked => asked.Target == "/token" && asked.Form.Contains(("grant_type", "authorization_code"))).Form.Single(each => each.Name == "code_verifier").Value;
         string path = new Uri(opened["redirect_uri"]).AbsolutePath;
-        string log = _engine.Log.All;
+        _engine.Script.Asked.Last(asked => asked.Target == "/token").Form.ShouldContain(("client_secret", "secret-canary"));
+        string log = _engine.Log.All + refused.Text + answered.Text;
         string left = await _engine.LeftOnDiskAsync();
         left.ShouldContain("A sign-in ended", Case.Sensitive, "the log file is among what is looked at");
+        left.ShouldContain("notes__send", Case.Sensitive, "so are the thread's events");
         foreach (string where in new[] { log, _engine.Log.All, left })
         {
             foreach (string secret in new[] { "canary", opened["state"], opened["code_challenge"], verifier, path, "code_challenge" })
@@ -271,6 +277,6 @@ public sealed class SignInEngineTests : IAsyncLifetime
 
         await _engine.Engine.StopAsync(Token).WaitAsync(Patience.Limit, Token);
 
-        _engine.Keychain.Count.ShouldBe(0);
+        _engine.EntriesKept.ShouldBe(0);
     }
 }

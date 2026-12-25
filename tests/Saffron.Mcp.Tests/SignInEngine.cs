@@ -7,9 +7,12 @@ using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Threads;
+using Saffron.Contracts.Workspace;
 using Saffron.Core.Connections;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
+using Saffron.Core.Providers;
 using Saffron.Engine.Testing;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Logging;
@@ -37,6 +40,8 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
     {
         _paths = new TestAppPaths(Path.Combine(_root, "data"));
         _loggers = LoggerFactory.Create(builder => builder.AddSaffronFileLogging(new LoggingOptions { MinimumLevel = LogLevel.Trace }, _paths).AddProvider(Log).SetMinimumLevel(LogLevel.Trace));
+        Provider = new FakeProvider { TempRoot = Path.Combine(_root, "tmp") };
+        Keychain.Put(Provider.CredentialKind.Key, "made-up-token");
         Func<WebAsked, Task> wants = Script.Answers["POST " + SignInScript.Server + "/mcp"];
         Script.Answers["POST " + SignInScript.Server + "/mcp"] = asked => Good.Contains(asked.Header("Authorization")) ? OnAllowed(asked) : wants(asked);
         Script.Answers["DELETE " + SignInScript.Server + "/mcp"] = asked => asked.AnswerAsync(200);
@@ -47,9 +52,14 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
 
     public LogLines Log { get; } = new();
 
+    public FakeProvider Provider { get; }
+
     public InMemorySecretStore Keychain { get; } = new();
 
-    public ManualTimeProvider Time { get; } = new(DateTimeOffset.UtcNow);
+    /// <summary>What the keychain has but for the provider's token, which a thread needs.</summary>
+    public int EntriesKept => Keychain.Count - 1;
+
+    public ShiftableTimeProvider Time { get; } = new();
 
     public SaffronEngine Engine { get; private set; } = null!;
 
@@ -105,7 +115,7 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
     {
         string file = Path.Combine(_root, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        await File.WriteAllTextAsync(file + ".new", $"connections:\n  notes:\n    url: {address ?? Script.At(SignInScript.Server, "/mcp")}\n", Token);
+        await File.WriteAllTextAsync(file + ".new", $"connections:\n  notes:\n    url: {address ?? Script.At(SignInScript.Server, "/mcp")}\n    agents: [assistant]\n    tools:\n      send: allow\n", Token);
         File.Move(file + ".new", file, overwrite: true);
     }
 
@@ -122,7 +132,7 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
             ConnectionServers = host => Servers = new McpConnectionServers(host, new Dictionary<string, string>(), Script.Plumbing),
         };
         SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = _paths.DatabaseFile }, Time, _loggers.CreateLogger<SqliteThreadStore>());
-        Engine = new SaffronEngine(options, store, new FakeProvider(), Keychain, Time, _loggers);
+        Engine = new SaffronEngine(options, store, Provider, Keychain, Time, _loggers);
         (await Engine.StartAsync(Token)).Outcome.ShouldBe(EngineStartOutcome.Ready);
     }
 
@@ -137,6 +147,22 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
             lastWord?.Invoke();
             return Task.FromResult<string?>(null);
         }, _ => { }, stop ?? Token).WaitAsync(Patience.Limit, Token);
+    }
+
+    /// <summary>A thread whose agent calls <c>send</c>, to its end.</summary>
+    /// <param name="before">Done once the turn has its tools, before the call.</param>
+    public async Task<CommandReply> ThreadCallsAsync(Action before)
+    {
+        List<CommandReply> replies = [];
+        Provider.Enqueue(new FakeTurn().Session().Host((_, _) =>
+        {
+            before();
+            return Task.CompletedTask;
+        }).CallConnection("c1", "notes__send", "{}", replies).Emit(new TurnCompleted()));
+        ThreadId thread = (await Engine.Threads.StartAsync(new ScratchpadSource(), "Hello", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = new(Engine.Threads, thread);
+        await view.WaitForStateAsync(Contracts.Threads.ThreadState.Done);
+        return replies.ShouldHaveSingleItem();
     }
 
     public async Task<ConnectionSignInRow> WhenAsync(Func<ConnectionSignInRow, bool> so) => (await RowAsync(row => row.SignIn is { } signIn && so(signIn))).SignIn!;
