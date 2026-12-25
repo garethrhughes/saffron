@@ -63,7 +63,7 @@ fi
 
 if has links; then
   if drive links-minimum links-minimum reply-links 960 640; then echo "links-minimum: $(tail -n 1 "$OUT/links-minimum.log")"; else echo "links-minimum: FAILED"; grep '^FAIL' "$OUT/links-minimum.log"; STATUS=1; fi
-  if drive links-streaming links-streaming reply-long; then echo "links-streaming: $(tail -n 1 "$OUT/links-streaming.log")"; else echo "links-streaming: FAILED"; grep '^FAIL' "$OUT/links-streaming.log"; STATUS=1; fi
+  if drive links-streaming links-streaming reply-slow; then echo "links-streaming: $(tail -n 1 "$OUT/links-streaming.log")"; else echo "links-streaming: FAILED"; grep '^FAIL' "$OUT/links-streaming.log"; STATUS=1; fi
   if drive links links reply-links; then echo "links: $(tail -n 1 "$OUT/links.log")"; else echo "links: FAILED"; grep '^FAIL' "$OUT/links.log"; STATUS=1; fi
 fi
 

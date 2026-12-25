@@ -11,7 +11,7 @@ Scenarios: "main" (accessibility tree, Tab order, composer keys, token entry, st
 events, delete, button states, drag, maximise, close) "minimise", "tables" (a reply's tables: the wheel over a wide
 one's bar, and the order their cells are read in), "links" (a reply's links: the pointer, the keyboard, the dialog)
 "links-minimum" (that dialog at its fullest in the smallest window)
-and "links-streaming" (a link's dialog while the reply streams on, on reply-long). Writes <out-dir>/drive.json and
+and "links-streaming" (a link's dialog while the reply streams on, on reply-slow). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
 import json
@@ -753,7 +753,7 @@ def scenario_links():
 
 
 def scenario_links_streaming():
-    """AC-14 on the reply-long fixture: while a link's dialog is open the reply streams on, and the view the link was in is used for other rows."""
+    """AC-14 on the reply-slow fixture: while a link's dialog is open the reply streams on, and the view the link was in is used for other rows."""
     ox, oy = origin()
     box = "Message this thread"
 
@@ -789,14 +789,14 @@ def scenario_links_streaming():
             opened = wait_for(lambda: has_label("Open this link?"), 2)
             # Shift+Tab to a link above the view scrolls up to it, as it should, and the thread then follows its end no more: that link stays where it is,
             # as does one of a reply that had ended. There is nothing to judge: another try.
-            gone = reached and opened and wait_for(lambda: find(link, ("link",)) is None or find("Pause") is None, 40) and find(link, ("link",)) is None
+            gone = reached and opened and wait_for(lambda: find(link, ("link",)) is None or find("Pause") is None, 120) and find(link, ("link",)) is None
             tries.append([link, opened, gone])
             if gone:
                 break
             if opened:
                 xinput.key("Escape")
                 time.sleep(0.4)
-            wait_for(lambda: find("Pause") is None, 40)
+            wait_for(lambda: find("Pause") is None, 120)
             again()
         check(f"by {by}: a link's row goes far while its dialog is open", gone, tries)
         before = [entry["name"] for _, entry in link_nodes()]
@@ -805,7 +805,7 @@ def scenario_links_streaming():
         after = [entry["name"] for _, entry in link_nodes()]
         check(f"by {by}: the message box has the keyboard, not another link", name() == box, focused())
         check(f"by {by}: and the thread stays at its end", int(after[-1].split(".")[0].split()[-1]) >= int(before[-1].split(".")[0].split()[-1]), (before[-1:], after[-1:]))
-        wait_for(lambda: find("Pause") is None, 40)
+        wait_for(lambda: find("Pause") is None, 120)
         again()
         time.sleep(1.0)
 
