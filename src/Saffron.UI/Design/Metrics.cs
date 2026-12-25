@@ -1701,6 +1701,26 @@ public static class Metrics
     }
 
     /// <summary>
+    /// The dialog before a reply's link is opened (feature 0041, AC-11; provisional, DQ-369): the wide dialog's width; a caption 2 over what it names; the
+    /// address on term-bg, 8 by 10 inside, radius 8, at most ten lines high and never under two, whatever else there is to say.
+    /// </summary>
+    public static class LinkDialog
+    {
+        public const double Width = 600;
+        public const double CaptionWidth = 72;
+        public const double AddressBorder = 1;
+        public const double CaptionGap = 2;
+        public const double AddressRadius = 8;
+        public const double AddressPaddingVertical = 8;
+        public const double AddressPaddingHorizontal = 10;
+        public const double AddressLine = 16;
+        public const double AddressMost = (10 * AddressLine) + (2 * AddressPaddingVertical);
+        public const double AddressLeast = (2 * AddressLine) + (2 * AddressPaddingVertical);
+
+        public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
+    }
+
+    /// <summary>
     /// The import dialog (docs/design/AgentsSheet.dc.html, DQ-87): 600 wide, one row per finding with a 1px border-light rule
     /// above, padding 7 0; a 14px mark at stroke 2.2 in a 16 column, the count in at least 22, 10 apart; a 12px chevron at
     /// stroke 2.4; the names 2 under and 52 in; the list 4 under the body and the note 4 under the list when there is one.

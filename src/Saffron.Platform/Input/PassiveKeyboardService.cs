@@ -11,6 +11,8 @@ public sealed class PassiveKeyboardService(KeyCapStyle style) : IKeyboardService
 {
     public IDisposable Register(KeyChord chord, Func<bool> handler) => NoRegistration.Instance;
 
+    public bool IsRepeat => false;
+
     public string Describe(KeyChord chord) => KeyCapText.Describe(chord, style);
 
     private sealed class NoRegistration : IDisposable

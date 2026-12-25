@@ -22,9 +22,14 @@ public sealed partial class ShellPage : ContentPage
         _shell = viewModel;
         BindingContext = viewModel;
         InitializeComponent();
+        DialogLayer.FocusElsewhere = FocusMessageBox;
         viewModel.PropertyChanged += OnShellChanged;
         Follow();
     }
+
+    /// <summary>Where the keyboard goes when a dialog closes and what had it is gone. False on a page with no message box.</summary>
+    private bool FocusMessageBox() => _shell is { ShowsWorkspace: true, Workspace: { } workspace }
+        && (workspace.IsThread ? Thread.FocusMessageBox() : workspace.IsNewThread && NewThread.FocusMessageBox());
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs args)
     {

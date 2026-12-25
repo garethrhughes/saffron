@@ -317,10 +317,10 @@
                 <Grid IsVisible="{Binding ShowsWorkspace}">
                     <Grid BindingContext="{Binding Workspace}" x:DataType="w:WorkspaceViewModel">
                         <Grid IsVisible="{Binding IsNewThread}">
-                            <t:NewThreadView BindingContext="{Binding NewThread}" />
+                            <t:NewThreadView x:Name="NewThread" BindingContext="{Binding NewThread}" />
                         </Grid>
                         <Grid IsVisible="{Binding IsThread}">
-                            <t:ThreadView BindingContext="{Binding OpenThread}" />
+                            <t:ThreadView x:Name="Thread" BindingContext="{Binding OpenThread}" />
                         </Grid>
                         <Grid IsVisible="{Binding IsAllThreads}">
                             <w:AllThreadsView BindingContext="{Binding AllThreads}" />
@@ -430,7 +430,7 @@
         </Grid>
 
         <!-- The window's dialog (frame Dialogs; DQ-23, DQ-50), over the whole window on its scrim. Last, so it is on top. -->
-        <c:DialogHost Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="dialog" Presenter="{Binding Workspace.Dialogs}" />
+        <c:DialogHost x:Name="DialogLayer" Grid.Row="0" Grid.RowSpan="2" d:DesignId.Id="dialog" Presenter="{Binding Workspace.Dialogs}" />
 
         <!-- The window's tooltip (DQ-92, frame Details), drawn over everything, dialogs included; it takes no input. -->
         <c:TooltipLayer Grid.Row="0" Grid.RowSpan="2" />

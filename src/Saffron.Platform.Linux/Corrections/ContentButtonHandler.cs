@@ -28,6 +28,8 @@ namespace Saffron.Platform.Linux.Corrections;
 /// The button's keys as the menus spell them, given to GTK as the accessible key shortcuts (aria-keyshortcuts, DQ-92);
 /// empty for none. <paramref name="KeyShortcutsProperty"/> names the property whose change re-reads it.
 /// </param>
+/// <param name="KeyboardPressBegan">Told at the activate signal, which GTK sends 250 ms before the click it brings (feature 0041).</param>
+/// <param name="IsLink">Whether a screen reader is told that the button is a link; asked once, as the native button is made.</param>
 public sealed record ContentButtonAdapter<TButton>(
     Action<TButton> Activate,
     Func<TButton, string> CssClass,
@@ -37,7 +39,9 @@ public sealed record ContentButtonAdapter<TButton>(
     Action<TButton, bool>? FocusVisibleChanged = null,
     Func<TButton, string>? KeyShortcuts = null,
     string? KeyShortcutsProperty = null,
-    Action<TButton>? KeyboardActivate = null)
+    Action<TButton>? KeyboardActivate = null,
+    Func<TButton, bool>? IsLink = null,
+    Action<TButton>? KeyboardPressBegan = null)
     where TButton : ContentView;
 
 /// <summary>
@@ -96,6 +100,12 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
     {
         Gtk.Button button = Gtk.Button.New();
         button.AddCssClass(Gtk4Stylesheet.ButtonClass);
+        if (VirtualView is { } view && _adapter.IsLink?.Invoke(view) == true)
+        {
+            // GTK takes a role only before the widget is first shown.
+            GenericContainersHaveNoAccessibleName.SetRole(button.Handle.DangerousGetHandle(), GenericContainersHaveNoAccessibleName.NativeRole("link"));
+        }
+
         return button;
     }
 
@@ -233,7 +243,13 @@ public sealed partial class ContentButtonHandler<TButton> : GtkViewHandler<TButt
         }
     }
 
-    private void OnActivate(Gtk.Button sender, EventArgs args) => _origin.Activated();
+    private void OnActivate(Gtk.Button sender, EventArgs args)
+    {
+        if (_origin.Activated() && VirtualView is { } view)
+        {
+            _adapter.KeyboardPressBegan?.Invoke(view);
+        }
+    }
 
     private void OnPointerPressed(Gtk.GestureClick sender, Gtk.GestureClick.PressedSignalArgs args) => _origin.PointerPressed();
 

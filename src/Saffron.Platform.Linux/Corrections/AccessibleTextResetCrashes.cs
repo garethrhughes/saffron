@@ -59,6 +59,10 @@ public static partial class AccessibleTextResetCrashes
     public static string JoinedDescription(string? description, string? hint) =>
         string.Join(HintSeparator, new[] { description, hint }.Where(text => !string.IsNullOrWhiteSpace(text)));
 
+    /// <summary>The accessible description and help text for a view's own: a hint alone is the description.</summary>
+    public static (string? Description, string? HelpText) TextsFor(string? description, string? hint, bool hasHelpText) =>
+        hasHelpText && !string.IsNullOrWhiteSpace(description) ? (description, hint) : (JoinedDescription(description, hint), null);
+
     /// <summary>
     /// The native tooltip a change of the accessible name or hint leaves <paramref name="view"/> with: the one set on purpose
     /// (<c>ToolTipProperties.Text</c>), else the name and the hint of a button with only an icon, else none.
@@ -150,14 +154,12 @@ public static partial class AccessibleTextResetCrashes
     private static void ApplyTexts(Gtk.Widget widget, Semantics? semantics)
     {
         SetTexts written = Written.GetOrCreateValue(widget);
-        if (Gtk.Functions.GetMinorVersion() >= FirstMinorWithHelpText)
+        bool hasHelpText = Gtk.Functions.GetMinorVersion() >= FirstMinorWithHelpText;
+        (string? description, string? helpText) = TextsFor(semantics?.Description, semantics?.Hint, hasHelpText);
+        written.Description = Apply(widget, DescriptionProperty, description, written.Description);
+        if (hasHelpText)
         {
-            written.Description = Apply(widget, DescriptionProperty, semantics?.Description, written.Description);
-            written.HelpText = Apply(widget, HelpTextProperty, semantics?.Hint, written.HelpText);
-        }
-        else
-        {
-            written.Description = Apply(widget, DescriptionProperty, JoinedDescription(semantics?.Description, semantics?.Hint), written.Description);
+            written.HelpText = Apply(widget, HelpTextProperty, helpText, written.HelpText);
         }
     }
 

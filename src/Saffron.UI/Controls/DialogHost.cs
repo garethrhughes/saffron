@@ -27,7 +27,10 @@ public sealed class DialogHost : ContentView
     private CheckRow? _check;
     private Entry? _field;
     private VirtualList? _fileList;
-    private Action? _restoreFocus;
+    private Label? _address;
+    private Label? _addressCount;
+    private Func<bool>? _restoreFocus;
+    private KeyboardPlace? _focusPlace;
 
     public DialogHost()
     {
@@ -55,14 +58,21 @@ public sealed class DialogHost : ContentView
         DesignId.SetId(_box, BoxId);
         _layer.Add(_box);
         Content = _layer;
-        SizeChanged += (_, _) => FitFileText();
+        SizeChanged += (_, _) =>
+        {
+            FitFileText();
+            FitAddress();
+        };
     }
 
     /// <summary>
-    /// How this platform remembers where keyboard focus is: returns how to put it back, or null when nothing has focus.
+    /// How this platform remembers where keyboard focus is: returns how to put it back, which says whether it took, or null when nothing has focus.
     /// Set once by the head; without it focus goes back to nothing in particular when a dialog closes.
     /// </summary>
-    public static Func<Action?>? CaptureFocus { get; set; }
+    public static Func<Func<bool>?>? CaptureFocus { get; set; }
+
+    /// <summary>Where the focus goes when what had it is gone, or shows something else by the time the dialog closes: the message box. False where there is none.</summary>
+    public Func<bool>? FocusElsewhere { get; set; }
 
     public DialogPresenter? Presenter
     {
@@ -78,6 +88,9 @@ public sealed class DialogHost : ContentView
 
     /// <summary>The design id of the file view's text box, the list of its lines.</summary>
     public const string FileTextId = "div:file text";
+
+    /// <summary>What a long address scrolls in, while a link shows; for a test and the fidelity hooks.</summary>
+    public ScrollView? AddressArea { get; private set; }
 
     /// <summary>The file view's list of lines, while a file shows; for a test and the fidelity hooks.</summary>
     public VirtualList? FileList => _fileList;
@@ -136,24 +149,47 @@ public sealed class DialogHost : ContentView
                 _check = null;
                 DropField();
                 _fileList = null;
-                Action? restore = _restoreFocus;
-                _restoreFocus = null;
-                restore?.Invoke();
+                DropAddress();
+                GiveFocusBack();
             }
 
             return;
         }
 
         _restoreFocus = CaptureFocus?.Invoke();
+        _focusPlace = KeyboardPlace.Around(this);
         Build(request);
         IsVisible = true;
+
+        // GTK measures nothing in what is hidden.
+        FitAddress();
         SemanticProperties.SetDescription(_box, request.Title);
         ScreenReader.Announce(request.Title);
 
         // The buttons have native widgets only once the dialog is shown.
         // The thread's own dispatcher: the window's, as Show runs on the UI thread. A test's thread has none, and the
         // dialog is still built and its keys still reach it (re-review of stream D, 1).
-        Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(FocusButton);
+        Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(() =>
+        {
+            FocusButton();
+            Presenter?.Drawn();
+        });
+    }
+
+    private void GiveFocusBack()
+    {
+        (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
+        (_restoreFocus, _focusPlace) = (null, null);
+        if (restore is null || (place is not { IsStill: false } && restore()))
+        {
+            return;
+        }
+
+        if (FocusElsewhere?.Invoke() != true && place is { IsStill: false })
+        {
+            // Not what it was, but the nearest there is on a page with no message box.
+            _ = restore();
+        }
     }
 
     private void Build(DialogRequest request)
@@ -164,11 +200,13 @@ public sealed class DialogHost : ContentView
         _check = null;
         DropField();
         _fileList = null;
+        DropAddress();
         _box.WidthRequest = request.Width switch
         {
             DialogWidth.Wide => Metrics.Dialog.WideWidth,
             DialogWidth.Import => Metrics.ImportDialog.Width,
             DialogWidth.File => Metrics.FileView.Width,
+            DialogWidth.Link => Metrics.LinkDialog.Width,
             _ => Metrics.Dialog.Width,
         };
 
@@ -182,11 +220,14 @@ public sealed class DialogHost : ContentView
         _parts.Spacing = Metrics.Dialog.Gap;
         Label title = TitleFor(request);
         _parts.Add(title);
-        _parts.Add(Paragraph(request.Body));
-
-        foreach (IReadOnlyList<DialogRun> warning in request.Warnings)
+        if (request.Link is { } link)
         {
-            _parts.Add(WarningRow(warning));
+            AddLink(request, link);
+        }
+        else
+        {
+            _parts.Add(Paragraph(request.Body));
+            AddWarnings(request);
         }
 
         if (request.Field is { } field)
@@ -230,6 +271,118 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private void AddWarnings(DialogRequest request)
+    {
+        foreach (IReadOnlyList<DialogRun> warning in request.Warnings)
+        {
+            _parts.Add(WarningRow(warning));
+        }
+    }
+
+    /// <summary>
+    /// A reply's link (feature 0041, AC-11): each thing the agent wrote stands under a caption of Saffron's, on lines of its own, so neither a colour nor a name that
+    /// runs from right to left can make one look like another.
+    /// </summary>
+    private void AddLink(DialogRequest request, DialogLink link)
+    {
+        _parts.Add(Named("Site", Literal(link.Host, TextStyles.ProposedName, "Color.TitleInk")));
+        if (link.ReadableHost is { } readable)
+        {
+            _parts.Add(Named("Reads as", Literal(readable, TextStyles.ProposedName, "Color.TitleInk")));
+        }
+
+        if (link.Note is { } note)
+        {
+            _parts.Add(Paragraph([new DialogRun(note)]));
+        }
+
+        AddWarnings(request);
+        _address = Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary");
+        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { _address } } };
+        Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
+        area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+        _addressCount = Caption(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"));
+        _addressCount.IsVisible = false;
+        VerticalStackLayout address = Named("Address", area);
+        address.Add(_addressCount);
+        _parts.Add(address);
+        _parts.Add(Paragraph(request.Body));
+        if (link.Text is { } text)
+        {
+            _parts.Add(Beside("Link text", text));
+        }
+
+        if (link.Title is { } title)
+        {
+            _parts.Add(Beside("Title", title));
+        }
+    }
+
+    private static VerticalStackLayout Named(string caption, View what)
+    {
+        VerticalStackLayout named = new() { Spacing = Metrics.LinkDialog.CaptionGap };
+        named.Add(Caption(caption));
+        named.Add(what);
+        return named;
+    }
+
+    /// <summary>What matters least here has one line, with its caption on it: the longest address there is must leave the buttons in the smallest window.</summary>
+    private static Grid Beside(string caption, string words)
+    {
+        Label text = Paragraph([new DialogRun(words)]);
+        text.LineBreakMode = LineBreakMode.TailTruncation;
+        Grid named = new() { ColumnDefinitions = [new ColumnDefinition(Metrics.LinkDialog.CaptionWidth), new ColumnDefinition(GridLength.Star)] };
+        named.Add(Caption(caption), 0);
+        named.Add(text, 1);
+        return named;
+    }
+
+    private static Label Caption(string text)
+    {
+        Label caption = new() { Text = text };
+        caption.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+        caption.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+        return caption;
+    }
+
+    /// <summary>Text that is copied and read letter by letter: Geist Mono, wrapped at any character, with no hyphen put in.</summary>
+    private static Label Literal(string text, string style, string colour)
+    {
+        Label label = new() { Text = text, StyleClass = [ControlClasses.NoHyphens] };
+        label.SetDynamicResource(StyleProperty, style);
+        label.SetDynamicResource(Label.TextColorProperty, colour);
+        label.LineBreakMode = LineBreakMode.CharacterWrap;
+        return label;
+    }
+
+    /// <summary>AC-11: the address gets the room the rest leaves, so the host, the sentence and the buttons stay in view; one that needs more scrolls, and says how long it is.</summary>
+    private void FitAddress()
+    {
+        if (_address is null || AddressArea is not { } area || _addressCount is not { } count || Height <= 0)
+        {
+            return;
+        }
+
+        double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
+        double needed = HeightOf(_address, inner - Metrics.LinkDialog.AddressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + Metrics.LinkDialog.AddressPadding.VerticalThickness;
+        count.IsVisible = true;
+        area.HeightRequest = 0;
+        double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
+        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, Metrics.LinkDialog.AddressMost);
+        count.IsVisible = needed > room;
+        area.HeightRequest = Math.Min(needed, room);
+
+        static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
+    }
+
+    private void DropAddress()
+    {
+        _address = null;
+        _addressCount = null;
+        AddressArea = null;
     }
 
     private static Label TitleFor(DialogRequest request)
@@ -320,7 +473,25 @@ public sealed class DialogHost : ContentView
     }
 
     // Review of 4c stream D, Major 3: Page Up, Page Down, Home, End and the arrows scroll the file.
-    private void ScrollFile(ListKey move) => _fileList?.HandleKey(move);
+    private void ScrollFile(ListKey move)
+    {
+        _ = _fileList?.HandleKey(move);
+        if (AddressArea is { } area)
+        {
+            double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
+            double most = Math.Max(0, area.ContentSize.Height - area.Height);
+            double to = move switch
+            {
+                ListKey.Home => 0,
+                ListKey.End => most,
+                ListKey.PageUp => area.ScrollY - page,
+                ListKey.PageDown => area.ScrollY + page,
+                ListKey.LineUp => area.ScrollY - Metrics.LinkDialog.AddressLine,
+                _ => area.ScrollY + Metrics.LinkDialog.AddressLine,
+            };
+            _ = area.ScrollToAsync(0, Math.Clamp(to, 0, most), false);
+        }
+    }
 
     /// <summary>The file view's Close (WorkflowCards): 28 by 28, radius 6, a 13 px cross at stroke 2.2 in text-secondary.</summary>
     private ContentButton CloseFor(string name)
@@ -353,9 +524,38 @@ public sealed class DialogHost : ContentView
             DialogButtonKind.Filled => TextButtonKind.Filled,
             _ => TextButtonKind.Plain,
         }));
-        button.Clicked += (_, _) => Presenter?.Choose(index);
+        button.Clicked += (_, _) =>
+        {
+            if (Presenter?.Press(index) == false)
+            {
+                // The press gave the button the keyboard all the same: it goes back to where it was.
+                FocusButton();
+            }
+        };
         button.Focused += (_, _) => Presenter?.FocusMoved(index);
+        if (Presenter?.Current?.GuardedButton == index)
+        {
+            PressStart.SetBegan(button, isPointer =>
+            {
+                if (Presenter?.PressBegan(index, isPointer) == false)
+                {
+                    // Not at the click, as a press can end elsewhere and bring none, and not at Focused, which GTK4's backend raises for no button. On the next
+                    // turn, as the platform moves the focus only after this: GTK4's backend runs a plain Dispatch from the UI thread at once.
+                    Dispatcher.DispatchDelayed(TimeSpan.Zero, () =>
+                    {
+                        FocusButton();
+                        Presenter?.FocusIsBack();
+                    });
+                }
+            });
+        }
+
         DesignId.SetId(button, DesignIdOf(spec.Text));
+        if (spec.Hint is { } hint)
+        {
+            SemanticProperties.SetHint(button, hint);
+        }
+
         return button;
     }
 
@@ -628,9 +828,11 @@ public sealed class DialogHost : ContentView
 
     private static Label Paragraph(IReadOnlyList<DialogRun> runs)
     {
-        Label label = new();
+        // A name longer than its line, an address's host or a title, goes on in the next one: it never runs out of the dialog.
+        Label label = new() { StyleClass = [ControlClasses.NoHyphens] };
         label.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
         label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+        label.LineBreakMode = LineBreakMode.CharacterWrap;
         FormattedString text = new();
         foreach (DialogRun run in runs)
         {

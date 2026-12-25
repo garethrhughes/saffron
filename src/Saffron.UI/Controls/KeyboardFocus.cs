@@ -12,6 +12,13 @@ public static class KeyboardFocus
     /// </summary>
     public static Func<VisualElement, bool>? IsInPlatform { get; set; }
 
+    /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
+    public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
+
+    public static object? GetShows(BindableObject view) => view.GetValue(ShowsProperty);
+
+    public static void SetShows(BindableObject view, object? value) => view.SetValue(ShowsProperty, value);
+
     /// <summary>What a field wants done once the keyboard has left it. GTK4's backend raises no <see cref="VisualElement.Unfocused"/>: its head calls <see cref="HasLeft"/>.</summary>
     public static readonly BindableProperty LeftProperty = BindableProperty.CreateAttached("Left", typeof(Action), typeof(KeyboardFocus), null, propertyChanged: (field, before, now) =>
     {

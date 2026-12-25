@@ -10,11 +10,14 @@
 #                 follow-up, delete, button states, drag, maximise, close        (drive.json, captures)
 #   minimise/     the Minimise button
 #   tables/       a reply's wide and long tables: the wheel over the bar, the order cells are read in (feature 0041)
+#   links-minimum/ that dialog at its fullest in the smallest window
+#   links-streaming/ a link's dialog left open while the reply streams on and the link's row goes far (feature 0041)
+#   links/        a reply's links: the pointer, the keyboard, the dialog, and that nothing is opened without it (feature 0041)
 #   perf/         frame time while the 5,000-item fixture streams at 100 tokens a second  (perf.json)
 #   perf-reply/   the same while a reply of 20 tables and 200 links streams at 400 tokens a second (feature 0041, AC-17)
 #   captures/     every screen and scripted state in every theme at 2x            (<fixture>.<theme>.png)
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi) and Pillow, xwininfo, ffmpeg.
-# Environment: PARTS narrows what runs (space-separated: drive minimise tables perf captures).
+# Environment: PARTS narrows what runs (space-separated: drive minimise tables links perf captures).
 set -u
 
 fail() { echo "check-slice1: $*" >&2; exit 1; }
@@ -27,21 +30,21 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-drive minimise tables perf captures}"
+PARTS="${PARTS:-drive minimise tables links perf captures}"
 PERF_SECONDS="${PERF_SECONDS:-10}"
 FRAME_BUDGET_MS="16.7"
 STATUS=0
 
 has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
-if has drive || has minimise || has tables; then
+if has drive || has minimise || has tables || has links; then
   for tool in kwin_x11 xwininfo python3; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
   done
 fi
 
 drive() {
-  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W=1700 SCREEN_H=1100 \
+  GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${4:-1700}" SCREEN_H="${5:-1100}" \
     AFTER_READY="python3 '$HERE/drive_slice1.py' \"\$OUT\" $1" \
     "$HERE/run-headless.sh" "$OUT/$2" --fidelity-fixture "${3:-first-run}" --theme dark > "$OUT/$2.log" 2>&1
 }
@@ -56,6 +59,12 @@ fi
 
 if has tables; then
   if drive tables tables reply-tables; then echo "tables: $(tail -n 1 "$OUT/tables.log")"; else echo "tables: FAILED"; grep '^FAIL' "$OUT/tables.log"; STATUS=1; fi
+fi
+
+if has links; then
+  if drive links-minimum links-minimum reply-links 960 640; then echo "links-minimum: $(tail -n 1 "$OUT/links-minimum.log")"; else echo "links-minimum: FAILED"; grep '^FAIL' "$OUT/links-minimum.log"; STATUS=1; fi
+  if drive links-streaming links-streaming reply-long; then echo "links-streaming: $(tail -n 1 "$OUT/links-streaming.log")"; else echo "links-streaming: FAILED"; grep '^FAIL' "$OUT/links-streaming.log"; STATUS=1; fi
+  if drive links links reply-links; then echo "links: $(tail -n 1 "$OUT/links.log")"; else echo "links: FAILED"; grep '^FAIL' "$OUT/links.log"; STATUS=1; fi
 fi
 
 perf() { # fixture, folder

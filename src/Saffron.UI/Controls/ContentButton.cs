@@ -115,12 +115,21 @@ public sealed class ContentButton : ContentView
     /// <summary>Raised when the button is clicked or activated from the keyboard.</summary>
     public event EventHandler? Clicked;
 
+    /// <summary>Space or Enter was pressed on the button, or an assistive technology activated it. The click comes a moment later, where the platform waits.</summary>
+    public event EventHandler? KeyboardPressBegan;
+
+    /// <summary>Called by the platform's native button, before <see cref="ActivateFromKeyboard"/>.</summary>
+    public void BeginKeyboardPress() => KeyboardPressBegan?.Invoke(this, EventArgs.Empty);
+
     /// <summary>
     /// For a head that has no native button handler for this type yet (Windows and Mac Catalyst, until their
     /// fidelity pass): a tap on the content activates the button. Set once at startup, before any page is
     /// built. Such a head has no keyboard activation: that is what its native handler will add.
     /// </summary>
     public static bool ActivatesOnTap { get; set; }
+
+    /// <summary>A screen reader is told that this is a link: a reply's (feature 0041, AC-14). Read once, as the native button is made.</summary>
+    public bool IsLink { get; init; }
 
     public ICommand? Command
     {

@@ -64,6 +64,8 @@ public sealed partial class ThreadView : ContentView
         QueueFit();
     }
 
+    public bool FocusMessageBox() => Composer.FocusInput();
+
     // Feature 0031, AC-6: the allowance list opens upward from the permission chip.
     private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
     {

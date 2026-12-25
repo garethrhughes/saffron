@@ -121,13 +121,14 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             CommitDrafts = services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
             ReviewRules = services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
             PullRequests = services.GetService<Saffron.Contracts.Commits.IPullRequestService>(),
-            Clipboard = services.GetService<IClipboardWriter>(),
+            Clipboard = services.GetRequiredService<IClipboardWriter>(),
+            LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
         };
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())
             {
-                Clipboard = services.GetService<IClipboardWriter>(),
+                Clipboard = services.GetRequiredService<IClipboardWriter>(),
             },
             new SettingsViewModel(
                 providers,

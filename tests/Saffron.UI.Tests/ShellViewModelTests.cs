@@ -214,6 +214,8 @@ public sealed class ShellViewModelTests
     {
         public IDisposable Register(KeyChord chord, Func<bool> handler) => throw new NotSupportedException();
 
+        public bool IsRepeat => false;
+
         public string Describe(KeyChord chord) => $"described:{chord.Modifiers}+{chord.Key}";
     }
 }

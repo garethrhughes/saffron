@@ -30,7 +30,9 @@ public sealed record Gtk4ControlAdapters(
     Func<BindableObject, bool>? FinishesShortScrolls = null,
     Action<BindableObject>? TextFieldLeft = null,
     Func<BindableObject, bool>? IsRead = null,
-    Action<BindableObject, bool>? ReadFocusChanged = null);
+    Action<BindableObject, bool>? ReadFocusChanged = null,
+    Func<BindableObject, Action<bool>?>? PressBegan = null,
+    string? PressBeganProperty = null);
 
 /// <summary>
 /// Registers the whole GTK4 correction layer. Each line is one named gap in the experimental backend
@@ -49,6 +51,7 @@ public static class Gtk4Backend
         LabelIgnoresLineBreakMode.Register(); // gap 4
         LabelHyphenatesAtCharacterWraps.Register();
         SelectableLabelHandler.Register(); // a very long text is not selectable
+        LabelPartsCannotBePressed.Register(); // a reply's links (feature 0041)
         ReusedViewsAreReadOutOfOrder.Register(); // feature 0041: a list's rows and a table's cells, for a screen reader
         SpanMarkupUsesAliasAndPoints.Register(fontsByAlias); // gap 7
         Gtk4WindowFrame.Register(); // gap 20, and the app's own window frame
@@ -93,6 +96,11 @@ public static class Gtk4Backend
         if (controls.IsRead is { } isRead)
         {
             ContainersAreNotKeyboardStops.Register(isRead, controls.ReadFocusChanged); // issue #86: a card that takes the keyboard before its buttons do
+        }
+
+        if (controls is { PressBegan: { } began, PressBeganProperty: { } property })
+        {
+            ButtonPressBeginsUnseen.Register(began, property); // feature 0041: a press that began before a dialog could be read
         }
 
         if (controls.TextFieldLeft is { } left)
