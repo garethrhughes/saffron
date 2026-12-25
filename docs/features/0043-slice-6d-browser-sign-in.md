@@ -88,6 +88,9 @@ user enters. The user's own connections and an accepted project's.
 - A service that takes neither registration nor a client id of the user's can't be used. The protocol's newer way, a public file that says who the app is, is not in this part (see "For the owner").
 - A service that allows only a return address with a fixed port can't be used, as the system picks the port.
 - Saffron can't check who runs the page the user signs in on; it shows its host.
+- A project's file that changes during a renewal withholds the access, and what the renewal gave is dropped and withdrawn. The service may have used up the old refresh token by then. So when the file is back at what was accepted, the user may have to sign in again.
+- The system may ask the user which browser to use. That window is the system's: when the sign-in ends, it can stay, and what it opens later leads to a closed port.
+- If a project's file can't be read just after its new access was kept, Saffron signs out again: without the file nobody can say that the tools on Allow ask once more (AC-27).
 
 ## Where it goes
 
@@ -98,6 +101,37 @@ user enters. The user's own connections and an accepted project's.
 ## Streams
 
 - **A, the engine:** AC-1 to AC-22 and AC-25 to AC-27. **B, the page:** AC-10, AC-23, AC-24, AC-27 and AC-28, with fakes. They merge together.
+
+## For stream B
+
+The engine is built; the page needs only `IConnectionSignIn`, `ConnectionRow.SignIn` and `ConnectionsState.SignInsLeft` (`src/Saffron.Contracts/Connections/ConnectionSignIn.cs`). `FakeWorld.SignIn` and `SignInRows` have each state.
+
+**The question** (`Attempt.Question`; AC-10, AC-24, AC-27). Show all of it:
+
+- `Server` first, who gets the access, and `Service`. `HostsDiffer` makes it a warning. `Page` when it is there. Each with its `ReadableHost`.
+- Every one of `Scopes`, whole, with `IsNew` marked; `Lasts`; `ForAllOf`; `LastService` with both names.
+- `ProjectName` with AC-27's sentence; otherwise `ToolsOnAllow` and `Agents`.
+- `WantsClientId`: the field, the service's host, and `ConnectionSignInQuestion.ReturnAddress`. Open in browser waits for it. `ClientId` = `ForAnother`: say that the id isn't used, and why.
+- Pass on the `Id` of the question that was drawn, never of a newer one.
+
+**The row** (AC-23, AC-28):
+
+- `State`, `CanStart`, `WhyNot`, `Service`, `Since`, and `Attempt.Step`. Reading contacts the server and its service, and the page says so before the press.
+- **Show the row's state, not what a press returned.** Cancel can come too late, and the user is then signed in. Never say "cancelled" because `CancelAsync` returned.
+- **After every sign-in:** "If the page you signed in on never said that it was done, sign out." R-094 counts on it, so take its mark out of the register when it is built.
+- `MayCountAt`, `IsOnlyUntilClosed`, `WantsMore`, `WasDeletedForAddress`. `MayCountAt` can be there while the user is signed in: an access that came later wasn't kept, and wasn't withdrawn either. So the words can't be "you are signed out".
+- `ConnectionsState.SignInsLeft`, for connections that are gone: `ProjectName`, `MayCountAt`, and Sign out while `IsKept`.
+
+**Why one ended:** draw `Problem`, which is a sentence for each code in `SignInCodes`. It can stand beside Signed in, as an earlier access stays. The codes that need more than the sentence:
+
+| Code | What the page adds |
+|---|---|
+| `sign_in_wants_client_id` | leads to the client id's field |
+| `sign_in_changed` | nothing was kept; look at the connection |
+| `sign_in_file_not_read` | the connections file can't be read or used now. Look at the file. An access that was kept already stays, but for a project's |
+| `sign_in_not_kept`, `sign_in_not_saved` | an earlier access stays after the first; look at `State` |
+
+A connection in a file that can't be read has no row, so its reason shows once the file can be read again.
 
 ## For the owner
 

@@ -294,6 +294,8 @@ public sealed class SignInsTests : IAsyncLifetime
         on.SetResult();
 
         (await refused).ShouldBe(ConnectionCodes.AccessNotRenewed);
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-2"]); // Nobody has it (infosec L-2).
         _engine.InKeychain(theirs).ShouldNotBeNull().ShouldContain("access-1");
 
         // Nor is one begun, and it counts again with the file.
@@ -319,6 +321,147 @@ public sealed class SignInsTests : IAsyncLifetime
         string now = (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal();
         _engine.InKeychain().ShouldNotBeNull().ShouldContain(now);
         now.ShouldBe("access-2");
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-1", "access-3"], ignoreOrder: true, "neither is anybody's (infosec L-2)");
+    }
+
+    /// <summary>Infosec L-2: what is withdrawn is what was there when the new one took its place.</summary>
+    [Fact]
+    public async Task One_that_was_renewed_as_another_was_about_to_replace_it_is_withdrawn_as_renewed()
+    {
+        ConnectionToken token = await ProvenAsync();
+        SignInEntry another = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull();
+        Task<SecretStoreProblem>? keeps = null;
+        _engine.Keychain.AfterSet = () =>
+        {
+            // It has read what is there, and waits for the renewal's turn to end.
+            _engine.Keychain.AfterSet = null;
+            keeps = _engine.Kept.KeepAsync(Notes, another, null, Token);
+        };
+
+        (await RefusedAsync(token)).ShouldBe(ConnectionCodes.AccessRenewed);
+        (await keeps.ShouldNotBeNull()).ShouldBe(SecretStoreProblem.None);
+
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-2"]);
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("another");
+    }
+
+    [Fact]
+    public async Task Signing_out_while_the_keychain_is_asked_leaves_nothing_to_send()
+    {
+        await SignedInAsync();
+        await _engine.BeginAsync();
+        _engine.Keychain.AfterRead = async () =>
+        {
+            _engine.Keychain.AfterRead = null;
+            (await _engine.Kept.SignOutAsync(Notes, Token)).ShouldBe(SecretStoreProblem.None);
+        };
+
+        (await _engine.SentAsync()).ShouldBeNull();
+    }
+
+    /// <summary>The same for a request that waited for a renewal, or for the keychain, while another took its place.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_request_that_waited_isnt_given_an_access_to_another_address(bool isRenewal)
+    {
+        ConnectionToken token = await ProvenAsync();
+        SignInEntry elsewhere = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace(SignInFixture.Address, "https://other.test/mcp", StringComparison.Ordinal))).ShouldNotBeNull();
+        Task<ConnectionToken?> asks;
+        if (isRenewal)
+        {
+            (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+            Task<string> refused = RefusedAsync(token);
+            await there.Task.WaitAsync(Token);
+            asks = _engine.SentAsync();
+            await KeepElsewhereAsync();
+            on.SetResult();
+            await refused;
+        }
+        else
+        {
+            await _engine.BeginAsync();
+            _engine.Keychain.AfterRead = () =>
+            {
+                _engine.Keychain.AfterRead = null;
+                return KeepElsewhereAsync();
+            };
+            asks = _engine.SentAsync();
+        }
+
+        (await asks).ShouldBeNull();
+
+        async Task KeepElsewhereAsync()
+        {
+            _engine.Store.FailWrite = _ => true;
+            (await _engine.Kept.KeepAsync(Notes, elsewhere, null, Token)).ShouldBe(SecretStoreProblem.None);
+        }
+    }
+
+    /// <summary>With a client id of the user's, taking back what came could take back what the user signed in to since.</summary>
+    [Fact]
+    public async Task What_a_late_renewal_gave_the_users_own_client_id_isnt_withdrawn_beside_another()
+    {
+        ConnectionToken token = await ProvenAsync();
+        string mine = _engine.InKeychain()!.Replace("\"client_is_own\":true", "\"client_is_own\":false", StringComparison.Ordinal);
+        mine.ShouldNotBe(_engine.InKeychain());
+        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine)).ShouldNotBeNull(), null, Token);
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.Clear();
+        ConnectionToken sent = (await _engine.SentAsync()).ShouldNotBeNull();
+        await _engine.Kept.WorkedAsync(await _engine.DefinitionAsync(), sent);
+        (TaskCompletionSource there, TaskCompletionSource on) = Hold("renew");
+        Task<string> refused = RefusedAsync(sent);
+        await there.Task.WaitAsync(Token);
+        await _engine.Kept.KeepAsync(Notes, SignInEntry.Read(new SecretText(mine.Replace("access-1", "another", StringComparison.Ordinal))).ShouldNotBeNull(), null, Token);
+        on.SetResult();
+
+        await refused;
+
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBeEmpty();
+        (await _engine.RowAsync()).MayCountAt.ShouldBe(new ConnectionSite("accounts.example.org"));
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("another");
+        token.Address.ShouldBe(SignInFixture.Address);
+    }
+
+    /// <summary>The database is asked first and may refuse: the access goes from the keychain all the same, and nothing uses it meanwhile.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Signing_out_with_a_database_that_takes_nothing_deletes_the_access(bool deletes)
+    {
+        await SignedInAsync();
+        _engine.Store.BeforeWrite = _ => throw new Saffron.Core.Storage.StoreWriteException("The test's database takes nothing.");
+        _engine.Keychain.Problem = deletes ? SecretStoreProblem.None : SecretStoreProblem.Locked;
+
+        ConnectionChange change = await _engine.Page.SignIn.SignOutAsync(Notes, Token);
+
+        change.Outcome.ShouldBe(ConnectionChangeOutcome.NotSaved, "with neither, nobody can say that nothing is sent it after a restart");
+        _engine.Keychain.Problem = SecretStoreProblem.None;
+        (_engine.InKeychain() is null).ShouldBe(deletes);
+        (await _engine.SentAsync()).ShouldBeNull();
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+        _engine.Store.BeforeWrite = null;
+        await _engine.BeginAsync();
+        (await _engine.SentAsync() is null).ShouldBe(deletes);
+    }
+
+    /// <summary>Infosec L-1: the row still says the address of before, as the database refused the new one. What is in memory says its own.</summary>
+    [Fact]
+    public async Task An_access_in_memory_goes_to_its_own_address_whatever_the_row_says()
+    {
+        await SignedInAsync();
+        SignInEntry elsewhere = SignInEntry.Read(new SecretText(_engine.InKeychain()!.Replace(SignInFixture.Address, "https://other.test/mcp", StringComparison.Ordinal))).ShouldNotBeNull();
+        _engine.Store.FailWrite = _ => true;
+        await _engine.Kept.KeepAsync(Notes, elsewhere, null, Token);
+
+        (await _engine.SentAsync()).ShouldBeNull();
+        _engine.Kept.Here(await _engine.DefinitionAsync()).ShouldBeNull();
+        (await _engine.RowAsync()).State.ShouldNotBe(ConnectionSignInState.SignedIn);
     }
 
     [Fact]

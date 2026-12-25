@@ -22,7 +22,7 @@ internal readonly record struct WebReach(bool MayBePrivate, bool MayBeHere);
 internal sealed class WebGate : DelegatingHandler
 {
     /// <summary>Set on a request, it is sent as <c>Authorization: Bearer</c>. Only what asks through here has it, and it is in no header until the last step (feature 0043, AC-17).</summary>
-    public static readonly HttpRequestOptionsKey<SecretText> Token = new("saffron.token");
+    public static readonly HttpRequestOptionsKey<ConnectionToken> Token = new("saffron.token");
 
     private const string Authorization = "Authorization";
 
@@ -122,8 +122,8 @@ internal sealed class WebGate : DelegatingHandler
             }
         }
 
-        if (request.Options.TryGetValue(Token, out SecretText? token)
-            && (!_address.IsEncrypted || sent.Headers.NonValidated.Contains(Authorization) || HeaderValue.WhyNot(token) is not null || !sent.Headers.TryAddWithoutValidation(Authorization, "Bearer " + token.Reveal())))
+        if (request.Options.TryGetValue(Token, out ConnectionToken? token)
+            && (!_address.IsEncrypted || token.Address != _address.Text || sent.Headers.NonValidated.Contains(Authorization) || HeaderValue.WhyNot(token.Value) is not null || !sent.Headers.TryAddWithoutValidation(Authorization, "Bearer " + token.Value.Reveal())))
         {
             throw new WebFailure(ConnectionCodes.MustSignIn);
         }

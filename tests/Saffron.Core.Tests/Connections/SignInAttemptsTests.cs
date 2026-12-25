@@ -191,7 +191,12 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         }
 
         ConnectionSignInQuestion question = await _engine.QuestionAsync(connection);
-        _engine.Web.Answer.TrySetResult(new SignInAnswer(Code, null));
+        if (step != "open")
+        {
+            // One that came while the browser is being opened would count, and the sign-in go on.
+            _engine.Web.Answer.TrySetResult(new SignInAnswer(Code, null));
+        }
+
         Task there = HoldAt(step);
         (await OpenAsync(question, connection)).ShouldBe(ConnectionChange.Done);
         await there;
@@ -272,6 +277,206 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         _engine.Web.Steps.ShouldContain("close");
         await _engine.QuestionAsync();
         (await _engine.RowAsync()).Problem.ShouldBeNull("another has begun");
+    }
+
+    /// <summary>Infosec M-1: the system may ask which browser to open, and that window can stay for ever.</summary>
+    [Theory]
+    [InlineData("cancel")]
+    [InlineData("time")]
+    [InlineData("out")]
+    [InlineData("remove")]
+    [InlineData("accept")]
+    public async Task A_browser_that_never_says_whether_it_opened_holds_nothing_up(string how)
+    {
+        ConnectionRef connection = how == "accept" ? await _engine.AddProjectAsync() : Notes;
+        await _engine.AskedAsync(connection);
+        await _engine.SignInAsync(connection);
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(connection), await _engine.SentAsync(connection), isForbidden: true, SignInFixture.Asks with { WantsMore = true }, Token);
+        ConnectionSignInQuestion question = await _engine.QuestionAsync(connection);
+        _engine.Web.Answer = new TaskCompletionSource<SignInAnswer>();
+        _engine.Web.Opening = NeverOpened;
+        await OpenAsync(question, connection);
+        await NeverOpensAsync(connection);
+
+        Task<ConnectionChange> ends = how switch
+        {
+            "cancel" => _engine.Page.SignIn.CancelAsync(connection, Token),
+            "time" => TimeAsync(),
+            "out" => _engine.Page.SignIn.SignOutAsync(connection, Token),
+            "remove" => _engine.Page.Settings.RemoveAsync(await _engine.VersionAsync(), connection, Token),
+            _ => AcceptAsync(),
+        };
+
+        (await ends.WaitAsync(Engine.Testing.Patience.Limit, Token)).IsDone.ShouldBeTrue();
+        _engine.Web.Steps[^1].ShouldNotBe("exchange");
+        (_engine.InKeychain(connection) is null).ShouldBe(how is "out" or "remove" or "accept");
+        _engine.Web.Steps.Count(step => step == "close").ShouldBe(2);
+
+        async Task<ConnectionChange> TimeAsync()
+        {
+            _engine.Time.Advance(ConnectionLimits.SignIn);
+            (await EndedAsync()).ProblemCode.ShouldBe(SignInCodes.TimedOut);
+            await _engine.QuestionAsync();
+            return ConnectionChange.Done;
+        }
+
+        async Task<ConnectionChange> AcceptAsync()
+        {
+            await _engine.WriteProjectAsync(SignInFixture.FileOf("https://other.test/mcp"));
+            await _engine.AcceptAsync();
+            return ConnectionChange.Done;
+        }
+    }
+
+    /// <summary>The sign-in is where the browser is being opened, and stays there.</summary>
+    private async Task NeverOpensAsync(ConnectionRef connection)
+    {
+        await _engine.WhenAsync(row => row.Attempt is { Step: ConnectionSignInStep.Waiting }, connection);
+        await _opening.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+    }
+
+    [Fact]
+    public async Task An_answer_counts_also_when_the_browser_hasnt_said_that_it_opened()
+    {
+        await _engine.AskedAsync();
+        _engine.Web.Opening = NeverOpened;
+
+        (await _engine.SignInAsync().WaitAsync(Engine.Testing.Patience.Limit, Token)).State.ShouldBe(ConnectionSignInState.SignedIn);
+    }
+
+    private readonly TaskCompletionSource _opening = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private Task<bool> NeverOpened()
+    {
+        _opening.TrySetResult();
+        return new TaskCompletionSource<bool>().Task;
+    }
+
+    /// <summary>Infosec L-3: some services would take back the access that stays with the one that is withdrawn.</summary>
+    [Fact]
+    public async Task One_with_the_users_client_id_that_isnt_kept_is_not_withdrawn_while_an_earlier_one_stays()
+    {
+        _engine.Web.TakesApps = false;
+        await _engine.AskedAsync();
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        await _engine.Page.SignIn.SetClientIdAsync(Notes, question.Id, "mine", Token);
+        await _engine.Page.SignIn.CancelAsync(Notes, Token);
+
+        // With none before it, nothing can be taken back but what was just given.
+        _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
+        (await _engine.SignInAsync()).ProblemCode.ShouldBe(SignInCodes.NotKept);
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+
+        _engine.Keychain.AnswerSet = null;
+        await _engine.SignInAsync();
+        await _engine.Kept.RefusedAsync(await _engine.DefinitionAsync(), await _engine.SentAsync(), isForbidden: true, SignInFixture.Asks with { WantsMore = true }, Token);
+        _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
+        await _engine.SignInAsync();
+
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+        ConnectionSignInRow row = await _engine.RowAsync();
+        (row.State, row.ProblemCode, row.MayCountAt).ShouldBe((ConnectionSignInState.SignedIn, SignInCodes.NotKept, new ConnectionSite("accounts.example.org")));
+        (await _engine.SentAsync()).ShouldNotBeNull().Value.Reveal().ShouldBe("access-2");
+    }
+
+    /// <summary>Infosec L-4: a tool set to Allow while the user signed in would else be used with the new access unasked.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task When_the_tools_cant_be_made_to_ask_the_user_isnt_signed_in(bool isWholeDatabase)
+    {
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        _engine.Servers.Stand(new ConnectionServerStatus(await _engine.DefinitionAsync(theirs), ConnectionServerStage.Running, 0) { Listed = new ConnectionOffer(theirs, [FakeTool(theirs)], null) });
+        await _engine.AskedAsync(theirs);
+        string version = (await _engine.StateAsync()).Groups.Single(group => group.ProjectId == _engine.Project).Version;
+        (await _engine.Page.Settings.SetToolAsync(version, theirs, "read", ConnectionSwitch.Allow, "definition", Token)).ShouldBe(ConnectionChange.Done);
+        _engine.Keychain.AfterSet = () =>
+        {
+            if (isWholeDatabase)
+            {
+                _engine.Store.BeforeWrite = _ => throw new Saffron.Core.Storage.StoreWriteException("The test's database takes nothing.");
+            }
+
+            _engine.Store.FailWrite = write => write.Ops.Any(op => op is not Saffron.Core.Storage.SetSetting);
+        };
+
+        ConnectionSignInRow row = await _engine.SignInAsync(theirs);
+
+        row.ProblemCode.ShouldBe(SignInCodes.NotSaved);
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain(theirs).ShouldBeNull();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+        (await _engine.SentAsync(theirs)).ShouldBeNull();
+        _engine.Store.BeforeWrite = null;
+        await _engine.BeginAsync();
+        (await _engine.SentAsync(theirs)).ShouldBeNull();
+    }
+
+    /// <summary>The user signs in while their file can't be read, so the page has no row that says how it ended.</summary>
+    private async Task<string?> EndedUnseenAsync(ConnectionSignInQuestion question, ConnectionDefinition connection)
+    {
+        _engine.Web.Answer = new TaskCompletionSource<SignInAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Web.Answer.SetResult(new SignInAnswer(Code, null));
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SignInAttempts attempts = _engine.Page.Attempts;
+        attempts.Changed += () =>
+        {
+            if (attempts.Of(connection).Attempt is null)
+            {
+                ended.TrySetResult();
+            }
+        };
+
+        await OpenAsync(question, connection.Ref);
+        await ended.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
+        return attempts.Of(connection).Ended;
+    }
+
+    /// <summary>Which tools are on Allow is in the file, so without it nobody can say that they ask: the new access isn't left there for them.</summary>
+    [Fact]
+    public async Task A_projects_file_that_cant_be_read_once_the_access_is_kept_signs_out_again()
+    {
+        ConnectionRef theirs = await _engine.AddProjectAsync();
+        await _engine.AskedAsync(theirs);
+        _engine.Keychain.AfterSet = () => _engine.WriteProjectAsync("connections: [").GetAwaiter().GetResult();
+
+        (await EndedUnseenAsync(await _engine.QuestionAsync(theirs), await _engine.DefinitionAsync(theirs))).ShouldBe(SignInCodes.FileNotRead);
+
+        await _engine.Kept.SettledAsync();
+        _engine.InKeychain(theirs).ShouldBeNull();
+        _engine.Web.Revoked.ShouldBe(["access-1"]);
+    }
+
+    /// <summary>A file that can't be used just then ends the sign-in (it could say another address), and deletes no access.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_that_cant_be_read_ends_it_and_deletes_nothing(bool isKept)
+    {
+        await _engine.AskedAsync();
+        ConnectionDefinition connection = await _engine.DefinitionAsync();
+        ConnectionSignInQuestion question = await _engine.QuestionAsync();
+        void Break() => _engine.WriteAsync("connections: [").GetAwaiter().GetResult();
+        _engine.Keychain.AfterSet = isKept ? Break : null;
+        _engine.Web.Gives = tokens =>
+        {
+            if (!isKept)
+            {
+                Break();
+            }
+
+            return tokens;
+        };
+
+        (await EndedUnseenAsync(question, connection)).ShouldBe(SignInCodes.FileNotRead);
+
+        await _engine.Kept.SettledAsync();
+        (_engine.InKeychain() is not null).ShouldBe(isKept);
+        _engine.Web.Revoked.ShouldBe(isKept ? [] : ["access-1"]);
+        await _engine.WriteAsync(SignInFixture.FileOf());
+        (await _engine.RowAsync()).State.ShouldBe(isKept ? ConnectionSignInState.SignedIn : ConnectionSignInState.Needed);
     }
 
     [Fact]

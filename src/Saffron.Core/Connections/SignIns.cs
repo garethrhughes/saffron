@@ -182,13 +182,13 @@ internal sealed partial class SignIns(
         if (live is not null && (live.Entry.Until <= time.GetUtcNow() || IsBeingRenewed(connection.Ref)))
         {
             problem = await RenewedAsync(connection, live, cancellationToken).ConfigureAwait(false);
-            live = problem is null ? Of(connection.Ref) : null;
+            live = problem is null && Of(connection.Ref) is Live renewed && IsFor(renewed, connection) ? renewed : null;
             problem ??= live is null ? ConnectionCodes.MustSignIn : null;
         }
 
         if (live is not null)
         {
-            return new ConnectionTokenRead(new ConnectionToken(live.Entry.Access, live), null);
+            return new ConnectionTokenRead(new ConnectionToken(live.Entry.Access, live.Entry.Address, live), null);
         }
 
         // The user's own press asks a server that wants a sign-in all the same: it may have changed its mind, and it says what it wants.
@@ -201,7 +201,7 @@ internal sealed partial class SignIns(
     public ConnectionToken? Here(ConnectionDefinition connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return StandingOf(connection).IsUsable && Of(connection.Ref) is Live live && !(live.Entry.Until <= time.GetUtcNow()) ? new ConnectionToken(live.Entry.Access, live) : null;
+        return StandingOf(connection).IsUsable && Of(connection.Ref) is Live live && !(live.Entry.Until <= time.GetUtcNow()) ? new ConnectionToken(live.Entry.Access, live.Entry.Address, live) : null;
     }
 
     public async Task WorkedAsync(ConnectionDefinition connection, ConnectionToken? token)
@@ -307,7 +307,8 @@ internal sealed partial class SignIns(
 
             if (_live.TryGetValue(connection.Ref, out Live? here))
             {
-                return kept.Needed && !here.IsOnlyHere ? (null, null) : (here, null);
+                // Its own address counts: the row is of before when the database didn't take the one of this access.
+                return (kept.Needed && !here.IsOnlyHere) || !IsFor(here, connection) ? (null, null) : (here, null);
             }
 
             if (kept.Needed)
@@ -331,20 +332,17 @@ internal sealed partial class SignIns(
 
         lock (_gate)
         {
-            if (!ReferenceEquals(_kept.GetValueOrDefault(connection.Ref), kept))
-            {
-                // Signed out, or in again, while the keychain was asked.
-                return (_live.GetValueOrDefault(connection.Ref), null);
-            }
-
-            if (!_live.TryGetValue(connection.Ref, out Live? live))
+            if (!_live.TryGetValue(connection.Ref, out Live? live) && ReferenceEquals(_kept.GetValueOrDefault(connection.Ref), kept))
             {
                 _live[connection.Ref] = live = new Live(entry) { IsProven = true };
             }
 
-            return (live, null);
+            // Null when the user signed out while the keychain was asked; another when they signed in again.
+            return (live is not null && IsFor(live, connection) ? live : null, null);
         }
     }
+
+    private static bool IsFor(Live live, ConnectionDefinition connection) => live.Entry.Address == connection.Web?.Address.Text;
 
     private Live? Of(ConnectionRef connection)
     {
@@ -488,12 +486,8 @@ internal sealed partial class SignIns(
         {
             if (!stands || !ReferenceEquals(Of(connection.Ref), live) || Kept(connection.Ref) is not { Owed: false } kept)
             {
-                // What it was for is gone, and what it gave is nobody's.
-                if (Of(connection.Ref) is null)
-                {
-                    Withdraw(entry, connection.Ref, isTold: false);
-                }
-
+                // What it was for is gone, or is withheld, and what it gave is nobody's.
+                Discard(entry, connection.Ref);
                 return !stands ? ConnectionCodes.AccessNotRenewed : Of(connection.Ref) is null ? ConnectionCodes.MustSignIn : null;
             }
 
@@ -531,7 +525,7 @@ internal sealed partial class SignIns(
             KeptSignIn? kept = _kept.GetValueOrDefault(connection.Ref);
             Live? live = _live.GetValueOrDefault(connection.Ref);
             (string Address, SignInChallenge Challenge)? heard = _heard.TryGetValue(connection.Ref, out (string Address, SignInChallenge Challenge) said) && said.Address == address ? said : null;
-            bool isUsable = kept is { HasEntry: true, Owed: false } && kept.Address == address && (!kept.Needed || live is { IsOnlyHere: true });
+            bool isUsable = kept is { HasEntry: true, Owed: false } && kept.Address == address && (live is null || IsFor(live, connection)) && (!kept.Needed || live is { IsOnlyHere: true });
             return new SignInStanding(kept, isUsable, isUsable && live is { IsOnlyHere: true }, heard?.Challenge, _notices.GetValueOrDefault(connection.Ref));
         }
     }
@@ -547,6 +541,8 @@ internal sealed partial class SignIns(
         SignInEntry? before = await EntryOfAsync(connection, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
         return await AloneAsync(async () =>
         {
+            // The one that is there by now: a renewal can have put another since the keychain was asked.
+            before = Of(connection)?.Entry ?? before;
             KeptSignIn? kept = Kept(connection);
             KeptSignIn next = new(connection, entry.Address, HasEntry: true, Owed: false, Needed: true) { Issuer = entry.Issuer, Since = entry.Since, LastIssuer = entry.Issuer, Client = kept?.Client, ProjectName = projectName };
             if (kept is not { HasEntry: true })
@@ -592,8 +588,20 @@ internal sealed partial class SignIns(
         await (!isGone ? WriteAsync(next with { Owed = true }) : before is null ? DropAsync(connection) : WriteAsync(before)).ConfigureAwait(false);
     }
 
-    /// <summary>Withdraws what was given for a sign-in that ended after all, and was never kept.</summary>
-    public void Discard(SignInEntry entry, ConnectionRef connection) => Withdraw(entry, connection, isTold: false);
+    /// <summary>
+    /// Withdraws what a service gave and nobody keeps. With a client id of the user's some services would take back the access that stays with it, so then it isn't
+    /// withdrawn, and the page says that it may still count.
+    /// </summary>
+    public void Discard(SignInEntry entry, ConnectionRef connection)
+    {
+        if (!entry.Client.IsOwn && Kept(connection) is { HasEntry: true, Owed: false })
+        {
+            Note(connection, notice => notice with { MayCountAt = entry.Issuer });
+            return;
+        }
+
+        Withdraw(entry, connection, isTold: false);
+    }
 
     /// <summary>The user's own id at a service (AC-8, AC-24); null to have none.</summary>
     public Task SetClientIdAsync(ConnectionRef connection, SignInClientId? client, CancellationToken cancellationToken) => AloneAsync(async () =>
@@ -681,7 +689,7 @@ internal sealed partial class SignIns(
 
             if (kept.HasEntry || kept.Owed)
             {
-                await WriteAsync(kept with { Owed = true }).ConfigureAwait(false);
+                bool isOwed = await OweAsync(kept with { Owed = true }).ConfigureAwait(false);
                 if (addressChanged)
                 {
                     Note(connection, notice => notice with { AddressChanged = true });
@@ -695,6 +703,12 @@ internal sealed partial class SignIns(
 
                 if (refused != SecretStoreProblem.None)
                 {
+                    if (!isOwed)
+                    {
+                        // Neither took it, so the next run would use it: then that is what is said.
+                        await WriteAsync(kept with { Owed = true }).ConfigureAwait(false);
+                    }
+
                     return refused;
                 }
             }
@@ -703,6 +717,19 @@ internal sealed partial class SignIns(
             return SecretStoreProblem.None;
         }, cancellationToken).ConfigureAwait(false);
         return problem;
+    }
+
+    /// <summary>On the list first, so that a deletion that is cut short is done later. When the database doesn't take it, it is so while Saffron runs, and the keychain is asked all the same.</summary>
+    /// <returns>Whether the database has it.</returns>
+    private async Task<bool> OweAsync(KeptSignIn owed)
+    {
+        await TryAsync(() => WriteAsync(owed)).ConfigureAwait(false);
+        lock (_gate)
+        {
+            bool isSaved = ReferenceEquals(_kept.GetValueOrDefault(owed.Connection), owed);
+            _kept[owed.Connection] = owed;
+            return isSaved;
+        }
     }
 
     /// <summary>The entry as it is, whatever its row says of its use; null when there is none that can be read.</summary>

@@ -293,30 +293,39 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
     private void LooseLook(Attempt attempt) => _ = Task.Run(async () =>
     {
-        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        if (await WhyOverAsync(attempt).ConfigureAwait(false) is string code)
         {
-            await StopAsync(attempt, SignInCodes.Changed).ConfigureAwait(false);
+            await StopAsync(attempt, code).ConfigureAwait(false);
         }
     });
 
-    /// <summary>The connection is what the user began with: there, accepted, at the same address and with no key where the access goes.</summary>
-    private async Task<bool> StandsAsync(Attempt attempt)
+    /// <summary>
+    /// Null while the connection is what the user began with: there, accepted, at the same address and with no key where the access goes. Else
+    /// <see cref="SignInCodes.Changed"/>, or <see cref="SignInCodes.FileNotRead"/> when the file can't say.
+    /// </summary>
+    private async Task<string?> WhyOverAsync(Attempt attempt)
+    {
+        (ConnectionDefinition? now, bool isUnsure) = await NowAsync(attempt).ConfigureAwait(false);
+        return now?.RunsAs(attempt.Connection) == true ? null : now is null && isUnsure ? SignInCodes.FileNotRead : SignInCodes.Changed;
+    }
+
+    private async Task<(ConnectionDefinition? Now, bool IsUnsure)> NowAsync(Attempt attempt)
     {
         try
         {
-            return (await parts.Current(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false)).Now is ConnectionDefinition now && now.RunsAs(attempt.Connection);
+            return await parts.Current(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            return false;
+            return (null, true);
         }
     }
 
     private async Task CheckAsync(Attempt attempt)
     {
-        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        if (await WhyOverAsync(attempt).ConfigureAwait(false) is string code)
         {
-            throw new SignInException(SignInCodes.Changed);
+            throw new SignInException(code);
         }
 
         attempt.Over.Token.ThrowIfCancellationRequested();
@@ -390,22 +399,29 @@ internal sealed partial class SignInAttempts(SignInParts parts)
             WasPrivate = found.WasPrivate,
             Since = now,
         };
+        bool asksAnew;
         try
         {
-            await KeepAsync(attempt, entry).ConfigureAwait(false);
+            asksAnew = await KeepAsync(attempt, entry).ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // Nobody has it, so it is withdrawn too.
+            // Nobody has it.
             parts.Kept.Discard(entry, attempt.Connection.Ref);
             throw;
         }
 
-        if (!await StandsAsync(attempt).ConfigureAwait(false))
+        // The tools once more, for one that was asked about in between; and the file can have changed as the keychain took it.
+        string? unasked = asksAnew ? await WhyNotAnewAsync(attempt).ConfigureAwait(false) : null;
+        string? changed = await WhyOverAsync(attempt).ConfigureAwait(false);
+        if (unasked is not null || changed == SignInCodes.Changed)
         {
-            // The file was changed as the keychain took it.
             await parts.Kept.SignOutAsync(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false);
-            throw new SignInException(SignInCodes.Changed);
+        }
+
+        if ((unasked ?? changed) is string code)
+        {
+            throw new SignInException(code);
         }
 
         parts.Servers.ValuesChanged(attempt.Connection.Ref);
@@ -416,7 +432,12 @@ internal sealed partial class SignInAttempts(SignInParts parts)
     private async Task<SignInAnswer> AnswerAsync(ISignInPort port, SignInReturn expected, SecretText page, CancellationToken cancellationToken)
     {
         Task<SignInAnswer> answering = port.AnswerAsync(expected, cancellationToken);
-        if (!await parts.Opener.OpenAsync(page, cancellationToken).ConfigureAwait(false))
+
+        // The system may ask which browser, and nobody can end that but the user. So it is waited for no longer than the answer, which ends with the sign-in.
+        Task<bool> opening = parts.Opener.OpenAsync(page, cancellationToken);
+        _ = opening.ContinueWith(static done => _ = done.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        await Task.WhenAny(answering, opening).ConfigureAwait(false);
+        if (opening.IsCompleted && !await opening.ConfigureAwait(false))
         {
             await port.DisposeAsync().ConfigureAwait(false);
             await ((Task)answering).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -428,16 +449,17 @@ internal sealed partial class SignInAttempts(SignInParts parts)
 
     /// <summary>
     /// A project's tools that are on Allow ask once more when the access is another than the user had when they set them (AC-27). That is put down before the access is
-    /// there, so none is used with it unasked, and again after, for one that was asked about in between. No call waits for a prompt of the keychain's meanwhile.
+    /// there, so none is used with it unasked, and must be again after, for one that was asked about in between. No call waits for a prompt of the keychain's meanwhile.
     /// </summary>
-    private async Task KeepAsync(Attempt attempt, SignInEntry entry)
+    /// <returns>Whether they are to ask once more.</returns>
+    private async Task<bool> KeepAsync(Attempt attempt, SignInEntry entry)
     {
         ConnectionRef connection = attempt.Connection.Ref;
         bool isAnother = parts.Kept.StandingOf(attempt.Connection).Kept is not { HasEntry: true } kept || kept.Issuer != entry.Issuer || entry.Scopes.Except(attempt.Granted, StringComparer.Ordinal).Any();
         bool asksAnew = !connection.IsUsers && isAnother;
-        if (asksAnew)
+        if (asksAnew && await WhyNotAnewAsync(attempt).ConfigureAwait(false) is string code)
         {
-            await AskAnewAsync(attempt).ConfigureAwait(false);
+            throw new SignInException(code);
         }
 
         await CheckAsync(attempt).ConfigureAwait(false);
@@ -447,22 +469,23 @@ internal sealed partial class SignInAttempts(SignInParts parts)
             throw new SignInException(SignInCodes.NotKept);
         }
 
-        if (asksAnew)
-        {
-            await ConnectionChanges.SavedAsync(async () =>
-            {
-                await AskAnewAsync(attempt).ConfigureAwait(false);
-                return true;
-            }).ConfigureAwait(false);
-        }
+        return asksAnew;
     }
 
-    private async Task AskAnewAsync(Attempt attempt)
+    /// <summary>Has the tools that are on Allow ask once more. Null when they do; else why nobody can say that they do.</summary>
+    private async Task<string?> WhyNotAnewAsync(Attempt attempt)
     {
-        if ((await parts.Current(attempt.Connection.Ref, CancellationToken.None).ConfigureAwait(false)).Now is ConnectionDefinition now)
+        (ConnectionDefinition? now, bool isUnsure) = await NowAsync(attempt).ConfigureAwait(false);
+        if (now is null)
+        {
+            return isUnsure ? SignInCodes.FileNotRead : SignInCodes.Changed;
+        }
+
+        return await ConnectionChanges.SavedAsync(async () =>
         {
             await parts.Tools.ReplaceAsync(now, () => Task.FromResult(ConnectionChange.Done), CancellationToken.None).ConfigureAwait(false);
-        }
+            return true;
+        }).ConfigureAwait(false) ? null : SignInCodes.NotSaved;
     }
 
     // --- what the user is asked (AC-10, AC-27)

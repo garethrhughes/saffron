@@ -80,7 +80,10 @@ public sealed record ConnectionSignInRow(ConnectionSignInState State)
     /// <summary>The connection's address is another, so Saffron deleted the access.</summary>
     public bool WasDeletedForAddress { get; init; }
 
-    /// <summary>Saffron deleted an access here that this service may still count, and where the user can withdraw it; null when there is none.</summary>
+    /// <summary>
+    /// Saffron deleted an access here, or didn't keep one, that this service may still count, and where the user can withdraw it; null when there is none. Also while the
+    /// user is signed in with another.
+    /// </summary>
     public ConnectionSite? MayCountAt { get; init; }
 
     /// <summary>Why the last sign-in ended without one, as a sentence; null once another begins, and when the user cancelled it.</summary>

@@ -120,6 +120,28 @@ public sealed class SignInEngineTests : IAsyncLifetime
         _engine.Script.Asked.Count(asked => asked.Asks == RequestLedger.CallMethod).ShouldBe(1);
     }
 
+    /// <summary>Infosec L-5: after the last look nothing is waited for. What became another meanwhile would not be seen.</summary>
+    [Fact]
+    public async Task A_call_whose_access_runs_out_after_the_last_look_isnt_sent()
+    {
+        _engine.Lasts = 30;
+        ConnectionOffer offer = await SignedInAsync();
+        bool isLast = true;
+
+        ConnectionCallResult result = await _engine.CallAsync(offer, lastWord: () =>
+        {
+            if (isLast)
+            {
+                isLast = false;
+                _engine.Time.Advance(TimeSpan.FromSeconds(30));
+            }
+        });
+
+        result.ShouldBe(new ConnectionCallFailed(ConnectionCodes.AccessRenewed));
+        _engine.Script.Asked.ShouldNotContain(asked => asked.Asks == RequestLedger.CallMethod);
+        (await _engine.CallAsync(offer)).ShouldBe(Done);
+    }
+
     [Fact]
     public async Task The_last_word_to_a_server_with_a_session_has_the_access_too()
     {

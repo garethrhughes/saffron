@@ -132,7 +132,7 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, WebAccess access, 
             using HttpRequestMessage last = Request(HttpMethod.Delete, _version);
             if (access.Here() is ConnectionToken here)
             {
-                last.Options.Set(WebGate.Token, here.Value);
+                last.Options.Set(WebGate.Token, here);
             }
 
             _session = null;
@@ -151,14 +151,22 @@ internal sealed class WebTransport(WebGate gate, bool hasKey, WebAccess access, 
     {
         JsonRpcRequest? asked = message as JsonRpcRequest;
         string? version = asked?.Method == RequestMethods.Initialize ? null : VersionOf(asked) ?? _version;
-        ConnectionToken? token = await access.TakeAsync(cancellationToken).ConfigureAwait(false);
+        Task<ConnectionToken?> taking = access.TakeAsync(cancellationToken);
+        bool isHere = taking.IsCompleted;
+        ConnectionToken? token = await taking.ConfigureAwait(false);
+        if (!isHere && asked?.Method == RequestLedger.CallMethod)
+        {
+            // Its caller's last look was before the wait, and what it looked at can be another by now (AC-20). The next one finds the access here.
+            throw new WebFailure(ConnectionCodes.AccessRenewed);
+        }
+
         using HttpRequestMessage post = Request(HttpMethod.Post, version);
         post.Content = content;
         post.Headers.TryAddWithoutValidation("Accept", $"{Json}, {Events}");
         AddNames(post, message, version);
         if (token is not null)
         {
-            post.Options.Set(WebGate.Token, token.Value);
+            post.Options.Set(WebGate.Token, token);
         }
 
         using HttpResponseMessage response = await _way.SendAsync(post, cancellationToken).ConfigureAwait(false);

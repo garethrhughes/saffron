@@ -68,9 +68,14 @@ public interface ISignInPageOpener
 /// <summary>An access token as it is given to one request.</summary>
 public sealed class ConnectionToken
 {
-    internal ConnectionToken(SecretText value, object of) => (Value, Of) = (value, of);
+    /// <param name="address">The one address it may be sent to.</param>
+    /// <param name="of">What it was given from.</param>
+    public ConnectionToken(SecretText value, string address, object of) => (Value, Address, Of) = (value, address, of);
 
     public SecretText Value { get; }
+
+    /// <summary>Compared once more where it is sent.</summary>
+    public string Address { get; }
 
     /// <summary>What was kept when it was given: a token that was replaced since isn't refused for the new one.</summary>
     internal object Of { get; }

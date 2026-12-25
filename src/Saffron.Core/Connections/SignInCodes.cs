@@ -69,6 +69,9 @@ public static class SignInCodes
     /// <summary>The connection was changed or removed, or its project's file, while the user signed in (AC-11).</summary>
     public const string Changed = "sign_in_changed";
 
+    /// <summary>The connections file couldn't be used just then, so nobody can say whether the connection is as it was. What was kept already stays (AC-11).</summary>
+    public const string FileNotRead = "sign_in_file_not_read";
+
     public const string NotSaved = "sign_in_not_saved";
 
     /// <summary>The system's keychain didn't take the access.</summary>
@@ -101,6 +104,7 @@ public static class SignInCodes
         TimedOut => "The sign-in took longer than five minutes.",
         Cancelled => "The sign-in was cancelled.",
         Changed => "The connection changed while you signed in, so nothing was kept.",
+        FileNotRead => "The connections file can't be read or used now, so the sign-in ended.",
         NotSaved => "Saffron couldn't write its own database, so you aren't signed in.",
         NotKept => "The keychain didn't take the access, so you aren't signed in.",
         _ => "It didn't work.",

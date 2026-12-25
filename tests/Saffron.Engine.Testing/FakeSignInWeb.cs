@@ -32,6 +32,9 @@ public sealed class FakeSignInWeb : ISignInWeb, ISignInPageOpener
 
     public bool Opens { get; set; } = true;
 
+    /// <summary>In place of <see cref="Opens"/>: how opening the browser goes, which nobody can stop, as with a window of the system's that stays open.</summary>
+    public Func<Task<bool>>? Opening { get; set; }
+
     /// <summary>What the browser comes back with.</summary>
     public TaskCompletionSource<SignInAnswer> Answer { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -87,7 +90,7 @@ public sealed class FakeSignInWeb : ISignInWeb, ISignInPageOpener
         ArgumentNullException.ThrowIfNull(address);
         await StepAsync("open", cancellationToken).ConfigureAwait(false);
         Opened.Add(address.Reveal());
-        return Opens;
+        return Opening is Func<Task<bool>> opening ? await opening().ConfigureAwait(false) : Opens;
     }
 
     public async Task<SignInTokens> ExchangeAsync(SignInFound found, SignInClient client, SecretText code, SecretText verifier, string returnAddress, CancellationToken cancellationToken)

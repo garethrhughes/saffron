@@ -98,7 +98,7 @@ public sealed class WebGateTests : IAsyncDisposable
         using WebGate gate = new(address!, new WebReach(MayBePrivate: true, MayBeHere: true), new Dictionary<string, SecretText>(), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [certificate] }, TimeProvider.System);
         using HttpMessageInvoker way = new(gate);
         using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
-        request.Options.Set(WebGate.Token, new SecretText("made-up"));
+        request.Options.Set(WebGate.Token, new ConnectionToken(new SecretText("made-up"), address!.Text, this));
 
         using HttpResponseMessage response = await way.SendAsync(request, Token);
 
@@ -108,10 +108,11 @@ public sealed class WebGateTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("http", "", "made-up")]
-    [InlineData("https", "authorization", "made-up")]
-    [InlineData("https", "", "a\nb")]
-    public async Task A_token_that_may_not_go_there_or_fits_in_no_header_goes_nowhere(string scheme, string key, string token)
+    [InlineData("http", "", "made-up", "")]
+    [InlineData("https", "authorization", "made-up", "")]
+    [InlineData("https", "", "a\nb", "")]
+    [InlineData("https", "", "made-up", "/")]
+    public async Task A_token_that_may_not_go_there_or_fits_in_no_header_goes_nowhere(string scheme, string key, string token, string another)
     {
         await using WebScript plain = new();
         WebAddress.TryRead(scheme == "http" ? plain.Address() : _script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
@@ -120,7 +121,7 @@ public sealed class WebGateTests : IAsyncDisposable
             WebPlumbing.OfSystem with { ProxyFor = _ => null }, TimeProvider.System);
         using HttpMessageInvoker way = new(gate);
         using HttpRequestMessage request = new(HttpMethod.Post, gate.Address);
-        request.Options.Set(WebGate.Token, new SecretText(token));
+        request.Options.Set(WebGate.Token, new ConnectionToken(new SecretText(token), address!.Text + another, this));
 
         (await Should.ThrowAsync<WebFailure>(() => way.SendAsync(request, Token))).Code.ShouldBe(ConnectionCodes.MustSignIn);
 

@@ -71,6 +71,9 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
     /// <summary>Whether the server takes the accesses that are given from here on.</summary>
     public bool Takes { get; set; } = true;
 
+    /// <summary>For how many seconds the service gives an access.</summary>
+    public int Lasts { get; set; } = 3600;
+
     /// <summary>What a request with a good access is answered.</summary>
     public Func<WebAsked, Task> OnAllowed { get; set; } = asked => asked.Asks switch
     {
@@ -108,7 +111,7 @@ internal sealed class SignInEngine : ISignInPageOpener, IAsyncDisposable
             Good.Add($"Bearer access-canary-{number}");
         }
 
-        await asked.JsonAsync($$"""{"access_token":"access-canary-{{number}}","token_type":"Bearer","expires_in":3600,"refresh_token":"refresh-canary-{{number}}","id_token":"identity-canary"}""");
+        await asked.JsonAsync($$"""{"access_token":"access-canary-{{number}}","token_type":"Bearer","expires_in":{{Lasts}},"refresh_token":"refresh-canary-{{number}}","id_token":"identity-canary"}""");
     }
 
     public async Task WriteAsync(string? address = null)
