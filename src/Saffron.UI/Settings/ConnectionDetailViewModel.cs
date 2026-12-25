@@ -110,7 +110,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     private bool CanStartWith(ConnectionRow row) => _page.CanRun
         && row.State != ConnectionRunState.NeedsAnswer
-        && !(row.State == ConnectionRunState.NeedsValue && row.Values.Any(value => value.State is ConnectionValueState.Missing or ConnectionValueState.ForAnotherCommand));
+        && !(row.State == ConnectionRunState.NeedsValue && row.Values.Any(value => value.State is ConnectionValueState.Missing or ConnectionValueState.ForAnotherCommand or ConnectionValueState.ForAnotherPlace));
 
     [RelayCommand(CanExecute = nameof(CanStart), AllowConcurrentExecutions = true)]
     private Task StartAsync() => _start.Run(() => RestartAsync(See(), cutOffCalls: false));

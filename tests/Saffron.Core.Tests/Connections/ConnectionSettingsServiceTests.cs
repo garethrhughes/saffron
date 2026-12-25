@@ -925,6 +925,120 @@ public sealed class ConnectionSettingsServiceTests : IAsyncLifetime
     [Fact]
     public void The_owners_words_are_the_same_in_a_thread_and_on_the_page() => ConnectionCodes.Sentence(ConnectionCodes.FolderNotAllowed).ShouldContain(ConnectionWords.FolderRisk);
 
+    // Feature 0042: a web server
+
+    private const string Address = "https://example.com/mcp";
+
+    private static readonly ConnectionRef Docs = ConnectionRef.User("docs");
+
+    private async Task<ConnectionChange> AddWebAsync(string address = Address, params (string Name, string Value)[] headers) =>
+        await _page.AddWebAsync(await VersionAsync(), "docs", address, [.. headers.Select(each => new ConnectionNewValue(each.Name, new SecretText(each.Value)))], Token);
+
+    private async Task<string?> SentAsync(string header)
+    {
+        ConnectionValuesRead read = await _values.ReadAsync(await DefinitionAsync("docs"), SecretPrompt.Never, Token);
+        return read.Problem is null ? read.Values[header].Reveal() : null;
+    }
+
+    [Fact]
+    public async Task A_web_server_is_added_with_its_key_in_the_keychain_and_then_contacted()
+    {
+        (await AddWebAsync(headers: [("Authorization", Canary), ("X-Other", " two ")])).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+
+        (await TextAsync()).ShouldBe(File + "  \"docs\":\n    url: \"https://example.com/mcp\"\n    headers: [\"Authorization\", \"X-Other\"]\n");
+        (await SentAsync("authorization")).ShouldBe("Bearer " + Canary);
+        (await SentAsync("x-other")).ShouldBe("two");
+        _servers.Done.ShouldHaveSingleItem().ShouldContain("docs");
+        ConnectionRow row = await RowAsync("docs");
+        row.Web.ShouldBe(new ConnectionWebRow(Address, "example.com"));
+        (row.Command, row.CanEditCommand, row.Agents.Count).ShouldBe((string.Empty, false, 0));
+        row.Values.ShouldBe([new ConnectionValueRow("authorization", ConnectionValueState.Kept) { WrittenAs = "Authorization" }, new ConnectionValueRow("x-other", ConnectionValueState.Kept) { WrittenAs = "X-Other" }]);
+    }
+
+    [Theory]
+    [InlineData("https://me:made-up-value-55e2@example.com/", "X-Key", "v")]
+    [InlineData("https://example.com/?key=made-up-value-55e2", "X-Key", "v")]
+    [InlineData("http://localhost:3000/", "X-Key", "v")]
+    [InlineData(Address, "Host", "v")]
+    [InlineData(Address, "X Key", "v")]
+    [InlineData(Address, "X-Key", "made-up-value-55e2\nX: 1")]
+    [InlineData(Address, "Authorization", "Bearer ")]
+    public async Task What_can_not_be_added_changes_nothing_and_says_why(string address, string header, string value)
+    {
+        ConnectionChange change = await AddWebAsync(address, (header, value));
+
+        change.Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        change.Reason.ShouldNotBeNull().ShouldNotContain(Canary);
+        (await TextAsync()).ShouldBe(File);
+        (_keychain.Count, _servers.Done.Count).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task One_header_can_not_be_given_twice_in_another_case() =>
+        (await AddWebAsync(headers: [("X-Key", "1"), ("x-key", "2")])).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+
+    [Fact]
+    public async Task A_header_is_saved_added_and_removed_whatever_its_case()
+    {
+        await AddWebAsync(headers: [("X-Key", "one")]);
+
+        (await _page.SaveValueAsync(await VersionAsync(), Docs, "x-KEY", new SecretText("two"), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await SentAsync("x-key")).ShouldBe("two");
+        (await _page.SaveValueAsync(await VersionAsync(), Docs, "Authorization", new SecretText("Authorization: Bearer " + Canary), Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await SentAsync("authorization")).ShouldBe("Bearer " + Canary);
+        (await SentAsync("x-key")).ShouldBe("two");
+        (await _page.RemoveValueNameAsync(await VersionAsync(), Docs, "X-KEY", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+
+        (await DefinitionAsync("docs")).WrittenNames.ShouldBe(["Authorization"]);
+        (await SentAsync("authorization")).ShouldBe("Bearer " + Canary);
+        _keychain.Count.ShouldBe(1);
+    }
+
+    /// <summary>AC-15: for another path the page has both addresses to show; for another place there is nothing to use again.</summary>
+    [Theory]
+    [InlineData("https://example.com/v2", ConnectionValueState.ForAnotherCommand, "Bearer k")]
+    [InlineData("https://example.org/mcp", ConnectionValueState.ForAnotherPlace, null)]
+    public async Task Another_address_leaves_the_key_where_it_was_for(string address, ConnectionValueState state, string? then)
+    {
+        await AddWebAsync(headers: [("Authorization", "k")]);
+        _servers.Done.Clear();
+
+        (await _page.SetAddressAsync(await VersionAsync(), Docs, address, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+
+        (await SentAsync("authorization")).ShouldBeNull();
+        ConnectionRow row = await RowAsync("docs");
+        row.Web!.Address.ShouldBe(address);
+        row.Values.Single().ShouldBe(new ConnectionValueRow("authorization", state) { WrittenAs = "Authorization", EnteredFor = Address });
+        _servers.Done.ShouldNotContain(each => each.StartsWith("restart", StringComparison.Ordinal));
+        (await _page.UseKeptValuesAsync(await VersionAsync(), Docs, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Done);
+        (await SentAsync("authorization")).ShouldBe(then);
+    }
+
+    [Fact]
+    public async Task An_address_is_not_changed_to_what_can_not_be_one_and_no_kind_to_the_other()
+    {
+        await AddWebAsync(headers: [("X-Key", "k")]);
+        string before = await TextAsync();
+
+        (await _page.SetAddressAsync(await VersionAsync(), Docs, "http://localhost:3000/", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await _page.SetAddressAsync(await VersionAsync(), Docs, "https://example.com/#x", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.NotAccepted);
+        (await _page.SetAddressAsync(await VersionAsync(), Notes, Address, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+        (await _page.SetCommandAsync(await VersionAsync(), Docs, "server", [], [], Token)).Outcome.ShouldBe(ConnectionChangeOutcome.FormNotChangeable);
+        (await TextAsync()).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task An_address_is_checked_without_contacting_it()
+    {
+        ConnectionAddressCheck taken = await _page.CheckAddressAsync("https://BÜCHER.example", Token);
+        taken.ShouldBe(new ConnectionAddressCheck(new ConnectionWebRow("https://xn--bcher-kva.example/", "xn--bcher-kva.example") { ReadableHost = "bücher.example" }, null));
+        (await _page.CheckAddressAsync("http://127.0.0.1:3000/", Token)).Web.ShouldBe(new ConnectionWebRow("http://127.0.0.1:3000/", "127.0.0.1") { IsThisComputer = true, IsEncrypted = false });
+
+        ConnectionAddressCheck refused = await _page.CheckAddressAsync($"https://me:{Canary}@example.com/", Token);
+        (refused.Web, refused.Refused!.Contains("password", StringComparison.Ordinal), refused.Refused.Contains(Canary, StringComparison.Ordinal)).ShouldBe((null, true, false));
+        (_servers.Done.Count, _servers.Asked.Count).ShouldBe((0, 0));
+    }
+
     // The rest
 
     [Fact]

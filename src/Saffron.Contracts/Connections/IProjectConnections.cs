@@ -102,12 +102,15 @@ public enum CommittedContent
 /// <param name="Arguments">In order; the page numbers them from 1.</param>
 public sealed record ProposedConnection(string Id, string Command, IReadOnlyList<string> Arguments)
 {
+    /// <summary>For a web server, where it is; then <see cref="Command"/> is empty.</summary>
+    public ConnectionWebRow? Web { get; init; }
+
     public ConnectionLikeness Likeness { get; init; }
 
     /// <summary>The user's connection it equals or resembles.</summary>
     public string? LikeId { get; init; }
 
-    /// <summary>The names of the values it asks for. Each would be given to this program.</summary>
+    /// <summary>The names of the values it asks for, a web server's headers. Each would be given to this program, or sent to this server.</summary>
     public IReadOnlyList<string> Values { get; init; } = [];
 
     /// <summary>The command is a bare name, looked for on the user's <c>PATH</c>.</summary>
@@ -118,7 +121,7 @@ public sealed record ProposedConnection(string Id, string Command, IReadOnlyList
 
     public ConnectionCode Code { get; init; } = new();
 
-    /// <summary>The characters to point out, in order, each once for the command and once for each argument.</summary>
+    /// <summary>The characters to point out, in order, each once for the command and once for each argument; for a web server those of its host as it reads, as 0.</summary>
     public IReadOnlyList<ProposedLetter> Letters { get; init; } = [];
 
     /// <summary>What the file sets that never counts, by its keys: <c>tools</c>, <c>agents</c>, <c>project_folders</c>.</summary>
@@ -135,7 +138,11 @@ public sealed record ProposedConnection(string Id, string Command, IReadOnlyList
     public bool HasKeptValues { get; init; }
 }
 
-public sealed record ProposedBefore(string Command, IReadOnlyList<string> Arguments, IReadOnlyList<string> Values);
+public sealed record ProposedBefore(string Command, IReadOnlyList<string> Arguments, IReadOnlyList<string> Values)
+{
+    /// <summary>The whole address, when it was a web server. Null with a <see cref="ProposedConnection.Web"/>: a command became an address.</summary>
+    public string? Address { get; init; }
+}
 
 public enum ConnectionLikeness
 {

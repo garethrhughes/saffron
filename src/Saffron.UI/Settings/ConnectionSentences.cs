@@ -191,6 +191,7 @@ public static class ConnectionSentences
     /// <summary>The frame's.</summary>
     public const string ValueKept = "value kept in your system keychain";
     public const string ValueMissing = "no value yet";
+    public const string ValueForAnotherPlace = "kept, but entered for another server; enter it again";
     public const string ValueForAnother = "kept, but entered for another command";
     public const string ValueUnknown = "the keychain can't be asked now";
     public const string Replace = "Replace";
@@ -437,6 +438,7 @@ public static class ConnectionSentences
         ConnectionValueState.Missing => ValueMissing,
         ConnectionValueState.Kept => ValueKept,
         ConnectionValueState.ForAnotherCommand => ValueForAnother,
+        ConnectionValueState.ForAnotherPlace => ValueForAnotherPlace,
         ConnectionValueState.Unknown => ValueUnknown,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a value has."),
     };

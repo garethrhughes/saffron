@@ -22,8 +22,18 @@ public sealed record ConnectionAgent(DefinitionRootKind? Root, string? Name)
     public static ConnectionAgent OfProject(string projectId, string name) => new(DefinitionRootKind.Project, name) { ProjectId = projectId };
 }
 
+/// <summary>
+/// What makes a connection a web server (feature 0042): where it is, and the names of the headers it is sent, whose values are in the keychain.
+/// </summary>
+/// <param name="Headers">As the file has them. They are compared without case, and none is there twice.</param>
+public sealed record ConnectionWeb(WebAddress Address, IReadOnlyList<string> Headers)
+{
+    /// <summary>The headers' names as their values are kept under them.</summary>
+    public IReadOnlyList<string> HeaderKeys => [.. Headers.Select(ConnectionHeaderNames.Key)];
+}
+
 /// <summary>One connection of the user's <c>connections.yml</c>, or of a project's once the user accepted that. All of it is their text: never logged.</summary>
-/// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>.</param>
+/// <param name="Command">An absolute path, or a name to find on the user's <c>PATH</c>; empty for a web server (<see cref="Web"/>).</param>
 /// <param name="Tools">The switches the file sets, by the server's own name for the tool.</param>
 /// <param name="EnvironmentNames">The names of the values the server needs (<see cref="IConnectionValues"/>): without each of them it does not start.</param>
 public sealed record ConnectionDefinition(
@@ -36,6 +46,26 @@ public sealed record ConnectionDefinition(
 {
     /// <summary>The project whose file it is from, by its stored id; null for the user's own.</summary>
     public string? ProjectId { get; init; }
+
+    /// <summary>For a web server, where it is; null for one Saffron runs by a command.</summary>
+    public ConnectionWeb? Web { get; init; }
+
+    /// <summary>The names of the values it needs, of either kind, each as its value is kept under it.</summary>
+    public IReadOnlyList<string> ValueNames => Web is null ? EnvironmentNames : Web.HeaderKeys;
+
+    /// <summary>The same names as the file has them, in the same order.</summary>
+    public IReadOnlyList<string> WrittenNames => Web?.Headers ?? EnvironmentNames;
+
+    /// <summary><paramref name="name"/> as a value of it is kept under it: a header's has no case.</summary>
+    public string NameKey(string name) => Web is null ? name : ConnectionHeaderNames.Key(name);
+
+    /// <summary>The same connection with these names of values and no others.</summary>
+    public ConnectionDefinition Listing(IEnumerable<string> names) =>
+        Web is null ? this with { EnvironmentNames = [.. names] } : this with { Web = Web with { Headers = [.. names] } };
+
+    /// <summary>One that is a web server.</summary>
+    public static ConnectionDefinition OfWeb(string id, ConnectionWeb web, IReadOnlyDictionary<string, ConnectionSwitch> tools, IReadOnlyList<ConnectionAgent> agents) =>
+        new(id, string.Empty, [], tools, agents, []) { Web = web };
 
     /// <summary>Which connection it is: two of the same id in two files are two.</summary>
     public ConnectionRef Ref => new(ProjectId, Id);
@@ -59,19 +89,26 @@ public sealed record ConnectionDefinition(
     public ConnectionSwitch SwitchOf(string tool) => Tools.GetValueOrDefault(tool, ConnectionSwitch.Ask);
 
     /// <summary>
-    /// Whether <paramref name="other"/> is run by the same process: the command, its arguments and its values' names are the same. The
-    /// switches and the agents are not the process's: they are read at each call.
+    /// Whether <paramref name="other"/> is run in the same way: by the same command, its arguments and its values' names, or at the same address with the same
+    /// headers. The switches and the agents are no part of it: they are read at each call.
     /// </summary>
     public bool RunsAs(ConnectionDefinition other)
     {
         ArgumentNullException.ThrowIfNull(other);
-        return string.Equals(Command, other.Command, StringComparison.Ordinal)
+        return (Web is null) == (other.Web is null)
+            && string.Equals(Web?.Address.Text, other.Web?.Address.Text, StringComparison.Ordinal)
+            && string.Equals(Command, other.Command, StringComparison.Ordinal)
             && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal)
-            && EnvironmentNames.SequenceEqual(other.EnvironmentNames, StringComparer.Ordinal);
+            && ValueNames.SequenceEqual(other.ValueNames, StringComparer.Ordinal);
     }
 
-    /// <summary>The same for two that <see cref="RunsAs"/> each other, and for no others. Opaque: a digest, which holds nothing of the file.</summary>
-    public string RunsAsDigest() => Digest.Of([Command, Arguments.Count.ToString(CultureInfo.InvariantCulture), .. Arguments, .. EnvironmentNames]);
+    /// <summary>
+    /// The same for two that <see cref="RunsAs"/> each other, and for no others. Opaque: a digest, which holds nothing of the file. A command's second text is a
+    /// number, how many arguments it has, and a web server's is none, so the two kinds never have the same (feature 0042, AC-15).
+    /// </summary>
+    public string RunsAsDigest() => Digest.Of(Web is null
+        ? [Command, Arguments.Count.ToString(CultureInfo.InvariantCulture), .. Arguments, .. EnvironmentNames]
+        : ["web", "url", Web.Address.Text, .. Web.HeaderKeys]);
 
     /// <summary>What a tool's definition is made with besides its own (feature 0040, AC-22): which connection it is, and how it is run, its values' names included.</summary>
     public string DefinedBy() => Digest.Of([ConnectionScope.Of(Ref), Id, RunsAsDigest()]);

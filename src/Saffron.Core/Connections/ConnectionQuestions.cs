@@ -41,10 +41,17 @@ internal static class ConnectionQuestions
     public static bool IsTooLong(ProjectFileRead file) => new ConnectionQuestion(file.Digest, []) { Characters = file.Proposed.Connections.Sum(CharactersOf) }.IsTooLong;
 
     /// <summary>The characters of all that is drawn of it.</summary>
-    private static int CharactersOf(ConnectionDefinition connection) => connection.Arguments.Concat(connection.EnvironmentNames).Append(connection.Id).Append(connection.Command).Sum(text => ServerText.OnOneLine(text).Length);
+    private static int CharactersOf(ConnectionDefinition connection) => connection.Arguments.Concat(connection.WrittenNames).Append(connection.Id).Append(connection.Command)
+        .Concat(connection.Web is { Address: WebAddress address } ? [address.Text, address.Host, address.ReadableHost ?? string.Empty] : []).Sum(text => ServerText.OnOneLine(text).Length);
 
     private static ConnectionCode CodeOf(ConnectionDefinition connection)
     {
+        if (connection.Web is not null)
+        {
+            // Nothing of it runs here.
+            return new ConnectionCode { CannotTell = false };
+        }
+
         ConnectionCode code = CommandCode.Of(connection.Command, connection.Arguments);
         return code with { Packages = [.. code.Packages.Select(ServerText.OnOneLine)] };
     }
@@ -54,20 +61,21 @@ internal static class ConnectionQuestions
         ConnectionDefinition? was = before?.Connections.FirstOrDefault(each => each.Id == connection.Id);
         ProposedChange change = was is null ? ProposedChange.New : was.RunsAs(connection) ? ProposedChange.Same : ProposedChange.Changed;
         string? like = yours.FirstOrDefault(id => id == connection.Id) ?? yours.FirstOrDefault(id => AreAlike(id, connection.Id));
-        bool isBare = !connection.Command.Contains('/', StringComparison.Ordinal);
+        bool isBare = connection.Web is null && !connection.Command.Contains('/', StringComparison.Ordinal);
         string runsAs = connection.RunsAsDigest();
         return new ProposedConnection(ServerText.OnOneLine(connection.Id), ServerText.OnOneLine(connection.Command), [.. connection.Arguments.Select(ServerText.OnOneLine)])
         {
             Likeness = like is null ? ConnectionLikeness.None : like == connection.Id ? ConnectionLikeness.Equal : ConnectionLikeness.Similar,
             LikeId = like is null ? null : ServerText.OnOneLine(like),
-            Values = [.. connection.EnvironmentNames.Select(ServerText.OnOneLine)],
+            Web = connection.Web is ConnectionWeb web ? ConnectionStates.Shown(web.Address) : null,
+            Values = [.. connection.WrittenNames.Select(ServerText.OnOneLine)],
             IsBareName = isBare,
             FoundAt = isBare && whereIs(connection.Command) is string found ? ServerText.OnOneLine(found) : null,
-            Letters = [.. connection.Arguments.Prepend(connection.Command).SelectMany(LettersOf)],
+            Letters = [.. connection.Arguments.Prepend(connection.Web?.Address.ReadableHost ?? connection.Command).SelectMany(LettersOf)],
             Ignored = connection.Ignored,
             Change = change,
-            Before = change == ProposedChange.Changed ? new ProposedBefore(ServerText.OnOneLine(was!.Command), [.. was.Arguments.Select(ServerText.OnOneLine)], [.. was.EnvironmentNames.Select(ServerText.OnOneLine)]) : null,
-            HasKeptValues = values.Any(value => value.Connection == connection.Ref && !value.Owed && value.RunsAs.Length > 0 && value.RunsAs != runsAs && connection.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal)),
+            Before = change == ProposedChange.Changed ? new ProposedBefore(ServerText.OnOneLine(was!.Command), [.. was.Arguments.Select(ServerText.OnOneLine)], [.. was.WrittenNames.Select(ServerText.OnOneLine)]) { Address = was.Web?.Address.Text } : null,
+            HasKeptValues = values.Any(value => value.MayServe(connection) && value.RunsAs.Length > 0 && value.RunsAs != runsAs && connection.ValueNames.Contains(value.Name, StringComparer.Ordinal)),
         };
     }
 

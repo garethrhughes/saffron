@@ -32,6 +32,16 @@ public interface IConnectionSettings
     Task<ConnectionChange> AddAsync(string version, string id, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken);
 
     /// <summary>
+    /// The same for a web server (feature 0042): as <see cref="AddAsync"/>, but that it is contacted and not started.
+    /// </summary>
+    /// <param name="address">As typed. Refused with the reason, as <see cref="CheckAddressAsync"/> gives it.</param>
+    /// <param name="values">The headers it is sent with each request, each by its name. A key typed for <c>Authorization</c> becomes what <see cref="HeaderValue.OfTyped"/> says. None for an address over http.</param>
+    Task<ConnectionChange> AddWebAsync(string version, string id, string address, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken);
+
+    /// <summary>The address Saffron would store and contact for <paramref name="text"/>, or which part of it can't be. Contacts nothing and looks nothing up.</summary>
+    Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken);
+
+    /// <summary>
     /// How much of the beginning of <paramref name="text"/> is the path of a file that is there (issue #86, AC-33): the longest that ends at a space, a tab or its
     /// end. 0 when none is, or it doesn't begin with a '/'. The text is not logged, and has no setting in it: the page takes those out first.
     /// </summary>
@@ -65,6 +75,13 @@ public interface IConnectionSettings
     /// </summary>
     /// <param name="values">Of names it doesn't list yet, for the new command: as for <see cref="AddAsync"/>, but for the start.</param>
     Task<ConnectionChange> SetCommandAsync(string version, ConnectionRef connection, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives a web server of the user's another address, with its tools' switches and its agents as they were. Each tool on Allow asks once before that counts
+    /// again, and none of its keys is sent there: at the same scheme, host and port they wait for <see cref="UseKeptValuesAsync"/>, and elsewhere for new ones
+    /// (<see cref="ConnectionValueState"/>). The session with the old address ends as <see cref="SetCommandAsync"/> says, and nothing is contacted.
+    /// </summary>
+    Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken);
 
     /// <summary>
     /// Takes settings out of the arguments of a connection of the user's and keeps their values in the keychain, under their names (issue #86, AC-51). The
@@ -203,6 +220,9 @@ public enum ConnectionRunState
 /// <param name="Arguments">Each as drawn.</param>
 public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyList<string> Arguments, ConnectionRunState State)
 {
+    /// <summary>For a web server, where it is; then <see cref="Command"/> is empty. Null for one Saffron runs.</summary>
+    public ConnectionWebRow? Web { get; init; }
+
     /// <summary>Why it is in its state, as a sentence; null when there is nothing to say.</summary>
     public string? Problem { get; init; }
 
@@ -243,6 +263,27 @@ public sealed record ConnectionRow(ConnectionRef Ref, string Command, IReadOnlyL
 
     /// <summary>The folders the user allowed.</summary>
     public IReadOnlyList<ConnectionFolder> AllowedFolders { get; init; } = [];
+}
+
+/// <param name="Web">What the text is the address of; null when it can't be used.</param>
+/// <param name="Refused">Then why, as a sentence that names the part and repeats nothing of it.</param>
+public sealed record ConnectionAddressCheck(ConnectionWebRow? Web, string? Refused);
+
+/// <summary>A web server's address, as Saffron stores, shows and contacts it (feature 0042, AC-2): one text, in ASCII.</summary>
+/// <param name="Address">All of it.</param>
+/// <param name="Host">In ASCII.</param>
+public sealed record ConnectionWebRow(string Address, string Host)
+{
+    /// <summary>The host as it reads, when that isn't <see cref="Host"/>.</summary>
+    public string? ReadableHost { get; init; }
+
+    /// <summary>It is on this computer: whatever program listens on that port gets the calls.</summary>
+    public bool IsThisComputer { get; init; }
+
+    /// <summary>False for http, which has no key.</summary>
+    public bool IsEncrypted { get; init; } = true;
+
+    public override string ToString() => nameof(ConnectionWebRow);
 }
 
 /// <param name="IsNameOnly">It was looked for in the folders of the <c>PATH</c> Saffron was started with.</param>
@@ -312,12 +353,32 @@ public enum ConnectionValueState
     /// <summary>There is one, entered when the connection was run in another way: it is given only after <see cref="IConnectionSettings.UseKeptValuesAsync"/>.</summary>
     ForAnotherCommand,
 
+    /// <summary>
+    /// There is one, entered for something it can't be moved from: a web server at another scheme, host or port, another address in a project's file, or the
+    /// other kind of connection (feature 0042, AC-15). It is given to nothing: the user enters one again, or deletes it.
+    /// </summary>
+    ForAnotherPlace,
+
     /// <summary>The keychain can't be asked: <see cref="ConnectionsState.Keychain"/>.</summary>
     Unknown,
 }
 
 /// <summary>A value the connection lists. Says that there is one and never anything of it.</summary>
-public sealed record ConnectionValueRow(string Name, ConnectionValueState State);
+/// <param name="Name">To give back. For a web server's header in lower case, as those names are compared without it.</param>
+public sealed record ConnectionValueRow(string Name, ConnectionValueState State)
+{
+    /// <summary>The name as the file has it, when that isn't <see cref="Name"/>.</summary>
+    public string? WrittenAs { get; init; }
+
+    /// <summary>The name to draw.</summary>
+    public string Shown => WrittenAs ?? Name;
+
+    /// <summary>
+    /// For a web server's, the whole address it was entered for when that is another than the connection's now: shown beside the new one, both whole, before
+    /// <see cref="IConnectionSettings.UseKeptValuesAsync"/>.
+    /// </summary>
+    public string? EnteredFor { get; init; }
+}
 
 /// <summary>A value that is kept with nothing to use it: its connection is gone, or its deletion failed.</summary>
 public sealed record ConnectionLeftover(ConnectionRef Connection, string Name)

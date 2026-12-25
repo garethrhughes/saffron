@@ -210,6 +210,27 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
             ],
         });
 
+    public Task<ConnectionChange> AddWebAsync(string version, string id, string address, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken) =>
+        ChangeAsync($"add web {version} {id} {address}{NamesOf(values)}", version, users => users with
+        {
+            Connections =
+            [
+                .. users.Connections,
+                new ConnectionRow(ConnectionRef.User(id), string.Empty, [], ConnectionRunState.Starting) { Web = WebOf(address), Values = [.. values.Select(value => new ConnectionValueRow(value.Name, ConnectionValueState.Kept))] },
+            ],
+        });
+
+    /// <summary>Why <see cref="CheckAddressAsync"/> refuses what it is asked; null for one it takes.</summary>
+    public string? RefusedAddress { get; set; }
+
+    public Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken) =>
+        Task.FromResult(RefusedAddress is null ? new ConnectionAddressCheck(WebOf(text), null) : new ConnectionAddressCheck(null, RefusedAddress));
+
+    public Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken) =>
+        ChangeAsync($"address {version} {connection.Id} {address}", version, users => Map(users, connection, row => row with { Web = WebOf(address), State = ConnectionRunState.NotRunning }), project: connection.ProjectId);
+
+    private static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback };
+
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
         ChangeAsync($"restart {version} {connection.Id} {(cutOffCalls ? "cut" : "ask")}", version, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }), writes: false, project: connection.ProjectId);
 

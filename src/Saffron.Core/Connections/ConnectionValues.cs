@@ -31,6 +31,26 @@ public interface IConnectionValues
 /// <param name="Owed">Its deletion was asked for: it is given to nothing any more, and stays on the list until the keychain has let it go.</param>
 internal sealed record KeptConnectionValue(ConnectionRef Connection, string Name, string RunsAs, bool Owed)
 {
+    /// <summary>
+    /// For a web server's, the whole address it was entered for, or that the user said it may go to since; null for a command's, as every value kept before there
+    /// were others is (feature 0042, AC-15).
+    /// </summary>
+    public string? Address { get; init; }
+
+    /// <summary>
+    /// Whether it may be given to <paramref name="connection"/> once the user says so: one of the same kind and, for a web server, at the same scheme, host and
+    /// port. A project's has to be at the very same address, as many hosts serve different people by path. Nothing else can make a value go elsewhere.
+    /// </summary>
+    public bool MayServe(ConnectionDefinition connection) =>
+        Connection == connection.Ref && !Owed && (connection.Web is ConnectionWeb web
+            ? connection.Ref.IsUsers ? OriginOf(Address) == web.Address.Origin : Address == web.Address.Text
+            : Address is null);
+
+    /// <summary>An <see cref="Address"/> that is no connection's of either kind.</summary>
+    internal const string NoPlace = "";
+
+    private static string? OriginOf(string? address) => address is not null && WebAddress.TryRead(address, out WebAddress? read, out _) ? read.Origin : null;
+
     /// <summary>For a project's connection, the project's name when the value was entered: it is still listed when the project is gone (feature 0040, AC-23).</summary>
     public string? ProjectName { get; init; }
 
@@ -71,6 +91,13 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
             : text.Length > MostCharacters ? "The value is too long."
             : !IsText(text) ? "The value holds a character no program can be given."
             : null;
+    }
+
+    /// <summary>The same for a value of <paramref name="connection"/>'s: one that goes into a header has a rule of its own.</summary>
+    public static string? WhyNot(ConnectionDefinition connection, SecretText value)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.Web is null ? WhyNot(value) : HeaderValue.WhyNot(value);
     }
 
     /// <summary>All that is kept, in no order.</summary>
@@ -122,11 +149,11 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     {
         ArgumentNullException.ThrowIfNull(connection);
         Dictionary<string, SecretText> values = new(StringComparer.Ordinal);
-        foreach (string name in connection.EnvironmentNames)
+        foreach (string name in connection.ValueNames)
         {
             SecretKey key = KeyOf(connection.Ref, name);
             if (!IsFor(connection, key) || await secrets.GetAsync(key, prompt, cancellationToken).ConfigureAwait(false) is not SecretFound { Value: SecretText value }
-                || WhyNot(value) is not null || !IsFor(connection, key))
+                || WhyNot(connection, value) is not null || !IsFor(connection, key))
             {
                 return new ConnectionValuesRead(new Dictionary<string, SecretText>(), ConnectionCodes.NeedsValues);
             }
@@ -149,7 +176,8 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
 
         return await secrets.ExistsAsync(key, prompt, cancellationToken).ConfigureAwait(false) switch
         {
-            SecretPresent => (IsFor(connection, key) ? ConnectionValueState.Kept : ConnectionValueState.ForAnotherCommand, SecretStoreProblem.None),
+            SecretPresent => (IsFor(connection, key) ? ConnectionValueState.Kept
+                : _kept.GetValueOrDefault(key)?.MayServe(connection) == true ? ConnectionValueState.ForAnotherCommand : ConnectionValueState.ForAnotherPlace, SecretStoreProblem.None),
             SecretPresenceUnknown unknown => (ConnectionValueState.Unknown, unknown.Problem),
             _ => (ConnectionValueState.Missing, SecretStoreProblem.None),
         };
@@ -165,35 +193,42 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         {
             SecretKey key = KeyOf(connection.Ref, name);
             KeptConnectionValue? before = _kept.GetValueOrDefault(key);
-            if (before is null)
+            KeptConnectionValue kept = new(connection.Ref, name, string.Empty, Owed: false) { ProjectName = projectName, Address = connection.Web?.Address.Text };
+            bool isElsewhere = before is { Owed: false } && !before.MayServe(connection);
+            if (before is null || isElsewhere)
             {
-                await WriteAsync(new KeptConnectionValue(connection.Ref, name, string.Empty, Owed: false) { ProjectName = projectName }).ConfigureAwait(false);
+                // From here on the keychain may have either value, and neither place may be sent the other's. Whatever stops this in the middle, it is for none.
+                await WriteAsync(isElsewhere ? kept with { Address = KeptConnectionValue.NoPlace } : kept).ConfigureAwait(false);
             }
 
             SecretStoreProblem problem = await secrets.SetAsync(key, value, $"Value {name} of the connection {ConnectionWords.Named(connection.Id, projectName is null ? null : HiddenCharacters.Replace(projectName))}", SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false);
             if (problem == SecretStoreProblem.None)
             {
-                await WriteAsync(new KeptConnectionValue(connection.Ref, name, connection.RunsAsDigest(), Owed: false) { ProjectName = projectName }).ConfigureAwait(false);
+                await WriteAsync(kept with { RunsAs = connection.RunsAsDigest() }).ConfigureAwait(false);
             }
             else if (before is null && (problem != SecretStoreProblem.Failed || await secrets.ExistsAsync(key, SecretPrompt.Never, cancellationToken).ConfigureAwait(false) is SecretAbsent))
             {
                 // Any problem but Failed means that the keychain was never written to, so there is nothing to list.
                 await DropAsync(key).ConfigureAwait(false);
             }
+            else if (isElsewhere && problem != SecretStoreProblem.Failed)
+            {
+                await WriteAsync(before!).ConfigureAwait(false);
+            }
 
             return problem;
         },
         cancellationToken);
 
-    /// <summary>The user said that what is kept for <paramref name="connection"/> may be given to it as it is run now.</summary>
+    /// <summary>The user said that what is kept for <paramref name="connection"/> may be given to it as it is run now. What can't be (<see cref="KeptConnectionValue.MayServe"/>) stays as it is.</summary>
     public Task UseKeptAsync(ConnectionDefinition connection, CancellationToken cancellationToken) => AloneAsync(
         async () =>
         {
-            foreach (string name in connection.EnvironmentNames)
+            foreach (string name in connection.ValueNames)
             {
-                if (_kept.GetValueOrDefault(KeyOf(connection.Ref, name)) is { Owed: false } kept)
+                if (_kept.GetValueOrDefault(KeyOf(connection.Ref, name)) is KeptConnectionValue kept && kept.MayServe(connection))
                 {
-                    await WriteAsync(kept with { RunsAs = connection.RunsAsDigest() }).ConfigureAwait(false);
+                    await WriteAsync(kept with { RunsAs = connection.RunsAsDigest(), Address = connection.Web?.Address.Text }).ConfigureAwait(false);
                 }
             }
 
@@ -209,7 +244,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         async () =>
         {
             string old = before.RunsAsDigest();
-            foreach (KeptConnectionValue kept in _kept.Values.Where(kept => kept.Connection == before.Ref && kept.RunsAs == old))
+            foreach (KeptConnectionValue kept in _kept.Values.Where(kept => kept.Connection == before.Ref && kept.RunsAs == old && kept.Address == after.Web?.Address.Text))
             {
                 await WriteAsync(kept with { RunsAs = after.RunsAsDigest() }).ConfigureAwait(false);
             }
@@ -245,7 +280,11 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
 
     /// <summary>Whether the value may be given to <paramref name="connection"/> as it is run now.</summary>
     private bool IsFor(ConnectionDefinition connection, SecretKey key) =>
-        _kept.GetValueOrDefault(key) is { Owed: false } kept && string.Equals(kept.RunsAs, connection.RunsAsDigest(), StringComparison.Ordinal);
+        _kept.GetValueOrDefault(key) is KeptConnectionValue kept && kept.MayServe(connection) && string.Equals(kept.RunsAs, connection.RunsAsDigest(), StringComparison.Ordinal);
+
+    /// <summary>The whole address a web server's value was entered for, when that is another than <paramref name="connection"/>'s; else null.</summary>
+    public string? OtherAddressOf(ConnectionDefinition connection, string name) =>
+        _kept.GetValueOrDefault(KeyOf(connection.Ref, name))?.Address is { Length: > 0 } address && address != connection.Web?.Address.Text ? address : null;
 
     /// <summary>From now on the value is given to nothing: the first half of <see cref="DeleteAsync"/>, for what must be done before the second.</summary>
     /// <returns>Whether there is one.</returns>
@@ -281,7 +320,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
     private async Task WriteAsync(KeptConnectionValue kept)
     {
         SecretKey key = KeyOf(kept.Connection, kept.Name);
-        string json = JsonSerializer.Serialize(new Row(ConnectionScope.Of(kept.Connection), kept.Connection.Id, kept.Name, kept.RunsAs, kept.Owed, kept.ProjectName), ConnectionValueJson.Default.Row);
+        string json = JsonSerializer.Serialize(new Row(ConnectionScope.Of(kept.Connection), kept.Connection.Id, kept.Name, kept.RunsAs, kept.Owed, kept.ProjectName, kept.Address), ConnectionValueJson.Default.Row);
         await store.WriteAsync(new WriteCommand([new SetSetting(SettingPrefix + key.Id, json, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
         _kept[key] = kept;
     }
@@ -291,7 +330,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         try
         {
             return JsonSerializer.Deserialize(json, ConnectionValueJson.Default.Row) is { Scope: string scope, Connection: string id, Name: string name, RunsAs: string runsAs } row
-                ? new KeptConnectionValue(ConnectionScope.Read(scope, id), name, runsAs, row.Owed) { ProjectName = row.Project }
+                ? new KeptConnectionValue(ConnectionScope.Read(scope, id), name, runsAs, row.Owed) { ProjectName = row.Project, Address = row.Address }
                 : null;
         }
         catch (Exception unreadable) when (unreadable is JsonException or FormatException)
@@ -330,7 +369,7 @@ internal sealed class ConnectionValues(ISecretStore secrets, IThreadStore store,
         }
     }
 
-    internal sealed record Row(string Scope, string Connection, string Name, string RunsAs, bool Owed, string? Project = null);
+    internal sealed record Row(string Scope, string Connection, string Name, string RunsAs, bool Owed, string? Project = null, string? Address = null);
 }
 
 [JsonSerializable(typeof(ConnectionValues.Row))]
