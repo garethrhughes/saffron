@@ -51,7 +51,8 @@ public sealed class SignInContractTests
     {
         _signIn.Next = SignInRows.ClientIdQuestion;
         await _signIn.StartAsync(Docs, Token);
-        (await _signIn.OpenBrowserAsync(Docs, "q3", Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        ConnectionChange refused = await _signIn.OpenBrowserAsync(Docs, "q3", Token);
+        (refused.Outcome, refused.Reason is null).ShouldBe((ConnectionChangeOutcome.NotAccepted, false));
 
         await _signIn.SetClientIdAsync(Docs, "q3", "saffron", Token);
 
@@ -67,6 +68,70 @@ public sealed class SignInContractTests
         await _signIn.SignOutAsync(SignInRows.Left[0].Connection, Token);
 
         _settings.Current.SignInsLeft.ShouldBe([SignInRows.Left[1]]);
+
+        // Nothing of the other is kept: only its notice stays, until Saffron closes.
+        (await _signIn.SignOutAsync(SignInRows.Left[1].Connection, Token)).Outcome.ShouldBe(ConnectionChangeOutcome.Gone);
+        _settings.Current.SignInsLeft.ShouldBe([SignInRows.Left[1]]);
+    }
+
+    [Theory]
+    [InlineData("not asked for", ConnectionChangeOutcome.NotAccepted)]
+    [InlineData("cannot", ConnectionChangeOutcome.NotAccepted)]
+    [InlineData("needed", ConnectionChangeOutcome.Done)]
+    [InlineData("wants more", ConnectionChangeOutcome.Done)]
+    [InlineData("again", ConnectionChangeOutcome.Done)]
+    public async Task One_begins_only_where_the_engine_lets_it(string row, ConnectionChangeOutcome outcome)
+    {
+        _signIn.End(Docs, SignInRows.All[row]);
+
+        ConnectionChange change = await _signIn.StartAsync(Docs, Token);
+
+        (change.Outcome, change.Reason is null, Now.Attempt is null).ShouldBe((outcome, change.IsDone, !change.IsDone));
+    }
+
+    [Theory]
+    [InlineData("needed", ConnectionChangeOutcome.Gone)]
+    [InlineData("waiting", ConnectionChangeOutcome.Gone)]
+    [InlineData("signed in", ConnectionChangeOutcome.Done)]
+    [InlineData("again", ConnectionChangeOutcome.Done)]
+    [InlineData("again, waiting", ConnectionChangeOutcome.Done)]
+    public async Task Sign_out_is_of_something_and_ends_a_sign_in_that_goes_on(string row, ConnectionChangeOutcome outcome)
+    {
+        _signIn.End(Docs, SignInRows.All[row]);
+
+        (await _signIn.SignOutAsync(Docs, Token)).Outcome.ShouldBe(outcome);
+
+        (Now.State, Now.Attempt).ShouldBe((ConnectionSignInState.Needed, null));
+    }
+
+    [Fact]
+    public async Task An_id_that_cant_be_one_isnt_taken_and_one_that_is_kept_can_be_signed_out_of()
+    {
+        _signIn.Next = SignInRows.ClientIdQuestion;
+        await _signIn.StartAsync(Docs, Token);
+
+        foreach (string bad in new[] { "a\tb", "a\u200bb", new string('a', ConnectionSignInQuestion.MostClientIdCharacters + 1) })
+        {
+            ConnectionChange change = await _signIn.SetClientIdAsync(Docs, "q3", bad, Token);
+            (change.Outcome, change.Reason is null, _signIn.ClientId).ShouldBe((ConnectionChangeOutcome.NotAccepted, false, null));
+        }
+
+        await _signIn.SetClientIdAsync(Docs, "q3", " saffron ", Token);
+
+        _signIn.ClientId.ShouldBe("saffron");
+        (await _signIn.SignOutAsync(Docs, Token)).ShouldBe(ConnectionChange.Done);
+    }
+
+    [Fact]
+    public async Task Cancel_can_come_too_late()
+    {
+        _signIn.End(Docs, SignInRows.All["finishing"]);
+        _signIn.KeptBeforeCancel = SignInRows.All["signed in"];
+
+        ConnectionChange change = await _signIn.CancelAsync(Docs, Token);
+
+        (change.Outcome, change.Reason is null).ShouldBe((ConnectionChangeOutcome.NotAccepted, false));
+        Now.ShouldBe(SignInRows.All["signed in"]);
     }
 
     /// <summary>The engine makes its lists anew each time, so the page compares what is in them.</summary>

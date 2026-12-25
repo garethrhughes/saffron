@@ -11,6 +11,7 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
     private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
     private readonly Queue<ConnectionChange> _answers = [];
+    private readonly HashSet<ConnectionRef> _withClientId = [];
 
     /// <summary>What the next sign-in asks the user; null leaves it reading.</summary>
     public ConnectionSignInQuestion? Next { get; set; } = SignInRows.Question;
@@ -30,6 +31,9 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
     /// <summary>The last client id given.</summary>
     public string? ClientId { get; private set; }
 
+    /// <summary>Set, Cancel comes too late: it says so, and the row is this one.</summary>
+    public ConnectionSignInRow? KeptBeforeCancel { get; set; }
+
     /// <summary>The next request is answered with this, and nothing changes.</summary>
     public void Answer(ConnectionChange change)
     {
@@ -45,12 +49,22 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
     public Task<ConnectionChange> StartAsync(ConnectionRef connection, CancellationToken cancellationToken) =>
         Did($"start {connection.Id}", () =>
         {
-            if (settings.Current.Groups.SelectMany(group => group.Connections).Any(row => row.SignIn?.Attempt is not null))
+            if (RowOf(connection) is not { } row)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.Gone);
+            }
+
+            if (row.WhyNot is not null || row.State == ConnectionSignInState.NotAskedFor)
+            {
+                return NotAccepted(row.WhyNot ?? "The site didn't ask for a sign-in.");
+            }
+
+            if (settings.Current.Groups.SelectMany(group => group.Connections).Any(each => each.SignIn?.Attempt is not null))
             {
                 return new ConnectionChange(ConnectionChangeOutcome.SignInRunning, "Another sign-in is under way.");
             }
 
-            return Change(connection, row => row with
+            return Change(connection, now => now with
             {
                 Problem = null,
                 ProblemCode = null,
@@ -59,23 +73,47 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
         });
 
     public Task<ConnectionChange> OpenBrowserAsync(ConnectionRef connection, string question, CancellationToken cancellationToken) =>
-        Did($"open {connection.Id} {question}", () => IsAsked(connection, question, wantsId: false)
-            ? Change(connection, row => row with { Attempt = row.Attempt! with { Step = ConnectionSignInStep.Waiting } })
-            : new ConnectionChange(ConnectionChangeOutcome.Gone));
+        Did($"open {connection.Id} {question}", () => Asked(connection, question) switch
+        {
+            null => new ConnectionChange(ConnectionChangeOutcome.Gone),
+            { WantsClientId: true } => NotAccepted("The sign-in service wants a client id."),
+            _ => Change(connection, row => row with { Attempt = row.Attempt! with { Step = ConnectionSignInStep.Waiting } }),
+        });
 
     public Task<ConnectionChange> CancelAsync(ConnectionRef connection, CancellationToken cancellationToken) =>
-        Did($"cancel {connection.Id}", () => RowOf(connection)?.Attempt is null ? new ConnectionChange(ConnectionChangeOutcome.Gone) : Change(connection, row => row with { Attempt = null }));
-
-    public Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken) =>
-        Did($"client id {connection.Id} {question}", () =>
+        Did($"cancel {connection.Id}", () =>
         {
-            if (!IsAsked(connection, question, wantsId: null))
+            if (RowOf(connection)?.Attempt is null)
             {
                 return new ConnectionChange(ConnectionChangeOutcome.Gone);
             }
 
-            ClientId = clientId;
-            bool isGiven = clientId.Length > 0;
+            if (KeptBeforeCancel is ConnectionSignInRow kept)
+            {
+                Change(connection, _ => kept);
+                return NotAccepted("The access was kept already, so you are signed in. Sign out to end that.");
+            }
+
+            return Change(connection, row => row with { Attempt = null });
+        });
+
+    public Task<ConnectionChange> SetClientIdAsync(ConnectionRef connection, string question, string clientId, CancellationToken cancellationToken) =>
+        Did($"client id {connection.Id} {question}", () =>
+        {
+            string id = clientId.Trim();
+            if (id.Length > ConnectionSignInQuestion.MostClientIdCharacters || id.Any(character => character is < ' ' or > '~'))
+            {
+                return NotAccepted("A client id has at most 512 characters, and none that can't be seen or is outside ASCII.");
+            }
+
+            if (Asked(connection, question) is null)
+            {
+                return new ConnectionChange(ConnectionChangeOutcome.Gone);
+            }
+
+            ClientId = id;
+            bool isGiven = id.Length > 0;
+            _ = isGiven ? _withClientId.Add(connection) : _withClientId.Remove(connection);
             return Change(connection, row => row with
             {
                 Attempt = row.Attempt! with { Question = row.Attempt.Question! with { WantsClientId = !isGiven && Next?.WantsClientId == true, ClientId = isGiven ? ConnectionClientIdUse.Used : ConnectionClientIdUse.None } },
@@ -86,13 +124,22 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
         Did($"sign out {connection.Id}", () =>
         {
             ConnectionsState state = settings.Current;
-            if (state.SignInsLeft.Any(left => left.Connection == connection))
+            if (state.SignInsLeft.FirstOrDefault(left => left.Connection == connection) is ConnectionSignInLeft gone)
             {
+                if (!gone.IsKept)
+                {
+                    // Only the notice is left, which stays until Saffron closes.
+                    return new ConnectionChange(ConnectionChangeOutcome.Gone);
+                }
+
                 settings.Publish(state with { SignInsLeft = [.. state.SignInsLeft.Where(left => left.Connection != connection)] });
                 return ConnectionChange.Done;
             }
 
-            return Change(connection, _ => new ConnectionSignInRow(ConnectionSignInState.Needed) { CanStart = true });
+            // A sign-in that goes on ends, also when there is nothing to sign out of.
+            Change(connection, row => row with { Attempt = null });
+            return RowOf(connection)?.State is ConnectionSignInState.SignedIn or ConnectionSignInState.Again || _withClientId.Contains(connection)
+                ? Change(connection, _ => new ConnectionSignInRow(ConnectionSignInState.Needed) { CanStart = true }) : new ConnectionChange(ConnectionChangeOutcome.Gone);
         });
 
     private Task<ConnectionChange> Did(string call, Func<ConnectionChange> change)
@@ -111,8 +158,10 @@ public sealed class FakeConnectionSignIn(FakeConnectionSettings settings) : ICon
 
     private ConnectionSignInRow? RowOf(ConnectionRef connection) => settings.Current.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == connection)?.SignIn;
 
-    private bool IsAsked(ConnectionRef connection, string question, bool? wantsId) =>
-        RowOf(connection)?.Attempt is { Step: ConnectionSignInStep.Asking, Question: { } asked } && asked.Id == question && (wantsId is null || asked.WantsClientId == wantsId);
+    private ConnectionSignInQuestion? Asked(ConnectionRef connection, string question) =>
+        RowOf(connection)?.Attempt is { Step: ConnectionSignInStep.Asking, Question: { } asked } && asked.Id == question ? asked : null;
+
+    private static ConnectionChange NotAccepted(string reason) => new(ConnectionChangeOutcome.NotAccepted, reason);
 
     private ConnectionChange Change(ConnectionRef connection, Func<ConnectionSignInRow, ConnectionSignInRow> change)
     {
