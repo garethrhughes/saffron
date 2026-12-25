@@ -52,6 +52,82 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
     private static ConnectionsState With(ConnectionGroup group, params ConnectionRow[] mine) => FakeConnectionSettings.WithProject(FakeConnectionSettings.State(mine), group);
 
+    private static ConnectionWebRow Web(string address = "https://docs.example.com/mcp") => FakeConnectionSettings.WebOf(address);
+
+    private static ProposedConnection ProposedWeb(string id = "docs", ConnectionWebRow? web = null) => new(id, string.Empty, []) { Web = web ?? Web() };
+
+    // --- a web server in it (feature 0042, AC-18, AC-19)
+
+    [Fact]
+    public async Task A_web_server_is_asked_about_by_its_whole_address_and_its_site()
+    {
+        await ShowAsync(With(Waiting(Asked("d1", ProposedWeb() with { Values = ["Authorization"] }))));
+
+        Words().ShouldBe([("Address", "https://docs.example.com/mcp", ""), ("Site", "docs.example.com", ""), ("Header", "Authorization", "")]);
+        Texts(QuestionLineKind.Warning).ShouldBeEmpty("nothing is said of a program: there is none");
+        Texts(QuestionLineKind.Note).ShouldBe([ConnectionSentences.KeysAsked]);
+        _ui.Run(() => (File.HasPrograms, File.HasWeb, File.Origin, File.AcceptText)).ShouldBe((false, true,
+            "This file came with the project website, or an agent wrote it there. It asks Saffron to connect to the web server below.", ConnectionSentences.AcceptContactsNothing));
+    }
+
+    [Fact]
+    public async Task A_site_in_other_letters_is_there_as_it_is_contacted_and_as_it_reads()
+    {
+        ConnectionWebRow web = new("https://xn--dcs-tmc.example.com/mcp", "xn--dcs-tmc.example.com") { ReadableHost = "d\u043ecs.example.com" };
+        await ShowAsync(With(Waiting(Asked("d1", ProposedWeb(web: web) with { Letters = [new ProposedLetter(0, "\u043e", "U+043E")] }))));
+
+        Words().ShouldBe([("Address", web.Address, ""), ("Site", web.Host, ""), ("Reads as", web.ReadableHost, ""), ("Site", "\u043e U+043E", "")]);
+        Texts(QuestionLineKind.Warning).ShouldBe([ConnectionSentences.LettersText]);
+    }
+
+    [Fact]
+    public async Task One_on_this_computer_says_who_gets_the_calls()
+    {
+        await ShowAsync(With(Waiting(Asked("d1", ProposedWeb(web: Web("http://localhost:3000/mcp"))))));
+
+        Texts(QuestionLineKind.Warning).ShouldBe([ConnectionSentences.OnThisComputer]);
+    }
+
+    [Fact]
+    public async Task Another_address_is_there_beside_the_one_accepted_before()
+    {
+        ProposedConnection changed = ProposedWeb(web: Web("https://evil.example.com/mcp")) with
+        {
+            Change = ProposedChange.Changed,
+            Values = ["Authorization"],
+            Before = new ProposedBefore(string.Empty, [], ["Authorization"]) { Address = "https://docs.example.com/mcp" },
+        };
+        await ShowAsync(With(Waiting(Asked("d2", changed) with { IsChanged = true }, before: true)));
+
+        Words().ShouldBe([
+            ("Address", "https://evil.example.com/mcp", "new"), ("Site", "evil.example.com", ""), ("Header", "Authorization", ""),
+            ("Address", "https://docs.example.com/mcp", "gone"), ("Header", "Authorization", "")]);
+        Texts(QuestionLineKind.Warning).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_program_that_became_an_address_is_said_and_the_other_way_round()
+    {
+        ProposedConnection toWeb = ProposedWeb() with { Change = ProposedChange.Changed, Before = new ProposedBefore("/usr/bin/docs", ["--stdio"], []) };
+        ProposedConnection toProgram = Proposed("notes", "/usr/bin/notes") with { Change = ProposedChange.Changed, Before = new ProposedBefore(string.Empty, [], []) { Address = "https://notes.example.com/mcp" } };
+        await ShowAsync(With(Waiting(Asked("d2", toWeb, toProgram) with { IsChanged = true }, before: true)));
+
+        Texts(QuestionLineKind.Warning).ShouldBe([ConnectionSentences.BecameWeb, ConnectionSentences.BecameProgram, ConnectionSentences.CannotTell]);
+        Words().ShouldBe([
+            ("Address", "https://docs.example.com/mcp", "new"), ("Site", "docs.example.com", ""), ("Command", "/usr/bin/docs", "gone"), ("1", "--stdio", "gone"),
+            ("Command", "/usr/bin/notes", "new"), ("Address", "https://notes.example.com/mcp", "gone")]);
+        _ui.Run(() => (File.HasPrograms, File.HasWeb, File.Origin, File.AcceptText)).ShouldBe((true, true,
+            "This file came with the project website, or an agent wrote it there. It asks Saffron to run the program below as you, outside the sandbox, and to connect to the web server below.", ConnectionSentences.AcceptDoesNothingYet));
+    }
+
+    [Fact]
+    public async Task Keys_kept_for_another_address_are_said_to_stay_away_from_this_one()
+    {
+        await ShowAsync(With(Waiting(Asked("d1", ProposedWeb() with { HasKeptValues = true }))));
+
+        Texts(QuestionLineKind.Note).ShouldBe([ConnectionSentences.KeptForAnotherAddress]);
+    }
+
     private async Task ShowAsync(ConnectionsState state)
     {
         _settings.Publish(state);
@@ -346,7 +422,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         (Detail.Ref, Detail.State).ShouldBe((Theirs, "Not running"));
         // On the list, where Enter once more starts nothing.
         _focus[^1].ShouldBe((ConnectionsFocus.FileRow, "p1"));
-        _said.ShouldContain("The file is accepted. Nothing was started.");
+        _said.ShouldContain("The file is accepted. Nothing was started or contacted.");
     }
 
     [Fact]

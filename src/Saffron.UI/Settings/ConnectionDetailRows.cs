@@ -21,21 +21,27 @@ public sealed partial class ConnectionValueLine : ObservableObject
     public ConnectionDetailViewModel Connection { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(State), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
+    [NotifyPropertyChangedFor(nameof(State), nameof(Shown), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
     public partial ConnectionValueRow Row { get; set; }
 
+    /// <summary>The engine's name for it.</summary>
     public string Name => Row.Name;
 
-    public string State => ConnectionSentences.ValueStateOf(Row.State);
+    /// <summary>The name to draw: a header's as its file has it.</summary>
+    public string Shown => Row.Shown;
 
-    public string EnterText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Enter : ConnectionSentences.Replace;
+    public string State => ConnectionSentences.ValueStateOf(Row.State, Connection.IsWeb);
 
-    public string EnterName => Row.State == ConnectionValueState.Missing ? $"Enter the value of {Name} for {Connection.Called}" : $"Replace the value of {Name} for {Connection.Called}";
+    public string EnterText => Row.State != ConnectionValueState.Missing ? ConnectionSentences.Replace : Connection.IsWeb ? ConnectionSentences.EnterKey : ConnectionSentences.Enter;
+
+    private string What => Connection.IsWeb ? "key in" : "value of";
+
+    public string EnterName => $"{(Row.State == ConnectionValueState.Missing ? "Enter" : "Replace")} the {What} {Shown} for {Connection.Called}";
 
     /// <summary>Delete for a value that is there; with none, its name can go from the connection.</summary>
     public string DropText => Row.State == ConnectionValueState.Missing ? ConnectionSentences.Remove : ConnectionSentences.Delete;
 
-    public string DropName => Row.State == ConnectionValueState.Missing ? $"Remove {Name} from {Connection.Called}" : $"Delete the value of {Name} for {Connection.Called}";
+    public string DropName => Row.State == ConnectionValueState.Missing ? $"Remove {Shown} from {Connection.Called}" : $"Delete the {What} {Shown} for {Connection.Called}";
 
     /// <summary>Its last press writes the file, so it waits for a file without a mistake.</summary>
     public bool DropsInFile => Row.State == ConnectionValueState.Missing;
@@ -48,12 +54,18 @@ public sealed partial class ConnectionValueLine : ObservableObject
     /// <summary>Whose page it is, for the width.</summary>
     public ConnectionsViewModel Page => Connection.Page;
 
-    public string DesignId => $"div:value {Name}";
+    public string DesignId => $"div:value {Shown}";
 
     internal void Show(ConnectionValueRow row)
     {
         Row = row;
         OnPropertyChanged(nameof(CanDrop));
+
+        // The connection can have become the other kind, with a value of the same name.
+        foreach (string name in (string[])[nameof(State), nameof(EnterText), nameof(EnterName), nameof(DropName)])
+        {
+            OnPropertyChanged(name);
+        }
     }
 
     public IRelayCommand EnterCommand { get; }
@@ -65,34 +77,48 @@ public sealed partial class ConnectionValueLine : ObservableObject
 /// A value being entered. The text is in the masked field until Save, which hands it over and empties the field in the same step; it is never
 /// shown, and never kept when the entry closes, whatever closes it.
 /// </summary>
-public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel connection, string? name, bool replaces) : ObservableObject
+public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel connection, ConnectionValueRow? value, bool replaces) : ObservableObject
 {
     /// <summary>The value this is for; null for one of a new name.</summary>
-    public string? FixedName { get; } = name;
+    public string? FixedName { get; } = value?.Name;
 
     public bool AsksName => FixedName is null;
 
-    public string Title { get; } = name is null ? ConnectionSentences.AddValue : replaces ? $"Replace {name}" : $"Enter {name}";
+    public string Title { get; } = value is null ? connection.AddValueText : replaces ? $"Replace {value.Shown}" : $"Enter {value.Shown}";
 
     /// <summary>What a value can reach, whole and over the field (AC-13).</summary>
-    public string Reach { get; } = ConnectionWords.ValueReach;
+    public string Reach { get; } = connection.Row.Web is { } web ? ConnectionWords.KeyReach(web.Host) : ConnectionWords.ValueReach;
 
     public bool Replaces { get; } = replaces;
 
-    public string FieldName { get; } = name is null ? $"Value for {connection.Called}, hidden" : $"Value of {name} for {connection.Called}, hidden";
+    public string ReplaceText { get; } = connection.IsWeb ? ConnectionSentences.ReplaceKeyText : ConnectionSentences.ReplaceText;
 
-    public string NameFieldName { get; } = $"{ConnectionSentences.ValueNameLabel} for {connection.Called}";
+    public string NameLabel { get; } = connection.IsWeb ? ConnectionSentences.HeaderLabel : ConnectionSentences.ValueNameLabel;
+
+    public string ValueLabel { get; } = connection.IsWeb ? ConnectionSentences.KeyLabel : ConnectionSentences.ValueLabel;
+
+    /// <summary>In which form the typed key will be sent, without it (feature 0042, AC-16); empty when there is nothing to say.</summary>
+    public string SentAs => connection.IsWeb ? ConnectionSentences.SentAs(FixedName ?? NameText.Trim(), ValueText) : string.Empty;
+
+    public bool HasSentAs => SentAs.Length > 0;
+
+    public string FieldName { get; } = value is null ? $"{(connection.IsWeb ? ConnectionSentences.KeyLabel : ConnectionSentences.ValueLabel)} for {connection.Called}, hidden"
+        : connection.IsWeb ? $"{ConnectionSentences.KeyLabel} in {value.Shown} for {connection.Called}, hidden" : $"Value of {value.Shown} for {connection.Called}, hidden";
+
+    public string NameFieldName { get; } = $"{(connection.IsWeb ? ConnectionSentences.HeaderLabel : ConnectionSentences.ValueNameLabel)} for {connection.Called}";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SentAs), nameof(HasSentAs))]
     public partial string NameText { get; set; } = string.Empty;
 
     /// <summary>What the masked field holds.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SentAs), nameof(HasSentAs))]
     public partial string ValueText { get; set; } = string.Empty;
 
-    public string SaveName { get; } = $"Save the value for {connection.Called}";
+    public string SaveName { get; } = $"Save the {(connection.IsWeb ? "key" : "value")} for {connection.Called}";
 
-    public string CancelName { get; } = $"Cancel entering a value for {connection.Called}";
+    public string CancelName { get; } = $"Cancel entering a {(connection.IsWeb ? "key" : "value")} for {connection.Called}";
 
     // How many values handed over from here the engine still has.
     private int _waiting;
@@ -113,15 +139,16 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
         string name = FixedName ?? NameText.Trim();
         if (name.Length == 0 || ValueText.Length == 0)
         {
-            connection.Page.Say(name.Length == 0 ? ConnectionSentences.ValueNameMissing : ConnectionSentences.ValueTextMissing);
+            connection.Page.Say(name.Length == 0 ? connection.IsWeb ? ConnectionSentences.HeaderMissing : ConnectionSentences.ValueNameMissing
+                : connection.IsWeb ? ConnectionSentences.KeyMissing : ConnectionSentences.ValueTextMissing);
             return Task.CompletedTask;
         }
 
-        SecretText value = new(ValueText);
+        SecretText typed = new(ValueText);
         ValueText = string.Empty;
         _handedOver = NameText;
         _waiting++;
-        return _save = connection.SaveValueAsync(this, name, value);
+        return _save = connection.SaveValueAsync(this, name, typed);
     }
 
     internal void Answered() => _waiting--;

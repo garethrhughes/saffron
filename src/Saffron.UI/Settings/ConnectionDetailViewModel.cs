@@ -36,8 +36,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         Project = page.ProjectNameOf(row.Ref.ProjectId);
         Called = page.Called(row.Ref);
         Row = row;
+        AddressField = new ConnectionAddressField(page, AddressName, ConnectionSentences.AddressHere, SaveAddressCommand);
         Form = new ConnectionCommandForm(page, () => Row, SaveCommandCommand);
         TakeCommand(row);
+        AddressField.Take(row.Web);
+        AddressField.Changed += OnAddressChanged;
         Form.PropertyChanged += OnFormChanged;
         _addAgent = new ConnectionAddAgentChip(this);
         ShowLists(row);
@@ -85,13 +88,13 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool IsFailed => Row.State == ConnectionRunState.Failed;
 
-    public string State => ConnectionSentences.StateOf(Row.State);
+    public string State => ConnectionSentences.StateOf(Row);
 
     /// <summary>Why it is in its state. What needs a value or an answer is said where it is given.</summary>
     public string Reason => Row.State switch
     {
         ConnectionRunState.Failed => Row.Problem ?? string.Empty,
-        ConnectionRunState.NeedsValue => Row.Values.Any(value => value.State == ConnectionValueState.Unknown) ? ConnectionSentences.NeedsUnlock : ConnectionSentences.NeedsValueReason,
+        ConnectionRunState.NeedsValue => Row.Values.Any(value => value.State == ConnectionValueState.Unknown) ? ConnectionSentences.NeedsUnlock : IsWeb ? ConnectionSentences.NeedsKeyReason : ConnectionSentences.NeedsValueReason,
         _ => string.Empty,
     };
 
@@ -99,7 +102,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     private bool IsUp => Row.State is ConnectionRunState.Running or ConnectionRunState.Starting;
 
-    public string StartText => IsUp ? ConnectionSentences.Restart : ConnectionSentences.Start;
+    public string StartText => IsWeb ? IsUp ? ConnectionSentences.Reconnect : ConnectionSentences.Connect : IsUp ? ConnectionSentences.Restart : ConnectionSentences.Start;
 
     public string StartName => $"{StartText} {Called}";
 
@@ -126,10 +129,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 SeenConnection asked = See();
                 _ = _page.AskAsync(
                     new DialogRequest(
-                        $"{ConnectionSentences.Restart} {Called}?",
-                        [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RestartBody)],
+                        $"{(IsWeb ? ConnectionSentences.Reconnect : ConnectionSentences.Restart)} {Called}?",
+                        [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(IsWeb ? ConnectionSentences.ReconnectBody : ConnectionSentences.RestartBody)],
                         [],
-                        [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.RestartAnyway, DialogButtonKind.Danger)],
+                        [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(IsWeb ? ConnectionSentences.ReconnectAnyway : ConnectionSentences.RestartAnyway, DialogButtonKind.Danger)],
                         FocusedButton: 0,
                         CancelButton: 0),
                     yes: 1,
@@ -151,7 +154,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         return _page.AskAsync(
             new DialogRequest(
                 $"{ConnectionSentences.Remove} {Called}?",
-                [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(ConnectionSentences.RemoveBody)],
+                [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(IsWeb ? ConnectionSentences.RemoveWebBody : ConnectionSentences.RemoveBody)],
                 Row.CallsRunning > 0 ? [[new DialogRun(ConnectionSentences.CutsOff)]] : [],
                 [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(ConnectionSentences.Remove, DialogButtonKind.Danger)],
                 FocusedButton: 0,
@@ -198,9 +201,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         }
     }
 
-    public bool CanEditCommand => !IsProjects && Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
+    public bool CanEditCommand => IsProgram && !IsProjects && Row.CanEditCommand && ConnectionArguments.CanBeLines(Row.Arguments);
 
-    public bool HoldsCommand => !CanEditCommand;
+    public bool HoldsCommand => IsProgram && !CanEditCommand;
 
     /// <summary>The command and its arguments as drawn, one on each line, where they can't be changed here.</summary>
     public string CommandLines => string.Join('\n', Row.Arguments.Prepend(Row.Command));
@@ -325,7 +328,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             Form.TakenOut(before.Except(arguments, StringComparer.Ordinal));
 
             // The engine's state follows; until then this is what the file has. What was typed since stays.
-            _page.TookCommand(seen, command, arguments);
+            _page.TookRun(seen, row => row with { Command = command, Arguments = arguments });
             bool untouched = !IsCommandChanged;
             if (seen.Runs(Row))
             {
@@ -357,6 +360,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     internal void Forget()
     {
         TakeCommand(Row);
+        AddressField.Take(Row.Web);
         _oldGone.Clear();
         _oldMoved.Clear();
         ShowOldValue();
@@ -583,25 +587,32 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>Another can be added: not while one is, which is what the button does. It stays while a value the connection has is entered.</summary>
     public bool CanAddValue => ValueEntry is not { AsksName: true };
 
-    public string AddValueName => $"{ConnectionSentences.AddValue} for {Called}";
+    /// <summary>The values' heading: what a program is given in its environment, a web server is sent in headers.</summary>
+    public string ValuesTitle => IsWeb ? ConnectionSentences.KeysTitle : ConnectionSentences.Environment;
+
+    public string NoValuesText => IsWeb ? ConnectionSentences.NoKeys : ConnectionSentences.NoValues;
+
+    public string AddValueText => IsWeb ? ConnectionSentences.AddKey : ConnectionSentences.AddValue;
+
+    public string AddValueName => $"{AddValueText} for {Called}";
 
     /// <summary>Which names it is given is in its file, and only the user's own is changed here.</summary>
-    public bool CanAddValueHere => !IsProjects && CanAddValue;
+    public bool CanAddValueHere => !IsProjects && CanAddValue && TakesKeys;
 
-    public string KeptFor => ConnectionSentences.KeptFor(Called);
+    public string KeptFor => IsWeb ? ConnectionSentences.KeysKeptFor(Called) : ConnectionSentences.KeptFor(Called);
 
     /// <summary>The command that is run now, as the question about a file shows one: numbered, so that no argument passes for two.</summary>
-    public IReadOnlyList<QuestionLine> KeptForLines => ConnectionQuestionLines.OfCommand(Row.Command, Row.Arguments);
+    public IReadOnlyList<QuestionLine> KeptForLines => IsWeb ? KeptForAddresses : ConnectionQuestionLines.OfCommand(Row.Command, Row.Arguments);
 
     /// <summary>Some were entered for another command: the user can say that they are for this one.</summary>
     public bool OffersKeptValues => Row.Values.Any(value => value.State == ConnectionValueState.ForAnotherCommand);
 
-    public string UseKeptName => $"{ConnectionSentences.UseKept} for {Called}";
+    public string UseKeptName => $"{UseKept} for {Called}";
 
     [RelayCommand]
     private void AddValue() => Enter(new ConnectionValueEntry(this, null, replaces: false));
 
-    internal void EnterValue(ConnectionValueRow value) => Enter(new ConnectionValueEntry(this, value.Name, replaces: value.State != ConnectionValueState.Missing));
+    internal void EnterValue(ConnectionValueRow value) => Enter(new ConnectionValueEntry(this, value, replaces: value.State != ConnectionValueState.Missing));
 
     private void Enter(ConnectionValueEntry entry)
     {
@@ -665,7 +676,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         // Whatever the connection runs by then: a value the user wants gone goes.
         SeenConnection seen = _page.See(connection);
         return _page.AskAsync(
-            ConnectionsViewModel.DeleteValueRequest(value.Name, Row.CallsRunning > 0),
+            ConnectionsViewModel.DeleteValueRequest(value.Shown, Row.CallsRunning > 0),
             yes: 1,
             () => _page.ChangeAsync(seen, (settings, _) => settings.DeleteValueAsync(connection, value.Name, CancellationToken.None), _ => _page.AskFocus(ConnectionsFocus.Value, value.Name, seen)),
             seen);
@@ -732,7 +743,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         {
             if (!Row.ToolsListed)
             {
-                return ConnectionSentences.ToolsNotListed;
+                return IsWeb ? ConnectionSentences.ToolsNotListedYet : ConnectionSentences.ToolsNotListed;
             }
 
             List<string> notes = [];
@@ -920,8 +931,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     {
         ConnectionRow before = Row;
         bool changing = IsCommandChanged;
-        bool another = !string.Equals(before.Command, row.Command, StringComparison.Ordinal) || !before.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal);
-        bool usersOwn = another && _handedOver.Any(command => command.Command == row.Command && command.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal));
+        bool changingAddress = IsAddressChanged;
+        bool another = !SeenConnection.RunAlike(before, row);
+        bool usersOwn = another && (row.Web is { } web ? before.Web is not null && _handedOverAddresses.Contains(web.Address)
+            : _handedOver.Any(command => command.Command == row.Command && command.Arguments.SequenceEqual(row.Arguments, StringComparer.Ordinal)));
         if (CanStart && !CanStartWith(row) && !opened)
         {
             _page.AskFocus(ConnectionsFocus.StartGone);
@@ -932,19 +945,28 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         {
             // What was typed was for the command that was there: saving it now would undo a change the user hasn't seen, or give a value to another program.
             TakeCommand(row);
-            if (changing || ValueEntry is not null)
+            AddressField.Take(row.Web);
+            if (changing || changingAddress || ValueEntry is not null)
             {
                 if (ValueEntry is { } entry)
                 {
                     CloseEntry(entry);
                 }
 
-                _page.Say(ConnectionSentences.CommandReplaced);
+                _page.Say(row.Web is null ? ConnectionSentences.CommandReplaced : ConnectionSentences.AddressReplaced);
             }
         }
-        else if (!changing)
+        else
         {
-            TakeCommand(row);
+            if (!changing)
+            {
+                TakeCommand(row);
+            }
+
+            if (!changingAddress)
+            {
+                AddressField.Take(row.Web);
+            }
         }
 
         ShowLists(row);

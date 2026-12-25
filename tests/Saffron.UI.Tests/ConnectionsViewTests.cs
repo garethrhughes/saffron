@@ -237,7 +237,7 @@ public sealed class ConnectionsViewTests : IDisposable
         Names().ShouldBe(
         [
             "Add connection", "notes, Not running",
-            "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line", "Add a value for the server", "Add and start", "Cancel adding a connection",
+            "Name of the connection", "stdio, a program on this computer, selected", "http, a server on the web", "Command of the connection", "Arguments of the connection, one on each line", "Add a value for the server", "Add and start", "Cancel adding a connection",
         ]);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.AddForm, null)).ShouldBeSameAs(Named<Entry>("Name of the connection"));
     }
@@ -265,7 +265,7 @@ public sealed class ConnectionsViewTests : IDisposable
         HoldsNoCanary();
         Names().Skip(2).ShouldBe(
         [
-            "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line",
+            "Name of the connection", "stdio, a program on this computer, selected", "http, a server on the web", "Command of the connection", "Arguments of the connection, one on each line",
             "Split the command line into the command and its arguments", "Put the command line back as it was typed",
             "Keep TOKEN in the keychain", "Take out TOKEN",
             "Keep MODE in the keychain", "Leave MODE as an argument", "Take out MODE",

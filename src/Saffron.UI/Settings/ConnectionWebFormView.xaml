@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The web server's half of the Add form (feature 0042, AC-16, AC-17, AC-21, AC-22): the address, and the keys it is sent. Provisional: no frame has it (DQ-374, DQ-375). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionWebFormView"
+             x:DataType="s:ConnectionWebForm">
+    <ContentView.Resources>
+        <Style x:Key="Box" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Connections.FieldBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.BorderColor}" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceAlt}" />
+            <Setter Property="Padding" Value="{x:Static d:Metrics+Connections.FieldPadding}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.FieldRadius}" />
+            </Setter>
+        </Style>
+    </ContentView.Resources>
+
+    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+        <s:ConnectionAddressView x:Name="AddressView" BindingContext="{Binding AddressField}" />
+
+        <VerticalStackLayout d:DesignId.Id="div:form keys" IsVisible="{Binding ShowsKeys}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <Label Text="{x:Static s:ConnectionSentences.KeysTitle}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
+            <Label Text="{x:Static s:ConnectionSentences.KeysHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+
+            <!-- Where a key goes and who can read it, whole, over all of them (AC-22). -->
+            <Label d:DesignId.Id="p:key reach" Text="{Binding Reach}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+            <Label Text="{x:Static s:ConnectionSentences.KeysEmptied}" IsVisible="{Binding WasEmptied}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+            <VerticalStackLayout x:Name="KeyRows" Spacing="{x:Static d:Metrics+Connections.ValueRowsGap}" BindableLayout.ItemsSource="{Binding Keys}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="s:ConnectionWebKey">
+                        <Border d:DesignId.Id="{Binding DesignId}" Style="{StaticResource Box}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
+                                    <Label Text="{x:Static s:ConnectionSentences.HeaderLabel}" Style="{StaticResource Text.CaptionMedium}" VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding RemoveCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding RemoveName}">
+                                        <Label Text="{x:Static s:ConnectionSentences.TakeItOut}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                                    </c:ContentButton>
+                                </Grid>
+                                <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
+                                    <Entry Text="{Binding Header, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                           ReturnCommand="{Binding Form.SubmitCommand}" SemanticProperties.Description="{Binding HeaderFieldName}" />
+                                </Grid>
+                                <Label Text="{x:Static s:ConnectionSentences.KeyLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
+                                    <Entry IsPassword="True" Text="{Binding ValueText, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                           ReturnCommand="{Binding Form.SubmitCommand}" SemanticProperties.Description="{Binding FieldName}" SemanticProperties.Hint="{Binding Form.Reach}" />
+                                </Grid>
+                                <Label d:DesignId.Id="p:sent as" Text="{Binding SentAs}" IsVisible="{Binding HasSentAs}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+            <c:ContentButton x:Name="AddKeyButton" Variant="Link" HorizontalOptions="Start" Command="{Binding AddKeyCommand}" IsEnabled="{Binding CanAddKey}"
+                             SemanticProperties.Description="{x:Static s:ConnectionSentences.AddFormKeyName}">
+                <Label Text="{x:Static s:ConnectionSentences.AddKey}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+            </c:ContentButton>
+        </VerticalStackLayout>
+    </VerticalStackLayout>
+</ContentView>

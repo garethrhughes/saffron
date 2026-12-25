@@ -224,12 +224,20 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
     public string? RefusedAddress { get; set; }
 
     public Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken) =>
-        Task.FromResult(RefusedAddress is null ? new ConnectionAddressCheck(WebOf(text), null) : new ConnectionAddressCheck(null, RefusedAddress));
+        Task.FromResult(RefusedAddress is null && Uri.TryCreate(text, UriKind.Absolute, out Uri? read) && read.Scheme is ("http" or "https") ? new ConnectionAddressCheck(WebOf(text), null)
+            : new ConnectionAddressCheck(null, RefusedAddress ?? "The address doesn't begin with https://."));
 
     public Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken) =>
-        ChangeAsync($"address {version} {connection.Id} {address}", version, users => Map(users, connection, row => row with { Web = WebOf(address), State = ConnectionRunState.NotRunning }), project: connection.ProjectId);
+        ChangeAsync($"address {version} {connection.Id} {address}", version, users => Map(users, connection, row => row with
+        {
+            Web = WebOf(address),
+            State = ConnectionRunState.NotRunning,
+            Values = [.. row.Values.Select(value => value.State == ConnectionValueState.Kept ? value with { State = SameSite(row.Web!.Address, address) ? ConnectionValueState.ForAnotherCommand : ConnectionValueState.ForAnotherPlace, EnteredFor = row.Web.Address } : value)],
+        }), project: connection.ProjectId);
 
-    private static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback };
+    private static bool SameSite(string one, string other) => new Uri(one).GetLeftPart(UriPartial.Authority) == new Uri(other).GetLeftPart(UriPartial.Authority);
+
+    public static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback };
 
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
         ChangeAsync($"restart {version} {connection.Id} {(cutOffCalls ? "cut" : "ask")}", version, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }), writes: false, project: connection.ProjectId);

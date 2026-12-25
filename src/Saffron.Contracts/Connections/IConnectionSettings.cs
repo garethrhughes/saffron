@@ -463,6 +463,14 @@ public static class ConnectionWords
     /// <summary>Over Accept for a project's file: what an accepted program can reach, all that the owner was told (feature 0040, AC-19). DQ-331.</summary>
     public const string ProgramReach = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections.";
 
+    /// <summary>The same for a web server in it (feature 0042, AC-19). DQ-376.</summary>
+    public const string SiteReach = "What an agent sends to a web server goes to its site and stays there by its owner's rules. The site also sees your IP address and when Saffron connects. The project's author chose the site, and an agent working in the project can propose another. A tool you set to Allow sends without showing you what. What its tools say can also steer an agent, for example into using your other connections. Saffron can't tell who runs a site, or notice if that changes.";
+
     /// <summary>Beside where a value is entered (feature 0040, AC-13). DQ-315.</summary>
     public const string ValueReach = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked.";
+
+    /// <summary>The same for a web server's key (feature 0042, AC-22; ADR 0083, amendment 4). DQ-374.</summary>
+    /// <param name="host">Where the key goes, as drawn.</param>
+    public static string KeyReach(string host) =>
+        $"Saffron keeps it in your keychain and sends it only to {host}, with every request. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while your keychain is unlocked. The site also sees your IP address and when Saffron connects.";
 }

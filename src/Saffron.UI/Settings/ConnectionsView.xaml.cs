@@ -131,6 +131,7 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.FormCommand when _connections is { IsAdding: true } => CommandBox,
         ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
+        ConnectionsFocus.FormAddress or ConnectionsFocus.FormKey when _connections is { IsAdding: true } => WebView.TargetOf(focus, item),
         ConnectionsFocus.AddButton => AddOrFirst,
         ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,

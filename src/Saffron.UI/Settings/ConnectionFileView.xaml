@@ -89,12 +89,16 @@
                                 c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoreName}" />
                     </c:WholePixelColumn>
                     <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                    <Grid IsVisible="{Binding HasPrograms}" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
                         <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
                         <Label Grid.Column="1" d:DesignId.Id="p:reach" Text="{x:Static k:ConnectionWords.ProgramReach}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
                     </Grid>
+                    <Grid IsVisible="{Binding HasWeb}" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                        <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" d:DesignId.Id="p:site reach" Text="{x:Static k:ConnectionWords.SiteReach}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
+                    </Grid>
                     <Label Text="{Binding TooLongText}" IsVisible="{Binding IsTooLong}" Style="{StaticResource Sentence}" StyleClass="no-hyphens" />
-                    <Label Text="{x:Static s:ConnectionSentences.AcceptStartsNothing}" IsVisible="{Binding CanAccept}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                    <Label Text="{Binding AcceptText}" IsVisible="{Binding CanAccept}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
                     <Label d:DesignId.Id="p:counts" Text="{Binding Counts}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
                     <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
                         <Button x:Name="NotNowButton" d:DesignId.Id="button:Not now" Text="{x:Static s:ConnectionSentences.NotNow}" Command="{Binding NotNowCommand}" Style="{StaticResource Control.TextButton}"

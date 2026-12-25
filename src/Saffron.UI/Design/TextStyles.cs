@@ -88,6 +88,9 @@ public static class TextStyles
     public const string Mono11 = "Text.Mono11";
     public const string Mono12 = "Text.Mono12";
 
+    /// <summary>Connections: the transport that is chosen, Geist Mono 12 at 600.</summary>
+    public const string Mono12Semibold = "Text.Mono12Semibold";
+
     /// <summary>AgentsSheet: the names a finding opens to, Geist Mono 12 that wraps (DQ-87).</summary>
     public const string Mono12Wrap = "Text.Mono12Wrap";
     public const string MonoChip = "Text.MonoChip";
@@ -262,6 +265,7 @@ public static class TextStyles
         new(Mono11, Fonts.GeistMono400, 11, InheritedLineHeight),
         new(StepperValue, Fonts.GeistMono400, 13, InheritedLineHeight),
         new(Mono12, Fonts.GeistMono400, 12, InheritedLineHeight),
+        new(Mono12Semibold, Fonts.GeistMono600, 12, InheritedLineHeight),
         new(Mono12Wrap, Fonts.GeistMono400, 12, InheritedLineHeight, SingleLine: false),
         new(MonoChip, Fonts.GeistMono400, 12, InheritedLineHeight),
         new(KeyCap, Fonts.GeistMono400, 11, KeyCapLineHeight),

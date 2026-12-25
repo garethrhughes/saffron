@@ -66,6 +66,12 @@ public enum ConnectionsFocus
     /// <summary>Add a value, there; Arguments where there is none.</summary>
     FormAddValue,
 
+    /// <summary>The address of a web server, there.</summary>
+    FormAddress,
+
+    /// <summary>The first empty field of the key that is the item, there; with none, Add a key.</summary>
+    FormKey,
+
     /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
     NotNow,
 
@@ -555,7 +561,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (IsAdding)
         {
-            Add.Form.Leave();
+            Add.Leave();
             IsAdding = false;
         }
     }
@@ -800,7 +806,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private string? TakeUp(SeenConnection seen)
     {
         _waiting.Remove(seen);
-        ConnectionRow? now = seen.Command is null ? null : _state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == seen.Connection);
+        ConnectionRow? now = !seen.HasRow ? null : _state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == seen.Connection);
         return now is null || seen.Runs(now) ? seen.Version : null;
     }
 
@@ -833,25 +839,27 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
     }
 
-    /// <summary>The user's own new command is in the file: what waits behind it was pressed for that one. The engine's state follows.</summary>
-    internal void TookCommand(SeenConnection seen, string command, IReadOnlyList<string> arguments)
+    /// <summary>The user's own new command or address is in the file: what waits behind it was pressed for that one. The engine's state follows.</summary>
+    /// <param name="change">What it did to how the connection is run.</param>
+    internal void TookRun(SeenConnection seen, Func<ConnectionRow, ConnectionRow> change)
     {
-        foreach (SeenConnection other in _waiting.Where(other => other.Connection == seen.Connection && other.SawTheSame(seen)))
+        // Theirs first: what the user saw is compared with it.
+        foreach (SeenConnection other in _waiting.Where(other => other.Connection == seen.Connection && other.SawTheSame(seen)).ToArray())
         {
-            other.TakeCommand(command, arguments);
+            other.Take(change);
         }
 
         if (_state is { } state)
         {
             _state = state with
             {
-                Groups = [state.Groups[0] with { Connections = [.. state.Groups[0].Connections.Select(row => row.Ref == seen.Connection && seen.Runs(row) ? row with { Command = command, Arguments = arguments } : row)] }, .. state.Groups.Skip(1)],
+                Groups = [state.Groups[0] with { Connections = [.. state.Groups[0].Connections.Select(row => row.Ref == seen.Connection && seen.Runs(row) ? change(row) : row)] }, .. state.Groups.Skip(1)],
             };
         }
 
         foreach (ConnectionListRow row in Groups.SelectMany(group => group.Rows).Where(row => row.Ref == seen.Connection && seen.Runs(row.Row)))
         {
-            row.Row = row.Row with { Command = command, Arguments = arguments };
+            row.Row = change(row.Row);
         }
     }
 
@@ -935,7 +943,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 }
 
 /// <summary>
-/// What the user saw of a connection at a press: the file's version, and the command it ran. A press can wait behind others; only Saffron's own
+/// What the user saw of a connection at a press: the file's version, and the command it ran or the address it had. A press can wait behind others; only Saffron's own
 /// changes take what was seen on, so that what another program did to the file meanwhile is never taken for it. Used on the UI thread only.
 /// </summary>
 internal sealed class SeenConnection(ConnectionRef? connection, string? file, string version, ConnectionRow? row, int moves)
@@ -947,19 +955,23 @@ internal sealed class SeenConnection(ConnectionRef? connection, string? file, st
 
     public string Version { get; set; } = version;
 
-    /// <summary>Null when it doesn't matter.</summary>
-    public string? Command { get; private set; } = row?.Command;
+    // Null when it doesn't matter how it is run.
+    private ConnectionRow? _row = row;
 
-    public IReadOnlyList<string> Arguments { get; private set; } = row?.Arguments ?? [];
+    public bool HasRow => _row is not null;
 
     /// <summary>What the user had opened and left until then.</summary>
     public int Moves { get; } = moves;
 
-    public bool Runs(ConnectionRow row) => row.Command == Command && row.Arguments.SequenceEqual(Arguments, StringComparer.Ordinal);
+    public bool Runs(ConnectionRow row) => _row is not null && RunAlike(_row, row);
 
-    public bool SawTheSame(SeenConnection other) => Command is not null && Command == other.Command && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal);
+    public bool SawTheSame(SeenConnection other) => _row is not null && other.Runs(_row);
 
-    public void TakeCommand(string command, IReadOnlyList<string> arguments) => (Command, Arguments) = (command, arguments);
+    public void Take(Func<ConnectionRow, ConnectionRow> change) => _row = _row is null ? null : change(_row);
+
+    /// <summary>The same program with the same arguments, or the same web server: all of its address.</summary>
+    public static bool RunAlike(ConnectionRow one, ConnectionRow other) =>
+        one.Command == other.Command && one.Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal) && one.Web?.Address == other.Web?.Address;
 }
 
 /// <summary>

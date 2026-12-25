@@ -271,6 +271,10 @@ public static class Metrics
         public const double SwitchButtonPaddingVertical = 3;
         public const double SwitchButtonPaddingHorizontal = 9;
 
+        /// <summary>The frame's stdio and http, larger than a tool's switch.</summary>
+        public const double TransportPaddingVertical = 5;
+        public const double TransportPaddingHorizontal = 12;
+
         public const double ChipContentGap = 6;
         public const double ChipIconSize = 10;
         public const double ChipIconStroke = 2.5;
@@ -308,6 +312,7 @@ public static class Metrics
         public static readonly Thickness ToolRowPadding = new(0, ToolRowPaddingVertical);
         public static readonly Thickness SwitchGroupPadding = new(SwitchPadding);
         public static readonly Thickness SwitchButtonPadding = new(SwitchButtonPaddingHorizontal, SwitchButtonPaddingVertical);
+        public static readonly Thickness TransportPadding = new(TransportPaddingHorizontal, TransportPaddingVertical);
         public static readonly Thickness NoticeInset = new(NoticePadding);
         public static readonly Thickness NoticeMarkMargin = new(0, 5, 0, 0);
     }

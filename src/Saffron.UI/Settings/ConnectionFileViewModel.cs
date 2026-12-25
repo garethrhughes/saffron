@@ -37,7 +37,7 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(
-        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsQuestion), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(ShownPath),
+        nameof(State), nameof(Mark), nameof(IsWaiting), nameof(ShowsQuestion), nameof(ShowsStop), nameof(Explanation), nameof(HasExplanation), nameof(IsTooLong), nameof(TooLongText), nameof(CanAccept), nameof(Origin), nameof(HasPrograms), nameof(HasWeb), nameof(AcceptText), nameof(ShownPath),
         nameof(IsChanged), nameof(HasRemoved), nameof(RemovedText), nameof(IsNotCompared), nameof(Counts), nameof(ProblemLines), nameof(HasProblems))]
     public partial ConnectionGroup Group { get; private set; }
 
@@ -93,7 +93,14 @@ public sealed partial class ConnectionFileViewModel : ObservableObject
 
     // --- the question
 
-    public string Origin => Question is { } question ? ConnectionSentences.CameFrom(Project, question.Connections.Count) : string.Empty;
+    public string Origin => Question is { } question ? ConnectionSentences.CameFrom(Project, question.Connections.Count(each => each.Web is null), question.Connections.Count(each => each.Web is not null)) : string.Empty;
+
+    /// <summary>It proposes a program, or can't be shown and may do so: what one can reach is said.</summary>
+    public bool HasPrograms => Question is { } question && (question.Connections.Count == 0 || question.Connections.Any(each => each.Web is null));
+
+    public bool HasWeb => Question is { } question && question.Connections.Any(each => each.Web is not null);
+
+    public string AcceptText => !HasWeb ? ConnectionSentences.AcceptStartsNothing : HasPrograms ? ConnectionSentences.AcceptDoesNothingYet : ConnectionSentences.AcceptContactsNothing;
 
     /// <summary>What git says of the content that is drawn.</summary>
     [ObservableProperty]
