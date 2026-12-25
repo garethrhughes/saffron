@@ -122,10 +122,15 @@ public sealed class RuntimePinTests : IAsyncDisposable
         await _fixture.StartAsync();
         Provider.Enqueue(FakeTurn.Fails(RunErrorKind.RuntimeNotTrusted, retryable: false, code: "runtime_changed"));
         Provider.CheckResult = "runtime_changed";
+        using ManualResetEventSlim shown = new();
+        Provider.CheckStarted = () => shown.Wait(Patience.Limit, CancellationToken.None);
 
         ThreadId thread = await _fixture.RunThreadAsync(state: ThreadState.Failed);
 
-        RuntimeCard card = (await CardAsync()).Runtime!;
+        // The card changes after the thread's end is published (corrections log 35): held back here until the end has been seen, so it is waited for.
+        Task<ProviderCard> changed = CardWhenAsync(found => found.Runtime?.Trust != RuntimeTrust.Trusted);
+        shown.Set();
+        RuntimeCard card = (await changed).Runtime!;
         card.Trust.ShouldBe(RuntimeTrust.Changed);
         (await _fixture.Engine.Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.RuntimeNotTrusted);
         Provider.Requests.Count.ShouldBe(1);
