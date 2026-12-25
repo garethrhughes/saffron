@@ -294,6 +294,8 @@ public sealed class SignInAttemptsTests : IAsyncLifetime
         _engine.Keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
         (await _engine.SignInAsync()).State.ShouldBe(ConnectionSignInState.SignedIn);
         _engine.InKeychain().ShouldBe(before);
+        await _engine.Kept.SettledAsync();
+        _engine.Web.Revoked.ShouldBe(["access-2"]);
 
         _engine.Keychain.AnswerSet = null;
         ConnectionSignInRow row = await _engine.SignInAsync();
