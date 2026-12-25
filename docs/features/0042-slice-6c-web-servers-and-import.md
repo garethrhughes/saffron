@@ -191,7 +191,7 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
   such as the value of `--max-tokens`: the user then says that it is added as it is. A known shape in the path of an address that can be used is marked and asked about in the same way.
 - **What is still drawn of a key**: the value of a name in `-file`, `-env`, `-name` or `-limit` that has no known shape; a key as the word after an unknown option or alone, with no known shape; one of at most 7 digits after a name in `tokens` or `limit`;
   what follows a space after a `Bearer` in the middle of an argument; a password with a `/` in it before an `@` where there is no scheme; and a password of digits alone after a host in a refused address, which reads as a port.
-- **In a refused address** all after a `#` is hidden too, all after a key's name with no `=` or with white space before it, and all after a host's colon when that is no port and no `${NAME}`.
+- **In a refused address** all after a `#` is hidden too, all after a key's name with no `=`, or with white space before it or in its place, and all after a host's colon when that is no port and no `${NAME}`.
 - **What a command runs** (`ImportForm.Code`) comes from the same rules as for a project's file, with `…` for a key in a package's name.
 - **A key can move** only where the Add form moves one, and not when its name is refused, is there already, or is there twice.
 - **Known shapes** were checked in the makers' documents for Firecrawl, Tavily, Supabase, Shopify, Grafana, DigitalOcean, age, Replicate (`r8_`) and Notion. Those of Groq, Figma, SendGrid, Atlassian, xAI, Perplexity, PostHog and Sentry are from memory.

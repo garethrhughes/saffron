@@ -73,7 +73,7 @@ internal static partial class ImportKeys
             return [new FoundKey(0, 0, address.Length, null)];
         }
 
-        int start = Scheme().Match(address).Length;
+        int start = RefusedScheme().Match(address).Length;
         List<FoundKey> found = [.. In(address), .. InPath(address, start)];
         int at = address.LastIndexOf('@');
         if (at > start)
@@ -362,11 +362,18 @@ internal static partial class ImportKeys
     /// <summary>
     /// What stands before an address's host. A name alone counts only on the web, where it is a key's place; elsewhere, as in <c>ssh://git@host</c>, it is just a name.
     /// </summary>
-    /// <param name="isWhole">The text is this address, so a space is part of it.</param>
+    /// <param name="isWhole">The text is this address, so a space is part of it, as it is of one in quotes.</param>
     private static (int Start, int End)? UserIn(string text, int start, string scheme, bool isWhole)
     {
-        int space = isWhole ? -1 : text.AsSpan(start).IndexOfAny(' ', '\t', '\n');
-        ReadOnlySpan<char> rest = space < 0 ? text.AsSpan(start) : text.AsSpan(start, space);
+        int before = start - scheme.Length - 1;
+        int stop = isWhole ? -1 : text.AsSpan(start).IndexOfAny(' ', '\t', '\n');
+        if (stop >= 0 && before >= 0 && text[before] is '"' or '\'')
+        {
+            // In quotes a space is part of it. A quote before the first space may be part of it too, so it never ends it sooner.
+            stop = Math.Max(stop, text.IndexOf(text[before], start) - start);
+        }
+
+        ReadOnlySpan<char> rest = stop < 0 ? text.AsSpan(start) : text.AsSpan(start, stop);
         int end = rest.IndexOfAny('/', '?', '#');
         ReadOnlySpan<char> authority = end < 0 ? rest : rest[..end];
         int colon = authority.IndexOf(':');
@@ -463,8 +470,8 @@ internal static partial class ImportKeys
     [GeneratedRegex(@"[?&;#](?<name>[^=&;#?\s]+)=", RegexOptions.CultureInvariant)]
     private static partial Regex QueryName();
 
-    /// <summary>With white space before its '=', or without one.</summary>
-    [GeneratedRegex(@"[?&;#](?<name>[^=&;#?\s]+)\s*(?:=|(?=[&;#]))", RegexOptions.CultureInvariant)]
+    /// <summary>With white space before its '=' or in place of it, or with neither.</summary>
+    [GeneratedRegex(@"[?&;#](?<name>[^=&;#?\s]+)(?:\s*=|\s+|(?=[&;#]))", RegexOptions.CultureInvariant)]
     private static partial Regex RefusedQueryName();
 
     /// <summary>What stands after a host's colon and is no number: a password, when the '@' was forgotten.</summary>
@@ -473,6 +480,10 @@ internal static partial class ImportKeys
 
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9+.-]*:[/\\]*", RegexOptions.CultureInvariant)]
     private static partial Regex Scheme();
+
+    /// <summary>A word and a colon with no slash is a scheme only when it is the web's: else it may be a user, and a password after it.</summary>
+    [GeneratedRegex(@"\A(?:https?:[/\\]*|(?:[A-Za-z][A-Za-z0-9+.-]*:)?[/\\]+)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex RefusedScheme();
 
     [GeneratedRegex(@"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://", RegexOptions.CultureInvariant)]
     private static partial Regex SchemeInside();
