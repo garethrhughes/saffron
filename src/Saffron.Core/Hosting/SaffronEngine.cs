@@ -316,6 +316,8 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Agents = agentFolders,
             Tools = _threads.SeenTools,
             Forget = _threads.ForgetConnectionsAsync,
+            Yaml = yaml,
+            OpenRegular = projects.RegularFileOpener,
             HomeDirectory = options.HomeDirectory,
             Lifecycle = _lifecycle,
             Logger = loggers.CreateLogger<Connections.ConnectionSettingsService>(),
@@ -364,6 +366,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>Feature 0040: the user's answer to a project's connections file.</summary>
     public Contracts.Connections.IProjectConnections ProjectConnections => _connectionsPage.Answers;
+
+    /// <summary>Feature 0042, AC-24 to AC-32: Import a config.</summary>
+    public Contracts.Connections.IConnectionImport ConnectionImport => _connectionsPage.Import;
 
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;

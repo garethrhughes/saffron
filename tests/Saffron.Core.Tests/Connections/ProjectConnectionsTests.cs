@@ -106,6 +106,8 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
                 await _seen.ForgetAsync(gone, token);
                 return _forgets;
             },
+            Yaml = new YamlDotNetReader(),
+            OpenRegular = null,
             HomeDirectory = Home,
             Lifecycle = _lifecycle,
             Logger = _log,

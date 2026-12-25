@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Saffron.Contracts.Connections;
 using Saffron.Core.Definitions;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Git;
 using Saffron.Core.Hosting;
 using Saffron.Core.Projects;
@@ -31,6 +32,11 @@ internal sealed record ConnectionsPageParts
     /// <summary>As <see cref="ConnectionClearing"/> takes it.</summary>
     public required Func<Func<ConnectionRef, bool>, CancellationToken, Task<bool>> Forget { get; init; }
 
+    public required IYamlReader Yaml { get; init; }
+
+    /// <summary>As <see cref="DefinitionStore"/>'s: null where there is no such opener.</summary>
+    public required Func<string, string, FileOpening>? OpenRegular { get; init; }
+
     public required string? HomeDirectory { get; init; }
 
     public required EngineLifecycle Lifecycle { get; init; }
@@ -50,9 +56,12 @@ internal sealed class ConnectionsPage
         Settings = new ConnectionSettingsService(
             states, changes, parts.Definitions, parts.Files, parts.ProjectFiles, parts.Projects, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
         Answers = new ProjectConnectionAnswers(changes, parts.ProjectFiles, parts.Projects, parts.Git, parts.Servers, parts.Values, parts.Tools, clearing, parts.Lifecycle);
+        Import = new ConnectionImportService(changes, parts.Definitions, parts.Yaml, parts.Servers, parts.Values, clearing, parts.Agents, parts.OpenRegular, parts.Lifecycle);
     }
 
     public ConnectionSettingsService Settings { get; }
+
+    public ConnectionImportService Import { get; }
 
     public ProjectConnectionAnswers Answers { get; }
 }

@@ -75,6 +75,8 @@ public sealed class ConnectionCommandValuesTests : IAsyncLifetime
                 _forgotten.AddRange(new[] { Notes, ConnectionRef.User("other") }.Where(gone));
                 return Task.FromResult(true);
             },
+            Yaml = new YamlDotNetReader(),
+            OpenRegular = null,
             HomeDirectory = _root,
             Lifecycle = _lifecycle,
             Logger = _log,

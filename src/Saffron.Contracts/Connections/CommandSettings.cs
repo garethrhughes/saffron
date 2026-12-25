@@ -45,7 +45,7 @@ public sealed class CommandSetting
     public bool IsQuoted { get; }
 
     /// <summary>Where its value begins in its argument: another one is looked for only from there on.</summary>
-    internal int ValueStart => _valueStart;
+    public int ValueStart => _valueStart;
 
     /// <summary>Its value, of the arguments it was found in.</summary>
     public string ValueIn(IReadOnlyList<string> arguments)
