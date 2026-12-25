@@ -135,9 +135,13 @@ public sealed class ProcFsProcessInspectorTests : IDisposable
     }
 
     [Fact]
-    public void Mapped_files_leave_out_the_kernels_pseudo_entries()
+    public async Task Mapped_files_leave_out_the_kernels_pseudo_entries()
     {
-        Process child = StartDetached("/bin/sleep", "30");
+        // Process.Start returns before the kernel has mapped the new program: only one that answers is sure to be there.
+        Process child = StartDetached("/bin/cat");
+        await child.StandardInput.WriteLineAsync("mapped".AsMemory(), TestContext.Current.CancellationToken);
+        await child.StandardInput.FlushAsync(TestContext.Current.CancellationToken);
+        await ReadyAsync(child, "mapped");
 
         IReadOnlyList<string> mapped = _inspector.MappedFiles(child.Id).ShouldNotBeNull();
 

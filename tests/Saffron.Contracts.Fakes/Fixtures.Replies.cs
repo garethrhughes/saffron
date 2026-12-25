@@ -4,14 +4,15 @@ using Saffron.Contracts.Workspace;
 namespace Saffron.Contracts.Fakes;
 
 /// <summary>
-/// Replies drawn as Markdown (feature 0041, stream B): a coding agent's ordinary one with most forms, one with wide and long tables, one with deep nesting,
-/// and a long one that streams. The blocks are what Core's parser gives; the fakes don't reference it.
+/// Replies drawn as Markdown (feature 0041, stream B): a coding agent's ordinary one with most forms, one with wide and long tables, one with deep nesting, one
+/// with a link of each kind, and a long one that streams. The blocks are what Core's parser gives; the fakes don't reference it.
 /// </summary>
 public static partial class Fixtures
 {
     public const string ReplyForms = "reply-forms";
     public const string ReplyTables = "reply-tables";
     public const string ReplyNested = "reply-nested";
+    public const string ReplyLinks = "reply-links";
     public const string ReplyLong = "reply-long";
 
     /// <summary>What the long reply has, for its performance step (AC-17).</summary>
@@ -116,6 +117,42 @@ public static partial class Fixtures
         Text([.. InItem, .. InItem], T("An address longer than the line: "), Link("the log", "https://example.com/" + string.Concat(Enumerable.Repeat("0123456789abcdef", 12)), "example.com")),
         Text([], T("The end.")),
     ];
+
+    // Two thousand and forty-eight characters, the most Core lets through; names as long as names can be.
+    private static TextLink EveryWarning { get; } = new(
+        ("http://" + LongHost + "/" + string.Concat(Enumerable.Repeat("0123456789abcdef", 128)))[..2048], LongHost, string.Concat(Enumerable.Repeat("m\u00fcnchen", 28)), string.Concat(Enumerable.Repeat("A title the agent wrote. ", 40)))
+    {
+        IsLocal = true,
+        OtherHost = "www." + string.Concat(Enumerable.Repeat("bank", 60)) + ".example",
+    };
+
+    /// <summary>A link of each kind the dialog has something else to say about (AC-11, AC-12), among text that looks like a link and isn't one (AC-13a).</summary>
+    private static IReadOnlyList<TextBlock> LinksReply { get; } =
+    [
+        Text([], T("It is in "), Link("the guide", "https://docs.example.com/guide?q=caf%C3%A9#start", "docs.example.com"), T(", and "), Code("npm test"), T(" runs it. The rest is in "),
+            Link("a longer piece on how a provider lists its models and what it must not do", "https://docs.example.com/models", "docs.example.com"), T(" and "), Link("the notes", "https://docs.example.com/notes", "docs.example.com"), T(".")),
+        Text([], new TextSpan("Not encrypted", SpanStyle.None, new TextLink("http://plain.example/", "plain.example")), T(", "),
+            new TextSpan("the dev server", SpanStyle.None, new TextLink("http://localhost:5173/", "localhost") { Port = 5173, IsLocal = true }), T(", "),
+            new TextSpan("another script", SpanStyle.None, new TextLink("https://xn--mnchen-3ya.example:8443/", "xn--mnchen-3ya.example", "m\u00fcnchen.example") { Port = 8443, IsEncrypted = true }), T(", "),
+            new TextSpan("www.bank.example", SpanStyle.None, new TextLink("https://other.example/login", "other.example") { IsEncrypted = true, OtherHost = "www.bank.example" }), T(" and "),
+            new TextSpan("all of it at once", SpanStyle.Code, EveryWarning), T(".")),
+        Text([], T("<a href=\"https://trap.example/\">press me</a> & a file (file:///etc/passwd)")),
+        Text([], Link("<a href=\"https://trap.example/\">this & that</a>", "https://real.example/", "real.example")),
+        new TextBlock(TextBlockKind.Table, [T("source")])
+        {
+            Table = new TextTable([ColumnAlignment.None, ColumnAlignment.Right], [new TableCell([T("Where")]), new TableCell([T("What")])],
+                [.. Enumerable.Range(1, LongTableRows).Select(row => (IReadOnlyList<TableCell>)
+                [
+                    new TableCell([T($"Row {row}: "), .. row is 1 or 2 or 60 ? [Link($"first {row}", $"https://example.com/first/{row}", "example.com"), T(", some words that make the cell wrap over to a second line when it is as narrow as this, and "), Link($"second {row}", $"https://example.com/second/{row}", "example.com")] : Array.Empty<TextSpan>()]),
+                    new TableCell([row is 1 or 60 ? Link($"third {row}", $"https://example.com/third/{row}", "example.com") : T("none")]),
+                ])]),
+        },
+        .. Enumerable.Range(1, LaterLinks).Select(number => Text([], T("More of it is on "), Link($"page {number}", $"https://example.com/page/{number}", "example.com"), T("."))),
+    ];
+
+    private const int LaterLinks = 60;
+
+    private static string LongHost => string.Join('.', Enumerable.Repeat("xn--" + new string('m', 44), 5)) + ".local";
 
     private static FakeWorld Replied(TimeProvider? time, IReadOnlyList<TextBlock> reply)
     {

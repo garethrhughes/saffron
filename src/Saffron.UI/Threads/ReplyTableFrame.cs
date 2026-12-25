@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -12,13 +13,15 @@ namespace Saffron.UI.Threads;
 /// A reply's table with what is round it: it scrolls sideways in itself when it is wider than the thread, and is one keyboard stop, named with
 /// its columns and rows. Left and Right scroll a wide one, and Ctrl+C copies its source, so that a keyboard user can take its text out too.
 /// </summary>
-internal sealed class ReplyTableFrame : Border
+internal sealed class ReplyTableFrame : Border, IHoldsStops
 {
     private const int LongestName = 200;
 
     private readonly ReplyTable _table = new();
     private readonly Scroller _scroller;
     private AgentBlockRow? _row;
+
+    bool IHoldsStops.HoldsStops => _table.HasLinks;
 
     public ReplyTableFrame()
     {
@@ -35,7 +38,8 @@ internal sealed class ReplyTableFrame : Border
     public void Show(AgentBlockRow? row)
     {
         _row = row?.Block?.Table is null ? null : row;
-        _table.Show(_row?.Block!.Table, _row?.TableLayout);
+        _table.Show(_row?.Block!.Table, _row?.TableLayout, _row?.OpenLink);
+        _scroller.HoldsStops = _table.HasLinks;
         SemanticProperties.SetDescription(this, _row is null ? string.Empty : NameOf(_row.Block!.Table!));
         if (_scroller.ScrollX > 0)
         {
@@ -77,8 +81,17 @@ internal sealed class ReplyTableFrame : Border
     }
 
     /// <summary>The backend measures a scroll view without what it holds: this one is as high as its table, and leaves its bar room under a wide one.</summary>
-    private sealed class Scroller(ReplyTableFrame frame) : ScrollView
+    private sealed class Scroller(ReplyTableFrame frame) : ScrollView, IHoldsStops
     {
+        private static readonly BindableProperty HoldsStopsProperty = BindableProperty.Create(nameof(HoldsStops), typeof(bool), typeof(Scroller), false);
+
+        /// <summary>Whether the table has links to stop at.</summary>
+        public bool HoldsStops
+        {
+            get => (bool)GetValue(HoldsStopsProperty);
+            set => SetValue(HoldsStopsProperty, value);
+        }
+
         protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
         {
             if (frame._row is not { } row || double.IsInfinity(widthConstraint))

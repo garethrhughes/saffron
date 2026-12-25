@@ -107,7 +107,7 @@ public static partial class GenericContainersHaveNoAccessibleName
         }
     }
 
-    private static void SetRole(nint widget, int role)
+    internal static void SetRole(nint widget, int role)
     {
         GValue value = default;
         g_value_init(ref value, gtk_accessible_role_get_type());

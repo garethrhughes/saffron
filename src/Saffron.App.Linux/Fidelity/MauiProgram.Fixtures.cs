@@ -6,6 +6,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Hosting;
@@ -53,6 +54,18 @@ public static partial class MauiProgram
     /// </summary>
     public const string FixturePickedFolder = "/fixture/projects/orchard";
 
+    /// <summary>Under a fixture's data folder: each address its Open in browser was pressed for, one on a line. No fixture ever opens a page.</summary>
+    public const string OpenedLinksFile = "opened-links";
+
+    private sealed class WrittenLinks(string file) : IReplyLinkOpener
+    {
+        public async Task<bool> OpenAsync(string address, CancellationToken cancellationToken)
+        {
+            await File.AppendAllTextAsync(file, address + "\n", cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+    }
+
     static partial void CheckFixture(string name, ref bool known) =>
         known = name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture or LiveFixture || Fixtures.Create(name) is not null;
 
@@ -63,6 +76,7 @@ public static partial class MauiProgram
             return;
         }
 
+        services.AddSingleton<IReplyLinkOpener>(new WrittenLinks(Path.Combine(paths.DataDirectory, OpenedLinksFile)));
         if (name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture)
         {
             AddScriptedEngine(services, paths, runtimeMissing: name == EngineRuntimeMissingFixture, connections: name == EngineConnectionsFixture);

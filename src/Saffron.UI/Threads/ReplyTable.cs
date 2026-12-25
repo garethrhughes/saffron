@@ -33,10 +33,17 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     private TextTable? _table;
     private ReplyTableLayout? _layout;
+    private Action<TextLink, string>? _open;
+
+    // The rows with a link that can be pressed, from the first to the last.
+    private int[] _linkRows = [];
 
     public ReplyTable() => AddMeasure(_headerMeasure);
 
     private IEnumerable<SelectableLabel> Measuring => _columnMeasures.Prepend(_headerMeasure);
+
+    /// <summary>Whether a link in it can be pressed now.</summary>
+    public bool HasLinks => _linkRows.Length > 0;
 
     /// <summary>The rows that have views, for the tests that a long table has few.</summary>
     internal IReadOnlyCollection<int> ShownRows => _shown.Keys;
@@ -46,7 +53,8 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
     /// <summary>Shows <paramref name="table"/>, or nothing. No row has a view until <see cref="ShowPart"/> asks for it.</summary>
     /// <param name="layout">What was worked out for this table before, or null.</param>
-    public void Show(TextTable? table, ReplyTableLayout? layout)
+    /// <param name="open">What a press on a link does; null where links are text with their address.</param>
+    public void Show(TextTable? table, ReplyTableLayout? layout, Action<TextLink, string>? open)
     {
         foreach (int row in _shown.Keys.ToArray())
         {
@@ -55,6 +63,8 @@ internal sealed class ReplyTable : Layout, ICellMeasure
 
         _table = table;
         _layout = layout;
+        _open = open;
+        _linkRows = table is null || open is null ? [] : [.. Enumerable.Range(0, table.Rows.Count + 1).Where(row => (row == 0 ? table.Header : table.Rows[row - 1]).Any(cell => cell.Spans.Any(span => span.Link is not null)))];
     }
 
     /// <summary>Lays the table out in <paramref name="room"/> and returns what was worked out, to be given back with the table the next time.</summary>
@@ -86,13 +96,16 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         }
 
         (int first, int last) = layout.RowsBetween(top, bottom);
-        foreach (int row in _shown.Keys.Where(row => row < first || row > last).ToArray())
+
+        // Tab must find the next link and the one before, wherever they are in the table: their rows have views too, and so has the row the keyboard is in.
+        int[] wanted = [.. Enumerable.Range(first, Math.Max(0, last - first + 1)).Concat(_linkRows.Where(row => row < first).TakeLast(1)).Concat(_linkRows.Where(row => row > last).Take(1))];
+        foreach (int row in _shown.Keys.Except(wanted).Where(row => !_shown[row].HasFocus).ToArray())
         {
             LetGo(row);
         }
 
         bool added = false;
-        for (int row = first; row <= last; row++)
+        foreach (int row in wanted)
         {
             if (!_shown.ContainsKey(row))
             {
@@ -166,7 +179,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
                 spans.AddRange(cell.Count == 0 ? [new TextSpan(line)] : [cell[0] with { Text = line + cell[0].Text }, .. cell.Skip(1)]);
             }
 
-            ReplyText.Show(label, spans);
+            ReplyText.Show(label, spans, _open is not null);
         }
     }
 
@@ -189,9 +202,9 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         Add(measure);
     }
 
-    private static Size Measure(SelectableLabel label, IReadOnlyList<TextSpan> spans, double width = double.PositiveInfinity)
+    private Size Measure(SelectableLabel label, IReadOnlyList<TextSpan> spans, double width = double.PositiveInfinity)
     {
-        ReplyText.Show(label, spans);
+        ReplyText.Show(label, spans, _open is not null);
         return MeasureNow(label, width);
     }
 
@@ -216,6 +229,7 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         {
             SelectableLabel cell = CellLabel(isHeader);
             views.Cells.Add(cell);
+            views.Links.Add(null);
             Add(cell);
         }
 
@@ -234,7 +248,18 @@ internal sealed class ReplyTable : Layout, ICellMeasure
                 ColumnAlignment.Right => TextAlignment.End,
                 _ => TextAlignment.Start,
             };
-            ReplyText.Show(cell, CellAt(row, column));
+            IReadOnlyList<TextSpan> spans = CellAt(row, column);
+            ReplyText.Show(cell, spans, _open is not null);
+            if (_open is not null && ReplyText.LinksIn(spans) is { Count: > 0 } links)
+            {
+                if (views.Links[column] is not { } stops)
+                {
+                    views.Links[column] = stops = new LinkStops(cell);
+                    Add(stops);
+                }
+
+                stops.Show(links, _open);
+            }
 
             // AC-14: a cell is read with its column's name.
             SemanticProperties.SetDescription(cell, isHeader ? null : ReplyTableFrame.Cut(ReplyText.Plain(table.Header[column].Spans)));
@@ -251,9 +276,12 @@ internal sealed class ReplyTable : Layout, ICellMeasure
     {
         int next = _shown.Keys.Where(other => other > row).DefaultIfEmpty(-1).Min();
         SelectableLabel? before = next < 0 ? null : _shown[next].Cells[0];
-        foreach (SelectableLabel cell in _shown[row].Cells)
+        RowViews views = _shown[row];
+        for (int column = 0; column < views.Cells.Count; column++)
         {
-            cell.Handler?.Invoke(SiblingOrder.Command, new SiblingOrder(before));
+            // A cell's links are read after it.
+            views.Cells[column].Handler?.Invoke(SiblingOrder.Command, new SiblingOrder(before));
+            views.Links[column]?.Handler?.Invoke(SiblingOrder.Command, new SiblingOrder(before));
         }
     }
 
@@ -265,6 +293,11 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         {
             cell.IsVisible = false;
             ReplyText.Clear(cell);
+        }
+
+        foreach (LinkStops? links in views.Links)
+        {
+            links?.Show([], null);
         }
 
         (row == 0 ? _freeHeaders : _freeRows).Push(views);
@@ -279,6 +312,11 @@ internal sealed class ReplyTable : Layout, ICellMeasure
         }
 
         public List<SelectableLabel> Cells { get; } = [];
+
+        /// <summary>For each cell, the stops of its links, once it had one.</summary>
+        public List<LinkStops?> Links { get; } = [];
+
+        public bool HasFocus => Links.Any(links => links is { HasFocus: true });
 
         public BoxView Line { get; } = new() { InputTransparent = true };
     }
@@ -308,6 +346,12 @@ internal sealed class ReplyTable : Layout, ICellMeasure
                         layout.HeightOf(row) - (2 * Metrics.ReplyTable.CellPaddingVertical) - Metrics.ReplyTable.Line);
                     ((IView)views.Cells[column]).Measure(cell.Width, cell.Height);
                     ((IView)views.Cells[column]).Arrange(cell);
+                    if (views.Links[column] is { IsVisible: true } links)
+                    {
+                        _ = ((IView)links).Measure(cell.Width, cell.Height);
+                        ((IView)links).Arrange(cell);
+                    }
+
                     x += layout.Widths[column];
                 }
 

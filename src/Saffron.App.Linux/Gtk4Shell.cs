@@ -95,6 +95,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         // Feature 0036, AC-14: the pull request's link opens through GTK's URI launcher, parented to this window. A fixture has none.
         _services.GetService<Saffron.Platform.Linux.Links.Gtk4LinkOpener>()?.Attach(window, page.Dispatcher);
         _services.GetRequiredService<Saffron.Platform.Linux.Links.Gtk4FileOpener>().Attach(window, page.Dispatcher);
+        _services.GetRequiredService<Saffron.Platform.Linux.Links.Gtk4ReplyLinkOpener>().Attach(window, page.Dispatcher);
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachKeyboardStops(page);
@@ -285,10 +286,26 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // focused side-panel row deletes its thread after asking (DQ-23).
     private void AttachDialogs(Gtk.Window window)
     {
-        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => widget.GrabFocus() : null;
+        DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => GiveFocusBack(widget) : null;
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Delete), ContentButton.OfferDelete);
+    }
+
+    // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.
+    private static bool GiveFocusBack(Gtk.Widget widget)
+    {
+        if (widget is not Gtk.Label label)
+        {
+            return widget.GrabFocus();
+        }
+
+        // A cell of a table takes no focus but by a press (LabelHasNoTextSelection.PassBy), and lost it as the dialog opened.
+        label.SetCanFocus(true);
+        bool selected = label.GetSelectionBounds(out int start, out int end);
+        bool took = label.GrabFocus();
+        label.SelectRegion(selected ? start : 0, selected ? end : 0);
+        return took;
     }
 
     private static void AttachDragRegions(Page page, Gtk.Window window)

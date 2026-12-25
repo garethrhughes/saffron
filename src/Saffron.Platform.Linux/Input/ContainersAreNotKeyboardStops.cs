@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Platforms.Linux.Gtk4.Handlers;
+using Saffron.Contracts.Windowing;
 
 namespace Saffron.Platform.Linux.Input;
 
@@ -20,6 +21,9 @@ public static class ContainersAreNotKeyboardStops
 
     /// <summary>The class of a stop whose ring is drawn outside its edge, as a button's is.</summary>
     public const string RingOutsideClass = "sf-ring-outside";
+
+    /// <summary>The class of a stop with others in it (<see cref="IHoldsStops"/>): its ring is its own, and not there while one of them has the focus.</summary>
+    public const string HoldsStopsClass = "sf-holds-stops";
 
     // A key of its own: the mapper runs it when the handler is given its view, and never for a property.
     private const string ReadKey = "SaffronReadPart";
@@ -70,7 +74,8 @@ public static class ContainersAreNotKeyboardStops
         {
             if (view is ScrollView { StyleClass: { } classes } && classes.Contains(Corrections.SelectableLabelHandler.NoStopClass))
             {
-                Corrections.SelectableLabelHandler.PassBy(handler.PlatformView);
+                Func<BindableObject?> scroller = Corrections.FieldOfHandler.Of(handler);
+                Corrections.SelectableLabelHandler.PassBy(handler.PlatformView, () => scroller() is IHoldsStops { HoldsStops: true });
 
                 // GTK draws a bar over what it scrolls only while the pointer is near, and nothing else says that a table goes on. This one is under
                 // the table, in room of its own, whenever the table is wider than its place.
@@ -80,6 +85,14 @@ public static class ContainersAreNotKeyboardStops
                 LeaveTheWheel(handler.PlatformView?.GetHscrollbar());
             }
         });
+        ScrollViewHandler.Mapper.AppendToMapping(nameof(IHoldsStops.HoldsStops), (handler, view) =>
+        {
+            // GTK's scroller takes the keyboard itself only when nothing in it does: with a link in the table it is a way in, and no stop.
+            if (view is IHoldsStops holder)
+            {
+                handler.PlatformView?.SetCanFocus(holder.HoldsStops);
+            }
+        });
         BorderHandler.Mapper.AppendToMapping(ReadKey, (handler, view) =>
         {
             if (view is BindableObject part && isRead(part) && handler.PlatformView is Gtk.Widget widget)
@@ -87,6 +100,11 @@ public static class ContainersAreNotKeyboardStops
                 widget.SetFocusable(true);
                 widget.AddCssClass(CssClass);
                 widget.AddCssClass(RingOutsideClass);
+                if (view is IHoldsStops)
+                {
+                    widget.AddCssClass(HoldsStopsClass);
+                }
+
                 if (focusChanged is not null && Told.TryClaim(widget))
                 {
                     TellFocus(widget, Corrections.FieldOfHandler.Of(handler), focusChanged);
@@ -139,7 +157,8 @@ public static class ContainersAreNotKeyboardStops
     public static string BuildCss(string ringColour, double ringWidth, double ringGap) => string.Create(
         CultureInfo.InvariantCulture,
         $".{CssClass} {{ outline: none; }}\n.{CssClass}:focus-visible {{ outline: {ringWidth}px solid {ringColour}; outline-offset: -{ringWidth}px; }}\n"
-        + $".{CssClass}.{RingOutsideClass}:focus-visible {{ outline-offset: {ringGap}px; }}\n");
+        + $".{CssClass}.{RingOutsideClass}:focus-visible {{ outline-offset: {ringGap}px; }}\n"
+        + $".{CssClass}.{HoldsStopsClass}:focus-visible:not(:focus) {{ outline: none; }}\n");
 
     /// <summary>Loads <paramref name="css"/> for the default display. Call once, on the UI thread.</summary>
     public static void LoadCss(string css, Action<string> onParsingError)

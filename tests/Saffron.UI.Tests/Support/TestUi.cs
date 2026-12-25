@@ -103,7 +103,7 @@ public sealed class Harness : IDisposable
         World = world ?? new FakeWorld(Time);
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
-        Dialogs = new DialogPresenter(Keyboard);
+        Dialogs = new DialogPresenter(Keyboard, Time);
         Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs, World.Stages, World.Files)
         {
             Commits = World.Commits,
@@ -111,6 +111,7 @@ public sealed class Harness : IDisposable
             ReviewRules = World.ReviewRules,
             PullRequests = World.PullRequests,
             Clipboard = new CopiedText(Copied),
+            LinkOpener = Links,
         };
     }
 
@@ -133,6 +134,9 @@ public sealed class Harness : IDisposable
     /// <summary>What was put on the clipboard.</summary>
     public List<string> Copied { get; } = [];
 
+    /// <summary>The browser: which addresses it was asked for, and whether it opens.</summary>
+    public FakeReplyLinkOpener Links { get; } = new();
+
     public ThreadServices Services { get; }
 
     public int ProvidersOpened { get; private set; }
@@ -141,6 +145,20 @@ public sealed class Harness : IDisposable
     {
         World.Stop();
         Providers.Dispose();
+    }
+}
+
+/// <summary>Stands in for the browser: no test opens a page.</summary>
+public sealed class FakeReplyLinkOpener : IReplyLinkOpener
+{
+    public List<string> Opened { get; } = [];
+
+    public bool Opens { get; set; } = true;
+
+    public Task<bool> OpenAsync(string address, CancellationToken cancellationToken)
+    {
+        Opened.Add(address);
+        return Task.FromResult(Opens);
     }
 }
 

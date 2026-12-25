@@ -122,6 +122,9 @@ public sealed class ContentButton : ContentView
     /// </summary>
     public static bool ActivatesOnTap { get; set; }
 
+    /// <summary>A screen reader is told that this is a link: a reply's (feature 0041, AC-14). Read once, as the native button is made.</summary>
+    public bool IsLink { get; init; }
+
     public ICommand? Command
     {
         get => (ICommand?)GetValue(CommandProperty);

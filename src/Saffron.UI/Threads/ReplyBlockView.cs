@@ -30,6 +30,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     private readonly BoxView? _ground;
     private readonly BoxView? _rule;
     private readonly ReplyTableFrame? _table;
+    private LinkStops? _links;
     private readonly List<BoxView> _bars = [];
     private IReadOnlyList<TextContainer> _within = [];
     private AgentBlockRow? _row;
@@ -101,6 +102,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 ReplyText.Clear(label);
             }
 
+            _links?.Show([], null);
             return;
         }
 
@@ -147,6 +149,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
 
     private void ShowOpen()
     {
+        _links?.Show([], null);
         if (_kind == TextBlockKind.Heading)
         {
             // Its level is known only as it closes: until then, a heading of no level.
@@ -165,9 +168,27 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         _text.Text = _row!.TailText;
     }
 
+    /// <summary>The block's words, and its links where they can be pressed.</summary>
+    private void ShowText(IReadOnlyList<TextSpan> spans, double codeSize = Metrics.Transcript.InlineCodeSize)
+    {
+        Action<TextLink, string>? open = _row!.OpenLink;
+        ReplyText.Show(_text, spans, open is not null, codeSize);
+        if (open is not null && ReplyText.LinksIn(spans) is { Count: > 0 } links)
+        {
+            if (_links is null)
+            {
+                _links = new LinkStops(_text);
+                Add(_links);
+            }
+
+            _links.Show(links, open);
+        }
+    }
+
     /// <summary>Replaces the plain text with the parsed block, once.</summary>
     private void ShowClosed(TextBlock block)
     {
+        _links?.Show([], null);
         PutWithin(block.Within);
         if (_marker is not null)
         {
@@ -176,7 +197,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
             _marker.Text = boxIsMarker ? Box(block.IsDone!.Value) : block.Marker ?? string.Empty;
             _marker.IsVisible = true;
             SemanticProperties.SetDescription(_marker, block.IsDone is { } isDone ? isDone ? Done : NotDone : null);
-            ReplyText.Show(_text, block.IsDone is { } done && !boxIsMarker ? [new TextSpan(Box(done) + " "), .. block.Spans] : block.Spans);
+            ShowText(block.IsDone is { } done && !boxIsMarker ? [new TextSpan(Box(done) + " "), .. block.Spans] : block.Spans);
             return;
         }
 
@@ -184,12 +205,12 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         {
             case TextBlockKind.Heading:
                 SemanticProperties.SetHeadingLevel(_text, (SemanticHeadingLevel)block.Level);
-                ReplyText.Show(_text, block.Spans, Metrics.Reply.CodeSizeInHeading(block.Level));
+                ShowText(block.Spans, Metrics.Reply.CodeSizeInHeading(block.Level));
                 break;
             case TextBlockKind.Code:
                 _info!.Text = block.Marker ?? string.Empty;
                 _info.IsVisible = _info.Text.Length > 0;
-                ReplyText.Show(_text, block.Spans);
+                ShowText(block.Spans);
                 break;
             case TextBlockKind.Rule:
                 _rule!.IsVisible = true;
@@ -204,10 +225,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 _table!.IsVisible = false;
                 _table.Show(null);
                 _text.IsVisible = true;
-                ReplyText.Show(_text, block.Spans);
+                ShowText(block.Spans);
                 break;
             default:
-                ReplyText.Show(_text, block.Spans);
+                ShowText(block.Spans);
                 break;
         }
     }
@@ -313,7 +334,13 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
 
             if (view._text.IsVisible)
             {
-                ((IView)view._text).Arrange(new Rect(inner.X, inner.Y + InfoHeight, inner.Width, inner.Height - InfoHeight));
+                Rect words = new(inner.X, inner.Y + InfoHeight, inner.Width, inner.Height - InfoHeight);
+                ((IView)view._text).Arrange(words);
+                if (view._links is { IsVisible: true } links)
+                {
+                    _ = ((IView)links).Measure(words.Width, words.Height);
+                    ((IView)links).Arrange(words);
+                }
             }
 
             if (view._table is { IsVisible: true } table)

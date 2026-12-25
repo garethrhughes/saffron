@@ -66,6 +66,8 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<IClipboardWriter, Gtk4Clipboard>();
         builder.Services.AddSingleton(services => new Gtk4FileOpener(services.GetService<IFileIdentityReader>() ?? new StatxFileIdentityReader(), services.GetRequiredService<ILogger<Gtk4FileOpener>>()));
         builder.Services.AddSingleton<IFileOpener>(services => services.GetRequiredService<Gtk4FileOpener>());
+        builder.Services.AddSingleton<Gtk4ReplyLinkOpener>();
+        builder.Services.AddSingleton<IReplyLinkOpener>(services => services.GetRequiredService<Gtk4ReplyLinkOpener>());
         builder.Services.AddSingleton<ShellViewModel>();
         builder.Services.AddSingleton<ShellPage>();
         builder.Services.AddSingleton<Gtk4Shell>();
@@ -118,7 +120,8 @@ public static partial class MauiProgram
         FocusVisibleChanged: static (button, visible) => button.KeyboardFocusVisible = visible,
         KeyShortcuts: Tooltip.GetKeyShortcuts,
         KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName,
-        KeyboardActivate: button => button.ActivateFromKeyboard());
+        KeyboardActivate: button => button.ActivateFromKeyboard(),
+        IsLink: static button => button.IsLink);
 
     /// <summary>What the corrections for stock controls ask the UI: a control's variant, the composer's keys and its height.</summary>
     private static Gtk4ControlAdapters ControlAdapters { get; } = new(

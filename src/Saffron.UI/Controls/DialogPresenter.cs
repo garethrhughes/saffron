@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Saffron.Contracts.Input;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Controls;
 
@@ -29,11 +30,16 @@ public enum DialogButtonKind
     Filled,
 }
 
-public sealed record DialogButton(string Text, DialogButtonKind Kind);
+/// <param name="Hint">What a screen reader says after the button's name: for the one with the focus, what the user must know before answering.</param>
+public sealed record DialogButton(string Text, DialogButtonKind Kind, string? Hint = null)
+{
+    /// <summary>Its words alone: a hint can name the site a link goes to, which a log must never hold.</summary>
+    public override string ToString() => $"{nameof(DialogButton)} {Text}";
+}
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
-/// (DQ-87), 720 for the file view (DQ-193).
+/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional).
 /// </summary>
 public enum DialogWidth
 {
@@ -41,6 +47,7 @@ public enum DialogWidth
     Wide,
     Import,
     File,
+    Link,
 }
 
 /// <summary>
@@ -88,6 +95,22 @@ public sealed record DialogCheck(string Text, string Detail, bool IsChecked = tr
 /// </summary>
 public sealed record DialogField(string Label, bool IsPassword, int SubmitButton);
 
+/// <summary>
+/// A link of a reply before it is opened (feature 0041, AC-11): its host on a line of its own, then the whole address, never shortened, which scrolls in its
+/// own area when it is long. The rest of what is said about it is the request's: its body, and its warnings.
+/// </summary>
+/// <param name="Address">The string that is copied and opened, as it is.</param>
+/// <param name="Host">In ASCII, with the port when it isn't the usual one.</param>
+/// <param name="ReadableHost">The host in its own script; null when it is the same.</param>
+/// <param name="Text">The link's words, when they aren't the address; the agent's, so they are labelled.</param>
+/// <param name="Title">The title the agent wrote with it.</param>
+/// <param name="Note">A plain sentence under the host; null for none.</param>
+public sealed record DialogLink(string Address, string Host, string? ReadableHost = null, string? Text = null, string? Title = null, string? Note = null)
+{
+    /// <summary>Its name alone: a log or an exception must never hold an address.</summary>
+    public override string ToString() => nameof(DialogLink);
+}
+
 /// <summary>The button chosen, and whether the dialog's checkbox was on when it was (false when there is none).</summary>
 /// <param name="Field">What the dialog's field held when a button other than its cancel button was chosen; null otherwise.</param>
 public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Contracts.Common.SecretText? Field = null);
@@ -103,6 +126,8 @@ public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Con
 /// <param name="LiteralTitle">The title is a literal, a path: Geist Mono 13 at 500 in place of the 15 px title (DQ-193, DQ-194).</param>
 /// <param name="File">A file's text, read-only: drawn in place of the body, with the first button as a cross in the header.</param>
 /// <param name="TitleMark">Words after the title in the secondary ink, as the file view's "Read-only" (DQ-193).</param>
+/// <param name="Link">A reply's link, drawn between the title and the body.</param>
+/// <param name="GuardedButton">A button that takes no press, by the pointer or a key, until the dialog has been on the screen for a moment (<see cref="DialogPresenter.Press"/>).</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -116,7 +141,9 @@ public sealed record DialogRequest(
     bool LiteralTitle = false,
     DialogFile? File = null,
     string? TitleMark = null,
-    DialogField? Field = null)
+    DialogField? Field = null,
+    DialogLink? Link = null,
+    int? GuardedButton = null)
 {
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
@@ -130,7 +157,8 @@ public sealed record DialogRequest(
 /// keyboard stops before its buttons: Enter on a finding opens or closes it, Enter or Space on the checkbox turns it. Used on
 /// the UI thread only.
 /// </summary>
-public sealed partial class DialogPresenter(IKeyboardService keyboard) : ObservableObject
+/// <param name="time">For the moment a guarded button waits; the machine's clock when null.</param>
+public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvider? time = null) : ObservableObject
 {
     private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
     private static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
@@ -147,8 +175,11 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
     private readonly List<IDisposable> _keys = [];
     private TaskCompletionSource<DialogAnswer>? _answer;
 
+    // One for each dialog: its guarded button takes no press until it is armed, and then waits a moment more.
+    private CardPointerGuard _guard = new(time ?? TimeProvider.System);
+
     /// <summary>
-    /// A scroll key was pressed while a file shows (review of 4c stream D, Major 3): the host moves the file's list. The keys
+    /// A scroll key was pressed while a file or a link shows (review of 4c stream D, Major 3): the host moves the file's list, or the address. The keys
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
     /// </summary>
     public event Action<ListKey>? ScrollRequested;
@@ -275,6 +306,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         }
 
         _answer = new TaskCompletionSource<DialogAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _guard = new CardPointerGuard(time ?? TimeProvider.System);
         OpenFindings = new HashSet<int>(Enumerable.Range(0, request.FindingRows.Count).Where(index => request.FindingRows[index].IsOpen));
         FocusedFinding = -1;
         CheckFocused = false;
@@ -302,7 +334,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
             }
             else
             {
-                Choose(FocusIndex);
+                _ = Press(FocusIndex);
             }
         })));
         if (request.Check is not null)
@@ -311,7 +343,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
             _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
         }
 
-        if (request.File is not null)
+        if (request.File is not null || request.Link is not null)
         {
             foreach ((string key, ListKey move) in ScrollKeys)
             {
@@ -366,6 +398,24 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard) : Observa
         FieldFocused = false;
         Current = null;
         answer.TrySetResult(new DialogAnswer(index, on, field));
+    }
+
+    /// <summary>The dialog is on the screen: a press of its guarded button counts from a moment later on.</summary>
+    public void Drawn() => _guard.Arm(0);
+
+    /// <summary>
+    /// A button was pressed on the screen, or with Enter. False, and nothing chosen, for the guarded one before the dialog could be read (feature 0041, AC-13b): the press
+    /// was meant for what was there before.
+    /// </summary>
+    public bool Press(int index)
+    {
+        if (Current?.GuardedButton == index && !_guard.AcceptsPointerPress())
+        {
+            return false;
+        }
+
+        Choose(index);
+        return true;
     }
 
     /// <summary>Keyboard focus moved to a button by other means (a click that focused it): Enter now chooses that one.</summary>
