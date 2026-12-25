@@ -69,7 +69,7 @@ needs, in the keychain, a project's connections file, and the Connections page. 
 | Notes about other people reach the model provider | Medium | Medium | Only agents the user gave the connection; the user starts the thread |
 | A server misuses the user's account on this computer (R-092) | Low | High | Only servers the user adds, imports or accepts; an imported file can have been written by an agent when it is in a project, and the list says so |
 | A tricked agent sends what it has read, a project's secrets included, to a web server, or a project's author chose where it goes (R-097) | Medium | High | Ask me by default, exact input shown; the whole address shown before a project's file is accepted; the advice to keep tools that send things on Ask me |
-| A key written into an imported command is saved in plain text, and any account on this computer can normally read it while the server runs | Low | Medium | looked for, and the keychain offered first; adding it as it is is the user's press, for one server at a time; not every key is recognised |
+| A key written into an imported command is saved in plain text, and any account on this computer can normally read it while the server runs | Low | Medium | looked for, and the keychain offered first; adding it as it is is the user's press, for one server at a time. A key Saffron doesn't recognise is not asked about: it is drawn on the list and written into the file in plain text, and the page says that not every key is recognised |
 | Exposure to Saffron's operator | n/a | n/a | There is none |
 
 ## Confidentiality checks

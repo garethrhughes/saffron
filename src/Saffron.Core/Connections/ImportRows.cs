@@ -38,6 +38,10 @@ internal static partial class ImportRows
 {
     private const int LongestName = 64;
     private const int LongestId = 32;
+
+    /// <summary>As many names as one list of them has; more are counted. A connection can't have more values.</summary>
+    private const int MostNames = ConnectionsFile.MaxEnvironmentNames;
+
     private const string IdOfNoName = "server";
 
     /// <summary>For a definition while it is only looked at.</summary>
@@ -45,11 +49,23 @@ internal static partial class ImportRows
 
     private const string RemotePackage = "mcp-remote";
 
+    /// <summary>A number of an exact version, and a part of what follows its hyphen: neither begins with a 0 that says nothing.</summary>
+    private const string Number = "(?:0|[1-9][0-9]*)";
+
+    private const string Part = "(?:" + Number + "|[0-9]*[A-Za-z-][0-9A-Za-z-]*)";
+
     /// <param name="taken">The names the user's connections have.</param>
-    public static IReadOnlyList<ImportCandidates> Of(IYamlReader yaml, IReadOnlyList<ImportedServer> servers, IEnumerable<string> taken)
+    public static IReadOnlyList<ImportCandidates> Of(IYamlReader yaml, IReadOnlyList<ImportedServer> servers, IEnumerable<string> taken, CancellationToken cancellationToken)
     {
         string[] ids = Ids([.. servers.Select(server => server.Name)], taken);
-        return [.. servers.Select((server, row) => Row(yaml, server, row, ids[row]))];
+        List<ImportCandidates> rows = [];
+        foreach (ImportedServer server in servers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            rows.Add(Row(yaml, server, rows.Count, ids[rows.Count]));
+        }
+
+        return rows;
     }
 
     private static ImportCandidates Row(IYamlReader yaml, ImportedServer server, int row, string id)
@@ -57,14 +73,19 @@ internal static partial class ImportRows
         ImportCandidate written = server.HasAddress && !server.HasCommand ? Web(yaml, server) : Program(yaml, server);
         ImportCandidate? web = server.HasCommand && !server.HasAddress && WhyNotKind(server) is null ? Remote(yaml, server) : null;
         bool isWeb = server.HasAddress;
-        IEnumerable<string> leftOut = server.Others.Where(name => name switch
+        string[] leftOut = [.. server.Others.Where(name => name switch
         {
             "args" => isWeb && server.Arguments is not { Count: 0 },
             "env" => isWeb && server.Environment is not { Count: 0 },
             "headers" => !isWeb && server.Headers is not { Count: 0 },
             _ => true,
-        });
-        ImportRow shown = new(row, Cut(server.Name), id, written.Shown) { AsWebServer = web?.Shown, LeftOut = [.. leftOut.Select(Cut)] };
+        })];
+        ImportRow shown = new(row, NameOf(server.Name), id, written.Shown)
+        {
+            AsWebServer = web?.Shown,
+            LeftOut = [.. leftOut.Take(MostNames).Select(NameOf)],
+            MoreLeftOut = Math.Max(0, leftOut.Length - MostNames),
+        };
         return new ImportCandidates(shown, written, web);
     }
 
@@ -84,7 +105,8 @@ internal static partial class ImportRows
         {
             Refused = refused,
             Command = texts,
-            Values = [.. environment.Select(value => new ImportValue(Cut(value.Name), SourceOf(meant, value.Value)))],
+            Values = [.. environment.Take(MostNames).Select(value => new ImportValue(NameOf(value.Name), SourceOf(meant, value.Value)))],
+            MoreValues = Math.Max(0, environment.Count - MostNames),
             Keys = refused is null ? [.. keys.Select((key, mark) => KeyOf(key, mark, meant, keys))] : [],
         };
         return new ImportCandidate(form, refused is null ? meant : null, Given(meant, environment), hidden, keys);
@@ -102,6 +124,7 @@ internal static partial class ImportRows
         : server.Environment is null || server.Environment.Any(value => value.IsNoValue) ? "Its env is not a set of names, each with one value."
         : server.Environment.Any(value => !ConnectionValueNames.HasForm(value.Name)) ? "It has a value whose name isn't letters, digits and underscores."
         : server.Environment.Any(value => ConnectionValueNames.IsRefused(value.Name)) ? "It has a value whose name can change how programs load or whom they talk to. Saffron gives a server no value of that name."
+        : HasKeyAsName(server.Environment) ? "It has a value " + KeyAsName
         : null;
 
     /// <summary>What it says it is, against what it has.</summary>
@@ -126,11 +149,11 @@ internal static partial class ImportRows
         return edit.Text is null ? edit.Reason ?? "It can't be written into the connections file." : null;
     }
 
-    private static ImportKey KeyOf(FoundKey key, int mark, ConnectionDefinition meant, IReadOnlyList<FoundKey> all) => new(mark, key.Name is null ? null : Cut(key.Name))
+    private static ImportKey KeyOf(FoundKey key, int mark, ConnectionDefinition meant, IReadOnlyList<FoundKey> all) => new(mark, key.Name is null ? null : NameOf(key.Name))
     {
         CanMove = key.Setting is CommandSetting setting && !setting.IsRefused && !meant.EnvironmentNames.Contains(setting.Name, StringComparer.Ordinal)
             && all.Count(each => each.Setting?.Name == setting.Name) == 1 && ConnectionValues.WhyNot(meant, new SecretText(setting.ValueIn(meant.Arguments))) is null,
-        OptionBefore = key.Setting?.OptionBefore is string option ? Cut(option) : null,
+        OptionBefore = key.Setting?.OptionBefore is string option ? NameOf(option) : null,
     };
 
     // --- a web server
@@ -141,10 +164,10 @@ internal static partial class ImportRows
             : ImportKeys.HasPlaceholder(server.Address) ? NotFilledIn("Its address")
             : server.Headers is null || server.Headers.Any(value => value.IsNoValue) ? "Its headers are not a set of names, each with one value."
             : null);
-        return Web(yaml, server.Address ?? string.Empty, server.Headers ?? [], refused);
+        return Web(yaml, server.Address ?? string.Empty, server.Headers ?? [], [], refused);
     }
 
-    private static ImportCandidate Web(IYamlReader yaml, string written, IReadOnlyList<ImportedValue> headers, string? refused)
+    private static ImportCandidate Web(IYamlReader yaml, string written, IReadOnlyList<ImportedValue> headers, IReadOnlyList<IReadOnlyList<string>> filledFrom, string? refused)
     {
         bool isAddress = WebAddress.TryRead(written, out WebAddress? address, out WebAddressFault fault);
         ConnectionDefinition? meant = isAddress ? ConnectionDefinition.OfWeb(AnyId, new ConnectionWeb(address!, [.. headers.Select(header => header.Name)]), new Dictionary<string, ConnectionSwitch>(), []) : null;
@@ -157,7 +180,11 @@ internal static partial class ImportRows
             Refused = refused,
             Address = Marked([text], keys, hidden)[0],
             Host = refused is null ? new ImportHost(address!.Host, address.ReadableHost, address.IsThisComputer, address.IsEncrypted) : null,
-            Values = [.. headers.Select(header => new ImportValue(Cut(header.Name), meant is null ? ImportValueSource.Missing : SourceOf(meant, header.Value)))],
+            Values = [.. headers.Take(MostNames).Select((header, at) => new ImportValue(NameOf(header.Name), meant is null ? ImportValueSource.Missing : SourceOf(meant, header.Value))
+            {
+                FilledFrom = [.. (filledFrom.ElementAtOrDefault(at) ?? []).Select(NameOf)],
+            })],
+            MoreValues = Math.Max(0, headers.Count - MostNames),
             Keys = refused is null ? [.. keys.Select((key, mark) => new ImportKey(mark, null))] : [],
         };
         return new ImportCandidate(form, refused is null ? meant : null, meant is null ? Given(null, []) : Given(meant, headers), hidden, keys);
@@ -168,7 +195,12 @@ internal static partial class ImportRows
         : headers.Any(header => ConnectionHeaderNames.IsRefused(header.Name)) ? "It has a header that isn't a key's: one that says how a message is read, where it goes or whom it is from."
         : headers.Select(header => ConnectionHeaderNames.Key(header.Name)).Distinct(StringComparer.Ordinal).Count() < headers.Count ? "It has a header twice. Upper and lower case are the same."
         : headers.Count > 0 && !address.IsEncrypted ? "A header's value " + ConnectionsFile.NoKeyOverHttp
+        : HasKeyAsName(headers) ? "It has a header " + KeyAsName
         : null;
+
+    private const string KeyAsName = "whose name looks like a key itself. Names are written into the connections file.";
+
+    private static bool HasKeyAsName(IReadOnlyList<ImportedValue> values) => values.Take(MostNames).Any(value => ImportKeys.In(value.Name).Count > 0);
 
     /// <summary>
     /// The web server that a command of the one exact shape only reaches (AC-29): <c>npx</c>, perhaps <c>-y</c>, <c>mcp-remote</c>, one address, and headers. Null
@@ -189,7 +221,7 @@ internal static partial class ImportRows
 
         string address = arguments[at + 1];
         List<ImportedValue> headers = [];
-        HashSet<string> used = new(StringComparer.Ordinal);
+        List<IReadOnlyList<string>> filledFrom = [];
         for (int next = at + 2; next < arguments.Count; next += 2)
         {
             if (arguments[next] != "--header" || next + 1 == arguments.Count || arguments[next + 1].IndexOf(':', StringComparison.Ordinal) is var colon && colon < 0)
@@ -198,21 +230,24 @@ internal static partial class ImportRows
             }
 
             string header = arguments[next + 1];
-            headers.Add(new ImportedValue(header[..colon], Filled(header[(colon + 1)..].Trim(' '), environment, used)));
+            (SecretText? value, IReadOnlyList<string> names) = Filled(header[(colon + 1)..].Trim(' '), environment);
+            headers.Add(new ImportedValue(header[..colon], value));
+            filledFrom.Add(names);
         }
 
-        ImportCandidate web = Web(yaml, address, headers, refused: null);
-        return web.Definition is not null && environment.All(value => used.Contains(value.Name)) ? web : null;
+        ImportCandidate web = Web(yaml, address, headers, filledFrom, refused: null);
+        return web.Definition is not null && environment.All(value => filledFrom.Any(names => names.Contains(value.Name))) ? web : null;
     }
 
-    /// <summary>A header's value with each <c>${NAME}</c> filled from the same entry, once: one that is itself such a place stays so, and is missing. Null when one isn't there.</summary>
-    private static SecretText? Filled(string value, IReadOnlyList<ImportedValue> environment, HashSet<string> used)
+    /// <summary>A header's value with each <c>${NAME}</c> filled from the same entry, once: one that is itself such a place stays so, and is missing. Null when one isn't there; and the names, each once.</summary>
+    private static (SecretText? Value, IReadOnlyList<string> Names) Filled(string value, IReadOnlyList<ImportedValue> environment)
     {
+        List<string> names = [];
         bool isWhole = true;
         string filled = InBraces().Replace(value, match =>
         {
             string name = match.Groups["name"].Value;
-            used.Add(name);
+            names.Add(name);
             if (environment.FirstOrDefault(each => each.Name == name)?.Value?.Reveal() is { Length: > 0 } text)
             {
                 return text;
@@ -221,11 +256,17 @@ internal static partial class ImportRows
             isWhole = false;
             return string.Empty;
         });
-        return isWhole ? new SecretText(filled) : null;
+        return (isWhole ? new SecretText(filled) : null, [.. names.Distinct(StringComparer.Ordinal)]);
     }
 
-    /// <summary>The package by its own name, with nothing, one exact version or one tag after it. What npm reads as a range, a place or another package is none.</summary>
-    [GeneratedRegex(@"\A" + RemotePackage + @"(?:@(?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|(?![vV]\d)(?![xX](?:\.|\z))[A-Za-z][A-Za-z0-9._-]*))?\z", RegexOptions.CultureInvariant)]
+    /// <summary>
+    /// The package by its own name, with nothing, one exact version or one tag after it. What npm reads as a range, a place, a file (by its ending, whatever is
+    /// before it) or another package is none.
+    /// </summary>
+    [GeneratedRegex(
+        @"\A" + RemotePackage + @"(?:@(?![\s\S]*\.(?:[tT][gG][zZ]|[tT][aA][rR](?:\.[gG][zZ])?)\z)(?:" + Number + @"\." + Number + @"\." + Number + "(?:-" + Part + @"(?:\." + Part + ")*)?"
+        + @"|(?![vV][0-9])(?![xX](?:\.|\z))[A-Za-z][A-Za-z0-9._-]*))?\z",
+        RegexOptions.CultureInvariant)]
     private static partial Regex RemoteAsPublished();
 
     [GeneratedRegex(@"\$\{(?<name>[^{}]*)\}", RegexOptions.CultureInvariant)]
@@ -285,13 +326,34 @@ internal static partial class ImportRows
         return marked;
     }
 
+    /// <summary>A name for the page: what looks like a key in it is left out, before it is cut, as half a key looks like none.</summary>
+    private static string NameOf(string name)
+    {
+        IReadOnlyList<FoundKey> keys = ImportKeys.In(name);
+        if (keys.Count == 0)
+        {
+            return Cut(name);
+        }
+
+        StringBuilder left = new();
+        int at = 0;
+        foreach (FoundKey key in keys)
+        {
+            left.Append(name, at, key.Start - at).Append('…');
+            at = key.End;
+        }
+
+        return Cut(left.Append(name, at, name.Length - at).ToString());
+    }
+
     private static string Cut(string name) => ServerText.OnOneLine(name.Length <= LongestName ? name : name[..LongestName] + "…");
 
     // --- ids
 
-    /// <summary>Those that can keep their name do; the others get one made of it, with a number when it is taken.</summary>
-    private static string[] Ids(IReadOnlyList<string> names, IEnumerable<string> taken)
+    /// <summary>Those that can keep their name do; the others get one made of it, with a number when it is taken. One with what looks like a key in it counts as no name.</summary>
+    private static string[] Ids(IReadOnlyList<string> written, IEnumerable<string> taken)
     {
+        string[] names = [.. written.Select(name => ImportKeys.In(name).Count == 0 ? name : string.Empty)];
         HashSet<string> used = new(taken, StringComparer.Ordinal);
         string?[] ids = [.. names.Select(name => ConnectionToolNames.IsId(name) && used.Add(name) ? name : null)];
         return [.. names.Select((name, row) => ids[row] ?? Free(IdOf(name), used))];

@@ -17,5 +17,7 @@
     <!-- Review of 4a16e1f, item 5: the provider settings tests run against a real SQLite file (AGENTS.md, ADR 0014). -->
     <ProjectReference Include="..\..\src\Saffron.Storage.Sqlite\Saffron.Storage.Sqlite.csproj" />
     <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
+    <!-- Feature 0042: the list the page is built against is compared with the one the engine makes. -->
+    <ProjectReference Include="..\Saffron.Contracts.Fakes\Saffron.Contracts.Fakes.csproj" />
   </ItemGroup>
 </Project>

@@ -5,7 +5,8 @@ namespace Saffron.Contracts.Fakes;
 
 /// <summary>
 /// Import a config in memory (feature 0042, AC-24 to AC-32): gives the list it was told to (<see cref="Next"/>), keeps what was asked in order, and adds whatever is
-/// chosen. It checks no choice: that is the engine's. As the engine's, it has one list at a time, and a closed one has nothing.
+/// chosen. It checks no choice: that is the engine's. As the engine's, it has one list at a time, a closed one has nothing, and what is hidden in a form that can't be
+/// used is never shown.
 /// </summary>
 public sealed class FakeConnectionImport : IConnectionImport
 {
@@ -49,7 +50,10 @@ public sealed class FakeConnectionImport : IConnectionImport
     public string? Show(string import, int row, ImportFormKind form, int hidden)
     {
         Did(string.Create(CultureInfo.InvariantCulture, $"show {row} {form} {hidden}"));
-        return _open?.Id != import ? null : Hidden.GetValueOrDefault((row, form, hidden), "made-up-for-the-fixture");
+        ImportRow? shown = _open?.Id == import ? _open.Rows.FirstOrDefault(each => each.Row == row) : null;
+        ImportForm? of = form == ImportFormKind.AsWebServer ? shown?.AsWebServer : shown?.AsWritten;
+        IEnumerable<ImportText> texts = [.. of?.Command ?? [], .. of?.Address is ImportText address ? [address] : Array.Empty<ImportText>()];
+        return of is not { Refused: null } || !texts.Any(text => text.Pieces.Any(piece => piece.Hidden == hidden)) ? null : Hidden.GetValueOrDefault((row, form, hidden), "made-up-for-the-fixture");
     }
 
     public async Task<ConnectionImportResult> AddAsync(string import, string version, IReadOnlyList<ImportChoice> choices, CancellationToken cancellationToken)

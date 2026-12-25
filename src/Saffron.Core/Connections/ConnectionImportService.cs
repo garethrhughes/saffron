@@ -21,6 +21,7 @@ internal sealed class ConnectionImportService(
 
     private readonly Lock _gate = new();
     private Held? _held;
+    private long _latest;
 
     private sealed record Held(string Id, IReadOnlyList<ImportCandidates> Rows)
     {
@@ -31,7 +32,7 @@ internal sealed class ConnectionImportService(
     {
         ArgumentNullException.ThrowIfNull(path);
         lifecycle.EnsureReady();
-        Hold(null);
+        long number = Begin();
         try
         {
             if (!Path.IsPathFullyQualified(path) || FolderPaths.Resolved(path) is not string real || Path.GetDirectoryName(real) is not string folder)
@@ -55,8 +56,12 @@ internal sealed class ConnectionImportService(
 
             ConnectionsRead now = await definitions.ReadAsync(cancellationToken).ConfigureAwait(false);
             string[] taken = [.. now.Connections.Select(each => each.Id), .. now.Problems.Select(problem => problem.Id).OfType<string>()];
-            Held held = new(Guid.NewGuid().ToString("N"), ImportRows.Of(yaml, found, taken));
-            Hold(held);
+            Held held = new(Guid.NewGuid().ToString("N"), ImportRows.Of(yaml, found, taken, cancellationToken));
+            if (!TryHold(held, number, cancellationToken))
+            {
+                return new ConnectionImportRead(null, "Another file was picked after this one.");
+            }
+
             return new ConnectionImportRead(new ConnectionImport(held.Id, Text.ServerText.OnOneLine(Path.GetFileName(path)), [.. held.Rows.Select(row => row.Shown)], Math.Max(0, ConnectionsFile.MaxConnections - taken.Length))
             {
                 AgentsCanWrite = agentsCanWrite,
@@ -146,8 +151,8 @@ internal sealed class ConnectionImportService(
 
         changes.Written = written.Version;
         Close(import);
-        (List<ImportedConnection> done, SecretStoreProblem keychain) = await KeepAsync(meant).ConfigureAwait(false);
-        return new ConnectionImportResult(ConnectionChange.Done) { Added = done, Keychain = keychain };
+        (List<ImportedConnection> done, SecretStoreProblem keychain, bool isStopped) = await KeepAsync(meant).ConfigureAwait(false);
+        return new ConnectionImportResult(ConnectionChange.Done) { Added = done, Keychain = keychain, IsDatabaseStopped = isStopped };
     }
 
     private static ConnectionImportResult Refused(string? reason, int? row) => new(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, reason), row);
@@ -243,11 +248,12 @@ internal sealed class ConnectionImportService(
     /// Each value into the keychain, now that its connection is in the file. One that isn't taken is needed still. After a prompt that was closed, or a keychain that
     /// can't be reached, no other is asked for.
     /// </summary>
-    private async Task<(List<ImportedConnection> Added, SecretStoreProblem Keychain)> KeepAsync(IReadOnlyList<Meant> meant)
+    private async Task<(List<ImportedConnection> Added, SecretStoreProblem Keychain, bool IsStopped)> KeepAsync(IReadOnlyList<Meant> meant)
     {
         List<ImportedConnection> added = [];
         SecretStoreProblem keychain = SecretStoreProblem.None;
         bool goesOn = true;
+        bool isStopped = false;
         foreach (Meant each in meant)
         {
             List<string> needed = [];
@@ -267,6 +273,7 @@ internal sealed class ConnectionImportService(
                     {
                         // The database takes nothing any more, so no other value can be kept either.
                         goesOn = false;
+                        isStopped = true;
                     }
                 }
 
@@ -279,7 +286,19 @@ internal sealed class ConnectionImportService(
             added.Add(new ImportedConnection(each.Row, each.Definition.Ref, needed));
         }
 
-        return (added, keychain);
+        return (added, keychain, isStopped);
+    }
+
+    /// <summary>For tests.</summary>
+    internal bool HoldsList
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held is not null;
+            }
+        }
     }
 
     private Held? Of(string import)
@@ -290,11 +309,30 @@ internal sealed class ConnectionImportService(
         }
     }
 
-    private void Hold(Held? held)
+    /// <summary>One list at a time: what was held goes as soon as another file is picked.</summary>
+    /// <returns>This reading's number.</returns>
+    private long Begin()
     {
         lock (_gate)
         {
+            _held = null;
+            return ++_latest;
+        }
+    }
+
+    /// <summary>Only for the file picked last, and for someone who still waits for it: nobody else could close it.</summary>
+    private bool TryHold(Held held, long number, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (number != _latest)
+            {
+                return false;
+            }
+
             _held = held;
+            return true;
         }
     }
 }

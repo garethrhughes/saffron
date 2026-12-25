@@ -50,7 +50,7 @@ public static partial class Fixtures
     public static ImportRow ImportRemoteOnly { get; } = new(5, "calendar", "calendar-2", new ImportForm
     {
         Refused = "Its command has a ${…} in it, which another tool fills in. Saffron doesn't.",
-        Command = [.. Words("npx", "-y", "mcp-remote", "https://calendar.example.com/mcp", "--header"), Marked("Authorization: ", 0)],
+        Command = [.. Words("npx", "-y", "mcp-remote", "https://calendar.example.com/mcp", "--header", "Authorization: Bearer ${CALENDAR_TOKEN}")],
     })
     {
         AsWebServer = CalendarOnTheWeb(ImportValueSource.Missing),
@@ -94,7 +94,7 @@ public static partial class Fixtures
     {
         Address = new ImportText([new ImportPiece("https://calendar.example.com/mcp")]),
         Host = new ImportHost("calendar.example.com", null, IsThisComputer: false, IsEncrypted: true),
-        Values = [new ImportValue("Authorization", source)],
+        Values = [new ImportValue("Authorization", source) { FilledFrom = source == ImportValueSource.File ? [] : ["CALENDAR_TOKEN"] }],
     };
 
     private static ImportText[] Words(params string[] words) => [.. words.Select(word => new ImportText([new ImportPiece(word)]))];

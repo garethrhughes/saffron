@@ -145,6 +145,12 @@ internal static class ImportFile
         HashSet<string> names = new(StringComparer.Ordinal);
         while (NextName(ref reader, json, names) is string setting)
         {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                // Other tools write null for what isn't set.
+                continue;
+            }
+
             switch (setting)
             {
                 case "command":
@@ -304,7 +310,7 @@ internal static class ImportFile
     /// <summary>What other tools call the two ways a server is reached that Saffron knows.</summary>
     internal static class Kinds
     {
-        public static bool IsProgram(string kind) => kind == "stdio";
+        public static bool IsProgram(string kind) => string.Equals(kind, "stdio", StringComparison.OrdinalIgnoreCase);
 
         public static bool IsWeb(string kind) => kind.Replace("-", string.Empty, StringComparison.Ordinal).Replace("_", string.Empty, StringComparison.Ordinal).ToLowerInvariant() is "http" or "streamablehttp";
 
