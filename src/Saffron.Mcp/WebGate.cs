@@ -19,16 +19,18 @@ internal sealed class WebGate : DelegatingHandler
     private readonly bool _isUsersOwn;
     private readonly IReadOnlyDictionary<string, SecretText> _keys;
     private readonly WebPlumbing _plumbing;
+    private readonly TimeProvider _time;
     private readonly Uri? _proxy;
 
     /// <param name="isUsersOwn">The connection is in the user's own file, and may lead into their private network.</param>
     /// <param name="keys">The headers' values, by name.</param>
-    public WebGate(WebAddress address, bool isUsersOwn, IReadOnlyDictionary<string, SecretText> keys, WebPlumbing plumbing)
+    public WebGate(WebAddress address, bool isUsersOwn, IReadOnlyDictionary<string, SecretText> keys, WebPlumbing plumbing, TimeProvider time)
     {
         _address = address;
         _isUsersOwn = isUsersOwn;
         _keys = keys;
         _plumbing = plumbing;
+        _time = time;
 
         // The very text, with nothing made of its path once more: what was shown is what is asked for.
         Address = new Uri(address.Text, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
@@ -115,15 +117,52 @@ internal sealed class WebGate : DelegatingHandler
     private async Task<Stream> ConnectAsync(DnsEndPoint asked, CancellationToken cancellationToken)
     {
         IPAddress[] places = _proxy is not null ? await LookedUpAsync(asked.Host, cancellationToken).ConfigureAwait(false) : await PlacesAsync(cancellationToken).ConfigureAwait(false);
-        foreach (IPAddress place in places)
+        return await FirstAsync([.. places.Select(place => new IPEndPoint(place, asked.Port))], cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A connection to the first of <paramref name="places"/> that gives one, all of which have been looked at. Each has a short time by itself; one that says nothing
+    /// is then no longer waited for alone, and one that refuses makes way at once.
+    /// </summary>
+    private async Task<Stream> FirstAsync(IPEndPoint[] places, CancellationToken cancellationToken)
+    {
+        using CancellationTokenSource over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        List<Task<Stream>> dialling = [];
+        try
         {
-            try
+            for (int next = 0; next < places.Length || dialling.Count > 0;)
             {
-                return await _plumbing.Dial(new IPEndPoint(place, asked.Port), cancellationToken).ConfigureAwait(false);
+                if (next < places.Length)
+                {
+                    dialling.Add(_plumbing.Dial(places[next++], over.Token));
+                }
+
+                Task alone = next < places.Length ? Task.Delay(ConnectionLimits.NextPlace, _time, over.Token) : Task.Delay(Timeout.Infinite, over.Token);
+                Task done = await Task.WhenAny([.. dialling, alone]).ConfigureAwait(false);
+                if (done == alone)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    continue;
+                }
+
+                Task<Stream> dialled = dialling.Single(each => each == done);
+                dialling.Remove(dialled);
+                try
+                {
+                    return await dialled.ConfigureAwait(false);
+                }
+                catch (Exception failure) when (failure is SocketException or IOException)
+                {
+                    // Another one, if there is one.
+                }
             }
-            catch (Exception failure) when (failure is SocketException or IOException)
+        }
+        finally
+        {
+            await over.CancelAsync().ConfigureAwait(false);
+            foreach (Task<Stream> late in dialling)
             {
-                // The next one, if there is one.
+                LooseEnds.Forget(late.ContinueWith(static made => made.IsCompletedSuccessfully ? made.Result.DisposeAsync().AsTask() : made, TaskScheduler.Default).Unwrap());
             }
         }
 

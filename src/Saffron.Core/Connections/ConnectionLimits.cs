@@ -91,6 +91,9 @@ public static class ConnectionLimits
     /// <summary>How long reaching a web server may take, looking its name up and the encryption included.</summary>
     public static TimeSpan Connect { get; } = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long one address of a web server is tried by itself before the next is tried beside it: a name can have one that this network can't reach.</summary>
+    public static TimeSpan NextPlace { get; } = TimeSpan.FromMilliseconds(250);
+
     /// <summary>How long a connection to a web server is kept for the next request. Short, as one the server has closed meanwhile costs the call its answer.</summary>
     public static TimeSpan Idle { get; } = TimeSpan.FromSeconds(15);
 }

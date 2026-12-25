@@ -669,6 +669,7 @@ public sealed class WebServersTests : IAsyncDisposable
     public async Task A_call_that_is_given_up_is_told_of_once_and_never_to_an_address_that_is_no_longer_accepted(bool changed)
     {
         TaskCompletionSource reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource<WebAsked> told = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _plain.OnCall = _ =>
         {
@@ -693,6 +694,7 @@ public sealed class WebServersTests : IAsyncDisposable
         {
             // Written, and nobody has been told yet.
             _fixture.Projects.Wait("p1", tell: false);
+            _fixture.Projects.Read = _ => looked.TrySetResult();
         }
 
         await stop.CancelAsync();
@@ -700,6 +702,8 @@ public sealed class WebServersTests : IAsyncDisposable
         (await running).ShouldBe(new ConnectionCallCancelled());
         if (changed)
         {
+            // Its end would stop the notice too, so not before the file was looked at for it.
+            await looked.Task.WaitAsync(Patience.Limit, Token);
             await _fixture.Servers.EndAsync(Theirs, forget: false, Token);
             _plain.Count("notifications/cancelled").ShouldBe(0);
             return;
@@ -708,5 +712,222 @@ public sealed class WebServersTests : IAsyncDisposable
         WebAsked cancelled = await told.Task.WaitAsync(Patience.Limit, Token);
         cancelled.Message!.Value.GetProperty("params").GetProperty("requestId").GetRawText().ShouldBe(_plain.Only("tools/call").Id);
         _plain.Count("notifications/cancelled").ShouldBe(1);
+    }
+
+    /// <summary>AC-20: a server can ask something in the middle of a call. Its reply is one more message, and goes to no address the file no longer has.</summary>
+    [Fact]
+    public async Task What_the_server_asks_is_not_answered_once_the_file_is_another()
+    {
+        TaskCompletionSource<WebAsked> reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource looked = new(TaskCreationOptions.RunContinuationsAsynchronously), replied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plain.OnCall = asked =>
+        {
+            reached.TrySetResult(asked);
+            return new TaskCompletionSource().Task;
+        };
+        _plain.OnTold = asked =>
+        {
+            if (asked.Asks is null)
+            {
+                replied.TrySetResult();
+            }
+
+            return asked.AnswerAsync(202);
+        };
+        _fixture.Projects.Accept("p1", Definition(_plain.Address()));
+        Task<ConnectionCallResult> running = CallOfProjectAsync(await OfferOfProjectAsync());
+        WebAsked call = await reached.Task.WaitAsync(Patience.Limit, Token);
+        _fixture.Projects.Wait("p1", tell: false);
+        _fixture.Projects.Read = _ => looked.TrySetResult();
+
+        await call.BeginEventsAsync();
+        await call.EventAsync("""{"jsonrpc":"2.0","id":"p","method":"ping"}""");
+
+        await Task.WhenAny(looked.Task, replied.Task).WaitAsync(Patience.Limit, Token);
+        await _fixture.Servers.EndAsync(Theirs, forget: false, Token);
+        await running;
+        _plain.Server.Asked.ShouldAllBe(asked => asked.Asks != null);
+    }
+
+    /// <summary>AC-20: the keychain can hold a start for as long as its prompt is open, and the file can change meanwhile.</summary>
+    [Theory]
+    [InlineData(true, ConnectionCodes.Changed)]
+    [InlineData(false, ConnectionCodes.NotAccepted)]
+    public async Task A_file_that_changes_while_the_values_are_read_is_seen_before_the_first_contact(bool users, string code)
+    {
+        Lead(Public);
+        await _fixture.WriteAsync(ServersFixture.Web(ServersFixture.Id, _secure.Address("https", Name)));
+        _fixture.Projects.Accept("p1", Definition(_secure.Address("https", Name)));
+        _fixture.Values.AfterRead = async () =>
+        {
+            _fixture.Values.AfterRead = null;
+            _fixture.Projects.Wait("p1", tell: false);
+            await _fixture.WriteAsync(ServersFixture.Web(ServersFixture.Id, _secure.Address("https", "other.test")));
+        };
+
+        (await (users ? _fixture.OfferAsync() : OfferOfProjectAsync())).Problem.ShouldBe(code);
+
+        (_lookedUp.Count, _dialled.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>The newest version of the protocol has no word for a cancel over http, and forbids a client to reply: the call's closed connection says it.</summary>
+    [Fact]
+    public async Task With_the_newest_version_a_call_is_given_up_by_closing_its_connection_and_nothing_else_is_sent()
+    {
+        TaskCompletionSource<WebAsked> reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plain.OnDiscover = WebScript.SpeaksNewest;
+        _plain.OnCall = async asked =>
+        {
+            await asked.BeginEventsAsync();
+            await asked.EventAsync("""{"jsonrpc":"2.0","id":"p","method":"ping"}""");
+            reached.TrySetResult(asked);
+            await asked.ClosedAsync();
+            closed.TrySetResult();
+        };
+        await StartAsync();
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        Task<ConnectionCallResult> running = _fixture.CallAsync("send", cancellation: stop.Token);
+        await reached.Task.WaitAsync(Patience.Limit, Token);
+
+        await stop.CancelAsync();
+
+        (await running).ShouldBe(new ConnectionCallCancelled());
+        await closed.Task.WaitAsync(Patience.Limit, Token);
+        _plain.OnCall = asked => asked.ResultAsync(WebScript.Done);
+        (await _fixture.CallAsync("send")).ShouldBe(Done);
+        _plain.Server.Asked.Select(asked => asked.Asks).ShouldBe(["server/discover", "tools/list", "tools/call", "tools/call"]);
+    }
+
+    /// <summary>Each reply that was sent makes room for another request. With the newest version none is sent, and none waits.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_server_may_ask_more_than_may_wait_at_once(bool newest)
+    {
+        _plain.OnDiscover = newest ? WebScript.SpeaksNewest : _plain.OnDiscover;
+        const int many = ConnectionLimits.RequestsAtOnce * 3;
+        int replies = 0;
+        TaskCompletionSource all = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plain.OnTold = asked =>
+        {
+            if (asked.Asks is null && Interlocked.Increment(ref replies) == many)
+            {
+                all.SetResult();
+            }
+
+            return asked.AnswerAsync(202);
+        };
+        _plain.OnCall = async asked =>
+        {
+            await asked.BeginEventsAsync();
+            for (int number = 0; number < many; number++)
+            {
+                await asked.EventAsync($$"""{"jsonrpc":"2.0","id":"p{{number}}","method":"ping"}""");
+            }
+
+            await (newest ? Task.CompletedTask : all.Task);
+            await asked.EventAsync($$"""{"jsonrpc":"2.0","id":{{asked.Id}},"result":{{WebScript.Done}}}""");
+            await asked.EndAsync();
+        };
+        _fixture.Time = new ManualTimeProvider();
+        await StartAsync();
+
+        (await _fixture.CallAsync("send")).ShouldBe(Done);
+
+        replies.ShouldBe(newest ? 0 : many);
+    }
+
+    /// <summary>The clock stands still, so a session that is closed while the call still runs is never closed.</summary>
+    [Fact]
+    public async Task What_is_on_its_way_is_given_up_before_the_session_is_closed()
+    {
+        TaskCompletionSource<WebAsked> reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource cut = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _plain.OnCall = async asked =>
+        {
+            reached.TrySetResult(asked);
+            await asked.ClosedAsync();
+            cut.TrySetResult();
+        };
+        _plain.OnClose = async asked =>
+        {
+            await cut.Task;
+            await asked.AnswerAsync(204);
+        };
+        _fixture.Time = new ManualTimeProvider();
+        await StartAsync();
+        Task<ConnectionCallResult> running = _fixture.CallAsync("send");
+        await reached.Task.WaitAsync(Patience.Limit, Token);
+
+        await _fixture.Servers.EndAsync(ConnectionRef.User(ServersFixture.Id), forget: false, Token).WaitAsync(Patience.Limit, Token);
+
+        (await running).ShouldBeOfType<ConnectionCallFailed>();
+        _plain.Server.Asked.Last().Method.ShouldBe("DELETE");
+    }
+
+    /// <summary>
+    /// A name often has an address of the newer kind that this network can't reach, and no word comes back. The next one is tried beside it, and what comes of the
+    /// first after that is closed.
+    /// </summary>
+    [Fact]
+    public async Task A_place_that_does_not_answer_does_not_hold_up_the_next_one()
+    {
+        IPAddress dead = IPAddress.Parse("2606:2800:220:1::1");
+        ManualTimeProvider time = new();
+        _fixture.Time = time;
+        Lead(dead, Public);
+        TaskCompletionSource dialled = new(TaskCreationOptions.RunContinuationsAsynchronously), givenUp = new(TaskCreationOptions.RunContinuationsAsynchronously), closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<IPEndPoint, CancellationToken, Task<Stream>> dial = _fixture.Plumbing.Dial;
+        _fixture.Plumbing = _fixture.Plumbing with
+        {
+            Dial = async (place, cancellationToken) =>
+            {
+                if (!place.Address.Equals(dead))
+                {
+                    return await dial(place, cancellationToken);
+                }
+
+                _dialled.Enqueue(place);
+                cancellationToken.Register(() => givenUp.TrySetResult());
+                dialled.TrySetResult();
+                await givenUp.Task;
+                return new Late(closed);
+            },
+        };
+        Task<ConnectionOffer> offer = StartSecureAsync();
+        await dialled.Task.WaitAsync(Patience.Limit, Token);
+        await time.ArmedAtAsync(ConnectionLimits.NextPlace.Ticks, Token).WaitAsync(Patience.Limit, Token);
+        _dialled.Count.ShouldBe(1);
+
+        time.Advance(ConnectionLimits.NextPlace);
+
+        (await offer).Problem.ShouldBeNull();
+        _dialled.Select(place => place.Address).ShouldBe([dead, Public]);
+        await closed.Task.WaitAsync(Patience.Limit, Token);
+    }
+
+    private sealed class Late(TaskCompletionSource closed) : MemoryStream
+    {
+        protected override void Dispose(bool disposing)
+        {
+            closed.TrySetResult();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>One that is refused at once is no reason to wait. The clock stands still.</summary>
+    [Fact]
+    public async Task After_a_place_that_refuses_the_next_one_is_tried_at_once()
+    {
+        IPAddress refuses = IPAddress.Parse("93.184.216.35");
+        _fixture.Time = new ManualTimeProvider();
+        Lead(refuses, Public);
+        Func<IPEndPoint, CancellationToken, Task<Stream>> dial = _fixture.Plumbing.Dial;
+        _fixture.Plumbing = _fixture.Plumbing with { Dial = (place, cancellationToken) => place.Address.Equals(refuses) ? Task.FromException<Stream>(new SocketException((int)SocketError.ConnectionRefused)) : dial(place, cancellationToken) };
+
+        (await StartSecureAsync()).Problem.ShouldBeNull();
+
+        _dialled.ShouldAllBe(place => place.Address.Equals(Public));
     }
 }

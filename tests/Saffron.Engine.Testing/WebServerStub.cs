@@ -217,6 +217,21 @@ public sealed class WebAsked
         return WriteAsync("0\r\n\r\n"u8.ToArray());
     }
 
+    /// <summary>Completes once the client has closed the connection. It sends nothing more on it before the answer, so there is nothing else to read.</summary>
+    public async Task ClosedAsync()
+    {
+        try
+        {
+            while (await _stream.ReadAsync(new byte[1]) > 0)
+            {
+            }
+        }
+        catch (IOException)
+        {
+            // Closed too.
+        }
+    }
+
     /// <summary>Closes the connection as it is.</summary>
     public void Cut() => _client.Dispose();
 

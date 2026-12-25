@@ -166,6 +166,22 @@ public sealed class WebValuesTests : IAsyncLifetime
         (await GivenAsync(now)).ShouldBe(Canary);
     }
 
+    /// <summary>A keychain that says no has kept nothing: the older key is still there, and still for its own address.</summary>
+    [Theory]
+    [InlineData("https://example.org/mcp")]
+    [InlineData("https://example.com/v2")]
+    public async Task A_new_key_the_keychain_does_not_take_leaves_the_older_one_as_it_was(string address)
+    {
+        await SaveAsync(Docs, "old");
+        _keychain.AnswerSet = _ => (SecretStoreProblem.Locked, false);
+
+        (await SaveAsync(At(address))).ShouldBe(SecretStoreProblem.Locked);
+
+        await LoadAsync();
+        (await GivenAsync(Docs)).ShouldBe("old");
+        (await GivenAsync(At(address))).ShouldBeNull();
+    }
+
     /// <summary>AC-5: another program can change what the keychain has.</summary>
     [Theory]
     [InlineData("one\r\nX: two")]
