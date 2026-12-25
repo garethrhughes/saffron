@@ -46,13 +46,13 @@ internal sealed class RequestLedger
         }
     }
 
-    /// <summary>What the library is given for <paramref name="message"/>, which came from the server; null when it is a second answer to one request.</summary>
+    /// <summary>What the library is given for <paramref name="message"/>, which came from the server; null when it is a second answer to one request, or one to a request that was not written yet.</summary>
     public JsonRpcMessage? Settled(JsonRpcMessage message)
     {
         OneRequest? asked = message is JsonRpcResponse or JsonRpcError ? _expected.GetValueOrDefault(((JsonRpcMessageWithId)message).Id) : null;
-        if (asked?.TakeAnswer() is false)
+        if (asked is not null && !(asked.IsTaken && asked.TakeAnswer()))
         {
-            // The library takes messages side by side, so a second answer could count in place of the first.
+            // One that came before its request was written answers nothing; and the library takes messages side by side, so a second could count in place of the first.
             return null;
         }
 
@@ -73,18 +73,8 @@ internal sealed class RequestLedger
     /// Whether a result says that it is complete, or says nothing of it, as older servers do. Any other word, one that is no text included, is
     /// something Saffron can't go on with. Each key of the name is looked at: one that is there twice is no way round it.
     /// </summary>
-    private static bool IsFinished(JsonObject result)
-    {
-        try
-        {
-            return ServerMessages.Element(result).EnumerateObject().All(one =>
-                !one.NameEquals(KindKey) || (one.Value.ValueKind == JsonValueKind.String && one.Value.ValueEquals(Complete)));
-        }
-        catch (Exception failure) when (ServerMessages.IsUnreadable(failure))
-        {
-            return false;
-        }
-    }
+    private static bool IsFinished(JsonObject result) =>
+        ServerMessages.Element(result).EnumerateObject().All(one => !one.NameEquals(KindKey) || (one.Value.ValueKind == JsonValueKind.String && one.Value.ValueEquals(Complete)));
 
     /// <summary>One request that may be written, once.</summary>
     internal sealed class OneRequest(RequestLedger ledger, RequestId id) : IDisposable
@@ -97,6 +87,8 @@ internal sealed class RequestLedger
 
         /// <summary>What the server gave for it doesn't finish it.</summary>
         public volatile bool IsUnfinished;
+
+        public bool IsTaken => Volatile.Read(ref _taken) != 0;
 
         public bool Take() => Interlocked.Exchange(ref _taken, 1) == 0;
 

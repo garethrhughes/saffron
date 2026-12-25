@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -14,6 +15,9 @@ internal static class MessageText
     private static readonly JsonTypeInfo<JsonRpcMessage> Message = McpJsonUtilities.DefaultOptions.GetTypeInfo<JsonRpcMessage>();
 
     public static byte[] Of(JsonRpcMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, Message);
+
+    /// <summary>A request's number, which can be a text too, as JSON.</summary>
+    public static JsonNode NumberOf(RequestId id) => JsonSerializer.SerializeToNode(id, McpJsonUtilities.DefaultOptions.GetTypeInfo<RequestId>())!;
 
     /// <summary>
     /// The message in <paramref name="line"/>; null when there is none, as in a line a server prints by mistake. A cancel of the server's

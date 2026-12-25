@@ -269,6 +269,42 @@ public static class ConnectionCodes
     /// <summary>The call took longer than <see cref="ConnectionLimits.Call"/>. The server was told to stop.</summary>
     public const string TimedOut = "timed_out";
 
+    /// <summary>A web server's site can't be reached: no such name, nobody there, or no answer in <see cref="ConnectionLimits.Connect"/> (feature 0042). Nothing was sent.</summary>
+    public const string NotReached = "not_reached";
+
+    /// <summary>No secure connection could be made: its certificate isn't one the system trusts, or it speaks no encryption Saffron does. Nothing was sent.</summary>
+    public const string NotTrusted = "not_trusted";
+
+    /// <summary>The address, or one its name leads to, is one a connection may not go to (<see cref="WebPlaces"/>). Nothing was sent.</summary>
+    public const string PlaceRefused = "place_refused";
+
+    /// <summary>The site answered with a redirect, which is never followed. The connection is over.</summary>
+    public const string Redirected = "redirected";
+
+    /// <summary>The site refused the request for want of a key. An answer: nothing was done.</summary>
+    public const string WantsKey = "wants_key";
+
+    /// <summary>The same, and it says that it wants a sign-in in a browser.</summary>
+    public const string WantsSignIn = "wants_sign_in";
+
+    /// <summary>The site refused the key it was sent, or what the key may do. An answer: nothing was done.</summary>
+    public const string KeyRefused = "key_refused";
+
+    /// <summary>The site says that it was asked too often. Whether it did anything of the request nobody can say.</summary>
+    public const string TooOften = "too_often";
+
+    /// <summary>The site answered with an error of its own, or with something that is no answer of a connection's server. What it did of the request nobody can say.</summary>
+    public const string SiteError = "site_error";
+
+    /// <summary>The way to the site broke before it had answered.</summary>
+    public const string Broken = "broken";
+
+    /// <summary>
+    /// Whether <paramref name="code"/> is why something that was to be sent never was, found out only as it was about to leave. For it alone a call that was on
+    /// its way is as good as one never made.
+    /// </summary>
+    public static bool NothingWasSent(string code) => code is NotReached or NotTrusted or PlaceRefused;
+
     /// <summary>Whether <paramref name="code"/> is one of these. Anything else is not kept or logged: it could be a server's words.</summary>
     public static bool IsKnown(string code) => !string.Equals(Sentence(code), Sentence(string.Empty), StringComparison.Ordinal);
 
@@ -304,6 +340,16 @@ public static class ConnectionCodes
         MessageTooDeep => "It sent a message nested too deep to read, and was ended.",
         TooManyRequests => "It asked Saffron too much without taking the answers, and was ended.",
         TimedOut => "It took too long. It was told to stop.",
+        NotReached => "The site can't be reached. Nothing was sent.",
+        NotTrusted => "No secure connection could be made with the site, or this computer doesn't trust its certificate. Nothing was sent.",
+        PlaceRefused => "Its address leads to this computer or into a private network, where this connection can't go. Nothing was sent.",
+        Redirected => "The site points to another address, which Saffron doesn't follow. If you trust that address, enter it instead.",
+        WantsKey => "The site wants a key.",
+        WantsSignIn => "The site wants you to sign in with a browser, which Saffron can't do yet.",
+        KeyRefused => "The site refused the key.",
+        TooOften => "The site says it was asked too often. Wait a little.",
+        SiteError => "The site answered with an error, or not as a connection's server does.",
+        Broken => "The connection to the site broke before it answered.",
         _ => "It didn't work.",
     };
 }

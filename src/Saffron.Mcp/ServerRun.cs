@@ -204,12 +204,14 @@ internal sealed partial class ServerRun : IStart
         long began = _host.Time.GetTimestamp();
         long asked = Interlocked.Increment(ref _listings);
         Listing listing;
+        bool isOfTheWeb = false;
         try
         {
             listing = await TimeLimit.RunAsync(token => Task.Run(() => PagesAsync(token), CancellationToken.None), ConnectionLimits.Offer, _host.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            isOfTheWeb = WebFailure.In(failure) is not null;
             listing = new Listing([], 0, false, CodeOf(failure, ConnectionCodes.NoAnswer));
         }
 
@@ -218,10 +220,11 @@ internal sealed partial class ServerRun : IStart
             Offer(asked, listing.Tools);
         }
 
-        if (listing.Problem == ConnectionCodes.NoAnswer)
+        if (listing.Problem == ConnectionCodes.NoAnswer || isOfTheWeb)
         {
-            // It hangs, unless it is only busy: a server may take one thing at a time, and a call of another thread's is then the reason.
-            EndUnlessCalled(ConnectionCodes.NoAnswer);
+            // It hangs, unless it is only busy: a server may take one thing at a time, and a call of another thread's is then the reason. A site that can't
+            // be reached or wants another key says so here first, and the next offer asks it from the start.
+            EndUnlessCalled(listing.Problem!);
         }
 
         _side.Remember();
@@ -431,6 +434,11 @@ internal sealed partial class ServerRun : IStart
         if (failure is AskedForMoreException)
         {
             return ConnectionCodes.AsksForMore;
+        }
+
+        if (WebFailure.In(failure) is WebFailure web)
+        {
+            return web.Code;
         }
 
         if (failure is McpProtocolException { ErrorCode: McpErrorCode.InvalidParams })

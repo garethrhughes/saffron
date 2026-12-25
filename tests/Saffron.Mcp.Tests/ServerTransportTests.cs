@@ -177,6 +177,7 @@ public sealed class ServerTransportTests
         string asks = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"resultType":"input_required"}}""";
         string real = $$$"""{"jsonrpc":"2.0","id":{{{once.Id}}},"result":{"content":[]}}""";
         await transport.ConnectAsync(Token);
+        await transport.SendMessageAsync(new JsonRpcRequest { Id = once.Id, Method = "tools/call" }, Token);
         await SayAsync(asksFirst ? asks : real);
         await SayAsync(asksFirst ? real : asks);
         await SayAsync("""{"jsonrpc":"2.0","method":"notifications/message","params":{}}""");

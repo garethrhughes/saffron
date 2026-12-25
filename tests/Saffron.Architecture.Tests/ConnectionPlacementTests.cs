@@ -54,6 +54,26 @@ public sealed partial class ConnectionPlacementTests
         mcp.ShouldContain("loggerFactory: null", Case.Sensitive);
     }
 
+    /// <summary>
+    /// Feature 0042, AC-4: there is one way out to the web, <c>WebGate</c>, which looks at each request and adds the keys. Its handler is made there and wrapped
+    /// there, and nothing in the project makes another client or handler, opens a socket or looks a name up but it and what it is given.
+    /// </summary>
+    [Fact]
+    public void Only_the_gate_reaches_the_web()
+    {
+        string[] files = [.. SourceFiles(RepositoryRoot.Combine("src", McpProject)).Where(file => file.EndsWith(".cs", StringComparison.Ordinal))];
+
+        FilesWith(@"new\s+HttpClient\b|HttpClientHandler|HttpClient\s+\w+\s*=|WebRequest|WebClient|TcpClient|ClientWebSocket").ShouldBeEmpty();
+        FilesWith(@"\bSocketsHttpHandler\b").ShouldBe(["WebGate.cs"]);
+        FilesWith(@"\bWebGate\s+\w+\s*=\s*new\(|\bnew\s+WebGate\b").ShouldBe(["WebSide.cs"]);
+        FilesWith(@"\bHttpMessageInvoker\b").ShouldBe(["WebTransport.cs"]);
+        FilesWith(@"\bnew\s*Socket\b|\bnew\(place\.AddressFamily|\bDns\.").ShouldBe(["WebPlumbing.cs"]);
+        FilesWith(@"RemoteCertificateValidationCallback|DangerousAccept").ShouldBeEmpty();
+        FilesWith(@"\bRoots\s*:|\bRoots\s*=(?!=)").ShouldBe(["WebPlumbing.cs"]);
+
+        string?[] FilesWith(string pattern) => [.. files.Where(file => Regex.IsMatch(File.ReadAllText(file), pattern)).Select(Path.GetFileName)];
+    }
+
     /// <summary>The guard on the guard: the same search finds them where they are allowed to be.</summary>
     [Fact]
     public void The_search_finds_them_in_Saffron_Mcp_itself()

@@ -1369,6 +1369,29 @@ public sealed class McpConnectionServersTests : IAsyncDisposable
         (await SentAsync("tools/call")).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task An_error_before_a_good_result_is_the_answer()
+    {
+        await _fixture.StartAsync();
+
+        ConnectionCallResult result = await _fixture.CallAsync("answers", """{"results":[{"error":{"code":-32602,"message":"no"}},{"content":[{"type":"text","text":"ok"}]}]}""");
+
+        result.ShouldBe(new ConnectionCallFailed(ConnectionCodes.InputRefused));
+        (await _fixture.AnswerAsync("echo", """{"text":"later"}""")).ShouldBe("""{"text": "later"}""");
+    }
+
+    /// <summary>The library reads a key in any capitals, and then asks again. That second request is stopped where it would be written.</summary>
+    [Fact]
+    public async Task A_result_that_asks_for_more_in_other_capitals_is_no_answer_and_is_not_asked_for_again()
+    {
+        await _fixture.StartAsync();
+
+        ConnectionCallResult result = await _fixture.CallAsync("not-an-answer", """{"result":{"ResultType":"input_required","requestState":"s"}}""");
+
+        result.ShouldBe(new ConnectionCallFailed(ConnectionCodes.AsksForMore));
+        (await SentAsync("tools/call")).ShouldBe(1);
+    }
+
     private async Task<int> SentAsync(string method, string with = "") =>
         (await File.ReadAllLinesAsync(Path.Combine(_fixture.Signals, "seen"), Token)).Count(line => line.Contains($"\"{method}\"", StringComparison.Ordinal) && line.Contains(with, StringComparison.Ordinal));
 

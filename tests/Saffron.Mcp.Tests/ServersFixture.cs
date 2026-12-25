@@ -65,6 +65,9 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public Dictionary<string, string> Environment { get; } = new() { ["PATH"] = "/usr/bin:/bin", ["HOME"] = "/home/someone" };
 
+    /// <summary>What web servers are reached with. As the app has it, but for the user's own proxy.</summary>
+    public WebPlumbing Plumbing { get; set; } = WebPlumbing.OfSystem with { ProxyFor = _ => null };
+
     /// <summary>In place of <see cref="Environment"/>, when set.</summary>
     public IReadOnlyDictionary<string, string>? EnvironmentAsRead { get; set; }
 
@@ -77,7 +80,7 @@ internal sealed class ServersFixture : IAsyncDisposable
     public FakeProjects Projects { get; } = new();
 
     public McpConnectionServers Servers => _servers ??= new McpConnectionServers(
-        new ConnectionHost(new ConnectionFiles(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Projects), Values, Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment);
+        new ConnectionHost(new ConnectionFiles(new ConnectionsStore(new YamlDotNetReader(), Home, Agents, Open), Projects), Values, Agents, new StatxFileIdentityReader().OpenRegularFile, Marks, Processes, Paths, Time, _loggers), EnvironmentAsRead ?? Environment, Plumbing);
 
     public string File => Path.Combine(Home, AppIdentity.GlobalFolderName, ConnectionsFile.FileName);
 
@@ -106,6 +109,9 @@ internal sealed class ServersFixture : IAsyncDisposable
 
     public static string Entry(string id, string command, params string[] arguments) =>
         $"  {id}:\n    command: {JsonSerializer.Serialize(command)}\n    args: [{string.Join(", ", arguments.Select(argument => JsonSerializer.Serialize(argument)))}]\n";
+
+    /// <summary>A connection that is a web server.</summary>
+    public static string Web(string id, string address, params string[] headers) => $"  {id}:\n    url: {JsonSerializer.Serialize(address)}\n    headers: [{string.Join(", ", headers)}]\n";
 
     /// <summary>Writes the file in one step, as an editor that saves safely does.</summary>
     public async Task WriteAsync(params string[] entries)
@@ -227,7 +233,7 @@ internal sealed class FakeValues : IConnectionValues
     {
         Prompts.Enqueue(prompt);
         Dictionary<string, SecretText> values = [];
-        foreach (string name in connection.EnvironmentNames)
+        foreach (string name in connection.ValueNames)
         {
             if (There.TryGetValue(name, out string? value))
             {
@@ -240,7 +246,7 @@ internal sealed class FakeValues : IConnectionValues
             await after().ConfigureAwait(false);
         }
 
-        return values.Count == connection.EnvironmentNames.Count ? new ConnectionValuesRead(values, null) : new ConnectionValuesRead(new Dictionary<string, SecretText>(), ConnectionCodes.NeedsValues);
+        return values.Count == connection.ValueNames.Count ? new ConnectionValuesRead(values, null) : new ConnectionValuesRead(new Dictionary<string, SecretText>(), ConnectionCodes.NeedsValues);
     }
 }
 

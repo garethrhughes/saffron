@@ -1,0 +1,78 @@
+using System.Net;
+using System.Text;
+using Saffron.Contracts.Common;
+using Saffron.Core.Connections;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Mcp.Tests;
+
+/// <summary>Feature 0042, AC-4 and AC-5, on the one way out by itself: whatever asks, it goes to the one address or nowhere, and who asked never has the key.</summary>
+public sealed class WebGateTests : IAsyncDisposable
+{
+    private readonly WebScript _script = new(WebServerStub.Certificate("localhost"));
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public ValueTask DisposeAsync() => _script.DisposeAsync();
+
+    private WebGate Gate(params (string Name, string Value)[] keys)
+    {
+        WebAddress.TryRead(_script.Address("https", "localhost"), out WebAddress? address, out _).ShouldBeTrue();
+        return new WebGate(address!, isUsersOwn: true, keys.ToDictionary(key => key.Name, key => new SecretText(key.Value)), WebPlumbing.OfSystem with { ProxyFor = _ => null, Roots = [WebServerStub.Certificate("localhost")] });
+    }
+
+    [Theory]
+    [InlineData("GET", "")]
+    [InlineData("PUT", "")]
+    [InlineData("HEAD", "")]
+    [InlineData("POST", "/more")]
+    [InlineData("DELETE", "&b=1")]
+    [InlineData("POST", "https://example.com/")]
+    public async Task Another_address_or_method_is_refused_before_a_connection_is_opened(string method, string more)
+    {
+        WebGate gate = Gate();
+        using HttpMessageInvoker way = new(gate);
+        Uri address = more.Length == 0 ? gate.Address : new Uri(more.StartsWith("https", StringComparison.Ordinal) ? more : gate.Address.OriginalString + more);
+        using HttpRequestMessage request = new(new HttpMethod(method), address);
+
+        (await Should.ThrowAsync<WebFailure>(() => way.SendAsync(request, Token))).Code.ShouldBe(ConnectionCodes.PlaceRefused);
+
+        _script.Server.Connections.ShouldBe(0);
+    }
+
+    [Fact]
+    public void The_app_reaches_the_web_with_the_systems_own_settings()
+    {
+        WebPlumbing.OfSystem.Roots.ShouldBeNull();
+        WebPlumbing.OfSystem.LookUp.ShouldBe(Dns.GetHostAddressesAsync);
+    }
+
+    /// <summary>What was found out after the message had begun to leave is no word that nothing was sent, whatever it says of itself: .NET may have been trying again.</summary>
+    [Theory]
+    [InlineData(true, ConnectionCodes.Broken)]
+    [InlineData(false, ConnectionCodes.NotReached)]
+    public void Nothing_was_sent_is_said_only_when_nothing_was(bool begun, string code)
+    {
+        WebFailure failure = new(ConnectionCodes.NotReached);
+
+        WebTransport.WhyNot(new HttpRequestException("x", failure), begun).ShouldBe(code);
+        WebTransport.WhyNot(failure, begun).ShouldBe(code);
+        WebTransport.WhyNot(new WebFailure(ConnectionCodes.TooOften), begun).ShouldBe(ConnectionCodes.TooOften);
+    }
+
+    [Fact]
+    public async Task A_body_is_written_once()
+    {
+        using OnceContent content = new(Encoding.UTF8.GetBytes("one"));
+        content.WasBegun.ShouldBeFalse();
+        using MemoryStream first = new();
+        await content.CopyToAsync(first, Token);
+
+        content.WasBegun.ShouldBeTrue();
+        using MemoryStream second = new();
+        await Should.ThrowAsync<NotExpectedException>(() => content.CopyToAsync(second, Token));
+        (first.Length, second.Length).ShouldBe((3, 0));
+    }
+}
