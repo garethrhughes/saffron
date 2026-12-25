@@ -601,6 +601,14 @@ public sealed class SignInsTests : IAsyncLifetime
         await _engine.WriteAsync(SignInFixture.FileOf(Other));
         ConnectionDefinition now = await _engine.DefinitionAsync();
         (TaskCompletionSource on, Task asks) = await AskAboutAnotherAsync(Notes, Other);
+        TaskCompletionSource isToGo = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _engine.Kept.Changed += () =>
+        {
+            if (_engine.Kept.StandingOf(now).Kept is { Owed: true })
+            {
+                isToGo.TrySetResult();
+            }
+        };
         Task goes = _engine.Kept.ReviewAsync(Notes, Token);
         bool? isUsable = null;
         _engine.Kept.Changed += () =>
@@ -613,7 +621,8 @@ public sealed class SignInsTests : IAsyncLifetime
 
         try
         {
-            // Whoever looks at the page meanwhile doesn't wait for it too.
+            // Whoever looks at the page once it is to go doesn't wait for it too.
+            await isToGo.Task.WaitAsync(Engine.Testing.Patience.Limit, Token);
             await _engine.Kept.ReviewAsync(Notes, Token).WaitAsync(Engine.Testing.Patience.Limit, Token);
         }
         finally
