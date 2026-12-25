@@ -952,9 +952,10 @@ public sealed class ConnectionSignInPageTests : IDisposable
         Task press = _ui.RunAsync(() => page.Detail!.SignIn.SignOutCommand.ExecuteAsync(null));
         await signIn.Asked.Task;
 
-        await _ui.RunAsync(() => page.SignInsLeft.Single().SignOutCommand.ExecuteAsync(null)).WaitAsync(TestContext.Current.CancellationToken);
+        // Done as it is made: one that asked again would wait for the keychain as the first does.
+        Task second = _ui.Run(() => page.SignInsLeft.Single().SignOutCommand.ExecuteAsync(null));
 
-        _ui.Run(() => page.Waiting).ShouldBe(0);
+        (second.IsCompleted, _ui.Run(() => page.Waiting)).ShouldBe((true, 0));
         signIn.Answer.SetResult(ConnectionChange.Done);
         await press;
         signIn.SignOuts.ShouldBe(1);
