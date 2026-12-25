@@ -1,7 +1,7 @@
 # 0042 — Slice 6c: web servers, and Import a config
 
 **Date:** 2026-12-25
-**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES (one fix in code, made; it goes to `main` only together with stream B). B and C not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
+**Status:** Stream A built on a branch (2026-12-25); infosec on `410e776c`: REQUIRES CHANGES (one fix in code, made; it goes to `main` only together with stream B). Stream C's engine side built on a branch of its own (2026-12-25), not yet reviewed; its page and B not built. Infosec reviewed the design (2026-12-25: REQUIRES CHANGES, 3 High, 7 Medium, 6 Low); re-checked the same day: APPROVED WITH COMMENTS; all are taken into the criteria below. Before the merge the owner answers for R-097 and for import, and confirms PIA 0007 as changed.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 1 to 9 · **Proposal:** [0004](../proposals/0004-connections.md), sections F and G
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Frame:** `docs/design/Connections.dc.html`
 **Builds on:** features 0039 (6a, the engine) and 0040 (6b, the page and a project's file); spike V6, part (d)
@@ -155,6 +155,22 @@ settings, shows that a certificate the system doesn't trust is refused. No test 
 - **Values:** the record of a value is written for no place first and for its own place after the keychain has it, so a save that is cut short can give neither the older value to the new address nor the new one to the old, for another path of the same site too.
 - A project's file may name this computer openly, as AC-2 and AC-19 have it; ADR 0083, amendment 6, point 2 now says so and waits for the owner.
 - **The certificate check** sets .NET's policy always, with no download and no check for revocation (.NET's default); tests add their roots to it.
+
+## As built, stream C, the engine side
+
+- **Where:** `IConnectionImport` in Contracts (read, show, add, close); in `Saffron.Core/Connections` `ImportFile` (the reader), `ImportKeys` (what looks like a key), `ImportRows` (the list) and `ConnectionImportService`. The fakes have a list with one row
+  of each kind (`Fixtures.Import.cs`). No page yet, so nothing of it can be reached in the app.
+- **The file** is read where its links lead, as a settings file is often a link itself; the agents' folders are looked for on the whole way there, before and after the reading. At most 1 MB, 64 levels and 256 servers. A key that is there twice refuses the file also
+  in a part that is passed over. With both `mcpServers` and `servers`, both count.
+- **Values:** a number, `true` or `false` is kept as it is written. One that is empty, or has `${` anywhere in it, is missing; one the keychain or a header can't take is said to be unusable. Either way the connection is added and needs a value.
+- **What the page never gets** is a value of `env` or `headers`. What a mark hides it gets from `Show`, on a press, and for a form that can be used only.
+- **Keys** are looked for beside AC-28's shapes also in a line for a shell inside one argument, in the program's name, by the name in an address's query, and as a header's line with a key's name. An argument with a setting further on in it is hidden whole. More is marked than is a key,
+  such as the value of `--max-tokens`: the user then says that it is added as it is. A known shape in the path of an address that can be used is marked and asked about in the same way.
+- **A key can move** only where the Add form moves one, and not when its name is refused, is there already, or is there twice.
+- **`mcp-remote`** has no offer either when `env` has a value that no header uses. A header's value loses the spaces around it and nothing else.
+- **A command** is refused by the rules the file is read with. That a program is in an agent's folder is found when it starts, as for one added in the form.
+- **Adding** ends a server that still runs under such a name, deletes old values, forgets agents and tools, writes once, and then keeps the values. After a keychain prompt that was closed no other value is asked for. The list closes once the file has them; anything that stops it
+  before that leaves the list open. When the deletion fails after some old values are gone, those stay gone: they were for connections that aren't there.
 
 ## Privacy screening
 
