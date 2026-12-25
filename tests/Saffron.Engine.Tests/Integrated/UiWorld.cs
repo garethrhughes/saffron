@@ -118,7 +118,7 @@ internal sealed class UiWorld : IAsyncDisposable
         return new SessionViewModels(
             providers, new WorkspaceViewModel(engine.Workspace, threads, new TestFolderPicker()), new SettingsViewModel(
                 providers, general: new GeneralSettingsViewModel(engine.RunSettings, Ui),
-                connections: new ConnectionsViewModel(new ConnectionsServices(engine.Connections, engine.ProjectConnections, engine.Threads, threads.Dialogs, keyboard, Ui) { Import = engine.ConnectionImport, FileChooser = new TestFolderPicker() })));
+                connections: new ConnectionsViewModel(new ConnectionsServices(engine.Connections, engine.ProjectConnections, engine.Threads, threads.Dialogs, keyboard, Ui) { Import = engine.ConnectionImport, FileChooser = new TestFolderPicker(), SignIn = engine.ConnectionSignIn })));
     }
 
     /// <summary>The engine is made as the world starts it, with the pass every start makes over.</summary>

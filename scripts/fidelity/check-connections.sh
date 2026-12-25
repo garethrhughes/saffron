@@ -5,7 +5,7 @@
 #
 #   scripts/fidelity/check-connections.sh <empty out-dir> [Debug]
 #
-# Runs drive_connections.py's scenarios form, first, second, project, web and import (feature 0042; its web server is on 127.0.0.1 and no other is asked), at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
+# Runs drive_connections.py's scenarios form, first, second, project, web and import (feature 0042; its web server is on 127.0.0.1 and no other is asked), sign-in and sign-out (feature 0043; on the fake: no server is asked and no browser opened), at 1440x900 and at the smallest window, 960x640; then looks on disk: the value
 # that was typed is in no file, no log names the connection, its command or its folder, and no server is left running.
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi), ffmpeg. SIZES and SCENARIOS narrow what runs; THEME is light, sepia or dark (dark when not given).
 set -u
@@ -40,7 +40,12 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
   export SAFFRON_LIVE_PICK_FILE="$AT/mcp.json"
   export PROJECT_SIGNALS="$AT/signals/orchard"
   mkdir -p "$PROJECT_SIGNALS"
-  for SCENARIO in ${SCENARIOS:-form first second project web import}; do
+  for SCENARIO in ${SCENARIOS:-form first second project web import sign-in sign-out}; do
+    FIXTURE=engine-connections
+    case "$SCENARIO" in
+      sign-in) FIXTURE=connections-sign-in-needed ;;
+      sign-out) FIXTURE=connections-sign-in-signed-in ;;
+    esac
     WEB=""
     if [ "$SCENARIO" = web ]; then
       python3 -I "$WEB_SERVER" "$SIGNALS" &
@@ -48,7 +53,7 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
     fi
     if PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" SAFFRON_DATA_HOME="$DATA" \
         AFTER_READY="python3 '$HERE/drive_connections.py' \"\$OUT\" $SCENARIO" \
-        "$HERE/run-headless.sh" "$AT/$SCENARIO" --fidelity-fixture engine-connections --theme "${THEME:-dark}" > "$AT/$SCENARIO.log" 2>&1; then
+        "$HERE/run-headless.sh" "$AT/$SCENARIO" --fidelity-fixture "$FIXTURE" --theme "${THEME:-dark}" > "$AT/$SCENARIO.log" 2>&1; then
       echo "$SIZE $SCENARIO: $(tail -n 1 "$AT/$SCENARIO.log")"
     else
       echo "$SIZE $SCENARIO: FAILED (see $AT/$SCENARIO.log)"

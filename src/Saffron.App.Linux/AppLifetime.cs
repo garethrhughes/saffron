@@ -141,6 +141,8 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
                     {
                         Import = services.GetService<Saffron.Contracts.Connections.IConnectionImport>(),
                         FileChooser = services.GetRequiredService<IFolderPicker>() as IFileChooser,
+                        SignIn = services.GetService<Saffron.Contracts.Connections.IConnectionSignIn>(),
+                        Clipboard = services.GetRequiredService<IClipboardWriter>(),
                     })
                     : null));
     }

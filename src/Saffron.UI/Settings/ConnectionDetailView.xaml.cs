@@ -20,6 +20,9 @@ public sealed partial class ConnectionDetailView : ContentView
     /// <summary>The fields of a value, just opened, come into view with what is said over them and their buttons.</summary>
     internal void BringEntry() => Page.Bring(ValueEntryBox, Metrics.Connections.NoticeGap);
 
+    /// <summary>The field for a client id, just opened, comes into view with what is said over it.</summary>
+    internal void BringClientId() => Page.Bring(ClientIdPart, Metrics.Connections.NoticeGap);
+
     /// <summary>What stands under the command comes into view.</summary>
     internal void BringForm() => Page.Bring(FormView, Metrics.Connections.NoticeGap);
 
@@ -31,6 +34,9 @@ public sealed partial class ConnectionDetailView : ContentView
             RemoveButton.Focus();
         }
     }
+
+    /// <summary>The keyboard is in the connection's sign-in: on a button, or in the field for a client id, which goes when the buttons change.</summary>
+    internal bool IsInSignIn => KeyboardFocus.IsIn(SignInPart);
 
     internal static bool IsNarrow(double width) => width < NarrowWidth;
 
@@ -65,6 +71,16 @@ public sealed partial class ConnectionDetailView : ContentView
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.AgentChip => AgentChips.GetVisualTreeDescendants().OfType<ContentButton>().LastOrDefault(),
         ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton.IsVisible ? RemoveButton : null,
+        ConnectionsFocus.ClientId => ClientIdBox,
+        ConnectionsFocus.SignIn => _connection?.SignIn switch
+        {
+            { IsEntering: true } => ClientIdBox,
+            { CanSignIn: true } => SignInButton,
+            { CanAnswer: true } => AnswerButton,
+            { CanCancel: true } => CancelSignInButton,
+            { CanSignOut: true } => SignOutButton,
+            _ => TargetOf(ConnectionsFocus.StartButton, null),
+        },
         _ => null,
     };
 

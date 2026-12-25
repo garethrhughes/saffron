@@ -1725,6 +1725,15 @@ public static class Metrics
         public static readonly Thickness AddressPadding = new(AddressPaddingHorizontal, AddressPaddingVertical);
     }
 
+    /// <summary>The dialog before a sign-in opens the browser (feature 0043, DQ-380, provisional): as wide as a link's, with its details in a like area.</summary>
+    public static class SignInDialog
+    {
+        public const double LineGap = 8;
+
+        /// <summary>The details get the room the window has; this bounds them in a large one.</summary>
+        public const double DetailsMost = 460;
+    }
+
     /// <summary>
     /// The import dialog (docs/design/AgentsSheet.dc.html, DQ-87): 600 wide, one row per finding with a 1px border-light rule
     /// above, padding 7 0; a 14px mark at stroke 2.2 in a 16 column, the count in at least 22, 10 apart; a 12px chevron at

@@ -286,6 +286,13 @@ public sealed partial class Gtk4Shell
             case Fixtures.ConnectionsQuestion or Fixtures.ConnectionsQuestionWeb or Fixtures.ConnectionsQuestionUnclear or Fixtures.ConnectionsQuestionChanged:
                 connections.Groups[1].FileRows[0].SelectCommand.Execute(null);
                 break;
+            case Fixtures.ConnectionsSignInDialog or Fixtures.ConnectionsSignInClientId:
+                connections.Detail?.SignIn.AnswerCommand.Execute(null);
+                break;
+            case Fixtures.ConnectionsSignInDialogAll:
+                connections.Groups[1].Rows[0].SelectCommand.Execute(null);
+                connections.Detail?.SignIn.AnswerCommand.Execute(null);
+                break;
             case Fixtures.ConnectionsProject:
                 connections.Groups[1].Rows[0].SelectCommand.Execute(null);
                 break;

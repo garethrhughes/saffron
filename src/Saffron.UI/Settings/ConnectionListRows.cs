@@ -86,11 +86,11 @@ public sealed partial class ConnectionListRow : ConnectionsRow
     [NotifyPropertyChangedFor(nameof(Mark), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
     public partial ConnectionRow Row { get; set; }
 
-    public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row.State);
+    public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row);
 
     public override string State => ConnectionSentences.StateOf(Row);
 
-    public override string Reason => Row.State == ConnectionRunState.Failed ? Row.Problem ?? string.Empty : string.Empty;
+    public override string Reason => Row.State == ConnectionRunState.Failed && SignInSentences.StateOf(Row) is null ? Row.Problem ?? string.Empty : string.Empty;
 
     protected override string Called => ConnectionSentences.Called(Row.Ref, _project);
 }

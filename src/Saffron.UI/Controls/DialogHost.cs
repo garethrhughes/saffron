@@ -27,8 +27,9 @@ public sealed class DialogHost : ContentView
     private CheckRow? _check;
     private Entry? _field;
     private VirtualList? _fileList;
-    private Label? _address;
+    private View? _address;
     private Label? _addressCount;
+    private double _addressMost;
     private Func<bool>? _restoreFocus;
     private KeyboardPlace? _focusPlace;
 
@@ -222,8 +223,17 @@ public sealed class DialogHost : ContentView
         }
         else
         {
-            _parts.Add(Paragraph(request.Body));
+            if (request.Body.Count > 0)
+            {
+                _parts.Add(Paragraph(request.Body));
+            }
+
             AddWarnings(request);
+        }
+
+        if (request.Details is { } details)
+        {
+            AddDetails(details);
         }
 
         if (request.Field is { } field)
@@ -295,13 +305,8 @@ public sealed class DialogHost : ContentView
         }
 
         AddWarnings(request);
-        _address = Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary");
-        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { _address } } };
-        Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
-        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
-        area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-        _addressCount = Caption(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"));
-        _addressCount.IsVisible = false;
+        Border area = Scrolled(
+            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost);
         VerticalStackLayout address = Named("Address", area);
         address.Add(_addressCount);
         _parts.Add(address);
@@ -315,6 +320,64 @@ public sealed class DialogHost : ContentView
         {
             _parts.Add(Beside("Title", title));
         }
+    }
+
+    /// <summary>The one part of the dialog that scrolls (<see cref="FitAddress"/>).</summary>
+    /// <param name="beside">What is said under it while it scrolls.</param>
+    /// <param name="most">The highest it gets.</param>
+    private Border Scrolled(View content, string beside, double most)
+    {
+        _address = content;
+        _addressMost = most;
+        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { content } } };
+        Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
+        area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+        _addressCount = Caption(beside);
+        _addressCount.IsVisible = false;
+        return area;
+    }
+
+    /// <summary>The design id of the area a dialog's details stand in.</summary>
+    public const string DetailsId = "div:dialog details";
+
+    /// <summary>What a dialog has to tell (feature 0043): each on lines of its own, with what is from outside in Geist Mono and never in Saffron's words.</summary>
+    private void AddDetails(DialogDetails details)
+    {
+        VerticalStackLayout lines = new() { Spacing = Metrics.SignInDialog.LineGap };
+        foreach (DialogDetail detail in details.Lines)
+        {
+            lines.Add(detail.Kind switch
+            {
+                DialogDetailKind.Text => Paragraph([new DialogRun(detail.Words)]),
+                DialogDetailKind.Warning => WarningRow([new DialogRun(detail.Words)]),
+                _ => LiteralRow(detail),
+            });
+        }
+
+        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost);
+        DesignId.SetId(area, DetailsId);
+        VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.CaptionGap, Children = { area, _addressCount! } };
+        _parts.Add(part);
+    }
+
+    private static View LiteralRow(DialogDetail detail)
+    {
+        Label words = Literal(detail.Words, TextStyles.Mono12Wrap, "Color.TitleInk");
+        words.TextType = TextType.Text;
+        if (detail.Label is { } label)
+        {
+            return Named(label, words);
+        }
+
+        Grid row = new() { ColumnSpacing = Metrics.Dialog.WarningGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)] };
+        row.Add(words, 0);
+        if (detail.Tag is { } tag)
+        {
+            row.Add(Caption(tag), 1);
+        }
+
+        return row;
     }
 
     private static VerticalStackLayout Named(string caption, View what)
@@ -367,7 +430,7 @@ public sealed class DialogHost : ContentView
         count.IsVisible = true;
         area.HeightRequest = 0;
         double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
-        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, Metrics.LinkDialog.AddressMost);
+        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, _addressMost);
         count.IsVisible = needed > room;
         area.HeightRequest = Math.Min(needed, room);
 

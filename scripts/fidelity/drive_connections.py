@@ -12,6 +12,8 @@ Run by check-connections.sh, never directly. No key or click but the keyboard's 
            question is back, with what changed; it is accepted again, and Stop using this file asks
   web      a web server on 127.0.0.1: http refuses a key, a key is held for https, its tools, another address, and it is removed; no key is ever sent in the clear
   import   the file the chooser gives: nothing is chosen, a key is decided about, two are added, and none is started or contacted
+  sign-in  feature 0043, on the fake, which contacts nobody and opens nothing: the dialog before the browser, Escape, a client id, waiting, elsewhere and back, Cancel
+  sign-out the same page signed in: Sign out
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -938,10 +940,65 @@ def scenario_import():
     check("it runs with the value from the file", wait_for(lambda: says("notes, Running")) and given_to_servers() == [True], given_to_servers())
 
 
+def scenario_sign_in():
+    sign_in, cancel, field = "Sign in: docs", "Cancel signing in to docs", "Client id of docs at accounts.example.com"
+    check("the list says that a sign-in is needed", wait_for(lambda: says("docs, Sign in needed")), names())
+    check("both being contacted is said before the press", says("so both are contacted"), names())
+    press(sign_in, "Sign in")
+    check("the dialog says who gets the access", wait_for(lambda: says("docs.example.com will be able to act as you at accounts.example.com")), names())
+    settles_on("Cancel", "Cancel has the keyboard")
+    check("what is asked for is in it", says("docs.read") and says("docs.write"), names())
+    drawn_whole("the sign-in dialog", buttons=True)
+    xinput.key("Escape")
+    check("Escape ends the sign-in", wait_for(lambda: says("docs, Sign in needed") and not says("will be able to act as you")), names())
+    settles_on(sign_in, "focus is back on Sign in")
+
+    xinput.key("Return")
+    settles_on("Cancel", "it asks again")
+    time.sleep(0.6)  # longer than the dialog refuses a press that was on its way
+    press("Use my own client id", "the client id", limit=3)
+    settles_on(field, "the field has the keyboard")
+    shown, edges = in_view(field)
+    check("the field is in view", shown, edges)
+    xinput.capture(os.path.join(OUT, "client-id.png"))
+    line("made-up-id")
+    drawn_whole("the client id", buttons=True)
+    xinput.key("Return")
+    check("the dialog is back and says that the id is used", wait_for(lambda: says("The client id you entered is used.")), names())
+    time.sleep(0.6)
+    press("Open in browser", "Open in browser", limit=3)
+    check("the list says that the browser is waited for", wait_for(lambda: says("docs, Waiting for your browser")), names())
+    settles_on(cancel, "Cancel of the sign-in has the keyboard")
+    drawn_whole("waiting for the browser", buttons=True)
+
+    other = next((name for name in names() if name.startswith("squirrel-notes, ")), "squirrel-notes")
+    tab_to(other, back=True)
+    xinput.key("Return")
+    check("another connection can be looked at meanwhile", wait_for(lambda: cancel not in names()) and says("docs, Waiting for your browser"), names())
+    docs = next((name for name in names() if name.startswith("docs, ")), "docs")
+    tab_to(docs, back=True)
+    xinput.key("Return")
+    check("and it still waits", wait_for(lambda: cancel in names()), names())
+    press(cancel, "Cancel")
+    check("it is cancelled", wait_for(lambda: says("docs, Sign in needed")), names())
+    settles_on(sign_in, "focus goes to Sign in")
+    xinput.capture(os.path.join(OUT, "cancelled.png"))
+
+
+def scenario_sign_out():
+    check("it says where the user is signed in", wait_for(lambda: says("You are signed in to accounts.example.com since")), names())
+    check("and what to do when the page never said it was done", says("If the page you signed in on never said that it was done, sign out."), names())
+    press("Sign out of docs", "Sign out")
+    check("the sign-in is gone", wait_for(lambda: "Sign in: docs" in names() and not says("You are signed in to")), names())
+    settles_on("Sign in: docs", "focus goes to Sign in")
+    drawn_whole("signed out", buttons=True)
+
+
 Atspi.init()
 tree = []
 try:
-    {"form": scenario_form, "first": scenario_first, "second": scenario_second, "project": scenario_project, "web": scenario_web, "import": scenario_import}[SCENARIO]()
+    {"form": scenario_form, "first": scenario_first, "second": scenario_second, "project": scenario_project, "web": scenario_web, "import": scenario_import,
+     "sign-in": scenario_sign_in, "sign-out": scenario_sign_out}[SCENARIO]()
 finally:
     tree = [entry for entry in entries() if entry["name"]]
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

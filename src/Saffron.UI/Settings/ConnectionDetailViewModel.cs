@@ -43,6 +43,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         AddressField.Changed += OnAddressChanged;
         Form.PropertyChanged += OnFormChanged;
         _addAgent = new ConnectionAddAgentChip(this);
+        SignIn = new ConnectionSignInViewModel(this);
         ShowLists(row);
     }
 
@@ -79,20 +80,21 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     // --- the header
 
-    public StatusMarkKind Mark => ConnectionSentences.MarkOf(Row.State);
+    public StatusMarkKind Mark => ConnectionSentences.MarkOf(Row);
 
     /// <summary>The mark beside the state in the header, where the frame draws a running server's as a tick.</summary>
-    public StatusMarkKind StateMark => Row.State == ConnectionRunState.Running ? StatusMarkKind.Done : Mark;
+    public StatusMarkKind StateMark => IsRunning ? StatusMarkKind.Done : Mark;
 
-    public bool IsRunning => Row.State == ConnectionRunState.Running;
+    public bool IsRunning => Row.State == ConnectionRunState.Running && SignInSentences.StateOf(Row) is null;
 
-    public bool IsFailed => Row.State == ConnectionRunState.Failed;
+    public bool IsFailed => Row.State == ConnectionRunState.Failed && SignInSentences.StateOf(Row) is null;
 
     public string State => ConnectionSentences.StateOf(Row);
 
     /// <summary>Why it is in its state. What needs a value or an answer is said where it is given.</summary>
     public string Reason => Row.State switch
     {
+        ConnectionRunState.Failed when SignInSentences.AsksForSignInCodes.Contains(Row.ProblemCode) && SignInSentences.StateOf(Row) is not null => string.Empty,
         ConnectionRunState.Failed => Row.Problem ?? string.Empty,
         ConnectionRunState.NeedsValue => Row.Values.Any(value => value.State == ConnectionValueState.Unknown) ? ConnectionSentences.NeedsUnlock : IsWeb ? ConnectionSentences.NeedsKeyReason : ConnectionSentences.NeedsValueReason,
         _ => string.Empty,
@@ -952,7 +954,24 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             _page.AskFocus(ConnectionsFocus.StartGone);
         }
 
+        string stateBefore = State;
+        string signInBefore = SignIn.Said;
+        bool changesSignIn = !opened && SignIn.ChangesButtons(row.SignIn);
+        if (changesSignIn)
+        {
+            // Its buttons come and go with its state: the keyboard goes on with what is there after.
+            _page.AskFocus(ConnectionsFocus.SignInChanging);
+        }
+
         Row = row;
+        SignIn.Show();
+        if (changesSignIn)
+        {
+            _page.AskFocus(ConnectionsFocus.SignInChanged);
+        }
+
+        // Last: the dialog it can open has the keyboard then, and gives it back to what has it now.
+        SignIn.Follow();
         if (another && !usersOwn)
         {
             // What was typed was for the command that was there: saving it now would undo a change the user hasn't seen, or give a value to another program.
@@ -986,9 +1005,10 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(CanChange));
         StartCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanStart));
-        if (before.State != row.State && !opened)
+        bool signInSays = SignIn.IsShown && SignIn.Said != signInBefore;
+        if ((State != stateBefore || signInSays) && !opened)
         {
-            _page.Announce($"{Called}: {State}" + (HasReason ? $". {Reason}" : string.Empty));
+            _page.Announce($"{Called}: {State}" + (HasReason ? $". {Reason}" : string.Empty) + (signInSays ? $". {SignIn.Said}" : string.Empty));
         }
     }
 
@@ -1047,6 +1067,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
         ValueEntry?.Clear();
         ValueEntry = null;
+        SignIn.Leave();
         Form.Leave();
         CloseAgentMenu();
     }

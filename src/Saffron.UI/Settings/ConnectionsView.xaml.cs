@@ -45,12 +45,20 @@ public sealed partial class ConnectionsView : ContentView
         }
     }
 
+    // The keyboard was in the connection's sign-in as its buttons were about to change.
+    private bool _wasInSignIn;
+
     // Once the bindings have drawn what the focus goes to.
     private void OnFocusAsked(ConnectionsFocus focus, object? item)
     {
         if (focus == ConnectionsFocus.ValueField)
         {
             DetailView.BringEntry();
+        }
+
+        if (focus == ConnectionsFocus.ClientId)
+        {
+            DetailView.BringClientId();
         }
 
         if (focus is ConnectionsFocus.FormShown or ConnectionsFocus.FormOffer or ConnectionsFocus.FormValue)
@@ -104,6 +112,23 @@ public sealed partial class ConnectionsView : ContentView
         {
             DetailView.LeaveStart();
             return;
+        }
+
+        if (focus == ConnectionsFocus.SignInChanging)
+        {
+            _wasInSignIn = DetailView.IsInSignIn;
+            return;
+        }
+
+        if (focus == ConnectionsFocus.SignInChanged)
+        {
+            if (!_wasInSignIn)
+            {
+                return;
+            }
+
+            _wasInSignIn = false;
+            focus = ConnectionsFocus.SignIn;
         }
 
         if (focus == ConnectionsFocus.ProjectGone)

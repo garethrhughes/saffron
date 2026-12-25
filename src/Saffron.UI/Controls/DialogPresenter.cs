@@ -115,6 +115,46 @@ public sealed record DialogLink(string Address, string Host, string? ReadableHos
     public override string ToString() => nameof(DialogLink);
 }
 
+public enum DialogDetailKind
+{
+    /// <summary>A sentence of Saffron's.</summary>
+    Text,
+
+    /// <summary>One with the warn triangle.</summary>
+    Warning,
+
+    /// <summary>A text from outside, whole, in Geist Mono; with what it is in front when it has a label.</summary>
+    Literal,
+}
+
+/// <summary>One line of what a dialog has to tell before its answer (feature 0043).</summary>
+/// <param name="Words">For a literal the outside's own, else Saffron's.</param>
+/// <param name="Label">What a literal is, in Saffron's words.</param>
+/// <param name="Tag">Beside a literal, in Saffron's words.</param>
+public sealed record DialogDetail(DialogDetailKind Kind, string Words, string? Label = null, string? Tag = null)
+{
+    public static DialogDetail Text(string words) => new(DialogDetailKind.Text, words);
+
+    public static DialogDetail Warning(string words) => new(DialogDetailKind.Warning, words);
+
+    public static DialogDetail Literal(string words, string? tag = null) => new(DialogDetailKind.Literal, words, Tag: tag);
+
+    public static DialogDetail Fact(string label, string words) => new(DialogDetailKind.Literal, words, label);
+
+    /// <summary>The line as a screen reader says it.</summary>
+    internal string Said => Kind != DialogDetailKind.Literal ? Words : $"{(Label is null ? string.Empty : Label + ": ")}{Words}{(Tag is null ? string.Empty : ", " + Tag)}.";
+
+    /// <summary>Its kind alone: a log must never hold a site or what it says.</summary>
+    public override string ToString() => $"{nameof(DialogDetail)} {Kind}";
+}
+
+/// <summary>What a dialog has to tell, in an area of its own under the body, which gets the room there is and scrolls when that isn't enough.</summary>
+/// <param name="MoreBelow">Said under it while not all of it fits.</param>
+public sealed record DialogDetails(IReadOnlyList<DialogDetail> Lines, string MoreBelow)
+{
+    public override string ToString() => nameof(DialogDetails);
+}
+
 /// <summary>The button chosen, and whether the dialog's checkbox was on when it was (false when there is none).</summary>
 /// <param name="Field">What the dialog's field held when a button other than its cancel button was chosen; null otherwise.</param>
 public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Contracts.Common.SecretText? Field = null);
@@ -131,6 +171,7 @@ public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Con
 /// <param name="File">A file's text, read-only: drawn in place of the body, with the first button as a cross in the header.</param>
 /// <param name="TitleMark">Words after the title in the secondary ink, as the file view's "Read-only" (DQ-193).</param>
 /// <param name="Link">A reply's link, drawn between the title and the body.</param>
+/// <param name="Details">Drawn between the warnings and the buttons.</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -145,7 +186,8 @@ public sealed record DialogRequest(
     DialogFile? File = null,
     string? TitleMark = null,
     DialogField? Field = null,
-    DialogLink? Link = null)
+    DialogLink? Link = null,
+    DialogDetails? Details = null)
 {
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
@@ -188,7 +230,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     private bool _focusGoesBack;
 
     /// <summary>
-    /// A scroll key was pressed while a file or a link shows (review of 4c stream D, Major 3): the host moves the file's list, or the address. The keys
+    /// A scroll key was pressed while a file, a link or details show (review of 4c stream D, Major 3): the host moves the file's list, the address or the details. The keys
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
     /// </summary>
     public event Action<ListKey>? ScrollRequested;
@@ -357,7 +399,7 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
         }
 
-        if (request.File is not null || request.Link is not null)
+        if (request.File is not null || request.Link is not null || request.Details is not null)
         {
             foreach ((string key, ListKey move) in ScrollKeys)
             {

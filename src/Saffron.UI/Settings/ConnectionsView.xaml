@@ -123,6 +123,30 @@
                                 </BindableLayout.ItemTemplate>
                             </VerticalStackLayout>
                         </VerticalStackLayout>
+
+                        <!-- What is left of sign-ins (feature 0043, AC-21): the same. -->
+                        <VerticalStackLayout IsVisible="{Binding HasSignInsLeft}" Spacing="{x:Static d:Metrics+Connections.ListGap}" d:DesignId.Id="div:sign-ins left">
+                            <Label Text="{x:Static s:SignInSentences.LeftTitle}" Style="{StaticResource Text.CaptionMedium}"
+                                   Margin="{x:Static d:Metrics+Connections.LeftoversMargin}" TextColor="{DynamicResource Color.TitleInk}"
+                                   SemanticProperties.HeadingLevel="Level2" />
+                            <Label Text="{x:Static s:SignInSentences.LeftText}" Style="{StaticResource Text.CaptionWrap}"
+                                   Margin="{x:Static d:Metrics+Connections.ListInset}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding SignInsLeft}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="s:ConnectionSignInLeftRow">
+                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="{x:Static d:Metrics+Connections.ReasonGap}" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}" Padding="{x:Static d:Metrics+Connections.LeftoverPadding}">
+                                            <Label Text="{Binding Text}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                                                   VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
+                                            <Button Grid.Column="1" Text="{x:Static s:SignInSentences.SignOut}" IsVisible="{Binding CanSignOut}" Style="{StaticResource Control.SmallTextButton}"
+                                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" Command="{Binding SignOutCommand}" VerticalOptions="Center"
+                                                    SemanticProperties.Description="{Binding SignOutName}" />
+                                            <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                                                   TextColor="{DynamicResource Color.TextSecondary}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
                     </VerticalStackLayout>
                 </ScrollView>
                 <Label x:Name="Footer" Grid.Row="1" d:DesignId.Id="p:footer" Text="{x:Static s:ConnectionSentences.Footer}" Style="{StaticResource Text.CaptionLoose}"

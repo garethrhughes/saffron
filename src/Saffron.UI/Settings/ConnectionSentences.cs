@@ -585,7 +585,7 @@ public static class ConnectionSentences
     public static string StateOf(ConnectionRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return StateOf(row.State, row.Web is not null);
+        return SignInSentences.StateOf(row) ?? StateOf(row.State, row.Web is not null);
     }
 
     private static string StateOf(ConnectionRunState state, bool isWeb) => state switch
@@ -600,6 +600,12 @@ public static class ConnectionSentences
     };
 
     /// <summary>The colour's half of the state; the words are the other.</summary>
+    public static StatusMarkKind MarkOf(ConnectionRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return SignInSentences.MarkOf(row) ?? MarkOf(row.State);
+    }
+
     public static StatusMarkKind MarkOf(ConnectionRunState state) => state switch
     {
         ConnectionRunState.NotRunning => StatusMarkKind.Waiting,

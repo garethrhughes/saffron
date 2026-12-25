@@ -67,6 +67,30 @@ public static partial class Fixtures
     /// <summary>Import a config: a row of each kind, out of a folder agents can write in.</summary>
     public const string ConnectionsImport = "connections-import";
 
+    /// <summary>A web server that wants a sign-in, before the user pressed anything (feature 0043).</summary>
+    public const string ConnectionsSignInNeeded = "connections-sign-in-needed";
+
+    /// <summary>The user is in their browser.</summary>
+    public const string ConnectionsSignInWaiting = "connections-sign-in-waiting";
+
+    /// <summary>Signed in, with an older access that may still count.</summary>
+    public const string ConnectionsSignInSignedIn = "connections-sign-in-signed-in";
+
+    /// <summary>The access is no good any more, and something is left of two connections that are gone.</summary>
+    public const string ConnectionsSignInAgain = "connections-sign-in-again";
+
+    /// <summary>The last sign-in ended without one.</summary>
+    public const string ConnectionsSignInEnded = "connections-sign-in-ended";
+
+    /// <summary>What is asked before the browser opens.</summary>
+    public const string ConnectionsSignInDialog = "connections-sign-in-dialog";
+
+    /// <summary>The same for a project's connection, with all it can have to say.</summary>
+    public const string ConnectionsSignInDialogAll = "connections-sign-in-dialog-all";
+
+    /// <summary>The field for the user's own client id.</summary>
+    public const string ConnectionsSignInClientId = "connections-sign-in-client-id";
+
     /// <summary>What the last two of the Add form are given. Both are made up.</summary>
     public const string WebAddress = "https://docs.example.com/mcp";
     public const string TypedKey = "made-up-for-the-fixture";
@@ -147,6 +171,16 @@ public static partial class Fixtures
             }),
             ConnectionsFileProblem => Broken(FakeConnectionSettings.State(NotesServer)),
             ConnectionsWeb => FakeConnectionSettings.State(DocsServer, NotesServer),
+            ConnectionsSignInNeeded => SignsIn("needed"),
+            ConnectionsSignInWaiting => SignsIn("waiting"),
+            ConnectionsSignInSignedIn => FakeConnectionSettings.State(DocsServer with { Values = [], SignIn = SignInRows.All["signed in"] with { MayCountAt = SignInRows.Service } }, NotesServer),
+            ConnectionsSignInAgain => SignsIn("again") with { SignInsLeft = SignInRows.Left },
+            ConnectionsSignInEnded => SignsIn("ended"),
+            ConnectionsSignInDialog => SignsIn("asking"),
+            ConnectionsSignInDialogAll => FakeConnectionSettings.WithProject(
+                FakeConnectionSettings.State(NotesServer),
+                FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: "orchard", rows: SignsInServer("asking all") with { Ref = new ConnectionRef("p1", "orchard-docs") })),
+            ConnectionsSignInClientId => SignsIn("asking for an id"),
             ConnectionsQuestion => Asks(FetchesOrchard),
             ConnectionsQuestionWeb => Asks(WebOrchard),
             ConnectionsQuestionUnclear => Asks(UnclearOrchard),
@@ -167,6 +201,10 @@ public static partial class Fixtures
         world.Connections.LastCommit = (_, digest) => Task.FromResult(new LastCommitAnswer(digest, name == ConnectionsQuestion ? CommittedContent.Same : CommittedContent.Different));
         return world;
     }
+
+    private static ConnectionsState SignsIn(string how) => FakeConnectionSettings.State(SignsInServer(how), NotesServer);
+
+    private static ConnectionRow SignsInServer(string how) => DocsServer with { State = ConnectionRunState.NotRunning, ToolsListed = false, Tools = [], Values = [], SignIn = SignInRows.All[how] };
 
     private static ConnectionsState Asks(ConnectionQuestion question) => FakeConnectionSettings.WithProject(
         FakeConnectionSettings.State(NotesServer),

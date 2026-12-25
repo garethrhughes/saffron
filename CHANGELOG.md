@@ -6,7 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
-- **MCP servers on the web.** Settings, Connections, Add connection takes a server's address and its key, which stays in your keychain. In `connections.yml` it is `url:` and `headers:`. Only https, or this computer with no key; no redirects. A site keeps what agents send it. No browser sign-in yet.
+- **Sign in to web MCP servers in your browser.** Settings, Connections offers Sign in when a server asks for it. You first see who can act as you, and where, and all it asks for. The access stays in your keychain; Sign out deletes it. While you sign in, Saffron listens on this computer only.
+- **MCP servers on the web.** Settings, Connections, Add connection takes a server's address and its key, which stays in your keychain. In `connections.yml` it is `url:` and `headers:`. Only https, or this computer with no key; no redirects. A site keeps what agents send it.
 - **Import a config.** Settings, Connections reads the MCP servers from another tool's JSON settings file you pick. You see each command or address whole and choose; values go to your keychain, and what can be a key is asked about. Nothing is started or contacted, and your file isn't changed.
 - **Replies are drawn as Markdown.** Tables, nested lists, task lists, quotes, headings by level, strikethrough and rules look like what they are. A wide table scrolls sideways in itself. Tab stops at a table: Left and Right scroll it and Ctrl+C copies it.
 - **Open a link in a reply.** Press it, or Tab to it and press Enter: Saffron shows the site and the whole address first, with a warning if the text names another site or the connection isn't encrypted. Open in browser or Copy address; nothing opens by itself. Linux only.

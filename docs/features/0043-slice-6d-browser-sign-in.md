@@ -1,7 +1,7 @@
 # 0043 — Slice 6d: signing in to a web server through the browser
 
 **Date:** 2026-12-25
-**Status:** Planned. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
+**Status:** Built, stream B not yet reviewed. Infosec's review of the design (2026-12-25): REQUIRES CHANGES, 3 High, 9 Medium, 7 Low, all taken into the criteria below; re-checked the same day: APPROVED WITH COMMENTS, C-1 to C-4 and G-1 to G-3 also in.
 **Decision:** [ADR 0083](../decisions/0083-connections.md), points 4 to 6 · **Proposal:** [0004](../proposals/0004-connections.md), section H
 **Privacy:** PIA [0007](../privacy/0007-connections.md), whose review falls due with this part · **Risk:** R-094, R-097
 **Builds on:** feature 0042 (6c: the web transport, the one way out, values tied to a place); spike V6, part (d); the opener of feature 0041
@@ -134,6 +134,28 @@ The engine is built; the page needs only `IConnectionSignIn`, `ConnectionRow.Sig
 | `sign_in_not_kept`, `sign_in_not_saved` | an earlier access stays after the first; look at `State` |
 
 A connection in a file that can't be read has no row, so its reason shows once the file can be read again.
+
+## Stream B, as built
+
+- **Where:** a part "Sign-in" on a web server's page (`ConnectionSignInViewModel`), the words in `SignInSentences`, the dialog in `SignInDialog`. A dialog can now hold details: they are the only part that scrolls, so who gets the access and the buttons stay in view. The scopes come last in it, under how many there are.
+- **The dialog opens by itself** only for the user who pressed Sign in and is still on that page. Otherwise the page has Read and answer. When what is asked changes, the dialog is drawn anew before it can be answered. Its other buttons than Cancel take no press in the first 0.4 seconds.
+- **The client id's field is on the page** and not in the dialog; "Use my own client id" leads there.
+- **AC-21's sentence is worded otherwise:** `MayCountAt` can also be an access that was never kept, so the page says "Saffron has deleted an access here, or didn't keep one. … may still count it; you can withdraw it there."
+- **A project's connection** is told by its reference and not by `ProjectName`, which can be missing: AC-27's sentence is then there without the name.
+- **A Sign out that couldn't be saved** can be pressed again on the connection's page, also after the row asks for a sign-in again.
+
+## Designer questions
+
+Provisional; the words are in `SignInSentences`.
+
+| # | What |
+|---|---|
+| DQ-378 | The states' words in the list and by the name: Sign in needed · Sign in again · Asking how to sign in · Waiting for your answer · Opening your browser · Waiting for your browser · Finishing the sign-in |
+| DQ-379 | The part "Sign-in": where it stands, between the address and the keys; its sentences; Sign in, Read and answer, Cancel, Sign out |
+| DQ-380 | The dialog before the browser: who gets the access first, a warning when the hosts differ; the details in one area that scrolls; "new" beside a scope; Cancel, Use my own client id, Open in browser |
+| DQ-381 | The field for a client id: the service's name over it, the return address with Copy, what Saffron can't take, Use this client id and Back |
+| DQ-382 | What is added to why a sign-in ended |
+| DQ-383 | "Sign-ins nothing uses", under the list, with Sign out while something is kept |
 
 ## For the owner
 

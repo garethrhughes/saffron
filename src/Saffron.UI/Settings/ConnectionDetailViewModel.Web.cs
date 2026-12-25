@@ -20,6 +20,9 @@ public sealed partial class ConnectionDetailViewModel
     /// <summary>The address as typed, and what Saffron reads in it.</summary>
     public ConnectionAddressField AddressField { get; }
 
+    /// <summary>Signing in to it through the browser (feature 0043).</summary>
+    public ConnectionSignInViewModel SignIn { get; }
+
     public bool CanEditAddress => IsWeb && IsUsers;
 
     /// <summary>It is shown whole, and only its file can change it.</summary>

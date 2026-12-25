@@ -24,6 +24,15 @@ public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectC
 
     /// <summary>The system's file picker, for the same.</summary>
     public IFileChooser? FileChooser { get; init; }
+
+    /// <summary>Signs in to web servers; null when the head can't, and the page then says nothing of it.</summary>
+    public IConnectionSignIn? SignIn { get; init; }
+
+    /// <summary>For the return address the user registers with a service; null when the head has none, and it isn't offered.</summary>
+    public IClipboardWriter? Clipboard { get; init; }
+
+    /// <summary>For the user's time zone.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
 /// <summary>Where the page's focus goes after a press took away what had it.</summary>
@@ -104,6 +113,18 @@ public enum ConnectionsFocus
     /// <summary>The row of the project's file that is the item, if the keyboard is on what is about to go: a connection of that project, open or in the list.</summary>
     Replaced,
 
+    /// <summary>The first button of the connection's sign-in.</summary>
+    SignIn,
+
+    /// <summary>The buttons of that part of the page are about to change: whether the keyboard is in it counts now.</summary>
+    SignInChanging,
+
+    /// <summary>They have changed: the first of them, if the keyboard was there.</summary>
+    SignInChanged,
+
+    /// <summary>The field for the user's own client id, there.</summary>
+    ClientId,
+
     /// <summary>Something that stays, if the keyboard is on Start, which is about to go dead.</summary>
     StartGone,
 
@@ -174,6 +195,13 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public ObservableCollection<ConnectionLeftoverRow> Leftovers { get; } = [];
 
     public bool HasLeftovers => Leftovers.Count > 0;
+
+    /// <summary>What is left of sign-ins of connections that are gone, or that couldn't be deleted (feature 0043).</summary>
+    public ObservableCollection<ConnectionSignInLeftRow> SignInsLeft { get; } = [];
+
+    public bool HasSignInsLeft => SignInsLeft.Count > 0;
+
+    internal bool IsSignInLeft(ConnectionRef connection) => _state?.SignInsLeft.Any(left => left.IsKept && left.Connection == connection) == true;
 
     /// <summary>The connection on the page; null when there is none.</summary>
     [ObservableProperty]
@@ -421,6 +449,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasFileProblems));
         OnPropertyChanged(nameof(HasNotices));
         OnPropertyChanged(nameof(HasLeftovers));
+        Listed.Sync(SignInsLeft, _services.SignIn is null ? [] : state.SignInsLeft, (row, left) => row.Left == left, left => new ConnectionSignInLeftRow(left, SignOutLeftAsync));
+        OnPropertyChanged(nameof(HasSignInsLeft));
 
         // A file with a mistake may list nothing for a moment: what was typed waits for it to be right again, and so does what was open.
         bool lists = users.Problems.Count == 0;
@@ -721,6 +751,32 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             OnPropertyChanged(nameof(HasLeftovers));
             AskFocus(ConnectionsFocus.Leftover, Leftovers.Count == 0 ? null : Leftovers[Math.Clamp(at, 0, Leftovers.Count - 1)], seen);
         }), seen);
+    }
+
+    private Task SignOutLeftAsync(ConnectionSignInLeftRow row)
+    {
+        int at = SignInsLeft.IndexOf(row);
+        SeenConnection seen = See(row.Left.Connection);
+        return SignOutAsync(seen, () => AskFocus(ConnectionsFocus.Leftover, SignInsLeft.Skip(Math.Max(at, 0)).Concat(SignInsLeft).FirstOrDefault(left => left.CanSignOut && !ReferenceEquals(left, row)), seen));
+    }
+
+    /// <summary>Has the access deleted here. That it wasn't is said with what follows from it: the state can't say that of a run that isn't there yet.</summary>
+    /// <param name="done">Run when it was.</param>
+    internal Task SignOutAsync(SeenConnection seen, Action? done = null)
+    {
+        if (_services.SignIn is not { } signIn || seen.Connection is not { } connection)
+        {
+            return Task.CompletedTask;
+        }
+
+        return ChangeAsync(seen, (_, _) => signIn.SignOutAsync(connection, CancellationToken.None), change =>
+        {
+            SayOf(change, connection, change.Outcome == ConnectionChangeOutcome.NotSaved ? SignInSentences.NotSignedOut : string.Empty);
+            if (change.IsDone)
+            {
+                done?.Invoke();
+            }
+        }, quiet: true);
     }
 
     /// <summary>The question before a value is deleted, wherever it is listed.</summary>
