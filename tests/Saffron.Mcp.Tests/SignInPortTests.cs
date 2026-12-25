@@ -39,6 +39,9 @@ public sealed class SignInPortTests : IAsyncDisposable
         return client.GetStream();
     }
 
+    /// <summary>By the socket itself: another program can have been given the number since, and would answer.</summary>
+    private void ShouldBeClosed() => Should.Throw<ObjectDisposedException>(() => _port.Listening.LocalEndPoint);
+
     /// <summary>All that is answered until the port closes the connection.</summary>
     private static async Task<string> RestAsync(NetworkStream stream)
     {
@@ -74,7 +77,7 @@ public sealed class SignInPortTests : IAsyncDisposable
 
         (await waiting).Code?.Reveal().ShouldBe("c");
         page.ShouldStartWith("HTTP/1.1 200 OK\r\n");
-        await Should.ThrowAsync<SocketException>(ConnectAsync);
+        ShouldBeClosed();
     }
 
     /// <summary>AC-13.</summary>
@@ -186,7 +189,7 @@ public sealed class SignInPortTests : IAsyncDisposable
 
         await Should.ThrowAsync<OperationCanceledException>(() => waiting);
         (await RestAsync(stream)).ShouldBeEmpty();
-        await Should.ThrowAsync<SocketException>(ConnectAsync);
+        ShouldBeClosed();
     }
 
     [Fact]

@@ -551,14 +551,19 @@ internal sealed partial class SignInAttempts(SignInParts parts)
         WebAddress service = SignInRules.ReadIssuer(found.Service.Issuer)!;
         KeptSignIn? kept = parts.Kept.StandingOf(attempt.Connection).Kept;
         SignInClientId? own = ClientOf(attempt, found);
+
+        // Several services can share a host, so the whole address counts; one that is only written in another way is the same.
+        WebAddress? last = SignInRules.ReadIssuer(kept?.LastIssuer) is WebAddress before && before.Text != service.Text ? before : null;
         return new ConnectionSignInQuestion(
             attempt.Id, Shown(found.Server), Shown(service), [.. attempt.Scopes.Select(scope => new ConnectionSignInScope(HiddenCharacters.Replace(scope), !attempt.Granted.Contains(scope, StringComparer.Ordinal)))])
         {
-            Page = found.Service.Page.Host == service.Host ? null : Shown(found.Service.Page),
-            HostsDiffer = found.Server.Host != service.Host || found.Server.Host != found.Service.Page.Host,
+            ServiceAddress = service.Text,
+            Page = SignInRules.IsOnSameSite(found.Service.Page, service) ? null : Shown(found.Service.Page),
+            HostsDiffer = !SignInRules.IsOnSameSite(service, found.Server) || !SignInRules.IsOnSameSite(found.Service.Page, found.Server),
             Lasts = attempt.Scopes.Contains(SignInRules.OfflineAccess, StringComparer.Ordinal),
             ForAllOf = found.IsForMore ? SignInRules.ReadAddress(found.Resource)?.Text : null,
-            LastService = kept?.LastIssuer is string last && last != found.Service.Issuer ? Shown(last) : null,
+            LastService = last is null ? null : Shown(last),
+            LastServiceAddress = last?.Text,
             ProjectName = attempt.Connection.ProjectId is string project && parts.ProjectName(project) is string name ? HiddenCharacters.Replace(name) : null,
             ToolsOnAllow = now.Tools.Count(tool => tool.Value == ConnectionSwitch.Allow),
             Agents = now.Agents.Count + now.ProjectAgents.Count,

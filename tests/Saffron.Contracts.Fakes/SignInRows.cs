@@ -12,6 +12,7 @@ public static class SignInRows
     /// <summary>The dialog of the usual case.</summary>
     public static readonly ConnectionSignInQuestion Question = new("q1", Server, Service, [new ConnectionSignInScope("docs.read", IsNew: true), new ConnectionSignInScope("docs.write", IsNew: true)])
     {
+        ServiceAddress = "https://accounts.example.com/",
         HostsDiffer = true,
         ToolsOnAllow = 1,
         Agents = 1,
@@ -21,15 +22,26 @@ public static class SignInRows
     public static readonly ConnectionSignInQuestion LongQuestion = new("q2", new ConnectionSite("xn--orchrd-3ve.example.com:8443") { ReadableHost = "orch\u0430rd.example.com:8443" }, Service,
         [new ConnectionSignInScope("docs.read", IsNew: false), new ConnectionSignInScope("everything\ufffd", IsNew: true)])
     {
+        ServiceAddress = "https://accounts.example.com/orchard",
         Page = new ConnectionSite("login.example.net"),
         HostsDiffer = true,
         Lasts = true,
         ForAllOf = "https://xn--orchrd-3ve.example.com:8443/",
         LastService = new ConnectionSite("old.example.com"),
+        LastServiceAddress = "https://old.example.com/",
         ProjectName = "orchard",
         ToolsOnAllow = 3,
         Agents = 2,
         ClientId = ConnectionClientIdUse.ForAnother,
+    };
+
+    /// <summary>The last sign-in was at another service of the same host.</summary>
+    public static readonly ConnectionSignInQuestion SameHostQuestion = Question with
+    {
+        Id = "q4",
+        ServiceAddress = "https://accounts.example.com/orchard",
+        LastService = Service,
+        LastServiceAddress = "https://accounts.example.com/birch",
     };
 
     /// <summary>The service takes no app by itself, so the user has to give an id first.</summary>
@@ -54,6 +66,7 @@ public static class SignInRows
         ["reading"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Reading, null) },
         ["asking"] = Asking(Question),
         ["asking all"] = Asking(LongQuestion),
+        ["asking, another at the same host"] = Asking(SameHostQuestion),
         ["asking for an id"] = Asking(ClientIdQuestion),
         ["opening"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Opening, Question) },
         ["waiting"] = Needed with { Attempt = new ConnectionSignInAttempt(ConnectionSignInStep.Waiting, Question) },
