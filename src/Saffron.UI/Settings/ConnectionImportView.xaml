@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Import a config (feature 0042, AC-24 to AC-32): the servers in the file the user picked. The frame has only its button; the list is provisional (DQ-377). Every text of
+     the file is a label of its own with its place in front, and what can have a key in it is a mark until the user presses to see it. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:k="clr-namespace:Saffron.Contracts.Connections;assembly=Saffron.Contracts"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionImportView"
+             x:DataType="s:ConnectionImportViewModel">
+    <ContentView.Resources>
+        <Style x:Key="Said" TargetType="Label" BasedOn="{StaticResource Text.BodyWrap}">
+            <Setter Property="LineBreakMode" Value="CharacterWrap" />
+            <Setter Property="TextType" Value="Text" />
+            <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+        </Style>
+        <Style x:Key="Small" TargetType="Label" BasedOn="{StaticResource Text.CaptionWrap}">
+            <Setter Property="LineBreakMode" Value="CharacterWrap" />
+            <Setter Property="TextType" Value="Text" />
+            <Setter Property="TextColor" Value="{DynamicResource Color.TitleInk}" />
+        </Style>
+        <DataTemplate x:Key="HeadingLine" x:DataType="s:QuestionLine">
+            <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level4" />
+        </DataTemplate>
+        <DataTemplate x:Key="WordLine" x:DataType="s:QuestionLine">
+            <s:QuestionWordView />
+        </DataTemplate>
+        <!-- A text with a part hidden: each piece on a line of its own, and what is hidden in a box with a button, which no text of the file can look like (AC-36). -->
+        <DataTemplate x:Key="MarkedLine" x:DataType="s:QuestionLine">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.WordGap}">
+                <Label Text="{Binding Label}" WidthRequest="{x:Static d:Metrics+Connections.WordLabelWidth}" Style="{StaticResource Text.Caption}" VerticalOptions="Start" TextColor="{DynamicResource Color.TextSecondary}" />
+                <c:WholePixelColumn Grid.Column="1" Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding Parts}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="s:ImportLinePart">
+                            <Grid>
+                                <Label Text="{Binding Text}" IsVisible="{Binding IsText}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Grid IsVisible="{Binding IsMark}">
+                                    <s:ImportMarkView BindingContext="{Binding Mark}" />
+                                </Grid>
+                            </Grid>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </c:WholePixelColumn>
+                <Label Grid.Column="2" Text="{Binding Tag}" IsVisible="{Binding HasTag}" Style="{StaticResource Text.CaptionMedium}" VerticalOptions="Start" TextColor="{DynamicResource Color.TitleInk}" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="WarningLine" x:DataType="s:QuestionLine">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                <Label Grid.Column="1" Text="{Binding Text}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+            </Grid>
+        </DataTemplate>
+        <DataTemplate x:Key="NoteLine" x:DataType="s:QuestionLine">
+            <Label Text="{Binding Text}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
+        </DataTemplate>
+        <s:QuestionLineTemplates x:Key="Lines" Name="{StaticResource HeadingLine}" Heading="{StaticResource HeadingLine}" Word="{StaticResource WordLine}" Marked="{StaticResource MarkedLine}" Warning="{StaticResource WarningLine}" Note="{StaticResource NoteLine}" />
+    </ContentView.Resources>
+
+    <c:FormScroll x:Name="Page">
+        <c:WholePixelColumn x:Name="Column" d:DesignId.Id="section:import" BackgroundColor="{DynamicResource Color.Surface}" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+            <!-- It takes the keyboard when the list opens: Enter once more chooses nothing, and the page stays at its top. -->
+            <Border x:Name="Intro" d:DesignId.Id="div:import intro" StrokeThickness="0" Padding="0" c:KeyboardStop.IsRead="True" AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding IntroName}">
+                <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                    <Label d:DesignId.Id="h2:import" Text="{Binding Title}" Style="{StaticResource Text.StageTitleWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                           TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level2" />
+
+                    <!-- Before all else that is said (AC-25). -->
+                    <Grid d:DesignId.Id="div:agents could have" IsVisible="{Binding AgentsCanWrite}" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                        <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                        <Label Grid.Column="1" Text="{x:Static s:ConnectionSentences.ImportByAgents}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                    </Grid>
+                    <Label Text="{x:Static s:ConnectionSentences.ImportText}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                    <Label Text="{x:Static s:ConnectionSentences.ImportRisk}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                    <Label Text="{x:Static k:ConnectionWords.ImportReach}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                    <Label Text="{x:Static s:ConnectionSentences.ImportKeys}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                </c:WholePixelColumn>
+            </Border>
+
+            <c:WholePixelColumn x:Name="ServerRows" Spacing="{x:Static d:Metrics+Connections.DetailGap}" BindableLayout.ItemsSource="{Binding Rows}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="s:ConnectionImportRow">
+                        <c:WholePixelColumn d:DesignId.Id="{Binding DesignId}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                            <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
+                            <Label Text="{Binding Name}" Style="{StaticResource Text.ProposedName}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                                   TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
+                            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.QuestionLineGap}" BindableLayout.ItemsSource="{Binding Lines}" BindableLayout.ItemTemplateSelector="{StaticResource Lines}" />
+                            <c:WholePixelColumn IsVisible="{Binding HasMore}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                                <Label Text="{x:Static s:ConnectionSentences.RestText}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                                <Button Text="{x:Static s:ConnectionSentences.ShowRest}" Command="{Binding ShowRestCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding RestName}" />
+                            </c:WholePixelColumn>
+
+                            <!-- One command that only reaches a web server: both forms are there, and the command stands unless the user says otherwise (AC-29). -->
+                            <c:WholePixelColumn IsVisible="{Binding HasTwoForms}" Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+                                <Label Text="{x:Static s:ConnectionSentences.TwoFormsText}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                                <Border HorizontalOptions="Start" StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.SwitchGroupPadding}" BackgroundColor="{DynamicResource Color.SurfaceRaised}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.SwitchRadius}" />
+                                    </Border.StrokeShape>
+                                    <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.SwitchGap}">
+                                        <c:ContentButton Variant="Segment" Command="{Binding UseCommandCommand}" SemanticProperties.Description="{Binding CommandFormName}">
+                                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.TransportPadding}">
+                                                <Border.StrokeShape>
+                                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.SwitchButtonRadius}" />
+                                                </Border.StrokeShape>
+                                                <Border.Triggers>
+                                                    <DataTrigger TargetType="Border" Binding="{Binding IsAsCommand}" Value="True">
+                                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                                    </DataTrigger>
+                                                </Border.Triggers>
+                                                <Label Text="{x:Static s:ConnectionSentences.AsCommand}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                            </Border>
+                                        </c:ContentButton>
+                                        <c:ContentButton Variant="Segment" Command="{Binding UseWebServerCommand}" SemanticProperties.Description="{Binding WebFormName}">
+                                            <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.TransportPadding}">
+                                                <Border.StrokeShape>
+                                                    <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.SwitchButtonRadius}" />
+                                                </Border.StrokeShape>
+                                                <Border.Triggers>
+                                                    <DataTrigger TargetType="Border" Binding="{Binding IsAsWebServer}" Value="True">
+                                                        <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+                                                    </DataTrigger>
+                                                </Border.Triggers>
+                                                <Label Text="{x:Static s:ConnectionSentences.AsWebServer}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                            </Border>
+                                        </c:ContentButton>
+                                    </HorizontalStackLayout>
+                                </Border>
+                            </c:WholePixelColumn>
+
+                            <!-- What can have a key in it: the keychain first, where it can go there; then the whole server as it is (AC-28). -->
+                            <c:WholePixelColumn IsVisible="{Binding HasMarks}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                                <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}" BindableLayout.ItemsSource="{Binding Marks}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="s:ConnectionImportMark">
+                                            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+                                                <Label Text="{Binding Text}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                                                <c:ContentButton Variant="FileRow" IsVisible="{Binding CanMove}" Command="{Binding MoveCommand}" SemanticProperties.Description="{Binding MoveName}" SemanticProperties.Hint="{Binding Note}">
+                                                    <c:CheckFace Text="{x:Static s:ConnectionSentences.KeepInKeychain}" Detail="{Binding Note}" IsOn="{Binding IsMoved}" />
+                                                </c:ContentButton>
+                                            </c:WholePixelColumn>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </c:WholePixelColumn>
+                                <c:ContentButton Variant="FileRow" IsVisible="{Binding OffersAsItIs}" Command="{Binding AsItIsCommand}" SemanticProperties.Description="{Binding AsItIsName}" SemanticProperties.Hint="{Binding AsItIsText}">
+                                    <c:CheckFace Text="{x:Static s:ConnectionSentences.AddAsItIs}" Detail="{Binding AsItIsText}" IsOn="{Binding IsAsItIs}" />
+                                </c:ContentButton>
+                            </c:WholePixelColumn>
+
+                            <!-- A stop, as it has no tick: the keyboard gets to why (AC-33). -->
+                            <Border IsVisible="{Binding IsRefused}" StrokeThickness="0" Padding="0" c:KeyboardStop.IsRead="True" AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding RefusedName}">
+                                <Label Text="{Binding Refused}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                            </Border>
+                            <c:WholePixelColumn IsVisible="{Binding IsUsable}" Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+                                <Label Text="{x:Static s:ConnectionSentences.IdHere}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
+                                    <Entry Text="{Binding Id, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
+                                           SemanticProperties.Description="{Binding IdFieldName}" />
+                                </Grid>
+                                <c:ContentButton Variant="FileRow" IsEnabled="{Binding CanChoose}" Command="{Binding ChooseCommand}" SemanticProperties.Description="{Binding ChooseName}">
+                                    <c:CheckFace Text="{x:Static s:ConnectionSentences.AddThisOne}" IsOn="{Binding IsChosen}" />
+                                </c:ContentButton>
+                            </c:WholePixelColumn>
+                            <Label Text="{Binding Problem}" IsVisible="{Binding HasProblem}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.Danger}" />
+                        </c:WholePixelColumn>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </c:WholePixelColumn>
+
+            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                <Button x:Name="MoreButton" Text="{Binding MoreText}" IsVisible="{Binding HasMore}" Command="{Binding ShowMoreCommand}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoreText}" />
+                <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderColor}" />
+                <Label d:DesignId.Id="p:chosen" Text="{Binding ChosenText}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                <Label d:DesignId.Id="p:room for" Text="{Binding Room}" Style="{StaticResource Small}" StyleClass="no-hyphens" />
+                <Label d:DesignId.Id="p:room" Text="{Binding RoomText}" IsVisible="{Binding HasTooMany}" Style="{StaticResource Said}" StyleClass="no-hyphens" />
+                <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
+                    <Button d:DesignId.Id="button:Add chosen" Text="{Binding AddText}" Command="{Binding AddCommand}" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}" SemanticProperties.Description="{Binding AddText}" />
+                    <Button x:Name="CancelButton" Text="{x:Static s:ConnectionSentences.Cancel}" Command="{Binding CancelCommand}" Style="{StaticResource Control.TextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CancelImportName}" />
+                </HorizontalStackLayout>
+            </c:WholePixelColumn>
+        </c:WholePixelColumn>
+    </c:FormScroll>
+</ContentView>

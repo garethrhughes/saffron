@@ -42,7 +42,14 @@ public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirec
     /// new file, made beside it for the user alone, takes its place. What another program writes between that look and the step itself is
     /// lost. Never throws but for <paramref name="cancellationToken"/>, and writes nothing unless the outcome is done.
     /// </summary>
-    public async Task<ConnectionsEdit> ChangeAsync(string version, string id, ConnectionDefinition? meant, CancellationToken cancellationToken)
+    public Task<ConnectionsEdit> ChangeAsync(string version, string id, ConnectionDefinition? meant, CancellationToken cancellationToken) =>
+        EditAsync(version, text => ConnectionsFileEdit.Change(yaml, text, id, meant), cancellationToken);
+
+    /// <summary>Adds connections that aren't there, in one write, as <see cref="ChangeAsync"/> changes one: all of them or none.</summary>
+    public Task<ConnectionsEdit> AddAsync(string version, IReadOnlyList<ConnectionDefinition> added, CancellationToken cancellationToken) =>
+        EditAsync(version, text => ConnectionsFileEdit.Add(yaml, text, added).Edit, cancellationToken);
+
+    private async Task<ConnectionsEdit> EditAsync(string version, Func<string, ConnectionsEdit> change, CancellationToken cancellationToken)
     {
         if (_folder is null)
         {
@@ -58,7 +65,7 @@ public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirec
                 return refused;
             }
 
-            ConnectionsEdit edit = ConnectionsFileEdit.Change(yaml, text, id, meant);
+            ConnectionsEdit edit = change(text);
             return edit.Text is null ? edit
                 : string.Equals(edit.Text, text, StringComparison.Ordinal) ? edit with { Version = version }
                 : await WriteAsync(_folder, version, edit, cancellationToken).ConfigureAwait(false);
@@ -78,6 +85,13 @@ public sealed partial class ConnectionsStore(IYamlReader yaml, string? homeDirec
     {
         (ConnectionsRead read, string text) = await ReadTextAsync(cancellationToken).ConfigureAwait(false);
         return NotAsShown(read, version) ?? ConnectionsFileEdit.Change(yaml, text, id, meant);
+    }
+
+    /// <summary>What <see cref="AddAsync"/> would answer but for the writing, with nothing written, and which of <paramref name="added"/> stops it, when it is one.</summary>
+    public async Task<(ConnectionsEdit Edit, int? Stopped)> TryAddAsync(string version, IReadOnlyList<ConnectionDefinition> added, CancellationToken cancellationToken)
+    {
+        (ConnectionsRead read, string text) = await ReadTextAsync(cancellationToken).ConfigureAwait(false);
+        return NotAsShown(read, version) is ConnectionsEdit refused ? (refused, null) : ConnectionsFileEdit.Add(yaml, text, added);
     }
 
     private static ConnectionsEdit NotWritten() => new(null, ConnectionChangeOutcome.NotWritten, NotWrittenReason);

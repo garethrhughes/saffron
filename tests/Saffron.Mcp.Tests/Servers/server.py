@@ -119,7 +119,7 @@ def call(number, name, given):
             result(number, **more(state=True, requests=False))
     elif name == "answers":
         for one in given["results"]:
-            send({"id": number, "result": one})
+            send({"id": number, **(one if "error" in one else {"result": one})})
     elif name == "never":
         signal("reached")
     elif name == "hold":

@@ -15,6 +15,12 @@ namespace Saffron.Mcp;
 /// <param name="environment">What a server's environment is made of (<see cref="ConnectionEnvironment.Capture"/>).</param>
 public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyDictionary<string, string> environment) : IConnectionServers
 {
+    private readonly WebPlumbing _plumbing = WebPlumbing.OfSystem;
+
+    /// <summary>For tests, whose web servers have names and certificates of the test's own.</summary>
+    internal McpConnectionServers(ConnectionHost host, IReadOnlyDictionary<string, string> environment, WebPlumbing plumbing)
+        : this(host, environment) => _plumbing = plumbing;
+
     public bool CanRun => true;
 
     public string? WhereIs(string command)
@@ -315,7 +321,7 @@ public sealed partial class McpConnectionServers(ConnectionHost host, IReadOnlyD
 
                     if (!_runs.TryGetValue(connection, out ServerRun? run) || run.Ended.IsCompleted)
                     {
-                        run = new ServerRun(definition, NumberOf(connection), environment, host, _logger, prompt, LastLookAsync, Tell);
+                        run = new ServerRun(definition, NumberOf(connection), definition.Web is ConnectionWeb web ? new WebSide(definition, web, _plumbing, host) : new ProcessSide(definition, environment, host), host, _logger, prompt, LastLookAsync, Tell);
                         _runs[connection] = _last[connection] = run;
                         _ = ForgetWhenEndedAsync(connection, run);
                         Tell();

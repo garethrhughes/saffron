@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- A web server's address and what Saffron reads in it (feature 0042, AC-17, AC-21), in the Add form and on a connection's page. Provisional: no frame has it (DQ-373). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionAddressView"
+             x:DataType="s:ConnectionAddressField">
+    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+        <Label Text="{x:Static s:ConnectionSentences.AddressLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+        <Grid d:DesignId.Id="input:address" HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
+            <Entry x:Name="AddressBox" Text="{Binding Text, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                   IsEnabled="{Binding Page.CanChange}" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
+                   ReturnCommand="{Binding SubmitCommand}" SemanticProperties.Description="{Binding FieldName}" />
+        </Grid>
+        <Label d:DesignId.Id="p:address refused" Text="{Binding Refused}" IsVisible="{Binding IsRefused}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+               TextColor="{DynamicResource Color.Danger}" />
+        <VerticalStackLayout IsVisible="{Binding HasStoredAs}" Spacing="{x:Static d:Metrics+Connections.ToolTextGap}">
+            <Label Text="{x:Static s:ConnectionSentences.AddressUsed}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+            <Label d:DesignId.Id="p:address used" Text="{Binding StoredAs}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+        </VerticalStackLayout>
+        <Label d:DesignId.Id="p:reads as" Text="{Binding ReadsAs}" IsVisible="{Binding HasReadsAs}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+               TextColor="{DynamicResource Color.TitleInk}" />
+        <Label d:DesignId.Id="p:this computer" Text="{x:Static s:ConnectionSentences.OnThisComputer}" IsVisible="{Binding IsThisComputer}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+        <Label Text="{x:Static s:ConnectionSentences.NoKeyOverHttp}" IsVisible="{Binding IsHttp}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+        <Label Text="{Binding Hint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+    </VerticalStackLayout>
+</ContentView>

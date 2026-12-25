@@ -563,7 +563,7 @@ All of the slice as built, in one list; those of issue #86 are in [its section](
 | DQ-325 | The agents' list and where each comes from |
 | DQ-326 | Kept values nothing uses; a keychain that is locked or not there |
 | DQ-327 | A change that wasn't made, as the file had changed or the thing was gone |
-| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. |
+| DQ-328 | A question: the frame draws a Services group, Import a config and a choice of http. None works yet, so none is drawn. Is the page right without them until 6c, 6d and slice 10? The subtitle says only "MCP servers your agents can reach"; the frame's words, "Services and MCP servers", come back with the services. Since feature 0042 the last two are drawn. |
 | DQ-329 | Under the arguments of a connection that is there: where a key goes |
 | DQ-330 | "notes: …" before what is said of a connection that isn't the open one |
 | DQ-331 | A project's file that waits: its row, where it came from, the last commit, what an accepted program can reach (`ConnectionWords.ProgramReach`), Accept and Not now, and the name in Geist Mono |

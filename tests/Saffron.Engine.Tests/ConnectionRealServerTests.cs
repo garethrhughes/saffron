@@ -26,6 +26,7 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
 
     private readonly EngineFixture _fixture = new();
     private readonly string _signals;
+    private WebFront? _front;
 
     public ConnectionRealServerTests()
     {
@@ -35,13 +36,23 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         _signals = Directory.CreateDirectory(Path.Combine(_fixture.Root, "signals")).FullName;
     }
 
-    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _fixture.DisposeAsync();
+        if (_front is not null)
+        {
+            await _front.DisposeAsync();
+        }
+    }
 
-    [Fact]
-    public async Task A_servers_tools_are_offered_in_the_turn_and_a_call_is_made_and_answered()
+    /// <summary>Feature 0042, AC-14: the same server, as a program of Saffron's and behind an address.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_servers_tools_are_offered_in_the_turn_and_a_call_is_made_and_answered(bool web)
     {
         await File.WriteAllTextAsync(Path.Combine(_signals, "said"), "Reads " + Mark, TestContext.Current.CancellationToken);
-        Connection();
+        Connection(web);
         await File.AppendAllTextAsync(ConnectionsPath, "    tools:\n      echo: allow\n", TestContext.Current.CancellationToken);
         List<CommandReply> replies = [];
         _fixture.Provider.Enqueue(new FakeTurn().Session().CallConnection("c1", "notes__echo", """{"text":"hello"}""", replies).Emit(new TurnCompleted()));
@@ -61,6 +72,34 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         sent.Count(method => method == "tools/call").ShouldBe(1);
         _fixture.Column("SELECT payload_json FROM event").ShouldNotContain(payload => payload.Contains(Mark, StringComparison.Ordinal));
         EngineFixture.FilesContaining(_fixture.LogDirectory, Mark).ShouldBeEmpty();
+    }
+
+    /// <summary>AC-14: the gates before a call stand for both kinds: a tool that asks is sent nothing before the user's answer, nor after a no, and one that is off never.</summary>
+    [Theory]
+    [InlineData(false, ApprovalAnswer.AllowOnce)]
+    [InlineData(true, ApprovalAnswer.AllowOnce)]
+    [InlineData(false, ApprovalAnswer.Deny)]
+    [InlineData(true, ApprovalAnswer.Deny)]
+    public async Task A_tool_that_asks_is_sent_nothing_before_a_yes(bool web, ApprovalAnswer answer)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The servers are for Linux.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        Connection(web);
+        await File.AppendAllTextAsync(ConnectionsPath, "    tools:\n      facts: \"off\"\n", token);
+        List<CommandReply> replies = [];
+        _fixture.Provider.Enqueue(new FakeTurn().Session().CallConnection("c1", "notes__echo", """{"text":"hello"}""", replies).Emit(new TurnCompleted()));
+        await _fixture.StartAsync();
+        await using ThreadView view = _fixture.Observe(await _fixture.StartThreadAsync());
+
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        Methods().ShouldNotContain("tools/call");
+        (await _fixture.Engine.Threads.AnswerAsync(view.Header!.Id, view.Approval!.RequestSeq, answer, null, token)).ShouldBe(AnswerResult.Accepted);
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        bool yes = answer == ApprovalAnswer.AllowOnce;
+        replies.ShouldHaveSingleItem().Allowed.ShouldBe(yes);
+        Methods().Count(method => method == "tools/call").ShouldBe(yes ? 1 : 0);
+        _fixture.Provider.Requests.ShouldHaveSingleItem().ConnectionTools.ShouldNotContain(tool => tool.Name == "notes__facts");
     }
 
     /// <summary>
@@ -202,6 +241,18 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         File.Exists(Path.Combine(_signals, "seen")).ShouldBeFalse();
         string payload = _fixture.Column("SELECT payload_json FROM event WHERE kind = 'connection_left_out'").ShouldHaveSingleItem()!;
         payload.ShouldBe($$"""{"connection":"notes","code":"{{code}}"}""");
+    }
+
+    private void Connection(bool web)
+    {
+        if (!web)
+        {
+            Connection();
+            return;
+        }
+
+        _front = new WebFront("/usr/bin/python3", ["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals]);
+        WorkflowFiles.Write(ConnectionsPath, $"connections:\n  notes:\n    url: {_front.Address}\n    agents: [assistant]\n");
     }
 
     private void Connection(params string[] words) => ConnectionWith(["-I", Path.Combine(AppContext.BaseDirectory, "Servers", "server.py"), _signals, .. words]);

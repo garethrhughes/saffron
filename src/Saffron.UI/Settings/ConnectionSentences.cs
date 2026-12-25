@@ -16,7 +16,7 @@ public static class ConnectionSentences
     public const string AddConnection = "Add connection";
 
     /// <summary>The frame's footer, with the user's file named as it is shown.</summary>
-    public const string Footer = "Saved in ~/.saffron/connections.yml without secrets. Tokens stay in the system keychain. Other tools' MCP settings are not read.";
+    public const string Footer = "Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file. Other tools' MCP settings are read only on import.";
     public const string Servers = "MCP servers";
 
     // DQ-316: a connection's state, in words.
@@ -34,7 +34,7 @@ public static class ConnectionSentences
     public const string CouldNotRead = "Couldn't read your connections.";
     public const string ReadAgainName = "Try again: your connections";
     public const string NoneTitle = "No connections yet";
-    public const string NoneText = "Add a local MCP server. Saffron starts it so that you can see its tools, and no agent can use it until you say so.";
+    public const string NoneText = "Add an MCP server: a program on this computer or a server on the web. Saffron starts it or connects to it so that you can see its tools, and no agent can use it until you say so.";
     public const string WaitingTitle = "A project's file needs your answer";
     public const string WaitingText = "Choose it in the list to see what it asks for.";
     public const string UnusableTitle = "A project's file can't be used";
@@ -191,6 +191,7 @@ public static class ConnectionSentences
     /// <summary>The frame's.</summary>
     public const string ValueKept = "value kept in your system keychain";
     public const string ValueMissing = "no value yet";
+    public const string ValueForAnotherPlace = "kept, but entered for another server; enter it again";
     public const string ValueForAnother = "kept, but entered for another command";
     public const string ValueUnknown = "the keychain can't be asked now";
     public const string Replace = "Replace";
@@ -207,6 +208,170 @@ public static class ConnectionSentences
     public const string ValueCleared = "For your safety the field was emptied: enter the value again.";
     public const string DeleteValueTitle = "Delete this value?";
     public const string DeleteValueBody = " is deleted from your keychain. A server that has it ends at once, with any call that runs in it.";
+
+    // DQ-372: a web server's state, and its buttons (feature 0042, AC-22).
+    public const string Connected = "Connected";
+    public const string NotConnected = "Not connected";
+    public const string Connecting = "Connecting";
+    public const string NeedsKey = "Needs a key";
+    public const string NeedsKeyReason = "It can connect once each key below is there and you have said it may be sent there.";
+    public const string Connect = "Connect";
+    public const string Reconnect = "Reconnect";
+    public const string ReconnectBody = " has a call running. Reconnecting cuts it off, and it may have taken effect already.";
+    public const string ReconnectAnyway = "Cut off and reconnect";
+    public const string RemoveWebBody = " goes out of your connections file. Saffron's connection to it ends, and its keys are deleted from your keychain. This can't be undone.";
+    public const string ToolsNotListedYet = "The tools are listed once it has connected.";
+
+    // DQ-375: one in the Add form.
+    public const string AddWebText = "Saffron connects to this server now, so that its tools can be listed. No agent has it until you pick one. The site sees your IP address and when Saffron connects.";
+    public const string AddAndConnect = "Add and connect";
+    public const string TransportLabel = "Transport";
+    public const string Stdio = "stdio";
+    public const string Http = "http";
+    public const string StdioName = "stdio, a program on this computer";
+    public const string HttpName = "http, a server on the web";
+    public const string Selected = ", selected";
+    public const string AddressForm = "It begins with https://, or with http:// on this computer. Put no key in it: it is saved as plain text, and Saffron doesn't recognise a key in its path.";
+    public const string AddressFieldName = "Address of the connection";
+
+    // DQ-373: its address.
+    public const string AddressLabel = "Address";
+    public const string AddressMissing = "Enter an address first.";
+    public const string AddressHere = "Put no key in it: the address is saved as plain text, and Saffron doesn't recognise a key in its path. A key goes under Keys.";
+    public const string AddressChangeText = "It counts as another server then: Saffron's connection to it ends, and each tool on Allow asks once before that counts again. Its keys aren't sent there: at the same site they wait until you say so, and anywhere else you enter them again.";
+
+    /// <summary>By the user's own change of address: a key is entered for the one that was beside the field.</summary>
+    public const string KeyEntryClosed = "The address has changed, so the key you were entering wasn't saved. Enter it again if it is for the new address.";
+
+    public const string AddressReplaced = "The address was changed in the file. This is how it is now.";
+    public const string AddressUsed = "Saffron uses it in this form:";
+    public const string OnThisComputer = "This address is on this computer. Whatever program listens on that port gets the calls.";
+    public const string NoKeyOverHttp = "A connection over http is sent no key. A local program that needs a key can be added as a command.";
+
+    public static string HostReadsAs(string host, string readable) => $"The site is {host}, which reads as {readable}. Look closely: its letters can look like others.";
+
+    // DQ-374: its keys.
+    public const string KeysTitle = "Keys";
+    public const string NoKeys = "It is sent no key.";
+    public const string AddKey = "Add a key";
+    public const string AddFormKeyName = "Add a key for the server";
+    public const string EnterKey = "Enter a key";
+    public const string HeaderLabel = "Header";
+    public const string KeyLabel = "Key";
+    public const string HeaderMissing = "Enter the header's name first.";
+    public const string KeyMissing = "Enter a key first.";
+    public const string KeyNotThere = "no key yet";
+    public const string KeyKept = "key kept in your system keychain";
+    public const string KeyForAnotherAddress = "kept, but entered for another address of this site";
+    public const string EnteredFor = "Before";
+    public const string UseKeptKeys = "Use the kept keys";
+    public const string UseKeptKeysText = "Then they are sent to the address it has now.";
+    public const string ReplaceKeyText = "A call that is running finishes with the old key. Delete or Reconnect ends it at once.";
+    public const string SentAsBearer = "It will be sent as the word Bearer and the key.";
+    public const string SentAsTyped = "It will be sent as you typed it.";
+
+    public const string NotAHeader = "A header's name has letters, digits and hyphens and no space, at most 64.";
+    public const string RefusedHeader = "Saffron sets that header itself, or a server can't be sent it, so it can't hold a key.";
+    public const string TwoOfOneHeader = "There are two keys in one header. Take one out.";
+    public const string KeysNotAdded = "The connection wasn't added, and no key was kept. Enter the keys again.";
+    public const string KeyLeft = "Nothing was changed. A key that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the keys again.";
+    public const string KeysEmptied = "The keys were emptied when you left the form. Enter them again.";
+    public const string KeysHint = "Leave it empty if the server needs none.";
+    public const string ThisServer = "this server";
+
+    /// <summary>In which form what is typed for a header will be sent (AC-16). Said for <c>Authorization</c> alone: any other is sent as it is typed.</summary>
+    internal static string SentAs(string header, string typed) =>
+        typed.AsSpan().Trim().IsEmpty || !string.Equals(header, ConnectionHeaderNames.Authorization, StringComparison.OrdinalIgnoreCase) ? string.Empty
+        : HeaderValue.OfTyped(header, new SecretText(typed)).Form == HeaderValueForm.Bearer ? SentAsBearer : SentAsTyped;
+
+    /// <summary>Over the old and the new address, before the kept keys go to it (AC-15).</summary>
+    public static string KeysKeptFor(string called) => $"Keys marked so were entered when {called} had another address. Both are whole here:";
+
+    // DQ-376: a web server in a project's file.
+    public const string SiteLabel = "Site";
+    public const string ReadsAsLabel = "Reads as";
+    public const string BecameWeb = "This was a program when you accepted it, and is a web server now.";
+    public const string BecameProgram = "This was a web server when you accepted it, and is a program now.";
+    public const string KeysAsked = "It asks for a key in each of these headers. Each one you enter is sent to this site:";
+    public const string KeptForAnotherAddress = "You entered keys for this name when it was something else. Accept doesn't send them to this site: you enter them again on its own page.";
+
+    // DQ-377: Import a config.
+    public const string ImportConfig = "Import a config";
+    public const string ImportByAgents = "This file is where agents can write, so an agent could have written it. Read each server as if someone else had sent it to you.";
+    public const string ImportText = "Choose the servers to add. Nothing is started or contacted, and no agent has them. Saffron changes nothing in this file, so a key that is in it stays there.";
+    public const string ImportRisk = "A program you add runs as you, outside the sandbox, once you start it or an agent you gave it to needs it.";
+    public const string ImportKeys = "Saffron hides what can have a key in it, sometimes with other words: press Show to see all of it. It can't recognise every key, so look at each command before you add it.";
+    public const string CancelImportName = "Cancel importing";
+    public const string AddThis = "Add";
+    public const string AddThisOne = "Add this one";
+    public const string IdHere = "Name in Saffron";
+    public const string AsCommand = "As a command";
+    public const string AsWebServer = "As a web server";
+    public const string TwoFormsText = "This command only reaches a web server. Saffron can connect to it itself, without the command.";
+    public const string FormLabel = "Add it";
+    public const string OtherFormWorks = "It can be added as a web server.";
+    public const string FromTheFile = "from the file, not shown";
+    public const string NeededStill = "not in the file: you enter it after";
+    public const string UnusableValue = "can't be used: you enter it after";
+    public const string HiddenPart = "hidden";
+    public const string FilledFromLabel = "From";
+    public const string SentInThisHeader = "sent to the site in this header";
+    public const string ShowIt = "Show";
+    public const string HideIt = "Hide";
+    public const string ShowRest = "Show the rest";
+    public const string RestText = "There is more of it. It can be chosen once all of it is shown.";
+    public const string AddAsItIs = "Add it as it is";
+    public const string CommandAsItIs = "What isn't kept in the keychain, a key included, is then in your connections file as plain text. Other programs and other accounts on this computer can read it while the server runs.";
+    public const string AddressAsItIs = "What is hidden in the address is then in your connections file as plain text, a key included, where other programs of yours can read it.";
+    public const string KeyToDecide = "A part of it is hidden, as it can have a key in it. Say what to do with it first.";
+    public const string TwoOfOneId = "Another one you chose has this name.";
+    public const string NothingAdded = "Nothing was added.";
+    public const string ImportedWithoutValues = "The connections were added, but your keychain didn't take their values. Enter them on each connection's page.";
+    public const string ImportedWithoutDatabase = "The connections were added, but Saffron's database stopped taking changes, so not all their values were kept. Start Saffron again, then enter them on each connection's page.";
+
+    public static string ImportTitle(string file) => $"Import from {file}";
+
+    public static string NotImported(string reason, int? line) => (line is int at ? string.Create(CultureInfo.CurrentCulture, $"Line {at:N0}: ") : string.Empty) + $"{reason} Nothing was imported.";
+
+    public static string ServersListed(int count) => count == 1 ? "1 server is listed, and not chosen." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} servers are listed, and none is chosen.");
+
+    public static string ShowMoreServers(int count) => string.Create(CultureInfo.CurrentCulture, $"Show {count:N0} more");
+
+    public static string ChosenOf(int count) => count == 0 ? "None chosen yet." : string.Create(CultureInfo.CurrentCulture, $"{count:N0} chosen.");
+
+    public static string AddChosen(int count) => count switch
+    {
+        0 => "Add connections",
+        1 => "Add 1 connection",
+        _ => string.Create(CultureInfo.CurrentCulture, $"Add {count:N0} connections"),
+    };
+
+    public static string RoomFor(int room, int chosen) => string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more, and {chosen:N0} are chosen.");
+
+    // AC-47: as the question about a project's file, in which "this file stays the same" is of that file.
+    public const string ImportFetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later, and Saffron wouldn't ask you.";
+    public const string ImportFetchesUnknown = "It fetches code from the network when it starts, and runs it. Saffron can't tell what is fetched. That can change later, and Saffron wouldn't ask you.";
+
+    public static string ImportFixedVersion(string package) => $"{FixedVersion(package)} Saffron wouldn't ask you then, and a fixed version doesn't mean that it is safe.";
+
+    public static string LeftOutText(IReadOnlyList<string> settings, int more) =>
+        $"Left out, as it doesn't count here: {(more == 0 ? Together(settings) : string.Join(", ", settings) + string.Create(CultureInfo.CurrentCulture, $" and {more:N0} more"))}.";
+
+    public static string MoreValues(int count) => count == 1 ? "It has 1 more value." : string.Create(CultureInfo.CurrentCulture, $"It has {count:N0} more values.");
+
+    public static string CutAfter(int characters) => string.Create(CultureInfo.CurrentCulture, $"cut after {characters:N0} characters");
+
+    public static string RoomIs(int room) => room == 1 ? "Your connections file has room for 1 more connection." : string.Create(CultureInfo.CurrentCulture, $"Your connections file has room for {room:N0} more connections.");
+
+    public static string CanHaveAKey(string? name) => $"{name ?? "What is hidden"} can have a key in it.";
+
+    /// <summary>What was added, and by name what each needs still (AC-44).</summary>
+    public static string ImportedText(IReadOnlyList<(string Id, IReadOnlyList<string> Needs)> added)
+    {
+        string count = added.Count == 1 ? "1 connection was added." : string.Create(CultureInfo.CurrentCulture, $"{added.Count:N0} connections were added.");
+        string[] needing = [.. added.Where(each => each.Needs.Count > 0).Select(each => $"{each.Id} ({Together(each.Needs)})")];
+        return $"{count} Nothing was started or contacted.{(needing.Length == 0 ? string.Empty : $" You still have to enter values for {Together(needing)}.")}";
+    }
 
     // DQ-323: project folders.
     public const string FoldersTitle = "Project folders";
@@ -263,9 +428,11 @@ public static class ConnectionSentences
     public const string CommitSame = "The project's last commit has exactly this content. That doesn't say who wrote it, or that it is safe.";
     public const string CommitDifferent = "The project's last commit doesn't have this content: it was written or changed since.";
     public const string AcceptStartsNothing = "Accept starts nothing. A connection starts when you press Start, or when an agent you gave it to needs it.";
+    public const string AcceptContactsNothing = "Accept contacts nothing. Saffron connects when you press Connect, or when an agent you gave it to needs it.";
+    public const string AcceptDoesNothingYet = "Accept starts and contacts nothing. That happens when you press Start or Connect, or when an agent you gave the connection to needs it.";
     public const string Accept = "Accept";
     public const string NotNow = "Not now";
-    public const string Accepted = "The file is accepted. Nothing was started.";
+    public const string Accepted = "The file is accepted. Nothing was started or contacted.";
 
     // DQ-332: what a command runs. Each that holds is said, all with the same mark.
     public const string FetchesThis = "It fetches this from the network when it starts, and runs it. Whoever publishes it can change what it does later. This file stays the same then, so Saffron wouldn't ask you again.";
@@ -350,9 +517,13 @@ public static class ConnectionSentences
     public static string FileOf(string project) => $"{ProjectFile} of the project {project}";
 
     /// <summary>Where the file came from and what an answer would have it run (AC-19).</summary>
-    public static string CameFrom(string project, int programs) => programs == 1
-        ? $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to run the program below as you, outside the sandbox."
-        : string.Create(CultureInfo.CurrentCulture, $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to run the {programs:N0} programs below as you, outside the sandbox.");
+    public static string CameFrom(string project, int programs, int servers)
+    {
+        string run = programs == 1 ? "run the program below as you, outside the sandbox"
+            : string.Create(CultureInfo.CurrentCulture, $"run the {programs:N0} programs below as you, outside the sandbox");
+        string connect = servers == 1 ? "connect to the web server below" : string.Create(CultureInfo.CurrentCulture, $"connect to the {servers:N0} web servers below");
+        return $"This file came with the project {project}, or an agent wrote it there. It asks Saffron to {(servers == 0 ? run : programs == 0 ? connect : $"{run}, and to {connect}")}.";
+    }
 
     /// <summary>Of a package named with one exact version (R-095). It promises nothing more.</summary>
     public static string FixedVersion(string package)
@@ -410,12 +581,19 @@ public static class ConnectionSentences
         _ => CommitUnknown,
     };
 
-    public static string StateOf(ConnectionRunState state) => state switch
+    /// <summary>A program runs; a web server is connected to.</summary>
+    public static string StateOf(ConnectionRow row)
     {
-        ConnectionRunState.NotRunning => NotRunning,
-        ConnectionRunState.Starting => Starting,
-        ConnectionRunState.Running => Running,
-        ConnectionRunState.NeedsValue => NeedsValue,
+        ArgumentNullException.ThrowIfNull(row);
+        return StateOf(row.State, row.Web is not null);
+    }
+
+    private static string StateOf(ConnectionRunState state, bool isWeb) => state switch
+    {
+        ConnectionRunState.NotRunning => isWeb ? NotConnected : NotRunning,
+        ConnectionRunState.Starting => isWeb ? Connecting : Starting,
+        ConnectionRunState.Running => isWeb ? Connected : Running,
+        ConnectionRunState.NeedsValue => isWeb ? NeedsKey : NeedsValue,
         ConnectionRunState.NeedsAnswer => NeedsAnswer,
         ConnectionRunState.Failed => Failed,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a connection has."),
@@ -432,11 +610,12 @@ public static class ConnectionSentences
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a connection has."),
     };
 
-    public static string ValueStateOf(ConnectionValueState state) => state switch
+    public static string ValueStateOf(ConnectionValueState state, bool isWeb = false) => state switch
     {
-        ConnectionValueState.Missing => ValueMissing,
-        ConnectionValueState.Kept => ValueKept,
-        ConnectionValueState.ForAnotherCommand => ValueForAnother,
+        ConnectionValueState.Missing => isWeb ? KeyNotThere : ValueMissing,
+        ConnectionValueState.Kept => isWeb ? KeyKept : ValueKept,
+        ConnectionValueState.ForAnotherCommand => isWeb ? KeyForAnotherAddress : ValueForAnother,
+        ConnectionValueState.ForAnotherPlace => ValueForAnotherPlace,
         ConnectionValueState.Unknown => ValueUnknown,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a value has."),
     };

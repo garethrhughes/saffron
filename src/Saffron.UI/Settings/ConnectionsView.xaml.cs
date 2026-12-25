@@ -65,6 +65,11 @@ public sealed partial class ConnectionsView : ContentView
             }
         }
 
+        if (focus == ConnectionsFocus.ImportRow)
+        {
+            ImportView.BringRow(item);
+        }
+
         if (focus == ConnectionsFocus.FormShown)
         {
             return;
@@ -89,6 +94,12 @@ public sealed partial class ConnectionsView : ContentView
             return;
         }
 
+        if (focus is ConnectionsFocus.ImportRest or ConnectionsFocus.ImportNew)
+        {
+            AfterMore(focus, item)?.Focus();
+            return;
+        }
+
         if (focus == ConnectionsFocus.StartGone)
         {
             DetailView.LeaveStart();
@@ -103,6 +114,9 @@ public sealed partial class ConnectionsView : ContentView
 
         Dispatcher.Dispatch(() => TargetOf(focus, item)?.Focus());
     }
+
+    /// <summary>What gets the keyboard from a button of the import list that showed more and now goes; null when it isn't on that, and stays.</summary>
+    internal VisualElement? AfterMore(ConnectionsFocus focus, object? item) => ImportView.AfterMore(focus, item);
 
     /// <summary>What gets the keyboard when the connections of <paramref name="project"/> go; null when it is on none of them, and stays.</summary>
     internal VisualElement? AfterReplaced(string project) =>
@@ -131,6 +145,9 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.FormCommand when _connections is { IsAdding: true } => CommandBox,
         ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
+        ConnectionsFocus.FormAddress or ConnectionsFocus.FormKey when _connections is { IsAdding: true } => WebView.TargetOf(focus, item),
+        ConnectionsFocus.ImportList or ConnectionsFocus.ImportRow => ImportView.TargetOf(focus, item),
+        ConnectionsFocus.ImportButton => ImportButton.IsEnabled ? ImportButton : AddOrFirst,
         ConnectionsFocus.AddButton => AddOrFirst,
         ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
@@ -156,6 +173,7 @@ public sealed partial class ConnectionsView : ContentView
         None.Padding = AddForm.Padding = WithRest(Metrics.Connections.DetailPadding, rest);
         DetailView.FitColumn(column, rest);
         FileView.FitColumn(rest);
+        ImportView.FitColumn(rest);
         if (_connections is not null)
         {
             _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);

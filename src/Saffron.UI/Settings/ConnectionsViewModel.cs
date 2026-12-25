@@ -7,6 +7,7 @@ using Saffron.Contracts.Connections;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
+using Saffron.Contracts.Workspace;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 
@@ -16,7 +17,14 @@ namespace Saffron.UI.Settings;
 /// <param name="Projects">Takes the user's answers about a project's file.</param>
 /// <param name="Threads">Where the agents to choose from come from.</param>
 /// <param name="Files">Opens the connections file; null when the head can't, and the page then says where the file is.</param>
-public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectConnections Projects, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null);
+public sealed record ConnectionsServices(IConnectionSettings Settings, IProjectConnections Projects, IThreadService Threads, DialogPresenter Dialogs, IKeyboardService Keyboard, IUiDispatcher Ui, IFileOpener? Files = null)
+{
+    /// <summary>Reads another tool's settings file; null when the head has none, and Import a config isn't offered.</summary>
+    public IConnectionImport? Import { get; init; }
+
+    /// <summary>The system's file picker, for the same.</summary>
+    public IFileChooser? FileChooser { get; init; }
+}
 
 /// <summary>Where the page's focus goes after a press took away what had it.</summary>
 public enum ConnectionsFocus
@@ -65,6 +73,27 @@ public enum ConnectionsFocus
 
     /// <summary>Add a value, there; Arguments where there is none.</summary>
     FormAddValue,
+
+    /// <summary>The address of a web server, there.</summary>
+    FormAddress,
+
+    /// <summary>The first empty field of the key that is the item, there; with none, Add a key.</summary>
+    FormKey,
+
+    /// <summary>The beginning of the list of Import a config, where Enter chooses nothing.</summary>
+    ImportList,
+
+    /// <summary>What is wrong in the server that is the item, there: its name, or its keys.</summary>
+    ImportRow,
+
+    /// <summary>The tick of the server that is the item, there, or what stands in its place, if the keyboard is on the button that showed its rest and now goes.</summary>
+    ImportRest,
+
+    /// <summary>The same of the first new server, if the keyboard is on the button that showed the last ones and now goes.</summary>
+    ImportNew,
+
+    /// <summary>The Import a config button.</summary>
+    ImportButton,
 
     /// <summary>Not now, for a press that would have gone to Accept or to a button that goes away; any other focus stays.</summary>
     NotNow,
@@ -158,7 +187,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The Add form is on the page, in place of a connection.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone))]
+    [NotifyPropertyChangedFor(nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone), nameof(ShowsImport))]
     public partial bool IsAdding { get; private set; }
 
     /// <summary>The engine has said how things stand.</summary>
@@ -174,11 +203,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>What is on the page, if anything, was read before, and may be old by now.</summary>
     public bool HasStopped => IsUnread;
 
-    public bool ShowsDetail => !IsAdding && File is null && Detail is not null;
+    public bool ShowsDetail => !IsAdding && Import is null && File is null && Detail is not null;
 
-    public bool ShowsFile => !IsAdding && File is not null;
+    public bool ShowsFile => !IsAdding && Import is null && File is not null;
 
-    public bool ShowsNone => !IsAdding && IsRead && File is null && Detail is null;
+    public bool ShowsNone => !IsAdding && Import is null && IsRead && File is null && Detail is null;
 
     /// <summary>What the user could answer last.</summary>
     internal SeenQuestions Seen { get; } = new();
@@ -193,7 +222,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     /// <summary>The user's file has no mistake, so it can be changed.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(OpenAddCommand))]
+    [NotifyCanExecuteChangedFor(nameof(OpenAddCommand), nameof(OpenImportCommand))]
     public partial bool CanChange { get; private set; }
 
     /// <summary>False where no server can be started on this system.</summary>
@@ -204,7 +233,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     public bool CannotRun => !CanRun;
 
     /// <summary>There is something to say over what is open.</summary>
-    public bool HasNotices => HasStopped || CannotRun || HasFileProblems || HasKeychainProblem || HasProblem;
+    public bool HasNotices => HasStopped || CannotRun || HasFileProblems || HasKeychainProblem || HasProblem || HasImportDone;
 
     public bool HasFileProblems => FileProblems.Count > 0;
 
@@ -423,7 +452,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         shown ??= file is null ? rows.FirstOrDefault() : null;
-        if (shown is null && file is null && !IsAdding && !_hadSomething)
+        if (shown is null && file is null && !IsAdding && Import is null && !_hadSomething)
         {
             file = groups.FirstOrDefault(group => group.File?.Question is not null);
         }
@@ -532,6 +561,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         _moves++;
         _wanted = null;
+        CloseImport();
     }
 
     private void Select(ConnectionListRow row)
@@ -555,7 +585,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     {
         if (IsAdding)
         {
-            Add.Form.Leave();
+            Add.Leave();
             IsAdding = false;
         }
     }
@@ -708,7 +738,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <param name="about">The connection it is about, named when it isn't the one that is open.</param>
     internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
-        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Detail?.Ref != about);
+        ImportDone = string.Empty;
+        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Import is not null || Detail?.Ref != about);
         Problem = named ? $"{Called(about!)}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
         if (HasProblem && _subscription is not null)
@@ -751,10 +782,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <param name="about">The connection the change is about, if one that is there.</param>
     /// <param name="row">As it is drawn; null where it doesn't matter what it runs, as for a value's deletion.</param>
     /// <param name="project">For a change of a project's file itself, the project.</param>
-    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null, string? project = null)
+    /// <param name="sendsKey">A key is kept for a web server by it: that is for the address the user saw, and for no other, also when the user changed it meanwhile.</param>
+    internal SeenConnection See(ConnectionRef? about = null, ConnectionRow? row = null, string? project = null, bool sendsKey = false)
     {
         string? file = about?.ProjectId ?? project;
-        SeenConnection seen = new(about, file, file is null ? _version : _state?.Groups.FirstOrDefault(group => group.ProjectId == file)?.Version ?? string.Empty, row, _moves);
+        SeenConnection seen = new(about, file, file is null ? _version : _state?.Groups.FirstOrDefault(group => group.ProjectId == file)?.Version ?? string.Empty, row, _moves) { IsForThisAddress = sendsKey && row?.Web is not null };
         _waiting.Add(seen);
         return seen;
     }
@@ -782,7 +814,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
                     : await AskEngineAsync(change, version).ConfigureAwait(false);
                 await OnUiAsync(() =>
                 {
-                    Guarded(() => Took(answer, seen, quiet));
+                    Guarded(() => Took(answer, seen, quiet, wasAsked: version is not null));
                     Guarded(() => then?.Invoke(answer));
                     return true;
                 }).ConfigureAwait(false);
@@ -800,7 +832,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private string? TakeUp(SeenConnection seen)
     {
         _waiting.Remove(seen);
-        ConnectionRow? now = seen.Command is null ? null : _state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == seen.Connection);
+        ConnectionRow? now = !seen.HasRow ? null : _state?.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == seen.Connection);
         return now is null || seen.Runs(now) ? seen.Version : null;
     }
 
@@ -833,29 +865,32 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
     }
 
-    /// <summary>The user's own new command is in the file: what waits behind it was pressed for that one. The engine's state follows.</summary>
-    internal void TookCommand(SeenConnection seen, string command, IReadOnlyList<string> arguments)
+    /// <summary>The user's own new command or address is in the file: what waits behind it was pressed for that one. The engine's state follows.</summary>
+    /// <param name="change">What it did to how the connection is run.</param>
+    internal void TookRun(SeenConnection seen, Func<ConnectionRow, ConnectionRow> change)
     {
-        foreach (SeenConnection other in _waiting.Where(other => other.Connection == seen.Connection && other.SawTheSame(seen)))
+        // Theirs first: what the user saw is compared with it.
+        foreach (SeenConnection other in _waiting.Where(other => other.Connection == seen.Connection && other.SawTheSame(seen)).ToArray())
         {
-            other.TakeCommand(command, arguments);
+            other.Take(change);
         }
 
         if (_state is { } state)
         {
             _state = state with
             {
-                Groups = [state.Groups[0] with { Connections = [.. state.Groups[0].Connections.Select(row => row.Ref == seen.Connection && seen.Runs(row) ? row with { Command = command, Arguments = arguments } : row)] }, .. state.Groups.Skip(1)],
+                Groups = [state.Groups[0] with { Connections = [.. state.Groups[0].Connections.Select(row => row.Ref == seen.Connection && seen.Runs(row) ? change(row) : row)] }, .. state.Groups.Skip(1)],
             };
         }
 
         foreach (ConnectionListRow row in Groups.SelectMany(group => group.Rows).Where(row => row.Ref == seen.Connection && seen.Runs(row.Row)))
         {
-            row.Row = row.Row with { Command = command, Arguments = arguments };
+            row.Row = change(row.Row);
         }
     }
 
-    private void Took(ConnectionChange answer, SeenConnection seen, bool quiet)
+    /// <param name="wasAsked">False when the engine wasn't: what was held back for being older than Saffron's own change still is.</param>
+    private void Took(ConnectionChange answer, SeenConnection seen, bool quiet, bool wasAsked)
     {
         // A project's file is never written, so its version is only ever what the engine tells.
         string given = seen.Version;
@@ -875,7 +910,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             _version = version;
         }
 
-        if (seen.File is null && answer.Outcome == ConnectionChangeOutcome.FileChanged)
+        if (wasAsked && seen.File is null && answer.Outcome == ConnectionChangeOutcome.FileChanged)
         {
             // What was held back for being older than Saffron's own change is what the file is again.
             _superseded.Clear();
@@ -935,7 +970,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 }
 
 /// <summary>
-/// What the user saw of a connection at a press: the file's version, and the command it ran. A press can wait behind others; only Saffron's own
+/// What the user saw of a connection at a press: the file's version, and the command it ran or the address it had. A press can wait behind others; only Saffron's own
 /// changes take what was seen on, so that what another program did to the file meanwhile is never taken for it. Used on the UI thread only.
 /// </summary>
 internal sealed class SeenConnection(ConnectionRef? connection, string? file, string version, ConnectionRow? row, int moves)
@@ -947,19 +982,26 @@ internal sealed class SeenConnection(ConnectionRef? connection, string? file, st
 
     public string Version { get; set; } = version;
 
-    /// <summary>Null when it doesn't matter.</summary>
-    public string? Command { get; private set; } = row?.Command;
+    // Null when it doesn't matter how it is run.
+    private ConnectionRow? _row = row;
 
-    public IReadOnlyList<string> Arguments { get; private set; } = row?.Arguments ?? [];
+    public bool HasRow => _row is not null;
+
+    /// <summary>It isn't taken on by the user's own change of address either: a key goes only to the address that was beside it (feature 0042, F-1).</summary>
+    public bool IsForThisAddress { get; init; }
 
     /// <summary>What the user had opened and left until then.</summary>
     public int Moves { get; } = moves;
 
-    public bool Runs(ConnectionRow row) => row.Command == Command && row.Arguments.SequenceEqual(Arguments, StringComparer.Ordinal);
+    public bool Runs(ConnectionRow row) => _row is not null && RunAlike(_row, row);
 
-    public bool SawTheSame(SeenConnection other) => Command is not null && Command == other.Command && Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal);
+    public bool SawTheSame(SeenConnection other) => _row is not null && other.Runs(_row);
 
-    public void TakeCommand(string command, IReadOnlyList<string> arguments) => (Command, Arguments) = (command, arguments);
+    public void Take(Func<ConnectionRow, ConnectionRow> change) => _row = _row is null || IsForThisAddress ? _row : change(_row);
+
+    /// <summary>The same program with the same arguments, or the same web server: all of its address.</summary>
+    public static bool RunAlike(ConnectionRow one, ConnectionRow other) =>
+        one.Command == other.Command && one.Arguments.SequenceEqual(other.Arguments, StringComparer.Ordinal) && one.Web?.Address == other.Web?.Address;
 }
 
 /// <summary>

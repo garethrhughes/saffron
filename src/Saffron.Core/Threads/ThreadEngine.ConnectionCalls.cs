@@ -307,7 +307,7 @@ internal sealed partial class ThreadEngine
 
     /// <summary>
     /// The last question before the call is sent, which can be minutes after its decision: what let it through has to stand still, in the
-    /// file as it is now and in the thread. Once this has given null the call counts as sent.
+    /// file as it is now and in the thread. Once this has given null the call counts as sent, until its outcome says that nothing of it was.
     /// </summary>
     /// <returns>Null, or one of <see cref="ConnectionCodes"/>.</returns>
     private async Task<string?> WhyNotNowAsync(
@@ -359,7 +359,8 @@ internal sealed partial class ThreadEngine
     };
 
     /// <summary>The server did answer, with an error of its own. Of any other code nobody can say that nothing was done.</summary>
-    private static bool IsAnswer(string code) => code is ConnectionCodes.InputRefused or ConnectionCodes.ServerError;
+    private static bool IsAnswer(string code) =>
+        code is ConnectionCodes.InputRefused or ConnectionCodes.ServerError or ConnectionCodes.WantsKey or ConnectionCodes.WantsSignIn or ConnectionCodes.KeyRefused;
 
     private static string NotSentText(string code)
     {
@@ -370,6 +371,7 @@ internal sealed partial class ThreadEngine
     /// <summary>What the row of a call that was sent and never answered says. A code can be of a server that ended for a reason of its own.</summary>
     private static string NoAnswerTail(ConnectionCall made) =>
         made.Problem is ConnectionCodes.TimedOut or ConnectionCodes.Ended or ConnectionCodes.MessageTooLarge or ConnectionCodes.MessageTooDeep or ConnectionCodes.TooManyRequests or ConnectionCodes.NoAnswer or ConnectionCodes.AsksForMore
+            or ConnectionCodes.Broken or ConnectionCodes.SiteError or ConnectionCodes.TooOften or ConnectionCodes.Redirected
             ? ConnectionCodes.Sentence(made.Problem) + " " + MayHaveTakenEffect
             : CutOffTail;
 
@@ -379,6 +381,12 @@ internal sealed partial class ThreadEngine
         using (entry.Enter())
         {
             (made.Answer, made.Problem) = (result as ConnectionAnswer, (result as ConnectionCallFailed)?.Code);
+            if (!made.IsCutOff && made.Problem is string problem && ConnectionCodes.NothingWasSent(problem))
+            {
+                // It counted as sent from the last question on, and then the way to the site turned out not to be there.
+                made.Sent = false;
+            }
+
             if (!made.Sent || IsAnswered(made) || made.IsCutOff || entry.Deleted)
             {
                 return;

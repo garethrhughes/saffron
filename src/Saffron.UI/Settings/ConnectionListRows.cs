@@ -88,7 +88,7 @@ public sealed partial class ConnectionListRow : ConnectionsRow
 
     public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row.State);
 
-    public override string State => ConnectionSentences.StateOf(Row.State);
+    public override string State => ConnectionSentences.StateOf(Row);
 
     public override string Reason => Row.State == ConnectionRunState.Failed ? Row.Problem ?? string.Empty : string.Empty;
 

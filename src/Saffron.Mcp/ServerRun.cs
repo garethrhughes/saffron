@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -9,8 +7,6 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Saffron.Contracts.Common;
 using Saffron.Core.Connections;
-using Saffron.Core.Diagnostics;
-using Saffron.Core.Providers;
 using Saffron.Core.Secrets;
 
 namespace Saffron.Mcp;
@@ -19,36 +15,28 @@ namespace Saffron.Mcp;
 internal sealed record Listing(IReadOnlyList<ReadTool> Tools, int LeftOut, bool Incomplete, string? Problem);
 
 /// <summary>
-/// One start of one connection's server: its process, the client on its two streams, and the end of both (feature 0039, AC-12 to AC-16).
+/// One start of one connection's server: its <see cref="IServerSide"/>, the client on it, and the end of both (feature 0039, AC-12 to AC-16).
 /// It starts once and ends once; a server that ended is another <see cref="ServerRun"/> later, never this one again.
 ///
-/// The process is Saffron's own: a session leader with an environment and a folder of its own, ended by the system if Saffron dies, and on
-/// record before it is sent a word. The library is given a transport of Saffron's over its streams only. It gets no logger and no handler: every request of a server's
+/// The library is given a transport of Saffron's only. It gets no logger and no handler: every request of a server's
 /// to use the model, ask the user or list folders is answered "Method not found" by the library itself (spike V6).
 /// </summary>
-[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "EndAsync frees the process and its streams; _slots and _stopping hold nothing to free, and a call still letting go of one would throw if it were disposed.")]
-internal sealed partial class ServerRun
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "EndAsync frees the side it was given; _slots and _stopping hold nothing to free, and a call still letting go of one would throw if it were disposed.")]
+internal sealed partial class ServerRun : IStart
 {
     private readonly ConnectionHost _host;
-    private readonly IReadOnlyDictionary<string, string> _environment;
+    private readonly IServerSide _side;
     private readonly ILogger _logger;
     private readonly SecretPrompt _prompt;
     private readonly Func<ServerRun, CancellationToken, Task<string?>> _lastLook;
     private readonly Action _changed;
-    private readonly RunId _mark = new("connection-" + Guid.NewGuid().ToString("N"));
     private readonly CancellationTokenSource _stopping = new();
     private readonly SemaphoreSlim _slots = new(ConnectionLimits.CallsAtOnce);
     private readonly Lock _gate = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task<string?> _launched;
 
-    private Process? _process;
-    private ProcessTree? _tree;
-    private ServerTransport? _transport;
-
-    /// <summary>The entries of the connection's project folders this start needed; null until that is known.</summary>
-    private volatile IReadOnlyList<string>? _granted;
-    private volatile IReadOnlyList<string> _notAllowed = [];
+    private IServerTransport? _transport;
     private McpClient? _client;
 
     /// <summary>What this start's versions are made with, so none is another start's.</summary>
@@ -61,7 +49,6 @@ internal sealed partial class ServerRun
     private Dictionary<string, string> _offered = new(StringComparer.Ordinal);
     private long _offeredBy;
     private long _listings;
-    private bool _marked;
     private bool _ready;
     private int _calls;
     private string? _held;
@@ -73,7 +60,7 @@ internal sealed partial class ServerRun
     /// <param name="lastLook">Asked when all else is ready, just before the process is started: null, or the code why it is not to be after all.</param>
     /// <param name="changed">Told when how it stands is another, under its lock too.</param>
     public ServerRun(
-        ConnectionDefinition definition, int number, IReadOnlyDictionary<string, string> environment, ConnectionHost host, ILogger logger,
+        ConnectionDefinition definition, int number, IServerSide side, ConnectionHost host, ILogger logger,
         SecretPrompt prompt, Func<ServerRun, CancellationToken, Task<string?>> lastLook, Action changed)
     {
         _prompt = prompt;
@@ -81,7 +68,7 @@ internal sealed partial class ServerRun
         _changed = changed;
         Definition = definition;
         Number = number;
-        _environment = environment;
+        _side = side;
         _host = host;
         _logger = logger;
         _definedBy = definition.DefinedBy();
@@ -97,7 +84,7 @@ internal sealed partial class ServerRun
     /// <summary>Completes when the server can be asked: null, or why it never could. Never throws.</summary>
     public Task<string?> Started { get; }
 
-    /// <summary>Completes when the process and its record are gone. Never throws.</summary>
+    /// <summary>Completes when nothing of it is left. Never throws.</summary>
     public Task Ended => _ended.Task;
 
     /// <summary>It takes nothing new: it is ending, or will when its calls are done.</summary>
@@ -120,17 +107,13 @@ internal sealed partial class ServerRun
             lock (_gate)
             {
                 ConnectionServerStage stage = _endCode is not null ? ConnectionServerStage.Gone : _ready ? ConnectionServerStage.Running : ConnectionServerStage.Starting;
-                return new ConnectionServerStatus(Definition, stage, _calls) { Problem = _excused ? null : _endCode, Folders = _excused ? [] : _notAllowed };
+                return new ConnectionServerStatus(Definition, stage, _calls) { Problem = _excused ? null : _endCode, Folders = _excused ? [] : _side.NotAllowed };
             }
         }
     }
 
-    /// <summary>
-    /// Whether this server is the one <paramref name="now"/> asks for: run in the same way, and given no folder of a project's that is no
-    /// longer allowed. One it was not started with is nothing to it, once that can be told.
-    /// </summary>
-    public bool Serves(ConnectionDefinition now) =>
-        now.RunsAs(Definition) && !(_granted ?? Definition.ProjectFolders).Except(now.ProjectFolders, StringComparer.Ordinal).Any();
+    /// <summary>Whether this server is the one <paramref name="now"/> asks for.</summary>
+    public bool Serves(ConnectionDefinition now) => _side.Serves(now);
 
     /// <summary>
     /// Sends no call, with <paramref name="code"/> as the reason, until it is told null: the file as it was last read has no use for this
@@ -221,12 +204,14 @@ internal sealed partial class ServerRun
         long began = _host.Time.GetTimestamp();
         long asked = Interlocked.Increment(ref _listings);
         Listing listing;
+        bool isOfTheWeb = false;
         try
         {
             listing = await TimeLimit.RunAsync(token => Task.Run(() => PagesAsync(token), CancellationToken.None), ConnectionLimits.Offer, _host.Time, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
+            isOfTheWeb = WebFailure.In(failure) is not null;
             listing = new Listing([], 0, false, CodeOf(failure, ConnectionCodes.NoAnswer));
         }
 
@@ -235,13 +220,14 @@ internal sealed partial class ServerRun
             Offer(asked, listing.Tools);
         }
 
-        if (listing.Problem == ConnectionCodes.NoAnswer)
+        if (listing.Problem == ConnectionCodes.NoAnswer || isOfTheWeb)
         {
-            // It hangs, unless it is only busy: a server may take one thing at a time, and a call of another thread's is then the reason.
-            EndUnlessCalled(ConnectionCodes.NoAnswer);
+            // It hangs, unless it is only busy: a server may take one thing at a time, and a call of another thread's is then the reason. A site that can't
+            // be reached or wants another key says so here first, and the next offer asks it from the start.
+            EndUnlessCalled(listing.Problem!);
         }
 
-        _tree!.Remember();
+        _side.Remember();
         long elapsed = Elapsed(began);
         Listed(_logger, Number, listing.Problem ?? "ok", listing.Tools.Count, listing.LeftOut, elapsed);
         return listing;
@@ -281,7 +267,7 @@ internal sealed partial class ServerRun
         finally
         {
             place.OutcomeIsKnown();
-            _tree!.Remember();
+            _side.Remember();
             lock (_gate)
             {
                 _calls--;
@@ -332,7 +318,7 @@ internal sealed partial class ServerRun
                 }
             }
 
-            JsonElement result = await AskAsync(ServerTransport.CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, cancellationToken).ConfigureAwait(false);
+            JsonElement result = await AskAsync(RequestLedger.CallMethod, new JsonObject { ["name"] = tool, ["arguments"] = JsonObject.Create(input) }, cancellationToken).ConfigureAwait(false);
             return ServerMessages.Answer(result) is ConnectionAnswer answer ? answer : new ConnectionCallFailed(ConnectionCodes.ServerError);
         }
         finally
@@ -391,7 +377,7 @@ internal sealed partial class ServerRun
                 parameters["cursor"] = cursor;
             }
 
-            JsonElement result = await AskAsync(ServerTransport.ListMethod, parameters, cancellationToken).ConfigureAwait(false);
+            JsonElement result = await AskAsync(RequestLedger.ListMethod, parameters, cancellationToken).ConfigureAwait(false);
             bytes += JsonMarshal.GetRawUtf8Value(result).Length;
             if (ServerMessages.Page(result, ConnectionLimits.Tools - tools.Count, _definedBy) is not ToolPage read)
             {
@@ -422,13 +408,13 @@ internal sealed partial class ServerRun
     /// </summary>
     private async Task<JsonElement> AskAsync(string method, JsonObject parameters, CancellationToken cancellationToken)
     {
-        using ServerTransport.OneRequest once = _transport!.Expect();
+        using RequestLedger.OneRequest once = _transport!.Requests.Expect();
         try
         {
             JsonRpcResponse response = await _client!.SendRequestAsync(new JsonRpcRequest { Id = once.Id, Method = method, Params = parameters }, cancellationToken).ConfigureAwait(false);
             return ServerMessages.Element(response.Result);
         }
-        catch (Exception failure) when (once.IsUnfinished || failure is ServerTransport.NotExpectedException)
+        catch (Exception failure) when (once.IsUnfinished || failure is NotExpectedException)
         {
             throw new AskedForMoreException();
         }
@@ -448,6 +434,11 @@ internal sealed partial class ServerRun
         if (failure is AskedForMoreException)
         {
             return ConnectionCodes.AsksForMore;
+        }
+
+        if (WebFailure.In(failure) is WebFailure web)
+        {
+            return web.Code;
         }
 
         if (failure is McpProtocolException { ErrorCode: McpErrorCode.InvalidParams })
@@ -491,7 +482,7 @@ internal sealed partial class ServerRun
             }
         }
 
-        return _client?.Completion.IsCompleted == true || _process?.HasExited == true;
+        return _client?.Completion.IsCompleted == true || _side.HasGone;
     }
 
     private void EndUnlessCalled(string code)
@@ -534,85 +525,21 @@ internal sealed partial class ServerRun
 
     private async Task WatchAsync()
     {
-        await Task.WhenAny(_process!.WaitForExitAsync(CancellationToken.None), _client!.Completion).ConfigureAwait(false);
+        await Task.WhenAny(_side.Gone, _client!.Completion).ConfigureAwait(false);
         End(PassedLimit() ?? ConnectionCodes.Ended);
     }
 
-    /// <summary>Starts the process and connects to it. Null, or why not. Never throws, and ends nothing: <see cref="EndAsync"/> does.</summary>
+    /// <summary>Opens the way to the server and connects to it. Null, or why not. Never throws, and ends nothing: <see cref="EndAsync"/> does.</summary>
     private async Task<string?> LaunchAsync()
     {
-        // Here, on a thread of its own: a folder of PATH can be on a network that does not answer.
-        string? path = _environment.GetValueOrDefault(ConnectionEnvironment.PathVariable);
-        if (CommandPath.Find(Definition.Command, path) is not string program)
-        {
-            return ConnectionCodes.CommandNotFound;
-        }
-
-        string folder = _host.Paths.ConnectionDirectory(ConnectionScope.FolderName(Definition.Ref));
-        try
-        {
-            PrivateFiles.CreateDirectory(_host.Paths.ConnectionRoot);
-            PrivateFiles.DeleteDirectoryOfAnother(folder);
-            PrivateFiles.CreateDirectory(folder);
-            ConnectionValuesRead read = await ReadValuesAsync().ConfigureAwait(false);
-            if (read.Problem is string missing)
-            {
-                return missing;
-            }
-
-            Dictionary<string, string> values = read.Values.ToDictionary(value => value.Key, value => value.Value.Reveal(), StringComparer.Ordinal);
-            ProgramVerdict verdict = ProgramRule.Check(
-                program, Definition.Arguments, Definition.ProjectFolders, [.. values.Values], _environment.GetValueOrDefault("HOME"), folder, path, _host.Agents, _host.OpenRegular);
-            _granted = verdict.Granted;
-            _notAllowed = verdict.NotAllowed;
-            if (verdict.Refusal is string refused)
-            {
-                return refused;
-            }
-
-            // Last of all: reading the values can have waited for the user.
-            if (await _lastLook(this, _stopping.Token).ConfigureAwait(false) is string notNow)
-            {
-                return notNow;
-            }
-
-            _process = StartProcess(program, folder, values);
-        }
-        catch (OperationCanceledException)
-        {
-            // It is being ended, and that has its own code.
-            return ConnectionCodes.NotStarted;
-        }
-        catch (Exception failure) when (failure is Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException or PlatformNotSupportedException)
-        {
-            return ConnectionCodes.NotStarted;
-        }
-
-        // Read and thrown away (AC-14): it can hold anything, and a server whose error output nobody reads stops when the pipe is full.
-        Forget(_process.StandardError.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None));
-        if (_host.Processes.BootId is not string boot || _host.Processes.Read(_process.Id) is not ProcessFacts facts)
-        {
-            return _process.HasExited ? ConnectionCodes.Ended : ConnectionCodes.NotRecorded;
-        }
-
-        _tree = new ProcessTree(_host.Processes, _process.Id, facts.UserId, facts.StartTicks);
-        try
-        {
-            await _host.Marks.NoteAsync(new ProcessMark(_mark, _process.Id, _process.Id, facts.StartTicks, boot), _stopping.Token).ConfigureAwait(false);
-            _marked = true;
-        }
-        catch (Exception)
-        {
-            // Whatever stopped the write, a process no sweep would find is not kept. The row may be there all the same.
-            _marked = true;
-            return ConnectionCodes.NotRecorded;
-        }
-
-        return await ConnectAsync().ConfigureAwait(false);
+        (_transport, string? problem) = await _side.OpenAsync(this, End, _stopping.Token).ConfigureAwait(false);
+        return problem ?? await ConnectAsync().ConfigureAwait(false);
     }
 
+    public Task<string?> LastLookAsync(CancellationToken cancellationToken) => _lastLook(this, cancellationToken);
+
     /// <summary>A prompt the user leaves open holds nothing but this start, and ends with it.</summary>
-    private async Task<ConnectionValuesRead> ReadValuesAsync()
+    public async Task<ConnectionValuesRead> ValuesAsync()
     {
         try
         {
@@ -626,182 +553,52 @@ internal sealed partial class ServerRun
 
     private async Task<string?> ConnectAsync()
     {
-        _transport = new ServerTransport(_process!.StandardInput.BaseStream, _process.StandardOutput.BaseStream, _host.Time, End);
         Task<McpClient>? connecting = null;
         McpClientOptions options = new()
         {
-            ClientInfo = new Implementation { Name = "saffron", Version = typeof(ServerRun).Assembly.GetName().Version?.ToString(3) ?? "0" },
+            ClientInfo = new Implementation { Name = "saffron", Version = _side.ClientVersion },
             InitializationTimeout = ConnectionLimits.Start,
             TimeProvider = _host.Time,
         };
         try
         {
             _client = await TimeLimit.RunAsync(
-                token => connecting = Task.Run(() => McpClient.CreateAsync(_transport, options, loggerFactory: null, token), CancellationToken.None),
+                token => connecting = Task.Run(() => McpClient.CreateAsync(_transport!, options, loggerFactory: null, token), CancellationToken.None),
                 ConnectionLimits.Start, _host.Time, _stopping.Token).ConfigureAwait(false);
-            _tree!.Remember();
+            _side.Remember();
             return null;
         }
         catch (Exception failure)
         {
             // One that connects after all is not left behind.
-            Forget(connecting!.ContinueWith(late => late.IsCompletedSuccessfully ? late.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
+            LooseEnds.Forget(connecting!.ContinueWith(late => late.IsCompletedSuccessfully ? late.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
             return CodeOf(failure, ConnectionCodes.NoAnswer);
         }
     }
 
-    /// <param name="values">The one place they go: into the process's environment, before what Saffron sets, which none of them replaces (feature 0040, AC-13 and AC-16).</param>
-    private Process StartProcess(string program, string folder, IReadOnlyDictionary<string, string> values)
-    {
-        ProcessStartInfo info = new(program, Definition.Arguments)
-        {
-            WorkingDirectory = folder,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-
-            // As the runtime's CLI (ADR 0025, point 9): a session leader, so its session and group are its pid; ended by the system when
-            // Saffron ends, however it ends.
-            StartDetached = true,
-
-            // Its three streams and nothing else Saffron has open.
-            InheritedHandles = [],
-        };
-        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
-        {
-            info.KillOnParentExit = true;
-        }
-        else
-        {
-            throw new PlatformNotSupportedException("A server that would outlive Saffron is not started.");
-        }
-
-        info.Environment.Clear();
-        foreach ((string name, string value) in values)
-        {
-            info.Environment[name] = value;
-        }
-
-        foreach (string name in ConnectionEnvironment.Names)
-        {
-            if (_environment.TryGetValue(name, out string? value))
-            {
-                info.Environment[name] = value;
-            }
-        }
-
-        // What the server starts by name is not Saffron's to check, so it finds none where agents write. No PATH, not an empty one: that
-        // is the folder the program is in.
-        if (_environment.TryGetValue(ConnectionEnvironment.PathVariable, out string? path))
-        {
-            string kept = ProgramRule.WithoutAgentFolders(path, _host.Agents);
-            _ = info.Environment.Remove(ConnectionEnvironment.PathVariable);
-            if (kept.Length > 0)
-            {
-                info.Environment[ConnectionEnvironment.PathVariable] = kept;
-            }
-        }
-
-        return Process.Start(info) ?? throw new InvalidOperationException("No process was started.");
-    }
-
-    /// <summary>Ends the process and everything it started, then takes its record and its folder away. Runs once. Never throws.</summary>
+    /// <summary>Ends the server, whatever it is. Runs once. Never throws.</summary>
     private async Task EndAsync()
     {
-        int left = 0;
         try
         {
             string code = _endCode!;
             await _stopping.CancelAsync().ConfigureAwait(false);
             await _launched.ConfigureAwait(false);
-            bool gone = true;
-            if (_process is not null)
-            {
-                left = await EndProcessAsync(gently: code is ConnectionCodes.Changed or ConnectionCodes.Unavailable).ConfigureAwait(false);
-                gone = _process.HasExited;
-            }
-
-            if (_marked && gone)
-            {
-                await _host.Marks.ForgetAsync(_mark).ConfigureAwait(false);
-            }
-
-            PrivateFiles.DeleteDirectoryOfAnother(_host.Paths.ConnectionDirectory(ConnectionScope.FolderName(Definition.Ref)));
+            await _side.EndAsync(code, _client).ConfigureAwait(false);
         }
         catch (Exception failure)
         {
-            // The record stays for the next start's sweep, or the folder for the next start of this connection or of Saffron.
             NotTidied(_logger, Number, failure.GetType().Name);
         }
         finally
         {
-            _process?.Dispose();
-            ServerEnded(_logger, Number, _endCode!, left);
+            _side.Dispose();
+            ServerEnded(_logger, Number, _endCode!, _side.Left);
             _ended.TrySetResult();
         }
     }
 
-    /// <summary>
-    /// How many processes were still there after the server's own was gone. <paramref name="gently"/>: its input is closed first, which the
-    /// protocol says ends a server, and it has a moment to finish what it was writing.
-    /// </summary>
-    private async Task<int> EndProcessAsync(bool gently)
-    {
-        if (gently && _client is not null && !_process!.HasExited)
-        {
-            // While it is there to have them: a child of one that has ended is nobody's.
-            _tree!.Remember();
-            if (_transport!.CloseInput())
-            {
-                await WithinAsync(_process.WaitForExitAsync(CancellationToken.None), ConnectionLimits.Close).ConfigureAwait(false);
-            }
-        }
-
-        if (!_process!.HasExited)
-        {
-            if (_tree is null)
-            {
-                _process.Kill(entireProcessTree: true);
-            }
-            else
-            {
-                _tree.Kill();
-            }
-
-            await WithinAsync(_process.WaitForExitAsync(CancellationToken.None), ConnectionLimits.End).ConfigureAwait(false);
-        }
-
-        int left = _tree?.Sweep() ?? 0;
-        if (_client is not null)
-        {
-            // Its last words first: an answer already in the pipe when the server went is still an answer.
-            await WithinAsync(_client.Completion, ConnectionLimits.End).ConfigureAwait(false);
-            await WithinAsync(_client.DisposeAsync().AsTask(), ConnectionLimits.End).ConfigureAwait(false);
-        }
-
-        return left;
-    }
-
-    /// <summary>Waits for what a kill or a closed input should bring about, but not for ever: something out of reach may still hold the server's streams.</summary>
-    private async Task WithinAsync(Task task, TimeSpan limit)
-    {
-        try
-        {
-            await task.WaitAsync(limit, _host.Time).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            Forget(task);
-        }
-    }
-
     private long Elapsed(long began) => (long)_host.Time.GetElapsedTime(began).TotalMilliseconds;
-
-    /// <summary>Lets go of a task whose failure says nothing new, so it is not reported as one nobody saw.</summary>
-    private static void Forget(Task task) =>
-        _ = task.ContinueWith(static done => _ = done.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     [LoggerMessage(EventId = 9000, Level = LogLevel.Information, Message = "Connection {Number}: server ready after {ElapsedMilliseconds} ms")]
     private static partial void StartedAfter(ILogger logger, int number, long elapsedMilliseconds);

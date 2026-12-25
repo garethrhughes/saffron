@@ -71,6 +71,36 @@ public static class ConnectionsFileEdit
         return Checked(reader, changed, before, id, meant);
     }
 
+    /// <summary>Adds connections that aren't there, one after another: all of them or none (feature 0042, AC-32).</summary>
+    /// <returns>The new text, or why there is none and, when it is one connection's fault, which of <paramref name="added"/>.</returns>
+    public static (ConnectionsEdit Edit, int? Stopped) Add(IYamlReader reader, string text, IReadOnlyList<ConnectionDefinition> added)
+    {
+        ArgumentNullException.ThrowIfNull(added);
+        ConnectionsRead before = ConnectionsFile.Parse(reader, text);
+        if (before.Problems.Count == 0 && before.Connections.Count + added.Count > ConnectionsFile.MaxConnections)
+        {
+            return (new ConnectionsEdit(null, ConnectionChangeOutcome.NotAccepted, $"The file can have {ConnectionsFile.MaxConnections} connections, and has {before.Connections.Count}. Choose fewer."), null);
+        }
+
+        ConnectionsEdit edit = new(text, ConnectionChangeOutcome.Done);
+        for (int index = 0; index < added.Count; index++)
+        {
+            ConnectionDefinition one = added[index];
+            if (Find(ConnectionsFile.Parse(reader, edit.Text!), one.Id) is not null)
+            {
+                return (new ConnectionsEdit(null, ConnectionChangeOutcome.NotAccepted, "There is a connection with this name already."), index);
+            }
+
+            edit = Change(reader, edit.Text!, one.Id, one);
+            if (edit.Text is null)
+            {
+                return (edit, edit.Outcome == ConnectionChangeOutcome.NotAccepted ? index : null);
+            }
+        }
+
+        return (edit, null);
+    }
+
     /// <summary>The last word on an edit: what is read from the new text is what was meant, and nothing else is another.</summary>
     private static ConnectionsEdit Checked(IYamlReader reader, string? text, ConnectionsRead before, string id, ConnectionDefinition? meant)
     {
@@ -127,6 +157,17 @@ public static class ConnectionsFileEdit
 
     private static string? Next(string text, YamlMap settings, ConnectionDefinition now, ConnectionDefinition meant)
     {
+        if ((now.Web is null) != (meant.Web is null))
+        {
+            // One kind is not made of the other by lines: Remove and Add (feature 0042, AC-23).
+            return null;
+        }
+
+        if (now.Web?.Address.Text != meant.Web?.Address.Text)
+        {
+            return WithText(text, settings.Find(ConnectionsFile.AddressKey), meant.Web!.Address.Text);
+        }
+
         if (now.Command != meant.Command)
         {
             return WithText(text, settings.Find(ConnectionsFile.CommandKey), meant.Command);
@@ -147,6 +188,7 @@ public static class ConnectionsFileEdit
 
         return WithNames(text, settings, ConnectionsFile.AgentsKey, [.. now.Agents.Select(ConnectionsFile.NameOf)], [.. meant.Agents.Select(ConnectionsFile.NameOf)])
             ?? WithNames(text, settings, ConnectionsFile.EnvironmentKey, now.EnvironmentNames, meant.EnvironmentNames)
+            ?? WithNames(text, settings, ConnectionsFile.HeadersKey, now.Web?.Headers ?? [], meant.Web?.Headers ?? [], StringComparer.OrdinalIgnoreCase)
             ?? WithNames(text, settings, ConnectionsFile.ProjectFoldersKey, now.ProjectFolders, meant.ProjectFolders);
     }
 
@@ -212,10 +254,10 @@ public static class ConnectionsFileEdit
     }
 
     /// <summary>The list under <paramref name="key"/> with the first difference between the two gone; null when there is none, or it can't be.</summary>
-    private static string? WithNames(string text, YamlMap settings, string key, IReadOnlyList<string> now, IReadOnlyList<string> meant)
+    private static string? WithNames(string text, YamlMap settings, string key, IReadOnlyList<string> now, IReadOnlyList<string> meant, StringComparer? comparer = null)
     {
-        string? gone = now.Except(meant, StringComparer.Ordinal).FirstOrDefault();
-        string? added = meant.Except(now, StringComparer.Ordinal).FirstOrDefault();
+        string? gone = now.Except(meant, comparer ?? StringComparer.Ordinal).FirstOrDefault();
+        string? added = meant.Except(now, comparer ?? StringComparer.Ordinal).FirstOrDefault();
         if (gone is null && added is null)
         {
             return null;
@@ -240,8 +282,9 @@ public static class ConnectionsFileEdit
     {
         string arguments = "[" + string.Join(", ", added.Arguments.Select(Quoted)) + "]";
         string id = Quoted(added.Id);
-        List<string> lines = [id + ":", $"  {ConnectionsFile.CommandKey}: {Quoted(added.Command)}"];
-        string whole = $"{id}: {{{ConnectionsFile.CommandKey}: {Quoted(added.Command)}";
+        string first = added.Web is null ? $"{ConnectionsFile.CommandKey}: {Quoted(added.Command)}" : $"{ConnectionsFile.AddressKey}: {Quoted(added.Web.Address.Text)}";
+        List<string> lines = [id + ":", "  " + first];
+        string whole = $"{id}: {{{first}";
         if (added.Arguments.Count > 0)
         {
             lines.Add($"  {ConnectionsFile.ArgumentsKey}: {arguments}");

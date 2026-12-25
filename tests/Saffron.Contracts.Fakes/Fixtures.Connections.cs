@@ -55,6 +55,22 @@ public static partial class Fixtures
     /// <summary>One with settings that stand in the file as plain text.</summary>
     public const string ConnectionsPlain = "connections-plain";
 
+    /// <summary>A web server (feature 0042): its address, a key that is kept, and one that was entered for another address of its site.</summary>
+    public const string ConnectionsWeb = "connections-web";
+
+    /// <summary>The Add form for a web server, with its address and a key typed.</summary>
+    public const string ConnectionsAddingWeb = "connections-adding-web";
+
+    /// <summary>A project's file that asks for a web server and a key for it, and whose name has letters that look like others.</summary>
+    public const string ConnectionsQuestionWeb = "connections-question-web";
+
+    /// <summary>Import a config: a row of each kind, out of a folder agents can write in.</summary>
+    public const string ConnectionsImport = "connections-import";
+
+    /// <summary>What the last two of the Add form are given. Both are made up.</summary>
+    public const string WebAddress = "https://docs.example.com/mcp";
+    public const string TypedKey = "made-up-for-the-fixture";
+
     /// <summary>What is pasted for the two of the Add form. The value is made up.</summary>
     public const string PastedLine = "npx -y @squirrelnotes.app/mcp-embeddings --root '/home/me/my notes'";
     public const string PastedSettings = "--stdio\nNOTES_TOKEN=made-up-for-the-fixture";
@@ -75,6 +91,16 @@ public static partial class Fixtures
         Agents = [HomeAgent("architect"), HomeAgent("technical-writer"), HomeAgent("reader")],
     };
 
+    private static readonly ConnectionRow DocsServer = new(ConnectionRef.User("docs"), string.Empty, [], ConnectionRunState.Running)
+    {
+        Web = FakeConnectionSettings.WebOf(WebAddress),
+        CanEditCommand = true,
+        ToolsListed = true,
+        Values = [new ConnectionValueRow("Authorization", ConnectionValueState.Kept), new ConnectionValueRow("X-Workspace", ConnectionValueState.ForAnotherCommand) { EnteredFor = "https://docs.example.com/old" }],
+        Tools = [ServerTool("search_docs", "Finds pages by what they say.", ConnectionSwitch.Allow), ServerTool("read_page", "Reads one page.", ConnectionSwitch.Ask)],
+        Agents = [HomeAgent("architect")],
+    };
+
     private static ConnectionToolRow ServerTool(string name, string description, ConnectionSwitch choice) => new(name, name, description, choice, IsOffered: true) { Definition = name };
 
     private static ConnectionAgentRef HomeAgent(string name) => new(ConnectionAgentRoot.Home, name);
@@ -83,7 +109,7 @@ public static partial class Fixtures
     {
         ConnectionsState? state = name switch
         {
-            Connections or ConnectionsRemoving or ConnectionsAdding or ConnectionsLine or ConnectionsSetting => FakeConnectionSettings.State(NotesServer),
+            Connections or ConnectionsRemoving or ConnectionsAdding or ConnectionsLine or ConnectionsSetting or ConnectionsAddingWeb or ConnectionsImport => FakeConnectionSettings.State(NotesServer),
             ConnectionsEmpty => FakeConnectionSettings.Empty(),
             ConnectionsValue => FakeConnectionSettings.State(NotesServer with
             {
@@ -120,7 +146,9 @@ public static partial class Fixtures
                 FoldersToAllow = [new ConnectionFolder("/home/me/code/orchard", "/home/me/code/orchard")],
             }),
             ConnectionsFileProblem => Broken(FakeConnectionSettings.State(NotesServer)),
+            ConnectionsWeb => FakeConnectionSettings.State(DocsServer, NotesServer),
             ConnectionsQuestion => Asks(FetchesOrchard),
+            ConnectionsQuestionWeb => Asks(WebOrchard),
             ConnectionsQuestionUnclear => Asks(UnclearOrchard),
             ConnectionsQuestionChanged => Asks(ChangedOrchard),
             ConnectionsProject => FakeConnectionSettings.WithProject(
@@ -135,6 +163,7 @@ public static partial class Fixtures
 
         FakeWorld world = Connected(time, FixtureScreen.Connections);
         world.Connections.Publish(state);
+        world.Import.Next = new ConnectionImportRead(ImportListOfAgents);
         world.Connections.LastCommit = (_, digest) => Task.FromResult(new LastCommitAnswer(digest, name == ConnectionsQuestion ? CommittedContent.Same : CommittedContent.Different));
         return world;
     }
@@ -154,6 +183,17 @@ public static partial class Fixtures
         },
     ])
     { Characters = 214, Lines = 9 };
+
+    private static readonly ConnectionQuestion WebOrchard = new("d4",
+    [
+        new ProposedConnection("orchard-docs", string.Empty, [])
+        {
+            Web = FakeConnectionSettings.WebOf("https://xn--orchrd-3ve.example.com/mcp") with { ReadableHost = "orch\u0430rd.example.com" },
+            Values = ["Authorization"],
+            Letters = [new ProposedLetter(0, "\u0430", "U+0430")],
+        },
+    ])
+    { Characters = 158, Lines = 6 };
 
     private static readonly ConnectionQuestion UnclearOrchard = new("d2",
     [

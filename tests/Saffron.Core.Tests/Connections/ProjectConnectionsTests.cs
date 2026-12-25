@@ -106,6 +106,8 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
                 await _seen.ForgetAsync(gone, token);
                 return _forgets;
             },
+            Yaml = new YamlDotNetReader(),
+            OpenRegular = null,
             HomeDirectory = Home,
             Lifecycle = _lifecycle,
             Logger = _log,
@@ -305,6 +307,77 @@ public sealed class ProjectConnectionsTests : IAsyncLifetime
         await AcceptAsync(Another, inner);
         (await UsableAsync(), await UsableAsync(innerId)).ShouldSatisfyAllConditions(both => both.Item1.ShouldBe(["/opt/notes"]), both => both.Item2.ShouldBe(["/opt/other"]));
         (await _all.ReadAsync([_id, innerId], Token)).Connections.Select(connection => connection.Ref).ShouldBe([Notes, new ConnectionRef(innerId, "notes")]);
+    }
+
+    // --- Feature 0042, AC-18: a web server in a project's file
+
+    private static string WebFile(string address, string more = "") => $"connections:\n  notes:\n    url: {address}\n{more}";
+
+    [Fact]
+    public async Task The_question_shows_the_whole_address_and_its_host_in_both_forms()
+    {
+        Write(WebFile("https://BÜCHER.example/mcp?a=1", "    headers: [Authorization]\n"));
+
+        ConnectionQuestion question = await QuestionAsync();
+
+        ProposedConnection notes = question.Connections.ShouldHaveSingleItem();
+        notes.Web.ShouldBe(new ConnectionWebRow("https://xn--bcher-kva.example/mcp?a=1", "xn--bcher-kva.example") { ReadableHost = "bücher.example" });
+        (notes.Command, notes.IsBareName, notes.FoundAt, notes.Before).ShouldBe((string.Empty, false, null, null));
+        notes.Values.ShouldBe(["Authorization"]);
+        notes.Letters.ShouldBe([new ProposedLetter(0, "ü", "U+00FC")]);
+        question.Characters.ShouldBeGreaterThan("https://xn--bcher-kva.example/mcp?a=1Authorization".Length);
+        (_servers.Done.Count, _servers.Asked.Count).ShouldBe((0, 0));
+    }
+
+    /// <summary>AC-1: a mistake in a project's file as in the user's own, though project_folders: beside a command counts for nothing there.</summary>
+    [Fact]
+    public async Task Folders_beside_an_address_are_a_mistake()
+    {
+        Write(WebFile("https://example.com/", "    project_folders: [/canary]\n"));
+
+        (await GroupAsync()).ShouldNotBeNull().File.ShouldNotBeNull().State.ShouldBe(ProjectFileState.HasProblem);
+    }
+
+    [Fact]
+    public async Task Addresses_count_for_what_is_too_long_to_read()
+    {
+        Write("connections:\n" + string.Concat(Enumerable.Range(0, 33).Select(at => $"  a{at}:\n    url: https://example.com/{new string('x', 2000)}\n")));
+
+        (await QuestionAsync()).IsTooLong.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task After_a_change_the_question_has_the_old_address_and_that_a_command_became_one()
+    {
+        await AcceptAsync(One);
+        Write(WebFile("https://example.com/mcp"));
+
+        ProposedConnection became = (await QuestionAsync()).Connections.Single();
+        (became.Change, became.Before!.Command, became.Before.Address).ShouldBe((ProposedChange.Changed, "/opt/notes", null));
+
+        await AcceptAsync(WebFile("https://example.com/mcp"));
+        Write(WebFile("https://example.com/v2"));
+
+        ProposedConnection moved = (await QuestionAsync()).Connections.Single();
+        (moved.Web!.Address, moved.Before!.Address, moved.Before.Command).ShouldBe(("https://example.com/v2", "https://example.com/mcp", string.Empty));
+    }
+
+    /// <summary>AC-15: a repository can't have a key it was given sent to another path of the same site, not with a press either.</summary>
+    [Fact]
+    public async Task After_a_changed_address_no_kept_value_is_offered_or_used()
+    {
+        const string Headers = "    headers: [X-Key]\n";
+        string digest = await AcceptAsync(WebFile("https://example.com/mcp", Headers));
+        (await _page.SaveValueAsync(digest, Notes, "X-Key", new SecretText(Canary), Token)).ShouldBe(ConnectionChange.Done);
+        Write(WebFile("https://example.com/v2", Headers));
+        (await QuestionAsync()).Connections.Single().HasKeptValues.ShouldBeFalse();
+
+        digest = await AcceptAsync(WebFile("https://example.com/v2", Headers));
+        await _page.UseKeptValuesAsync(digest, Notes, Token);
+
+        ConnectionDefinition now = (await _files.ReadAsync(_id, Token)).Connections.Single();
+        (await _values.ReadAsync(now, SecretPrompt.Never, Token)).Problem.ShouldBe(ConnectionCodes.NeedsValues);
+        (await GroupAsync())!.Connections.Single().Values.Single().State.ShouldBe(ConnectionValueState.ForAnotherPlace);
     }
 
     // --- AC-20: exactly this content

@@ -177,6 +177,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);
         return services;
     }
 }

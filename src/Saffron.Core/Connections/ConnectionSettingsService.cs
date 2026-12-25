@@ -25,9 +25,22 @@ internal sealed partial class ConnectionSettingsService(
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(values);
-        return changes.MakeAsync("add", async () =>
+        return AddAsync(version, new ConnectionDefinition(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], [.. values.Select(value => value.Name)]), values, cancellationToken);
+    }
+
+    public Task<ConnectionChange> AddWebAsync(string version, string id, string address, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(address);
+        ArgumentNullException.ThrowIfNull(values);
+        return !WebAddress.TryRead(address, out WebAddress? read, out WebAddressFault fault) ? Task.FromResult(new ConnectionChange(ConnectionChangeOutcome.NotAccepted, WebAddress.Sentence(fault)))
+            : AddAsync(version, ConnectionDefinition.OfWeb(id, new ConnectionWeb(read, [.. values.Select(value => value.Name)]), new Dictionary<string, ConnectionSwitch>(), []), AsSent(values), cancellationToken);
+    }
+
+    private Task<ConnectionChange> AddAsync(string version, ConnectionDefinition meant, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken) =>
+        changes.MakeAsync("add", async () =>
         {
-            ConnectionRef connection = ConnectionRef.User(id);
+            ConnectionRef connection = meant.Ref;
             (ConnectionDefinition? there, ConnectionChange refused) = await FindAsync(version, connection, cancellationToken).ConfigureAwait(false);
             if (there is not null)
             {
@@ -39,8 +52,7 @@ internal sealed partial class ConnectionSettingsService(
                 return refused;
             }
 
-            ConnectionDefinition meant = new(id, command, [.. arguments], new Dictionary<string, ConnectionSwitch>(), [], [.. values.Select(value => value.Name)]);
-            if (!ConnectionStates.CanEditCommand(meant))
+            if (meant.Web is null && !ConnectionStates.CanEditCommand(meant))
             {
                 return NotShowable();
             }
@@ -56,7 +68,7 @@ internal sealed partial class ConnectionSettingsService(
                 return ConnectionChanges.NotSaved() with { Reason = "Saffron couldn't write its own database, so the connection wasn't added." };
             }
 
-            ConnectionChange written = await KeepThenWriteAsync(meant, values, going => WriteAsync(version, id, meant, going), cancellationToken).ConfigureAwait(false);
+            ConnectionChange written = await KeepThenWriteAsync(meant, values, going => WriteAsync(version, meant.Id, meant, going), cancellationToken).ConfigureAwait(false);
             if (written.IsDone && !servers.CanRun)
             {
                 return written with { Reason = "The connection was added, but nothing was started: " + CannotRun };
@@ -69,7 +81,6 @@ internal sealed partial class ConnectionSettingsService(
 
             return written;
         }, cancellationToken);
-    }
 
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) => changes.MakeAsync("restart", async () =>
     {
@@ -134,8 +145,30 @@ internal sealed partial class ConnectionSettingsService(
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(values);
-        return ChangeAsync("command", version, connection, now => ReplaceAsync(version, now, command, arguments, values, cancellationToken), cancellationToken);
+        return ChangeAsync("command", version, connection, now => ReplaceCommandAsync(version, now, command, arguments, values, cancellationToken), cancellationToken);
     }
+
+    public Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return ChangeAsync("address", version, connection, async now =>
+            now.Web is null ? new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "This connection runs a command. Remove it, and add the web server as a new one.")
+            : !WebAddress.TryRead(address, out WebAddress? read, out WebAddressFault fault) ? new ConnectionChange(ConnectionChangeOutcome.NotAccepted, WebAddress.Sentence(fault))
+            : !read.IsEncrypted && now.Web.Headers.Count > 0 ? NoKeyOverHttp()
+            : await ReplaceAsync(version, now, now with { Web = now.Web with { Address = read } }, [], cancellationToken).ConfigureAwait(false), cancellationToken);
+    }
+
+    public Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return Task.FromResult(WebAddress.TryRead(text, out WebAddress? read, out WebAddressFault fault) ? new ConnectionAddressCheck(ConnectionStates.Shown(read), null)
+            : new ConnectionAddressCheck(null, WebAddress.Sentence(fault)));
+    }
+
+    /// <summary>What was typed as it will be sent (feature 0042, AC-16).</summary>
+    private static ConnectionNewValue[] AsSent(IReadOnlyList<ConnectionNewValue> typed) => [.. typed.Select(each => each with { Value = HeaderValue.OfTyped(each.Name, each.Value).Value })];
+
+    private static ConnectionChange NoKeyOverHttp() => new(ConnectionChangeOutcome.NotAccepted, "A key " + ConnectionsFile.NoKeyOverHttp);
 
     public Task<ConnectionChange> MoveSettingsAsync(string version, ConnectionRef connection, IReadOnlyList<ConnectionSettingPlace> settings, CancellationToken cancellationToken)
     {
@@ -149,7 +182,7 @@ internal sealed partial class ConnectionSettingsService(
             }
 
             ConnectionNewValue[] values = [.. found.Select(setting => new ConnectionNewValue(setting.Name, new SecretText(setting.ValueIn(now.Arguments))))];
-            return await ReplaceAsync(version, now, now.Command, CommandSettings.Without(now.Arguments, found), values, cancellationToken).ConfigureAwait(false);
+            return await ReplaceCommandAsync(version, now, now.Command, CommandSettings.Without(now.Arguments, found), values, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
 
@@ -157,11 +190,16 @@ internal sealed partial class ConnectionSettingsService(
     /// Has <paramref name="now"/> run by another command. The folders were allowed for the program it was (ADR 0083, amendment 1), as the values it has were
     /// entered for it; <paramref name="given"/> are for the new one.
     /// </summary>
-    private async Task<ConnectionChange> ReplaceAsync(string version, ConnectionDefinition now, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> given, CancellationToken cancellationToken)
+    private async Task<ConnectionChange> ReplaceCommandAsync(string version, ConnectionDefinition now, string command, IReadOnlyList<string> arguments, IReadOnlyList<ConnectionNewValue> given, CancellationToken cancellationToken)
     {
         if (!now.Ref.IsUsers)
         {
             return OnlyTheFile();
+        }
+
+        if (now.Web is not null)
+        {
+            return new ConnectionChange(ConnectionChangeOutcome.FormNotChangeable, "This connection is a web server. Remove it, and add the command as a new one.");
         }
 
         if (!ConnectionStates.CanEditCommand(now))
@@ -175,12 +213,23 @@ internal sealed partial class ConnectionSettingsService(
             return NotShowable();
         }
 
+        return await ReplaceAsync(version, now, meant, given, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The same for either kind, once what is to be there can be.</summary>
+    private async Task<ConnectionChange> ReplaceAsync(string version, ConnectionDefinition now, ConnectionDefinition meant, IReadOnlyList<ConnectionNewValue> given, CancellationToken cancellationToken)
+    {
+        if (!now.Ref.IsUsers)
+        {
+            return OnlyTheFile();
+        }
+
         if (now.RunsAs(meant))
         {
             return ConnectionChange.Done;
         }
 
-        if (await WhyNotAsync(version, meant, now.EnvironmentNames, given, cancellationToken).ConfigureAwait(false) is ConnectionChange not)
+        if (await WhyNotAsync(version, meant, now.ValueNames, given, cancellationToken).ConfigureAwait(false) is ConnectionChange not)
         {
             return not;
         }
@@ -204,12 +253,16 @@ internal sealed partial class ConnectionSettingsService(
             return null;
         }
 
+        if (meant.Web is { Address.IsEncrypted: false })
+        {
+            return NoKeyOverHttp();
+        }
+
         HashSet<string> names = new(listed, StringComparer.Ordinal);
         foreach (ConnectionNewValue value in given)
         {
-            string? reason = ConnectionsFile.WhyNotAName(value.Name) is not null ? NameNotAccepted
-                : !names.Add(value.Name) ? "Two values can't have one name."
-                : ConnectionValues.WhyNot(value.Value);
+            string? reason = WhyNotAName(meant, value.Name)
+                ?? (!names.Add(meant.NameKey(value.Name)) ? "Two values can't have one name." : ConnectionValues.WhyNot(meant, value.Value));
             if (reason is not null)
             {
                 return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, reason);
@@ -235,14 +288,15 @@ internal sealed partial class ConnectionSettingsService(
             {
                 // From the first one on nobody's going away stops the rest.
                 CancellationToken going = kept.Count == 0 ? cancellationToken : CancellationToken.None;
-                kept.Add(value.Name);
-                SecretStoreProblem problem = await values.SaveAsync(meant, value.Name, value.Value, projectName: null, going).ConfigureAwait(false);
+                string name = meant.NameKey(value.Name);
+                kept.Add(name);
+                SecretStoreProblem problem = await values.SaveAsync(meant, name, value.Value, projectName: null, going).ConfigureAwait(false);
                 if (problem != SecretStoreProblem.None)
                 {
                     if (problem != SecretStoreProblem.Failed)
                     {
                         // It was never asked to take this one: what is there of that name, if anything, was there before.
-                        kept.Remove(value.Name);
+                        kept.Remove(name);
                     }
 
                     change = new ConnectionChange(ConnectionChangeOutcome.ValueNotKept, "The keychain didn't take a value.", problem);
@@ -347,16 +401,25 @@ internal sealed partial class ConnectionSettingsService(
         ArgumentNullException.ThrowIfNull(value);
         return ChangeAsync("save value", version, connection, async now =>
         {
-            if ((ConnectionsFile.WhyNotAName(name) is not null ? NameNotAccepted : ConnectionValues.WhyNot(value)) is string reason)
+            SecretText sent = now.Web is null ? value : HeaderValue.OfTyped(name, value).Value;
+            if ((WhyNotAName(now, name) ?? ConnectionValues.WhyNot(now, sent)) is string reason)
             {
                 return new ConnectionChange(ConnectionChangeOutcome.NotAccepted, reason);
             }
 
-            return now.EnvironmentNames.Contains(name, StringComparer.Ordinal) ? await KeepAsync(now, name, value, cancellationToken).ConfigureAwait(false)
+            if (now.Web is { Address.IsEncrypted: false })
+            {
+                return NoKeyOverHttp();
+            }
+
+            return now.ValueNames.Contains(now.NameKey(name), StringComparer.Ordinal) ? await KeepAsync(now, now.NameKey(name), sent, cancellationToken).ConfigureAwait(false)
                 : !connection.IsUsers ? OnlyTheFile()
-                : await KeepNewAsync(version, now, name, value, cancellationToken).ConfigureAwait(false);
+                : await KeepNewAsync(version, now, name, sent, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
     }
+
+    private static string? WhyNotAName(ConnectionDefinition connection, string name) =>
+        connection.Web is null ? ConnectionsFile.WhyNotAName(name) is null ? null : NameNotAccepted : ConnectionsFile.WhyNotAHeader(name) is null ? null : HeaderNotAccepted;
 
     /// <summary>Whatever comes of it the servers are told: from the moment the keychain is asked, the value a server has can be the old one.</summary>
     private async Task<ConnectionChange> KeepAsync(ConnectionDefinition connection, string name, SecretText value, CancellationToken cancellationToken)
@@ -383,9 +446,9 @@ internal sealed partial class ConnectionSettingsService(
     /// </summary>
     private async Task<ConnectionChange> KeepNewAsync(string version, ConnectionDefinition now, string name, SecretText value, CancellationToken cancellationToken)
     {
-        ConnectionDefinition listing = now with { EnvironmentNames = [.. now.EnvironmentNames, name] };
+        ConnectionDefinition listing = now.Listing([.. now.WrittenNames, name]);
         ConnectionsEdit possible = await definitions.TryChangeAsync(version, now.Id, listing, cancellationToken).ConfigureAwait(false);
-        ConnectionChange kept = possible.Text is null ? ConnectionChanges.Told(possible) : await KeepAsync(listing, name, value, cancellationToken).ConfigureAwait(false);
+        ConnectionChange kept = possible.Text is null ? ConnectionChanges.Told(possible) : await KeepAsync(listing, now.NameKey(name), value, cancellationToken).ConfigureAwait(false);
         if (!kept.IsDone)
         {
             return kept;
@@ -401,7 +464,7 @@ internal sealed partial class ConnectionSettingsService(
         {
             if (changes.Written is null)
             {
-                SecretStoreProblem left = await values.DeleteAsync(now.Ref, name, CancellationToken.None).ConfigureAwait(false);
+                SecretStoreProblem left = await values.DeleteAsync(now.Ref, now.NameKey(name), CancellationToken.None).ConfigureAwait(false);
                 listed = left == SecretStoreProblem.None ? listed : ConnectionChanges.NotDeleted(left);
             }
         }
@@ -433,13 +496,13 @@ internal sealed partial class ConnectionSettingsService(
                 return OnlyTheFile();
             }
 
-            if (!now.EnvironmentNames.Contains(name, StringComparer.Ordinal))
+            if (!now.ValueNames.Contains(now.NameKey(name), StringComparer.Ordinal))
             {
                 return new ConnectionChange(ConnectionChangeOutcome.Gone);
             }
 
             // The file first: it can refuse, and a value that is deleted is gone for good. One that is left is listed, as no connection has its name.
-            ConnectionDefinition others = now with { EnvironmentNames = [.. now.EnvironmentNames.Where(each => !string.Equals(each, name, StringComparison.Ordinal))] };
+            ConnectionDefinition others = now.Listing(now.WrittenNames.Where(each => now.NameKey(each) != now.NameKey(name)));
             ConnectionChange written;
             try
             {
@@ -456,7 +519,7 @@ internal sealed partial class ConnectionSettingsService(
                 return written;
             }
 
-            ConnectionChange deleted = await DeleteAsync(connection, name, CancellationToken.None).ConfigureAwait(false);
+            ConnectionChange deleted = await DeleteAsync(connection, now.NameKey(name), CancellationToken.None).ConfigureAwait(false);
             return deleted.Outcome is ConnectionChangeOutcome.Done or ConnectionChangeOutcome.Gone ? written : deleted;
         }, cancellationToken);
     }
@@ -474,6 +537,8 @@ internal sealed partial class ConnectionSettingsService(
     }
 
     private const string NameNotAccepted = "A value's name has letters, digits and underscores, doesn't begin with a digit, and isn't one that changes how programs load or whom they talk to.";
+
+    private const string HeaderNotAccepted = "A header's name has letters, digits and hyphens, at most 64, and isn't one that says how a message is read, where it goes or whom it is from.";
 
     private static ConnectionChange NotShowable() =>
         new(ConnectionChangeOutcome.NotAccepted, "The command or an argument has a line break or a character that can't be seen. Take it out, or write it in the file.");
@@ -512,7 +577,7 @@ internal sealed partial class ConnectionSettingsService(
     }
 
     /// <summary>
-    /// Lists other names under <c>env</c>. It is the user's own doing, so the values that were for it before are for it still, and so is what they
+    /// Lists other names under <c>env</c> or <c>headers</c>. It is the user's own doing, so the values that were for it before are for it still, and so is what they
     /// know of its tools.
     /// </summary>
     private async Task<ConnectionChange> WithNamesAsync(string version, ConnectionDefinition before, ConnectionDefinition after, CancellationToken cancellationToken)
@@ -536,7 +601,7 @@ internal sealed partial class ConnectionSettingsService(
             return new ConnectionChange(ConnectionChangeOutcome.Gone);
         }
 
-        if (servers.Statuses.Any(status => status.Definition.Ref == connection && status.Definition.EnvironmentNames.Contains(name, StringComparer.Ordinal)))
+        if (servers.Statuses.Any(status => status.Definition.Ref == connection && status.Definition.ValueNames.Contains(name, StringComparer.Ordinal)))
         {
             await servers.EndAsync(connection, forget: false, cancellationToken).ConfigureAwait(false);
         }

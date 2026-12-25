@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- What is hidden in a text of an imported file (feature 0042, AC-36, AC-40): a box of the page's own, with Show, and what it hides once that was pressed. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ImportMarkView"
+             x:DataType="s:ConnectionImportMark">
+    <Border HorizontalOptions="Start" StrokeThickness="{x:Static d:Metrics+Connections.NoticeBorder}" Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+            Padding="{x:Static d:Metrics+Connections.TransportPadding}">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.SwitchButtonRadius}" />
+        </Border.StrokeShape>
+        <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <Label Text="{x:Static s:ConnectionSentences.HiddenPart}" IsVisible="{Binding IsHidden}" Style="{StaticResource Text.Caption}" VerticalOptions="Center" TextColor="{DynamicResource Color.TextSecondary}" />
+            <Label x:Name="Shown" Text="{Binding Revealed}" IsVisible="{Binding IsShown}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                   VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
+            <c:ContentButton Grid.Column="1" Variant="Link" IsVisible="{Binding CanShow}" Command="{Binding ToggleCommand}" VerticalOptions="Center" SemanticProperties.Description="{Binding ShowName}">
+                <Label Text="{Binding ShowText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+            </c:ContentButton>
+        </Grid>
+    </Border>
+</ContentView>

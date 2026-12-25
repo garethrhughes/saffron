@@ -99,8 +99,33 @@
                     <Label d:DesignId.Id="p:old value" Text="{Binding OldValue}" IsVisible="{Binding HasOldValue}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
                            TextColor="{DynamicResource Color.TitleInk}" />
 
+                    <!-- A web server's address (feature 0042, AC-15, AC-17). A project's is only its file's to change. -->
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsWeb}">
+                        <Grid IsVisible="{Binding CanEditAddress}">
+                            <s:ConnectionAddressView x:Name="AddressView" BindingContext="{Binding AddressField}" />
+                        </Grid>
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsAddressChanged}">
+                            <Label Text="{x:Static s:ConnectionSentences.AddressChangeText}" Style="{StaticResource Small}" />
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
+                                <Button Text="{x:Static s:ConnectionSentences.Save}" Command="{Binding SaveAddressCommand}" Style="{StaticResource Control.SmallTextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding SaveAddressName}" />
+                                <Button Text="{x:Static s:ConnectionSentences.Cancel}" Command="{Binding CancelAddressCommand}" Style="{StaticResource Control.SmallTextButton}"
+                                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding CancelAddressName}" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding HoldsAddress}">
+                            <Label Text="{x:Static s:ConnectionSentences.AddressLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Border Style="{StaticResource Box}">
+                                <Label Text="{Binding Row.Web.Address, FallbackValue=''}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                            </Border>
+                            <Label Text="{Binding AddressField.ReadsAs}" IsVisible="{Binding AddressField.HasReadsAs}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{x:Static s:ConnectionSentences.OnThisComputer}" IsVisible="{Binding AddressField.IsThisComputer}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{x:Static s:ConnectionSentences.CommandIsTheProjects}" Style="{StaticResource Small}" />
+                        </VerticalStackLayout>
+                    </VerticalStackLayout>
+
                     <!-- The command (AC-29). The arguments are one on each line, so their field is as high as they are many. -->
-                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsProgram}">
                         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="0" ColumnSpacing="{x:Static d:Metrics+Connections.FieldGap}" IsVisible="{Binding CanEditCommand}">
                             <VerticalStackLayout x:Name="CommandField" Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                                 <Label d:DesignId.Id="label:Command" Text="{x:Static s:ConnectionSentences.CommandLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
@@ -194,15 +219,15 @@
 
                     <!-- Its values: the name and whether there is one. -->
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
-                        <Label d:DesignId.Id="span:Environment" Text="{x:Static s:ConnectionSentences.Environment}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}"
+                        <Label d:DesignId.Id="span:Environment" Text="{Binding ValuesTitle}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}"
                                SemanticProperties.HeadingLevel="Level3" />
-                        <Label Text="{x:Static s:ConnectionSentences.NoValues}" IsVisible="{Binding HasNoValues}" Style="{StaticResource Small}" />
+                        <Label Text="{Binding NoValuesText}" IsVisible="{Binding HasNoValues}" Style="{StaticResource Small}" />
                         <VerticalStackLayout x:Name="ValueRows" Spacing="{x:Static d:Metrics+Connections.ValueRowsGap}" BindableLayout.ItemsSource="{Binding Values}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionValueLine">
                                     <Border d:DesignId.Id="{Binding DesignId}" Style="{StaticResource Box}">
                                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="0" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
-                                            <Label Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" VerticalOptions="Center"
+                                            <Label Text="{Binding Shown}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" VerticalOptions="Center"
                                                    MaximumWidthRequest="{x:Static d:Metrics+Connections.ValueNameMaxWidth}" TextColor="{DynamicResource Color.TitleInk}">
                                                 <Label.Triggers>
                                                     <DataTrigger TargetType="Label" Binding="{Binding Page.IsNarrow}" Value="True">
@@ -243,8 +268,8 @@
                                     </BindableLayout.ItemTemplate>
                                 </VerticalStackLayout>
                             </Border>
-                            <Label Text="{x:Static s:ConnectionSentences.UseKeptText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Button Text="{x:Static s:ConnectionSentences.UseKept}" Command="{Binding UseKeptValuesCommand}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
+                            <Label Text="{Binding UseKeptText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Button Text="{Binding UseKept}" Command="{Binding UseKeptValuesCommand}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
                                     Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding UseKeptName}" />
                         </VerticalStackLayout>
 
@@ -253,9 +278,9 @@
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" BindingContext="{Binding ValueEntry}" x:DataType="s:ConnectionValueEntry">
                                 <Label Text="{Binding Title}" Style="{StaticResource Text.CaptionMedium}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
                                 <Label d:DesignId.Id="p:value reach" Text="{Binding Reach}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                                <Label Text="{x:Static s:ConnectionSentences.ReplaceText}" IsVisible="{Binding Replaces}" Style="{StaticResource Small}" />
+                                <Label Text="{Binding ReplaceText}" IsVisible="{Binding Replaces}" Style="{StaticResource Small}" />
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}" IsVisible="{Binding AsksName}">
-                                    <Label Text="{x:Static s:ConnectionSentences.ValueNameLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{Binding NameLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                     <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
                                         <Entry x:Name="ValueNameBox" Text="{Binding NameText, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
                                                IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
@@ -263,13 +288,14 @@
                                     </Grid>
                                 </VerticalStackLayout>
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
-                                    <Label Text="{x:Static s:ConnectionSentences.ValueLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                                    <Label Text="{Binding ValueLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                     <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
                                         <Entry x:Name="ValueBox" IsPassword="True" Text="{Binding ValueText, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
                                                IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
                                                ReturnCommand="{Binding SaveCommand}" SemanticProperties.Description="{Binding FieldName}" />
                                     </Grid>
                                 </VerticalStackLayout>
+                                <Label d:DesignId.Id="p:sent as" Text="{Binding SentAs}" IsVisible="{Binding HasSentAs}" Style="{StaticResource Small}" />
                                 <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
                                     <Button Text="{x:Static s:ConnectionSentences.Save}" Command="{Binding SaveCommand}" Style="{StaticResource Control.SmallTextButton}"
                                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding SaveName}" />
@@ -280,7 +306,7 @@
                         </Border>
                         <c:ContentButton x:Name="AddValueButton" Variant="Link" HorizontalOptions="Start" IsVisible="{Binding CanAddValueHere}" IsEnabled="{Binding CanChange}" Command="{Binding AddValueCommand}"
                                          SemanticProperties.Description="{Binding AddValueName}">
-                            <Label Text="{x:Static s:ConnectionSentences.AddValue}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{Binding AddValueText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
                         </c:ContentButton>
                     </VerticalStackLayout>
 

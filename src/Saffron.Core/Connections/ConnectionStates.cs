@@ -165,11 +165,11 @@ internal sealed class ConnectionStates(
         foreach (ConnectionDefinition connection in connections)
         {
             List<ConnectionValueRow> shown = [];
-            foreach (string name in connection.EnvironmentNames)
+            foreach ((string name, string drawn) in connection.ValueNames.Zip(connection.WrittenNames))
             {
                 (ConnectionValueState state, SecretStoreProblem problem) = await PresenceAsync(looked.Presence, connection, name, cancellationToken).ConfigureAwait(false);
                 looked.Keychain = looked.Keychain == SecretStoreProblem.None ? problem : looked.Keychain;
-                shown.Add(new ConnectionValueRow(name, state));
+                shown.Add(new ConnectionValueRow(name, state) { WrittenAs = drawn == name ? null : drawn, EnteredFor = values.OtherAddressOf(connection, name) });
             }
 
             ConnectionServerStatus? status = looked.Standing.GetValueOrDefault(connection.Ref);
@@ -194,11 +194,11 @@ internal sealed class ConnectionStates(
     /// mistake there can say. Of a project's, the content accepted last has not, or there is none: also once the project is gone.
     /// </summary>
     private bool IsLeft(KeptConnectionValue value, ConnectionsRead read) =>
-        value.Owed || (value.Connection.ProjectId is string project ? !IsInAccepted(project, value) : !read.Explains(value.Connection) && read.Find(value.Connection)?.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal) != true);
+        value.Owed || (value.Connection.ProjectId is string project ? !IsInAccepted(project, value) : !read.Explains(value.Connection) && read.Find(value.Connection)?.ValueNames.Contains(value.Name, StringComparer.Ordinal) != true);
 
     private bool IsInAccepted(string projectId, KeptConnectionValue value) =>
         projects.Find(projectId) is not null && projectFiles.AcceptedOf(projectId) is AcceptedConnectionsFile accepted
-        && projectFiles.Parse(accepted)?.Connections.FirstOrDefault(connection => connection.Id == value.Connection.Id)?.EnvironmentNames.Contains(value.Name, StringComparer.Ordinal) == true;
+        && projectFiles.Parse(accepted)?.Connections.FirstOrDefault(connection => connection.Id == value.Connection.Id)?.ValueNames.Contains(value.Name, StringComparer.Ordinal) == true;
 
     /// <summary>Asked once and remembered, unless the keychain could not say.</summary>
     private async Task<(ConnectionValueState State, SecretStoreProblem Problem)> PresenceAsync(ConcurrentPresence presence, ConnectionDefinition connection, string name, CancellationToken cancellationToken)
@@ -238,7 +238,8 @@ internal sealed class ConnectionStates(
         {
             Problem = code is null ? null : ConnectionCodes.Sentence(code),
             ProblemCode = code,
-            CanEditCommand = connection.Ref.IsUsers && CanEditCommand(connection),
+            CanEditCommand = connection.Ref.IsUsers && connection.Web is null && CanEditCommand(connection),
+            Web = connection.Web is ConnectionWeb web ? Shown(web.Address) : null,
             CallsRunning = status?.Calls ?? 0,
             ToolsListed = listed is not null,
             Tools =
@@ -273,6 +274,9 @@ internal sealed class ConnectionStates(
 
     /// <summary>What is drawn of it is what is there. A line end counts too, as the page has one argument on each line.</summary>
     public static bool CanEditCommand(ConnectionDefinition connection) => connection.Arguments.Prepend(connection.Command).All(text => string.Equals(Drawn(text), text, StringComparison.Ordinal));
+
+    /// <summary>A canonical address is all visible ASCII, so it is drawn as it is.</summary>
+    internal static ConnectionWebRow Shown(WebAddress address) => new(address.Text, address.Host) { ReadableHost = address.ReadableHost, IsThisComputer = address.IsThisComputer, IsEncrypted = address.IsEncrypted };
 
     private static string Drawn(string text) => HiddenCharacters.Replace(text);
 

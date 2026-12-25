@@ -1,0 +1,130 @@
+{
+ "frame": "ConnectionsQuestionWeb",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: a project's file that asks for a web server whose name has a character outside plain ASCII (DQ-372 to DQ-377, provisional).",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:MCP servers"
+  },
+  {
+   "id": "button:connection squirrel-notes"
+  },
+  {
+   "id": "p:orchard"
+  },
+  {
+   "id": "button:Connections file of the project orchard"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "h2:file"
+  },
+  {
+   "id": "span:file state"
+  },
+  {
+   "id": "p:file path"
+  },
+  {
+   "id": "section:question"
+  },
+  {
+   "id": "p:came from"
+  },
+  {
+   "id": "p:commit"
+  },
+  {
+   "id": "p:site reach"
+  },
+  {
+   "id": "p:counts"
+  },
+  {
+   "id": "button:Not now"
+  },
+  {
+   "id": "button:Accept"
+  }
+ ]
+}

@@ -1667,6 +1667,9 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     [Theory]
     [InlineData(ConnectionCodes.InputRefused)]
     [InlineData(ConnectionCodes.ServerError)]
+    [InlineData(ConnectionCodes.WantsKey)]
+    [InlineData(ConnectionCodes.WantsSignIn)]
+    [InlineData(ConnectionCodes.KeyRefused)]
     public async Task An_error_the_server_answered_is_an_answer(string code)
     {
         _servers.Answer = new ConnectionCallFailed(code);
@@ -1677,6 +1680,70 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         _replies.ShouldHaveSingleItem().Text.ShouldBe(ConnectionCodes.Sentence(code));
         (await RowAsync(thread)).Tail.ShouldBe(ConnectionCodes.Sentence(code), "it is Saffron's own sentence, not the server's");
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+    }
+
+    /// <summary>Feature 0042: found out only as it was about to leave, after the last question. The next call doesn't ask for its sake, and the thread keeps no note.</summary>
+    [Theory]
+    [InlineData(ConnectionCodes.NotReached)]
+    [InlineData(ConnectionCodes.NotTrusted)]
+    [InlineData(ConnectionCodes.PlaceRefused)]
+    public async Task A_call_that_never_left_is_not_one_that_may_have_taken_effect(string code)
+    {
+        _servers.Answer = new ConnectionCallFailed(code);
+        await StartAsync("allow");
+
+        ThreadId thread = await RunAsync(Turn(("c1", Find, "{}"), ("c2", Find, "{}")));
+
+        _servers.Refusals.ShouldBe([null, null]);
+        _replies.Select(reply => (reply.Allowed, reply.IsError, reply.Text)).ShouldBe(Enumerable.Repeat((false, true, ConnectionCodes.Sentence(code)), 2));
+        ConnectionCodes.Sentence(code).ShouldEndWith("Nothing was sent.");
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["0"]);
+        await using ThreadView view = _fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.ToolCalls.ShouldAllBe(row => !row.Tail!.Contains(MayHave));
+    }
+
+    /// <summary>The runtime gave up on a call that was on its way, and it was noted as one that may have taken effect. What is found out later takes that back from nobody.</summary>
+    [Fact]
+    public async Task A_call_that_was_given_up_on_stays_one_that_may_have_taken_effect()
+    {
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servers.Answer = new ConnectionCallFailed(ConnectionCodes.NotReached);
+        TurnGate gate = new();
+        Task<CommandReply>? call = null;
+        await StartAsync("allow");
+        await using ThreadView view = await BegunAsync(new FakeTurn().Session().Host(async (host, stop) =>
+        {
+            call = host.CallConnectionToolAsync(Request("c1", Find, "{}"), stop).AsTask();
+            await _servers.CallSent.Task.WaitAsync(stop);
+        }).Emit(new ToolResult("c1", ToolOutcome.Failed, "Timed out.", 0)).Wait(gate).Emit(new TurnCompleted()));
+        await view.WaitForAsync(seen => seen.ToolCalls.Any(row => row.Status == ToolCallStatus.Failed));
+
+        _servers.HoldAnswer.SetResult();
+        CommandReply reply = await call!.WaitAsync(Patience.Limit, Token);
+        gate.Release();
+        await view.WaitForStateAsync(ThreadState.Done);
+
+        reply.Text.ShouldContain(MayHave);
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
+    }
+
+    /// <summary>Feature 0042, AC-9: of these nobody can say what the site did.</summary>
+    [Theory]
+    [InlineData(ConnectionCodes.Broken)]
+    [InlineData(ConnectionCodes.SiteError)]
+    [InlineData(ConnectionCodes.TooOften)]
+    [InlineData(ConnectionCodes.Redirected)]
+    public async Task A_call_a_site_did_not_answer_may_have_taken_effect_and_the_next_one_asks(string code)
+    {
+        _servers.Answer = new ConnectionCallFailed(code);
+        await StartAsync("allow");
+
+        ThreadId thread = await RunAsync(Turn(("c1", Find, "{}")));
+
+        (_replies.ShouldHaveSingleItem().Allowed, _replies[0].Text.Contains(MayHave)).ShouldBe((true, true));
+        (await RowAsync(thread)).Tail.ShouldBe(ConnectionCodes.Sentence(code) + " It may have taken effect.");
+        _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
     }
 
     [Theory]

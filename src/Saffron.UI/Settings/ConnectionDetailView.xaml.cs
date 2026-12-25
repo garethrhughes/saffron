@@ -59,6 +59,7 @@ public sealed partial class ConnectionDetailView : ContentView
         ConnectionsFocus.Value => ValueRows.Children.OfType<View>().FirstOrDefault(row => row.BindingContext is ConnectionValueLine line && line.Name == item as string) is { } found
             ? found.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.IsEnabled) ?? AddValueButton
             : AddValueButton,
+        ConnectionsFocus.FormAddress => AddressView.Box,
         ConnectionsFocus.FormCommand => CommandBox,
         ConnectionsFocus.FormArguments or ConnectionsFocus.FormAddValue => ArgumentsEditor,
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => FormView.TargetOf(focus, item) ?? CommandBox,

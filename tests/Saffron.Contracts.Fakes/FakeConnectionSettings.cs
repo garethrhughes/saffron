@@ -210,6 +210,45 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
             ],
         });
 
+    public Task<ConnectionChange> AddWebAsync(string version, string id, string address, IReadOnlyList<ConnectionNewValue> values, CancellationToken cancellationToken) =>
+        ChangeAsync($"add web {version} {id} {address}{NamesOf(values)}", version, users => users with
+        {
+            Connections =
+            [
+                .. users.Connections,
+                new ConnectionRow(ConnectionRef.User(id), string.Empty, [], ConnectionRunState.Starting) { Web = WebOf(address), Values = [.. values.Select(value => new ConnectionValueRow(value.Name, ConnectionValueState.Kept))] },
+            ],
+        });
+
+    /// <summary>Why <see cref="CheckAddressAsync"/> refuses what it is asked; null for one it takes.</summary>
+    public string? RefusedAddress { get; set; }
+
+    /// <summary>When set, <see cref="CheckAddressAsync"/> answers once it is done.</summary>
+    public Task? HoldAddress { get; set; }
+
+    public async Task<ConnectionAddressCheck> CheckAddressAsync(string text, CancellationToken cancellationToken)
+    {
+        if (HoldAddress is { } hold)
+        {
+            await hold.ConfigureAwait(false);
+        }
+
+        return RefusedAddress is null && Uri.TryCreate(text, UriKind.Absolute, out Uri? read) && read.Scheme is ("http" or "https") ? new ConnectionAddressCheck(WebOf(text), null)
+            : new ConnectionAddressCheck(null, RefusedAddress ?? "The address doesn't begin with https://.");
+    }
+
+    public Task<ConnectionChange> SetAddressAsync(string version, ConnectionRef connection, string address, CancellationToken cancellationToken) =>
+        ChangeAsync($"address {version} {connection.Id} {address}", version, users => Map(users, connection, row => row with
+        {
+            Web = WebOf(address),
+            State = ConnectionRunState.NotRunning,
+            Values = [.. row.Values.Select(value => value.State == ConnectionValueState.Kept ? value with { State = SameSite(row.Web!.Address, address) ? ConnectionValueState.ForAnotherCommand : ConnectionValueState.ForAnotherPlace, EnteredFor = row.Web.Address } : value)],
+        }), project: connection.ProjectId);
+
+    private static bool SameSite(string one, string other) => new Uri(one).GetLeftPart(UriPartial.Authority) == new Uri(other).GetLeftPart(UriPartial.Authority);
+
+    public static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback };
+
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
         ChangeAsync($"restart {version} {connection.Id} {(cutOffCalls ? "cut" : "ask")}", version, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }), writes: false, project: connection.ProjectId);
 

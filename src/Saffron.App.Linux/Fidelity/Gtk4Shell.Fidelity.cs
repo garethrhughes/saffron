@@ -262,6 +262,16 @@ public sealed partial class Gtk4Shell
             case Fixtures.ConnectionsAdding:
                 connections.OpenAddCommand.Execute(null);
                 break;
+            case Fixtures.ConnectionsAddingWeb:
+                connections.OpenAddCommand.Execute(null);
+                connections.Add.Name = "docs";
+                connections.Add.ChooseWebCommand.Execute(null);
+                connections.Add.Web.AddressField.Text = Fixtures.WebAddress;
+                connections.Add.Web.Keys[0].ValueText = Fixtures.TypedKey;
+                break;
+            case Fixtures.ConnectionsImport:
+                connections.OpenImportCommand.Execute(null);
+                break;
             case Fixtures.ConnectionsLine:
                 connections.OpenAddCommand.Execute(null);
                 connections.Add.Name = "embeddings";
@@ -273,7 +283,7 @@ public sealed partial class Gtk4Shell
                 connections.Add.Command = "npx";
                 connections.Add.Arguments = Fixtures.PastedSettings;
                 break;
-            case Fixtures.ConnectionsQuestion or Fixtures.ConnectionsQuestionUnclear or Fixtures.ConnectionsQuestionChanged:
+            case Fixtures.ConnectionsQuestion or Fixtures.ConnectionsQuestionWeb or Fixtures.ConnectionsQuestionUnclear or Fixtures.ConnectionsQuestionChanged:
                 connections.Groups[1].FileRows[0].SelectCommand.Execute(null);
                 break;
             case Fixtures.ConnectionsProject:

@@ -61,6 +61,9 @@ public sealed class QuestionLineTemplates : DataTemplateSelector
 
     public DataTemplate? Word { get; set; }
 
+    /// <summary>For Import a config alone.</summary>
+    public DataTemplate? Marked { get; set; }
+
     public DataTemplate? Warning { get; set; }
 
     public DataTemplate? Note { get; set; }
@@ -70,6 +73,7 @@ public sealed class QuestionLineTemplates : DataTemplateSelector
         QuestionLineKind.Name => Name!,
         QuestionLineKind.Heading => Heading!,
         QuestionLineKind.Word => Word!,
+        QuestionLineKind.Marked => Marked!,
         QuestionLineKind.Warning => Warning!,
         _ => Note!,
     };

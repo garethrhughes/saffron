@@ -1,0 +1,145 @@
+{
+ "frame": "ConnectionsWeb",
+ "note": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections: a web server, connected, with a key kept and one that was entered for another address of the site (DQ-372 to DQ-377, provisional).",
+ "elements": [
+  {
+   "id": "header:top-bar"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "svg:Saffron mark"
+  },
+  {
+   "id": "text:Saffron"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "span:fixture-banner"
+  },
+  {
+   "id": "span:status-pill"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "main",
+   "reference": "main:content"
+  },
+  {
+   "id": "header:connections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "p:subtitle"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "div:list"
+  },
+  {
+   "id": "p:MCP servers"
+  },
+  {
+   "id": "button:connection docs"
+  },
+  {
+   "id": "button:connection squirrel-notes"
+  },
+  {
+   "id": "p:footer"
+  },
+  {
+   "id": "h2:name"
+  },
+  {
+   "id": "span:state"
+  },
+  {
+   "id": "button:Restart"
+  },
+  {
+   "id": "button:Remove"
+  },
+  {
+   "id": "input:address"
+  },
+  {
+   "id": "span:Environment"
+  },
+  {
+   "id": "div:value Authorization"
+  },
+  {
+   "id": "div:value X-Workspace"
+  },
+  {
+   "id": "h3:Tools it offers"
+  },
+  {
+   "id": "div:tool search_docs"
+  },
+  {
+   "id": "group:search_docs"
+  },
+  {
+   "id": "div:tool read_page"
+  },
+  {
+   "id": "group:read_page"
+  },
+  {
+   "id": "h3:Agents that can use it"
+  },
+  {
+   "id": "span:architect"
+  },
+  {
+   "id": "button:Add"
+  }
+ ]
+}

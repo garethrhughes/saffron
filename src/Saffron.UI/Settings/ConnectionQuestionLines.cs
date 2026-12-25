@@ -13,6 +13,9 @@ public enum QuestionLineKind
     Word,
     Warning,
     Note,
+
+    /// <summary>A word of an imported file with a part of it hidden.</summary>
+    Marked,
 }
 
 /// <summary>One line of the question about a project's file, as it is drawn.</summary>
@@ -29,6 +32,11 @@ public sealed record QuestionLine(QuestionLineKind Kind, string Text)
 
     /// <summary>The file has nothing there, which is said in Saffron's words.</summary>
     public bool IsEmpty { get; init; }
+
+    /// <summary>What a <see cref="QuestionLineKind.Marked"/> one is made of, in order.</summary>
+    public IReadOnlyList<ImportLinePart> Parts { get; init; } = [];
+
+    internal int Length => Text.Length + Parts.Sum(part => part.Length);
 }
 
 /// <summary>
@@ -68,30 +76,30 @@ internal static class ConnectionQuestionLines
             yield return Heading(ConnectionSentences.Now);
         }
 
-        string[] now = [proposed.Command, .. proposed.Arguments];
-        string[] before = proposed.Before is { } was ? [was.Command, .. was.Arguments] : now;
-        foreach (QuestionLine word in Words(now, before, ConnectionSentences.WordNew))
+        string[]? now = proposed.Web is null ? [proposed.Command, .. proposed.Arguments] : null;
+        string[]? before = proposed.Before switch
         {
-            yield return word;
-        }
-
-        foreach (QuestionLine line in OfTheProgram(proposed))
+            null => now,
+            { Address: not null } => null,
+            { } was => [was.Command, .. was.Arguments],
+        };
+        foreach (QuestionLine line in proposed.Web is { } web ? OfTheServer(proposed, web) : [.. Words(now!, before ?? [], ConnectionSentences.WordNew), .. BecameProgram(proposed), .. OfTheProgram(proposed)])
         {
             yield return line;
         }
 
         if (proposed.Values.Count > 0)
         {
-            yield return Note(ConnectionSentences.ValuesAsked);
+            yield return Note(proposed.Web is null ? ConnectionSentences.ValuesAsked : ConnectionSentences.KeysAsked);
             foreach (string name in proposed.Values)
             {
-                yield return Value(name, proposed.Before is { } earlier && !earlier.Values.Contains(name, StringComparer.Ordinal) ? ConnectionSentences.WordNew : string.Empty);
+                yield return Value(name, proposed.Web is not null, proposed.Before is { } earlier && !(IsSameKind(proposed) && earlier.Values.Contains(name, StringComparer.Ordinal)) ? ConnectionSentences.WordNew : string.Empty);
             }
         }
 
         if (proposed.HasKeptValues)
         {
-            yield return Note(ConnectionSentences.KeptForAnother);
+            yield return Note(proposed.Web is null ? ConnectionSentences.KeptForAnother : ConnectionSentences.KeptForAnotherAddress);
         }
 
         if (proposed.Ignored.Count > 0)
@@ -102,15 +110,47 @@ internal static class ConnectionQuestionLines
         if (proposed.Before is { } old)
         {
             yield return Heading(ConnectionSentences.Before);
-            foreach (QuestionLine word in Words(before, now, ConnectionSentences.WordGone))
+            foreach (QuestionLine word in old.Address is { } address ? [Address(address, address == proposed.Web?.Address ? string.Empty : ConnectionSentences.WordGone)] : Words(before!, now ?? [], ConnectionSentences.WordGone))
             {
                 yield return word;
             }
 
             foreach (string name in old.Values)
             {
-                yield return Value(name, proposed.Values.Contains(name, StringComparer.Ordinal) ? string.Empty : ConnectionSentences.WordGone);
+                yield return Value(name, old.Address is not null, IsSameKind(proposed) && proposed.Values.Contains(name, StringComparer.Ordinal) ? string.Empty : ConnectionSentences.WordGone);
             }
+        }
+    }
+
+    private static bool IsSameKind(ProposedConnection proposed) => proposed.Before is null || proposed.Before.Address is null == proposed.Web is null;
+
+    private static QuestionLine Address(string address, string tag) => new(QuestionLineKind.Word, address) { Label = ConnectionSentences.AddressLabel, Tag = tag };
+
+    private static IEnumerable<QuestionLine> BecameProgram(ProposedConnection proposed) => IsSameKind(proposed) ? [] : [Warning(ConnectionSentences.BecameProgram)];
+
+    /// <summary>A web server: its whole address, its host apart as it is contacted and as it reads, and who gets the calls when that is this computer (feature 0042, AC-18, AC-19).</summary>
+    private static IEnumerable<QuestionLine> OfTheServer(ProposedConnection proposed, ConnectionWebRow web)
+    {
+        yield return Address(web.Address, proposed.Before is { } was && was.Address != web.Address ? ConnectionSentences.WordNew : string.Empty);
+        yield return new QuestionLine(QuestionLineKind.Word, web.Host) { Label = ConnectionSentences.SiteLabel };
+        if (web.ReadableHost is string readable)
+        {
+            yield return new QuestionLine(QuestionLineKind.Word, readable) { Label = ConnectionSentences.ReadsAsLabel };
+        }
+
+        if (!IsSameKind(proposed))
+        {
+            yield return Warning(ConnectionSentences.BecameWeb);
+        }
+
+        if (web.IsThisComputer)
+        {
+            yield return Warning(ConnectionSentences.OnThisComputer);
+        }
+
+        foreach (QuestionLine line in OfTheLetters(proposed, _ => ConnectionSentences.SiteLabel))
+        {
+            yield return line;
         }
     }
 
@@ -126,10 +166,26 @@ internal static class ConnectionQuestionLines
             yield return Note(ConnectionSentences.NotFound);
         }
 
-        ConnectionCode code = proposed.Code;
+        foreach (QuestionLine line in OfTheCode(proposed.Code, ConnectionSentences.FetchesThis, ConnectionSentences.FetchesUnknown, ConnectionSentences.FixedVersion))
+        {
+            yield return line;
+        }
+
+        foreach (QuestionLine line in OfTheLetters(proposed, LabelOf))
+        {
+            yield return line;
+        }
+    }
+
+    /// <summary>What a command runs. That a version is fixed never stands alone: it isn't a word for its being safe (feature 0042, AC-47).</summary>
+    /// <param name="known">Said over the packages it fetches, when no version is fixed.</param>
+    /// <param name="unknown">Said when Saffron can't tell what is fetched.</param>
+    /// <param name="isFixed">Said of the one package whose version is.</param>
+    internal static IEnumerable<QuestionLine> OfTheCode(ConnectionCode code, string known, string unknown, Func<string, string> isFixed)
+    {
         if (code.Fetches)
         {
-            yield return Warning(code.Packages.Count == 0 ? ConnectionSentences.FetchesUnknown : code.IsFixed ? ConnectionSentences.FetchesFixed : ConnectionSentences.FetchesThis);
+            yield return Warning(code.Packages.Count == 0 ? unknown : code.IsFixed ? ConnectionSentences.FetchesFixed : known);
             foreach (string package in code.Packages)
             {
                 yield return new QuestionLine(QuestionLineKind.Word, package) { Label = ConnectionSentences.PackageLabel };
@@ -137,7 +193,7 @@ internal static class ConnectionQuestionLines
 
             if (code is { IsFixed: true, Packages: [string one] })
             {
-                yield return Warning(ConnectionSentences.FixedVersion(one));
+                yield return Warning(isFixed(one));
             }
         }
 
@@ -151,13 +207,16 @@ internal static class ConnectionQuestionLines
         {
             yield return Warning(ConnectionSentences.CannotTell);
         }
+    }
 
+    private static IEnumerable<QuestionLine> OfTheLetters(ProposedConnection proposed, Func<int, string> labelOf)
+    {
         if (proposed.Letters.Count > 0)
         {
             yield return Warning(ConnectionSentences.LettersText);
             foreach (IGrouping<int, ProposedLetter> there in proposed.Letters.GroupBy(letter => letter.Argument))
             {
-                yield return new QuestionLine(QuestionLineKind.Word, string.Join("  ", there.Select(letter => $"{letter.Drawn} {letter.CodePoint}"))) { Label = LabelOf(there.Key) };
+                yield return new QuestionLine(QuestionLineKind.Word, string.Join("  ", there.Select(letter => $"{letter.Drawn} {letter.CodePoint}"))) { Label = labelOf(there.Key) };
             }
         }
     }
@@ -182,9 +241,9 @@ internal static class ConnectionQuestionLines
         return words.Select((word, at) => Said(new QuestionLine(QuestionLineKind.Word, word) { Label = LabelOf(at), Tag = at >= first && at < words.Length - last ? tag : string.Empty }));
     }
 
-    private static string LabelOf(int argument) => argument == 0 ? ConnectionSentences.CommandLabel : argument.ToString(CultureInfo.CurrentCulture);
+    internal static string LabelOf(int argument) => argument == 0 ? ConnectionSentences.CommandLabel : argument.ToString(CultureInfo.CurrentCulture);
 
-    private static QuestionLine Value(string name, string tag) => new(QuestionLineKind.Word, name) { Label = ConnectionSentences.ValueWord, Tag = tag };
+    private static QuestionLine Value(string name, bool isHeader, string tag) => new(QuestionLineKind.Word, name) { Label = isHeader ? ConnectionSentences.HeaderLabel : ConnectionSentences.ValueWord, Tag = tag };
 
     private static QuestionLine Said(QuestionLine word) => word.Text.Length > 0 ? word : word with { Text = ConnectionSentences.EmptyArgument, IsEmpty = true };
 

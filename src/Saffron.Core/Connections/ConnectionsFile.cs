@@ -9,7 +9,7 @@ namespace Saffron.Core.Connections;
 /// The user's <c>~/.saffron/connections.yml</c> (feature 0039, "The file"; ADR 0083). Read over the tree <see cref="IYamlReader"/> builds,
 /// which refuses anchors, tags, a repeated key and too much nesting. A connection that is wrong is a problem with its line and the others
 /// are read; what is wrong with the file as a whole gives no connection. Pure: <see cref="ConnectionsStore"/> reads the bytes. No problem
-/// repeats what is written under <c>env</c>, where a value may have been put by mistake.
+/// repeats what is written under <c>env</c>, <c>headers</c> or <c>url</c>, where a value may have been put by mistake.
 /// </summary>
 public static partial class ConnectionsFile
 {
@@ -31,6 +31,8 @@ public static partial class ConnectionsFile
     internal const string ToolsKey = "tools";
     internal const string AgentsKey = "agents";
     internal const string EnvironmentKey = "env";
+    internal const string AddressKey = "url";
+    internal const string HeadersKey = "headers";
     internal const string ProjectFoldersKey = "project_folders";
     private const string AssistantName = "assistant";
     private const string SaffronPrefix = "saffron:";
@@ -134,10 +136,18 @@ public static partial class ConnectionsFile
     {
         if (settings is not YamlMap map)
         {
-            throw new DefinitionFormatException(settings.Line, "The connection has no settings under it: it needs at least command:.");
+            throw new DefinitionFormatException(settings.Line, "The connection has no settings under it: it needs at least command: or url:.");
+        }
+
+        bool isWeb = map.Find(AddressKey) is not null;
+        if (map.Find(AddressKey) is YamlNode there && map.Find(CommandKey) is YamlNode program)
+        {
+            throw new DefinitionFormatException(Math.Max(there.Line, program.Line), "The connection has both command: and url:. It is either a program Saffron starts or a web server.");
         }
 
         string? command = null;
+        WebAddress? address = null;
+        List<string> headers = [];
         IReadOnlyList<string> arguments = [];
         IReadOnlyDictionary<string, ConnectionSwitch> tools = new Dictionary<string, ConnectionSwitch>();
         IReadOnlyList<ConnectionAgent> agents = [];
@@ -148,11 +158,21 @@ public static partial class ConnectionsFile
         {
             switch (key.Value)
             {
+                case ArgumentsKey or EnvironmentKey or ProjectFoldersKey when isWeb:
+                    throw new DefinitionFormatException(key.Line, $"{key.Value}: is for a program Saffron starts, and this connection is a web server. What it is sent is under headers:.");
                 case ToolsKey or AgentsKey or ProjectFoldersKey when ofProject:
                     ignored.Add(key.Value);
                     break;
+                case HeadersKey when !isWeb:
+                    throw new DefinitionFormatException(key.Line, "headers: is for a web server, which has url:. A program's values are under env:.");
                 case CommandKey:
                     command = Command(value);
+                    break;
+                case AddressKey:
+                    address = Address(value);
+                    break;
+                case HeadersKey:
+                    headers = HeadersOf(value);
                     break;
                 case ArgumentsKey:
                     arguments = [.. Texts(value, ArgumentsKey, MaxArguments).Select(Argument)];
@@ -170,14 +190,55 @@ public static partial class ConnectionsFile
                     folders = [.. Texts(value, ProjectFoldersKey, MaxProjectFolders).Select(ProjectFolder).Distinct(StringComparer.Ordinal)];
                     break;
                 default:
-                    throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known: a connection has command, args, tools, agents, env and project_folders.");
+                    throw new DefinitionFormatException(key.Line, $"{Shown(key.Value)} is not known: a connection has command, args, env and project_folders, or url and headers, and tools and agents.");
             }
         }
 
+        if (address is not null)
+        {
+            // Whatever listens on the port would be sent the key, with nothing to see (AC-17).
+            return !address.IsEncrypted && headers.Count > 0
+                ? throw new DefinitionFormatException(map.Find(HeadersKey)!.Line, "headers: " + NoKeyOverHttp)
+                : ConnectionDefinition.OfWeb(id.Value, new ConnectionWeb(address, headers), tools, agents) with { Ignored = ignored };
+        }
+
         return command is null
-            ? throw new DefinitionFormatException(map.Line, "The connection has no command:.")
+            ? throw new DefinitionFormatException(map.Line, "The connection has no command: and no url:.")
             : new ConnectionDefinition(id.Value, command, arguments, tools, agents, environment) { ProjectFolders = folders, Ignored = ignored };
     }
+
+    /// <summary>Why a connection over http has no key (AC-17).</summary>
+    internal const string NoKeyOverHttp = "can't be sent over http, where whatever listens on that port would get the key. A program on this computer that needs a key can be added as a command.";
+
+    private static WebAddress Address(YamlNode value)
+    {
+        if (value is not YamlScalar { Value: string written } || string.IsNullOrWhiteSpace(written))
+        {
+            throw new DefinitionFormatException(value.Line, "url: is not one address.");
+        }
+
+        return WebAddress.TryRead(written, out WebAddress? address, out WebAddressFault fault) ? address
+            : throw new DefinitionFormatException(value.Line, "url: " + WebAddress.Sentence(fault));
+    }
+
+    private static List<string> HeadersOf(YamlNode value)
+    {
+        List<string> headers = [];
+        foreach (YamlScalar header in Texts(value, HeadersKey, ConnectionHeaderNames.MostOfAConnection))
+        {
+            string? reason = WhyNotAHeader(header.Value)
+                ?? (headers.Contains(header.Value, StringComparer.OrdinalIgnoreCase) ? "names a header twice. Upper and lower case are the same." : null);
+            headers.Add(reason is null ? header.Value : throw new DefinitionFormatException(header.Line, "headers: " + reason));
+        }
+
+        return headers;
+    }
+
+    /// <summary>Why <paramref name="name"/> can't be a header's, without repeating it; null when it can.</summary>
+    internal static string? WhyNotAHeader(string name) =>
+        !ConnectionHeaderNames.HasForm(name) ? "lists the names of headers, never their values: letters, digits and hyphens."
+        : ConnectionHeaderNames.IsRefused(name) ? "lists a header that isn't a key's: one that says how a message is read, where it goes or whom it is from."
+        : null;
 
     private static string Command(YamlNode value)
     {
@@ -272,7 +333,7 @@ public static partial class ConnectionsFile
             ? folder.Value
             : throw new DefinitionFormatException(folder.Line, "project_folders: holds something that is not a folder's full path. There is no shell, so ~ and a relative path are not understood.");
 
-    /// <summary>A list of plain texts. The problem never repeats one: under <c>env</c> it may be a value.</summary>
+    /// <summary>A list of plain texts. The problem never repeats one: under <c>env</c> or <c>headers</c> it may be a value.</summary>
     private static IEnumerable<YamlScalar> Texts(YamlNode value, string key, int most)
     {
         if (value is not YamlList list)
