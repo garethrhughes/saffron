@@ -123,10 +123,15 @@ jobs:
   # 2 px taller and narrower, and Main, MainMinimum and Providers miss by 2 to 40 px (CI run 47013317756); in this
   # container every frame is within 1 px (docs/ci.md).
   fidelity:
-    name: Linux fidelity (GTK 4.22 under Xvfb)
+    name: Linux fidelity (GTK 4.22 under Xvfb), ${{ matrix.theme }}
     runs-on: ubuntu-24.04
     container: ubuntu:26.04
     timeout-minutes: 30
+    # One job for each theme, side by side: all three one after another took longer than 30 minutes (run 51742231764).
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [dark, light, flexoki-dark]
     steps:
       # What checkout, setup-dotnet, the build (Native AOT for saffron-bridge) and the headless capture need.
       - name: Install GTK 4, the capture tools and the build tools
@@ -163,13 +168,15 @@ jobs:
       # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:
       # element boxes within 1 px of the reference, and sampled colours equal to the generated roles (ADR 0015).
       - name: Launch the Linux head under Xvfb and compare element boxes and colours
+        env:
+          THEMES: ${{ matrix.theme }}
         run: scripts/fidelity/check-geometry.sh out/fidelity Debug
 
       - name: Keep the capture
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fidelity-linux
+          name: fidelity-linux-${{ matrix.theme }}
           path: |
             out/fidelity/**/screen.png
             out/fidelity/**/geometry.json
