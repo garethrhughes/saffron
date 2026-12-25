@@ -522,14 +522,16 @@ public sealed class ConnectionSignInPageTests : IDisposable
         _signIn.Calls.ShouldBe(["sign out docs"]);
     }
 
-    [Fact]
-    public async Task A_sign_out_nobody_could_keep_says_what_follows_and_can_be_pressed_again()
+    [Theory]
+    [InlineData(ConnectionChangeOutcome.NotSaved, "Not all of this was done.", "Not all of this was done. The access may be used again after Saffron restarts. Press Sign out again.")]
+    [InlineData(ConnectionChangeOutcome.ValueNotDeleted, "The keychain didn't delete it.", "The keychain didn't delete it.")]
+    public async Task A_sign_out_that_did_not_do_it_all_says_what_follows_and_can_be_pressed_again(ConnectionChangeOutcome outcome, string reason, string said)
     {
         await ShowAsync(Row("signed in"));
-        _signIn.Answer(new ConnectionChange(ConnectionChangeOutcome.NotSaved));
+        _signIn.Answer(new ConnectionChange(outcome, reason));
 
         await PressAsync(SignIn.SignOutCommand);
-        _ui.Run(() => _page.Problem).ShouldEndWith("The access may be used again after Saffron restarts. Press Sign out again.");
+        _ui.Run(() => _page.Problem).ShouldBe(said);
 
         // As the engine then has it: the row wants a sign-in, and the access is still to be deleted.
         _settings.Publish(FakeConnectionSettings.State(Row("needed")) with { SignInsLeft = [new ConnectionSignInLeft(Docs, IsKept: true)] });
