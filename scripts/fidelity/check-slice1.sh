@@ -11,6 +11,7 @@
 #   minimise/     the Minimise button
 #   tables/       a reply's wide and long tables: the wheel over the bar, the order cells are read in (feature 0041)
 #   links-minimum/ that dialog at its fullest in the smallest window
+#   links-streaming/ a link's dialog left open while the reply streams on and the link's row goes far (feature 0041)
 #   links/        a reply's links: the pointer, the keyboard, the dialog, and that nothing is opened without it (feature 0041)
 #   perf/         frame time while the 5,000-item fixture streams at 100 tokens a second  (perf.json)
 #   perf-reply/   the same while a reply of 20 tables and 200 links streams at 400 tokens a second (feature 0041, AC-17)
@@ -62,6 +63,7 @@ fi
 
 if has links; then
   if drive links-minimum links-minimum reply-links 960 640; then echo "links-minimum: $(tail -n 1 "$OUT/links-minimum.log")"; else echo "links-minimum: FAILED"; grep '^FAIL' "$OUT/links-minimum.log"; STATUS=1; fi
+  if drive links-streaming links-streaming reply-long; then echo "links-streaming: $(tail -n 1 "$OUT/links-streaming.log")"; else echo "links-streaming: FAILED"; grep '^FAIL' "$OUT/links-streaming.log"; STATUS=1; fi
   if drive links links reply-links; then echo "links: $(tail -n 1 "$OUT/links.log")"; else echo "links: FAILED"; grep '^FAIL' "$OUT/links.log"; STATUS=1; fi
 fi
 

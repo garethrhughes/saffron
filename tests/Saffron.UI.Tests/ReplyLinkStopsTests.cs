@@ -308,4 +308,32 @@ public sealed class ReplyLinkStopsTests : IDisposable
 
         pressed.TableLayout!.Widths[0].ShouldBeLessThan(text.TableLayout!.Widths[0]);
     }
+
+    /// <summary>The header is measured by itself, and so is each cell where the platform can't say how high a column's lines are.</summary>
+    [Fact]
+    public void A_header_and_a_wrapped_cell_are_as_large_as_the_words_of_their_links()
+    {
+        TextBlock linked = Table([Linked("one"), Words("-")]);
+        linked = linked with { Table = linked.Table! with { Header = [new TableCell(Linked("a header")), new TableCell(Words("B"))] } };
+        TextBlock words = Table([Words("to one"), Words("-")]);
+        words = words with { Table = words.Table! with { Header = [new TableCell(Words("to a header")), new TableCell(Words("B"))] } };
+        AgentBlockRow pressed = Row(linked);
+        AgentBlockRow plain = Row(words);
+
+        Show(new ReplyBlockView(TextBlockKind.Table), pressed, 90);
+        Show(new ReplyBlockView(TextBlockKind.Table), plain, 90);
+
+        pressed.TableLayout!.Widths.ShouldBe(plain.TableLayout!.Widths);
+        pressed.TableLayout.Height.ShouldBe(plain.TableLayout.Height);
+    }
+
+    [Fact]
+    public void A_link_is_in_the_colour_of_links_code_or_not()
+    {
+        Label label = TextIn(Show(new ReplyBlockView(TextBlockKind.Paragraph), Row(TwoLinks)));
+
+        label.Resources = new ResourceDictionary { ["Color.Link"] = Colors.Lime, ["Color.Accent"] = Colors.Red };
+
+        label.FormattedText!.Spans.Where(span => Equals(span.TextColor, Colors.Lime)).Select(span => span.Text).ShouldBe(["the ", "plan", "notes"]);
+    }
 }

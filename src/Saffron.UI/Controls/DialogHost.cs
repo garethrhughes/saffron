@@ -29,7 +29,8 @@ public sealed class DialogHost : ContentView
     private VirtualList? _fileList;
     private Label? _address;
     private Label? _addressCount;
-    private Action? _restoreFocus;
+    private Func<bool>? _restoreFocus;
+    private KeyboardPlace? _focusPlace;
 
     public DialogHost()
     {
@@ -65,10 +66,13 @@ public sealed class DialogHost : ContentView
     }
 
     /// <summary>
-    /// How this platform remembers where keyboard focus is: returns how to put it back, or null when nothing has focus.
+    /// How this platform remembers where keyboard focus is: returns how to put it back, which says whether it took, or null when nothing has focus.
     /// Set once by the head; without it focus goes back to nothing in particular when a dialog closes.
     /// </summary>
-    public static Func<Action?>? CaptureFocus { get; set; }
+    public static Func<Func<bool>?>? CaptureFocus { get; set; }
+
+    /// <summary>Where the focus goes when what had it is gone, or shows something else by the time the dialog closes: the message box. False where there is none.</summary>
+    public Func<bool>? FocusElsewhere { get; set; }
 
     public DialogPresenter? Presenter
     {
@@ -146,15 +150,14 @@ public sealed class DialogHost : ContentView
                 DropField();
                 _fileList = null;
                 DropAddress();
-                Action? restore = _restoreFocus;
-                _restoreFocus = null;
-                restore?.Invoke();
+                GiveFocusBack();
             }
 
             return;
         }
 
         _restoreFocus = CaptureFocus?.Invoke();
+        _focusPlace = KeyboardPlace.Around(this);
         Build(request);
         IsVisible = true;
 
@@ -171,6 +174,22 @@ public sealed class DialogHost : ContentView
             FocusButton();
             Presenter?.Drawn();
         });
+    }
+
+    private void GiveFocusBack()
+    {
+        (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
+        (_restoreFocus, _focusPlace) = (null, null);
+        if (restore is null || (place is not { IsStill: false } && restore()))
+        {
+            return;
+        }
+
+        if (FocusElsewhere?.Invoke() != true && place is { IsStill: false })
+        {
+            // Not what it was, but the nearest there is on a page with no message box.
+            _ = restore();
+        }
     }
 
     private void Build(DialogRequest request)

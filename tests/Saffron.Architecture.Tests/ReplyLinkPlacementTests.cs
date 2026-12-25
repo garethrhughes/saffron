@@ -47,13 +47,27 @@ public sealed partial class ReplyLinkPlacementTests
             Services,
         ]);
         FilesWith(LinksProperty(), "Saffron.UI").ShouldBe([Dialog, Services]);
+        LinksProperty().Count(TextOf(Services)).ShouldBe(1, "it is declared there, and handed to the dialog with everything else");
+    }
+
+    /// <summary>
+    /// The app has the real one. Without it every link would be text with its address, and nothing would say why: the fixtures all bring one of their own. So
+    /// the app doesn't start without it, nor without a clipboard.
+    /// </summary>
+    [Fact]
+    public void The_app_opens_links_with_the_real_opener()
+    {
+        TextOf("src/Saffron.App.Linux/MauiProgram.cs").ShouldContain("AddSingleton<IReplyLinkOpener>(services => services.GetRequiredService<Gtk4ReplyLinkOpener>())", Case.Sensitive);
+        string composition = TextOf("src/Saffron.App.Linux/AppLifetime.cs");
+        composition.ShouldContain("LinkOpener = services.GetRequiredService<IReplyLinkOpener>()", Case.Sensitive);
+        composition.ShouldContain("Clipboard = services.GetRequiredService<IClipboardWriter>()", Case.Sensitive);
     }
 
     /// <summary>It is asked once, with the address of the link the dialog was made for.</summary>
     [Fact]
     public void It_is_asked_once_with_the_address_the_dialog_showed()
     {
-        string dialog = File.ReadAllText(RepositoryRoot.Combine(Dialog.Split('/')));
+        string dialog = TextOf(Dialog);
 
         Regex.Count(dialog, @"\.OpenAsync\(").ShouldBe(1);
         dialog.ShouldContain(".OpenAsync(link.Address, ", Case.Sensitive);
@@ -61,6 +75,8 @@ public sealed partial class ReplyLinkPlacementTests
 
     [GeneratedRegex(@"\bLinkOpener\b")]
     private static partial Regex LinksProperty();
+
+    private static string TextOf(string file) => File.ReadAllText(RepositoryRoot.Combine(file.Split('/')));
 
     private static string[] FilesWith(Regex word, string project = "") =>
     [

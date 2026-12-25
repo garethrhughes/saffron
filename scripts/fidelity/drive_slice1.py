@@ -10,7 +10,8 @@ Run through run-headless.sh, never directly:
 Scenarios: "main" (accessibility tree, Tab order, composer keys, token entry, start, pause, follow-up,
 events, delete, button states, drag, maximise, close) "minimise", "tables" (a reply's tables: the wheel over a wide
 one's bar, and the order their cells are read in), "links" (a reply's links: the pointer, the keyboard, the dialog)
-and "links-minimum" (that dialog at its fullest in the smallest window). Writes <out-dir>/drive.json and
+"links-minimum" (that dialog at its fullest in the smallest window)
+and "links-streaming" (a link's dialog while the reply streams on, on reply-long). Writes <out-dir>/drive.json and
 captures beside it; exits non-zero when a check fails.
 """
 import json
@@ -578,6 +579,21 @@ def scenario_links():
     time.sleep(0.6)
     check("Open in browser opens the address that was shown, once", not is_open() and opened_links() == [guide], opened_links())
 
+    # AC-14: a link in a table's cell, by the pointer. The keyboard goes on from the cell, however the dialog closes.
+    for answer in ("Escape", "Copy address", "Open in browser"):
+        press("first 1")
+        time.sleep(0.5)
+        if answer == "Escape":
+            close()
+        else:
+            click(answer)
+            time.sleep(0.6)
+        back_on = (focused() or {}).get("name", "")
+        xinput.key("Tab")
+        time.sleep(0.3)
+        check(f"a cell has the keyboard again after its link's dialog: {answer}", not is_open() and back_on.startswith("Row 1: first 1") and (focused() or {}).get("name") == "first 1", (back_on, focused()))
+    check("and only Open in browser opened it", opened_links() == [guide, "https://example.com/first/1"], opened_links())
+
     # A drag over a link selects; it is no press.
     x, y, width, height = box_of(find("the notes", ("link",)))
     xinput.drag(ox + x + 5, oy + y + height / 2, ox + x + width - 5, oy + y + height / 2)
@@ -590,7 +606,7 @@ def scenario_links():
     x, y, width, height = box_of(line)
     xinput.click(ox + x + 200, oy + y + height / 2)
     time.sleep(0.4)
-    check("text that looks like a link is text", not is_open() and opened_links() == [guide], opened_links())
+    check("text that looks like a link is text", not is_open() and len(opened_links()) == 2, opened_links())
     # The message box has GTK's menu, which shows that this press would open one; a label in the app has none.
     for name, target in (("the message box", find("Message this thread")), ("text that looks like one", line), ("a link", find(trap, ("link",)))):
         x, y, width, height = box_of(target)
@@ -655,6 +671,59 @@ def scenario_links():
     check("no address is in a log", "/guide?q" not in log and "real.example" not in log and "third/60" not in log)
 
 
+def scenario_links_streaming():
+    """AC-14 on the reply-long fixture: while a link's dialog is open the reply streams on, and the view the link was in is used for other rows."""
+    ox, oy = origin()
+    box = "Message this thread"
+
+    def name():
+        return (focused() or {}).get("name")
+
+    def reach():
+        for _ in range(12):
+            xinput.click(*centre(find(box)))
+            for _ in range(5):
+                xinput.key("Tab", ("Shift",))
+                time.sleep(0.05)
+                if (focused() or {}).get("role") == "link":
+                    return True
+        return False
+
+    for by in ("Enter", "a press"):
+        for _ in range(4):
+            wait_for(lambda: len(link_nodes()) > 5, 10)
+            reached = reach()
+            link = name()
+            if by == "a press":
+                x, y, width, height = box_of(find(link, ("link",)))
+                xinput.click(ox + x + width / 2, oy + y + height / 2)
+            else:
+                xinput.key("Return")
+            opened = wait_for(lambda: has_label("Open this link?"), 2)
+            if reached and opened and find(link, ("link",)) is not None and link.startswith("page 19"):
+                # The reply had ended: again.
+                xinput.key("Escape")
+                time.sleep(0.4)
+            elif opened:
+                break
+            xinput.click(*centre(find(box)))
+            xinput.text("again")
+            xinput.key("Return")
+        gone = wait_for(lambda: find(link, ("link",)) is None, 20)
+        check(f"by {by}: a link's row goes far while its dialog is open", opened and gone, link)
+        before = [entry["name"] for _, entry in link_nodes()]
+        xinput.key("Escape")
+        time.sleep(0.6)
+        after = [entry["name"] for _, entry in link_nodes()]
+        check(f"by {by}: the message box has the keyboard, not another link", name() == box, focused())
+        check(f"by {by}: and the thread stays at its end", int(after[-1].split(".")[0].split()[-1]) >= int(before[-1].split(".")[0].split()[-1]), (before[-1:], after[-1:]))
+        wait_for(lambda: find("Pause") is None, 40)
+        xinput.click(*centre(find(box)))
+        xinput.text("again")
+        xinput.key("Return")
+        time.sleep(1.0)
+
+
 def scenario_links_minimum():
     """AC-11 in the smallest window, 960x640: with everything there is to say at once, and the longest address, the host and the buttons are in view."""
     time.sleep(1.0)
@@ -671,6 +740,24 @@ def scenario_links_minimum():
     record["links-minimum"] = boxes
     check("the host and the buttons are in view", len(boxes) == 4 and all(y >= 0 and y + height <= 640 for _, y, _, height in boxes), boxes)
     check("and the address says how long it is", has_label("2,048 characters"))
+
+    # AC-11: all of it can be read by the keyboard.
+    address = next(node for node, entry in nodes() if entry["name"].startswith("http://xn--"))
+
+    def top_after(key):
+        if key:
+            xinput.key(key)
+            time.sleep(0.4)
+        return box_of(address)[1]
+
+    start = top_after(None)
+    end = top_after("End")
+    up = top_after("Prior")
+    home = top_after("Home")
+    page = top_after("Next")
+    line = top_after("Down")
+    record["links-minimum-scroll"] = [start, end, up, home, page, line]
+    check("the keys scroll it: End, Page Up, Home, Page Down and Down", end < start and end < up <= home == start and page < home and page - 40 < line < page, record["links-minimum-scroll"])
 
 
 def scenario_minimise():
@@ -925,7 +1012,7 @@ def scenario_twice():
 
 SCENARIOS = {
     "twice": scenario_twice,
-    "main": scenario_main, "minimise": scenario_minimise, "tables": scenario_tables, "links": scenario_links, "links-minimum": scenario_links_minimum,
+    "main": scenario_main, "minimise": scenario_minimise, "tables": scenario_tables, "links": scenario_links, "links-minimum": scenario_links_minimum, "links-streaming": scenario_links_streaming,
     "engine-a": scenario_engine_a, "engine-b": scenario_engine_b, "engine-c": scenario_engine_c, "engine-d": scenario_engine_d,
     "engine-runtime": scenario_engine_runtime, "real-first": scenario_real_first,
 }

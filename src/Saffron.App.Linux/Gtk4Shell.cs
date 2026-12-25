@@ -293,17 +293,19 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     }
 
     // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.
-    private static void GiveFocusBack(Gtk.Widget widget)
+    private static bool GiveFocusBack(Gtk.Widget widget)
     {
         if (widget is not Gtk.Label label)
         {
-            widget.GrabFocus();
-            return;
+            return widget.GrabFocus();
         }
 
+        // A cell of a table takes no focus but by a press (LabelHasNoTextSelection.PassBy), and lost it as the dialog opened.
+        label.SetCanFocus(true);
         bool selected = label.GetSelectionBounds(out int start, out int end);
-        label.GrabFocus();
+        bool took = label.GrabFocus();
         label.SelectRegion(selected ? start : 0, selected ? end : 0);
+        return took;
     }
 
     private static void AttachDragRegions(Page page, Gtk.Window window)

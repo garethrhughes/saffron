@@ -12,6 +12,8 @@ public sealed partial class NewThreadView : ContentView
         InitializeComponent();
     }
 
+    public bool FocusMessageBox() => ComposerPart.FocusInput();
+
     protected override void OnBindingContextChanged()
     {
         base.OnBindingContextChanged();

@@ -269,7 +269,65 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _ = Press(Plain);
         Click("Open in browser");
 
+        // Nothing opened alone would say nothing: what the answer does comes later than the answer.
+        _harness.Dialogs.Current.ShouldNotBeNull("still asking");
         _harness.Links.Opened.ShouldBeEmpty();
+    }
+
+    /// <summary>The time starts when the dialog is on the screen, not when it was asked for: a window that was busy meanwhile has shown nothing.</summary>
+    [Fact]
+    public void Time_before_the_dialog_was_drawn_does_not_count()
+    {
+        _ = new ReplyLinkDialog(_harness.Services).OpenAsync(Plain, "the guide");
+        Wait();
+        LayOut();
+
+        Click("Open in browser");
+        _harness.Dialogs.Current.ShouldNotBeNull();
+
+        Wait();
+        Click("Open in browser");
+        _harness.Dialogs.Current.ShouldBeNull();
+    }
+
+    /// <summary>AC-11: the keyboard reaches all of a long address.</summary>
+    [Fact]
+    public void The_keys_scroll_a_long_address()
+    {
+        _ = Press(Plain with { Address = "https://docs.example.com/" + new string('a', 2000) });
+        ScrollView area = _host.AddressArea.ShouldNotBeNull();
+        double most = area.ContentSize.Height - area.Height;
+        double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
+        double at = 0;
+        area.ScrollToRequested += (_, asked) => ((IScrollView)area).VerticalOffset = at = asked.ScrollY;
+        most.ShouldBeGreaterThan(page + (2 * Metrics.LinkDialog.AddressLine));
+
+        After(KeyboardStop.PageDown).ShouldBe(page);
+        After(KeyboardStop.Down).ShouldBe(page + Metrics.LinkDialog.AddressLine);
+        After(KeyboardStop.PageUp).ShouldBe(Metrics.LinkDialog.AddressLine);
+        After(KeyboardStop.Up).ShouldBe(0);
+        After(KeyboardStop.Up).ShouldBe(0, "no further than its start");
+        After(KeyboardStop.End).ShouldBe(most);
+        After(KeyboardStop.PageDown).ShouldBe(most, "no further than its end");
+        After(KeyboardStop.Home).ShouldBe(0);
+
+        double After(string key)
+        {
+            _harness.Keyboard.Press(new KeyChord(KeyModifiers.None, key)).ShouldBeTrue();
+            ManualDispatch.Pump();
+            return at;
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void Links_can_be_pressed_only_where_they_can_be_copied_and_opened(bool copies, bool opens, bool expected)
+    {
+        ThreadServices services = _harness.Services with { Clipboard = copies ? _harness.Services.Clipboard : null, LinkOpener = opens ? _harness.Links : null };
+
+        new ReplyLinkDialog(services).CanOpen.ShouldBe(expected);
     }
 
     [Fact]

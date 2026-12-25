@@ -281,7 +281,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
 
 - **D-32** A press counts when it begins and ends on the same link within 8 px. The label isn't told to give the press up, so text is selected across links.
   Only the primary button's release ends it. A press whose release never came by is over once the pointer moves with the button up, its grab breaks or another button goes down.
-- **D-33** The keyboard has a stop for each link: a button with no look but its ring, named with the link's text, that a screen reader is told is a link. They
+- **D-33** The keyboard has a stop for each link: a button with no look but its ring, named with the link's text, that a screen reader is told is a link. It has no content: an empty one cost a fifth to a half of what links add to opening a thread. They
   are in a layout as large as their label and right after it, so Tab and a screen reader come to them in reading order, in a table cell by cell.
 - **D-34** The native label is given no address, only which characters can be pressed. The link is the object the row held when it was pressed (AC-13b).
 - **D-35** A view that is let go hides its stops, calls them "Link" and drops their links.
@@ -290,8 +290,22 @@ The step now runs both. Its rule that every added row was measured once leaves o
 - **D-38** The dialog's whole worst case fits 960x640: the longest host, its readable form, every warning and 2,048 characters. The address gives way first,
   down to two lines.
 - **D-39** A dialog that gives the focus back to a label restores its selection. GTK selects all of a label's text as it takes the focus.
+  A table's cell takes the focus only by a press, so it is let take it again first.
 - **D-40** The opener's answer is true when the desktop took the address. False brings the dialog back (DQ-371).
 - **D-41** The focus starts on Cancel, so a screen reader hears the title and that button. Its description says the site and every warning, never the address.
+- **D-42** Every dialog remembers what the focused view showed, its row and its link, not only the view: a list uses its views again while the dialog is open. If
+  it still shows that when the dialog closes, it has the focus again. Otherwise the message box has it, and the thread stays where it is. A page with no
+  message box gives it back to the view, as before.
 
 `check-slice1.sh`'s `links` part drives it: the pointer, Tab and Shift+Tab through a table's rows far apart, Enter, the context menu, a quick second press,
-and what was opened; and the dialog's worst case at 960x640.
+and what was opened; the dialog's worst case at 960x640, and the keys that scroll its address; and a dialog left open while the reply streams on.
+
+Longest stall on opening a thread, Debug, two to four runs each:
+
+| Thread | Before the links | With them |
+|---|---|---|
+| 200 links in one paragraph | 180 ms | 235 to 270 ms |
+| 20 tables of 12 rows, two links in a row | 195 ms | 245 to 255 ms, one of 300 |
+| 3 tables of 180 rows, two links in a row | 870 to 885 ms | 840 ms; one of 1.86 s, as other work ran beside it |
+
+If that is too long, a paragraph's stops could be made after its first frame. They are not: until then Tab would pass the links by.

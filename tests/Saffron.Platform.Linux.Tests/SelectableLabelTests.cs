@@ -204,6 +204,25 @@ public sealed class SelectableLabelTests
     }
 
     [Fact]
+    public void A_part_is_found_in_a_label_larger_than_its_text()
+    {
+        Label label = new() { Text = "a link" };
+        Gtk.Label native = Native(label);
+        native.SetXalign(1);
+        native.SetYalign(1);
+        const int wide = 400;
+        const int high = 200;
+        native.Measure(Gtk.Orientation.Horizontal, -1, out _, out int width, out _, out _);
+        native.Measure(Gtk.Orientation.Vertical, wide, out _, out int height, out _, out _);
+
+        native.Allocate(wide, high, -1, null);
+
+        LabelPartsCannotBePressed.IndexAt(native, wide - width + 1, high - (height / 2)).ShouldBe(0);
+        LabelPartsCannotBePressed.IndexAt(native, wide - 1, high - (height / 2)).ShouldBe("a link".Length - 1);
+        LabelPartsCannotBePressed.IndexAt(native, 1, height / 2).ShouldBe(-1, "where the text would be without them");
+    }
+
+    [Fact]
     public void A_part_that_wraps_is_where_it_starts()
     {
         const int width = 160;

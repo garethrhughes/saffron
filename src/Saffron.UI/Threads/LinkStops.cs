@@ -49,7 +49,7 @@ internal sealed class LinkStops : Layout
         while (_stops.Count < links.Count)
         {
             int at = _stops.Count;
-            ContentButton stop = new() { IsLink = true, Variant = ButtonVariant.Link, Content = new Grid(), InputTransparent = true };
+            ContentButton stop = new() { IsLink = true, Variant = ButtonVariant.Link, InputTransparent = true };
             stop.Clicked += (_, _) => Press(_links, at, _open);
             _stops.Add(stop);
             Add(stop);
@@ -60,10 +60,12 @@ internal sealed class LinkStops : Layout
             bool isLink = index < links.Count;
             SemanticProperties.SetDescription(_stops[index], isLink ? ReplyTableFrame.Cut(links[index].Text) : NoLink);
             _stops[index].IsVisible = isLink;
+            KeyboardFocus.SetShows(_stops[index], isLink ? links[index].Link : null);
         }
 
         IsVisible = links.Count > 0;
         _label.PressableParts = links.Count > 0 ? new Parts(links, open) : null;
+        KeyboardFocus.SetShows(_label, links.Count > 0 ? links[0].Link : null);
         ((IView)this).InvalidateMeasure();
     }
 
