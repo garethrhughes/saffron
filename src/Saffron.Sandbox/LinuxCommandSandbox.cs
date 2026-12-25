@@ -102,6 +102,9 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told once the git folders of a command have been found and are held, before bwrap is started.</summary>
     internal Action? GitFoldersHeld { get; init; }
 
+    /// <summary>For tests: told before Saffron reads which process bwrap names.</summary>
+    internal Action? FirstProcessAwaited { get; init; }
+
     /// <summary>For tests: told when bwrap has named a command's first process, before Saffron looks at it.</summary>
     internal Action? FirstProcessNamed { get; init; }
 
@@ -120,8 +123,8 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
     /// <summary>For tests: told at the end of each command whether everything of it is known to have ended.</summary>
     internal Action<bool>? AllEnded { get; init; }
 
-    /// <summary>How long bwrap may take to name its first process once a command is to end; it has done so within milliseconds of its start.</summary>
-    private static readonly TimeSpan LookWait = TimeSpan.FromSeconds(1);
+    /// <summary>How long bwrap may take to name its first process once a command is to end; it has done so within milliseconds of its start. A test sets more.</summary>
+    internal TimeSpan LookWait { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// How long what a command left is waited for once it has been killed. Only something the kernel can't end, such as a program waiting for a
@@ -806,7 +809,7 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         SandboxInit init;
         try
         {
-            init = new SandboxInit { Named = FirstProcessNamed, Held = FirstProcessHeld };
+            init = new SandboxInit { Awaited = FirstProcessAwaited, Named = FirstProcessNamed, Held = FirstProcessHeld };
         }
         catch (IOException failure)
         {
@@ -1295,15 +1298,15 @@ public sealed partial class LinuxCommandSandbox(ILogger<LinuxCommandSandbox> log
         }
 
         /// <summary>
-        /// Everything of the sandbox first, then bwrap. Killed before Saffron holds its first process, bwrap would leave that one with nobody's death to die
-        /// with (it asks for that only once its program is let go), known to nobody, and let go when the pipe that holds it back closes. So bwrap waits
-        /// until Saffron has looked, which is when that process is killed too; nothing of the command runs meanwhile. A bwrap that names none in
-        /// <see cref="LookWait"/> is killed all the same: it has let none of its processes go on yet.
+        /// Everything of the sandbox first, then bwrap. Killed before it has named its first process, bwrap would leave that one waiting for a word from it for
+        /// ever; killed before Saffron holds it, with nobody's death to die with (it asks for that only once its program is let go), known to nobody, and
+        /// let go when the pipe that holds it back closes. So bwrap lives until Saffron has looked, which is when that process is killed too; nothing of
+        /// the command runs meanwhile. The limit is for a bwrap that hangs.
         /// </summary>
         private async Task KillAsync()
         {
             init.Kill();
-            await init.LookedAsync(LookWait).ConfigureAwait(false);
+            await init.LookedAsync(sandbox.LookWait).ConfigureAwait(false);
             try
             {
                 // SIGKILL to bwrap alone: its child, started with --die-with-parent, dies with it, and as the pid namespace's

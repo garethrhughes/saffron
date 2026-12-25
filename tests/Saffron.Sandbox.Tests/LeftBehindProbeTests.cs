@@ -38,16 +38,14 @@ public sealed class LeftBehindProbeTests : IDisposable
         HeldSandbox? inside = null;
         ConcurrentQueue<string> told = [];
         CapturingLogger<LinuxCommandSandbox> log = new();
+        TaskCompletionSource left = new(TaskCreationOptions.RunContinuationsAsynchronously);
         CommandRunner runner = Runner(new LinuxCommandSandbox(log, TestRunner.Sources(HostSocketSources.System))
         {
             LeftoversWait = endsInTime ? SandboxRig.HangGuard : TimeSpan.Zero,
             LeftBehind = () =>
             {
                 told.Enqueue("something left");
-                if (endsInTime)
-                {
-                    inside!.LetGo();
-                }
+                left.TrySetResult();
             },
             AllEnded = ended => told.Enqueue("all ended: " + ended),
         });
@@ -60,6 +58,14 @@ public sealed class LeftBehindProbeTests : IDisposable
         using (inside = await HeldSandbox.EnterAsync(tag, Stop))
         {
             await File.WriteAllTextAsync(pipe, "go\n", Stop);
+            await (await Task.WhenAny(left.Task, running));
+            if (endsInTime)
+            {
+                running.IsCompleted.ShouldBeFalse();
+                told.ShouldBe(["something left"]);
+                inside.LetGo();
+            }
+
             (await running).ExitCode.ShouldBe(0);
         }
 
@@ -69,10 +75,11 @@ public sealed class LeftBehindProbeTests : IDisposable
     }
 
     /// <summary>
-    /// Stopped before the program is let go. bwrap must not go first: its first process has asked nothing yet, would no longer be known as bwrap's, and
-    /// would run the program by itself once the pipe that holds it back closes.
+    /// Stopped before the program is let go. bwrap must not go first: its first process would wait for it for ever, if bwrap had not named it yet; or no
+    /// longer be known as bwrap's, and run the program by itself once the pipe that holds it back closes.
     /// </summary>
     [Theory]
+    [InlineData("not named yet")]
     [InlineData("named")]
     [InlineData("held")]
     public async Task A_command_stopped_before_its_program_began_leaves_nothing_that_runs(string when)
@@ -98,6 +105,8 @@ public sealed class LeftBehindProbeTests : IDisposable
 
         CommandRunner runner = Runner(new LinuxCommandSandbox(NullLogger<LinuxCommandSandbox>.Instance, TestRunner.Sources(HostSocketSources.System))
         {
+            LookWait = SandboxRig.HangGuard,
+            FirstProcessAwaited = when == "not named yet" ? StopNow : null,
             FirstProcessNamed = when == "named" ? StopNow : null,
             FirstProcessHeld = when == "held" ? StopNow : null,
             EndAsked = asked.Set,
@@ -110,6 +119,7 @@ public sealed class LeftBehindProbeTests : IDisposable
             await Should.ThrowAsync<OperationCanceledException>(() => runner.RunAsync(_rig.Policy, $": {tag}; exec sleep infinity", _rig.Work, SandboxRig.HangGuard, live: null, stop.Token));
 
             told.Distinct().ShouldBe(["looked", "bwrap killed", "all ended: True"]);
+            ProcessExit.WatchTagged(tag).ShouldBeEmpty();
         }
         finally
         {
@@ -141,6 +151,23 @@ public sealed class LeftBehindProbeTests : IDisposable
         (await init.EndedAsync(SandboxRig.HangGuard, left: null)).ShouldBe(LeftOver.Nothing);
         init.Dispose();
         RandomAccess.Read(block, new byte[1], 0).ShouldBe(0);
+    }
+
+    /// <summary>With nothing to wait for the answer would be there as the call returns.</summary>
+    [Fact]
+    public async Task The_end_is_waited_for_as_long_as_the_process_is_there()
+    {
+        using Process first = Process.Start(new ProcessStartInfo("sleep", ["infinity"]) { KillOnParentExit = true })!;
+        using SandboxInit init = new();
+        RandomAccess.Write(init.Inherited[0], Encoding.UTF8.GetBytes($"{{ \"child-pid\": {first.Id} }}"), 0);
+        init.Started(Environment.ProcessId);
+        await init.LookedAsync(SandboxRig.HangGuard);
+
+        Task<LeftOver> ended = init.EndedAsync(SandboxRig.HangGuard, left: null);
+
+        ended.IsCompleted.ShouldBeFalse();
+        init.Kill();
+        (await ended).ShouldBe(LeftOver.Nothing);
     }
 
     /// <summary>A bwrap that names nothing is not waited for without end.</summary>

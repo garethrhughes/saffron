@@ -60,6 +60,9 @@ internal sealed partial class SandboxInit : IDisposable
         (_blockOfBwrap, _block) = Pipe();
     }
 
+    /// <summary>For tests: told before Saffron reads what bwrap names.</summary>
+    public Action? Awaited { get; init; }
+
     /// <summary>For tests: told when bwrap has named the process, before it is looked at.</summary>
     public Action? Named { get; init; }
 
@@ -144,6 +147,7 @@ internal sealed partial class SandboxInit : IDisposable
 
     private void Open(int bwrap)
     {
+        Awaited?.Invoke();
         int? named = ProcessIn(Written());
         Named?.Invoke();
         SafeFileHandle? process = named is int pid ? ChildOf(bwrap, pid) : null;

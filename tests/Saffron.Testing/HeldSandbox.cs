@@ -15,6 +15,8 @@ public sealed partial class HeldSandbox : IDisposable
 {
     private const nuint OwningUserNamespace = 0xb701;
     private const int SignalStop = 19;
+    private const int ByProcess = 1;
+    private const int HasStopped = 2;
 
     private readonly Process _parent;
     private readonly int _child;
@@ -53,9 +55,10 @@ public sealed partial class HeldSandbox : IDisposable
         }
 
         int child = int.Parse(Read($"/proc/{parent.Id}/task/{parent.Id}/children").Trim(), CultureInfo.InvariantCulture);
-        if (kill(parent.Id, SignalStop) != 0)
+        // Sent is not stopped yet: until it is, it could still see its child end, and nothing would be held.
+        if (kill(parent.Id, SignalStop) != 0 || waitid(ByProcess, parent.Id, IntPtr.Zero, HasStopped) != 0)
         {
-            throw new InvalidOperationException($"kill failed with errno {Marshal.GetLastPInvokeError()}.");
+            throw new InvalidOperationException($"The process outside could not be stopped (errno {Marshal.GetLastPInvokeError()}).");
         }
 
         return new HeldSandbox(parent, child);
@@ -87,4 +90,7 @@ public sealed partial class HeldSandbox : IDisposable
 
     [LibraryImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static partial int kill(int process, int signal);
+
+    [LibraryImport("libc", EntryPoint = "waitid", SetLastError = true)]
+    private static partial int waitid(int kind, int process, IntPtr information, int options);
 }
