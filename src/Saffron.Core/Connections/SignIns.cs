@@ -582,10 +582,10 @@ internal sealed partial class SignIns(
 
     /// <summary>
     /// What the user has allowed so far at <paramref name="issuer"/>, to show what a sign-in would add. Nothing when it can't be read, or was for another address or
-    /// service, whose names mean something else (AC-22); nor for one that is to be deleted, which can be one the user never had.
+    /// service, whose names mean something else (AC-22); nor for one that is to be deleted, or that isn't what its row says, which can be one the user never had.
     /// </summary>
     public async Task<IReadOnlyList<string>> GrantedAsync(ConnectionDefinition connection, string issuer, CancellationToken cancellationToken) =>
-        Kept(connection.Ref) is { Owed: false } && await EntryOfAsync(connection.Ref, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false) is SignInEntry entry
+        Kept(connection.Ref) is { Owed: false } row && row.Issuer == issuer && await EntryOfAsync(connection.Ref, SecretPrompt.Allowed, cancellationToken).ConfigureAwait(false) is SignInEntry entry
             && entry.Address == connection.Web?.Address.Text && entry.Issuer == issuer ? entry.Scopes : [];
 
     /// <summary>Keeps what the user just signed in to, in place of what was there (AC-21). When the keychain doesn't take it, what was there stays as it was.</summary>
@@ -773,7 +773,21 @@ internal sealed partial class SignIns(
             _leaving.Add(leaving);
         }
 
-        Changed?.Invoke();
+        try
+        {
+            Changed?.Invoke();
+        }
+        catch (Exception)
+        {
+            // Whoever called never gets it, so nobody else would take it away.
+            lock (_gate)
+            {
+                _leaving.Remove(leaving);
+            }
+
+            throw;
+        }
+
         return leaving;
     }
 
