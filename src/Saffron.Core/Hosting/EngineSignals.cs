@@ -103,6 +103,9 @@ public sealed class EngineSignals
     /// </summary>
     public Action? MergeRoundEnded { get; set; }
 
+    /// <summary>Awaited once the merge watch has found a shell of the thread open, before that is shown (feature 0045, AC-5a).</summary>
+    public Func<Task>? AfterMergeFoundShell { get; set; }
+
     /// <summary>
     /// A removal after a pull request's merge (feature 0036, AC-12) has made its first checks and is about to take the commit folder: the
     /// engine waits for the task before taking it. Only a test sets it, to delete the thread in that window (review of stream B).

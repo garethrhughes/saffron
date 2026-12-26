@@ -264,12 +264,27 @@ internal sealed partial class ThreadEngine
             }
 
             // Feature 0045, AC-5a: never under the user's own shell, and none starts from here until this is over. The last one's end looks again.
-            using IDisposable? noShell = Shells.HoldForRemoval(new ThreadId(entry.Id));
-            SetWaitsForShell(entry, noShell is null);
+            IDisposable? held = Shells.HoldForRemoval(new ThreadId(entry.Id));
+            if (held is null)
+            {
+                if (Signals.AfterMergeFoundShell is { } found)
+                {
+                    await found().ConfigureAwait(false);
+                }
+
+                SetWaitsForShell(entry, waits: true);
+
+                // One that closed before that was shown told nobody to look again.
+                held = Shells.HoldForRemoval(new ThreadId(entry.Id));
+            }
+
+            using IDisposable? noShell = held;
             if (noShell is null)
             {
                 return;
             }
+
+            SetWaitsForShell(entry, waits: false);
 
             WorktreeRecord worktree = WorktreeOf(workspace);
             string? tip = await git.BranchTipAsync(worktree, stop).ConfigureAwait(false);

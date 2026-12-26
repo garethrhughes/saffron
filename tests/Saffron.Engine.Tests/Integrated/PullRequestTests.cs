@@ -562,21 +562,48 @@ public sealed class PullRequestTests : IAsyncDisposable
         IUserShells shells = Fixture.Engine.Shells;
         ShellId first = await OpenShellAsync(thread);
         ShellId second = await OpenShellAsync(thread);
-        using SemaphoreSlim rounds = new(0);
-        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        TaskCompletionSource over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Rounds follow each other (opening the thread's view is one too): the first to end without the folder is the one that removed it, or later.
+        Fixture.Signals.MergeRoundEnded = () =>
+        {
+            if (!Directory.Exists(folder))
+            {
+                over.TrySetResult();
+            }
+        };
         Host.DefaultState = PullRequestState.Merged;
         await NextReadAsync(ThreadEngine.MergeInterval);
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
-        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
         await shells.CloseAsync(first, endPrograms: true, Token);
         (Directory.Exists(folder), view.PullRequest!.Watch.Status).ShouldBe((true, MergeWatchStatus.WaitsForShell));
 
         await shells.CloseAsync(second, endPrograms: true, Token);
         await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
         Directory.Exists(folder).ShouldBeFalse();
-        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        await over.Task.WaitAsync(Patience.Limit, Token);
         (await shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token)).ShouldBe(new ShellRefused(ShellRefusal.FolderGone));
+    }
+
+    [Fact]
+    public async Task A_shell_that_closes_as_the_merge_watch_finds_it_leaves_nothing_waiting()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        Fixture.Signals.AfterMergeFoundShell = async () =>
+        {
+            Fixture.Signals.AfterMergeFoundShell = null;
+            await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        };
+        Host.DefaultState = PullRequestState.Merged;
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.MergeRoundEnded = () => ended.TrySetResult();
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await ended.Task.WaitAsync(Patience.Limit, Token);
+
+        Directory.Exists(_world.WorkingDirectory(thread)).ShouldBeFalse();
     }
 
     [Fact]
