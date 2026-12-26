@@ -1,7 +1,7 @@
 # 0045 — Slice 7b: your shell in the drawer
 
 **Date:** 2026-12-26
-**Status:** Draft. Not built before the owner has answered (see "For the owner") and infosec has read it
+**Status:** Draft. Infosec's review of the design, 2026-12-26: REQUIRES CHANGES, 6 High, 8 Medium, 4 Low, all taken into the criteria below. Not built before the owner has answered (see "For the owner")
 **Decision:** [ADR 0085](../decisions/0085-slice-7-in-three-parts.md), points 1 and 8; [ADR 0013](../decisions/0013-terminal.md) as amended after spike [S7](../../spikes/s7-terminal/RESULT.md)
 **Builds on:** feature [0044](0044-slice-7a-the-drawer-and-command-tabs.md) (the drawer, chips) · **Frames:** `WsTerminal`, `WsRounds` ("Take over in the terminal")
 **Risk:** R-099
@@ -21,43 +21,76 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 **Starting and ending**
 
 - **AC-1** Only the user's press starts a shell: "+", the drawer when it is opened with no tab (it says so and offers "Open a shell"), Run again, or Take over. No agent, workflow, file or start-up does.
-- **AC-2** It is the user's login shell from the system's account record, started as a login shell in the thread's working folder: the worktree, the checkout, or the Scratchpad thread's own folder. A folder that is gone gives a sentence and no shell.
-- **AC-3** The child has descriptors 0, 1 and 2 only, a session and a controlling terminal of its own. Its environment is the one Saffron was started with, without every variable that Saffron or its runtime set
-  or that names a Claude credential or setting, with `TERM=xterm-256color` and `COLORTERM=truecolor`. A test plants a descriptor and variables and finds none.
+- **AC-2** It is the user's login shell from the system's account record, started as a login shell in the thread's working folder: the worktree, the checkout, or the Scratchpad thread's own folder. A folder that is gone, or that is now a link or another folder than the thread
+  recorded, gives a sentence and no shell; so does an account whose shell is missing, `nologin` or `false`.
+- **AC-2a** Before a shell starts, Saffron looks at its folder without running git. If the folder has a `.git`, or is itself a git folder, that isn't the thread's own protected repository, no shell starts until the user answers: "An agent may have made the git repository in this
+  folder. Your shell's prompt can run programs that its settings name, as you. Open the shell here?" with Open in my home folder, Open here and Cancel, which has the focus. If Saffron can't tell, it asks. Tests: Scratchpad, a project that is no repository, a worktree, My checkout.
+- **AC-3** The child has descriptors 0, 1 and 2 only, its own session and controlling terminal, and default signal handling. Its environment is the block the system recorded when Saffron's process started (`/proc/self/environ`), read once in the head, less every name that starts with
+  `SAFFRON_`, `CLAUDE` or `ANTHROPIC_` and the launcher's own (`DESKTOP_STARTUP_ID`, `XDG_ACTIVATION_TOKEN`, `GIO_LAUNCHED_DESKTOP_FILE*`, `NOTIFY_SOCKET`, `LISTEN_*`, `INVOCATION_ID`, `JOURNAL_STREAM`), with `SHELL`, `TERM=xterm-256color` and `COLORTERM=truecolor` set. If that block can't
+  be read, no shell starts. No value is in an argument or a log. The terminal's master descriptor is close-on-exec: with a shell open, a CLI turn, git, a connection's server and a sandboxed command don't have it. Tests plant a variable set natively, one set through .NET after the start, a bridge
+  capability and an inheritable descriptor: none arrives. A package that sets variables before Saffron starts (AppImage) needs a rule of its own in slice 9.
 - **AC-4** Closing the drawer, another thread or another screen leaves shells running. A shell's tab says when it ended and how; "+" gives a new one. At most 8 shells in a thread and 24 in all.
-- **AC-5** Closing a shell's tab, deleting the thread, removing its worktree and quitting end it: a hang-up to every process of its session, then after a grace a kill of what remains. When something else than the shell itself runs in it, Saffron asks first, naming the program.
-  A program that left the session survives, as in any terminal; that is a known limit.
+- **AC-5** Closing a shell's tab, deleting the thread, removing its worktree and quitting end it: a hang-up to every process of its session, then after a grace a kill of what remains. When something else than the shell itself runs in it, Saffron asks first, naming the program (cleaned as
+  ADR 0067's names are, at most 32 characters, never logged). Quitting asks once for all shells; a quit by signal or logout doesn't ask. A program that left the session survives, as in any terminal, and after a crash of Saffron so does what ignores a hang-up: known limits.
+- **AC-5a** Saffron never removes a worktree by itself while a shell of the thread is open. The merge watch waits, says "Kept while your shell is open", and looks again when the last one closes. When the user deletes the thread or removes the worktree, its shells are ended first and only then is any folder
+  removed. If something of a session can't be ended, the folder is kept and the user is told. No new shell starts once removal has begun.
+- **AC-5b** Processes are found by session and signalled only after their start time is checked again, through a pidfd where the system has one. The shell isn't reaped until its session is empty, so its number can't become another program's. A process of another user (`sudo`) can't be signalled: the terminal
+  is closed, and Saffron says what is still running.
 
 **The terminal**
 
-- **AC-6** Engine: XTerm.NET, pinned exactly, in the new project `Saffron.Terminal`, the only place it appears; an architecture test holds it. S7's 28 correctness checks run as tests on every build.
+- **AC-6** Engine: XTerm.NET, pinned exactly, in the new project `Saffron.Terminal`, the only place it appears; an architecture test holds it. S7's correctness **and safety** checks run as tests on every build. A new version is taken only when it has been out 14 days or fixes a security fault, after reading its
+  changes and advisories. Its source is kept where a fork can start from.
 - **AC-7** Parsing is never on the UI thread. In the drawer, p95 frame time stays under 16.7 ms while a large file prints. Ctrl+C reaches the program at once. Only changed rows are drawn. A program that floods is slowed by the terminal, not by memory.
+- **AC-7a** Reading never waits for writing. The engine's replies and the user's keys have separate bounded queues; replies past 64 KiB are dropped, keys never are. All shells together keep at most 512 MiB of scrollback; past it the oldest lines go, and the tab says so. Marks on a cell, link addresses, titles and
+  sequence lengths are capped. An error in the engine ends that shell with a sentence, never Saffron. Tests: a program that asks for replies and never reads them, a million combining marks on one cell, endless distinct links, random bytes, widths from 1 to 1,000.
 - **AC-8** 10,000 lines of scrollback a shell, in memory only, gone with the tab. Nothing typed or printed is logged or stored.
 - **AC-9** Colours: the 16 come from Saffron's roles, as in 7a; 256 and true colour are drawn as the program asks, which is a terminal's job.
 - **AC-10** Every key goes to the shell but Ctrl+Shift+letter and Ctrl+` (to the composer) (DQ-6). Ctrl+Shift+C copies, Ctrl+Shift+V pastes. Input methods and dead keys work. Ctrl+D is the shell's (DQ-76).
+- **AC-10a** Only the user's own press or key moves the focus into or out of a shell. An approval, a dialog Saffron opens by itself, a new tab, a finished command or a notification never does; it is shown, and waits. An approval's buttons ignore a key already held or pressed as they appear. Test: a card arrives while
+  keys are typed into a shell; every key reaches the shell and the card isn't answered.
 - **AC-11** A resize of the drawer or window reaches the program, and text reflows.
 - **AC-12** A screen reader gets the role "terminal", the text and the caret; output is announced at a bounded rate.
 
 **What a program in it can't do**
 
-- **AC-13** Off, each with a test: clipboard writes and reads, title and other answers that carry a program's text, notifications (OSC 9, 99, 777), images, file transfers, moving the window, opening a link. A title from a program is shown nowhere.
-- **AC-14** A paste goes in brackets when the program asked for them, with escape characters removed. Without them, a paste of more than one line asks first and shows the text.
+- **AC-13** Off, each set by name and each with a test: clipboard writes and reads, notifications (OSC 9, 99, 777), images, file transfers, moving the window, opening a link. A title from a program is shown nowhere. A test fails when a new version of the engine adds an option or event Saffron hasn't decided on.
+- **AC-13a** The terminal's bar, outside what a program can draw on, always says "Your shell" and the folder. Saffron draws none of its questions inside the terminal's area. The bar's "Waiting for you" shows over a full-screen program too. Tabs are named "Shell 1", "Shell 2", never by a program.
+- **AC-13b** An answer to a program holds only text Saffron chose. XTGETTCAP answers known names only; any other request gets nothing.
+- **AC-14** Every paste (keys, menu, middle press, drop) drops ESC and every other control character but line ends and tabs. With brackets on it goes in brackets. With brackets off, any paste that holds a line end, a final one included, asks first and shows the text. Tests: `ls\n`, Ctrl+C then a line, Ctrl+O, Ctrl+D,
+  Ctrl+Z, both forms of the bracket's end.
 
 **Run again in my shell, and Take over**
 
-- **AC-15** It puts the command on the prompt and never presses Return. The text is cleaned by S7's rule 1, pasted in brackets, and only when the shell itself is in the foreground and has asked for bracketed paste. Otherwise nothing is written, and Saffron says why.
-  It goes to the shell tab shown last, or a new one, once that is ready by the same test: never after a wait of some seconds.
-- **AC-16** If cleaning changed the text, or it has several lines, a dialog shows the exact text first. S7's 15 hostile texts are tests in bash and fish.
+- **AC-15** Run again puts the command on the prompt and never sends Return. It uses the shell tab shown last only if all of these hold, checked together, after all output received so far is read, and in the same ordered queue as the user's keys: (a) the terminal's foreground group is the shell's own; (b) that process
+  still runs the program file Saffron started (device and inode), and it is bash or fish, or another shell only once S7's hostile texts pass in it; (c) the terminal is in the mode a line editor sets (no line buffering, no echo), and bracketed paste is on; (d) nothing has been typed or pasted since the last Return or Ctrl+C;
+  (e) the shell's folder is the one the agent's command ran in. Otherwise it opens a new shell in that folder. If that one doesn't pass either, nothing is written, Saffron says why and offers Copy. Never after a wait of some seconds. Tests: a nested shell, `exec` of another program, stand-ins for `ssh` and `tmux`, `read -s`,
+  `read -e`, half a line typed, another folder, bash's vi mode and Ctrl+R, and Return pressed just before Run again.
+- **AC-15a** It is offered only for a command that ran: never for one the user denied, or that the git guard, the folder check or the sandbox refused.
+- **AC-16** The text is cleaned by S7's rule 1, with Core's `HiddenCharacters.IsHidden` deciding what is hidden. A dialog shows the exact text first, wrapped and whole, when cleaning changed it, when it has several lines, when it holds any character outside printable ASCII (each also shown as `\u{XXXX}`), when it holds `!` and
+  the shell isn't fish ("Your shell may replace ! with a command from its history"), or when it is longer than the prompt's row. AC-15's test is made again after the dialog. S7's 15 hostile texts, a variation selector, a Hangul filler, a no-break space and a Cyrillic look-alike are tests in bash and fish.
 - **AC-17** "Take over in the terminal" on the rounds card opens the drawer with a shell and leaves the thread waiting as it is.
 
 **Into the thread**
 
 - **AC-18** Lines selected in a shell are attached as in 7a (AC-14 to AC-16 there), and only by the user's press. The chip says "from your shell", and so does the sentence to the agent. What is sent is what is drawn, cleaned as 7a's.
-- **AC-19** Nothing of a shell reaches an agent in another way: not in a prompt, an event, a name or a draft.
+- **AC-18a** Concealed cells are left out of what is copied or attached. Before Send, pressing a chip from a shell opens its exact text in Saffron's own colours. Under the chip is one quiet line: "This goes to {provider} when you send. Check it for passwords and keys." Saffron doesn't look for secrets and doesn't say that it does.
+- **AC-19** Nothing of a shell reaches an agent, an event, a name or a draft in any other way than AC-18.
 
 **The page**
 
 - **AC-20** Split shows two tabs side by side, as the frame does, down to 960 px, where it isn't offered with the right panel open. The accent line marks the one with the keys. Everything matches `WsTerminal` within 1 px, but for text inside a terminal, within 2 px.
+- **AC-21** While an agent's command runs in the folder, the terminal's bar says "An agent is working in this folder". The Changes panel says once, when a shell was opened in the thread: "Changes you make in your shell are shown here too." Tests: a file changed in a shell after a passing review makes the review not count; a commit
+  made by hand in a shell is met by the Commit panel with a sentence, not an error; a repository made while a command runs behaves as ADR 0081 says.
+
+## Known limits
+
+- Bash's `!` can't be made safe by cleaning. A shell can leave its prompt between AC-15's test and the write: the text then lands in another program, without a Return.
+- What a program shows can look like Saffron or like a password question, as in any terminal.
+- Memory can be written to swap. The user's shell writes its own history file, Run again's commands included.
+- Programs in this shell can't leave core dumps: they inherit Saffron's limit.
+- A connection's local server runs as the user, so it can read this terminal, type in it, or change the shell's start-up files.
+- A program started here can hold a socket that makes agents' commands refuse (R-077).
 
 ## Streams
 
@@ -67,10 +100,16 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 
 ## For the owner
 
-1. **R-099.** The shell is an ordinary terminal: it runs as the user, outside Saffron's sandbox, in a folder agents write to. The shell itself runs little by itself there. But a command the user types (`npm test`, `make`, a script) runs
-   files an agent may have changed, with all the user's rights, where the agent's own run of it was held by the sandbox. "Run again in my shell" makes that one press easier.
-2. **Lines from the shell go to the model's provider** when the user attaches them and presses Send. A shell can show what no agent has seen: other folders, keys, mail.
-3. **A new dependency:** XTerm.NET, MIT, a year old, two main authors, pinned exactly.
+1. **The shell (R-099, a security exception).** The terminal is an ordinary one. What runs in it runs as you, with all your files, keys and logins, and Saffron's sandbox doesn't hold it. Agents write in the same folder. If you run `npm test`, `make` or a script there, you may run something an agent changed. Some things run without
+   your asking: a prompt that shows git's state, or pressing Tab to complete a command, can start a program that a file in the folder names. Saffron asks first when it opens a shell on a git repository an agent may have made, but not when you move into one yourself. An agent's own commands can't read your terminal or type in it. A connection's
+   local server can, because it also runs as you, and an agent might get it to.
+2. **Run again in my shell (part of R-099).** This puts an agent's command on your prompt, and you press Return. In the sandbox it couldn't reach your home folder. In your shell it can, so the same command can do more harm. Saffron shows you anything unusual in it first, but can't tell whether a command is safe.
+3. **Lines from the shell (data leaving the computer).** Lines you select in your shell and send go to the model's provider and are kept in the thread until you delete it. A shell can show what no agent has seen: passwords, keys, mail, other people's details. Saffron reminds you to check, but doesn't look for secrets. The lines can also hold text
+   that tries to steer the agent.
+4. **What you change in the shell.** Saffron can't tell your changes in the folder from the agent's. Yours appear in the thread's changes, are offered in its commit, and can go to the provider when a commit message is drafted or a workflow sends the changes to an agent. If you clone a repository there while an agent's command is running, a later
+   command of that thread could change or delete it.
+
+XTerm.NET is accepted on record with AC-6: MIT, a year old, one named publisher on NuGet, and it reads everything the terminal shows inside Saffron's own process.
 
 ## Privacy screening
 
