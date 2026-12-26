@@ -26,7 +26,7 @@ public sealed partial class TranscriptRowTemplate
     /// line above the buttons. It never takes focus by itself; Tab reaches the card, then its buttons in the order drawn. Once answered,
     /// every button is disabled and the pressed one spins until the card goes.
     /// </summary>
-    private sealed class QuestionCardView : ContentView
+    private sealed class QuestionCardView : ContentView, IWatchesTheView
     {
         private readonly Border _card;
         private readonly Label _title = new();
@@ -100,6 +100,14 @@ public sealed partial class TranscriptRowTemplate
             ApprovalCardView.TakeTheKeyboard(_card);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
+        }
+
+        public void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now)
+        {
+            if (ButtonsSeen.AnyComesIntoView(this, _buttons.Children.OfType<ContentButton>(), before, now))
+            {
+                _row?.Restart();
+            }
         }
 
         protected override void OnBindingContextChanged()

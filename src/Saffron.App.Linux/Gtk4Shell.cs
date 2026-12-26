@@ -272,6 +272,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             }
         }
 
+        VirtualList.IsScrolledByUser = () => keyboard.IsScrolling;
         KeyboardStop.IsMovedByUser = () => keyboard.IsMovingFocus;
         KeyboardStop.FocusRequested = static view => view.Handler?.PlatformView is Gtk.Widget widget && widget.GrabFocus();
         foreach (string key in KeyboardStop.KeyNamesOffered)

@@ -37,6 +37,7 @@ public sealed partial class Gtk4Shell
                 WhenOpenThread(workspace, thread => OpenTerminal(thread, () => thread.Terminal.ToggleMaximiseCommand.Execute(null)));
                 break;
             case Fixtures.TerminalWaitingLong:
+            case Fixtures.TerminalWaitingTall:
                 // Its command is too far up to be loaded: there is no tab, and no output to wait for.
                 WhenOpenThread(workspace, thread =>
                 {

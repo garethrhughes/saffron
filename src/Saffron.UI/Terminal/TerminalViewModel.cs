@@ -221,7 +221,7 @@ public sealed partial class TerminalViewModel : ObservableObject
     [RelayCommand]
     public void ToggleMaximise() => IsMaximised = !IsMaximised;
 
-    /// <summary>"Waiting for you" was pressed; <paramref name="byKey"/>, the keyboard goes to the card. A press of the pointer leaves the keyboard where it is (D-19).</summary>
+    /// <summary>"Waiting for you" was pressed; <paramref name="byKey"/>, the keyboard goes to the card. A press of the pointer never sends it there (D-19).</summary>
     public void ShowWaiting(bool byKey = false)
     {
         IsMaximised = false;

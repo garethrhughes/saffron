@@ -20,6 +20,14 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     private readonly PressClock _clock = new(static () => GLib.Functions.GetMonotonicTime() / 1000);
     private readonly PaintedFrames _frames = new();
     private bool _isHandling;
+    private bool _mayScroll;
+    private bool _isPointerDown;
+
+    /// <summary>
+    /// The user is scrolling at this moment: a wheel, a touch, or a pointer pressed, or moved while it is held (a scroll bar), is what is being handled. GTK moves the view in that same
+    /// turn; a layout or Saffron moves it in another.
+    /// </summary>
+    public bool IsScrolling => _isHandling && _mayScroll;
 
     /// <summary>What was handled last moves the focus: Tab, an arrow, or a pointer going down.</summary>
     internal bool IsFocusMove { get; private set; }
@@ -94,7 +102,7 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     }
 
     /// <summary>From here until the main loop's next turn, which nothing goes before: GTK handles an event in one turn, and what an assistive technology asks for comes in another.</summary>
-    private void Handling(uint eventTime)
+    internal void Handling(uint eventTime)
     {
         _clock.Handling(eventTime);
         if (_isHandling)
@@ -112,8 +120,15 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     }
 
     // A key press is told of here too, after its own controller was: that one says what the key does.
-    internal void Handled(Gdk.EventType? type) =>
+    internal void Handled(Gdk.EventType? type)
+    {
         IsFocusMove = type is Gdk.EventType.ButtonPress or Gdk.EventType.TouchBegin || (type is Gdk.EventType.KeyPress && IsFocusMove);
+        _isPointerDown = type is Gdk.EventType.ButtonPress || (_isPointerDown && type is not Gdk.EventType.ButtonRelease);
+
+        // A pointer that only passes over scrolls nothing, and what is laid out in the same turn is not the user's.
+        _mayScroll = type is Gdk.EventType.Scroll or Gdk.EventType.ButtonPress or Gdk.EventType.TouchBegin or Gdk.EventType.TouchUpdate
+            || (type is Gdk.EventType.MotionNotify && _isPointerDown);
+    }
 
     internal void HandledKey(uint keyval) => IsFocusMove = MovesFocus(keyval);
 

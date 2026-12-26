@@ -21,8 +21,13 @@ public static partial class Fixtures
     /// <summary>The same in a long thread, whose card is far under the view until it is asked for.</summary>
     public const string TerminalWaitingLong = "terminal-waiting-long";
 
+    /// <summary>As <see cref="TerminalWaitingLong"/>, with a command of so many lines that the card is 435 px high in the smallest window: higher than the thread can be there.</summary>
+    public const string TerminalWaitingTall = "terminal-waiting-tall";
+
     /// <summary>How many rows <see cref="TerminalWaitingLong"/> has more, of different heights.</summary>
     public const int TerminalLongRows = 300;
+
+    private static readonly string TerminalTallCommand = string.Join('\n', Enumerable.Range(1, 14).Select(line => FormattableString.Invariant($"echo step {line}")));
 
     /// <summary>A command that begins, prints and ends when the drive asks (<see cref="TerminalStartWord"/>, <see cref="TerminalEndWord"/>).</summary>
     public const string TerminalLive = "terminal-live";
@@ -103,7 +108,7 @@ public static partial class Fixtures
         return world;
     }
 
-    private static FakeWorld WithTerminalWaiting(TimeProvider? time, int more = 0)
+    private static FakeWorld WithTerminalWaiting(TimeProvider? time, int more = 0, string command = "npm install --save-dev msw")
     {
         FakeWorld world = TerminalThread(
             time,
@@ -115,7 +120,7 @@ public static partial class Fixtures
             ],
             SendBlock.AwaitingApproval,
             new ApprovalCard(
-                RequestSeq: 9, CallSeq: 8, "run", ToolKind.Command, "npm install --save-dev msw",
+                RequestSeq: 9, CallSeq: 8, "run", ToolKind.Command, command,
                 "It adds a dev dependency so the contract tests can fake a provider that stalls.", EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0));
         world.Threads.ToolOutputs[TerminalTestSeq] = Kept(TerminalTestLines);
         return world;

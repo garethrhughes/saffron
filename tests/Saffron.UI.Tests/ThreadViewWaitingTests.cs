@@ -73,6 +73,51 @@ public sealed class ThreadViewWaitingTests : IDisposable
         _focused.Count(KeyboardStop.GetIsRead).ShouldBe(byKey ? 1 : 0);
     }
 
+    /// <summary>The card is asked for by key, and before it is there the user has gone on to something else: the keyboard stays with them.</summary>
+    [Fact]
+    public void A_user_who_has_moved_on_keeps_the_keyboard()
+    {
+        ThreadView view = Opened();
+        _harness.Ui.Run(() =>
+        {
+            _thread.Terminal.ShowWaiting(byKey: true);
+            KeyboardStop.SetFocused(_focused.ShouldHaveSingleItem(), false);
+            return 0;
+        });
+        for (int frame = 0; frame < 8; frame++)
+        {
+            Frame(view);
+        }
+
+        _focused.Count.ShouldBe(1);
+    }
+
+    /// <summary>What was pressed goes away with the maximised drawer: had it the keyboard, that waits in the drawer, and not where the platform puts it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Pressed_with_the_pointer_a_button_that_had_the_keyboard_leaves_it_in_the_drawer(bool had)
+    {
+        ThreadView view = Opened();
+        _harness.Ui.Run(() =>
+        {
+            ContentButton waiting = ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
+                .Single(button => DesignId.GetId(button) == "button:Waiting for you");
+            waiting.AcceptsPointerPress = null;
+            waiting.SetKeyboardFocus(had);
+            waiting.Activate();
+            waiting.SetKeyboardFocus(false);
+            return 0;
+        });
+        for (int frame = 0; frame < 8; frame++)
+        {
+            Frame(view);
+        }
+
+        _focused.Count.ShouldBe(had ? 1 : 0);
+        _focused.Count(KeyboardStop.GetIsRead).ShouldBe(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
