@@ -133,6 +133,23 @@ public sealed class AttachmentTests : IDisposable
         _memory.Attachments.ShouldHaveSingleItem().ShouldBe(new MessageAttachment(command, string.Join('\n', lines)));
     }
 
+    /// <summary>A command cut at 64 Ki characters takes the whole room of a message by itself: its lines are refused in words, and stay selected.</summary>
+    [Fact]
+    public async Task Lines_of_a_command_that_was_cut_for_its_length_are_refused_in_words()
+    {
+        string command = new string('x', MessageAttachments.MostCharacters) + "…1,234 more characters";
+        _harness.World.Threads.ToolOutputs[1] = new ToolOutput(["a"], Truncated: false) { Styled = [new StyledLine("a", [])] };
+        ThreadViewModel thread = await CreateAsync(ran: command);
+        _harness.Ui.Run(() => { thread.Terminal.Open(); return 0; });
+        await _harness.Ui.Until(() => thread.Terminal.Selected!.Output.HasLines);
+
+        _harness.Ui.Run(() => { thread.Terminal.SelectAll(); thread.Terminal.SendSelection(); return 0; });
+
+        thread.Composer.AttachmentProblem.ShouldBe(TerminalSentences.TooLongAttachments);
+        thread.Composer.HasAttachments.ShouldBeFalse();
+        thread.Terminal.HasSelection.ShouldBeTrue();
+    }
+
     [Fact]
     public async Task A_refused_send_keeps_the_chips()
     {
