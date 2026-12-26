@@ -186,6 +186,38 @@ public sealed partial class TerminalPainterTests : IDisposable
         isDone.ShouldBeTrue();
     }
 
+    /// <summary>The cursor is the new frame's: over a row of the old one it would show a character that isn't there.</summary>
+    [Theory]
+    [InlineData(ShellCursorShape.Block, true)]
+    [InlineData(ShellCursorShape.Bar, true)]
+    [InlineData(ShellCursorShape.Block, false)]
+    public void The_cursor_waits_for_its_row(ShellCursorShape shape, bool hasKeys)
+    {
+        ShellRow kept = Row("a");
+        ShellFrame next = Frame(Row("d"), Row("e"), kept);
+        TerminalOverlay overlay = new(true, hasKeys, string.Empty);
+        Draw(Frame(Row("b"), Row("c"), kept)).Nodes.Dispose();
+        _clock.Step = TerminalPainter.MostTime + TimeSpan.FromMilliseconds(1);
+
+        // Its row is made in the second part.
+        Cursors(next with { Cursor = At(1) }).ShouldBe((false, 0));
+        Cursors(next with { Cursor = At(1) }).ShouldBe((true, 1));
+
+        // One that needed no making has it at once, whatever is still to be made.
+        Cursors(Frame(Row("f"), Row("g"), kept) with { Cursor = At(2) }).ShouldBe((false, 1));
+
+        ShellCursor At(int row) => new(0, row, 1, shape, false);
+
+        (bool IsWhole, int Cursors) Cursors(ShellFrame frame)
+        {
+            (NodeTree nodes, bool isWhole) = Draw(frame, overlay: overlay);
+            using (nodes)
+            {
+                return (isWhole, nodes.Colours(TerminalDrawingTests.Look.Cursor));
+            }
+        }
+    }
+
     [Fact]
     public void Nothing_of_a_shell_is_left_for_the_next()
     {
