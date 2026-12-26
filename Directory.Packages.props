@@ -36,8 +36,9 @@
 
   <ItemGroup Label="Terminal">
     <!-- Saffron.Terminal only: the engine behind the user's own shells (feature 0045, AC-6; ADR 0013; spike S7). MIT, no dependencies. Pinned exactly: a new
-         version is taken only after 14 days, or for a security fault, with its changes and advisories read. -->
-    <PackageVersion Include="XTerm.NET" Version="[3.0.7]" />
+         version is taken only after 14 days, or for a security fault, with its changes and advisories read. The lockfiles' hash holds the binary. 3.0.4 to 3.0.7 (2026-12-18 to 12-21)
+         add an overline, widths by code point, alternate scroll and a horizontal wheel, and fix nothing Saffron uses. -->
+    <PackageVersion Include="XTerm.NET" Version="[3.0.3]" />
   </ItemGroup>
 
   <ItemGroup Label="Connections">

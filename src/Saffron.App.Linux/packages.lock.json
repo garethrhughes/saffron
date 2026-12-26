@@ -377,7 +377,7 @@
         "type": "Project",
         "dependencies": {
           "Saffron.Core": "[0.1.0, )",
-          "XTerm.NET": "[3.0.7, 3.0.7]"
+          "XTerm.NET": "[3.0.3, 3.0.3]"
         }
       },
       "saffron.ui": {
@@ -488,9 +488,9 @@
       },
       "XTerm.NET": {
         "type": "CentralTransitive",
-        "requested": "[3.0.7, 3.0.7]",
-        "resolved": "3.0.7",
-        "contentHash": "BByse9U/oNlQIigu5ni8ZZeLsYE7o++iR5H2zBbiC7gppvECpfF5TzyzsfmmDK1XTqCjPXYWFvRKN2Hu1vFM9g=="
+        "requested": "[3.0.3, 3.0.3]",
+        "resolved": "3.0.3",
+        "contentHash": "XCUXaiBmZwpmcAOLyW9lIz9Fv7XlmTUMaK20j/CF3TtKiKgObqeEhW1JKEfRXYwZygxjlUOlEtzG7t5Vs9zj/w=="
       },
       "YamlDotNet": {
         "type": "CentralTransitive",
