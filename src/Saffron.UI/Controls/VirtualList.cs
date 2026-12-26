@@ -77,6 +77,7 @@ public sealed class VirtualList : ScrollView
     private int _pinnedIndex;
 
     private bool _refreshing;
+    private bool _wasHidden;
     private bool _scrollPosted;
     private RowAnchor? _restore;
 
@@ -333,6 +334,27 @@ public sealed class VirtualList : ScrollView
                 Shown.Add(this);
             }
         }
+
+        if (propertyName == nameof(IsVisible))
+        {
+            _wasHidden = true;
+        }
+    }
+
+    /// <summary>
+    /// What came while the list was hidden gets its views and its heights with the first layout after it is shown. Not as <c>IsVisible</c> changes: MAUI
+    /// tells the platform after that, and what is measured before is measured in a hidden view.
+    /// </summary>
+    protected override Size ArrangeOverride(Rect bounds)
+    {
+        Size size = base.ArrangeOverride(bounds);
+        if (_wasHidden && IsVisible)
+        {
+            _wasHidden = false;
+            Refresh();
+        }
+
+        return size;
     }
 
     private void OnSourceChanged(IVirtualListSource? old, IVirtualListSource? now)
@@ -526,10 +548,13 @@ public sealed class VirtualList : ScrollView
         }
     }
 
-    /// <summary>Realises the rows in range, measures the ones that need it, and asks for one layout pass.</summary>
+    /// <summary>
+    /// Realises the rows in range, measures the ones that need it, and asks for one layout pass. Not while the list is hidden: GTK does not measure what is in
+    /// a hidden view reliably, and a height is measured once (an approval that came under the maximised terminal was drawn 1 px high).
+    /// </summary>
     private void Refresh()
     {
-        if (_refreshing || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
+        if (_refreshing || !IsVisible || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
         {
             return;
         }
