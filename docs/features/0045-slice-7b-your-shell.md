@@ -98,7 +98,9 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **GTK 4.14** is the oldest the package takes: a screen reader gets nothing of the terminal before it.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
 - **Run again, as built:** offered for commands recorded from this version on, as the folder a command ran in wasn't kept before (now kept with its result, relative to the thread's folder). After Ctrl+C at fish's prompt, or when a running program took the Return, it opens a new shell. Its folder question also covers a `.git` between the command's folder and the thread's.
-- **A sixth condition for Run again (AC-15):** the prompt's own text is exactly what it was when the shell first showed one; otherwise a new shell is opened. Both reviews showed that bash's continuation prompt (after `rm -rf \` and Return, say), `read -e` and fish's `read` pass the five. A prompt that changes, with git's state or the time, then always gets a new shell.
+- **A sixth condition for Run again (AC-15):** the prompt's own text is exactly what it was when the shell first showed one; otherwise a new shell is opened. Both reviews showed that bash's continuation prompt (after `rm -rf \` and Return, say), `read -e` and fish's `read` pass the five. A prompt that changes, with git's state or the time, then always gets a new shell. So does a shell typed into before its first prompt, and one whose prompt is empty or ends in a row that is just `>`.
+- **The engine is XTerm.NET 3.0.3** (2026-11-09): the newest that meets AC-6's 14 days when it was taken. The later ones, to 3.0.7, fix nothing Saffron uses; overline isn't drawn. The lockfile's hash holds the binary; the commit it names is only what the package says of itself.
+- **What a closed tab left running** stays with its thread: a later delete counts it, and no worktree is removed by itself while it, or any program Saffron can see, works in the folder. The sentence is then "Kept while a program still works in it." A close waits 10 s at most for the terminal; past that the folder is kept.
 - **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
 
 ## Known limits
@@ -113,7 +115,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - Bash's `!` can't be made safe by cleaning. A shell can leave its prompt between AC-15's test and the write: the text then lands in another program, without a Return.
 - What a program shows can look like Saffron or like a password question, as in any terminal.
 - Memory can be written to swap. The user's shell writes its own history file, Run again's commands included.
-- Programs in this shell can't leave core dumps: they inherit Saffron's limit.
+- Programs in this shell can't leave core dumps, and may open more files than in another terminal (524,288, not 1,024): they inherit Saffron's limits, and .NET raises the second before Saffron can read it.
 - Text selected in a shell can be read by every program that can read the desktop's primary selection, as in other terminals. A program that runs as the user can read the screen over the accessibility bus.
 - A connection's local server runs as the user, so it can read this terminal, type in it, or change the shell's start-up files.
 - A program started here can hold a socket that makes agents' commands refuse (R-077).
