@@ -8,6 +8,10 @@ internal static class TerminalKeyMap
 {
     public const uint Menu = 0xff67;
 
+    // What a keyboard of the PC's kind says for the key left of 1 (evdev's KEY_GRAVE, and X's eight).
+    private const uint KeyLeftOf1 = 49;
+    private const uint DeadGrave = 0xfe50;
+
     private const uint IsoLeftTab = 0xfe20;
     private const uint F1 = 0xffbe;
     private const uint F20 = 0xffd1;
@@ -31,6 +35,20 @@ internal static class TerminalKeyMap
             ? null
             : ShellKey.Of(new Rune(character).ToString(), modifiers);
     }
+
+    /// <summary>
+    /// Ctrl and the key left of 1, the way out of the shell by keyboard (AC-10): "`" is there in few layouts. By its place whatever it types, but not where Ctrl with that character is a shell's
+    /// (Portuguese's "\" is Ctrl+\, which stops a program): there Ctrl+Shift+T is the way out. By its value where "`" is a dead key, wherever that is.
+    /// </summary>
+    /// <param name="keyValue">What the key types in the user's own layout.</param>
+    public static bool IsWayOut(uint keyValue, uint character, uint keycode, ShellModifiers modifiers) =>
+        modifiers == ShellModifiers.Control && (keyValue == DeadGrave || (keycode == KeyLeftOf1 && !HasControlCode(character)));
+
+    /// <summary>Whether a press of the middle button is the shell's: a program's that has the mouse, or, with Shift or without such a program, a paste, which the desktop can turn off.</summary>
+    public static bool IsMiddleOurs(ShellMouseReports reports, ShellModifiers modifiers, bool isPasteOn) => isPasteOn || (reports != ShellMouseReports.None && !modifiers.HasFlag(ShellModifiers.Shift));
+
+    // Those Ctrl makes a control code of, as xterm has them.
+    private static bool HasControlCode(uint character) => character is ' ' or '/' or (>= '2' and <= '8') or (>= '?' and <= '_') or (>= 'a' and <= '~');
 
     /// <summary>A key that is pressed with others and is none by itself.</summary>
     public static bool IsModifier(uint keyValue) => keyValue is (>= 0xffe1 and <= 0xffee) or (>= 0xfe01 and <= 0xfe13) or 0xff7e or 0xff7f;

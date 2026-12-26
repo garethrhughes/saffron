@@ -14,9 +14,9 @@ internal interface ITerminalAreaOwner
 }
 
 /// <summary>
-/// A widget of Saffron's own: a <c>GtkDrawingArea</c> that draws itself with render nodes, and from GTK 4.14 has the role "terminal" and implements <c>GtkAccessibleText</c>, so a screen reader can read it
-/// (feature 0045, AC-12). GirCore 0.8.1 can neither override a virtual function nor implement an interface, so the type is registered with GObject by hand. With an older GTK (the .deb takes 4.12) the
-/// terminal works and has only its name for a screen reader. No exception passes from here to GTK.
+/// A widget of Saffron's own: a <c>GtkDrawingArea</c> that draws itself with render nodes, has the role "terminal" and implements <c>GtkAccessibleText</c>, so a screen reader can read it
+/// (feature 0045, AC-12). GirCore 0.8.1 can neither override a virtual function nor implement an interface, so the type is registered with GObject by hand. The .deb takes GTK 4.14, the
+/// first with that interface; with an older one the terminal works and has only its name for a screen reader. No exception passes from here to GTK.
 /// </summary>
 internal static unsafe partial class TerminalArea
 {
@@ -94,7 +94,13 @@ internal static unsafe partial class TerminalArea
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnGone(nint data, nint native) => Living--;
+    private static void OnGone(nint data, nint native)
+    {
+        Living--;
+
+        // One that nobody let go of: the next widget can have its address.
+        Owners.Remove(native);
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void ClassInit(nint widgetClass, nint data)
@@ -132,30 +138,49 @@ internal static unsafe partial class TerminalArea
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static nint OnContents(nint self, uint start, uint end) => Bytes(TextOf(self)?.Slice(start, end));
+    private static nint OnContents(nint self, uint start, uint end)
+    {
+        try
+        {
+            return Bytes(TextOf(self)?.Slice(start, end));
+        }
+        catch (Exception)
+        {
+            return Bytes(null);
+        }
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static nint OnContentsAt(nint self, uint offset, int part, uint* start, uint* end)
     {
-        (string text, int from, int to) = TextOf(self)?.At(offset, (TextPart)part) ?? (string.Empty, 0, 0);
-        (*start, *end) = ((uint)from, (uint)to);
-        return Bytes(text);
-    }
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static uint OnCaret(nint self) => (uint)(TextOf(self)?.Caret ?? 0);
-
-    private static SpokenText? TextOf(nint self)
-    {
+        (*start, *end) = (0, 0);
         try
         {
-            return Owners.TryGetValue(self, out ITerminalAreaOwner? owner) ? owner.Read() : null;
+            (string text, int from, int to) = TextOf(self)?.At(offset, (TextPart)part) ?? (string.Empty, 0, 0);
+            nint bytes = Bytes(text);
+            (*start, *end) = ((uint)from, (uint)to);
+            return bytes;
         }
         catch (Exception)
         {
-            return null;
+            return Bytes(null);
         }
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint OnCaret(nint self)
+    {
+        try
+        {
+            return (uint)(TextOf(self)?.Caret ?? 0);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static SpokenText? TextOf(nint self) => Owners.TryGetValue(self, out ITerminalAreaOwner? owner) ? owner.Read() : null;
 
     // GTK reads it as a string, so it ends in a zero that isn't counted.
     private static nint Bytes(string? text)

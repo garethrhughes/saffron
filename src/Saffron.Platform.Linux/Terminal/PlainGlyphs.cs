@@ -9,7 +9,8 @@ namespace Saffron.Platform.Linux.Terminal;
 internal sealed unsafe partial class PlainGlyphs
 {
     public const char First = ' ';
-    public const int Count = '~' - ' ' + 1;
+    public const char Last = '~';
+    public const int Count = Last - First + 1;
 
     private const string PangoLibrary = "libpango-1.0.so.0";
     private const string Gtk4 = "libgtk-4.so.1";

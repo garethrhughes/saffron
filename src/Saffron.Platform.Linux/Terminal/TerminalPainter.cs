@@ -17,8 +17,8 @@ internal readonly record struct TerminalOverlay(bool ShowsCursor, bool HasKeys, 
 }
 
 /// <summary>
-/// Draws a shell's frame as GTK's render nodes (feature 0045, AC-7). A row's node is made once and used for as long as the row is on the screen, wherever it moves to; GTK then compares nodes, and paints
-/// only where they differ. Called with GTK's own <c>GtkSnapshot</c>: GirCore 0.8.1 can neither override a widget's snapshot nor keep a node, so this is plain calls.
+/// Draws a shell's frame as GTK's render nodes (feature 0045, AC-7). A row's node is made once and used for as long as the row is on the screen (<see cref="RowCache{TDrawn}"/>); GTK then compares nodes, and paints
+/// only where they differ. What throws in a row costs that row: it is drawn blank, and every push has its pop. Called with GTK's own <c>GtkSnapshot</c>: GirCore 0.8.1 can neither override a widget's snapshot nor keep a node, so this is plain calls.
 /// </summary>
 internal sealed unsafe partial class TerminalPainter
 {
@@ -34,18 +34,24 @@ internal sealed unsafe partial class TerminalPainter
     private const int ClipsApart = 4096;
     private const double ClipStep = 1.0 / 16 / ClipsApart;
 
+    /// <summary>
+    /// For making rows, in one frame: about half of what 60 frames a second leave. A program can fill the screen with characters of many marks, each to be laid out by itself, which would take a second or
+    /// more in one go; no keys would be read meanwhile.
+    /// </summary>
+    internal static readonly TimeSpan MostTime = TimeSpan.FromMilliseconds(8);
+
     // Wider than its cells by less than this is the font's rounding.
     private const double WidthSlack = 0.5;
 
     private readonly TerminalMetrics _metrics;
-    private readonly RowCache<nint> _rows = new(static node =>
-    {
-        if (node != 0)
-        {
-            gsk_render_node_unref(node);
-        }
-    });
+    private readonly RowCache<nint> _rows = new(Unref);
 
+    // The node last drawn in each place, with a reference of its own: shown on while the row that comes there isn't made.
+    private readonly List<nint> _places = [];
+
+    private readonly TimeProvider _time;
+    private readonly Action<string> _failed;
+    private readonly Func<ShellRow, (int From, int To)?, double, TerminalLook, RowDrawing> _drawing;
     private readonly nint _context;
     private readonly nint _layout;
     private readonly nint[] _fonts;
@@ -57,8 +63,13 @@ internal sealed unsafe partial class TerminalPainter
     private int _clips;
 
     /// <param name="context">The widget's own Pango context, as it is on its display. Kept until <see cref="Release"/>.</param>
-    public TerminalPainter(TerminalMetrics metrics, nint context)
+    /// <param name="failed">Told the type of what a row threw, and no more: its text can be the user's.</param>
+    /// <param name="drawing">What a row is made of; for a test.</param>
+    public TerminalPainter(
+        TerminalMetrics metrics, nint context, TimeProvider time, Action<string> failed, Func<ShellRow, (int From, int To)?, double, TerminalLook, RowDrawing>? drawing = null)
     {
+        (_time, _failed) = (time, failed);
+        _drawing = drawing ?? ((row, selected, tall, look) => RowDrawing.Of(row, selected, tall, look, metrics));
         _metrics = metrics;
         _context = g_object_ref(context);
 
@@ -85,7 +96,7 @@ internal sealed unsafe partial class TerminalPainter
     /// <summary>The widget is on no display any more.</summary>
     public void Release()
     {
-        _rows.Clear();
+        Forget();
         foreach (PlainGlyphs? plain in _plain)
         {
             plain?.Release();
@@ -100,27 +111,66 @@ internal sealed unsafe partial class TerminalPainter
         g_object_unref(_context);
     }
 
-    public void Draw(nint snapshot, TerminalPicture picture, TerminalOverlay overlay, double width, double height)
+    /// <summary>Lets go of every row: the colours changed, or the shell.</summary>
+    public void Forget()
+    {
+        _rows.Clear();
+        foreach (nint node in _places)
+        {
+            Unref(node);
+        }
+
+        _places.Clear();
+    }
+
+    private static void Unref(nint node)
+    {
+        if (node != 0)
+        {
+            gsk_render_node_unref(node);
+        }
+    }
+
+    /// <summary>Draws a frame, or as much of it as there is time for.</summary>
+    /// <returns>False when rows are still to be made (<see cref="MostTime"/>): those places show what they did, and the same frame is to be drawn again.</returns>
+    public bool Draw(nint snapshot, TerminalPicture picture, TerminalOverlay overlay, double width, double height)
     {
         ShellFrame frame = picture.Frame;
         TerminalLook look = picture.Look;
         if (_look is null || !HasSameColours(_look, look))
         {
-            _rows.Clear();
+            Forget();
         }
 
         _look = look;
+        bool isWhole = true;
         GrapheneRect all = new(0, 0, width, height);
         gtk_snapshot_push_clip(snapshot, &all);
         Fill(snapshot, new Box(0, 0, width, height), look.Background);
         gtk_snapshot_save(snapshot);
         Move(snapshot, _metrics.Left, _metrics.Top);
+        long began = _time.GetTimestamp();
+        int made = RowsMade;
         for (int row = 0; row < frame.Rows.Length; row++)
         {
             double top = _metrics.RowTop(row), tall = _metrics.RowTop(row + 1) - top;
             ShellRow drawn = frame.Rows[row];
             (int, int)? selected = frame.SelectedCells(row);
-            nint node = _rows.Get(drawn, selected, tall, () => Node(RowDrawing.Of(drawn, selected, tall, look, _metrics), frame.Size.Columns * _metrics.ColumnWidth, tall, look));
+            if (_places.Count == row)
+            {
+                _places.Add(0);
+            }
+
+            if (RowsMade > made && !_rows.Has(drawn, selected, tall) && _time.GetElapsedTime(began) > MostTime)
+            {
+                isWhole = false;
+            }
+            else
+            {
+                Place(row, _rows.Get(drawn, selected, tall, () => Node(drawn, selected, frame.Size.Columns * _metrics.ColumnWidth, tall, look)));
+            }
+
+            nint node = _places[row];
             if (node != 0)
             {
                 gtk_snapshot_save(snapshot);
@@ -130,10 +180,24 @@ internal sealed unsafe partial class TerminalPainter
             }
         }
 
+        // A frame with fewer rows than the one before.
+        while (_places.Count > frame.Rows.Length)
+        {
+            Unref(_places[^1]);
+            _places.RemoveAt(_places.Count - 1);
+        }
+
         _rows.End();
         if (frame.Cursor is { } cursor && cursor.Row >= 0 && cursor.Row < frame.Rows.Length)
         {
-            DrawCursor(snapshot, frame, cursor, overlay, look);
+            try
+            {
+                DrawCursor(snapshot, frame, cursor, overlay, look);
+            }
+            catch (Exception error)
+            {
+                _failed(error.GetType().Name);
+            }
         }
 
         gtk_snapshot_restore(snapshot);
@@ -146,6 +210,16 @@ internal sealed unsafe partial class TerminalPainter
         }
 
         gtk_snapshot_pop(snapshot);
+        return isWhole;
+    }
+
+    private void Place(int row, nint node)
+    {
+        if (_places[row] != node)
+        {
+            Unref(_places[row]);
+            _places[row] = node != 0 ? gsk_render_node_ref(node) : 0;
+        }
     }
 
     /// <summary>The cursor's place in the widget, for an input method's window.</summary>
@@ -160,7 +234,19 @@ internal sealed unsafe partial class TerminalPainter
     {
         double top = _metrics.RowTop(cursor.Row), tall = _metrics.RowTop(cursor.Row + 1) - top;
         gtk_snapshot_save(snapshot);
-        Move(snapshot, 0, top);
+        try
+        {
+            Move(snapshot, 0, top);
+            DrawCursor(snapshot, frame, cursor, overlay, look, tall);
+        }
+        finally
+        {
+            gtk_snapshot_restore(snapshot);
+        }
+    }
+
+    private void DrawCursor(nint snapshot, ShellFrame frame, ShellCursor cursor, TerminalOverlay overlay, TerminalLook look, double tall)
+    {
         double left = cursor.Column * _metrics.ColumnWidth;
         if (overlay.PreEdit.Length > 0)
         {
@@ -190,15 +276,19 @@ internal sealed unsafe partial class TerminalPainter
                     {
                         GrapheneRect clip = new(box.X, box.Y, box.Width, box.Height);
                         gtk_snapshot_push_clip(snapshot, &clip);
-                        Append(snapshot, under.Drawing);
-                        gtk_snapshot_pop(snapshot);
+                        try
+                        {
+                            Append(snapshot, under.Drawing);
+                        }
+                        finally
+                        {
+                            gtk_snapshot_pop(snapshot);
+                        }
                     }
 
                     break;
             }
         }
-
-        gtk_snapshot_restore(snapshot);
     }
 
     /// <summary>What the input method has so far, underlined, over what is there. Gives where it ends.</summary>
@@ -229,19 +319,51 @@ internal sealed unsafe partial class TerminalPainter
         Fill(snapshot, new Box(GroundLeft, 0, width - GroundLeft + 1, tall), background);
     }
 
-    private nint Node(RowDrawing drawing, double width, double tall, TerminalLook look)
+    private nint Node(ShellRow row, (int From, int To)? selected, double width, double tall, TerminalLook look)
     {
         RowsMade++;
+        try
+        {
+            return Node(_drawing(row, selected, tall, look), width, tall, look);
+        }
+        catch (Exception error)
+        {
+            _failed(error.GetType().Name);
+            return 0;
+        }
+    }
+
+    private nint Node(RowDrawing drawing, double width, double tall, TerminalLook look)
+    {
         if (drawing.Grounds.Count + drawing.Texts.Count + drawing.Lines.Count + drawing.Curves.Count == 0)
         {
             return 0;
         }
 
+        nint drawn = 0;
         nint snapshot = gtk_snapshot_new();
         PushWhole(snapshot, width, tall, look.Background, ClipLeft);
-        Append(snapshot, drawing);
-        gtk_snapshot_pop(snapshot);
-        return gtk_snapshot_free_to_node(snapshot);
+        bool isDrawn = false;
+        try
+        {
+            Append(snapshot, drawing);
+            isDrawn = true;
+        }
+        finally
+        {
+            gtk_snapshot_pop(snapshot);
+            nint node = gtk_snapshot_free_to_node(snapshot);
+            if (!isDrawn)
+            {
+                Unref(node);
+            }
+            else
+            {
+                drawn = node;
+            }
+        }
+
+        return drawn;
     }
 
     private void Append(nint snapshot, RowDrawing drawing)
@@ -462,6 +584,9 @@ internal sealed unsafe partial class TerminalPainter
 
     [LibraryImport(Gtk4)]
     private static partial void gtk_snapshot_translate(nint snapshot, GraphenePoint* by);
+
+    [LibraryImport(Gtk4)]
+    private static partial nint gsk_render_node_ref(nint node);
 
     [LibraryImport(Gtk4)]
     private static partial void gsk_render_node_unref(nint node);

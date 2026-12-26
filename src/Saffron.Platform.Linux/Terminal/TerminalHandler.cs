@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -18,7 +19,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     private const uint FirstNotAscii = 0x80;
 
     private readonly TerminalAdapter<TView> _adapter;
-    private readonly HeldKeys _held = new();
+    private readonly TerminalTyping _typing = new();
     private readonly SpokenText _spoken = new();
 
     // Made with the widget and let go of with it.
@@ -38,11 +39,10 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private TerminalPicture? _picture;
     private bool _isPainted;
-    private bool _hasKeys;
+    private bool _isWhole;
+    private bool _hasFailed;
     private bool _isRead;
-    private string _preEdit = string.Empty;
-    private bool _isFiltering;
-    private readonly List<string> _committed = [];
+    private ILogger? _logger;
     private uint _button;
     private (double X, double Y) _pointer;
 
@@ -75,6 +75,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     {
         base.ConnectHandler(platformView);
         _keyboard = MauiContext?.Services.GetService(typeof(Gtk4KeyboardService)) as Gtk4KeyboardService;
+        _logger = (MauiContext?.Services.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger(typeof(TerminalArea));
         platformView.OnRealize += OnRealize;
         platformView.OnUnrealize += OnUnrealize;
         platformView.OnResize += OnResize;
@@ -224,6 +225,17 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
         PlatformView.QueueDraw();
     }
 
+    void ITerminalWidget.Clear()
+    {
+        _typing.Forget(() => _method?.Reset());
+        _picture = null;
+        _isPainted = false;
+        _painter?.Forget();
+        StopBlink();
+        _spoken.Update(new ShellSpoken(string.Empty, 0, string.Empty, false), edit => TerminalArea.Tell(PlatformView, edit));
+        PlatformView.QueueDraw();
+    }
+
     void ITerminalAreaOwner.Snapshot(nint snapshot)
     {
         if (_painter is not { } painter || _picture is not { } picture)
@@ -231,8 +243,43 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
             return;
         }
 
-        painter.Draw(snapshot, picture, new TerminalOverlay(_showsCursor, _hasKeys, _preEdit), PlatformView.GetWidth(), PlatformView.GetHeight());
-        _isPainted = true;
+        // Whatever becomes of it: the view waits for this before it asks for the next frame.
+        (_isPainted, _isWhole) = (true, true);
+        try
+        {
+            _isWhole = painter.Draw(snapshot, picture, new TerminalOverlay(_showsCursor, _typing.HasKeys, _typing.PreEdit), PlatformView.GetWidth(), PlatformView.GetHeight());
+        }
+        catch (Exception error)
+        {
+            // GTK can't take one.
+            Failed(error.GetType().Name);
+        }
+    }
+
+    // Once: what throws in one frame throws in the next.
+    private void Failed(string type)
+    {
+        if (!_hasFailed && _logger is { } logger)
+        {
+            _hasFailed = true;
+            TerminalLog.DrawingFailed(logger, type);
+        }
+    }
+
+    void ITerminalWidget.WatchFailed(string type)
+    {
+        if (_logger is { } logger)
+        {
+            TerminalLog.WatchFailed(logger, type);
+        }
+    }
+
+    void ITerminalWidget.NotReleased()
+    {
+        if (_logger is { } logger)
+        {
+            TerminalLog.NotReleased(logger);
+        }
     }
 
     private void OnAfterPaint(Gdk.FrameClock sender, EventArgs args)
@@ -240,14 +287,22 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
         if (_isPainted)
         {
             _isPainted = false;
-            _client?.Drawn();
+            if (_isWhole)
+            {
+                _client?.Drawn();
+            }
+            else
+            {
+                // The rest of it.
+                PlatformView.QueueDraw();
+            }
         }
     }
 
     private void OnRealize(Gtk.Widget sender, EventArgs args)
     {
         LeaveDisplay();
-        _painter = new TerminalPainter(_adapter.Metrics, PlatformView.GetPangoContext().Handle.DangerousGetHandle());
+        _painter = new TerminalPainter(_adapter.Metrics, PlatformView.GetPangoContext().Handle.DangerousGetHandle(), TimeProvider.System, Failed);
         _clock = PlatformView.GetFrameClock();
         if (_clock is { } clock)
         {
@@ -284,7 +339,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     private void RestartBlink()
     {
         StopBlink();
-        if (!_hasKeys || _picture?.Frame.Cursor is not { Blinks: true } || Gtk.Settings.GetDefault() is not { GtkCursorBlink: true } settings)
+        if (!_typing.HasKeys || _picture?.Frame.Cursor is not { Blinks: true } || Gtk.Settings.GetDefault() is not { GtkCursorBlink: true } settings)
         {
             return;
         }
@@ -323,7 +378,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnFocusEnter(Gtk.EventControllerFocus sender, EventArgs args)
     {
-        _hasKeys = true;
+        _typing.Enter();
         _method?.FocusIn();
         PlaceMethod();
         Focused();
@@ -331,11 +386,11 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnFocusLeave(Gtk.EventControllerFocus sender, EventArgs args)
     {
-        _hasKeys = false;
-        _held.Forget();
-        _method?.FocusOut();
-        _method?.Reset();
-        _preEdit = string.Empty;
+        _typing.Leave(() =>
+        {
+            _method?.FocusOut();
+            _method?.Reset();
+        });
         Focused();
     }
 
@@ -343,7 +398,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     {
         RestartBlink();
         PlatformView.QueueDraw();
-        _client?.SetKeys(_hasKeys);
+        _client?.SetKeys(_typing.HasKeys);
     }
 
     private bool OnKeyPressed(Gtk.EventControllerKey sender, Gtk.EventControllerKey.KeyPressedSignalArgs args)
@@ -360,13 +415,19 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
             return false;
         }
 
-        if (!_held.IsOurs(args.Keycode, _keyboard?.IsRepeat ?? false))
+        if (!_typing.IsOurs(args.Keycode, _keyboard?.IsRepeat ?? false))
         {
             return true;
         }
 
         RestartBlink();
         ShellModifiers modifiers = ModifiersOf(args.State);
+        if (TerminalKeyMap.IsWayOut(args.Keyval, Gdk.Functions.KeyvalToUnicode(args.Keyval), args.Keycode, modifiers))
+        {
+            _client?.Pressed(ShellKey.Of("`", ShellModifiers.Control));
+            return true;
+        }
+
         ShellKey? key = KeyOf(args.Keyval, args.Keycode, modifiers);
 
         // Ctrl+Shift and a letter is Saffron's: an input method has uses of its own for some.
@@ -376,16 +437,11 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
             return true;
         }
 
-        bool wasComposing = _preEdit.Length > 0;
-        _committed.Clear();
-        _isFiltering = true;
-        bool isMethods = _method?.FilterKeypress(sender.GetCurrentEvent()!) ?? false;
-        _isFiltering = false;
-        if (_committed.Count > 0)
+        bool wasComposing = _typing.PreEdit.Length > 0;
+        (bool isMethods, string? made) = _typing.Filter(() => _method?.FilterKeypress(sender.GetCurrentEvent()!) ?? false);
+        if (made is { } typed)
         {
             // Most often the key's own character: then it is the key, which some programs are told more of.
-            string typed = string.Concat(_committed);
-            _committed.Clear();
             if (!wasComposing && key is { } own && typed == CharacterOf(args.Keyval))
             {
                 _client?.Pressed(own);
@@ -428,14 +484,10 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnCommit(Gtk.IMContext sender, Gtk.IMContext.CommitSignalArgs args)
     {
-        if (_isFiltering)
-        {
-            _committed.Add(args.Str);
-        }
-        else
+        if (_typing.Commit(args.Str) is { } late)
         {
             // An input method that answers later.
-            _client?.Typed(args.Str);
+            _client?.Typed(late);
         }
     }
 
@@ -443,7 +495,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     {
         sender.GetPreeditString(out string text, out Pango.AttrList attributes, out _);
         attributes.Dispose();
-        _preEdit = text ?? string.Empty;
+        _typing.Compose(text);
         PlatformView.QueueDraw();
     }
 
@@ -484,14 +536,13 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
         _button = sender.GetCurrentButton();
         _pointer = (args.X, args.Y);
         sender.SetState(Gtk.EventSequenceState.Claimed);
-        if (ButtonOf(_button) is var button and not ShellMouseButton.None && (button != ShellMouseButton.Middle || PastesSelection()))
+        ShellModifiers modifiers = ModifiersOf(sender.GetCurrentEventState());
+        if (ButtonOf(_button) is var button and not ShellMouseButton.None
+            && (button != ShellMouseButton.Middle || TerminalKeyMap.IsMiddleOurs(_picture?.Frame.Mouse ?? ShellMouseReports.None, modifiers, Gtk.Settings.GetDefault() is not { GtkEnablePrimaryPaste: false })))
         {
-            _client?.PressedAt(args.X, args.Y, button, args.NPress, ModifiersOf(sender.GetCurrentEventState()));
+            _client?.PressedAt(args.X, args.Y, button, args.NPress, modifiers);
         }
     }
-
-    // Not a paste but a press, for a program that has the mouse; the desktop can turn the paste off.
-    private bool PastesSelection() => _picture?.Frame.Mouse != ShellMouseReports.None || Gtk.Settings.GetDefault() is not { GtkEnablePrimaryPaste: false };
 
     private void OnReleased(Gtk.GestureClick sender, Gtk.GestureClick.ReleasedSignalArgs args) => LetGo(args.X, args.Y, ModifiersOf(sender.GetCurrentEventState()));
 
@@ -544,18 +595,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     // ---- The clipboard ----
 
-    async Task<string?> ITerminalWidget.ReadAsync(bool selected)
-    {
-        try
-        {
-            return await ClipboardOf(selected).ReadTextAsync();
-        }
-        catch (GLib.GException)
-        {
-            // There is no text in it.
-            return null;
-        }
-    }
+    Task<string?> ITerminalWidget.ReadAsync(bool selected, CancellationToken cancellationToken) => ClipboardText.ReadAsync(ClipboardOf(selected), cancellationToken);
 
     void ITerminalWidget.Write(bool selected, string text) => ClipboardOf(selected).SetText(text);
 
@@ -575,12 +615,14 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     {
         if (!_isRead)
         {
-            _isRead = true;
             if (_picture is { } picture)
             {
                 // The answer to this very question: nothing changed that would be told.
                 _spoken.Update(SpokenText.Of(picture.Frame), static _ => { });
             }
+
+            // Only now: had that thrown, the next question would find nothing and nobody asked.
+            _isRead = true;
 
             // Not in GTK's call: the view does more than answer it.
             GLib.Functions.IdleAdd(GLib.Constants.PRIORITY_DEFAULT, () =>
@@ -592,4 +634,17 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
         return _spoken;
     }
+}
+
+/// <summary>What a terminal's widget logs: never what is in it.</summary>
+internal static partial class TerminalLog
+{
+    [LoggerMessage(EventId = 2320, Level = LogLevel.Warning, Message = "Drawing a shell failed ({Type}); what it was in is blank. Said once for each view")]
+    public static partial void DrawingFailed(ILogger logger, string type);
+
+    [LoggerMessage(EventId = 2321, Level = LogLevel.Error, Message = "Watching a shell failed ({Type}); it is shown as ended")]
+    public static partial void WatchFailed(ILogger logger, string type);
+
+    [LoggerMessage(EventId = 2322, Level = LogLevel.Error, Message = "A shell's view was taken out of the window and never released")]
+    public static partial void NotReleased(ILogger logger);
 }

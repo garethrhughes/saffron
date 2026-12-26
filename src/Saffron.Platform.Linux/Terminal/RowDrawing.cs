@@ -67,7 +67,8 @@ internal sealed record RowDrawing(IReadOnlyList<Fill> Grounds, IReadOnlyList<Gly
         return null;
     }
 
-    private static bool IsPlain(ShellRun run) => run.Text.Length == run.Cells && run.Text[0] is >= ' ' and <= '~';
+    /// <summary>Printable ASCII, a character a cell. Anything else is one character, however many it is written with: a "#" can be the beginning of a keycap.</summary>
+    public static bool IsPlain(ShellRun run) => run.Text.Length > 0 && run.Text.Length == run.Cells && !run.Text.AsSpan().ContainsAnyExceptInRange(PlainGlyphs.First, PlainGlyphs.Last);
 
     private static IEnumerable<(ShellRun Part, bool IsSelected)> Split(ShellRun run, (int From, int To)? selected)
     {
