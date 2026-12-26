@@ -571,8 +571,8 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
-        /// <summary>How many lines of the message's chips are drawn at once (PLACEHOLDER: the frame has one chip).</summary>
-        public const int ChipLines = 2;
+        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (PLACEHOLDER: the frame has one chip).</summary>
+        public const double ChipLines = 2.5;
 
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
         public const double TabCloseHit = 18;

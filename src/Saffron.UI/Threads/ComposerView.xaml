@@ -227,10 +227,10 @@
                     <!-- Feature 0044, AC-14 (WsTerminal): terminal lines that go with the message; and why the last ones could not be attached. -->
                     <Label Text="{Binding AttachmentProblem}" Style="{StaticResource Text.RefusalWrap}" TextColor="{DynamicResource Color.Danger}"
                            IsVisible="{Binding HasAttachmentProblem}" d:DesignId.Id="span:attachment-problem" />
-                    <!-- At most two lines of chips are drawn and the rest scrolls, so that five of them leave the thread and the message their room in a low window. -->
-                    <ScrollView x:Name="AttachedScroll" Orientation="Vertical" IsVisible="{Binding HasAttachments}" Margin="{x:Static t:ComposerView.AttachedMargin}">
+                    <!-- At most two lines of chips and a half are drawn and the rest scrolls, so that five of them leave the thread and the message their room in a low window. -->
+                    <c:FormScroll x:Name="AttachedScroll" Orientation="Vertical" IsVisible="{Binding HasAttachments}" Margin="{x:Static t:ComposerView.AttachedMargin}">
                         <FlexLayout x:Name="Attached" Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding Attachments}" />
-                    </ScrollView>
+                    </c:FormScroll>
                     <Grid>
                         <Grid.Triggers>
                             <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->

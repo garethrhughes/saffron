@@ -6,6 +6,7 @@ Run by check-terminal.sh, never directly. Scenarios:
            the button puts them on the message, the chip's x takes them away, and again, and Send sends them; the splitter is dragged, and a double click sets it back;
            a tab's x closes it; the row's "open in terminal" brings it back
   keys     the same with no pointer at all: Ctrl+Shift+T, the text, Shift with keys, Ctrl+A, Ctrl+C, the tabs, the splitter, Escape
+  waiting  (the terminal-waiting fixture) Return, held on "Waiting for you", brings the keyboard to the card and answers nothing; a press of its own does
 Each step waits for what is shown to say so. Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -383,10 +384,22 @@ def scenario_keys():
     check("and the message keeps the keyboard", focused() == MESSAGE, focused())
 
 
+def scenario_waiting():
+    tab_to("Waiting for you", "Tab reaches Waiting for you on the maximised drawer")
+    xinput.hold("Return", True)
+    settles_on("Allow once", "Return, held, brings the keyboard to the card")
+    time.sleep(1.5)  # Many repeats of the key: what must not come has no signal.
+    xinput.hold("Return", False)
+    check("and what is held down answers nothing", focused() == "Allow once", focused())
+    picture("card")
+    xinput.key("Return")
+    goes("Allow once", "Return, pressed again, answers")
+
+
 Atspi.init()
 tree = []
 try:
-    {"pointer": scenario_pointer, "keys": scenario_keys}[SCENARIO]()
+    {"pointer": scenario_pointer, "keys": scenario_keys, "waiting": scenario_waiting}[SCENARIO]()
 finally:
     picture("end")
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

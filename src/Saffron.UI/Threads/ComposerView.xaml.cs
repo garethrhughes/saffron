@@ -19,6 +19,7 @@ public sealed partial class ComposerView : ContentView
     private const double FullTurn = 360;
 
     private ComposerViewModel? _composer;
+    private int _attachedShown;
 
     private const string NewThreadInputId = "textarea:#nt-task";
     private const string ReplyInputId = "input:#dr-msg";
@@ -37,15 +38,25 @@ public sealed partial class ComposerView : ContentView
     // A scroll view on GTK asks for more height than its content, and never stops at a most: both are said here, from the chips as they are drawn.
     private void FitAttached()
     {
-        double row = Attached.Children.OfType<View>().Select(chip => chip.Height).DefaultIfEmpty(0).Max();
-        double height = AttachedHeight(Attached.Height, row);
+        // Measured, not read: a chip's own frame comes some turns after its layout's.
+        double line = Attached.Children.OfType<IView>().Select(chip => chip.Measure(double.PositiveInfinity, double.PositiveInfinity).Height).DefaultIfEmpty(0).Max();
+        double height = AttachedHeight(Attached.Height, line);
         if (height > 0 && Math.Abs(AttachedScroll.HeightRequest - height) > 0.5)
         {
             AttachedScroll.HeightRequest = height;
         }
+
+        // The one just attached is the last: it is brought into view.
+        int count = Attached.Children.Count;
+        if (count > _attachedShown && Attached.Height > height)
+        {
+            Dispatcher.Dispatch(() => _ = AttachedScroll.ScrollToAsync(0, Math.Max(0, Attached.Height - height), animated: false));
+        }
+
+        _attachedShown = count;
     }
 
-    /// <summary>How high the chips are drawn: all of them, up to two lines.</summary>
+    /// <summary>How high the chips are drawn: all of them, up to two lines and a half, whose half says that there are more.</summary>
     /// <param name="line">The height of a line of them, its gap included.</param>
     public static double AttachedHeight(double all, double line) => Math.Min(all, line * Metrics.Terminal.ChipLines);
 

@@ -409,8 +409,8 @@ public sealed class TerminalViewTests : IDisposable
     }
 
     [Fact]
-    public void Chips_are_drawn_whole_up_to_two_lines() =>
-        new[] { ComposerView.AttachedHeight(34, 34), ComposerView.AttachedHeight(68, 34), ComposerView.AttachedHeight(170, 34) }.ShouldBe([34, 68, 68]);
+    public void Chips_are_drawn_whole_up_to_two_lines_and_then_a_half_says_there_are_more() =>
+        new[] { ComposerView.AttachedHeight(34, 34), ComposerView.AttachedHeight(68, 34), ComposerView.AttachedHeight(170, 34) }.ShouldBe([34, 68, 85]);
 
     [Fact]
     public void A_tab_that_is_no_longer_shown_loses_its_fill()
