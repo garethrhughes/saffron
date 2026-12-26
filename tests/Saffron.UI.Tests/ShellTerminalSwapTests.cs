@@ -112,6 +112,42 @@ public sealed partial class ShellTerminalTests
         Input.ShouldBe([new FakeUserShells.KeySent(second, ShellKey.Of("x"))]);
     }
 
+    /// <summary>The paste was made, and the view hears of it only once another shell is in it.</summary>
+    [Fact]
+    public async Task What_was_typed_after_a_paste_goes_to_no_shell_once_the_view_has_left_it()
+    {
+        await ShownAsync();
+        TaskCompletionSource<string?> clipboard = _surface.Holds();
+        Do(() =>
+        {
+            _view.Pressed(PasteKey);
+            _view.Pressed(ShellKey.Of(ShellKeyName.Enter));
+        });
+        ShellId second = Open();
+        IDisposable held = _ui.Hold();
+        Task queued = _ui.QueuedAsync();
+        clipboard.SetResult("rm");
+        await queued;
+
+        _view.Shell = second;
+        held.Dispose();
+
+        Input.ShouldBe([new FakeUserShells.TextPasted(_shell, "rm", Confirmed: false)]);
+    }
+
+    [Fact]
+    public async Task Scrolling_past_the_edge_ends_with_the_shell()
+    {
+        await ShownAsync();
+        Do(() => _view.PressedAt(X(3), Y(2), ShellMouseButton.Left, 1, ShellModifiers.None));
+        Do(() => _view.MovedTo(X(3), -30, ShellModifiers.None));
+        _time.ArmedTimers.ShouldBe(1);
+
+        Do(() => _view.Shell = null);
+
+        _time.ArmedTimers.ShouldBe(0);
+    }
+
     // ---- The desktop's own selection: only when the user selects ----
 
     [Theory]
