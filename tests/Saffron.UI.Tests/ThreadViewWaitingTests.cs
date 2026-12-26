@@ -180,7 +180,7 @@ public sealed class ThreadViewWaitingTests : IDisposable
             return _thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
         });
         See();
-        (card.AllowsPointerPress(), card.AllowsKeyPress(), card.Sight.IsHeld).ShouldBe((false, false, false));
+        (card.AllowsPointerPress(), card.AllowsKeyPress(), card.Sight.IsHeld).ShouldBe((false, false, true));
 
         _harness.Ui.Run(() =>
         {

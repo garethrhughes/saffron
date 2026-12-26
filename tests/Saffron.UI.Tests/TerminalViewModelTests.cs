@@ -818,26 +818,31 @@ public sealed class TerminalViewModelTests : IDisposable
     {
         _harness.World.Threads.ToolOutputs[1] = Kept("a", "b");
         _harness.World.Threads.ToolOutputs[2] = Kept("c", "d");
-        ThreadViewModel thread = Create();
-        thread.Apply(Reset(Command(1), Command(2)));
-        thread.Terminal.Open();
-        thread.Apply(Batch(Live(1, 0, "a", "b"), Live(2, 0, "c", "d")));
-        thread.Terminal.Press(1, extends: false);
-        thread.Terminal.Selected!.Seq.ShouldBe(2);
-        thread.Terminal.Select(thread.Terminal.Tabs[0]);
-        thread.Terminal.Press(1, extends: false);
-
-        // Shown because lines are selected in it, and no longer because it was pressed.
-        _memory.Chosen = null;
         ToolCallItem[] items = [Command(1, CommandState.Exited, 1), Command(2, CommandState.Exited, 0), Command(3)];
-        thread.Apply(Batch(new ItemReplaced(items[0]), new ItemReplaced(items[1]), new ItemsAppended([items[2]])));
-        thread.Terminal.Selected!.Seq.ShouldBe(1);
-        thread.Dispose();
+        ThreadViewModel thread = _harness.Ui.Run(Create);
+        _harness.Ui.Post(() =>
+        {
+            thread.Apply(Reset(Command(1), Command(2)));
+            thread.Terminal.Open();
+            thread.Apply(Batch(Live(1, 0, "a", "b"), Live(2, 0, "c", "d")));
+            thread.Terminal.Press(1, extends: false);
+            thread.Terminal.Selected!.Seq.ShouldBe(2);
+            thread.Terminal.Select(thread.Terminal.Tabs[0]);
+            thread.Terminal.Press(1, extends: false);
+
+            // Shown because lines are selected in it, and no longer because it was pressed.
+            _memory.Chosen = null;
+            thread.Apply(Batch(new ItemReplaced(items[0]), new ItemReplaced(items[1]), new ItemsAppended([items[2]])));
+            thread.Terminal.Selected!.Seq.ShouldBe(1);
+        });
+        await _harness.Ui.Run(() => thread.Terminal.Read);
+        _harness.Ui.Post(thread.Dispose);
 
         // Its output is read, and on its way to a thread that is no longer shown by the time it comes: that changes nothing of what is kept.
-        ThreadViewModel between = _harness.Ui.Run(Create);
+        // Made while posts wait: it reads as soon as it is there.
         using (_harness.Ui.Hold())
         {
+            ThreadViewModel between = Create();
             between.Apply(Reset(items));
             between.Terminal.Selected!.Seq.ShouldBe(1);
             between.Terminal.HasSelection.ShouldBeFalse("its output isn't here yet");
