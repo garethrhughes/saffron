@@ -187,6 +187,7 @@ public sealed partial class Gtk4Shell
             // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
             WatchMessageBox(shell, options.FidelityFixture);
             ShowTerminal(shell, world, options.FidelityFixture);
+            ShowUserShell(page, shell, world, options);
 
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
             if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)
