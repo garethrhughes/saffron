@@ -203,10 +203,10 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     }
 
     /// <summary>False while the card has only just moved under the pointer.</summary>
-    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
+    public bool AcceptsPointerPress() => !Sight.IsSettling && _guard.AcceptsPointerPress();
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
-    public bool AcceptsKeyPress() => _guard.AcceptsKeyPress();
+    public bool AcceptsKeyPress() => !Sight.IsSettling && _guard.AcceptsKeyPress();
 
     /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
     public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();

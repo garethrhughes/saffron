@@ -15,7 +15,7 @@ internal static class SeenCard
         LaidOut.Attach(view);
         Size size = ((IView)view).Measure(600, double.PositiveInfinity);
         ((IView)view).Arrange(new Rect(0, 0, 600, size.Height));
-        ((IWatchesTheView)view).InView((0, size.Height), scrolled: false);
+        ((IWatchesTheView)view).InView((0, size.Height), scrolled: false, settling: false);
         return view;
     }
 }

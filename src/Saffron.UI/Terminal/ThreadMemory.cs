@@ -32,8 +32,8 @@ public sealed class ThreadMemory
     /// <summary>The tab the user chose to look at; a new command doesn't take the view from it.</summary>
     public long? Chosen { get; set; }
 
-    /// <summary>The tab that was shown when the thread was left because lines are selected in it: it is shown again, chosen or not.</summary>
-    public long? LeftSelected { get; set; }
+    /// <summary>The tab that was shown when the thread was left: it is shown again, chosen or not, where lines are selected in it or no newer command has a tab.</summary>
+    public long? LeftShown { get; set; }
 
     // One for each kind of card: a request's goes with the next.
     private readonly Dictionary<Type, (long Request, string Content, CardSight Sight)> _sights = [];

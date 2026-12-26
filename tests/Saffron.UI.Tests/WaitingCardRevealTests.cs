@@ -51,6 +51,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     private static ThreadDelta Card(string card) => card switch
     {
         "approval" => new ApprovalChanged(Approval()),
+        "steps" => new ApprovalChanged(Approval() with { Input = string.Join('\n', Enumerable.Range(1, 10).Select(step => "echo step " + step)) }),
         "network" => new ApprovalChanged(Approval() with { Offer = ApprovalOfferKind.Network }),
         "sign-off" => new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept, GateAnswers.Revise])),
         _ => new RoundsCardChanged(new RoundsCard(50, 3, "reviewer")),
@@ -166,6 +167,34 @@ public sealed class WaitingCardRevealTests : IDisposable
 
         _shown.ShouldHaveSingleItem();
         _harness.Ui.Run(() => _list.ShowsLastRowWhole).ShouldBeTrue();
+    }
+
+    /// <summary>A drawer that gives way a little every frame: a card is only too high for its place once the place has stood still.</summary>
+    [Fact]
+    public void A_place_that_changes_every_frame_is_not_taken_for_too_low()
+    {
+        Opened("approval", messages: 1, height: 60);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            return true;
+        });
+        for (int frame = 1; frame < 12; frame++)
+        {
+            _harness.Ui.Run(() =>
+            {
+                Arrange(60 + frame);
+                return true;
+            });
+            Frame();
+        }
+
+        _shown.ShouldBeEmpty();
+        while (Frame())
+        {
+        }
+
+        _shown.ShouldHaveSingleItem();
     }
 
     /// <summary>What the thread's place was the last time says nothing of what the drawer gives now.</summary>
@@ -309,7 +338,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     {
         // It came under something: nothing of it was seen before.
         _list.IsCovered = true;
-        Opened("approval", messages: 30, height: 90);
+        Opened("steps", messages: 30, height: 200);
         _harness.Ui.Run(() =>
         {
             Bring();

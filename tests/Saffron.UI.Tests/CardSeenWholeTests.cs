@@ -31,6 +31,8 @@ public sealed class CardSeenWholeTests : IDisposable
     private VirtualList _list;
     private double _height = Low;
     private double _width = 600;
+    private bool _follows = true;
+    private double _short;
 
     static CardSeenWholeTests() => PopoverHeightTests.Prepare();
 
@@ -104,16 +106,50 @@ public sealed class CardSeenWholeTests : IDisposable
     }
 
     /// <summary>Not even while the line is still to come: the first frame shows the card's end.</summary>
-    [Fact]
-    public void Nothing_allows_in_the_frames_before_the_line_is_there()
+    [Theory]
+    [InlineData("exact", "Allow once")]
+    [InlineData("commands", "Accept")]
+    public void Nothing_allows_in_the_frames_before_the_line_is_there(string card, string button)
     {
-        Opened("exact");
+        Opened(card);
         for (int frame = 0; frame < 8; frame++)
         {
             _harness.Time.Advance(CardPointerGuard.Length);
-            Press("Allow once").ShouldBeFalse();
+            Presses(button).ShouldAllBe(answered => !answered);
             Frame();
         }
+    }
+
+    /// <summary>The line takes a place of its own while it is there, and the list gives it that.</summary>
+    [Theory]
+    [InlineData("exact")]
+    [InlineData("commands")]
+    public void The_row_is_as_high_as_the_card_with_its_line(string card)
+    {
+        Opened(card);
+        Settle();
+        Line().ShouldNotBeNull();
+        IsAsHighAsItsRow();
+
+        SeeAll();
+        Line().ShouldBeNull();
+        IsAsHighAsItsRow();
+
+        void IsAsHighAsItsRow()
+        {
+            (double row, double view) = _harness.Ui.Run(() => (_list.LastRow!.Value.Height, ((IView)_list.LastRow!.Value.View).Measure(_width, double.PositiveInfinity).Height));
+            row.ShouldBe(view, 1);
+        }
+    }
+
+    /// <summary>A name is part of what is accepted: a long one goes on over the next line.</summary>
+    [Fact]
+    public void A_project_commands_name_is_never_cut()
+    {
+        Opened("commands");
+
+        _harness.Ui.Run(() => ((IVisualTreeElement)_list.LastRow!.Value.View).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text == "test-1").LineBreakMode)
+            .ShouldBe(LineBreakMode.CharacterWrap);
     }
 
     [Fact]
@@ -353,14 +389,7 @@ public sealed class CardSeenWholeTests : IDisposable
         Settle();
         Accepts(button).ShouldBeTrue();
 
-        _harness.Ui.Run(() =>
-        {
-            _thread.Rows.Invalidate(1);
-            Label above = ((IVisualTreeElement)_list.RealisedViewAt(1)!).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text?.StartsWith("Note", StringComparison.Ordinal) == true);
-            above.Text = "Note\nNote\nNote\nNote\nNote\nNote";
-            _thread.Rows.Invalidate(1);
-            return true;
-        });
+        Grow(1, 6);
         Lay();
 
         Accepts(button).ShouldBeFalse();
@@ -368,6 +397,192 @@ public sealed class CardSeenWholeTests : IDisposable
         Accepts(button).ShouldBeFalse();
         Settle();
         Accepts(button).ShouldBeTrue();
+    }
+
+    /// <summary>A row above that grows while the list follows its end leaves the card where it was on the screen: nothing came under the pointer.</summary>
+    [Fact]
+    public void A_card_that_stays_where_it_was_while_a_row_above_grows_is_not_held_up()
+    {
+        // Lower than its rows, so that there is an end to follow.
+        _height = 260;
+        Opened("short");
+        Settle();
+        double before = OnScreen();
+
+        for (int growth = 2; growth < 7; growth++)
+        {
+            Grow(1, growth);
+
+            // The rows are laid out first, and the scroll to the end lands after, as on GTK.
+            _follows = false;
+            _harness.Ui.Run(() => ((IView)_list.Content!).Arrange(new Rect(0, 0, _width, _list.Extent)));
+            _follows = true;
+            Lay();
+            OnScreen().ShouldBe(before, 1);
+            Accepts("Deny").ShouldBeTrue($"after growth {growth - 1}");
+        }
+
+        double OnScreen() => _harness.Ui.Run(() => _list.Extent - _list.LastRow!.Value.Height - _list.ScrollY);
+    }
+
+    /// <summary>The same growth, but the platform doesn't follow: the card is somewhere else, and that is found out as it is painted.</summary>
+    [Fact]
+    public void A_card_the_list_did_not_follow_waits_again()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        _follows = false;
+        Grow(1, 3);
+        Lay();
+
+        Presses("Deny").ShouldAllBe(answered => !answered, "nobody knows yet where it is");
+        Frame();
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>The list scrolls, and lands short: it was not the user who moved the buttons.</summary>
+    [Fact]
+    public void A_card_the_lists_own_scroll_leaves_somewhere_else_waits_again()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        _short = 8;
+        Grow(1, 3);
+        Lay();
+        Frame();
+
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>The user's own scroll, with the buttons in view all the while: they look where they scroll.</summary>
+    [Fact]
+    public void A_scroll_of_the_users_that_keeps_the_buttons_in_view_holds_nothing_up()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        double end = _harness.Ui.Run(() => _list.ScrollY);
+        ScrollTo(end - 6);
+        Accepts("Deny").ShouldBeTrue();
+        ScrollTo(end);
+
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>A drawer that shrinks uncovers the buttons without a scroll.</summary>
+    [Fact]
+    public void A_view_that_gets_higher_and_uncovers_a_button_holds_it_up()
+    {
+        _height = 260;
+        Opened("short");
+        _harness.Ui.Run(() => { _list.HandleKey(ListKey.Home); return true; });
+        Settle();
+        _harness.Ui.Run(() => _list.StickToBottom).ShouldBeFalse();
+
+        _height = 900;
+        bool? atOnce = null;
+        _harness.Ui.Run(() =>
+        {
+            _list.SizeChanged += (_, _) => atOnce ??= Button("Deny").AcceptsPointerPress!();
+            Arrange();
+            return true;
+        });
+
+        atOnce.ShouldBe(false);
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_card_that_gets_its_place_a_frame_late_never_says_that_a_part_is_out_of_view()
+    {
+        Opened("exact");
+        bool said = false;
+        ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.Changed += () => said = true;
+        Frame();
+        _height = High;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+
+        said.ShouldBeFalse();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The last part can come into view without the buttons moving off or on the screen: the wait still begins then.</summary>
+    [Fact]
+    public void The_wait_begins_with_the_last_part_also_where_the_buttons_were_in_view_all_the_while()
+    {
+        ApprovalCardRow row = _harness.Ui.Run(() => new ApprovalCardRow(Exact(50) with { Input = "npm install" }, (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time));
+        View view = _harness.Ui.Run(() =>
+        {
+            View made = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+            made.BindingContext = row;
+            return SeenCard.Show(made);
+        });
+        double high = view.Height;
+        See(60);
+        row.Sight.IsHeld.ShouldBeTrue();
+
+        See(20);
+
+        row.Sight.IsWhole.ShouldBeTrue();
+        row.AcceptsPointerPress().ShouldBeFalse();
+        _harness.Keyboard.Paint();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        row.AcceptsPointerPress().ShouldBeTrue();
+
+        void See(double from) => _harness.Ui.Run(() =>
+        {
+            ((IWatchesTheView)view).InView((from, from + high), scrolled: true, settling: false);
+            _harness.Time.Advance(CardPointerGuard.Length);
+            for (int frame = 0; frame < 6 && !row.Sight.IsWhole; frame++)
+            {
+                _harness.Keyboard.Paint();
+            }
+
+            return true;
+        });
+    }
+
+    /// <summary>A line is read only where it is whole in view: what the edge of the view may cut isn't counted, and two views have to overlap.</summary>
+    [Theory]
+    [InlineData(200, 200, false)]
+    [InlineData(200, 170, false)]
+    [InlineData(200, 166, true)]
+    [InlineData(80, 80, false)]
+    [InlineData(80, 56, false)]
+    [InlineData(80, 52, true)]
+    public void Two_views_have_to_overlap_by_what_an_edge_may_cut(double high, double next, bool whole)
+    {
+        CardSight sight = new();
+        sight.Add(new Sighting(400, high + next, 0, high));
+        sight.Add(new Sighting(400, high + next, next, next + high));
+
+        sight.IsWhole.ShouldBe(whole);
+    }
+
+    [Fact]
+    public void Only_what_was_in_view_the_whole_frame_counts()
+    {
+        Sighting first = new(400, 500, 300, 500);
+
+        first.And(new Sighting(400, 500, 250, 450)).ShouldBe(new Sighting(400, 500, 300, 450));
+        first.And(new Sighting(500, 400, 300, 500)).ShouldBe(new Sighting(500, 400, 0, 0));
+        ApprovalCardRow row = _harness.Ui.Run(() =>
+        {
+            Opened("exact");
+            ((IScrollViewController)_list).SetScrolledPosition(0, CardTopNow());
+            return (ApprovalCardRow)_thread.Rows.Rows[^1];
+        });
+        _harness.Keyboard.Paint();
+        row.Sight.FirstUnseen.ShouldBe(0);
     }
 
     [Fact]
@@ -385,6 +600,14 @@ public sealed class CardSeenWholeTests : IDisposable
 
     private (ThreadViewModel, VirtualList) NewView() =>
         (new ThreadViewModel(_harness.Services, Id, memory: _memory), new VirtualList { RowTemplate = new LaidOutRows(), Post = _posted.Add, TopInset = 20 });
+
+    private void Grow(int row, int lines) => _harness.Ui.Run(() =>
+    {
+        Label above = ((IVisualTreeElement)_list.RealisedViewAt(row)!).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text?.StartsWith("Note", StringComparison.Ordinal) == true);
+        above.Text = string.Join('\n', Enumerable.Repeat("Note", lines));
+        _thread.Rows.Invalidate(row);
+        return true;
+    });
 
     private void Change(string change)
     {
@@ -448,7 +671,12 @@ public sealed class CardSeenWholeTests : IDisposable
             VirtualList list = _list;
             list.Source = _thread.Rows;
             ((IScrollViewController)list).ScrollToRequested += (_, args) =>
-                ((IScrollViewController)list).SetScrolledPosition(0, Math.Clamp(args.ScrollY, 0, Math.Max(0, list.Content!.Height - list.Height)));
+            {
+                if (_follows)
+                {
+                    ((IScrollViewController)list).SetScrolledPosition(0, Math.Clamp(args.ScrollY - _short, 0, Math.Max(0, list.Content!.Height - list.Height)));
+                }
+            };
             Arrange();
             return true;
         });

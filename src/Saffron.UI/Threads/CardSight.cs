@@ -42,11 +42,14 @@ public sealed class CardSight
     /// <summary>Where the card's buttons last were in the view, and how much of each was seen; null before the card was shown. It outlives the row, as the card doesn't move when that is made again.</summary>
     internal (double X, double Y, double Seen)[]? Places { get; set; }
 
+    /// <summary>What is above the card changed its height and the list is still to follow: for a frame or two the buttons may be somewhere else, and no press counts.</summary>
+    internal bool IsSettling { get; set; }
+
     /// <summary>The first part not seen yet, from the top of what is asked about.</summary>
     internal double FirstUnseen => _parts.Count == 0 || _parts[0].Top > Tolerance ? 0 : _parts[0].Bottom;
 
-    /// <summary>What isn't counted at an edge of a view so high. Of a very low view a line or two is all there is.</summary>
-    internal static double Edge(double viewHeight) => Math.Min(MostEdge, viewHeight / 4);
+    /// <summary>What isn't counted at the bottom edge of a view so high: a line cut there. Of a very low view a line or two is all there is.</summary>
+    internal static double Edge(double viewHeight) => Math.Min(MostEdge, viewHeight / 3);
 
     /// <summary>This has been on screen for a frame.</summary>
     internal void Add(Sighting seen)
@@ -62,9 +65,9 @@ public sealed class CardSight
             (_width, _height) = (seen.Width, seen.Height);
         }
 
-        double edge = Edge(seen.Bottom - seen.Top);
-        double top = seen.Top <= Tolerance ? 0 : seen.Top + edge;
-        double bottom = seen.Bottom >= _height - Tolerance ? _height : seen.Bottom - edge;
+        // Two views that overlap by the edge left out of the upper one: a line cut at the top of the lower is whole in the upper.
+        double top = seen.Top <= Tolerance ? 0 : seen.Top;
+        double bottom = seen.Bottom >= _height - Tolerance ? _height : seen.Bottom - Edge(seen.Bottom - seen.Top);
         if (bottom <= top)
         {
             return;

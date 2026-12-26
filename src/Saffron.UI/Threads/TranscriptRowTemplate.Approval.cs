@@ -267,7 +267,7 @@ public sealed partial class TranscriptRowTemplate
             Content = _card;
         }
 
-        public void InView((double Top, double Bottom) view, bool scrolled) => _watch.InView(view, scrolled);
+        public void InView((double Top, double Bottom) view, bool scrolled, bool settling) => _watch.InView(view, scrolled, settling);
 
         /// <summary>
         /// The card takes the keyboard itself, before its buttons, and answers nothing with it: where "Waiting for you" sends it (feature 0044, AC-3). It has keys, though it
@@ -335,7 +335,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 _row.PropertyChanged -= OnRowChanged;
                 _row.Sight.Changed -= OnSightChanged;
-                _watch.Unbind();
+                _watch.Unfollow();
             }
 
             ApprovalCardRow? row = _row = BindingContext as ApprovalCardRow;
@@ -350,7 +350,7 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            _watch.Bind(row.Sight, holds: true, row.Presses, row.Restart);
+            _watch.Follow(row.Sight, holds: true, row.Presses, row.Restart);
             foreach (ContentButton button in _allowing)
             {
                 button.AcceptsPointerPress = row.AllowsPointerPress;

@@ -104,7 +104,7 @@ public sealed partial class TranscriptRowTemplate
             Content = _card;
         }
 
-        public void InView((double Top, double Bottom) view, bool scrolled) => _watch.InView(view, scrolled);
+        public void InView((double Top, double Bottom) view, bool scrolled, bool settling) => _watch.InView(view, scrolled, settling);
 
         protected override void OnBindingContextChanged()
         {
@@ -113,7 +113,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 _row.PropertyChanged -= OnRowChanged;
                 _row.Sight.Changed -= OnSightChanged;
-                _watch.Unbind();
+                _watch.Unfollow();
             }
 
             QuestionCardRow? row = _row = BindingContext as QuestionCardRow;
@@ -130,7 +130,7 @@ public sealed partial class TranscriptRowTemplate
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
             row.Sight.Changed += OnSightChanged;
-            _watch.Bind(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Restart);
+            _watch.Follow(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Restart);
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;

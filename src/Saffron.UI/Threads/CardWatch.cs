@@ -37,26 +37,39 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
 
     /// <param name="holds">Whether the card's buttons wait for all of it to be seen.</param>
     /// <param name="restart">Starts the card's wait again.</param>
-    public void Bind(CardSight sight, bool holds, IPressTiming frames, Action restart)
+    public void Follow(CardSight sight, bool holds, IPressTiming frames, Action restart)
     {
-        Unbind();
+        Unfollow();
         (_sight, _holds, _frames, _restart) = (sight, holds, frames, restart);
         buttonRow.PropertyChanged += OnButtonRowChanged;
     }
 
-    public void Unbind()
+    public void Unfollow()
     {
         buttonRow.PropertyChanged -= OnButtonRowChanged;
         Rest();
+        _sight?.IsSettling = false;
         (_sight, _frames, _restart, _rested) = (null, null, null, null);
         _view = default;
     }
 
-    /// <summary>What is shown of the row, after a scroll or a layout.</summary>
-    public void InView((double Top, double Bottom) view, bool scrolled)
+    /// <summary>What is shown of the row, after a scroll or a layout (<see cref="IWatchesTheView.InView"/>).</summary>
+    public void InView((double Top, double Bottom) view, bool scrolled, bool settling)
     {
+        // Told the same again after a paint, the list has not followed.
+        bool isStillToMove = settling && (view != _view || _placesAsked);
         _view = view;
-        LookAtPlaces(scrolled);
+        if (isStillToMove)
+        {
+            // Once the list has followed they can be where they were on the screen. Did it not, that is seen at the next paint.
+            _sight?.IsSettling = true;
+            AskForPlaces();
+        }
+        else
+        {
+            LookAtPlaces(scrolled);
+        }
+
         Look();
     }
 
@@ -78,12 +91,21 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     private void OnButtonRowChanged(object? sender, PropertyChangedEventArgs args)
     {
         // Something in the card changed its height: where that leaves the buttons is known once it is all laid out.
-        if (!_placesAsked && args.PropertyName is nameof(VisualElement.Y) or nameof(VisualElement.Height) && _frames is { } frames)
+        if (args.PropertyName is nameof(VisualElement.Y) or nameof(VisualElement.Height))
+        {
+            AskForPlaces();
+        }
+    }
+
+    private void AskForPlaces()
+    {
+        if (!_placesAsked && _frames is { } frames)
         {
             _placesAsked = true;
             frames.AfterPaint(() =>
             {
                 _placesAsked = false;
+                _sight?.IsSettling = false;
                 LookAtPlaces(scrolled: false);
                 Look();
             });
@@ -99,6 +121,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
             return;
         }
 
+        sight.IsSettling = false;
         (double X, double Y, double Seen)[] now = [.. buttons.Select(Place)];
         (double X, double Y, double Seen)[]? before = sight.Places;
         sight.Places = now;
