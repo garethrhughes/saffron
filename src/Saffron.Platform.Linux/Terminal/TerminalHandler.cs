@@ -66,7 +66,10 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     protected override Gtk.DrawingArea CreatePlatformView()
     {
         Gtk.DrawingArea area = TerminalArea.New(this);
-        area.SetFocusable(true);
+
+        // Only while the user is in it, or asks for it: GTK gives the focus of what goes away (a dialog, a button hidden) to the nearest widget that takes one, and what is typed on would go to the
+        // shell (feature 0045, AC-10a).
+        area.SetFocusable(false);
         area.SetCursorFromName("text");
         return area;
     }
@@ -319,10 +322,22 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     // ---- Keys ----
 
-    bool ITerminalWidget.TakeFocus() => PlatformView.GrabFocus();
+    bool ITerminalWidget.TakeFocus()
+    {
+        PlatformView.SetFocusable(true);
+        bool taken = PlatformView.GrabFocus();
+        if (!taken)
+        {
+            PlatformView.SetFocusable(false);
+        }
+
+        return taken;
+    }
 
     private void OnFocusEnter(Gtk.EventControllerFocus sender, EventArgs args)
     {
+        // The window is active again, and the user was here: GTK kept the place.
+        PlatformView.SetFocusable(true);
         _hasKeys = true;
         _method?.FocusIn();
         PlaceMethod();
@@ -331,6 +346,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnFocusLeave(Gtk.EventControllerFocus sender, EventArgs args)
     {
+        PlatformView.SetFocusable(false);
         _hasKeys = false;
         _held.Forget();
         _method?.FocusOut();

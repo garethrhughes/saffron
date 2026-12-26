@@ -27,9 +27,13 @@ public sealed class Gtk4WindowChrome : IWindowChrome
     /// </summary>
     public Action? FocusGained { get; set; }
 
+    /// <summary>Asked each time the user or the desktop closes the window: false keeps it open for now (feature 0045, AC-5). On the main thread.</summary>
+    public Func<bool>? MayClose { get; set; }
+
     public void Attach(Gtk.Window window)
     {
         _window = window;
+        window.OnCloseRequest += (_, _) => MayClose?.Invoke() == false;
         _focused = window.IsActive;
         window.OnNotify += (_, args) =>
         {

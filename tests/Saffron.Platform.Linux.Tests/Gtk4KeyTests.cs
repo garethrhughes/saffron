@@ -19,6 +19,8 @@ public sealed class Gtk4KeyTests
     [InlineData(0x31u, false, false, true, KeyModifiers.Alt, "1")]
     [InlineData(0xffffu, false, false, false, KeyModifiers.None, "Delete")]
     [InlineData(0xff9fu, false, false, false, KeyModifiers.None, "Delete")]
+    [InlineData(0x60u, true, false, false, KeyModifiers.Primary, "`")]
+    [InlineData(0xfe50u, true, false, false, KeyModifiers.Primary, "`")] // where it is a dead key
     public void A_gdk_key_press_becomes_a_chord(uint keyValue, bool control, bool shift, bool alt, KeyModifiers modifiers, string key)
     {
         Gtk4KeyMap.ToChord(keyValue, control, shift, alt).ShouldBe(new KeyChord(modifiers, key));
