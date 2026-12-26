@@ -213,8 +213,8 @@ public sealed class ConnectionFolderRow(ConnectionDetailViewModel connection, Co
 public sealed partial class ConnectionToolLine : ObservableObject
 {
     /// <summary>A description longer than this, or of more lines than <see cref="FoldedLines"/>, is folded until the user opens it.</summary>
-    public const int FoldedCharacters = 240;
-    public const int FoldedLines = 3;
+    public const int FoldedCharacters = 125;
+    public const int FoldedLines = 2;
 
     private readonly ConnectionDetailViewModel _connection;
 
@@ -238,10 +238,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOff), nameof(IsAsk), nameof(IsAllow), nameof(OffName), nameof(AskName), nameof(AllowName))]
     public partial ConnectionSwitch Choice { get; private set; }
-
-    /// <summary>What Allow means is said under this switch.</summary>
-    [ObservableProperty]
-    public partial bool SaysWhatAllowMeans { get; internal set; }
 
     public string Name => Row.Shown;
 
@@ -270,6 +266,8 @@ public sealed partial class ConnectionToolLine : ObservableObject
 
     /// <summary>How much there is, so that nothing the server says is out of sight unsaid.</summary>
     public string FoldText => IsOpen ? ConnectionSentences.ShowLess : ConnectionSentences.ShowAll(Row.Description.Length);
+
+    public string FoldId => $"button:fold {Name}";
 
     public string FoldName => $"{FoldText} of the description of {Name}";
 
@@ -317,7 +315,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
         else if (_pending == 0)
         {
             Choice = Row.Switch;
-            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
         }
     }
 
@@ -327,7 +324,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
         if (_pending == 0)
         {
             Choice = row.Switch;
-            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
         }
     }
 

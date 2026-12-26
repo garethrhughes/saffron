@@ -94,7 +94,7 @@ public sealed class ConnectionsPageTests : IDisposable
         await ShowAsync(Row(state: ConnectionRunState.Failed) with { Problem = "Its program wasn't found, or can't be run." });
 
         ConnectionListRow row = _ui.Run(() => _page.Groups.Single().Rows.Single());
-        (row.State, row.Reason, row.HasReason, row.Mark).ShouldBe(("Can't be used", "Its program wasn't found, or can't be run.", true, StatusMarkKind.Broken));
+        (row.State, row.Reason, row.HasReason, row.Mark).ShouldBe(("Can't be used", "Its program wasn't found, or can't be run.", true, StatusMarkKind.Stopped));
         row.AccessibleName.ShouldEndWith("Its program wasn't found, or can't be run.");
         Detail.Reason.ShouldBe("Its program wasn't found, or can't be run.");
     }
@@ -103,7 +103,7 @@ public sealed class ConnectionsPageTests : IDisposable
     public async Task Showing_the_page_only_looks_and_hiding_it_stops_that()
     {
         await ShowAsync();
-        _ui.Run(() => (_page.Groups.Single().HeadingName, _page.Detail!.Name, _page.ShowsDetail)).ShouldBe(("MCP servers", "notes", true));
+        _ui.Run(() => (_page.Groups.Single().HeadingName, _page.Detail!.Name, _page.ShowsDetail)).ShouldBe(("Yours", "notes", true));
 
         _settings.Readers.ShouldBe(1);
 
@@ -400,7 +400,7 @@ public sealed class ConnectionsPageTests : IDisposable
     }
 
     [Fact]
-    public async Task The_first_allow_says_once_beside_the_switch_what_it_means()
+    public async Task The_first_allow_says_once_what_it_means()
     {
         await ShowAsync(Row() with { Tools = [Tool("search"), Tool("write")] });
         ConnectionToolLine[] tools = _ui.Run(() => _page.Detail!.Tools.ToArray());
@@ -408,8 +408,8 @@ public sealed class ConnectionsPageTests : IDisposable
         await PressAsync(tools[0].AllowCommand);
         await PressAsync(tools[1].AllowCommand);
 
-        _ui.Run(() => (tools[0].SaysWhatAllowMeans, tools[1].SaysWhatAllowMeans)).ShouldBe((true, false));
         _said.ShouldBe([ConnectionSentences.AllowMeans]);
+        ConnectionSentences.ToolsFromOutside.ShouldEndWith(ConnectionSentences.AllowMeans);
         ConnectionSentences.AllowMeans.ShouldContain("without asking you");
         ConnectionSentences.AllowMeans.ShouldContain("writes files, runs commands or sends things");
     }
@@ -423,7 +423,7 @@ public sealed class ConnectionsPageTests : IDisposable
 
         await PressAsync(tool.AllowCommand);
 
-        _ui.Run(() => (tool.IsAsk, tool.SaysWhatAllowMeans, _page.Problem)).ShouldBe((true, false, "The connections file couldn't be written."));
+        _ui.Run(() => (tool.IsAsk, _page.Problem)).ShouldBe((true, "The connections file couldn't be written."));
     }
 
     [Fact]
@@ -517,13 +517,12 @@ public sealed class ConnectionsPageTests : IDisposable
 
         _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Trailing, item.IsCurrent, item.IsEnabled)).ToArray()).ShouldBe(
         [
-            ("Saffron's own", string.Empty, false, true),
-            ("assistant", "Saffron's own", true, true),
-            ("Yours, for every project", string.Empty, false, true),
-            ("researcher", "Yours, for every project", false, true),
-            ("broken", "Yours, for every project", false, false),
-            ("Ships with Saffron", string.Empty, false, true),
-            ("developer", "Ships with Saffron", false, true),
+            ("Built in", string.Empty, false, true),
+            ("assistant", string.Empty, true, true),
+            ("developer", string.Empty, false, true),
+            ("Every project", string.Empty, false, true),
+            ("researcher", string.Empty, false, true),
+            ("broken", string.Empty, false, false),
         ]);
     }
 

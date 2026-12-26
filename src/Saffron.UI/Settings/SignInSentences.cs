@@ -99,12 +99,8 @@ public static class SignInSentences
     public const string NotKeptButSignedIn = "The keychain didn't take the new access. You are signed in with the one from before.";
     public const string NotSavedButSignedIn = "Saffron couldn't write its own database, so the new access may not have been kept. What this page says is what counts now.";
 
-    // DQ-383: what is left of sign-ins of connections that are gone.
-    public const string LeftTitle = "Sign-ins nothing uses";
-    public const string LeftText = "Their connection is gone, or Saffron couldn't delete them. They are used for nothing.";
-
     // DQ-388. It can be an access in the keychain, or only a client id in Saffron's own settings: the engine doesn't say which.
-    public const string LeftKept = "Saffron still has something of it.";
+    public const string LeftKept = "Something of it is still kept.";
 
     /// <summary>The codes of a sign-in's end that need more than their sentence (Saffron.Core's <c>SignInCodes</c>, which this assembly can't see; a test holds them alike).</summary>
     internal const string WantsClientIdCode = "sign_in_wants_client_id";

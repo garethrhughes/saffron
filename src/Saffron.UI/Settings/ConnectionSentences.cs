@@ -16,8 +16,11 @@ public static class ConnectionSentences
     public const string AddConnection = "Add connection";
 
     /// <summary>The frame's footer, with the user's file named as it is shown.</summary>
-    public const string Footer = "Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file. Other tools' MCP settings are read only on import.";
-    public const string Servers = "MCP servers";
+    public const string Footer = "Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file.";
+
+    // DQ-316: the list's headings, and what stands beside a project's file.
+    public const string YourConnections = "Yours";
+    public const string ProjectPlace = ".saffron/";
 
     // DQ-316: a connection's state, in words.
     public const string Running = "Running";
@@ -101,6 +104,7 @@ public static class ConnectionSentences
 
     public static string SettingInFront(string name) => $"{name} looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
 
+
     // One further on in an argument, which goes or stays as a whole.
     public static string SettingFurtherOn(IReadOnlyList<string> names) => names is [string name]
         ? $"{name} looks like a setting for the server, further on in an argument. As an argument it is saved in your connections file as plain text. If it is a key, take it out."
@@ -124,7 +128,7 @@ public static class ConnectionSentences
     public const string TwoOfOneName = "There are two values of one name. Take one out.";
     public const string NotAdded = "The connection wasn't added, and no value was kept. Enter the values again.";
     public const string NotSavedValues = "The command wasn't changed, and no new value was kept. Enter the new values again.";
-    public const string ValueLeft = "Nothing was changed. A value that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the values again.";
+    public const string ValueLeft = "Nothing was changed. A value that was kept couldn't be deleted again: it is listed under Left over. Enter the values again.";
     public const string ValuesEmptied = "The values were emptied when you left the form. Enter them again.";
     public const string AddFormValueName = "Add a value for the server";
     public const string ValueHidden = "Its value, hidden";
@@ -274,7 +278,7 @@ public static class ConnectionSentences
     public const string RefusedHeader = "Saffron sets that header itself, or a server can't be sent it, so it can't hold a key.";
     public const string TwoOfOneHeader = "There are two keys in one header. Take one out.";
     public const string KeysNotAdded = "The connection wasn't added, and no key was kept. Enter the keys again.";
-    public const string KeyLeft = "Nothing was changed. A key that was kept couldn't be deleted again: it is listed under Kept values nothing uses. Enter the keys again.";
+    public const string KeyLeft = "Nothing was changed. A key that was kept couldn't be deleted again: it is listed under Left over. Enter the keys again.";
     public const string KeysEmptied = "The keys were emptied when you left the form. Enter them again.";
     public const string KeysHint = "Leave it empty if the server needs none.";
     public const string ThisServer = "this server";
@@ -385,7 +389,7 @@ public static class ConnectionSentences
 
     /// <summary>A heading as the frame draws it, in capitals; its accessible name is the words.</summary>
     public static string ToolsHeading { get; } = ToolsTitle.ToUpperInvariant();
-    public const string ToolsFromOutside = "Names and descriptions are the server's own words.";
+    public const string ToolsFromOutside = "Names and descriptions are the server's own words. " + AllowMeans;
     public const string ToolsNotListed = "The tools are listed once it has started.";
     public const string NoTools = "It offers no tools.";
     public const string NoLongerOffered = "The server doesn't offer this tool now.";
@@ -393,7 +397,7 @@ public static class ConnectionSentences
     public const string MoreTools = "It has more tools than Saffron lists.";
     public const string Off = "Off";
     public const string AskMe = "Ask me";
-    public const string AllowMeans = "Allow: agents that have this connection use the tool without asking you. Better not for a tool that writes files, runs commands or sends things.";
+    public const string AllowMeans = "Allow means agents that have this connection use the tool without asking you: better not for one that writes files, runs commands or sends things.";
     public const string ShowLess = "Show less";
 
     // DQ-325: agents. The title is the frame's.
@@ -403,13 +407,19 @@ public static class ConnectionSentences
     public const string AddAgent = "Add";
     public const string AgentsMenu = "Agents";
     public const string AgentsUnread = "Couldn't read the agents.";
-    public const string SaffronsOwn = "Saffron's own";
-    public const string ShipsWithSaffron = "Ships with Saffron";
-    public const string Yours = "Yours, for every project";
 
-    // DQ-326: values nothing uses, and the keychain.
-    public const string LeftoversTitle = "Kept values nothing uses";
-    public const string LeftoversText = "Their connection is gone, or they couldn't be deleted.";
+    // The agent chip's headings (DQ-159, DQ-165).
+    public const string BuiltIn = "Built in";
+    public const string EveryProject = "Every project";
+
+    // DQ-326, DQ-383: values and sign-ins nothing uses, on a page of their own; and the keychain.
+    public const string LeftOver = "Left over";
+    public const string LeftOverText = "Their connection is gone, or Saffron couldn't delete them. They are given to nothing.";
+    public const string LeftOverNothing = "Nothing is left over any more.";
+    public const string LeftOverValues = "Values";
+    public const string LeftOverSignIns = "Sign-ins";
+    public static string LeftOverValuesHeading { get; } = LeftOverValues.ToUpperInvariant();
+    public static string LeftOverSignInsHeading { get; } = LeftOverSignIns.ToUpperInvariant();
     public const string KeychainLocked = "Your keychain is locked, so Saffron can't tell which values are there.";
     public const string KeychainUnsupported = "Keeping values isn't built for this operating system yet.";
     public const string KeychainUnreachable = "Saffron can't reach a system keychain on this computer, so it can't keep values. Start a Secret Service provider such as GNOME Keyring or KWallet, then try again.";
@@ -489,7 +499,7 @@ public static class ConnectionSentences
     public const string StopUsingTitle = "Stop using this file?";
     public const string StopUsingBody = ": every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.";
     public const string DeleteValuesToo = "Delete its kept values too";
-    public const string DeleteValuesDetail = "Otherwise they stay in your keychain, are given to nothing, and are listed on this page.";
+    public const string DeleteValuesDetail = "Otherwise they stay in your keychain, are given to nothing, and are listed under Left over.";
     public const string WaitsAgain = "It changed since you accepted it.";
 
     // DQ-337: a project's connection.
@@ -501,11 +511,14 @@ public static class ConnectionSentences
 
     // DQ-339: a project that was removed, with a value of it left.
     public const string ValuesLeftTitle = "The project was removed";
-    public const string ValuesLeftText = "Saffron couldn't delete every value of its connections from your keychain. What is left is given to nothing. It is listed in Settings, under Connections, where you can delete it.";
+    public const string ValuesLeftText = "Some of its connections' values are still in your keychain, given to nothing. You can delete them in Settings › Connections, under Left over.";
     public const string Close = "Close";
 
     /// <summary>"From the project website"; without its name when nobody knows it any more.</summary>
     public static string FromProject(string? name) => name is null ? "From a project" : $"From the project {name}";
+
+    /// <summary>"Project · website", over what is a project's in a list; without its name when nobody knows it any more.</summary>
+    public static string ProjectHeading(string? name) => name is null ? "A project" : $"Project · {name}";
 
     /// <summary>A connection as every control and message names it: a project's says whose it is (AC-22).</summary>
     public static string Called(ConnectionRef connection, string? projectName)
@@ -569,7 +582,7 @@ public static class ConnectionSentences
     public static StatusMarkKind MarkOf(ProjectFileState state) => state switch
     {
         ProjectFileState.Waiting => StatusMarkKind.NeedsYou,
-        ProjectFileState.HasProblem => StatusMarkKind.Broken,
+        ProjectFileState.HasProblem => StatusMarkKind.Stopped,
         ProjectFileState.Accepted or ProjectFileState.Gone => StatusMarkKind.Waiting,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a project's file has."),
     };
@@ -612,7 +625,7 @@ public static class ConnectionSentences
         ConnectionRunState.Starting => StatusMarkKind.Working,
         ConnectionRunState.Running => StatusMarkKind.Connected,
         ConnectionRunState.NeedsValue or ConnectionRunState.NeedsAnswer => StatusMarkKind.NeedsYou,
-        ConnectionRunState.Failed => StatusMarkKind.Broken,
+        ConnectionRunState.Failed => StatusMarkKind.Stopped,
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not a state a connection has."),
     };
 
@@ -648,10 +661,9 @@ public static class ConnectionSentences
     /// <param name="projectName">Of <see cref="ConnectionAgentRef.ProjectId"/>, as drawn; null when there is none or it isn't known.</param>
     public static string OriginOf(ConnectionAgentRoot root, string? projectName = null) => root switch
     {
-        ConnectionAgentRoot.Assistant => SaffronsOwn,
-        ConnectionAgentRoot.Saffron => ShipsWithSaffron,
-        ConnectionAgentRoot.Home => Yours,
-        ConnectionAgentRoot.Project => FromProject(projectName),
+        ConnectionAgentRoot.Assistant or ConnectionAgentRoot.Saffron => BuiltIn,
+        ConnectionAgentRoot.Home => EveryProject,
+        ConnectionAgentRoot.Project => ProjectHeading(projectName),
         _ => throw new ArgumentOutOfRangeException(nameof(root), root, "Not a place an agent comes from."),
     };
 

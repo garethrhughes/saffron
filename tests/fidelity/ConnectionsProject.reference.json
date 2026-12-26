@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,13 +229,13 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
-   "label": "orchard",
+   "label": "Project · orchard",
    "x": 324,
-   "y": 216.35,
+   "y": 231.75,
    "w": 279,
    "h": 14
   },
@@ -243,25 +243,25 @@
    "tag": "button",
    "label": "Connections file of the project orchard",
    "x": 314,
-   "y": 236.85,
+   "y": 252.25,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "button",
    "label": "connection squirrel-notes, from the project orchard",
    "x": 314,
-   "y": 273.7,
+   "y": 304.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
@@ -291,23 +291,23 @@
    "tag": "p",
    "label": "origin",
    "x": 648,
-   "y": 195,
+   "y": 197,
    "w": 640,
    "h": 19
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 372.4,
-   "w": 640,
-   "h": 17
+   "y": 378.4,
+   "w": 630,
+   "h": 15
   },
   {
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 395.8,
+   "y": 402.35,
    "w": 640,
    "h": 36
   },
@@ -315,7 +315,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 646.8,
+   "y": 657.35,
    "w": 640,
    "h": 15
   },
@@ -323,23 +323,23 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 697.75,
+   "y": 721.3,
    "w": 640,
    "h": 53
   },
   {
    "tag": "group",
    "label": "search_memory",
-   "x": 1135,
-   "y": 710.55,
-   "w": 153,
+   "x": 1134,
+   "y": 729.3,
+   "w": 154,
    "h": 27
   },
   {
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 751.75,
+   "y": 775.3,
    "w": 640,
    "h": 53
   },
@@ -347,7 +347,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 1134,
-   "y": 764.55,
+   "y": 783.3,
    "w": 154,
    "h": 27
   },
@@ -355,7 +355,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 822.75,
+   "y": 848.3,
    "w": 640,
    "h": 15
   },
@@ -363,15 +363,15 @@
    "tag": "span",
    "label": "builder",
    "x": 648,
-   "y": 889.7,
-   "w": 218,
+   "y": 915.25,
+   "w": 172,
    "h": 25
   },
   {
    "tag": "button",
    "label": "Add",
-   "x": 872,
-   "y": 889.7,
+   "x": 826,
+   "y": 915.25,
    "w": 44,
    "h": 25
   }

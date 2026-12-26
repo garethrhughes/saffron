@@ -597,7 +597,6 @@ public sealed class ConnectionSignInLeftRow
     internal ConnectionSignInLeftRow(ConnectionSignInLeft left, Func<ConnectionSignInLeftRow, Task> signOut, PressesInPlace presses)
     {
         _presses = presses;
-        Began = isPointer => presses.Began(this, isPointer);
         Left = left;
         Text = ConnectionSentences.Called(left.Connection, left.ProjectName);
         string?[] notes = [left.IsKept ? SignInSentences.LeftKept : null, left.MayCountAt is { } at ? SignInSentences.MayCountAt(at, left.IsKept) : null, SignInSentences.ReadsAs(left.MayCountAt)];
@@ -621,15 +620,6 @@ public sealed class ConnectionSignInLeftRow
 
     public IAsyncRelayCommand SignOutCommand { get; }
 
-    /// <summary>A press of Sign out begins, by the pointer when true.</summary>
-    public Action<bool> Began { get; }
-
-    /// <summary>The press is made.</summary>
-    public void Press()
-    {
-        if (_presses.Counts(this))
-        {
-            SignOutCommand.Execute(null);
-        }
-    }
+    /// <summary>Whether a press of Sign out counts, asked as it begins and as it ends.</summary>
+    public bool Accepts(bool isPointer) => _presses.Accepts(isPointer);
 }

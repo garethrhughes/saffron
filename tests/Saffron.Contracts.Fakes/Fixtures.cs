@@ -152,7 +152,7 @@ public static partial class Fixtures
         AllThreadsPaused,
         ThreadPaused,
         SettingsGeneral,
-        Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
+        ConnectionsServers, ConnectionsLeft, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
         Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalWaitingTall, TerminalWaitingUnseen, TerminalLive,
         Shell, ShellLooks, ShellLive, ShellBenchPlain, ShellBenchColoured, ShellBenchMarks, ShellBenchPlainTall, ShellBenchColouredTall, ShellBenchMarksTall, ShellLeaks,
         ShellPage, ShellPageSplit, ShellPageRunAgain, ShellPageBusy, ShellPageLive,

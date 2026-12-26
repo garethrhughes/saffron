@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
@@ -92,6 +92,15 @@
   },
   {
    "id": "section:add"
+  },
+  {
+   "id": "div:transport"
+  },
+  {
+   "id": "button:stdio"
+  },
+  {
+   "id": "button:http"
   },
   {
    "id": "div:setting NOTES_TOKEN"

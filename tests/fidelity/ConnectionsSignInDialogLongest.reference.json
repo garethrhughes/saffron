@@ -35,7 +35,7 @@
    "tag": "text",
    "label": "Saffron",
    "x": 79,
-   "y": 12.57,
+   "y": 12.575,
    "w": 47,
    "h": 18
   },
@@ -51,7 +51,7 @@
    "tag": "span",
    "label": "fixture-banner",
    "x": 783,
-   "y": 10.03,
+   "y": 10.025,
    "w": 430,
    "h": 23
   },
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
-   "y": 70.58,
-   "w": 142,
+   "x": 1275,
+   "y": 70.575,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,13 +229,13 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
-   "label": "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+   "label": "Project · WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 324,
-   "y": 216.35,
+   "y": 231.75,
    "w": 279,
    "h": 14
   },
@@ -243,31 +243,31 @@
    "tag": "button",
    "label": "Connections file of the project WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 314,
-   "y": 236.85,
+   "y": 252.25,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "button",
    "label": "connection WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW, from the project WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
    "x": 314,
-   "y": 273.7,
+   "y": 304.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
    "label": "name",
    "x": 648,
-   "y": 149.68,
+   "y": 149.675,
    "w": 1068,
    "h": 24
   },
@@ -291,7 +291,7 @@
    "tag": "p",
    "label": "origin",
    "x": 648,
-   "y": 195,
+   "y": 197,
    "w": 640,
    "h": 114
   },
@@ -299,7 +299,7 @@
    "tag": "div",
    "label": "sign-in",
    "x": 648,
-   "y": 432.4,
+   "y": 438.4,
    "w": 640,
    "h": 107
   },
@@ -307,7 +307,7 @@
    "tag": "p",
    "label": "sign-in standing",
    "x": 648,
-   "y": 457.8,
+   "y": 463.8,
    "w": 640,
    "h": 18
   },
@@ -315,23 +315,23 @@
    "tag": "button",
    "label": "Cancel sign-in",
    "x": 648,
-   "y": 509.8,
+   "y": 515.8,
    "w": 62,
    "h": 30
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 557.8,
-   "w": 640,
-   "h": 17
+   "y": 565.8,
+   "w": 630,
+   "h": 15
   },
   {
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 623.2,
+   "y": 635.75,
    "w": 640,
    "h": 15
   },
@@ -339,7 +339,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 691.15,
+   "y": 700.7,
    "w": 640,
    "h": 15
   },
@@ -347,7 +347,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 715.1,
+   "y": 724.65,
    "w": 87,
    "h": 25
   },
@@ -355,7 +355,7 @@
    "tag": "button",
    "label": "Add",
    "x": 741,
-   "y": 715.1,
+   "y": 724.65,
    "w": 44,
    "h": 25
   },
@@ -371,7 +371,7 @@
    "tag": "div",
    "label": "dialog",
    "x": 420,
-   "y": 16.12,
+   "y": 16.125,
    "w": 600,
    "h": 867
   },
@@ -379,7 +379,7 @@
    "tag": "div",
    "label": "dialog details",
    "x": 441,
-   "y": 502.88,
+   "y": 502.875,
    "w": 558,
    "h": 293
   },
@@ -387,7 +387,7 @@
    "tag": "button",
    "label": "dialog Cancel",
    "x": 637,
-   "y": 831.88,
+   "y": 831.875,
    "w": 69,
    "h": 33
   },
@@ -395,7 +395,7 @@
    "tag": "button",
    "label": "dialog Use my own client id",
    "x": 714,
-   "y": 831.88,
+   "y": 831.875,
    "w": 151,
    "h": 33
   },
@@ -403,7 +403,7 @@
    "tag": "button",
    "label": "dialog Open in browser",
    "x": 873,
-   "y": 831.88,
+   "y": 831.875,
    "w": 126,
    "h": 33
   }

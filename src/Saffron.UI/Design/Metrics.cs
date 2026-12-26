@@ -205,8 +205,8 @@ public static class Metrics
     public static class Connections
     {
         public const double HeaderGap = 12;
-        public const double HeaderIconSize = 14;
-        public const double HeaderIconStroke = 2.5;
+        public const double HeaderIconSize = 13;
+        public const double HeaderIconStroke = 2.4;
         public const double HeaderButtonGap = 6;
         public const double HeaderButtonRadius = 8;
 
@@ -219,8 +219,15 @@ public static class Metrics
         public const double HeadingMarginBottom = 4;
         public const double RowGap = 10;
         public const double RowRadius = 7;
-        public const double RowPaddingVertical = 8;
+        public const double RowPaddingVertical = 7;
         public const double RowPaddingHorizontal = 10;
+
+        /// <summary>A row's mark stands in the middle of its first line, its transport at the end of it.</summary>
+        public const double RowMarkWidth = 10;
+        public const double RowMarkHeight = 19;
+        public const double RowMarkSize = 10;
+        public const double LeftOverIconSize = 13;
+        public const double LeftOverIconStroke = 2;
         public const double ReasonGap = 2;
         public const double FooterPadding = 10;
 
@@ -231,7 +238,7 @@ public static class Metrics
         public const double TitleHeight = 27;
         public const double DetailPaddingVertical = 20;
         public const double DetailPaddingHorizontal = 24;
-        public const double DetailGap = 18;
+        public const double DetailGap = 20;
         public const double DetailHeaderGap = 12;
         public const double StateGap = 6;
         public const double StateTickSize = 11;
@@ -240,6 +247,9 @@ public static class Metrics
         public const double ColumnMaxWidth = 640;
         public const double FieldGap = 12;
         public const double FieldMinWidth = 200;
+
+        /// <summary>Command, beside Arguments, which have what is left.</summary>
+        public const double CommandWidth = 200;
         public const double FieldLabelGap = 6;
         public const double FieldRadius = 8;
         public const double FieldBorder = 1;
@@ -252,7 +262,10 @@ public static class Metrics
 
         /// <summary>The arguments' field grows a line at a time up to this many, then scrolls.</summary>
         public const int ArgumentLinesMost = 12;
-        public const double AddArgumentsHeight = 3 * FieldLine;
+
+        /// <summary>One argument: 12 px at 1.6.</summary>
+        public const double ArgumentLine = 19.2;
+        public const double AddArgumentsHeight = 3 * ArgumentLine;
 
         /// <summary>A variable's name wraps past this, so that its buttons stay on the row.</summary>
         public const double ValueNameMaxWidth = 260;
@@ -263,7 +276,16 @@ public static class Metrics
         public const double ToolRowGap = 12;
         public const double ToolRowPaddingVertical = 8;
         public const double ToolRule = 1;
+
+        /// <summary>The frame's 2, less what a line that can wrap is higher than the frame's: whole pixels.</summary>
         public const double ToolTextGap = 1;
+
+        /// <summary>The frame's line for the button under a cut description, 1 more than its text above and below.</summary>
+        public static readonly Thickness ToolFoldMargin = new(0, 1);
+
+        /// <summary>The frame's space round what holds for all the tools.</summary>
+        public const double ToolsTextTop = 3;
+        public const double ToolsTextBottom = 8;
         public const double SwitchGap = 2;
         public const double SwitchPadding = 2;
         public const double SwitchRadius = 8;
@@ -297,14 +319,17 @@ public static class Metrics
         /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
         public static readonly Thickness ListPadding = new(ListPaddingHorizontal, ListPaddingVertical, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
         public static readonly Thickness ListInset = new(RowPaddingHorizontal, 0);
-        public static readonly Thickness LeftoversMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, 0);
-        public static readonly Thickness LeftoverPadding = new(RowPaddingHorizontal, HeadingMarginBottom);
+        public static readonly Thickness ToolsTextMargin = new(0, ToolsTextTop, 0, ToolsTextBottom);
+
+        /// <summary>Left over, under the list and over the footer.</summary>
+        public static readonly Thickness LeftOverMargin = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListGap);
         public static readonly Thickness HeadingMargin = new(RowPaddingHorizontal, HeadingMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
 
         /// <summary>A project's name over its connections, with the frame's space over a second heading.</summary>
         public static readonly Thickness ProjectHeadingMargin = new(RowPaddingHorizontal, LeftoversMarginTop, RowPaddingHorizontal, HeadingMarginBottom);
         public static readonly Thickness RowPadding = new(RowPaddingHorizontal, RowPaddingVertical);
-        public static readonly Thickness FooterMargin = new(ListPaddingHorizontal + FooterPadding, FooterPadding, ListPaddingHorizontal + FooterPadding + ListBorder, ListPaddingVertical + FooterPadding);
+        public static readonly Thickness FooterMargin = new(FooterPadding, FooterPadding, FooterPadding, 0);
+        public static readonly Thickness FooterPlace = new(ListPaddingHorizontal, 0, ListPaddingHorizontal + ListBorder, ListPaddingVertical);
         public static readonly Thickness DetailPadding = new(DetailPaddingHorizontal, DetailPaddingVertical);
         public static readonly Thickness NoticesMargin = new(DetailPaddingHorizontal, DetailPaddingVertical, DetailPaddingHorizontal, 0);
         public static readonly Thickness FieldPadding = new(FieldPaddingHorizontal, FieldPaddingVertical);

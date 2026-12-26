@@ -82,13 +82,13 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
   },
   {
-   "id": "p:orchard"
+   "id": "p:Project · orchard"
   },
   {
    "id": "button:Connections file of the project orchard"
@@ -121,7 +121,7 @@
    "id": "button:Cancel sign-in"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
   },
   {
    "id": "h3:Tools it offers"

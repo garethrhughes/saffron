@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection docs"
@@ -118,7 +118,10 @@
    "id": "button:Sign out"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "h3:Tools it offers"

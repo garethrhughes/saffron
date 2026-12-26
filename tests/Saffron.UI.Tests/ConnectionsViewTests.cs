@@ -97,11 +97,11 @@ public sealed class ConnectionsViewTests : IDisposable
             "Arguments of notes, one on each line",
             "Allow /home/me/code",
             "Take back /home/me/other",
+            "Add a value for notes",
             "Replace the value of NOTES_KEY for notes",
             "Delete the value of NOTES_KEY for notes",
             "Enter the value of NOTES_URL for notes",
             "Remove NOTES_URL from notes",
-            "Add a value for notes",
             $"{Outside}: Off",
             $"{Outside}: Ask me, selected",
             $"{Outside}: Allow",
@@ -109,8 +109,8 @@ public sealed class ConnectionsViewTests : IDisposable
             "send: Off",
             "send: Ask me",
             "send: Allow, selected",
-            "Take notes away from assistant, Saffron's own",
-            "Take notes away from reviewer, Ships with Saffron",
+            "Take notes away from assistant, Built in",
+            "Take notes away from reviewer, Built in",
             "Give notes to an agent",
         ]);
     }
@@ -203,18 +203,14 @@ public sealed class ConnectionsViewTests : IDisposable
         Named<ContentButton>("Take back /home/me/other").ShouldNotBeNull();
     }
 
+    /// <summary>In one paragraph with whose words the names are, before any switch is set (DQ-324).</summary>
     [Fact]
-    public async Task What_allow_means_is_under_the_tool_whose_switch_was_set()
+    public async Task What_allow_means_stands_over_the_tools()
     {
         await ShowAsync(Full);
-        Texts(ConnectionSentences.AllowMeans).ShouldBeEmpty();
 
-        ContentButton allow = Named<ContentButton>($"{Outside}: Allow");
-        await _ui.RunAsync(() => ((IAsyncRelayCommand)allow.Command!).ExecuteAsync(null));
-
-        Label said = Texts(ConnectionSentences.AllowMeans).Single();
-        _ui.Run(() => (said.BindingContext as ConnectionToolLine)?.Name).ShouldBe(Outside);
-        Names().ShouldContain($"{Outside}: Allow, selected");
+        Label said = Texts("Names and descriptions are the server's own words. Allow means agents that have this connection use the tool without asking you: better not for one that writes files, runs commands or sends things.").Single();
+        PlaceOf(said).ShouldBeLessThan(PlaceOf(Named<ContentButton>($"{Outside}: Allow")));
     }
 
     [Fact]
@@ -526,17 +522,95 @@ public sealed class ConnectionsViewTests : IDisposable
         Texts(said).Length.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task Kept_values_nothing_uses_are_drawn_each_with_its_delete()
-    {
-        await ShowAsync(FakeConnectionSettings.State(Full) with { Leftovers = [new ConnectionLeftover(ConnectionRef.User("mail"), "KEY")] });
+    // --- the list (DQ-316) and Left over (DQ-326, DQ-383)
 
-        Texts("Kept values nothing uses").Length.ShouldBe(1);
-        Texts("Their connection is gone, or they couldn't be deleted.").Length.ShouldBe(1);
-        Texts("mail: KEY").Length.ShouldBe(1);
-        Button delete = Named<Button>("Delete the kept value KEY of mail");
+    [Fact]
+    public async Task A_row_has_its_state_under_its_name_and_its_transport_at_the_right_and_no_reason()
+    {
+        await ShowAsync(
+            Full,
+            Full with { Ref = ConnectionRef.User("semgrep"), State = ConnectionRunState.Failed, Problem = "It ended before it said what tools it has." },
+            Full with { Ref = ConnectionRef.User("web"), State = ConnectionRunState.NeedsValue, Web = FakeConnectionSettings.WebOf("https://docs.example.com/mcp") });
+
+        _ui.Run(() => _page.Groups[0].Rows.Select(row => (row.Name, row.State, row.Transport, row.Mark)).ToArray()).ShouldBe(
+        [
+            ("notes", "Not running", "stdio", StatusMarkKind.Waiting),
+            ("semgrep", "Can't be used", "stdio", StatusMarkKind.Stopped),
+            ("web", "Needs a key", "http", StatusMarkKind.NeedsYou),
+        ]);
+        ContentButton broken = Named<ContentButton>("semgrep, Can't be used. It ended before it said what tools it has.");
+        _ui.Run(() => Tree(broken).OfType<Label>().Where(IsShown).Select(label => label.Text).ToArray()).ShouldBe(["semgrep", "Can't be used", "stdio"]);
+        Label state = _ui.Run(() => Tree(broken).OfType<Label>().Single(label => label.Text == "Can't be used"));
+        Label calm = Texts("Not running")[0];
+        _ui.Run(() => (state.TextColor == Role("Color.Danger"), calm.TextColor == Role("Color.TextSecondary"))).ShouldBe((true, true));
+
+        static Color Role(string key) => (Color)Application.Current!.Resources[key];
+    }
+
+    [Fact]
+    public async Task The_headings_say_whose_the_connections_are()
+    {
+        ConnectionsState state = FakeConnectionSettings.WithProject(FakeConnectionSettings.State(Full), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }));
+        await ShowAsync(state);
+
+        _ui.Run(() => Texts("YOURS").Concat(Texts("PROJECT · WEBSITE")).Select(SemanticProperties.GetDescription).ToArray()).ShouldBe(["Yours", "Project · website"]);
+        _ui.Run(() => _page.Groups[1].FileRows[0].Transport).ShouldBe(".saffron/");
+        Texts("Saved in ~/.saffron/connections.yml. Keys you enter are kept in your keychain, not in this file.").Length.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task What_is_left_over_is_one_row_with_a_count_that_opens_a_page_of_its_own()
+    {
+        await ShowAsync(FakeConnectionSettings.State(Full) with
+        {
+            Leftovers = [new ConnectionLeftover(ConnectionRef.User("mail"), "KEY")],
+            SignInsLeft = [],
+        });
+        Texts("KEY").ShouldBeEmpty();
+
+        _ui.Post(() => Named<ContentButton>("Left over, 1").Activate());
+
+        Names().ShouldContain("Left over, 1, selected");
+        Names().ShouldContain("notes, Not running");
+        Texts("Their connection is gone, or Saffron couldn't delete them. They are given to nothing.").Length.ShouldBe(1);
+        (Texts("KEY").Length, Texts("mail").Length).ShouldBe((1, 1));
+        _settings.Calls.ShouldBeEmpty();
+        ContentButton delete = Named<ContentButton>("Delete the kept value KEY of mail");
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.Leftover, _page.Leftovers[0])).ShouldBeSameAs(delete);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.Leftover, null)).ShouldBeSameAs(Named<ContentButton>("Add connection"));
+
+        _ui.Post(() => Named<ContentButton>("notes, Not running").Activate());
+        Names().ShouldContain("Left over, 1");
+        Names().ShouldContain("Remove notes");
+    }
+
+    [Fact]
+    public async Task A_change_of_the_connections_does_not_close_it()
+    {
+        ConnectionsState state = FakeConnectionSettings.State(Full) with { Leftovers = [new ConnectionLeftover(ConnectionRef.User("mail"), "KEY")] };
+        await ShowAsync(state);
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
+
+        _settings.Publish(FakeConnectionSettings.State(Full with { State = ConnectionRunState.Running }) with { Leftovers = state.Leftovers });
+        await _ui.Until(() => _page.Groups[0].Rows[0].State == "Running");
+
+        _page.IsOnLeft.ShouldBeTrue();
+        Texts("KEY").Length.ShouldBe(1);
+    }
+
+    /// <summary>What was beneath doesn't come under a press on its way.</summary>
+    [Fact]
+    public async Task When_the_last_of_it_goes_its_row_goes_and_its_page_says_that_nothing_is_left()
+    {
+        await ShowAsync(FakeConnectionSettings.State(Full) with { Leftovers = [new ConnectionLeftover(ConnectionRef.User("mail"), "KEY")] });
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
+
+        _settings.Publish(FakeConnectionSettings.State(Full));
+        await _ui.Until(() => !_page.HasLeftOver);
+
+        Texts("Nothing is left over any more.").Length.ShouldBe(1);
+        Names().ShouldNotContain("Remove notes");
+        Names().ShouldNotContain("Left over");
     }
 
     [Fact]
@@ -640,11 +714,11 @@ public sealed class ConnectionsViewTests : IDisposable
     }
 
     [Theory]
-    [InlineData(0, 16, true)]
-    [InlineData(16, 16, true)]
+    [InlineData(0, 19.2, true)]
+    [InlineData(16, 19.2, true)]
     [InlineData(64, 64, true)]
-    [InlineData(192, 192, true)]
-    [InlineData(208, 192, false)]
+    [InlineData(230, 230, true)]
+    [InlineData(250, 230.4, false)]
     public void The_arguments_box_is_as_high_as_its_wrapped_text_up_to_a_point(double natural, double height, bool fits)
     {
         Editor editor = _ui.Run(() => (Editor)new ConnectionDetailView().FindByName("ArgumentsEditor"));
@@ -652,7 +726,7 @@ public sealed class ConnectionsViewTests : IDisposable
 
         _ui.Run(() => ConnectionFields.ApplyNaturalHeight(editor, natural)).ShouldBe(fits);
 
-        ((ScrollView)editor.Parent).HeightRequest.ShouldBe(height);
+        ((ScrollView)editor.Parent).HeightRequest.ShouldBe(height, 0.001);
     }
 
     [Fact]
@@ -755,10 +829,10 @@ public sealed class ConnectionsViewTests : IDisposable
             "Replace the value of NOTES_KEY for notes, from the project website",
             "Delete the value of NOTES_KEY for notes, from the project website",
             "Enter the value of NOTES_URL for notes, from the project website",
-            "Take notes, from the project website away from builder, From the project website",
+            "Take notes, from the project website away from builder, Project · website",
             "Give notes, from the project website to an agent",
         ]);
-        Texts("From the project website").Length.ShouldBe(2, "under its name, and in the agent's chip");
+        (Texts("From the project website").Length, Texts("Project · website").Length).ShouldBe((1, 1), "under its name, and in the agent's chip");
         Texts("/usr/bin/notes-mcp\n--stdio\n--vault=home").Length.ShouldBe(1);
         Texts("Only the project's file can change this.").Length.ShouldBe(1);
         Texts("A project's agent has it. The project can rewrite that agent at any time, so every call it makes asks you, a tool on Allow too.").Length.ShouldBe(1);

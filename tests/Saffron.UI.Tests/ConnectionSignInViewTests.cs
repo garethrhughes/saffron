@@ -208,6 +208,7 @@ public sealed class ConnectionSignInViewTests : IDisposable
     {
         ConnectionSignInLeft[] left = [new(ConnectionRef.User("ash"), IsKept: true), new(ConnectionRef.User("birch"), IsKept: true)];
         await ShowAsync(SignInRows.All["not asked for"], left);
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
         _time.Advance(CardPointerGuard.Length);
 
         Click("ash");
@@ -223,9 +224,9 @@ public sealed class ConnectionSignInViewTests : IDisposable
 
         void Click(string name)
         {
-            Button button = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == $"Sign out of {name}, a sign-in nothing uses");
-            _ui.Post(() => PressStart.GetBegan(button).ShouldNotBeNull()(true));
-            _ui.Post(((IButtonController)button).SendClicked);
+            ContentButton button = Shown<ContentButton>().Single(each => SemanticProperties.GetDescription(each) == $"Sign out of {name}, a sign-in nothing uses");
+            _ui.Post(button.BeginPointerPress);
+            _ui.Post(button.Activate);
         }
     }
 
@@ -234,13 +235,25 @@ public sealed class ConnectionSignInViewTests : IDisposable
     {
         await ShowAsync(SignInRows.All["not asked for"], [.. SignInRows.Left]);
 
+        _ui.Post(() => _page.OpenLeftCommand.Execute(null));
+
         ConnectionSignInLeftRow[] rows = _ui.Run(() => _page.SignInsLeft.ToArray());
         string[] texts = [.. Shown<Label>().Select(label => label.Text)];
-        texts.ShouldContain(SignInSentences.LeftTitle);
+        texts.ShouldContain("SIGN-INS");
+        texts.ShouldContain("Their connection is gone, or Saffron couldn't delete them. They are given to nothing.");
         texts.ShouldContain(rows[0].Note);
         texts.ShouldContain(rows[1].Note);
         Names().ShouldContain(rows[0].SignOutName);
         Names().ShouldNotContain(rows[1].SignOutName);
         Target(ConnectionsFocus.Leftover, rows[0]).ShouldBe(rows[0].SignOutName);
+    }
+
+    /// <summary>It is there for where to withdraw the access, and the count is of what is still kept (DQ-326, DQ-383).</summary>
+    [Fact]
+    public async Task A_sign_in_of_which_nothing_is_kept_has_the_row_without_a_count()
+    {
+        await ShowAsync(SignInRows.All["not asked for"], new ConnectionSignInLeft(ConnectionRef.User("elm"), IsKept: false) { MayCountAt = new ConnectionSite("elm.example.com") });
+
+        _ui.Run(() => (_page.HasLeftOver, _page.HasLeftOverCount, _page.LeftOverName)).ShouldBe((true, false, "Left over"));
     }
 }

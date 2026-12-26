@@ -20,7 +20,7 @@ public static class ConnectionFields
             return null;
         }
 
-        double most = Metrics.Connections.ArgumentLinesMost * Metrics.Connections.FieldLine;
+        double most = Metrics.Connections.ArgumentLinesMost * Metrics.Connections.ArgumentLine;
         double height = Math.Clamp(natural, scroll.MinimumHeightRequest, most);
         if (Math.Abs(scroll.HeightRequest - height) > double.Epsilon)
         {

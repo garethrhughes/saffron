@@ -592,6 +592,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>The values' heading: what a program is given in its environment, a web server is sent in headers.</summary>
     public string ValuesTitle => IsWeb ? ConnectionSentences.KeysTitle : ConnectionSentences.Environment;
 
+    /// <summary>The same as the frame draws it, in capitals.</summary>
+    public string ValuesHeading => ValuesTitle.ToUpperInvariant();
+
     public string NoValuesText => IsWeb ? ConnectionSentences.NoKeys : ConnectionSentences.NoValues;
 
     public string AddValueText => IsWeb ? ConnectionSentences.AddKey : ConnectionSentences.AddValue;
@@ -782,6 +785,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool ShowsToolsNote => ToolsNote.Length > 0;
 
+    private bool _saidWhatAllowMeans;
+
     internal Task SetToolAsync(ConnectionToolLine line, ConnectionSwitch choice)
     {
         ConnectionRef connection = Ref;
@@ -789,15 +794,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         string? definition = line.Row.Definition;
         line.Asked(choice);
 
-        // Said once, beside the switch that was set (AC-7): the first Allow while this connection is on the page.
-        if (choice == ConnectionSwitch.Allow && !Tools.Any(each => each.SaysWhatAllowMeans))
+        // It stands over the tools (DQ-324). To a screen reader it is said at the first Allow while this connection is on the page.
+        if (choice == ConnectionSwitch.Allow && !_saidWhatAllowMeans)
         {
-            line.SaysWhatAllowMeans = true;
+            _saidWhatAllowMeans = true;
             _page.Announce(ConnectionSentences.AllowMeans);
-        }
-        else if (choice != ConnectionSwitch.Allow)
-        {
-            line.SaysWhatAllowMeans = false;
         }
 
         return _page.ChangeAsync(See(), (settings, version) => settings.SetToolAsync(version, connection, tool, choice, definition, CancellationToken.None), line.Answered);
@@ -877,13 +878,21 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>An agent to choose, with what the engine says of it.</summary>
     private sealed record OfferedAgent(ConnectionAgentRef Agent, AgentChoice Choice);
 
+    private static int PlaceOf(ConnectionAgentRoot root) => root switch
+    {
+        ConnectionAgentRoot.Assistant => 0,
+        ConnectionAgentRoot.Saffron => 1,
+        ConnectionAgentRoot.Home => 2,
+        _ => 3,
+    };
+
     private void OpenAgentMenu(List<OfferedAgent> agents)
     {
         List<PopoverItem> items = [];
         string? section = null;
 
-        // A project's come last, so that nobody takes one of theirs for the user's.
-        foreach ((ConnectionAgentRef agent, AgentChoice choice) in agents.OrderBy(offered => offered.Agent.Root == ConnectionAgentRoot.Project))
+        // In the order of the headings. A project's come last, so that nobody takes one of theirs for the user's.
+        foreach ((ConnectionAgentRef agent, AgentChoice choice) in agents.OrderBy(offered => PlaceOf(offered.Agent.Root)))
         {
             string origin = ConnectionSentences.OriginOf(agent.Root, _page.ProjectNameOf(agent.ProjectId));
             if (section != origin)
@@ -892,17 +901,22 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 items.Add(PopoverItem.Section(origin));
             }
 
-            // What a project's agent says of itself is the project's to write; what matters is said in its place (AC-26).
-            string said = agent.Root == ConnectionAgentRoot.Project ? ConnectionSentences.ProjectAgentWarning : choice.Description ?? string.Empty;
+            // What a project's agent says of itself is the project's to write; what matters is said once, under them, and with each to a screen reader (AC-26, DQ-338).
+            bool isProjects = agent.Root == ConnectionAgentRoot.Project;
             bool given = Row.Agents.Contains(agent);
             items.Add(PopoverItem.Option(
                 ConnectionSentences.NameOf(agent),
                 new RelayCommand(() => _ = SetAgentAsync(agent, !given)),
                 isCurrent: given,
-                detail: choice.Unavailable ?? said,
+                detail: choice.Unavailable ?? (isProjects ? string.Empty : choice.Description ?? string.Empty),
                 detailIsWarning: !choice.CanChoose,
-                trailing: origin,
-                isEnabled: choice.CanChoose || given));
+                isEnabled: choice.CanChoose || given,
+                said: isProjects ? ConnectionSentences.ProjectAgentWarning : string.Empty));
+        }
+
+        if (agents.Any(offered => offered.Agent.Root == ConnectionAgentRoot.Project))
+        {
+            items.Add(PopoverItem.Note(ConnectionSentences.ProjectAgentWarning));
         }
 
         AgentMenu.Show(ConnectionSentences.AgentsMenu, items.Count == 0 ? [PopoverItem.Empty(ConnectionSentences.AgentsUnread)] : items, width: Design.Metrics.Connections.AgentMenuWidth);
@@ -1060,11 +1074,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>It leaves the page: nothing typed as a value stays, and no list stays open. What was typed as a command does.</summary>
     internal void Leave()
     {
-        foreach (ConnectionToolLine line in Tools)
-        {
-            line.SaysWhatAllowMeans = false;
-        }
-
+        _saidWhatAllowMeans = false;
         ValueEntry?.Clear();
         ValueEntry = null;
         SignIn.Leave();

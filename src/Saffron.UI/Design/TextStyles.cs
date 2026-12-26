@@ -221,8 +221,8 @@ public static class TextStyles
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     public const double CommitEditorLineHeight = 1.6;
 
-    /// <summary>A line of a connection's arguments: 16 px, so that one line's box is as high as the field beside it.</summary>
-    public const double ConnectionArgumentsLineHeight = Metrics.Connections.FieldLine / FieldSize;
+    /// <summary>A line of a connection's arguments (ConnectionsServers: 1.6).</summary>
+    public const double ConnectionArgumentsLineHeight = Metrics.Connections.ArgumentLine / FieldSize;
 
     public const double DefinitionEditorSize = 12.5;
     public const double DefinitionEditorLineHeight = 1.7;

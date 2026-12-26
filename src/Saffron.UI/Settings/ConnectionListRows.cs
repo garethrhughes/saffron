@@ -15,13 +15,17 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
 
     public bool IsProjects => !_isUsers;
 
-    /// <summary>The heading as the frame draws it, in capitals; a project's is its name, as it is.</summary>
-    public string Heading { get; } = group.ProjectName ?? ConnectionSentences.Servers.ToUpperInvariant();
+    public string? ProjectName { get; } = group.ProjectName;
+
+    /// <summary>The heading as the frame draws it, in capitals.</summary>
+    public string Heading { get; } = HeadingOf(group).ToUpperInvariant();
 
     /// <summary>The heading's accessible name.</summary>
-    public string HeadingName { get; } = group.ProjectId is null ? ConnectionSentences.Servers : ConnectionSentences.FromProject(group.ProjectName);
+    public string HeadingName { get; } = HeadingOf(group);
 
-    public string DesignId { get; } = $"p:{group.ProjectName ?? ConnectionSentences.Servers}";
+    public string DesignId { get; } = $"p:{HeadingOf(group)}";
+
+    private static string HeadingOf(ConnectionGroup group) => group.ProjectId is null ? ConnectionSentences.YourConnections : ConnectionSentences.ProjectHeading(group.ProjectName);
 
     /// <summary>The project's file itself, over its connections; none for the user's own, which needs no answer.</summary>
     public ObservableCollection<ConnectionFileRow> FileRows { get; } = [];
@@ -35,7 +39,7 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
     }
 }
 
-/// <summary>A row of the list: its mark, its name, its state in words and, when there is more to say, why.</summary>
+/// <summary>A row of the list (DQ-316): its mark, its name, its state in words under that, and how it is reached. Why it stands so is its page's to say, and is in the row's accessible name.</summary>
 public abstract partial class ConnectionsRow : ObservableObject
 {
     public abstract string Name { get; }
@@ -47,6 +51,14 @@ public abstract partial class ConnectionsRow : ObservableObject
     public abstract StatusMarkKind Mark { get; }
 
     public abstract string State { get; }
+
+    /// <summary>A program or a web server, in the words of its form; a project's file, the folder it is in.</summary>
+    public abstract string Transport { get; }
+
+    /// <summary>It waits for the user: the state in the colour of the mark's diamond.</summary>
+    public bool NeedsYou => Mark == StatusMarkKind.NeedsYou;
+
+    public bool CannotBeUsed => Mark == StatusMarkKind.Stopped;
 
     public abstract string Reason { get; }
 
@@ -83,12 +95,14 @@ public sealed partial class ConnectionListRow : ConnectionsRow
     public override IRelayCommand SelectCommand { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Transport), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
     public partial ConnectionRow Row { get; set; }
 
     public override StatusMarkKind Mark => ConnectionSentences.MarkOf(Row);
 
     public override string State => ConnectionSentences.StateOf(Row);
+
+    public override string Transport => Row.Web is null ? ConnectionSentences.Stdio : ConnectionSentences.Http;
 
     public override string Reason => Row.State == ConnectionRunState.Failed && SignInSentences.StateOf(Row) is null ? Row.Problem ?? string.Empty : string.Empty;
 
@@ -113,7 +127,7 @@ public sealed partial class ConnectionFileRow : ConnectionsRow
     public override IRelayCommand SelectCommand { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Mark), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(NeedsYou), nameof(CannotBeUsed), nameof(State), nameof(Reason), nameof(HasReason), nameof(AccessibleName))]
     public partial ConnectionGroup Group { get; set; }
 
     private ProjectConnectionsFile File => Group.File!;
@@ -121,6 +135,8 @@ public sealed partial class ConnectionFileRow : ConnectionsRow
     public override StatusMarkKind Mark => ConnectionSentences.MarkOf(File.State);
 
     public override string State => ConnectionSentences.StateOf(File.State);
+
+    public override string Transport => ConnectionSentences.ProjectPlace;
 
     public override string Reason => File is { State: ProjectFileState.Waiting, HasAcceptance: true } ? ConnectionSentences.WaitsAgain : string.Empty;
 
@@ -140,6 +156,8 @@ public sealed class ConnectionLeftoverRow
         ArgumentNullException.ThrowIfNull(left);
         Leftover = left;
         string called = ConnectionSentences.Called(left.Connection, left.ProjectName);
+        Name = left.Name;
+        Of = called;
         Text = $"{called}: {left.Name}";
         DeleteName = $"Delete the kept value {left.Name} of {called}";
         DeleteCommand = new AsyncRelayCommand(() => _delete.Run(() => delete(this)), AsyncRelayCommandOptions.AllowConcurrentExecutions);
@@ -147,7 +165,12 @@ public sealed class ConnectionLeftoverRow
 
     public ConnectionLeftover Leftover { get; }
 
-    /// <summary>The connection it was for, and its name.</summary>
+    public string Name { get; }
+
+    /// <summary>The connection it was for.</summary>
+    public string Of { get; }
+
+    /// <summary>Both, for the question before it is deleted.</summary>
     public string Text { get; }
 
     public string DeleteName { get; }

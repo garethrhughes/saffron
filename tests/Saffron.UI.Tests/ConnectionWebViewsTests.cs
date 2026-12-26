@@ -144,7 +144,7 @@ public sealed class ConnectionWebViewsTests : IDisposable
         names.ShouldNotContain("Command of docs");
         names.ShouldNotContain("(none)");
         names.ShouldBeUnique();
-        Says(ConnectionSentences.KeysTitle).ShouldBeTrue();
+        Says("KEYS").ShouldBeTrue();
         Says("Authorization").ShouldBeTrue();
         Says("authorization").ShouldBeFalse();
         foreach (string programs in (string[])[ConnectionSentences.Environment, ConnectionSentences.CommandLabel, ConnectionSentences.ArgumentsLabel, ConnectionSentences.NeedsValueReason, ConnectionSentences.ToolsNotListed])

@@ -34,7 +34,7 @@ import xinput  # noqa: E402
 
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
-ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
+ALLOW_MEANS = "Allow means agents that have this connection use the tool without asking you: better not for one that writes files, runs commands or sends things."
 REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
 PROJECT, PROJECT_SIGNALS = os.environ["PROJECT"], os.environ["PROJECT_SIGNALS"]
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
@@ -315,14 +315,14 @@ def value():
 
 def tool():
     press("good: Allow", "the tool's Allow")
-    check("what Allow means is said", wait_for(lambda: says(ALLOW_MEANS)), names())
+    check("what Allow means is said over the tools", wait_for(lambda: says(ALLOW_MEANS)), names())
     check("focus stays on the switch", wait_for(lambda: focused() == "good: Allow, selected", 4.0), focused())
     check("the file says allow", wait_for(lambda: "allow" in saved()), saved())
 
 
 def agent():
     press("Give notes to an agent", "Add under the agents")
-    check("the list says where agents come from", wait_for(lambda: says("Ships with Saffron")), names())
+    check("the list says where agents come from", wait_for(lambda: says("Built in")), names())
     for _ in range(12):
         if "reviewer" in (focused() or ""):
             break
@@ -330,7 +330,7 @@ def agent():
         time.sleep(0.15)
     check("the arrows reach the reviewer", "reviewer" in (focused() or ""), focused())
     xinput.key("Return")
-    chip = "Take notes away from reviewer, Ships with Saffron"
+    chip = "Take notes away from reviewer, Built in"
     check("the reviewer has it", wait_for(lambda: chip in names()), names())
     if says("Agents that can use it") and any(n.startswith("reviewer, current") for n in names()):
         xinput.key("Escape")

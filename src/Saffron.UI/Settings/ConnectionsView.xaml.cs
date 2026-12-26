@@ -163,8 +163,6 @@ public sealed partial class ConnectionsView : ContentView
     private static bool IsOf(ContentButton row, string project) =>
         row.BindingContext is ConnectionListRow connection && connection.Row.Ref.ProjectId == project || row.BindingContext is ConnectionFileRow file && file.ProjectId == project;
 
-    private void OnSignOutLeft(object? sender, EventArgs args) => ((sender as BindableObject)?.BindingContext as ConnectionSignInLeftRow)?.Press();
-
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
@@ -176,7 +174,7 @@ public sealed partial class ConnectionsView : ContentView
         ConnectionsFocus.ImportList or ConnectionsFocus.ImportRow => ImportView.TargetOf(focus, item),
         ConnectionsFocus.ImportButton => ImportButton.IsEnabled ? ImportButton : AddOrFirst,
         ConnectionsFocus.AddButton => AddOrFirst,
-        ConnectionsFocus.Leftover => item is null ? AddOrFirst : List.GetVisualTreeDescendants().OfType<Button>().FirstOrDefault(button => ReferenceEquals(button.BindingContext, item)) ?? AddOrFirst,
+        ConnectionsFocus.Leftover => (item is null ? null : LeftView.TargetOf(item)) ?? AddOrFirst,
         ConnectionsFocus.FileRow => List.GetVisualTreeDescendants().OfType<ContentButton>().FirstOrDefault(button => button.BindingContext is ConnectionFileRow row && row.ProjectId == item as string) ?? AddOrFirst,
         _ => DetailView.TargetOf(focus, item) ?? AddButton,
     };
@@ -201,6 +199,7 @@ public sealed partial class ConnectionsView : ContentView
         DetailView.FitColumn(column, rest);
         FileView.FitColumn(rest);
         ImportView.FitColumn(rest);
+        LeftView.FitColumn(rest);
         if (_connections is not null)
         {
             _connections.IsNarrow = ConnectionDetailView.IsNarrow(column);

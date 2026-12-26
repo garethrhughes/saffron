@@ -158,7 +158,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         ConnectionsState state = With(Waiting(id: "p2", name: "Website"), Row(Mine));
         await ShowAsync(FakeConnectionSettings.WithProject(state, Waiting(id: "p1", name: "archive")));
 
-        _ui.Run(() => _page.Groups.Select(group => (group.Heading, group.HeadingName)).ToArray()).ShouldBe([("MCP SERVERS", "MCP servers"), ("archive", "From the project archive"), ("Website", "From the project Website")]);
+        _ui.Run(() => _page.Groups.Select(group => (group.Heading, group.HeadingName)).ToArray()).ShouldBe([("YOURS", "Yours"), ("PROJECT · ARCHIVE", "Project · archive"), ("PROJECT · WEBSITE", "Project · Website")]);
         _ui.Run(() => (_page.Detail!.Name, _page.ShowsFile)).ShouldBe(("mine", false), "the user's own is open first");
     }
 
@@ -166,7 +166,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     [InlineData(ProjectFileState.Waiting, false, "Needs your answer", StatusMarkKind.NeedsYou, "")]
     [InlineData(ProjectFileState.Waiting, true, "Needs your answer", StatusMarkKind.NeedsYou, "It changed since you accepted it.")]
     [InlineData(ProjectFileState.Accepted, true, "In use", StatusMarkKind.Waiting, "")]
-    [InlineData(ProjectFileState.HasProblem, false, "Can't be used", StatusMarkKind.Broken, "")]
+    [InlineData(ProjectFileState.HasProblem, false, "Can't be used", StatusMarkKind.Stopped, "")]
     [InlineData(ProjectFileState.Gone, true, "Gone", StatusMarkKind.Waiting, "")]
     public async Task A_projects_file_has_a_row_that_says_how_it_stands(ProjectFileState state, bool before, string words, StatusMarkKind mark, string reason)
     {
@@ -203,7 +203,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         (detail.CommandName, detail.AddAgentName, detail.UseKeptName).ShouldBe(("Command of notes, from the project website", "Give notes, from the project website to an agent", "Use the kept values for notes, from the project website"));
         detail.Values.Select(value => value.EnterName).ShouldBe(["Replace the value of TOKEN for notes, from the project website", "Enter the value of URL for notes, from the project website"]);
         detail.Values[0].DropName.ShouldBe("Delete the value of TOKEN for notes, from the project website");
-        detail.Agents.Single().RemoveName.ShouldBe("Take notes, from the project website away from assistant, Saffron's own");
+        detail.Agents.Single().RemoveName.ShouldBe("Take notes, from the project website away from assistant, Built in");
         _settings.PublishRow(theirs with { State = ConnectionRunState.Failed, Problem = "It stopped." });
         await _ui.Until(() => _said.Count > 0);
         _said.ShouldBe(["notes, from the project website: Can't be used. It stopped."]);
@@ -961,7 +961,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
         Task stopped = PressAsync(File.StopUsingCommand);
         DialogRequest asked = _ui.Run(() => _dialogs.Current!);
-        (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Check).ShouldBe(("Stop using this file?", 0, 0, new DialogCheck("Delete its kept values too", "Otherwise they stay in your keychain, are given to nothing, and are listed on this page.", IsChecked: false)));
+        (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Check).ShouldBe(("Stop using this file?", 0, 0, new DialogCheck("Delete its kept values too", "Otherwise they stay in your keychain, are given to nothing, and are listed under Left over.", IsChecked: false)));
         string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("website: every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.");
         asked.Warnings.Single()[0].Text.ShouldBe("A call is running in it now and is cut off.");
         _settings.Calls.ShouldBeEmpty();
@@ -1122,30 +1122,32 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     ];
 
     [Fact]
-    public async Task The_users_connection_can_go_to_any_projects_agent_with_what_that_means_beside_it()
+    public async Task The_users_connection_can_go_to_any_projects_agent_with_what_that_means_once_under_them()
     {
         OfferAgents();
         await ShowAsync(With(Waiting(), Row(Mine)) with { Projects = [new ConnectionProject("p1", "website"), new ConnectionProject("p2", "Archive")] });
 
         await PressAsync(Detail.ToggleAgentMenuCommand);
 
-        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Detail, item.Trailing)).ToArray()).ShouldBe(
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Detail, item.Said)).ToArray()).ShouldBe(
         [
-            ("Saffron's own", string.Empty, string.Empty),
-            ("assistant", "Saffron's own assistant", "Saffron's own"),
-            ("Yours, for every project", string.Empty, string.Empty),
-            ("researcher", "Reads", "Yours, for every project"),
-            ("From the project Archive", string.Empty, string.Empty),
-            ("builder", "The project can rewrite this agent at any time. Every call it makes asks you.", "From the project Archive"),
-            ("From the project website", string.Empty, string.Empty),
-            ("builder", "The project can rewrite this agent at any time. Every call it makes asks you.", "From the project website"),
+            ("Built in", string.Empty, string.Empty),
+            ("assistant", "Saffron's own assistant", string.Empty),
+            ("Every project", string.Empty, string.Empty),
+            ("researcher", "Reads", string.Empty),
+            ("Project · Archive", string.Empty, string.Empty),
+            ("builder", string.Empty, "The project can rewrite this agent at any time. Every call it makes asks you."),
+            ("Project · website", string.Empty, string.Empty),
+            ("builder", string.Empty, "The project can rewrite this agent at any time. Every call it makes asks you."),
+            ("The project can rewrite this agent at any time. Every call it makes asks you.", string.Empty, string.Empty),
         ]);
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown[5].AccessibleName).ShouldBe("builder. The project can rewrite this agent at any time. Every call it makes asks you.");
 
-        _ui.Post(() => _page.Detail!.AgentMenu.Shown[^1].Command!.Execute(null));
+        _ui.Post(() => _page.Detail!.AgentMenu.Shown[^2].Command!.Execute(null));
         await _ui.Until(() => _page.Detail!.Agents.Count == 1);
 
         ConnectionAgentChip chip = _ui.Run(() => _page.Detail!.Agents.Single());
-        (chip.Agent.ProjectId, chip.Origin, chip.RemoveName, Detail.HasProjectAgent).ShouldBe(("p1", "From the project website", "Take mine away from builder, From the project website", true));
+        (chip.Agent.ProjectId, chip.Origin, chip.RemoveName, Detail.HasProjectAgent).ShouldBe(("p1", "Project · website", "Take mine away from builder, Project · website", true));
     }
 
     [Fact]
@@ -1156,7 +1158,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
         await PressAsync(Detail.ToggleAgentMenuCommand);
 
-        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Where(item => item.Trailing.Length > 0).Select(item => item.Trailing).ToArray()).ShouldBe(["Saffron's own", "Yours, for every project", "From the project website"]);
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Where(item => item.IsSection).Select(item => item.Label).ToArray()).ShouldBe(["Built in", "Every project", "Project · website"]);
     }
 
     /// <summary>A change by hand drops what a project's agent was given: the engine doesn't list it any more.</summary>

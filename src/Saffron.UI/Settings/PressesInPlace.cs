@@ -27,7 +27,10 @@ internal sealed class PressesInPlace
         _guard.Restart();
     }
 
-    public void Began(object button, bool isPointer) => _press = (button, _guard.AcceptsPointerPress() && (isPointer || !_keyboard.IsRepeat));
+    /// <summary>Whether a press that begins or ends now counts, for a button that asks itself (<see cref="Controls.ContentButton.AcceptsPointerPress"/>).</summary>
+    public bool Accepts(bool isPointer) => _guard.AcceptsPointerPress() && (isPointer || !_keyboard.IsRepeat);
+
+    public void Began(object button, bool isPointer) => _press = (button, Accepts(isPointer));
 
     /// <summary>The press is made: whether it counts. Where the platform doesn't tell of its beginning, its end is all there is.</summary>
     public bool Counts(object button)

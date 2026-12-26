@@ -261,6 +261,12 @@ public sealed partial class Gtk4Shell
             case Fixtures.ConnectionsValue:
                 connections.Detail?.Values[0].EnterCommand.Execute(null);
                 break;
+            case Fixtures.ConnectionsServers:
+                connections.Groups[0].Rows[2].SelectCommand.Execute(null);
+                break;
+            case Fixtures.ConnectionsLeft:
+                connections.OpenLeftCommand.Execute(null);
+                break;
             case Fixtures.ConnectionsRemoving:
                 connections.Detail?.RemoveCommand.Execute(null);
                 break;

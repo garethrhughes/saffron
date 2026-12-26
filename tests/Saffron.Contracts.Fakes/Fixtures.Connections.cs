@@ -7,8 +7,11 @@ namespace Saffron.Contracts.Fakes;
 /// <summary>Settings, Connections (feature 0040): the frame's MCP server view, and the states the frame doesn't draw.</summary>
 public static partial class Fixtures
 {
-    /// <summary>docs/design/Connections.dc.html, the MCP server view: one server that runs, with its value, five tools and three agents.</summary>
-    public const string Connections = "Connections";
+    /// <summary>docs/design/ConnectionsServers.dc.html: every state of the list, a server that runs with its value, four tools and two agents, and two things left over.</summary>
+    public const string ConnectionsServers = "ConnectionsServers";
+
+    /// <summary>What is left over, open.</summary>
+    public const string ConnectionsLeft = "connections-left";
 
     /// <summary>No connection yet.</summary>
     public const string ConnectionsEmpty = "connections-empty";
@@ -131,6 +134,40 @@ public static partial class Fixtures
         Agents = [HomeAgent("architect")],
     };
 
+    /// <summary>1,204 characters, as the frame counts them.</summary>
+    private static readonly string EditNote = "Change one exact piece of a note, without rewriting the rest. The text to replace has to occur exactly once in the note, and "
+        .PadRight(1_203, 'x').Replace("xxxxxxxxxx", "is found. ", StringComparison.Ordinal) + ".";
+
+    // The frame's second project is "fragile", under "website"; Saffron lists projects by their names.
+    private static ConnectionsState OfTheFrame => FakeConnectionSettings.WithProject(
+        FakeConnectionSettings.WithProject(
+            FakeConnectionSettings.State(
+                DocsServer with { Ref = ConnectionRef.User("context7"), Web = FakeConnectionSettings.WebOf("https://mcp.example.com/context7"), Values = [] },
+                DocsServer with { Ref = ConnectionRef.User("linear"), Web = FakeConnectionSettings.WebOf("https://mcp.linear.app/mcp"), State = ConnectionRunState.NotRunning, ToolsListed = false, Tools = [], Values = [], Agents = [], SignIn = SignInRows.All["needed"] },
+                new ConnectionRow(ConnectionRef.User("notes"), "npx", ["-y", "@squirrelnotes.app/mcp"], ConnectionRunState.Running)
+                {
+                    CanEditCommand = true,
+                    ToolsListed = true,
+                    Values = [new ConnectionValueRow("NOTES_API_KEY", ConnectionValueState.Kept)],
+                    Tools =
+                    [
+                        ServerTool("search_memory", "Search long-term memories by words and meaning.", ConnectionSwitch.Allow),
+                        ServerTool("get_note", "Get one note with its whole text.", ConnectionSwitch.Allow),
+                        ServerTool("edit_note", EditNote, ConnectionSwitch.Ask),
+                        ServerTool("delete_note", "Move a note to Trash.", ConnectionSwitch.Off),
+                    ],
+                    Agents = [ConnectionAgentRef.Assistant, HomeAgent("developer")],
+                },
+                new ConnectionRow(ConnectionRef.User("semgrep"), "semgrep", ["mcp"], ConnectionRunState.Failed) { CanEditCommand = true, Problem = "It ended before it said what tools it has." }),
+            FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Waiting) { Question = FetchesOrchard }, FetchesOrchard.Digest, "p1", "website")),
+        FakeConnectionSettings.ProjectGroup(
+            new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, "d9", "p2", "workshop",
+            new ConnectionRow(new ConnectionRef("p2", "metrics"), "metrics-mcp", [], ConnectionRunState.NotRunning))) with
+    {
+        Leftovers = [new ConnectionLeftover(new ConnectionRef("p1", "docs"), "OLD_TOKEN") { ProjectName = "website" }],
+        SignInsLeft = [new ConnectionSignInLeft(ConnectionRef.User("linear-old"), IsKept: true) { MayCountAt = new ConnectionSite("linear.app") }],
+    };
+
     private static ConnectionToolRow ServerTool(string name, string description, ConnectionSwitch choice) => new(name, name, description, choice, IsOffered: true) { Definition = name };
 
     private static ConnectionAgentRef HomeAgent(string name) => new(ConnectionAgentRoot.Home, name);
@@ -139,7 +176,8 @@ public static partial class Fixtures
     {
         ConnectionsState? state = name switch
         {
-            Connections or ConnectionsRemoving or ConnectionsAdding or ConnectionsLine or ConnectionsSetting or ConnectionsAddingWeb or ConnectionsImport => FakeConnectionSettings.State(NotesServer),
+            ConnectionsServers or ConnectionsLeft => OfTheFrame,
+            ConnectionsRemoving or ConnectionsAdding or ConnectionsLine or ConnectionsSetting or ConnectionsAddingWeb or ConnectionsImport => FakeConnectionSettings.State(NotesServer),
             ConnectionsEmpty => FakeConnectionSettings.Empty(),
             ConnectionsValue => FakeConnectionSettings.State(NotesServer with
             {

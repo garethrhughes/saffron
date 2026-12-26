@@ -1102,7 +1102,7 @@ public sealed class ConnectionSignInPageTests : IDisposable
         ConnectionSignInLeftRow[] rows = _ui.Run(() => _page.SignInsLeft.ToArray());
         rows.Select(row => (row.Text.Contains("orchard", StringComparison.Ordinal), row.CanSignOut)).ShouldBe([(false, true), (true, false)]);
         rows[1].Note.ShouldContain("Saffron has deleted an access here, or didn't keep one. login.example.net may still count it");
-        rows[0].Note.ShouldBe("Saffron still has something of it. accounts.example.com may still count this access; you can withdraw it there.");
+        rows[0].Note.ShouldBe("Something of it is still kept. accounts.example.com may still count this access; you can withdraw it there.");
 
         await PressAsync(rows[0].SignOutCommand);
         await _ui.Until(() => _page.SignInsLeft.Count == 1);
