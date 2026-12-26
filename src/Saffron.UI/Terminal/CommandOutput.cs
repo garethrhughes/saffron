@@ -75,7 +75,9 @@ public sealed class CommandOutput
     public event Action? WidthChanged;
 
     /// <summary>How wide the rows are, so the text scrolls sideways to the end of the longest line.</summary>
-    public double ContentWidth => Math.Ceiling(Math.Max(_longest, _command.Max(line => line.Length)) * Metrics.Terminal.FontSize * Metrics.ToolBox.MonoAdvanceEm) + Metrics.Terminal.TextPadding.HorizontalThickness;
+    public double ContentWidth => Math.Ceiling(Math.Max(_longest, _command.Max(Columns)) * ColumnWidth) + Metrics.Terminal.TextPadding.HorizontalThickness;
+
+    public static double ColumnWidth => Metrics.Terminal.FontSize * Metrics.ToolBox.MonoAdvanceEm;
 
     public bool HasLines => _count > 0;
 
@@ -86,7 +88,22 @@ public sealed class CommandOutput
 
     public static IReadOnlyList<StyledLine> Plain(IReadOnlyList<string> lines) => [.. lines.Select(line => new StyledLine(line, []))];
 
-    public static int Longest(IReadOnlyList<StyledLine> lines) => lines.Count == 0 ? 0 : lines.Max(line => line.Text.Length);
+    public static int Longest(IReadOnlyList<StyledLine> lines) => lines.Count == 0 ? 0 : lines.Max(line => Columns(line.Text));
+
+    /// <summary>How many columns <paramref name="text"/> takes: two for a wide character (Chinese, Japanese, Korean, an emoji), one for any other.</summary>
+    public static int Columns(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        int columns = text.Length;
+        foreach (char character in text)
+        {
+            // The two halves of a character outside the first plane are two already.
+            columns += character is (>= '\u1100' and <= '\u115F') or (>= '\u2E80' and <= '\uA4CF') or (>= '\uAC00' and <= '\uD7A3')
+                or (>= '\uF900' and <= '\uFAFF') or (>= '\uFE30' and <= '\uFE6F') or (>= '\uFF00' and <= '\uFF60') or (>= '\uFFE0' and <= '\uFFE6') ? 1 : 0;
+        }
+
+        return columns;
+    }
 
     /// <summary>The row that shows line <paramref name="number"/>.</summary>
     public int IndexOf(long number) => _head + (int)(number - _first);
@@ -125,7 +142,7 @@ public sealed class CommandOutput
 
         long? changed = Merge(0, rows.Length, index => rows[index].Line, index => rows[index]);
         SetStartCut(false);
-        SetNotes(_count == 0 ? TerminalSentences.NoOutput : null, kept.Truncated ? TerminalSentences.EndCut : null, end);
+        SetNotes(_count == 0 ? kept.Truncated ? TerminalSentences.NoOutputKept : TerminalSentences.NoOutput : null, _count > 0 && kept.Truncated ? TerminalSentences.EndCut : null, end);
         SetLongest(kept.LongestLine);
         return changed;
     }

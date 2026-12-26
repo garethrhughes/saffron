@@ -571,13 +571,19 @@ public static class Metrics
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
         public const double TabCloseHit = 18;
         public const double FadeWidth = 24;
+
+        /// <summary>The mark at the view's right edge of a line that goes on past it.</summary>
+        public const double MoreWidth = 16;
+
+        /// <summary>What it leaves at the edge for the scroll bar that comes over the text.</summary>
+        public const double MoreMargin = 10;
         public const double JumpMargin = 10;
         public const double ProblemGap = 6;
 
         public static readonly Thickness BarPadding = new(12, 6);
         public static readonly Thickness TabPadding = new(10, 4);
         public static readonly Thickness MaximisePadding = new(9, 3);
-        public static readonly Thickness ClosePadding = new(6, 4);
+        public static readonly Thickness ClosePadding = new(6, 7.5);
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);

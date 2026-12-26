@@ -54,7 +54,7 @@
                         <Label Text="{x:Static r:TerminalSentences.Waiting}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.Warn}" />
                     </Border>
                 </c:ContentButton>
-                <c:ContentButton x:Name="MaximiseButton" Variant="Segment" d:DesignId.Id="button:Maximise" VerticalOptions="Center"
+                <c:ContentButton x:Name="MaximiseButton" Variant="Segment" d:DesignId.Id="button:Maximise terminal" VerticalOptions="Center"
                                  SemanticProperties.Description="{Binding MaximiseText}" Command="{Binding ToggleMaximiseCommand}">
                     <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
                         <Border.StrokeShape>
@@ -92,7 +92,7 @@
                TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center" />
 
         <ContentView Grid.Row="4" x:Name="TextStop" AutomationProperties.IsInAccessibleTree="True" IsVisible="{Binding HasTabs}" d:DesignId.Id="pre:output">
-            <c:VirtualList x:Name="Lines" ScrollsSideways="True" FixedRowHeight="{x:Static d:Metrics+Terminal.LineHeight}"
+            <c:VirtualList x:Name="Lines" ScrollsSideways="True" FinishesClampedScrolls="True" FixedRowHeight="{x:Static d:Metrics+Terminal.LineHeight}"
                            TopInset="{x:Static d:Metrics+Terminal.TextPaddingVertical}" BottomInset="{x:Static d:Metrics+Terminal.TextPaddingVertical}" />
         </ContentView>
         <!-- AC-11 (its place is a PLACEHOLDER): over the text's last line, at its right. -->

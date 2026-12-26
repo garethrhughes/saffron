@@ -7,20 +7,34 @@ namespace Saffron.UI.Terminal;
 
 /// <summary>
 /// One line of a command's text (WsTerminal: Geist Mono 12 at 1.7): the command and Saffron's own words in the secondary ink, a printed line in its own
-/// colours and weights, and a selected one in the title ink on <c>selection-bg</c>, as wide as its text. No line wraps.
+/// colours and weights, and a selected one in the title ink on <c>selection-bg</c>, as wide as its text. No line wraps; one that goes on past the view has
+/// a mark at the view's edge (PLACEHOLDER), as its end can be far behind blanks.
 /// </summary>
 /// <param name="selection">The lines selected in the shown tab.</param>
 public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtualRowTemplate
 {
+    /// <summary>The design id of the mark on a line that goes on past the view.</summary>
+    public const string MoreId = "span:more of the line";
+
+    private const string MoreText = "›";
+
     private static readonly object Line = new();
+    private static readonly object Note = new();
+
+    private double _right = double.PositiveInfinity;
 
     private readonly List<RowView> _views = [];
 
-    public object KeyOf(object row) => Line;
+    public object KeyOf(object row) => row is TerminalNoteRow ? Note : Line;
 
     public View Create(object key)
     {
-        RowView view = new(selection);
+        if (ReferenceEquals(key, Note))
+        {
+            return new NoteView();
+        }
+
+        RowView view = new(selection, () => _right);
         _views.Add(view);
         return view;
     }
@@ -34,20 +48,69 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
         }
     }
 
+    /// <summary>How far to the right the rows can be seen, in their own space: a line that goes on past it says so there.</summary>
+    public void ShowEdge(double right)
+    {
+        if (_right != right)
+        {
+            _right = right;
+            foreach (RowView view in _views)
+            {
+                view.ShowMore();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Saffron's own words (PLACEHOLDER: the frame draws the end as a printed line): in the text font under a rule as wide as the view, neither of which a
+    /// program's output can have, and named as Saffron's to a screen reader.
+    /// </summary>
+    private sealed class NoteView : ContentView
+    {
+        private readonly Label _words = new() { VerticalOptions = LayoutOptions.Center, Margin = new Microsoft.Maui.Thickness(Metrics.Terminal.TextPaddingHorizontal, 0) };
+
+        public NoteView()
+        {
+            BoxView rule = new() { HeightRequest = Metrics.Terminal.Border, VerticalOptions = LayoutOptions.Start, InputTransparent = true };
+            rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
+            _words.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            _words.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            HeightRequest = Metrics.Terminal.LineHeight;
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            AutomationProperties.SetIsInAccessibleTree(_words, false);
+            Content = new Grid { Children = { rule, _words } };
+        }
+
+        protected override void OnBindingContextChanged()
+        {
+            base.OnBindingContextChanged();
+            if (BindingContext is TerminalNoteRow note)
+            {
+                _words.Text = note.Text;
+                SemanticProperties.SetDescription(this, TerminalSentences.OwnWords(note.Text));
+            }
+        }
+    }
+
     private sealed class RowView : ContentView
     {
         private readonly Label _text = new() { VerticalOptions = LayoutOptions.Fill, HorizontalOptions = LayoutOptions.Start };
         private readonly Func<LineSelection?> _selection;
+        private readonly Func<double> _right;
+        private readonly Border _more = More();
+        private double _end;
         private bool _isSelected;
 
-        public RowView(Func<LineSelection?> selection)
+        /// <summary>Its parts are all there from the start, seen or not: a pooled row is measured once.</summary>
+        public RowView(Func<LineSelection?> selection, Func<double> right)
         {
             _selection = selection;
+            _right = right;
             _text.SetDynamicResource(StyleProperty, TextStyles.DiffLine);
-            Padding = new Microsoft.Maui.Thickness(Metrics.Terminal.TextPaddingHorizontal, 0);
             HeightRequest = Metrics.Terminal.LineHeight;
             IsClippedToBounds = true;
-            Content = _text;
+            _text.Margin = new Microsoft.Maui.Thickness(Metrics.Terminal.TextPaddingHorizontal, 0);
+            Content = new Grid { Children = { _text, _more } };
         }
 
         protected override void OnBindingContextChanged()
@@ -55,6 +118,37 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
             base.OnBindingContextChanged();
             _isSelected = IsSelected();
             Draw();
+            ShowMore();
+        }
+
+        public void ShowMore()
+        {
+            double right = _right();
+            _more.Opacity = _end > right ? 1 : 0;
+            _more.TranslationX = _end > right ? right - Metrics.Terminal.MoreWidth - Metrics.Terminal.MoreMargin : 0;
+        }
+
+        // On a fill, which no output has: a program can't draw it.
+        private static Border More()
+        {
+            Label mark = new() { Text = MoreText, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
+            mark.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            mark.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+            Border more = new()
+            {
+                StrokeThickness = 0,
+                WidthRequest = Metrics.Terminal.MoreWidth,
+                HorizontalOptions = LayoutOptions.Start,
+                VerticalOptions = LayoutOptions.Fill,
+                InputTransparent = true,
+                Opacity = 0,
+                Content = mark,
+            };
+            more.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
+            AutomationProperties.SetIsInAccessibleTree(more, false);
+            AutomationProperties.SetIsInAccessibleTree(mark, false);
+            DesignId.SetId(more, MoreId);
+            return more;
         }
 
         public void ShowSelection()
@@ -73,10 +167,10 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
             (string text, string ink) = BindingContext switch
             {
                 CommandTextRow command => (command.Text, "Color.TextSecondary"),
-                TerminalNoteRow note => (note.Text, "Color.TextSecondary"),
                 OutputRow row => (row.Line.Text, _isSelected ? "Color.TitleInk" : "Color.TextPrimary"),
                 _ => (string.Empty, "Color.TextPrimary"),
             };
+            _end = Metrics.Terminal.TextPaddingHorizontal + (CommandOutput.Columns(text) * CommandOutput.ColumnWidth);
             _text.SetDynamicResource(Label.TextColorProperty, ink);
             // Always a role: a value taken from a resource stays when the resource is taken away.
             _text.SetDynamicResource(BackgroundColorProperty, _isSelected ? "Color.SelectionBg" : "Color.TermBgClear");

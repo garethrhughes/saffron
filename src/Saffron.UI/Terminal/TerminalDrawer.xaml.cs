@@ -27,6 +27,8 @@ public sealed partial class TerminalDrawer : ContentView
         _rows = new TerminalRowTemplate(() => _terminal?.Selection);
         Lines.RowTemplate = _rows;
         Lines.FollowingChanged += OnFollowing;
+        Lines.Scrolled += (_, _) => ShowEdge();
+        Lines.SizeChanged += (_, _) => ShowEdge();
         BindableLayout.SetItemTemplate(TabRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false)));
         TabScroll.Scrolled += (_, _) => ShowFades();
         TabRow.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
@@ -144,6 +146,14 @@ public sealed partial class TerminalDrawer : ContentView
     }
 
     private void ShowWidth() => Lines.ContentWidth = _shown?.Output.ContentWidth ?? 0;
+
+    private void ShowEdge()
+    {
+        if (Lines.Width > 0)
+        {
+            _rows.ShowEdge(Lines.ScrollX + Lines.Width);
+        }
+    }
 
     private void OnFollowing() => _terminal?.FollowsEnd = Lines.StickToBottom;
 

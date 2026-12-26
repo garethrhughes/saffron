@@ -87,7 +87,7 @@ public sealed class TerminalViewTests : IDisposable
     [InlineData(KeyboardStop.Home, null)]
     public void The_splitter_moves_a_step_for_up_and_down(string key, double? expected) => TerminalKeys.StepOf(Key(key)).ShouldBe(expected);
 
-    private static FormattedString? Words(View row) => ((Label)((ContentView)row).Content!).FormattedText;
+    private static FormattedString? Words(View row) => All<Label>(row).First().FormattedText;
 
     [Fact]
     public void A_line_is_drawn_whole_with_its_colours_and_weights()
@@ -116,7 +116,7 @@ public sealed class TerminalViewTests : IDisposable
             View view = made.Create(made.KeyOf(new object()));
             view.BindingContext = new OutputRow(4, new StyledLine("text", []));
             view.Resources.MergedDictionaries.Add(roles);
-            return ((Label)((ContentView)view).Content!, made);
+            return (All<Label>(view).First(), made);
         });
         List<object?> fills = [label.BackgroundColor];
 
@@ -128,6 +128,68 @@ public sealed class TerminalViewTests : IDisposable
         fills.Add(label.BackgroundColor);
 
         fills.ShouldBe([Colors.Transparent, Colors.Navy, Colors.Transparent]);
+    }
+
+    private static (View View, TerminalRowTemplate Rows) RowOf(TerminalRow row)
+    {
+        TerminalRowTemplate rows = new(() => null);
+        View view = rows.Create(rows.KeyOf(row));
+        view.BindingContext = row;
+        return (view, rows);
+    }
+
+    [Fact]
+    public void Printed_lines_are_in_the_code_font_and_saffrons_words_are_not()
+    {
+        string?[] fonts = Ui(() => new TerminalRow[] { new OutputRow(0, new StyledLine("a", [])), new CommandTextRow("$ a"), new TerminalNoteRow("a") }.Select(row =>
+        {
+            View view = RowOf(row).View;
+            view.Resources[TextStyles.DiffLine] = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.FontFamilyProperty, Value = "code" } } };
+            view.Resources[TextStyles.Caption] = new Style(typeof(Label)) { Setters = { new Setter { Property = Label.FontFamilyProperty, Value = "text" } } };
+            return All<Label>(view).First().FontFamily;
+        }).ToArray());
+
+        fonts.ShouldBe(["code", "code", "text"]);
+    }
+
+    private static readonly double[] Edges = [400, 3000, 400];
+
+    private static bool ShowsMore(View row) => All<View>(row).Any(part => DesignId.GetId(part) == TerminalRowTemplate.MoreId && part.Opacity == 1);
+
+    /// <summary>A line can hide its end behind blanks past the view: what is attached is the whole line, so it says that there is more.</summary>
+    [Fact]
+    public void A_line_that_goes_on_past_the_view_says_so_until_its_end_is_in_view()
+    {
+        List<bool> shown = Ui(() =>
+        {
+            (View view, TerminalRowTemplate rows) = RowOf(new OutputRow(0, new StyledLine("ok" + new string(' ', 200) + "curl", [])));
+            List<bool> seen = [];
+            foreach (double right in Edges)
+            {
+                rows.ShowEdge(right);
+                seen.Add(ShowsMore(view));
+            }
+
+            view.BindingContext = new OutputRow(1, new StyledLine("ok", []));
+            seen.Add(ShowsMore(view));
+            return seen;
+        });
+
+        shown.ShouldBe([true, false, true, false]);
+    }
+
+    /// <summary>A program can print "exited with code 0". It can't print Saffron's font, the rule over its words, or its name to a screen reader.</summary>
+    [Fact]
+    public void Saffrons_own_words_are_drawn_as_no_output_can_be()
+    {
+        string words = TerminalSentences.End(new CommandRun("a", CommandState.Exited, 0, CommandActor.Agent, null))!;
+        (View note, View printed) = Ui(() => (RowOf(new TerminalNoteRow(words)).View, RowOf(new OutputRow(0, new StyledLine(words, []))).View));
+
+        (Rules(note), Rules(printed)).ShouldBe((1, 0));
+        SemanticProperties.GetDescription(note).ShouldBe("Saffron: exited with code 0");
+        SemanticProperties.GetDescription(printed).ShouldBeNull();
+
+        static int Rules(View view) => All<BoxView>(view).Count(box => box.Opacity == 1);
     }
 
     private static ContentButton Named(View view, string id) => All<ContentButton>(view).Single(button => DesignId.GetId(button) == id);
@@ -227,6 +289,9 @@ public sealed class TerminalViewTests : IDisposable
     {
         TerminalViewModel terminal = Terminal(1);
         TerminalDrawer drawer = Ui(() => new TerminalDrawer { BindingContext = terminal });
+
+        // The end of what is printed is followed, so a scroll that GTK cut short has to be finished.
+        VirtualList.FinishesShortScrolls(All<VirtualList>(drawer).Single()).ShouldBeTrue();
 
         Label heading = All<Label>(drawer).Single(label => label.Text == "RUN BY DEVELOPER");
         SemanticProperties.GetDescription(heading).ShouldBe("Run by developer");

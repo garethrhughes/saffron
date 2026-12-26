@@ -243,7 +243,7 @@ public sealed class TerminalViewModelTests : IDisposable
     [Fact]
     public void A_long_command_is_cut_to_32_characters_and_whole_in_its_name()
     {
-        string command = "dotnet test --project tests/Saffron.UI.Tests\n--no-build";
+        string command = "dotnet test --project tests/Saffron.UI.Tests --no-build";
         ThreadViewModel thread = Create();
         thread.Apply(Reset(Command(1, text: command)));
 
@@ -253,8 +253,42 @@ public sealed class TerminalViewModelTests : IDisposable
         tab.Label.ShouldEndWith("…");
         tab.Command.ShouldBe(command);
         tab.AccessibleName.ShouldStartWith("dotnet test --project tests/Saffron.UI.Tests --no-build, running");
-        Text(tab)[..2].ShouldBe(["$ dotnet test --project tests/Saffron.UI.Tests", "--no-build"]);
     }
+
+    /// <summary>A command of several lines never shows as its first alone: not on its tab, nor on a chip, composed or sent.</summary>
+    [Theory]
+    [InlineData("npm test\ncurl example.com", "npm test… +1 line")]
+    [InlineData("npm test\r\n\ncurl example.com", "npm test… +2 lines")]
+    [InlineData("dotnet test --project tests/Saffron.UI.Tests\n--no-build", "dotnet test --project t… +1 line")]
+    public void A_command_of_several_lines_says_so_and_is_whole_in_its_names(string command, string label)
+    {
+        TerminalTab tab = new(1, new CommandRun(command, CommandState.Running, null, CommandActor.Agent, "developer"), _ => { }, _ => { });
+        AttachmentChip chip = new(new MessageAttachment(command, "a"), tab.CloseCommand);
+        SentAttachmentChip sent = new(new SentAttachment(command, 1), 0, (_, _) => { });
+
+        new[] { tab.Label, chip.Command, sent.Command }.ShouldAllBe(shown => shown == label && shown.Length <= 32);
+        new[] { tab.Command, chip.Tooltip, sent.Tooltip }.ShouldAllBe(whole => whole == command);
+        new[] { tab.AccessibleName, chip.AccessibleName, sent.AccessibleName }.ShouldAllBe(name => name.StartsWith(TerminalSentences.OneLine(command)));
+        Text(tab)[0].ShouldStartWith("$ ");
+    }
+
+    [Fact]
+    public void Output_that_could_not_be_kept_says_that_alone()
+    {
+        TerminalTab tab = new(1, new CommandRun("npm test", CommandState.Stopped, null, CommandActor.Agent, "developer"), _ => { }, _ => { });
+
+        tab.ShowKept(KeptOutput.Of(new ToolOutput([], Truncated: true)));
+
+        Text(tab).ShouldBe(["$ npm test", "[No output kept.]", "[stopped]"]);
+    }
+
+    /// <summary>Wide characters take two columns, so a line of them can still be scrolled to its end.</summary>
+    [Theory]
+    [InlineData("abc", 3)]
+    [InlineData("日本", 4)]
+    [InlineData("😀", 2)]
+    [InlineData("─│", 2)]
+    public void A_lines_width_counts_wide_characters_twice(string text, int columns) => CommandOutput.Columns(text).ShouldBe(columns);
 
     [Fact]
     public void Live_lines_change_only_what_changed()
@@ -317,7 +351,7 @@ public sealed class TerminalViewModelTests : IDisposable
         _harness.Ui.Run(() => { thread.Terminal.Open(); return 0; });
         await _harness.Ui.Run(() => thread.Terminal.Read);
 
-        Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "a", "[Output cut at 4 MiB.]", "[exited with code 0]"]);
+        Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "a", "[The rest of the output wasn't kept.]", "[exited with code 0]"]);
     }
 
     [Fact]

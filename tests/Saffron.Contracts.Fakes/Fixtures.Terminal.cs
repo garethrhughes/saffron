@@ -57,7 +57,9 @@ public static partial class Fixtures
     /// <summary>Its output after <paramref name="lines"/> lines: the whole window, as the engine sends it.</summary>
     public static ThreadDelta TerminalOutput(int lines)
     {
-        StyledLine[] shown = [.. Enumerable.Range(1, lines).Select(number => Coloured("PASS", OutputColor.Green, FormattableString.Invariant($"  test/case-{number:000}.test.ts")))];
+        // Every tenth goes on past the view, its end behind blanks.
+        StyledLine[] shown = [.. Enumerable.Range(1, lines).Select(number => Coloured(
+            "PASS", OutputColor.Green, FormattableString.Invariant($"  test/case-{number:000}.test.ts") + (number % 10 == 0 ? new string(' ', 200) + "the end" : string.Empty)))];
         return new ToolOutputChanged(TerminalLiveSeq, string.Join('\n', shown.Select(line => line.Text)), shown[^1].Text) { Lines = shown };
     }
 

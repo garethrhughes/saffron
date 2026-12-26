@@ -25,7 +25,7 @@ public enum GroupPosition
 /// <summary>The mark before a tool row's status word (States): the working dot while it runs, the needs-you diamond while it waits.</summary>
 public enum ToolStatusMark { None, Working, NeedsYou }
 
-/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("Output cut at 4 MiB.") in the secondary ink.</summary>
+/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("The rest of the output wasn't kept.") in the secondary ink.</summary>
 public sealed record OutputLine(string Text, bool IsNote = false);
 
 /// <summary>

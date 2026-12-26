@@ -22,15 +22,15 @@ public sealed class AttachmentTests : IDisposable
     private static ThreadHeader Header(ThreadState state) =>
         new(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), state, ThreadStateReason.None, CanPause: false);
 
-    private static ToolCallItem Ended() => new(1, "run", ToolKind.Command, "npm test -- providers", ToolCallStatus.Failed, null)
+    private static ToolCallItem Ended(string command = "npm test -- providers") => new(1, "run", ToolKind.Command, command, ToolCallStatus.Failed, null)
     {
-        Run = new CommandRun("npm test -- providers", CommandState.Exited, 1, CommandActor.Agent, "developer"),
+        Run = new CommandRun(command, CommandState.Exited, 1, CommandActor.Agent, "developer"),
     };
 
-    private async Task<ThreadViewModel> CreateAsync(FailureCard? failure = null, RoundsCard? rounds = null, GateCard? gate = null, ComposerState? composer = null)
+    private async Task<ThreadViewModel> CreateAsync(FailureCard? failure = null, RoundsCard? rounds = null, GateCard? gate = null, ComposerState? composer = null, string ran = "npm test -- providers", ThreadMemory? memory = null)
     {
-        _harness.World.Threads.AddThread(Header(failure is null ? ThreadState.Done : ThreadState.Failed), [Ended()], composer ?? Free, failure: failure, rounds: rounds, gate: gate);
-        ThreadViewModel thread = new(_harness.Services, Id, memory: _memory);
+        _harness.World.Threads.AddThread(Header(failure is null ? ThreadState.Done : ThreadState.Failed), [Ended(ran)], composer ?? Free, failure: failure, rounds: rounds, gate: gate);
+        ThreadViewModel thread = new(_harness.Services, Id, memory: memory ?? _memory);
         thread.Activate();
         await _harness.Ui.Until(() => thread.Rows.Count > 0);
         return thread;
@@ -115,6 +115,59 @@ public sealed class AttachmentTests : IDisposable
         _harness.Ui.Run(() => { thread.Composer.Attachments[0].RemoveCommand.Execute(null); return 0; });
         thread.Composer.HasAttachmentProblem.ShouldBeFalse();
         thread.Composer.Attachments.Count.ShouldBe(MessageAttachments.Most - 1);
+    }
+
+    /// <summary>What goes is what was printed, character for character: the engine refuses anything it didn't clean itself.</summary>
+    [Fact]
+    public async Task The_lines_and_the_command_are_attached_unchanged()
+    {
+        string[] lines = ["  \\u{200B}lead", string.Empty, "tail   ", "a\tb"];
+        const string command = "cat a \\\n  b ";
+        _harness.World.Threads.ToolOutputs[1] = new ToolOutput(lines, Truncated: false) { Styled = [.. lines.Select(line => new StyledLine(line, []))] };
+        ThreadViewModel thread = await CreateAsync(ran: command);
+        _harness.Ui.Run(() => { thread.Terminal.Open(); return 0; });
+        await _harness.Ui.Until(() => thread.Terminal.Selected!.Output.HasLines);
+
+        _harness.Ui.Run(() => { thread.Terminal.SelectAll(); thread.Terminal.SendSelection(); return 0; });
+
+        _memory.Attachments.ShouldHaveSingleItem().ShouldBe(new MessageAttachment(command, string.Join('\n', lines)));
+    }
+
+    [Fact]
+    public async Task A_refused_send_keeps_the_chips()
+    {
+        ThreadViewModel thread = await CreateAsync();
+        Attach(thread, "FAIL");
+        _harness.World.Threads.NextAnswerBlock = SendBlock.NotSaved;
+
+        await SubmitAsync(thread);
+        await _harness.Ui.Until(() => thread.Composer.Block == SendBlock.NotSaved);
+
+        thread.Composer.Attachments.Count.ShouldBe(1);
+        _memory.Attachments.Count.ShouldBe(1);
+    }
+
+    /// <summary>Chips are the thread's they were made in: another thread's composer has none of them, and sends none.</summary>
+    [Fact]
+    public async Task A_chip_stays_in_its_own_thread()
+    {
+        ThreadMemories memories = new();
+        ThreadId other = new("t2");
+        ThreadViewModel thread = await CreateAsync(memory: memories.Of(Id));
+        Attach(thread, "FAIL");
+        thread.Dispose();
+        _harness.World.Threads.AddThread(Header(ThreadState.Done) with { Id = other }, [Ended()], Free);
+
+        ThreadViewModel next = new(_harness.Services, other, memory: memories.Of(other));
+        next.Activate();
+        await _harness.Ui.Until(() => next.Rows.Count > 0);
+        next.Composer.HasAttachments.ShouldBeFalse();
+        next.Composer.Text = "Hello";
+        await SubmitAsync(next);
+        await _harness.Ui.Until(() => _harness.World.Threads.Sends.Count == 1);
+
+        _harness.World.Threads.Sends.Single().Attachments.ShouldBeEmpty();
+        memories.Of(Id).Attachments.Count.ShouldBe(1);
     }
 
     [Fact]

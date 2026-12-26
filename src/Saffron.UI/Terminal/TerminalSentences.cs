@@ -27,29 +27,41 @@ public static class TerminalSentences
     public const string NoOutput = "No output.";
     public const string NoOutputKept = "No output kept.";
     public const string StartCut = "Earlier output isn't shown.";
-    public const string EndCut = "Output cut at 4 MiB.";
+    public const string EndCut = Threads.RunSentences.OutputCut;
     public const string TooManyAttachments = "A message takes at most 5 selections. Send this one first, or remove a selection.";
     public const string TooLongAttachments = "That is more text than one message takes. Select fewer lines.";
     public const string UnreadableAttachment = "An attachment that can't be read";
 
     public const string UnreadableText = "This attachment can't be read.";
 
-    /// <summary>The command on one line, cut at its end to <see cref="LabelCharacters"/>; never between the two halves of one character.</summary>
+    /// <summary>
+    /// The command on one line, cut at its end to <see cref="LabelCharacters"/>; never between the two halves of one character. One of several lines is its
+    /// first and how many more there are, so it is never taken for its first alone.
+    /// </summary>
     public static string Label(string command)
     {
-        string line = OneLine(command);
-        if (line.Length <= LabelCharacters)
+        ArgumentNullException.ThrowIfNull(command);
+        string[] lines = command.ReplaceLineEndings("\n").Trim().Split('\n');
+        string more = lines.Length switch
         {
-            return line;
+            1 => string.Empty,
+            2 => "… +1 line",
+            _ => string.Create(CultureInfo.InvariantCulture, $"… +{lines.Length - 1} lines"),
+        };
+        string first = lines[0].TrimEnd();
+        if (first.Length + more.Length <= LabelCharacters)
+        {
+            return first + more;
         }
 
-        int kept = LabelCharacters - 1;
-        if (char.IsHighSurrogate(line[kept - 1]))
+        string end = more.Length > 0 ? more : "…";
+        int kept = LabelCharacters - end.Length;
+        if (char.IsHighSurrogate(first[kept - 1]))
         {
             kept--;
         }
 
-        return line[..kept].TrimEnd() + "…";
+        return first[..kept].TrimEnd() + end;
     }
 
     /// <summary>A command as one line: its line ends drawn as spaces.</summary>
@@ -103,6 +115,9 @@ public static class TerminalSentences
         WorkspaceKind.Checkout => location.Branch is { } branch ? $"my checkout: {branch}" : "my checkout",
         _ => location.Label,
     };
+
+    /// <summary>Saffron's own words beside a program's, for a screen reader: a program can print the same.</summary>
+    public static string OwnWords(string words) => $"Saffron: {words}";
 
     public static string? Refusal(AttachmentRefusal refusal) => refusal switch
     {
