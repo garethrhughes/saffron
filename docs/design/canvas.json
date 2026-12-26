@@ -449,6 +449,24 @@
       "x": 1560,
       "y": 0,
       "expand": "fill"
+    },
+    "TerminalDrawer.dc.html": {
+      "h": 2060,
+      "page": "answers8",
+      "title": "The terminal drawer",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "TerminalMessages.dc.html": {
+      "h": 1770,
+      "page": "answers8",
+      "title": "The terminal: questions, chips and rows",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -513,7 +531,9 @@
     "answers6-heading",
     "a6-0",
     "answers7-heading",
-    "a7-0"
+    "a7-0",
+    "answers8-heading",
+    "a8-0"
   ],
   "notes": {
     "a-0": {
@@ -945,6 +965,23 @@
       "w": 440,
       "x": 3120,
       "y": 0
+    },
+    "answers8-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers8",
+      "text": "The terminal: DQ-391 to DQ-411",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a8-0": {
+      "fill": "blue",
+      "page": "answers8",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-terminal-answers.md by question number. Both are answer sheets; the drawers are drawn at their real heights. WsTerminal, on the Workspace page, is corrected and its geometry is a spec, except for its background command, which isn't planned.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
     }
   },
   "order": [
@@ -1000,7 +1037,9 @@
     "ConnectionsTrust.dc.html",
     "ConnectionsUse.dc.html",
     "CommitPanel.dc.html",
-    "CommitMessages.dc.html"
+    "CommitMessages.dc.html",
+    "TerminalDrawer.dc.html",
+    "TerminalMessages.dc.html"
   ],
   "pages": [
     {
@@ -1046,6 +1085,10 @@
     {
       "id": "answers7",
       "name": "Answers 2026-12-27: commit and pull requests"
+    },
+    {
+      "id": "answers8",
+      "name": "Answers 2026-12-27: terminal"
     }
   ],
   "title": "Saffron: agent workbench"

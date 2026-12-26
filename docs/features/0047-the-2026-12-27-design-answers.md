@@ -9,6 +9,7 @@
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
 
 ## For every round
 
@@ -31,12 +32,20 @@
 
 ## Round B: committing, pushing and pull requests
 
-- **B-1.** First the workflow strip at 46 and `WsDone` as corrected, since its reference has changed; then the other changes of the delta.
+- **B-1.** First the files in [`docs/design/queued/round-b`](../design/queued/README.md) go to their place, with the workflow strip at 46 and `WsDone` as corrected, since its reference has changed; then the other changes of the delta.
 - **B-2.** The words under "Words that need a second look" wait for infosec (AC-5).
 - **B-3.** Commit without hooks and Push without hooks (item 2, issue #72) amend the one answer on hooks per project (ADR 0075), so they wait for the owner. Nothing else depends on them.
 - **B-4.** Nothing here changes when Commit, Push or a pull request is offered, what a review has to cover, or what is refused.
 - **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
 - **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
+
+## Round C: the terminal
+
+- **C-1.** First the files in [`docs/design/queued/round-c`](../design/queued/README.md) go to their place, with `term-danger` taken out of the generator's derived roles. Its colours don't change.
+- **C-2.** The ten changes of the delta, in its order. `npm run dev`, "1 running" and Stop in `WsTerminal` are left out of the comparison (ADR 0085, point 9).
+- **C-3.** Infosec looks at the keys that no longer reach the shell (DQ-399, DQ-400) and at reasons drawn as points (DQ-405) before they are built. A full-screen program still gets the scroll keys.
+- **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
+- **C-5.** No key, selection, clipboard text or shell output is logged.
 
 ## Privacy screening
 

@@ -1,0 +1,531 @@
+{
+ "frame": "TerminalDrawer.dc.html",
+ "title": "The terminal drawer",
+ "viewport": {
+  "w": 1440,
+  "h": 2060
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "The terminal drawerAnswers DQ-391 to DQ-393, DQ-",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "The terminal drawer",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-391 · DQ-397 · DQ-398 · DQ-399 · DQ-402 · DQ-",
+   "x": 48,
+   "y": 129,
+   "w": 1344,
+   "h": 1414
+  },
+  {
+   "tag": "h2",
+   "label": "The drawer",
+   "x": 394.5,
+   "y": 129,
+   "w": 74.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Shell 1",
+   "x": 82,
+   "y": 232.5,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 1",
+   "x": 150.5,
+   "y": 236.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "div",
+   "label": "npm test -- providers",
+   "x": 176.5,
+   "y": 232.5,
+   "w": 205,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 385.5,
+   "y": 232.5,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 1216.5,
+   "y": 232.5,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1266,
+   "y": 232.5,
+   "w": 72.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 1342,
+   "y": 236.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "pre",
+   "label": "provider-interface feat/provider-interface>",
+   "x": 70,
+   "y": 285.5,
+   "w": 649.5,
+   "h": 144
+  },
+  {
+   "tag": "button",
+   "label": "Run again in my shell",
+   "x": 1219.5,
+   "y": 269.5,
+   "w": 134.5,
+   "h": 23.5
+  },
+  {
+   "tag": "pre",
+   "label": "$ npm test -- providers FAIL test/providers/cont",
+   "x": 720.5,
+   "y": 293,
+   "w": 649.5,
+   "h": 103
+  },
+  {
+   "tag": "button",
+   "label": "Send selection to thread",
+   "x": 736.5,
+   "y": 400.5,
+   "w": 161,
+   "h": 23.5
+  },
+  {
+   "tag": "div",
+   "label": "Shell 1",
+   "x": 82,
+   "y": 581,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 1",
+   "x": 150.5,
+   "y": 585,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "div",
+   "label": "Shell 2",
+   "x": 176.5,
+   "y": 581,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 2",
+   "x": 245,
+   "y": 585,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "div",
+   "label": "npm test -- providers",
+   "x": 271,
+   "y": 581,
+   "w": 205,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 480,
+   "y": 581,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 553.5,
+   "y": 581,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 603,
+   "y": 581,
+   "w": 72.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 679,
+   "y": 585,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "pre",
+   "label": "provider-interface feat/provider-interface> git ",
+   "x": 70,
+   "y": 633.5,
+   "w": 637,
+   "h": 144
+  },
+  {
+   "tag": "div",
+   "label": "Shell 1",
+   "x": 745,
+   "y": 581,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 1",
+   "x": 813.5,
+   "y": 585,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 839.5,
+   "y": 581,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 1216.5,
+   "y": 581,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1266,
+   "y": 581,
+   "w": 72.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 1342,
+   "y": 585,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "pre",
+   "label": "test/providers/contract.models.test.ts test/prov",
+   "x": 733,
+   "y": 633.5,
+   "w": 637,
+   "h": 144
+  },
+  {
+   "tag": "button",
+   "label": "Jump to the end",
+   "x": 1219,
+   "y": 742.5,
+   "w": 133,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 82,
+   "y": 925,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 553.5,
+   "y": 925,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 603,
+   "y": 925,
+   "w": 72.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 679,
+   "y": 929,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Open a shell",
+   "x": 343,
+   "y": 1039.5,
+   "w": 91.5,
+   "h": 29.5
+  },
+  {
+   "tag": "div",
+   "label": "Shell 1",
+   "x": 745,
+   "y": 925,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 1",
+   "x": 813.5,
+   "y": 929,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 839.5,
+   "y": 925,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 1216.5,
+   "y": 925,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Maximise",
+   "x": 1266,
+   "y": 925,
+   "w": 72.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 1342,
+   "y": 929,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "pre",
+   "label": "Already up to date. provider-interface feat/prov",
+   "x": 733,
+   "y": 978,
+   "w": 637,
+   "h": 52
+  },
+  {
+   "tag": "div",
+   "label": "Shell 1",
+   "x": 82,
+   "y": 1226,
+   "w": 90.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close Shell 1",
+   "x": 150.5,
+   "y": 1230,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 176.5,
+   "y": 1226,
+   "w": 24,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Waiting for you",
+   "x": 1098,
+   "y": 1226,
+   "w": 124.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 1226.5,
+   "y": 1226,
+   "w": 45,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Restore",
+   "x": 1275.5,
+   "y": 1226,
+   "w": 62.5,
+   "h": 24
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 1342,
+   "y": 1230,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "div",
+   "label": "Saffron can't show this shell any more. Close th",
+   "x": 82,
+   "y": 1285,
+   "w": 1276,
+   "h": 30
+  },
+  {
+   "tag": "div",
+   "label": "A thread has at most 8 shells. Close one first.",
+   "x": 82,
+   "y": 1321,
+   "w": 1276,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Close this notice",
+   "x": 1333,
+   "y": 1328.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "pre",
+   "label": "provider-interface feat/provider-interface> less",
+   "x": 70,
+   "y": 1351.5,
+   "w": 1300,
+   "h": 90
+  },
+  {
+   "tag": "section",
+   "label": "DQ-396 · DQ-401Colours on term-bgAt least 4.5 to",
+   "x": 48,
+   "y": 1571,
+   "w": 660,
+   "h": 441
+  },
+  {
+   "tag": "h2",
+   "label": "Colours on term-bg",
+   "x": 157,
+   "y": 1571,
+   "w": 130,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-399 · DQ-400The menu and the keysRight-click,",
+   "x": 732,
+   "y": 1571,
+   "w": 660,
+   "h": 421.5
+  },
+  {
+   "tag": "h2",
+   "label": "The menu and the keys",
+   "x": 841,
+   "y": 1571,
+   "w": 153,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "CopyCtrl Shift CPasteCtrl Shift VSelect allSend ",
+   "x": 753,
+   "y": 1643.5,
+   "w": 290,
+   "h": 148.5
+  },
+  {
+   "tag": "div",
+   "label": "CopyCtrl Shift C",
+   "x": 760,
+   "y": 1650.5,
+   "w": 276,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "PasteCtrl Shift V",
+   "x": 760,
+   "y": 1681.5,
+   "w": 276,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "Select all",
+   "x": 760,
+   "y": 1712.5,
+   "w": 276,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "Send selection to thread",
+   "x": 760,
+   "y": 1754,
+   "w": 276,
+   "h": 31
+  }
+ ]
+}
