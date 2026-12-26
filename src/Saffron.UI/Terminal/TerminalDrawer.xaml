@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The terminal drawer (docs/design/WsTerminal.dc.html, the right-hand frame; feature 0044): under the thread and its composer. The splitter is its 1 px
+     top border; the bar has the commands' tabs, Maximise and Close; the shown command says who ran it, then its text, one row a line, then with lines
+     selected "Send selection to thread"; the foot has the thread's place. The shell, "+", Split and Run again in my shell are slice 7b's and 7c's: not drawn.
+     Read what is PLACEHOLDER beside it: DQ-391 to DQ-393, DQ-397. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:r="clr-namespace:Saffron.UI.Terminal"
+             x:Class="Saffron.UI.Terminal.TerminalDrawer"
+             x:DataType="r:TerminalViewModel"
+             AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static r:TerminalSentences.Terminal}">
+    <Grid d:DesignId.Id="div:Terminal" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.TermBg}">
+        <BoxView Grid.Row="0" x:Name="TopLine" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
+
+        <Grid Grid.Row="1" Padding="{x:Static d:Metrics+Terminal.BarPadding}" ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Terminal.BarGap}">
+            <ContentView Grid.Column="0" x:Name="TabStop" VerticalOptions="Center" IsVisible="{Binding HasTabs}"
+                         AutomationProperties.IsInAccessibleTree="True">
+                <Grid>
+                    <ScrollView x:Name="TabScroll" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                        <HorizontalStackLayout x:Name="TabRow" Spacing="{x:Static d:Metrics+Terminal.BarGap}" />
+                    </ScrollView>
+                    <!-- As the workflow strip's (DQ-189): a fade at an edge that has more tabs past it. -->
+                    <Border x:Name="LeftFade" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="Start"
+                            InputTransparent="True" IsVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="{DynamicResource Color.TermBg}" Offset="0" />
+                                <GradientStop Color="{DynamicResource Color.TermBgClear}" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border x:Name="RightFade" StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.FadeWidth}" HorizontalOptions="End"
+                            InputTransparent="True" IsVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="{DynamicResource Color.TermBgClear}" Offset="0" />
+                                <GradientStop Color="{DynamicResource Color.TermBg}" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+            </ContentView>
+            <HorizontalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Terminal.BarGap}" VerticalOptions="Center">
+                <!-- AC-3 (PLACEHOLDER, DQ-393): maximised over a card that waits; a press brings the card back. -->
+                <c:ContentButton x:Name="WaitingButton" Variant="Segment" d:DesignId.Id="button:Waiting for you" VerticalOptions="Center"
+                                 SemanticProperties.Description="{x:Static r:TerminalSentences.Waiting}"
+                                 IsVisible="{Binding ShowsWaiting}">
+                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{x:Static r:TerminalSentences.Waiting}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.Warn}" />
+                    </Border>
+                </c:ContentButton>
+                <c:ContentButton x:Name="MaximiseButton" Variant="Segment" d:DesignId.Id="button:Maximise terminal" VerticalOptions="Center"
+                                 SemanticProperties.Description="{Binding MaximiseText}" Command="{Binding ToggleMaximiseCommand}">
+                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding MaximiseText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+                    </Border>
+                </c:ContentButton>
+                <c:ContentButton x:Name="CloseButton" Variant="Segment" d:DesignId.Id="button:Close terminal" VerticalOptions="Center"
+                                 SemanticProperties.Description="{x:Static r:TerminalSentences.CloseDrawer}"
+                                 c:Tooltip.Text="{x:Static r:TerminalSentences.CloseDrawer}" c:Tooltip.KeyShortcuts="{Binding Keys}"
+                                 Command="{Binding CloseCommand}">
+                    <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.ClosePadding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                        </Border.StrokeShape>
+                        <Path c:Icon.Data="{x:Static c:IconPaths.Cross}" c:Icon.Size="{x:Static d:Metrics+Terminal.CloseIcon}"
+                              c:Icon.StrokeWidth="{x:Static d:Metrics+Terminal.CloseStroke}" Stroke="{DynamicResource Color.TextSecondary}" />
+                    </Border>
+                </c:ContentButton>
+            </HorizontalStackLayout>
+        </Grid>
+        <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
+
+        <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Terminal.HeaderPadding}" ColumnDefinitions="*,Auto"
+              ColumnSpacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="{Binding HasTabs}">
+            <Label x:Name="RunByLabel" Style="{StaticResource Text.Eyebrow}" LineBreakMode="TailTruncation"
+                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+            <Label Grid.Column="1" Text="{x:Static r:TerminalSentences.ReadOnly}" Style="{StaticResource Text.Hint}"
+                   TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+        </Grid>
+
+        <!-- AC-4 (PLACEHOLDER, DQ-392). -->
+        <Label Grid.Row="4" Text="{x:Static r:TerminalSentences.Empty}" Style="{StaticResource Text.CaptionWrap}" IsVisible="{Binding IsEmpty}"
+               TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" VerticalOptions="Center" HorizontalTextAlignment="Center" />
+
+        <ContentView Grid.Row="4" x:Name="TextStop" AutomationProperties.IsInAccessibleTree="True" IsVisible="{Binding HasTabs}" d:DesignId.Id="pre:output">
+            <!-- Its upper space is outside what scrolls: a line that is scrolled past would touch "Run by". -->
+            <c:VirtualList x:Name="Lines" ScrollsSideways="True" FinishesClampedScrolls="True" FixedRowHeight="{x:Static d:Metrics+Terminal.LineHeight}"
+                           Margin="{x:Static d:Metrics+Terminal.TextMargin}" BottomInset="{x:Static d:Metrics+Terminal.TextPaddingVertical}" />
+        </ContentView>
+        <!-- AC-11 (its place is a PLACEHOLDER): over the text's last line, at its right. -->
+        <c:ContentButton Grid.Row="4" x:Name="JumpButton" Variant="Raised" d:DesignId.Id="button:Jump to the end" IsVisible="{Binding ShowsJump}"
+                         HorizontalOptions="End" VerticalOptions="End" Margin="{x:Static d:Metrics+Terminal.JumpMargin}"
+                         SemanticProperties.Description="{x:Static r:TerminalSentences.JumpToEnd}">
+            <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
+                </Border.StrokeShape>
+                <Label Text="{x:Static r:TerminalSentences.JumpToEnd}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+            </Border>
+        </c:ContentButton>
+
+        <!-- In a low drawer it is in the foot's row, in place of the branch (PLACEHOLDER): the code-behind says when. -->
+        <HorizontalStackLayout Grid.Row="5" x:Name="SelectionRow" Padding="{x:Static d:Metrics+Terminal.SelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}"
+                               IsVisible="{Binding HasSelection}">
+            <c:ContentButton x:Name="SendButton" Variant="SmallPrimary" d:DesignId.Id="button:Send selection to thread" VerticalOptions="Center"
+                             SemanticProperties.Description="{x:Static r:TerminalSentences.SendSelection}" Command="{Binding SendSelectionCommand}">
+                <Border StrokeThickness="0" BackgroundColor="{DynamicResource Color.Primary}" Padding="{x:Static d:Metrics+Terminal.SendPadding}">
+                    <Border.StrokeShape>
+                        <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                    </Border.StrokeShape>
+                    <Label Text="{x:Static r:TerminalSentences.SendSelection}" Style="{StaticResource Text.CaptionSemibold}" TextColor="{DynamicResource Color.PrimaryFg}" />
+                </Border>
+            </c:ContentButton>
+            <Label Text="{Binding SelectionText}" d:DesignId.Id="span:lines-selected" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+        </HorizontalStackLayout>
+
+        <BoxView Grid.Row="6" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
+        <Grid Grid.Row="7" Padding="{x:Static d:Metrics+Terminal.FootPadding}">
+            <Label x:Name="FootLabel" Text="{Binding Foot}" d:DesignId.Id="span:terminal-foot" Style="{StaticResource Text.Mono11}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TextSecondary}" />
+        </Grid>
+
+        <!-- DQ-9: 6 px to take hold of, over the top border; 2 px of accent while it is held. -->
+        <ContentView Grid.Row="0" Grid.RowSpan="8" x:Name="Splitter" d:DesignId.Id="separator:Terminal height" VerticalOptions="Start"
+                     HeightRequest="{x:Static d:Metrics+Terminal.SplitterHeight}"
+                     AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static r:TerminalSentences.Splitter}">
+            <BoxView x:Name="SplitterHeld" HeightRequest="{x:Static d:Metrics+Terminal.SplitterHeld}" VerticalOptions="Start"
+                     Color="{DynamicResource Color.Accent}" InputTransparent="True" Opacity="0" />
+        </ContentView>
+    </Grid>
+</ContentView>

@@ -120,7 +120,7 @@ public sealed class CommandOutputRowTests : IDisposable
         _harness.Ui.Run(() => { row.ToggleCommand.Execute(null); return 0; });
         await _harness.Ui.Until(() => row.OutputRows.Count == 2);
 
-        row.OutputRows[1].ShouldBe(new OutputLine("Output cut at 4 MiB.", IsNote: true));
+        row.OutputRows[1].ShouldBe(new OutputLine("The rest of the output wasn't kept.", IsNote: true));
     }
 
     [Fact]

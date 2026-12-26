@@ -11,11 +11,15 @@ public sealed partial class ComposerView : ContentView
     /// <summary>The first-run card sits 10 px over the composer; the stack's own gap is 8 (FirstRun.dc.html).</summary>
     public static readonly Thickness FirstRunCardMargin = new(0, 0, 0, Metrics.NewThreadStates.CardToComposer - Metrics.Composer.NewThreadOuterGap);
 
+    /// <summary>Each attachment chip has its gap after and under it as padding (GTK's FlexLayout counts an item's margin twice), so the last ones' is taken back.</summary>
+    public static readonly Thickness AttachedMargin = new(0, 0, -Metrics.Terminal.ChipGap, -Metrics.Terminal.ChipGap);
+
     private const uint SpinTurnMilliseconds = 800;
     private const string SpinAnimation = "spin";
     private const double FullTurn = 360;
 
     private ComposerViewModel? _composer;
+    private int _attachedShown;
 
     private const string NewThreadInputId = "textarea:#nt-task";
     private const string ReplyInputId = "input:#dr-msg";
@@ -23,7 +27,44 @@ public sealed partial class ComposerView : ContentView
     public ComposerView()
     {
         InitializeComponent();
+        BindableLayout.SetItemTemplate(Attached, new DataTemplate(() => new ContentView
+        {
+            Padding = new Thickness(0, 0, Metrics.Terminal.ChipGap, Metrics.Terminal.ChipGap),
+            Content = new Terminal.AttachmentChipView(() => _composer?.AttachmentsGuard?.AcceptsPointerPress() != false, () => Dispatcher.Dispatch(() => FocusInput())),
+        }));
+        Attached.SizeChanged += (_, _) => FitAttached();
+
+        // A chip that goes may leave the layout as high as before: the scroll view stretches it to its own height.
+        Attached.ChildRemoved += (_, _) => FitAttached();
     }
+
+    // A scroll view on GTK asks for more height than its content, and never stops at a most: both are said here, from the chips as they are drawn.
+    private void FitAttached()
+    {
+        // Measured, not read: a chip's own frame comes some turns after its layout's.
+        double line = Attached.Children.OfType<IView>().Select(chip => chip.Measure(double.PositiveInfinity, double.PositiveInfinity).Height).DefaultIfEmpty(0).Max();
+
+        // Asked, not read, too: the layout is never lower than the scroll view, so its own height would keep the box too high once it was.
+        double all = Attached.Width > 0 ? ((IView)Attached).Measure(Attached.Width, double.PositiveInfinity).Height : 0;
+        double height = AttachedHeight(all, line);
+        if (height > 0 && Math.Abs(AttachedScroll.HeightRequest - height) > 0.5)
+        {
+            AttachedScroll.HeightRequest = height;
+        }
+
+        // The one just attached is the last: it is brought into view.
+        int count = Attached.Children.Count;
+        if (count > _attachedShown && all > height)
+        {
+            Dispatcher.Dispatch(() => _ = AttachedScroll.ScrollToAsync(0, all - height, animated: false));
+        }
+
+        _attachedShown = count;
+    }
+
+    /// <summary>How high the chips are drawn: all of them, up to two lines and a half, whose half says that there are more.</summary>
+    /// <param name="line">The height of a line of them, its gap included.</param>
+    public static double AttachedHeight(double all, double line) => Math.Min(all, line * Metrics.Terminal.ChipLines);
 
     /// <summary>
     /// A key pressed in a composer's input, offered by the platform before the input types it. Returns true

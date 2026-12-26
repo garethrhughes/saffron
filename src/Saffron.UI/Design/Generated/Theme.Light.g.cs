@@ -81,6 +81,7 @@ public sealed class ThemeLight : ResourceDictionary
         this["Color.SurfaceAltClear"] = SaffronPalette.Light.SurfaceAltClear;
         this["Color.RaisedHover"] = SaffronPalette.Light.RaisedHover;
         this["Color.RaisedPress"] = SaffronPalette.Light.RaisedPress;
+        this["Color.TermDanger"] = SaffronPalette.Light.TermDanger;
         this["Color.TopBarFieldBorder"] = SaffronPalette.Light.TopBarFieldBorder;
         this["Color.TopBarFieldFill"] = SaffronPalette.Light.TopBarFieldFill;
         this["Color.TopBarPillFill"] = SaffronPalette.Light.TopBarPillFill;

@@ -15,13 +15,16 @@ namespace Saffron.Core.Threads;
 /// </summary>
 internal sealed partial class ThreadEngine
 {
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken) =>
+        AnswerRoundsAsync(thread, requestSeq, answer, new UserWords(note, []), cancellationToken);
+
+    private Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, UserWords note, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ThreadEntry? entry = catalog.Find(thread);
 
         // Issue #36: only One more round takes a note.
-        string? message = answer == RoundsAnswer.OneMoreRound && !string.IsNullOrWhiteSpace(note) ? note : null;
+        UserWords? message = answer == RoundsAnswer.OneMoreRound && !note.IsEmpty ? note : null;
         return entry is null
             ? Task.FromResult(SendBlock.ThreadBusy)
             : Task.Run(() => ResumeRoundsAsync(entry, answer, RoundsCaller.Answer, requestSeq, message, origin: null, cancellationToken), cancellationToken);
@@ -85,7 +88,7 @@ internal sealed partial class ThreadEngine
     /// <param name="waiting">For a Retry: the messages that go with the round, which are in the thread already.</param>
     /// <param name="card">For a Retry: the failure it read, which must still be the thread's.</param>
     private async Task<SendBlock> ResumeRoundsAsync(
-        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, string? message, string? origin, CancellationToken cancellationToken,
+        ThreadEntry entry, RoundsAnswer answer, RoundsCaller caller, long? requestSeq, UserWords? message, string? origin, CancellationToken cancellationToken,
         IReadOnlyList<WaitingWords>? waiting = null, FailureCard? card = null)
     {
         // Stop runs nothing, so the provider is not checked for it.
@@ -132,7 +135,7 @@ internal sealed partial class ThreadEngine
                 List<WriteOp> ops = [];
                 if (caller == RoundsCaller.Answer)
                 {
-                    DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: message?.Length ?? 0, Note: null, WorkflowDecisions.RoundsExhausted);
+                    DecisionPayload decision = new(CallId: null, requestSeq, RoundsWord(answer), Permissions.PermissionBy.User, Rule: null, Scope: null, NoteChars: message?.Words.Length ?? 0, Note: null, WorkflowDecisions.RoundsExhausted);
                     ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, JsonSerializer.Serialize(decision, EventJson.Default.DecisionPayload), stepExecutionId: null)));
                 }
 
@@ -151,7 +154,7 @@ internal sealed partial class ThreadEngine
                         // ADR 0069, amendment 6: a message that failed here is in the thread already; its round takes its words now.
                         if (!workflow.Notes.Any(note => note.Seq == words.Seq))
                         {
-                            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(words.Seq, words.Text)], false);
+                            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(words.Seq, words.Said.ToSend())], false);
                         }
                     }
 
@@ -237,16 +240,16 @@ internal sealed partial class ThreadEngine
     /// The user's words as a message, which wait as a note for the next agent step to run (issue #36); empty ones are shown and sent
     /// to none. The caller writes the cursor. Under the thread's lock.
     /// </summary>
-    private void SayForNextAgent(ThreadEntry entry, ThreadWorkflow workflow, string message, string? origin, List<WriteOp> ops, List<ThreadItem> shown)
+    private void SayForNextAgent(ThreadEntry entry, ThreadWorkflow workflow, UserWords message, string? origin, List<WriteOp> ops, List<ThreadItem> shown)
     {
         bool retried = origin == MessageOrigins.Retry;
-        MessagePayload words = new(MessageRoles.User, message, Origin: origin, Note: retried ? message : null);
+        MessagePayload words = new(MessageRoles.User, message.Words, Origin: origin, Note: retried ? message.Words : null) { Attachments = message.Kept() };
         StoredEvent said = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(words, EventJson.Default.MessagePayload), stepExecutionId: null);
         ops.Add(new AppendEvent(said));
-        shown.Add(retried ? new UserMessageItem(said.Seq, message, IsRetry: true, said.At) : new UserMessageItem(said.Seq, message));
-        if (!string.IsNullOrWhiteSpace(message))
+        shown.Add(EventProjection.UserItem(said.Seq, message, retried ? said.At : null));
+        if (!message.IsEmpty)
         {
-            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(said.Seq, message)], false);
+            (workflow.Notes, workflow.NotesGiven) = ([.. workflow.Notes, new RoundNote(said.Seq, message.ToSend())], false);
         }
     }
 
@@ -296,8 +299,8 @@ internal sealed partial class ThreadEngine
             : QuestionPlace.Rounds;
     }
 
-    /// <summary>Words of the user's that a turn of the thread was to send. Confidential: never logged.</summary>
-    private sealed record WaitingWords(long Seq, string Text);
+    /// <summary>What the user said that a turn of the thread was to send, by its message's seq.</summary>
+    private sealed record WaitingWords(long Seq, UserWords Said);
 
     /// <summary>What a failed thread's turns were to send since it last got somewhere.</summary>
     /// <param name="Words">
@@ -349,7 +352,8 @@ internal sealed partial class ThreadEngine
                         movedOn |= !neverBegan;
                         givenHad |= (!typed || whole) && !neverBegan;
                         retryStopped |= !typed && stopped;
-                        WaitingWords? said = typed ? new WaitingWords(stored.Seq, message.Text) : string.IsNullOrWhiteSpace(message.Note) ? null : new WaitingWords(stored.Seq, message.Note);
+                        UserWords read = message.Said();
+                        WaitingWords? said = !typed && read.IsEmpty ? null : new WaitingWords(stored.Seq, read);
                         newest ??= typed ? said : null;
                         first = typed ? said : first;
                         if (said is not null && !movedOn && !stopped && !retryStopped)
@@ -421,7 +425,7 @@ internal sealed partial class ThreadEngine
     /// <c>request</c>, and starts nothing: no task begins before the sign-off that stands before it. The note is for the next agent step to run. In one write; one the
     /// store refuses leaves the thread as it was.
     /// </summary>
-    private async Task<SendBlock> AskAgainAsync(ThreadEntry entry, string note, CancellationToken cancellationToken)
+    private async Task<SendBlock> AskAgainAsync(ThreadEntry entry, UserWords note, CancellationToken cancellationToken)
     {
         (long, RequestPayload Request)? last = await LastRoundsRequestAsync(entry.Id, cancellationToken).ConfigureAwait(false);
         ValueTask written;

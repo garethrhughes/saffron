@@ -20,7 +20,9 @@ public sealed class ToolProjectionTests
     [InlineData("other", ToolKind.Other)]
     public void A_call_is_a_running_row_whose_kind_comes_from_its_effect(string effect, ToolKind kind)
     {
-        EventProjection.ToItem(Call(5, effect)).ShouldBe(new ToolCallItem(5, "Write", kind, "notes.md", ToolCallStatus.Running, Tail: null));
+        // Feature 0044: a command's input that holds no command that can be read shows the row's own words.
+        CommandRun? run = kind == ToolKind.Command ? new CommandRun("notes.md", CommandState.NotStarted, ExitCode: null, CommandActor.Agent, ActorName: null) : null;
+        EventProjection.ToItem(Call(5, effect)).ShouldBe(new ToolCallItem(5, "Write", kind, "notes.md", ToolCallStatus.Running, Tail: null) { Run = run });
     }
 
     [Fact]
@@ -62,6 +64,46 @@ public sealed class ToolProjectionTests
 
         EventProjection.ToItems([Call(5)], [result]).ShouldHaveSingleItem().ShouldBeOfType<ToolCallItem>().Decision.ShouldBe(decision);
     }
+
+    [Theory]
+    [InlineData("succeeded", "\"exit_code\":0", CommandState.Exited, 0)]
+    [InlineData("succeeded", null, CommandState.Exited, 0)]
+    [InlineData("failed", "\"exit_code\":2", CommandState.Exited, 2)]
+    [InlineData("failed", null, CommandState.Unknown, null)]
+    [InlineData("denied", null, CommandState.NotStarted, null)]
+    [InlineData("refused", null, CommandState.NotStarted, null)]
+    [InlineData("interrupted", null, CommandState.NotStarted, null)]
+    [InlineData("interrupted", "\"decision\":\"allowed_once\"", CommandState.Unknown, null)]
+    [InlineData("failed", "\"ended\":\"timed_out\"", CommandState.TimedOut, null)]
+    [InlineData("failed", "\"ended\":\"unknown\"", CommandState.Unknown, null)]
+    [InlineData("failed", "\"ended\":\"not_started\"", CommandState.NotStarted, null)]
+    [InlineData("interrupted", "\"ended\":\"stopped\"", CommandState.Stopped, null)]
+    [InlineData("interrupted", "\"ended\":\"exited\",\"exit_code\":1", CommandState.Exited, 1)]
+    [InlineData("succeeded", "\"ended\":\"exited\"", CommandState.Unknown, null)]
+    [InlineData("succeeded", "\"ended\":\"a_later_name\"", CommandState.Unknown, null)]
+    public void A_commands_result_says_how_it_ended_and_an_older_one_only_what_it_can(string outcome, string? more, CommandState state, int? exitCode)
+    {
+        // Feature 0044, AC-8 and AC-17: the first eight are records written before it.
+        StoredEvent result = new(
+            "t", 9, "step", EventKinds.ToolResult, At,
+            $$"""{"call_id":"c5","outcome":"{{outcome}}","output_chars":0,"output":"","output_truncated":false,"omitted_blocks":0{{(more is null ? string.Empty : "," + more)}}}""",
+            RefSeq: 5);
+
+        CommandRun run = EventProjection.ToItems([Call(5, "runs")], [result]).ShouldHaveSingleItem().ShouldBeOfType<ToolCallItem>().Run.ShouldNotBeNull();
+        (run.State, run.ExitCode).ShouldBe((state, exitCode));
+    }
+
+    [Theory]
+    [InlineData("""{"command":"echo a\nb"}""", "echo a\nb")]
+    [InlineData("""{"command":"echo \u202e"}""", "echo \\u{202E}")]
+    [InlineData("""{"command":7}""", "the target")]
+    [InlineData("""{"command":"cut o""", "the target")]
+    [InlineData("""{"command":"\ud800"}""", "the target")]
+    [InlineData("[]", "the target")]
+    [InlineData("", "the target")]
+    [InlineData(null, "the target")]
+    public void A_commands_text_is_its_inputs_or_the_rows_own_when_that_cannot_be_read(string? input, string text) =>
+        CommandRuns.Asked(input, "the target", CommandActor.Assistant, actorName: null).Text.ShouldBe(text);
 
     [Fact]
     public void A_retry_message_is_marked_as_one_with_its_time()

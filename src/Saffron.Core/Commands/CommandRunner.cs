@@ -43,6 +43,15 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
     public RegistryTally? Registry { get; init; }
 }
 
+/// <summary>What follows one command while it runs (feature 0044).</summary>
+/// <param name="Output">Where its output is kept: the caller's, so that it still has what a stopped command had printed.</param>
+/// <param name="Live">Given the output as it arrives.</param>
+/// <param name="Began">
+/// Called once, when the command has its folder's turn and Saffron's shell runs in the sandbox, before <paramref name="Live"/> is given anything. Never for
+/// a command that was refused, or stopped while it waited.
+/// </param>
+public sealed record CommandWatch(CommandOutput Output, Action<string>? Live, Action? Began);
+
 /// <summary>
 /// Runs agent commands in the platform's <see cref="ICommandSandbox"/> (proposal 0002, sections 2 and 4; feature 0006,
 /// section 3). The command is bash's, run as <c>bash -c</c>: it starts in the thread's remembered folder (or the working
@@ -505,8 +514,13 @@ public sealed partial class CommandRunner
     /// Runs <paramref name="command"/> in the sandbox, starting in <paramref name="startDirectory"/> (or the working folder
     /// when that is gone). <paramref name="live"/> is given the output as it arrives. Cancelling kills the sandbox and throws.
     /// </summary>
-    public async Task<CommandResult> RunAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
+    public Task<CommandResult> RunAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken) =>
+        RunWatchedAsync(policy, command, startDirectory, timeout, new CommandWatch(new CommandOutput(), live, Began: null), cancellationToken);
+
+    /// <summary>As <see cref="RunAsync"/>, followed by <paramref name="watch"/>.</summary>
+    public async Task<CommandResult> RunWatchedAsync(SandboxPolicy policy, string command, string startDirectory, TimeSpan timeout, CommandWatch watch, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(watch);
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(startDirectory);
@@ -539,7 +553,7 @@ public sealed partial class CommandRunner
             start = fallback;
         }
         long started = Stopwatch.GetTimestamp();
-        CommandOutput output = new();
+        CommandOutput output = watch.Output;
 
         // Feature 0025, AC-2 and AC-5: the run's own proxy, closed with every tunnel when the run ends or is cancelled.
         (policy, RegistryProxy? proxy) = WithRegistry(policy, isSelfTest: false);
@@ -555,9 +569,9 @@ public sealed partial class CommandRunner
                 chunk =>
                 {
                     output.Append(chunk);
-                    live?.Invoke(chunk);
+                    watch.Live?.Invoke(chunk);
                 },
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, watch.Began).ConfigureAwait(false);
             byItself = failure is null && exit is not null && control.Status is not null;
         }
         finally
@@ -708,7 +722,7 @@ public sealed partial class CommandRunner
     /// command's. That of any start after it is, so starting again is bounded by it, and a stop or its end makes no other start.
     /// </summary>
     private async Task<(string Output, ControlText Control, int? Exit, string? Failure, RefusalDetail? Detail)> StartAndReadAsync(
-        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken)
+        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, TimeSpan timeout, Action<string>? live, CancellationToken cancellationToken, Action? began = null)
     {
         using CancellationTokenSource clock = new(Timeout.InfiniteTimeSpan, Time);
         using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, clock.Token);
@@ -716,7 +730,7 @@ public sealed partial class CommandRunner
         for (int start = 1; ; start++)
         {
             (string output, ControlText control, int? exit, string? failure, RefusalDetail? detail, string? stoppedAt) =
-                await StartedOnceAsync(sandbox, policy, arguments, live, limit, start == 1 ? () => clock.CancelAfter(timeout) : null, cancellationToken).ConfigureAwait(false);
+                await StartedOnceAsync(sandbox, policy, arguments, live, limit, start == 1 ? () => clock.CancelAfter(timeout) : null, began, cancellationToken).ConfigureAwait(false);
             if (stoppedAt is null || string.Equals(stoppedAt, before, StringComparison.Ordinal))
             {
                 return (output, control, exit, failure, detail);
@@ -735,7 +749,7 @@ public sealed partial class CommandRunner
     /// <summary>Starts the shell, reads both streams to their end, and waits; on the timeout or a cancel the sandbox is killed.</summary>
     /// <returns>The output (when no <paramref name="live"/> reader took it), the control text, the exit code (null on a timeout) a sandbox failure, what only the user is told of it, and the closed host socket it stopped at before the program ran.</returns>
     private static async Task<(string Output, ControlText Control, int? Exit, string? Failure, RefusalDetail? Detail, string? StoppedAt)> StartedOnceAsync(
-        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, Action? started, CancellationToken cancellationToken)
+        ICommandSandbox sandbox, SandboxPolicy policy, IReadOnlyList<string> arguments, Action<string>? live, CancellationTokenSource limit, Action? started, Action? began, CancellationToken cancellationToken)
     {
         ISandboxProcess process;
         try
@@ -759,13 +773,33 @@ public sealed partial class CommandRunner
         {
             StringBuilder collected = new();
             bool said = false;
+            Lock beginning = new();
+
+            // Its first line on the control stream, or any output: the two streams are read side by side.
+            void Began()
+            {
+                lock (beginning)
+                {
+                    began?.Invoke();
+                    began = null;
+                }
+            }
+
             Task reading = ReadTextAsync(process.Output, chunk =>
             {
                 said = true;
+                Began();
                 (live ?? (text => collected.Append(text)))(chunk);
             });
             ControlText controlText = new() { HidesReflogs = process.HidesReflogs };
-            Task control = ReadTextAsync(process.Control, controlText.Append);
+            Task control = ReadTextAsync(process.Control, chunk =>
+            {
+                controlText.Append(chunk);
+                if (controlText.Started)
+                {
+                    Began();
+                }
+            });
             int? exit;
             try
             {

@@ -220,13 +220,13 @@
    "label": "thread-title",
    "x": 324,
    "y": 60.45,
-   "w": 286,
+   "w": 235,
    "h": 22
   },
   {
    "tag": "span",
    "label": "thread-activity",
-   "x": 699,
+   "x": 648,
    "y": 62.8,
    "w": 43,
    "h": 17
@@ -234,9 +234,17 @@
   {
    "tag": "button",
    "label": "Changes",
-   "x": 822,
+   "x": 736,
    "y": 56.075,
    "w": 76,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 824,
+   "y": 56.075,
+   "w": 74,
    "h": 30
   },
   {

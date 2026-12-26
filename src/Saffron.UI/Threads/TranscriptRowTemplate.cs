@@ -82,6 +82,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         private const double RestFraction = 1 - Metrics.Transcript.BubbleMaxWidthFraction;
 
         private readonly SelectableLabel _text = Text(TextStyles.Bubble, "Color.TitleInk");
+        private readonly Terminal.SentAttachmentsView _attached = new();
 
         public UserRowView()
         {
@@ -91,7 +92,7 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
                 StrokeShape = new RoundRectangle { CornerRadius = Metrics.Transcript.BubbleRadius },
                 Padding = Metrics.Transcript.BubblePadding,
                 HorizontalOptions = LayoutOptions.End,
-                Content = _text,
+                Content = new VerticalStackLayout { Spacing = Metrics.Terminal.ChipGap, Children = { _text, _attached } },
             };
             bubble.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
             bubble.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceAlt");
@@ -111,7 +112,10 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
         protected override void OnBindingContextChanged()
         {
             base.OnBindingContextChanged();
-            _text.Text = (BindingContext as UserMessageRow)?.Text ?? string.Empty;
+            UserMessageRow? row = BindingContext as UserMessageRow;
+            _text.Text = row?.Text ?? string.Empty;
+            _text.IsVisible = row?.HasText != false;
+            _attached.Show(row?.Attachments);
         }
     }
 

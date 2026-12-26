@@ -146,15 +146,19 @@ internal sealed partial class ThreadEngine
         OutputTail tail = new(OutputTail.RunStepCharacters);
         long started = time.GetTimestamp();
         CommandResult result;
-        using (LiveOutput live = LiveOutputFor(entry, callId))
+        RunningCommand running = BeginCommand(entry, turn, callId);
+        using (LiveOutput live = LiveOutputFor(entry, callId, running))
         {
-            result = await commands.RunAsync(
+            result = await commands.RunWatchedAsync(
                 policy!, command, policy!.WorkingDirectory, RunStepTimeout,
-                chunk =>
-                {
-                    tail.Append(chunk);
-                    live.Append(chunk);
-                },
+                new CommandWatch(
+                    running.Output,
+                    chunk =>
+                    {
+                        tail.Append(chunk);
+                        live.Append(chunk);
+                    },
+                    () => CommandBegan(entry, callId, running)),
                 turn.Token).ConfigureAwait(false);
         }
         TimeSpan took = time.GetElapsedTime(started);
@@ -216,7 +220,7 @@ internal sealed partial class ThreadEngine
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
-            writer.WriteString("command", command);
+            writer.WriteString(CommandRuns.CommandField, command);
             writer.WriteEndObject();
         }
 

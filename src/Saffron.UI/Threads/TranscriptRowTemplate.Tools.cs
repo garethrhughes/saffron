@@ -35,6 +35,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>The design id of a command row's line naming the hosts its proxy refused (feature 0025, AC-10).</summary>
     public const string ToolRefusedId = "span:tool-refused";
 
+    /// <summary>The design id of a command row's "open in terminal" (feature 0044, AC-7).</summary>
+    public const string OpenInTerminalId = "button:open in terminal";
+
     private static Label ToolText(string colourRole, LineBreakMode lineBreak, string style = TextStyles.ToolRow)
     {
         Label label = new() { LineBreakMode = lineBreak, VerticalOptions = LayoutOptions.Center };
@@ -59,6 +62,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Grid _body;
         private readonly Grid _lines;
         private readonly ContentButton? _button;
+        private ContentButton? _terminal;
+        private readonly Label _terminalText = ToolText("Color.TextSecondary", LineBreakMode.NoWrap, TextStyles.ToolStatus);
         private readonly Border _outputBox;
         private readonly VirtualList _output = new()
         {
@@ -290,7 +295,7 @@ public sealed partial class TranscriptRowTemplate
             switch (args.PropertyName)
             {
                 case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network)
-                    or nameof(ToolCallRow.Registries):
+                    or nameof(ToolCallRow.Registries) or nameof(ToolCallRow.OffersTerminal):
                     ShowStatus(_row);
                     ShowOutput(_row);
                     ShowPosition(_row);
@@ -312,7 +317,8 @@ public sealed partial class TranscriptRowTemplate
         {
             // Feature 0022, AC-7: the column is as wide as the word, set each time the word changes, so the target gives way
             // and the word is never cut, whether the row's status changed in place or a recycled view was given this row.
-            _lines.ColumnDefinitions[2].Width = row.StatusWidth;
+            _lines.ColumnDefinitions[2].Width = row.StatusWidth + row.TerminalWidth;
+            ShowTerminal(row);
             _targetCell.ColumnDefinitions[1].Width = row.NetworkWidth;
             _network.IsVisible = row.Network;
             _status.Text = row.StatusText;
@@ -357,6 +363,36 @@ public sealed partial class TranscriptRowTemplate
                 SemanticProperties.SetDescription(_button, row.AccessibleName);
                 _button.IsEnabled = row.CanOpen;
             }
+        }
+
+        // Feature 0044, AC-7 (WsTerminal): over the end of the command's own button, whose status column leaves it the room. Made for the first command that has it.
+        private void ShowTerminal(ToolCallRow row)
+        {
+            if (_terminal is null)
+            {
+                if (_button is null || !row.OffersTerminal)
+                {
+                    return;
+                }
+
+                _terminalText.Text = ToolCallRow.TerminalText;
+                _terminal = new ContentButton
+                {
+                    Variant = ButtonVariant.CommandRow,
+                    HorizontalOptions = LayoutOptions.End,
+                    VerticalOptions = LayoutOptions.Start,
+                    HeightRequest = Metrics.ToolBox.LineHeight,
+                    Content = _terminalText,
+                };
+                DesignId.SetId(_terminal, OpenInTerminalId);
+                _body.Add(_terminal, 0, 0);
+            }
+
+            _terminal.Command = row.OpenInTerminalCommand;
+            _terminal.IsVisible = row.OffersTerminal;
+            _terminal.WidthRequest = row.TerminalWidth;
+            _terminalText.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
+            SemanticProperties.SetDescription(_terminal, row.TerminalName);
         }
 
         /// <summary>The opened output (feature 0022, AC-3): shown while the row is open, its end kept in view while it runs.</summary>
@@ -420,6 +456,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _time = new();
         private readonly Label _note = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
 
+        private readonly Terminal.SentAttachmentsView _attached = new() { Margin = new Thickness(Metrics.RetriedRow.NoteIndent, 0, 0, 0) };
+
         public RetriedRowView()
         {
             _note.SetDynamicResource(StyleProperty, TextStyles.BodyWrap);
@@ -428,7 +466,7 @@ public sealed partial class TranscriptRowTemplate
                 TranscriptIcon(IconPaths.Retry, Metrics.RetriedRow.IconSize, Metrics.RetriedRow.IconStroke, "Color.TextSecondary"), [_label], _time, RetriedRuleId);
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note } };
+            Content = new VerticalStackLayout { Spacing = Metrics.RetriedRow.NoteGap, Children = { line, _note, _attached } };
         }
 
         protected override void OnBindingContextChanged()
@@ -439,6 +477,7 @@ public sealed partial class TranscriptRowTemplate
             _time.Text = row?.Time ?? string.Empty;
             _note.Text = row?.Note ?? string.Empty;
             _note.IsVisible = row?.HasNote == true;
+            _attached.Show(row?.Attachments);
             SemanticProperties.SetDescription(this, row?.AccessibleName);
         }
     }

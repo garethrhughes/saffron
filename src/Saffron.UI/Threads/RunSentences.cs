@@ -699,7 +699,7 @@ public static class RunSentences
     public const string NoOutputKept = "No output kept.";
 
     /// <summary>The line that ends an opened output the record cut (feature 0022, AC-3).</summary>
-    public const string OutputCut = "Output cut at 4 MiB.";
+    public const string OutputCut = "The rest of the output wasn't kept.";
 
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched

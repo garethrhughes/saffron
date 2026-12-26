@@ -112,6 +112,7 @@ public sealed class Harness : IDisposable
             PullRequests = World.PullRequests,
             Clipboard = new CopiedText(Copied),
             LinkOpener = Links,
+            WindowSizes = World.WindowSizes,
         };
     }
 

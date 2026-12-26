@@ -546,6 +546,20 @@ public sealed class StagesProjectionTests
         view.Sections[0].Rows.Select(row => (row.Name, row.Number)).ShouldBe([("architect", (int?)1), ("developer", 2)]);
     }
 
+    /// <summary>Feature 0044: a step's calls here don't know who ran a command, nor a long one's text, so they give no run at all.</summary>
+    [Fact]
+    public void A_steps_command_gives_no_half_filled_run()
+    {
+        Log log = FinishedBuildWithReview();
+        StoredEvent call = new(
+            log.Events[0].ThreadId, log.Events[^1].Seq + 1, "e3", EventKinds.ToolCall, log.Events[^1].At,
+            """{"call_id":"c1","tool":"Bash","effect":"runs","target":"ls","verdict":"allowed","input_chars":16,"input":"{\"command\":\"ls\"}","input_truncated":false}""");
+
+        ToolCallItem item = StageDetails.Build([.. log.Events, call], Parse(BuildWithReview), "e3")!.ToolCalls.ShouldHaveSingleItem();
+
+        (item.Kind, item.Target, item.Run).ShouldBe((ToolKind.Command, "ls", null));
+    }
+
     [Fact]
     public void What_happened_next_names_the_condition_as_written_its_result_and_the_round_that_began()
     {

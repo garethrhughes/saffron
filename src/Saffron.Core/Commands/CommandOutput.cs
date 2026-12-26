@@ -6,7 +6,7 @@ namespace Saffron.Core.Commands;
 /// <summary>
 /// A command's output as it arrives (proposal 0002, section 2): what is kept for the thread's record, up to
 /// <see cref="KeptCharacters"/>, and what the model is sent, the whole text with its middle cut once it passes
-/// <see cref="ModelCharacters"/>. Not thread-safe: one reader appends.
+/// <see cref="ModelCharacters"/>. One reader appends, and it can be read meanwhile: a stopped command's record is what it had printed (feature 0044).
 /// </summary>
 public sealed class CommandOutput
 {
@@ -21,6 +21,7 @@ public sealed class CommandOutput
 
     private const int Half = ModelCharacters / 2;
 
+    private readonly Lock _gate = new();
     private readonly StringBuilder _kept = new();
     private readonly char[] _tail = new char[Half];
     private long _total;
@@ -29,41 +30,59 @@ public sealed class CommandOutput
     private int _tailCount;
 
     /// <summary>Every character that arrived, kept or not.</summary>
-    public long TotalCharacters => _total;
+    public long TotalCharacters
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _total;
+            }
+        }
+    }
 
     /// <summary>More arrived than <see cref="KeptCharacters"/>: the record holds the start only.</summary>
-    public bool Truncated => _total > KeptCharacters;
+    public bool Truncated => TotalCharacters > KeptCharacters;
 
     public void Append(ReadOnlySpan<char> text)
     {
-        foreach (char c in text)
+        lock (_gate)
         {
-            if (c == '\n')
+            foreach (char c in text)
             {
-                _lines++;
-            }
+                if (c == '\n')
+                {
+                    _lines++;
+                }
 
-            if (_kept.Length < KeptCharacters)
-            {
-                _kept.Append(c);
-            }
+                if (_kept.Length < KeptCharacters)
+                {
+                    _kept.Append(c);
+                }
 
-            _tail[(_tailStart + _tailCount) % Half] = c;
-            if (_tailCount < Half)
-            {
-                _tailCount++;
-            }
-            else
-            {
-                _tailStart = (_tailStart + 1) % Half;
-            }
+                _tail[(_tailStart + _tailCount) % Half] = c;
+                if (_tailCount < Half)
+                {
+                    _tailCount++;
+                }
+                else
+                {
+                    _tailStart = (_tailStart + 1) % Half;
+                }
 
-            _total++;
+                _total++;
+            }
         }
     }
 
     /// <summary>What the thread keeps: the output up to <see cref="KeptCharacters"/>.</summary>
-    public string Kept() => _kept.ToString();
+    public string Kept()
+    {
+        lock (_gate)
+        {
+            return _kept.ToString();
+        }
+    }
 
     /// <summary>
     /// What the model is sent: the whole output when it fits in <see cref="ModelCharacters"/>, else its first and last
@@ -72,20 +91,23 @@ public sealed class CommandOutput
     /// </summary>
     public string ForModel()
     {
-        if (_total <= ModelCharacters)
+        lock (_gate)
         {
-            return _kept.ToString().TrimEnd('\n');
-        }
+            if (_total <= ModelCharacters)
+            {
+                return _kept.ToString().TrimEnd('\n');
+            }
 
-        string head = _kept.ToString(0, Half);
-        StringBuilder tail = new(Half);
-        for (int index = 0; index < _tailCount; index++)
-        {
-            tail.Append(_tail[(_tailStart + index) % Half]);
-        }
+            string head = _kept.ToString(0, Half);
+            StringBuilder tail = new(Half);
+            for (int index = 0; index < _tailCount; index++)
+            {
+                tail.Append(_tail[(_tailStart + index) % Half]);
+            }
 
-        long cutLines = Math.Max(0, _lines - Count(head) - Count(tail.ToString()));
-        return head + string.Create(CultureInfo.InvariantCulture, $"\n... [{cutLines} lines cut] ...\n") + tail.ToString().TrimEnd('\n');
+            long cutLines = Math.Max(0, _lines - Count(head) - Count(tail.ToString()));
+            return head + string.Create(CultureInfo.InvariantCulture, $"\n... [{cutLines} lines cut] ...\n") + tail.ToString().TrimEnd('\n');
+        }
     }
 
     private static long Count(string text) => text.AsSpan().Count('\n');

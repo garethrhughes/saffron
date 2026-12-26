@@ -51,5 +51,14 @@ public sealed class GenericContainerNameTests
     {
         GenericContainersHaveNoAccessibleName.NativeRole("generic").ShouldBe(GenericContainersHaveNoAccessibleName.GenericRole);
         GenericContainersHaveNoAccessibleName.NativeRole("group").ShouldBe(GenericContainersHaveNoAccessibleName.GroupRole);
+        GenericContainersHaveNoAccessibleName.NativeRole("presentation").ShouldBe(LabelsCannotLeaveTheAccessibleTree.PresentationRole);
     }
+
+    /// <summary>Feature 0044: a label the UI takes out of the accessible tree gets the role GTK doesn't present; every other keeps its own.</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(null, false)]
+    public void Only_a_label_taken_out_of_the_accessible_tree_leaves_it(bool? inAccessibleTree, bool leaves) =>
+        LabelsCannotLeaveTheAccessibleTree.Leaves(inAccessibleTree).ShouldBe(leaves);
 }

@@ -462,6 +462,61 @@ public sealed class SettingsAndSessionTests
         return (session, shell, () => created);
     }
 
+    private static WorkspaceDeltaBatch Threads(WorkspaceSelection selection, params string[] ids) => new([new WorkspaceReset(new WorkspaceSnapshot(
+        [.. ids.Select(id => new ThreadRow(new ThreadId(id), id, ThreadState.Done, ThreadStateReason.None))], [], selection, [], null))]);
+
+    /// <summary>
+    /// Feature 0044: what a window keeps of a thread (its drawer, its chips) is that thread's alone, is there when the user is back, and goes with the thread,
+    /// also when it wasn't the open one that was deleted.
+    /// </summary>
+    [Fact]
+    public void What_the_window_keeps_of_a_thread_is_its_own_and_goes_with_it()
+    {
+        using Harness harness = new(new FakeWorld());
+        foreach (string id in new[] { "a", "b" })
+        {
+            harness.World.Threads.AddThread(new ThreadHeader(new ThreadId(id), id, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false), [], new ComposerState(SendBlock.None, []));
+        }
+
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        ThreadSelected a = new(new ThreadId("a"));
+        ThreadSelected b = new(new ThreadId("b"));
+
+        bool Open(WorkspaceDeltaBatch batch)
+        {
+            harness.Ui.Post(() => workspace.Apply(batch));
+            return harness.Ui.Run(() => workspace.OpenThread!.Terminal.IsOpen);
+        }
+
+        Open(Threads(a, "a", "b")).ShouldBeFalse();
+        harness.Ui.Post(() => workspace.OpenThread!.Terminal.Open());
+        Open(Threads(b, "a", "b")).ShouldBeFalse();
+        Open(Threads(a, "a", "b")).ShouldBeTrue();
+        Open(Threads(b, "a", "b"));
+
+        // "a" goes while "b" is open; an id is never used again, so asking for it shows what was kept.
+        Open(Threads(b, "b"));
+        Open(Threads(a, "a", "b")).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_thread_deleted_while_it_is_open_leaves_nothing_of_it()
+    {
+        using Harness harness = new(new FakeWorld());
+        using WorkspaceViewModel workspace = new(harness.World.Workspace, harness.Services, harness.Folders);
+        ThreadSelected a = new(new ThreadId("a"));
+        ThreadSelected b = new(new ThreadId("b"));
+        harness.Ui.Post(() => workspace.Apply(Threads(a, "a", "b")));
+        harness.Ui.Post(() => workspace.OpenThread!.Terminal.Open());
+
+        // Told by the thread itself, before its row goes.
+        harness.Ui.Post(() => workspace.OpenThread!.Apply(new ThreadDeltaBatch([new ThreadRemoved()])));
+        harness.Ui.Post(() => workspace.Apply(Threads(b, "a", "b")));
+        harness.Ui.Post(() => workspace.Apply(Threads(a, "a", "b")));
+
+        harness.Ui.Run(() => workspace.OpenThread!.Terminal.IsOpen).ShouldBeFalse();
+    }
+
     [Fact]
     public void Settings_lists_six_sections_and_opens_on_providers_with_a_card_per_provider()
     {
