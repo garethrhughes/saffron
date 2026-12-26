@@ -20,14 +20,22 @@ internal sealed class PromptWatch
     public bool IsTyped => _isTyped;
 
     /// <summary>The user's key, text or mouse, as the bytes it is written as.</summary>
-    /// <param name="isPrompt">Whether bracketed paste is on now: then this Return leaves a prompt, which has to be seen to be left and to come back.</param>
+    /// <param name="isPrompt">Whether bracketed paste is on now, as at a prompt.</param>
     public void Given(string bytes, bool isPrompt)
     {
-        if (bytes is Return or Interrupt)
+        if (bytes == Return)
         {
+            // From here a prompt has to be seen to be left and to come back, also when none is there now: the one that is on its way may be the one that takes this Return.
             _isTyped = false;
             _isEntered = true;
-            _wasLeft = !isPrompt;
+            _wasLeft = false;
+        }
+        else if (bytes == Interrupt)
+        {
+            // Given to a program, it leaves nothing for the prompt that comes next, which is then empty; given at a prompt, that prompt has to be left.
+            _isTyped = false;
+            _wasLeft = !isPrompt && (_wasLeft || !_isEntered);
+            _isEntered = true;
         }
         else if (bytes.Length > 0)
         {

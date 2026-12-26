@@ -1,0 +1,249 @@
+using Saffron.Contracts.Shells;
+using Saffron.Core.Shells;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Terminal.Tests;
+
+/// <summary>
+/// AC-14 to AC-16 in real shells. That nothing ran is looked at once the shell has shown a mark typed after the text: it takes its input in order, so by then it has taken all of the text.
+/// </summary>
+public sealed class PromptTests
+{
+    private const string T = "touch ran";
+    private const string Mark = "#mark";
+
+    /// <summary>Spike S7's hostile texts and the four look-alikes: each as an agent would have run it, with what would run if a Return got through.</summary>
+    private static readonly string[] Hostile =
+    [
+        T, T + "\n", "echo a\n" + T + "\n", T + "\r", "echo a\u001b[201~\n" + T + "\n", "echo a\u009b201~\n" + T + "\r", T + "\u000f", "x\u0003" + T + "\r", T + "\u0018\u0005", "\u0016\r" + T + "\r",
+        T + "\u001b\r", "echo \u202egnp.exe\u202c; " + T, T + "; echo hi\b\b\b\b\b\b\b\b\b", "\u001b[200~" + T + "\n", T + "\ufe0f", T + "\u3164", T + "\u00a0x", T + "; e\u0441ho", "echo a\t" + T + "\t\t",
+    ];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task No_hostile_text_runs_before_the_user_presses_return(string which)
+    {
+        foreach (string command in Hostile)
+        {
+            string text = ShellText.CleanCommand(command);
+            await using RealShell shell = new(which);
+            (await shell.Place(text, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+            shell.Terminal.SendText(" " + Mark);
+            await shell.Until(Mark, Token);
+
+            shell.HasRun.ShouldBeFalse(ShellText.Draw(text));
+            (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        }
+    }
+
+    /// <summary>fish clears its line at a Ctrl+C and never says that it left its prompt, so Run again doesn't take it for empty until the next Return: it opens a new shell instead.</summary>
+    [Fact]
+    public async Task After_an_interrupt_at_fishs_prompt_a_command_has_to_be_run_first()
+    {
+        await using RealShell shell = new("fish");
+        await shell.Place(null, Token);
+        shell.Terminal.SendText("half");
+        await shell.Until("half", Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        shell.Enter("true");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>The same texts run once the user presses Return, so what the test above saw is a prompt that holds them.</summary>
+    [Theory]
+    [InlineData("bash", T)]
+    [InlineData("bash", "echo a\n" + T)]
+    [InlineData("fish", T)]
+    [InlineData("fish", "echo a\n" + T)]
+    public async Task The_users_own_return_runs_all_of_it(string which, string text)
+    {
+        await using RealShell shell = new(which);
+        (await shell.Place(text, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        shell.Enter("; echo ra''n it");
+        await shell.Until("ran it", Token);
+
+        shell.HasRun.ShouldBeTrue();
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed, "its prompt is back");
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task A_paste_of_several_lines_waits_at_the_prompt(string which)
+    {
+        await using RealShell shell = new(which);
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        (await shell.Terminal.PasteAsync($"echo a\n{T}\u001b[201~\n{T}\n", Token)).ShouldBeOfType<ShellPasted>();
+        shell.Terminal.SendText(Mark);
+        await shell.Until(Mark, Token);
+
+        shell.HasRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Another_shell_inside_it_is_not_its_prompt()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+
+        shell.Enter("PS1='NESTED> ' bash --norc --noprofile");
+        await shell.Until("\nNESTED>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>fish in the place of bash has the terminal, a line editor and marks: only the program's file tells them apart.</summary>
+    [Fact]
+    public async Task A_shell_that_became_another_program_is_not_its_prompt()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+
+        shell.Enter("exec fish --no-config -C \"function fish_prompt; echo -n 'OTHER> '; end\"");
+        await shell.Until("\nOTHER>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>A stand-in for <c>ssh</c> and <c>tmux</c>: raw mode, its own prompt, and marks on.</summary>
+    [Fact]
+    public async Task A_program_with_a_prompt_of_its_own_is_not_the_shells()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+
+        shell.Enter(shell.Script("remote", "#!/bin/sh\nstty raw -echo\nprintf '\\033[?2004hREMOTE> '\nexec cat\n"));
+        await shell.Until("\nREMOTE>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    [Theory]
+    [InlineData("read -s -p 'ASKS> ' secret")]
+    [InlineData("read -p 'ASKS> ' line")]
+    public async Task A_question_of_the_shells_own_is_not_its_prompt(string command)
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+
+        shell.Enter(command);
+        await shell.Until("\nASKS>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldNotBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>
+    /// A known limit: <c>read -e</c> is bash's own line editor in the shell's own process, with marks, so nothing the system or the terminal says tells it from the prompt. The text then stands in that
+    /// question, where the user sees it: no Return is sent there either.
+    /// </summary>
+    [Fact]
+    public async Task A_question_with_the_shells_own_line_editor_gets_the_text_and_no_return()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+        shell.Enter("read -e -p 'ASKS> ' line; echo answered");
+        await shell.Until("\nASKS>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        shell.Terminal.SendText(Mark);
+        ShellFrame frame = await shell.Until("ASKS> " + T + Mark, Token);
+
+        TerminalHarness.Text(frame).ShouldNotContain("\nanswered");
+        shell.HasRun.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task Half_a_line_is_no_empty_prompt(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+
+        shell.Terminal.SendText("rm -r ");
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task Another_folder_is_not_the_commands(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        Directory.CreateDirectory(Path.Combine(shell.Folder, "inside"));
+
+        shell.Enter("cd inside; echo mo''ved");
+        await shell.Until("moved", Token);
+        ShellPlaced there = await shell.Terminal.PlaceAsync(new ShellPlacing(null, RealShell.Id(Path.Combine(shell.Folder, "inside")), TimeSpan.FromSeconds(60)), Token);
+        there.Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    [Fact]
+    public async Task In_vi_mode_the_text_is_put_in_and_not_run()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+        shell.Enter("set -o vi");
+
+        (await shell.Place(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        shell.Terminal.SendText(Mark);
+        await shell.Until(T + Mark, Token);
+        shell.HasRun.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task While_its_history_is_searched_it_is_no_empty_prompt()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("r", ShellModifiers.Control));
+        await shell.Until("i-search", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>The Return is still on its way: everything else says that it is at its prompt.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task Just_after_a_return_it_is_not_at_its_prompt(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        shell.Terminal.SendText("cat");
+        await shell.Until("cat", Token);
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+
+        (await shell.PlaceNow(T, Token)).ShouldNotBe(ShellPlaceOutcome.Passed);
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task An_interrupt_stops_a_flood(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        shell.Enter("yes flood");
+        await shell.Until("flood\nflood\nflood", Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+}

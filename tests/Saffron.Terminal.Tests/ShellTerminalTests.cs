@@ -499,6 +499,48 @@ public sealed class ShellTerminalTests
         (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
+    /// <summary>A Return given while no prompt is there: the prompt that comes first may still have to take it.</summary>
+    [Fact]
+    public async Task A_return_given_ahead_has_to_be_taken_first()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        process.Print($"{E}[?2004lbusy");
+        await shell.ScreenUntil("busy", Token);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+
+        process.Print($"{E}[?2004h$ one");
+        await shell.ScreenUntil("one", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        process.Print($"{E}[?2004l{E}[?2004h$ two");
+        await shell.ScreenUntil("two", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>Ctrl+C to a program that runs: the next prompt is an empty one. But a Return given before it still has to be taken.</summary>
+    [Theory]
+    [InlineData(false, ShellPlaceOutcome.Passed)]
+    [InlineData(true, ShellPlaceOutcome.NotAtPrompt)]
+    public async Task After_a_program_is_interrupted_the_next_prompt_is_empty(bool hasReturnAhead, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        process.Print($"{E}[?2004lbusy");
+        await shell.ScreenUntil("busy", Token);
+        if (hasReturnAhead)
+        {
+            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        process.Print($"{E}[?2004h$ back");
+        await shell.ScreenUntil("back", Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+    }
+
     /// <summary>All that was printed is read before the test is made: it may say that the prompt was left.</summary>
     [Fact]
     public async Task Everything_printed_so_far_is_read_first()
