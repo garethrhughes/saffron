@@ -96,7 +96,8 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **The way out by keyboard:** Ctrl and the key left of 1, whatever it types, but where its character has a control code (Portuguese's `\`), which stays the shell's. Ctrl+Shift+T works everywhere.
 - **Keys typed while a paste waits** for the clipboard (2 s at most) are dropped if the paste asks or is refused, as they were meant to follow it; the page says so.
 - **Drawing:** rows are made for at most 8 ms a frame, at least one; the others show what they had until then. A row that can't be drawn is blank and costs only itself. Of a letter with marks, the first 8 UTF-16 units are drawn (20 with an emoji); copying and a screen reader get all of it. A full drawer of such letters stays a little over a frame (p95 17.2 ms).
-- **A shell whose picture can no longer be followed** is shown as ended, with its last picture and no cursor.
+- **A shell whose picture can no longer be followed** takes no more input. Its last picture stays, with no cursor; the page says that Saffron can't show it, and closing the tab ends it.
+- **The clipboard is read** for 2 s and 3 MiB at most.
 - **GTK 4.14** is the oldest the package takes: a screen reader gets nothing of the terminal before it.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
 - **Run again, as built:** offered for commands recorded from this version on, as the folder a command ran in wasn't kept before (now kept with its result, relative to the thread's folder). After Ctrl+C at fish's prompt, or when a running program took the Return, it opens a new shell. Its folder question also covers a `.git` between the command's folder and the thread's.
@@ -112,6 +113,8 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - An agent can make a repository after the shell was opened; a prompt that shows git's state then follows it unasked (R-099).
 - The engine's table of combined characters is shared by all shells and holds 100,000: after that a new combination shows and copies as its base character until Saffron restarts.
 - Run again doesn't know a prompt of two rows again after the window was narrowed so that its upper row wraps, nor after Ctrl+L, until the next prompt: it opens a new shell.
+- On X11, a key held down in another window as the user comes to Saffron counts as a new press: a held Return reaches the shell.
+- Of a character with many marks only the first are drawn, so two that differ can look alike; copying gives all of it. A screen that is slow to draw can show old and new rows together for a moment.
 - A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
 - Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 
