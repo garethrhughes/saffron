@@ -1200,13 +1200,22 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(ShowsThread));
 
             // The drawer came or went, so the waiting card moved: a press on its way was meant for what was there.
-            _approval?.Restart();
-            _question?.Restart();
+            CardCameIntoView();
         }
     }
 
     // "Waiting for you" on a maximised drawer (AC-3): the card is the last row.
-    private void RevealCard() => Rows.RevealEnd();
+    private void RevealCard(bool byKey) => Rows.RevealEnd();
+
+    /// <summary>When the window has painted: for bringing the waiting card into view.</summary>
+    internal IPressTiming Frames => _services.Keyboard;
+
+    /// <summary>The waiting card has been painted in view, or is about to get the keyboard: a press made before that was meant for something else.</summary>
+    internal void CardCameIntoView()
+    {
+        _approval?.Restart();
+        _question?.Restart();
+    }
 
     // Opens Stages at the step the workflow is at (DQ-188: "Stages" in ⋯ after Events).
     private void StagesFromMenu()

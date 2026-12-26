@@ -21,6 +21,15 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     private readonly PaintedFrames _frames = new();
     private bool _isHandling;
 
+    /// <summary>What was handled last moves the focus: Tab, an arrow, or a pointer going down.</summary>
+    internal bool IsFocusMove { get; private set; }
+
+    /// <summary>
+    /// The user is moving the keyboard at this moment: Tab or an arrow, or a pointer that has just gone down, is what is being handled. GTK says that a widget got the
+    /// focus in that same turn; at any other time it was Saffron's doing, or what had it went away.
+    /// </summary>
+    public bool IsMovingFocus => _isHandling && IsFocusMove;
+
     public bool IsRepeat { get; private set; }
 
     public TimeSpan PressAge => _clock.Age;
@@ -47,12 +56,13 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     {
         _frames.Follow(window);
 
-        // Before every other controller, and it claims nothing: when each event was made, for as long as it is handled. GTK tells it of no key.
+        // Before every other controller, and it claims nothing: when each event was made, for as long as it is handled.
         Gtk.EventControllerLegacy events = Gtk.EventControllerLegacy.New();
         events.SetPropagationPhase(Gtk.PropagationPhase.Capture);
         events.OnEvent += (_, _) =>
         {
             Handling(events.GetCurrentEventTime());
+            Handled(events.GetCurrentEvent()?.GetEventType());
             return false;
         };
         window.AddController(events);
@@ -63,6 +73,7 @@ public sealed class Gtk4KeyboardService : IKeyboardService
         {
             Handling(controller.GetCurrentEventTime());
             Pressed(args.Keycode);
+            HandledKey(args.Keyval);
             return Dispatch(Gtk4KeyMap.ToChord(
                 args.Keyval,
                 args.State.HasFlag(Gdk.ModifierType.ControlMask),
@@ -99,6 +110,18 @@ public sealed class Gtk4KeyboardService : IKeyboardService
             return false;
         });
     }
+
+    // A key press is told of here too, after its own controller was: that one says what the key does.
+    internal void Handled(Gdk.EventType? type) =>
+        IsFocusMove = type is Gdk.EventType.ButtonPress or Gdk.EventType.TouchBegin || (type is Gdk.EventType.KeyPress && IsFocusMove);
+
+    internal void HandledKey(uint keyval) => IsFocusMove = MovesFocus(keyval);
+
+    /// <summary>The keys GTK moves the focus with.</summary>
+    internal static bool MovesFocus(uint keyval) => keyval is
+        Gdk.Constants.KEY_Tab or Gdk.Constants.KEY_KP_Tab or Gdk.Constants.KEY_ISO_Left_Tab
+        or Gdk.Constants.KEY_Up or Gdk.Constants.KEY_Down or Gdk.Constants.KEY_Left or Gdk.Constants.KEY_Right
+        or Gdk.Constants.KEY_KP_Up or Gdk.Constants.KEY_KP_Down or Gdk.Constants.KEY_KP_Left or Gdk.Constants.KEY_KP_Right;
 
     /// <summary>A key went down, or is held and came again.</summary>
     internal void Pressed(uint keycode) => IsRepeat = !_held.Add(keycode);

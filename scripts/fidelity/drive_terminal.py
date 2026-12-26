@@ -80,6 +80,12 @@ def focused():
     return next((name for _, name, focus in shown() if focus), None)
 
 
+def largest(name):
+    """The box of the largest part with that name: a card and the title in it have the same one."""
+    boxes = [Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW) for node, found, _ in shown() if found == name]
+    return max(((box.x, box.y, box.width, box.height) for box in boxes), key=lambda box: box[2] * box[3], default=None)
+
+
 def box_of(name):
     """Where the last part with that name is: the window's own Maximise comes before the drawer's."""
     last = None
@@ -133,7 +139,9 @@ def tab_to(name, what, back=False, limit=60):
     for _ in range(limit):
         if focused() == name:
             break
+        before = focused()
         xinput.key("Tab", ("Shift",) if back else ())
+        wait_for(lambda: focused() != before, 2)
     check(what, focused() == name, focused())
 
 
@@ -384,16 +392,47 @@ def scenario_keys():
     check("and the message keeps the keyboard", focused() == MESSAGE, focused())
 
 
+CARD = "The agent wants to run a command"
+
+
+def thread_box():
+    """The transcript's own box: the widest part that scrolls (GTK gives it no name)."""
+    boxes = [Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW) for node, _, _ in shown() if node.get_role_name() == "scroll pane"]
+    return max(((box.x, box.y, box.width, box.height) for box in boxes), key=lambda box: box[2], default=None)
+
+
+def in_thread(name):
+    """Whether what is named lies whole inside the transcript's box."""
+    inner, outer = largest(name), thread_box()
+    return bool(inner and outer and inner[3] > 0 and outer[1] <= inner[1] and inner[1] + inner[3] <= outer[1] + outer[3])
+
+
 def scenario_waiting():
+    comes("Waiting for you", "the maximised drawer says that the agent waits")
     tab_to("Waiting for you", "Tab reaches Waiting for you on the maximised drawer")
-    xinput.hold("Return", True)
-    settles_on("Allow once", "Return, held, brings the keyboard to the card")
-    time.sleep(1.5)  # Many repeats of the key: what must not come has no signal.
-    xinput.hold("Return", False)
-    check("and what is held down answers nothing", focused() == "Allow once", focused())
+    for _ in range(3):  # Typed ahead: a fresh press each, 0.12 s apart, none of them meant for the card.
+        xinput.key("Return")
+    settles_on(CARD, "Return brings the keyboard to the card itself")
+    check("the card is whole inside the thread's place", in_thread(CARD), f"{largest(CARD)} in {thread_box()}")
+    check("and so is Allow once", in_thread("Allow once"), f"{box_of('Allow once')} in {thread_box()}")
     picture("card")
+    for key in ("Return", "space", "Return", "space"):
+        xinput.key(key)
+    time.sleep(1.0)  # What must not come has no signal.
+    check("no key on the card answers it", has("Allow once") and focused() == CARD, focused())
+    check("nor moves it", in_thread(CARD), largest(CARD))
+    order = []
+    for _ in range(4):
+        before = focused()
+        xinput.key("Tab")
+        wait_for(lambda: focused() != before, 3)
+        order.append(focused())
+    check("Tab goes to the card's buttons in its order", order == ["npm install --save-dev msw", "Allow once", "Always allow this exact command", "Deny"], order)
+    tab_to("Allow once", "Shift+Tab goes back to Allow once", back=True, limit=4)
+    xinput.key("Tab")
+    xinput.key("Tab", ("Shift",))
     xinput.key("Return")
-    goes("Allow once", "Return, pressed again, answers")
+    goes("Allow once", "Return on the button the user went to answers at once: the card was long on screen")
 
 
 Atspi.init()

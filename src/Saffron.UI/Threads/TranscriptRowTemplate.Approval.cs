@@ -94,7 +94,7 @@ public sealed partial class TranscriptRowTemplate
     /// the rule on its own line with a shield (DQ-36), then Allow once, Always allow this exact command (when offered) or, for
     /// a command that asks for the network (feature 0024, AC-3), Allow with network, Run without network,
     /// Deny and, at the right, "The agent is paused" or how many more requests wait (DQ-38). It is a group named by its
-    /// title. It never takes focus by itself (D-19): Tab reaches its buttons in the order drawn, and nothing answers from
+    /// title. It never takes focus by itself (D-19): Tab reaches the card, then its buttons in the order drawn, and nothing answers from
     /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
     /// </summary>
     private sealed class ApprovalCardView : ContentView
@@ -255,8 +255,19 @@ public sealed partial class TranscriptRowTemplate
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
             SemanticProperties.SetDescription(_card, RunSentences.ApprovalTitle);
+            TakeTheKeyboard(_card);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
+        }
+
+        /// <summary>
+        /// The card takes the keyboard itself, before its buttons, and answers nothing with it: where "Waiting for you" sends it (feature 0044, AC-3). It has keys, though it
+        /// uses none, so that the list keeps the row while it has the focus.
+        /// </summary>
+        public static void TakeTheKeyboard(Border card)
+        {
+            KeyboardStop.SetIsRead(card, true);
+            KeyboardStop.SetKeys(card, static _ => false);
         }
 
         /// <summary>The most lines of a text that can be selected: with more, the window hangs for seconds when Tab reaches it.</summary>
@@ -330,6 +341,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 button.AcceptsPointerPress = row.AcceptsPointerPress;
                 button.AcceptsKeyPress = row.AcceptsKeyPress;
+                button.FocusGiven = row.Restart;
             }
 
             _title.Text = row.Title;
