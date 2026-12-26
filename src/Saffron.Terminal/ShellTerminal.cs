@@ -569,8 +569,13 @@ internal sealed class ShellTerminal : IShellTerminal
         }
     }
 
+    /// <summary>
+    /// fish 3 turns bracketed paste on, then sleeps while its prompt's programs run, and draws the prompt after that: until it has, all else says that it is at its prompt. bash and fish 4 turn it
+    /// on once the prompt is worked out, and bash prints nothing after it for an empty one.
+    /// </summary>
     private bool IsAtLineEditor(ShellPromptFacts facts) =>
-        facts is { ShellHasTerminal: true, IsStartedProgram: true, IsLineEditor: true, HasUnreadInput: false } && !_screen.IsAlternate;
+        facts is { ShellHasTerminal: true, IsStartedProgram: true, IsLineEditor: true, HasUnreadInput: false } && !_screen.IsAlternate
+        && (_process.Kind != ShellKind.Fish || _screen.HasPrintedSinceMarks);
 
     /// <summary>
     /// The prompt is the one the shell first showed, on all its rows: bash asks for the rest of a line, and <c>read -e</c> for anything, with the same editor, in the same process and with the same

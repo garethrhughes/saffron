@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Saffron.Contracts.Shells;
@@ -148,6 +149,9 @@ public sealed partial class ShellHostTests : IDisposable
     [Fact]
     public async Task A_shell_leads_its_own_session_with_the_terminal_and_every_signal_as_usual()
     {
+        // Signals 32 and 33 are the C library's own, which no program uses: an older one (2.39) leaves them ignored in every program that it starts.
+        const ulong OfTheLibrary = 0x180000000;
+
         // Read by the stand-in itself: while it starts a program it blocks every signal for a moment, and that program could see it.
         const string Signals = "while read -r name mask; do case $name in SigBlk:|SigIgn:) echo $mask;; esac; done < /proc/$$/status";
         ShellReader shell = Start(StandIn("cut -d' ' -f1,5,6,8 /proc/$$/stat; " + Signals + "; [ -t 0 ] && : < /dev/tty && echo has it; stty size; pwd; echo done."), size: new ShellSize(93, 31));
@@ -156,7 +160,8 @@ public sealed partial class ShellHostTests : IDisposable
 
         string pid = lines[0].Split(' ')[0];
         lines[0].ShouldBe($"{pid} {pid} {pid} {pid}", "the process, its group, its session, and the group that has the terminal");
-        lines[1..3].ShouldBe(["0000000000000000", "0000000000000000"]);
+        lines[1].ShouldBe("0000000000000000", "none is blocked");
+        (ulong.Parse(lines[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture) & ~OfTheLibrary).ShouldBe(0UL, "none is ignored");
         lines[3..6].ShouldBe(["has it", "31 93", _folder.Path]);
     }
 

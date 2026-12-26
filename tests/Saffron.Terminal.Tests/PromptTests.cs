@@ -100,6 +100,26 @@ public sealed class PromptTests
         (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed, "its prompt is back");
     }
 
+    /// <summary>With all of its own start-up, as the user has it. Older ones do there what the tests above need: fish 3 turns a paste's marks on in a script.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task It_works_in_a_shell_started_as_the_users_is(string which)
+    {
+        await using RealShell shell = new(which, isUsual: true);
+        (await shell.Measure(Token)).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 80 - RealShell.Prompt.Length));
+        (await shell.PlaceNow("echo a\n" + T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        shell.Terminal.SendText(Mark);
+        await shell.Until(Mark, Token);
+        shell.HasRun.ShouldBeFalse();
+
+        shell.Enter("; echo ra''n it");
+        await shell.Until("ran it", Token);
+
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed, "its prompt is back");
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     [Theory]
     [InlineData("bash")]
     [InlineData("fish")]

@@ -14,6 +14,12 @@ internal sealed class RealShell : IAsyncDisposable
 {
     public const string Prompt = "READY> ";
 
+    /// <summary>
+    /// fish 3 turns a paste's marks on, its keys and a greeting (none here), in the part of its own start-up that waits for the first prompt, which <c>--no-config</c> leaves out: this is that part, begun as fish begins it.
+    /// fish 4 does all of it itself.
+    /// </summary>
+    private const string FishsOwnStart = "if string match -q '3.*' $version; function fish_greeting; end; function own_start --on-event fish_prompt; functions -e own_start; __fish_config_interactive; end; end; ";
+
     private readonly TestFolder _home = new();
     private readonly IShellProcess _process;
     private readonly TerminalHarness _harness;
@@ -21,8 +27,11 @@ internal sealed class RealShell : IAsyncDisposable
     /// <param name="shell">Which.</param>
     /// <param name="prompt">Its prompt, as the shell's own language has it between single quotes (bash) or as arguments (fish); <see cref="Prompt"/> without one.</param>
     /// <param name="waits">The prompt is drawn only once <see cref="Gate"/> was written to: a program the prompt runs reads it.</param>
-    public RealShell(string shell, bool waits = false, string? prompt = null)
+    /// <param name="isUsual">Started as Saffron starts the user's, with the system's start-up files and the ones the "user" of this home has, which only set the prompt.</param>
+    public RealShell(string shell, bool waits = false, string? prompt = null, bool isUsual = false)
     {
+        // Without it fish 3 makes its completions of the manual's pages, in a program beside the shell.
+        _home.Folder("fish/generated_completions");
         string before = string.Empty;
         if (waits)
         {
@@ -32,7 +41,14 @@ internal sealed class RealShell : IAsyncDisposable
 
         ShellEnvironment environment = ShellEnvironment.From(Encoding.UTF8.GetBytes(
             $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={before}{prompt ?? Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
-        string[] arguments = shell == "fish" ? ["--no-config", "-C", $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end"] : ["--norc", "--noprofile"];
+        string[] arguments = shell == "fish" ? ["--no-config", "-C", FishsOwnStart + $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end"] : ["--norc", "--noprofile"];
+        if (isUsual)
+        {
+            File.WriteAllText(_home.File("fish/config.fish"), $"function fish_greeting; end\nfunction fish_prompt; echo -n '{Prompt}'; end\n");
+            File.WriteAllText(_home.File(".bash_profile"), $"PS1='{Prompt}'\n");
+            arguments = [];
+        }
+
         ShellStartResult started = new LinuxShellHost(environment, TimeProvider.System).Start(new ShellStart("/usr/bin/" + shell, Folder, Id(Folder), new ShellSize(80, 24)), arguments);
         _process = started.Process ?? throw new InvalidOperationException($"No shell: {started.Refusal}");
         _harness = new TerminalHarness(_process);

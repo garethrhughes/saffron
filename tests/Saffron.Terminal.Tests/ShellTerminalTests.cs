@@ -826,6 +826,36 @@ public sealed class ShellTerminalTests
         (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
+    /// <summary>fish 3 says that it takes pastes, sleeps while the programs of its prompt run, and draws it then.</summary>
+    [Fact]
+    public async Task A_fish_that_works_out_its_prompt_is_waited_for()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        Task<ShellPlaced> measuring = shell.Terminal.PlaceAsync(new ShellPlacing(null, Here, TimeSpan.FromSeconds(60)), Token);
+        await shell.Settled(Token);
+        measuring.IsCompleted.ShouldBeFalse();
+        process.Print($"{E}]0;title{E}\\\r~/src> ");
+
+        (await measuring).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 80 - "~/src> ".Length));
+    }
+
+    /// <summary>bash works its prompt out before it says that, and one that is empty prints nothing after.</summary>
+    [Fact]
+    public async Task An_empty_prompt_of_bash_is_not_waited_for()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>It was measured at its prompt, and is awake again for a moment as the first of anything is given to it: fish is, as the terminal answers what it asked.</summary>
     [Theory]
     [InlineData(false)]

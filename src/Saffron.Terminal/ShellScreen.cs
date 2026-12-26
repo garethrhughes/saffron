@@ -79,6 +79,9 @@ internal sealed class ShellScreen : IDisposable
 
     public bool TakesBracketedPaste => _engine.BracketedPasteMode;
 
+    /// <summary>Something was printed since bracketed paste was last turned on.</summary>
+    public bool HasPrintedSinceMarks { get; private set; }
+
     /// <summary>A program is drawing a screen that is to be shown whole (its own beginning and end say so).</summary>
     public bool IsDrawing => _engine.SynchronizedOutput;
 
@@ -117,7 +120,10 @@ internal sealed class ShellScreen : IDisposable
             AfterChange();
             _promptStart = Cursor.Line;
             passed = passed[marks..];
+            HasPrintedSinceMarks = false;
         }
+
+        HasPrintedSinceMarks |= !passed.IsEmpty;
 
         _engine.Write(passed);
         if (_engine.Cols != Size.Columns || _engine.Rows != Size.Rows)
