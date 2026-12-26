@@ -80,12 +80,16 @@ public sealed class ShellTerminal : View
     public event Action? LeaveRequested;
 
     /// <summary>A paste to read and answer first (AC-14); yes is <see cref="ConfirmPaste"/>, and no is nothing. Its text is the user's.</summary>
-    public event Action<ShellPasteAsks>? PasteAsked;
+    public event Action<ShellPasteQuestion>? PasteAsked;
 
-    /// <summary>Nothing was pasted, and why; null when the program that has the clipboard didn't answer.</summary>
-    public event Action<ShellPasteRefusal?>? PasteRefused;
+    /// <summary>Nothing was pasted, and why.</summary>
+    public event Action<ShellPasteFailure>? PasteRefused;
 
+    /// <summary>There is a selection, or another, or none any more; also when another shell is shown.</summary>
     public event Action? SelectionChanged;
+
+    /// <summary>The engine's stream of the shell ended with an error. The page shows the shell as ended: its last picture stays and doesn't change again.</summary>
+    public event Action<ShellId>? WatchFailed;
 
     /// <summary>The menu was asked for at this point of the view: Copy (with <see cref="HasSelection"/>), Paste and Select all.</summary>
     public event Action<Point>? MenuAsked;
@@ -98,7 +102,15 @@ public sealed class ShellTerminal : View
     /// <summary>From the menu.</summary>
     public void Paste() => Session?.Paste(ShellClipboard.Copied);
 
-    public void ConfirmPaste(string question) => Session?.ConfirmPaste(question);
+    /// <summary>The user said yes to <see cref="PasteAsked"/>. Nothing when the view shows another shell by now.</summary>
+    /// <param name="shell">The question's own (<see cref="ShellPasteQuestion.Shell"/>).</param>
+    public void ConfirmPaste(ShellId shell, string question)
+    {
+        if (Session is { } session && session.Shell == shell)
+        {
+            session.ConfirmPaste(question);
+        }
+    }
 
     public void SelectAll() => Session?.SelectAll();
 
@@ -181,8 +193,14 @@ public sealed class ShellTerminal : View
 
     private void ShowShell()
     {
-        Session?.Dispose();
-        Session = null;
+        if (Session is { } before)
+        {
+            Session = null;
+            before.Dispose();
+            _surface?.Clear();
+            SelectionChanged?.Invoke();
+        }
+
         if (Screens is not { } screens || Shell is not { } shell || _surface is not { } surface)
         {
             return;
@@ -191,9 +209,10 @@ public sealed class ShellTerminal : View
         UseLook();
         ShellSession session = Session = new(screens, shell, surface, _look, _ui ?? new MauiUiDispatcher(Dispatcher), _time);
         session.LeaveRequested += () => LeaveRequested?.Invoke();
-        session.PasteAsked += asks => PasteAsked?.Invoke(asks);
-        session.PasteRefused += reason => PasteRefused?.Invoke(reason);
+        session.PasteAsked += question => PasteAsked?.Invoke(question);
+        session.PasteRefused += failure => PasteRefused?.Invoke(failure);
         session.SelectionChanged += () => SelectionChanged?.Invoke();
+        session.WatchFailed += () => WatchFailed?.Invoke(shell);
         session.MenuAsked += at => MenuAsked?.Invoke(at);
         session.Resize(_width, _height);
         session.SetFocus(_hasKeys);
@@ -202,6 +221,24 @@ public sealed class ShellTerminal : View
             session.Listen();
         }
     }
+
+#if DEBUG
+    /// <summary>Looks for a view that was taken out for good and never let go of: GTK's side of it would stay for as long as Saffron runs. One that is only moved has another parent by then.</summary>
+    protected override void OnParentChanged()
+    {
+        base.OnParentChanged();
+        if (Parent is null && _surface is not null)
+        {
+            (_ui ?? new MauiUiDispatcher(Dispatcher)).Post(() =>
+            {
+                if (Parent is null)
+                {
+                    _surface?.NotReleased();
+                }
+            });
+        }
+    }
+#endif
 
     protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
     {

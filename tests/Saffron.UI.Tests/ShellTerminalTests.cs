@@ -15,7 +15,7 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>Feature 0045, stream B: a shell in its view, with the platform and the engine stood in for. What GTK does with it is <c>scripts/fidelity/check-shell.sh</c>'s to show.</summary>
-public sealed class ShellTerminalTests : IDisposable
+public sealed partial class ShellTerminalTests : IDisposable
 {
     private static readonly ShellSize Size = new(20, 5);
 
@@ -57,7 +57,8 @@ public sealed class ShellTerminalTests : IDisposable
     }
 
     /// <summary>Draws what there is until the view shows the engine's own frame.</summary>
-    private async Task SettleAsync()
+    /// <param name="drawn">False: that frame isn't drawn yet, so the view asks for no other.</param>
+    private async Task SettleAsync(bool drawn = true)
     {
         ShellFrame now = Now();
         Do(_view.Drawn);
@@ -71,7 +72,10 @@ public sealed class ShellTerminalTests : IDisposable
             _view.Drawn();
             return false;
         });
-        Do(_view.Drawn);
+        if (drawn)
+        {
+            Do(_view.Drawn);
+        }
     }
 
     private ShellFrame Now()
@@ -312,7 +316,7 @@ public sealed class ShellTerminalTests : IDisposable
         await ShownAsync();
         (await _view.ReadSelectionAsync()).ShouldBeNull();
         _shells.SelectAll(_shell);
-        await SettleAsync();
+        await SettleAsync(drawn: false);
         _shells.SetSelectionText(_shell, "newer than what is drawn");
         _shells.SelectAll(_shell);
 
@@ -364,7 +368,7 @@ public sealed class ShellTerminalTests : IDisposable
     {
         await ShownAsync();
         _surface.Clipboards[ShellClipboard.Copied] = _surface.Clipboards[ShellClipboard.Selected] = "ls\n";
-        List<ShellPasteAsks> asked = [];
+        List<ShellPasteQuestion> asked = [];
         _view.PasteAsked += asked.Add;
         _shells.NextPasteAsks = true;
 
@@ -380,10 +384,11 @@ public sealed class ShellTerminalTests : IDisposable
             paste();
         });
         await _ui.Until(() => asked.Count > 0);
-        asked.ShouldHaveSingleItem().Text.ShouldBe("ls\n");
+        asked.ShouldHaveSingleItem().Asks.Text.ShouldBe("ls\n");
+        (asked[0].Shell, asked[0].IsTypingDropped).ShouldBe((_shell, false));
         Input.ShouldBeEmpty();
 
-        Do(() => _view.ConfirmPaste(asked[0].Id));
+        Do(() => _view.ConfirmPaste(_shell, asked[0].Asks.Id));
         await _ui.Until(() => _shells.Acts.OfType<FakeUserShells.TextPasted>().Any());
         Input.ShouldBe([new FakeUserShells.TextPasted(_shell, "ls\n", Confirmed: true)]);
     }
@@ -461,14 +466,14 @@ public sealed class ShellTerminalTests : IDisposable
     {
         await ShownAsync();
         _surface.Holds();
-        List<ShellPasteRefusal?> refused = [];
+        List<ShellPasteFailure> refused = [];
         _view.PasteRefused += refused.Add;
         Do(() => _view.Pressed(ShellKey.Of("V", CtrlShift)));
 
         _time.Advance(ShellSession.ClipboardPatience);
         await _ui.Until(() => refused.Count > 0);
 
-        refused.ShouldBe([null]);
+        refused.ShouldBe([new ShellPasteFailure(_shell, null, false)]);
         Do(() => _view.Pressed(ShellKey.Of("x")));
         Input.ShouldBe([new FakeUserShells.KeySent(_shell, ShellKey.Of("x"))]);
     }
@@ -477,7 +482,7 @@ public sealed class ShellTerminalTests : IDisposable
     public async Task An_empty_clipboard_says_nothing_and_a_paste_that_is_too_long_does()
     {
         await ShownAsync();
-        List<ShellPasteRefusal?> refused = [];
+        List<ShellPasteFailure> refused = [];
         _view.PasteRefused += refused.Add;
         Do(() =>
         {
@@ -489,7 +494,7 @@ public sealed class ShellTerminalTests : IDisposable
 
         Do(() => _view.Dropped(new string('a', ShellLimits.MostPasteCharacters + 1)));
         await _ui.Until(() => refused.Count > 0);
-        refused.ShouldBe([ShellPasteRefusal.TooLong]);
+        refused.ShouldBe([new ShellPasteFailure(_shell, ShellPasteRefusal.TooLong, false)]);
     }
 
     // ---- The mouse ----
@@ -743,9 +748,7 @@ public sealed class ShellTerminalTests : IDisposable
 
         int posts = _ui.Posts;
         screens.Text.SetResult(new ShellSelectionText("late"));
-
-        // The one for the middle button, and the user's own.
-        await _ui.Until(() => _ui.Posts >= posts + 2);
+        await _ui.Until(() => _ui.Posts > posts);
 
         session.Frame!.Selection.ShouldNotBeNull();
         _surface.Written.ShouldBeEmpty();
@@ -795,7 +798,24 @@ public sealed class ShellTerminalTests : IDisposable
 
         public TaskCompletionSource<string?> Holds() => _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public void Show(ShellPicture picture) => Pictures.Add(picture);
+        /// <summary>What the view was given and what became of it, in order: "show", "clear".</summary>
+        public List<string> Told { get; } = [];
+
+        public List<string> Failures { get; } = [];
+
+        public int LeftBehind { get; private set; }
+
+        public void Show(ShellPicture picture)
+        {
+            Told.Add("show");
+            Pictures.Add(picture);
+        }
+
+        public void Clear() => Told.Add("clear");
+
+        public void WatchFailed(string type) => Failures.Add(type);
+
+        public void NotReleased() => LeftBehind++;
 
         public void Speak(ShellSpoken spoken) => Spoken.Add(spoken);
 
@@ -860,7 +880,13 @@ public sealed class ShellTerminalTests : IDisposable
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
-        public override Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken) => Text.Task;
+        public override Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken)
+        {
+            Uses.Add(use);
+            return Text.Task;
+        }
+
+        public List<ShellTextFor> Uses { get; } = [];
     }
 
     private class StubScreens : IShellScreens
@@ -871,7 +897,7 @@ public sealed class ShellTerminalTests : IDisposable
             await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
-        public IAsyncEnumerable<ShellSpoken> ObserveSpokenAsync(ShellId shell, CancellationToken cancellationToken) => AsyncEnumerable.Empty<ShellSpoken>();
+        public virtual IAsyncEnumerable<ShellSpoken> ObserveSpokenAsync(ShellId shell, CancellationToken cancellationToken) => AsyncEnumerable.Empty<ShellSpoken>();
 
         public void UseColours(ShellColours colours)
         {
