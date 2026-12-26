@@ -74,6 +74,7 @@ public sealed class CheckerRunTests
     [InlineData("check_no_message")]
     [InlineData("check_no_end")]
     [InlineData("check_io_failed")]
+    [InlineData("check_failed")]
     [InlineData(CheckerRun.TooLateCode)]
     [InlineData(CheckerRun.NoReplyCode)]
     [InlineData("api_status_500")]

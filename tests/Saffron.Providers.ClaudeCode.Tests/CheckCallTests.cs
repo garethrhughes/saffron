@@ -289,6 +289,16 @@ public sealed class CheckCallTests : IDisposable
     }
 
     [Fact]
+    public async Task Any_other_failure_is_a_code_too()
+    {
+        _fixture.Launcher.EnqueueFor(_ => throw new InvalidOperationException("not foreseen"));
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_failed"));
+    }
+
+    [Fact]
     public async Task Cancelling_stops_the_call_and_its_process()
     {
         FakeChildProcess process = new() { AnswerToInterrupt = Recorded.Lines("interrupted") };
