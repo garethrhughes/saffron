@@ -1,4 +1,5 @@
 using Saffron.Contracts.Threads;
+using Saffron.Core.Permissions;
 using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
@@ -42,6 +43,8 @@ internal sealed partial class ThreadEngine
             : null;
     }
 
+    private static bool IsAsDrawn(string text) => CommandRules.ForDisplay(text) == text;
+
     private Task<SendBlock> SendAsync(ThreadId thread, UserWords words, CancellationToken cancellationToken)
     {
         ThreadEntry? entry = catalog.Find(thread);
@@ -55,11 +58,16 @@ internal sealed partial class ThreadEngine
         return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => RetryCoreAsync(entry, note, cancellationToken), cancellationToken);
     }
 
-    /// <summary>What a message takes; more than its limits is refused and never cut (AC-14). The exception names no text.</summary>
+    /// <summary>
+    /// What a message takes; more than its limits is refused and never cut (AC-14), and so is text that isn't as Saffron draws it: a character that shows as nothing, or
+    /// moves others, would be sent and not seen. The exception names no text.
+    /// </summary>
     private static UserWords Taken(string? words, IReadOnlyList<MessageAttachment> attachments)
     {
         ArgumentNullException.ThrowIfNull(attachments);
         AttachmentRefusal refusal = MessageAttachments.Check(attachments);
-        return refusal == AttachmentRefusal.None ? new UserWords(words, attachments) : throw new ArgumentException($"A message can't take these attachments: {refusal}.", nameof(attachments));
+        return refusal != AttachmentRefusal.None ? throw new ArgumentException($"A message can't take these attachments: {refusal}.", nameof(attachments))
+            : !attachments.All(attachment => IsAsDrawn(attachment.Command) && IsAsDrawn(attachment.Text)) ? throw new ArgumentException("An attachment holds characters that aren't shown as they are.", nameof(attachments))
+            : new UserWords(words, attachments);
     }
 }

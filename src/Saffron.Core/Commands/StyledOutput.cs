@@ -27,7 +27,8 @@ internal sealed record OutputSnapshot(IReadOnlyList<StyledLine> Lines, long Firs
 /// else is dropped. A finished line is made once and never changes. Not thread-safe. Its text is the user's (confidential): never logged.
 /// </summary>
 /// <param name="window">The most characters of shown text held, line ends included: whole lines are let go at the start. At least one line is always held.</param>
-internal sealed class StyledOutput(int window)
+/// <param name="mostLines">The most lines finished in all: what comes after them is not read (<see cref="IsCut"/>).</param>
+internal sealed class StyledOutput(int window, int mostLines = int.MaxValue)
 {
     private const char Escape = '\u001b';
     private const char Bell = '\u0007';
@@ -65,10 +66,19 @@ internal sealed class StyledOutput(int window)
     private long _finishedCharacters;
     private long _firstLine;
 
+    /// <summary>More arrived after the last line there was room for, and was left out.</summary>
+    public bool IsCut { get; private set; }
+
     public void Append(ReadOnlySpan<char> text)
     {
         while (!text.IsEmpty)
         {
+            if (_firstLine + _finished.Count - _letGo >= mostLines)
+            {
+                IsCut = true;
+                return;
+            }
+
             if (_state == State.Text)
             {
                 int special = text.IndexOfAny(Escape, '\r', '\n');

@@ -99,6 +99,54 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         Sent().Length.ShouldBe(1);
     }
 
+    /// <summary>Infosec, L-4: what isn't as Saffron draws it would be sent and not seen.</summary>
+    [Theory]
+    [InlineData("ls\u200b", "one")]
+    [InlineData("ls", "one\u202etwo")]
+    [InlineData("ls", "one\rtwo")]
+    [InlineData("ls", "\u001b[8mone")]
+    public async Task Lines_that_are_not_as_Saffron_draws_them_are_refused(string command, string text)
+    {
+        ThreadId thread = await AgentRanAsync();
+
+        ArgumentException refused = await Should.ThrowAsync<ArgumentException>(() => Threads.SendAsync(thread, Words, [new(command, text)], Token));
+
+        refused.Message.ShouldNotContain("one");
+        await Should.ThrowAsync<ArgumentException>(() => Threads.RetryAsync(thread, Words, [new(command, text)], Token));
+        await Should.ThrowAsync<ArgumentException>(() => Threads.AnswerRoundsAsync(thread, 1, RoundsAnswer.OneMoreRound, Words, [new(command, text)], Token));
+        Sent().Length.ShouldBe(1);
+        await SendAsync(thread, Words, [new("ls \\\n\t-a", "\\u{200B}\n\ttwo é")], FakeTurn.Returning(Built), ThreadState.Done);
+    }
+
+    /// <summary>Review, m3: a step Saffron runs itself sends nothing to an agent, so lines are refused there and not dropped.</summary>
+    [Theory]
+    [InlineData(ThreadState.Failed)]
+    [InlineData(ThreadState.Stopped)]
+    public async Task Retry_at_a_step_Saffron_runs_itself_refuses_lines_and_changes_nothing(ThreadState rests)
+    {
+        ThreadId thread = await StartAsync("name: Checked\nsteps:\n  - id: check\n    run: \"true\"\n  - agent: developer\n");
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+        if (rests == ThreadState.Failed)
+        {
+            await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, note: null, Token);
+        }
+        else
+        {
+            await Threads.PauseAsync(thread, Token);
+        }
+
+        await view.WaitForStateAsync(rests);
+        int before = Fixture.Column("SELECT seq FROM event").Count;
+
+        await Should.ThrowAsync<ArgumentException>(() => Threads.RetryAsync(thread, Note, Chips, Token));
+
+        Fixture.Column("SELECT seq FROM event").Count.ShouldBe(before);
+        view.Header!.State.ShouldBe(rests);
+        (await Threads.RetryAsync(thread, Note, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+    }
+
     // --- sent again
 
     [Theory]
@@ -154,6 +202,52 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         UserMessageItem retried = view.Items.OfType<UserMessageItem>().ToArray()[^2];
         (retried.Text, retried.IsRetry).ShouldBe((note ?? string.Empty, true));
         retried.Attachments.ShouldBe(Shown);
+    }
+
+    /// <summary>Infosec, M-1: a fence left open in what is sent before the lines would end at theirs, so they stand between marker lines too.</summary>
+    [Theory]
+    [InlineData("```", "message")]
+    [InlineData("``````````", "message")]
+    [InlineData("```", "task")]
+    [InlineData("``````````", "task")]
+    [InlineData("```", "note")]
+    [InlineData("``````````", "note")]
+    public async Task An_open_fence_before_the_lines_does_not_let_them_out(string fence, string before)
+    {
+        string open = "Look:\n" + fence + "\nnever closed";
+        ThreadId thread;
+        if (before == "note")
+        {
+            thread = await AskAsync();
+            Fixture.Provider.Enqueue(BeforeSession());
+            await AnswerRoundsAsync(thread, RoundsAnswer.OneMoreRound, open);
+            await StateAsync(thread, ThreadState.Failed);
+        }
+        else if (before == "task")
+        {
+            WorkflowFiles.Write(Path.Combine(HomeRoot, "workflows", "flow.yml"), "name: One step\nsteps:\n  - agent: developer\n");
+            await Fixture.StartAsync();
+            Fixture.Provider.Enqueue(BeforeSession());
+            thread = (await Threads.StartAsync(new ScratchpadSource(), open, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+            await StateAsync(thread, ThreadState.Failed);
+        }
+        else
+        {
+            thread = await AgentRanAsync();
+            await SendAsync(thread, open, [], BeforeSession(), ThreadState.Failed);
+        }
+
+        await SendAsync(thread, Words, BeforeSession(), ThreadState.Failed);
+        await RetryAsync(thread, note: null, [], BeforeSession(), ThreadState.Failed);
+
+        string sent = Sent()[^1];
+        sent.ShouldContain(open);
+        System.Text.RegularExpressions.Match marked = System.Text.RegularExpressions.Regex.Match(
+            sent[sent.IndexOf(open, StringComparison.Ordinal)..], "hold the id (?<id>[0-9a-f]{32}),.*?\n=== attached output \\k<id> begins ===\n(?<lines>.*?)\n=== attached output \\k<id> ends ===\n", System.Text.RegularExpressions.RegexOptions.Singleline);
+        marked.Success.ShouldBeTrue();
+        marked.Groups["lines"].Value.ShouldContain(CommandCanary);
+        marked.Groups["lines"].Value.ShouldContain(OutputCanary);
+        sent.Replace(marked.Value, string.Empty, StringComparison.Ordinal).ShouldNotContain("CANARY");
     }
 
     // --- a workflow
@@ -262,6 +356,33 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         await StateAsync(thread, ThreadState.Done);
 
         Sent()[^1].ShouldBe(Task + "\n\n" + Given(string.Empty));
+    }
+
+    /// <summary>Past the workflow's end its notes still wait, and the message that was to take them failed: this Retry's own lines go last.</summary>
+    [Fact]
+    public async Task A_Retry_while_notes_wait_past_the_end_sends_its_own_lines_after_them()
+    {
+        ThreadId thread = await StartAsync("""
+            name: Commands last
+            steps:
+              - agent: developer
+              - loop:
+                  until: check.exit_code == 0
+                  max_rounds: 1
+                  steps:
+                    - id: check
+                      run: "exit 1"
+            """, returns: true);
+        await RunCommandsAsync(thread, seen => seen.Rounds is not null);
+        await AnswerRoundsAsync(thread, RoundsAnswer.OneMoreRound, Note);
+        await RunCommandsAsync(thread, seen => seen.Rounds is { Rounds: 2 });
+        await AnswerRoundsAsync(thread, RoundsAnswer.Accept);
+        await StateAsync(thread, ThreadState.Done);
+        await SendAsync(thread, Words, [], BeforeSession(), ThreadState.Failed);
+
+        await RetryAsync(thread, note: null, Chips, FakeTurn.Returning(Built), ThreadState.Done);
+
+        Sent()[^1].ShouldBe(Note + "\n\n" + Words + "\n\n" + Given(string.Empty));
     }
 
     // --- damaged and older messages

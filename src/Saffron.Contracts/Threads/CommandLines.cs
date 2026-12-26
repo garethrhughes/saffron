@@ -50,7 +50,8 @@ public enum CommandActor { Assistant, Agent, RunStep }
 
 /// <summary>What a command's tab needs besides its output (feature 0044): on the command's row, live and from the record alike.</summary>
 /// <param name="Text">
-/// The whole command, never cut, hidden characters drawn as codes; it may have line ends. The user's (confidential).
+/// The command, hidden characters drawn as codes; it may have line ends. Over 64 Ki characters as drawn it is cut, and ends as a cut line does, with how many
+/// characters were left. The user's (confidential).
 /// </param>
 /// <param name="State">
 /// A command's tab opens when this first isn't <see cref="CommandState.NotStarted"/>. A quick command may arrive already ended:

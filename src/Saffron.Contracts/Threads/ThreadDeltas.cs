@@ -44,8 +44,9 @@ public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = nul
 {
     /// <summary>
     /// Feature 0044: the lines held now, with their colours; <c>Lines[i]</c> is line <c>FirstLine + i</c> of the output. A line's number never
-    /// changes, and only the newest line can still get other text (it grows, or is written over): every line before it is final. So a view that
-    /// had an earlier one of these drops its lines before <see cref="FirstLine"/>, looks again at the last line it had, and adds those after it.
+    /// changes, and only the newest line can still get other text (it grows, or is written over): every line before it is final. The newest can also go
+    /// away: a program that writes over it with nothing leaves one line fewer than before. So a view that had an earlier one of these drops its lines before
+    /// <see cref="FirstLine"/> and any past the end of these, looks again at the last line it had, and adds those after it.
     /// </summary>
     public IReadOnlyList<StyledLine> Lines { get; init; } = [];
 

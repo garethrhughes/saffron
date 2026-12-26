@@ -3,6 +3,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
 using Saffron.Core.Storage;
+using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
@@ -17,9 +18,24 @@ public sealed class CommandTabTests : IAsyncDisposable
 {
     private const string Built = """{"summary":"Made it."}""";
 
-    private readonly EngineFixture _fixture = new();
+    /// <summary>More than the record keeps (4 MiB), and how many characters that is.</summary>
+    private const string PrintsTooMuch = "yes 0123456789 | head -c 4400000";
+    private const int TooMuch = 4_400_000;
 
-    public ValueTask DisposeAsync() => _fixture.DisposeAsync();
+    private readonly EngineFixture _fixture;
+    private readonly CancellationTokenSource _left = new();
+    private readonly List<Task> _leftRunning = [];
+    private InterceptingStore? _store;
+
+    public CommandTabTests() => _fixture = new EngineFixture { WrapStore = store => _store = new InterceptingStore(store) };
+
+    public async ValueTask DisposeAsync()
+    {
+        await _left.CancelAsync();
+        await Task.WhenAll(_leftRunning).ContinueWith(_ => { }, TaskScheduler.Default);
+        await _fixture.DisposeAsync();
+        _left.Dispose();
+    }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -46,6 +62,46 @@ public sealed class CommandTabTests : IAsyncDisposable
             : turn;
     }
 
+    /// <summary>A turn whose command goes on while the runtime does not wait for it: past <paramref name="gate"/> comes what the test adds.</summary>
+    private FakeTurn LeavesRunning(string command, TurnGate gate)
+    {
+        PermissionRequest request = FakeAsk.Command("c1", command).Request;
+        return new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host((host, _) =>
+            {
+                _leftRunning.Add(host.RunCommandAsync(request, timeout: null, _left.Token).AsTask());
+                return Task.CompletedTask;
+            })
+            .Wait(gate);
+    }
+
+    /// <summary>A turn that is stopped while its command runs, and whose runtime still reports a result for it, as one that read its last line already does.</summary>
+    private static FakeTurn ReportsAfterAStop(string command)
+    {
+        PermissionRequest request = FakeAsk.Command("c1", command).Request;
+        return new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host(async (host, cancellationToken) =>
+            {
+                try
+                {
+                    await host.RunCommandAsync(request, timeout: null, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The stop: the runtime reads on.
+                }
+            })
+            .EmitEvenIfStopped(new ToolResult("c1", ToolOutcome.Failed, "The call was cancelled.", OmittedBlocks: 0))
+            .Emit(new MessageStarted());
+    }
+
+    /// <summary>What the record's result says: how it ended, its exit code, how much was written, and whether that was cut.</summary>
+    private string Recorded() => _fixture.Column(
+        "SELECT json_extract(payload_json, '$.outcome') || ' ' || json_extract(payload_json, '$.ended') || ' ' || coalesce(json_extract(payload_json, '$.exit_code'), '-') || ' '"
+        + " || json_extract(payload_json, '$.output_chars') || ' ' || json_extract(payload_json, '$.output_truncated') FROM event WHERE kind = 'tool_result' ORDER BY seq").ShouldHaveSingleItem();
+
     private async Task<(ThreadId Thread, ThreadView View)> StartAsync(FakeTurn turn)
     {
         await _fixture.StartAsync();
@@ -58,6 +114,13 @@ public sealed class CommandTabTests : IAsyncDisposable
     {
         await view.WaitForAsync(seen => seen.Approval is not null);
         (await Threads.AnswerAsync(thread, view.Approval!.RequestSeq, answer, note: null, Token)).ShouldBe(AnswerResult.Accepted);
+    }
+
+    /// <summary>Allows the command, and waits until it has printed all it does before it waits.</summary>
+    private async Task PrintedAsync(ThreadId thread, ThreadView view, ApprovalAnswer answer = ApprovalAnswer.AllowOnce)
+    {
+        await AnswerAsync(thread, view, answer);
+        await view.WaitForAsync(seen => seen.ToolCalls is [{ } call] && seen.LiveOutputOf(call.Seq)?.EndsWith("live-42\n", StringComparison.Ordinal) == true);
     }
 
     private static CommandRun RunOf(ThreadView view) => view.ToolCalls.ShouldHaveSingleItem().Run.ShouldNotBeNull();
@@ -252,20 +315,304 @@ public sealed class CommandTabTests : IAsyncDisposable
         }
     }
 
-    [Fact]
-    public async Task A_stopped_command_whose_runtime_still_reports_a_result_keeps_what_it_had_printed()
+    [Theory]
+    [InlineData("true", 0)]
+    [InlineData(PrintsTooMuch, TooMuch)]
+    public async Task A_stopped_command_whose_runtime_still_reports_a_result_keeps_what_it_had_printed(string prints, int printed)
     {
-        FakeTurn turn = Running($"echo live-42; cat '{Hold()}'", ends: false).EmitEvenIfStopped(new ToolResult("c1", ToolOutcome.Failed, "The call was cancelled.", OmittedBlocks: 0));
-        (ThreadId thread, ThreadView view) = await StartAsync(turn);
+        (ThreadId thread, ThreadView view) = await StartAsync(ReportsAfterAStop($"{prints}; echo live-42; cat '{Hold()}'"));
         await using (view)
         {
-            await AnswerAsync(thread, view);
-            await view.WaitForAsync(seen => seen.LiveOutputOf(seen.ToolCalls[0].Seq) is "live-42\n");
+            await PrintedAsync(thread, view);
             await Threads.PauseAsync(thread, Token);
             await view.WaitForStateAsync(ThreadState.Stopped);
 
-            RunOf(view).State.ShouldBe(CommandState.Stopped);
+            // Failed is the runtime's own word: its result was taken, and not the call closed in its place.
+            ToolCallItem row = view.ToolCalls.Single();
+            (row.Status, row.Run!.State, row.Run.ExitCode).ShouldBe((ToolCallStatus.Failed, CommandState.Stopped, null));
+            Recorded().ShouldBe($"failed stopped - {printed + 8} {(printed > 0 ? 1 : 0)}");
+            (await Threads.ReadToolOutputAsync(thread, row.Seq, Token))!.Lines[0].ShouldBe(printed > 0 ? "0123456789" : "live-42");
+        }
+    }
+
+    [Fact]
+    public async Task A_stopped_command_that_wrote_more_than_is_kept_says_how_much_and_that_it_is_cut()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running($"{PrintsTooMuch}; echo live-42; cat '{Hold()}'", ends: false));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+            await Threads.PauseAsync(thread, Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+
+            Recorded().ShouldBe($"interrupted stopped - {TooMuch + 8} 1");
+            ToolOutput kept = (await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token)).ShouldNotBeNull();
+
+            // Infosec, L-6: no more lines are opened than can be held.
+            (kept.Truncated, kept.Lines.Count, kept.Styled!.Count).ShouldBe((true, 100_000, 100_000));
+        }
+    }
+
+    [Fact]
+    public async Task More_lines_than_are_opened_are_said_to_be_cut_though_all_were_kept()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("seq 1 100001"));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            ToolOutput kept = (await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token)).ShouldNotBeNull();
+            (kept.Truncated, kept.Lines.Count, kept.Lines[^1]).ShouldBe((true, 100_000, "100000"));
+            Recorded().ShouldEndWith(" 0");
+        }
+    }
+
+    [Fact]
+    public async Task A_command_running_when_Saffron_quits_was_stopped_and_keeps_what_it_had_printed()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running($"echo live-42; cat '{Hold()}'", ends: false));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+        }
+
+        await _fixture.RestartAsync();
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+
+        (again.ToolCalls[0].Status, RunOf(again).State).ShouldBe((ToolCallStatus.Interrupted, CommandState.Stopped));
+        (await Threads.ReadToolOutputAsync(thread, again.ToolCalls[0].Seq, Token))!.Lines.ShouldBe(["live-42"]);
+    }
+
+    /// <summary>Nobody stopped it: the turn or the step ended without it, and Saffron can't tell how it went.</summary>
+    [Theory]
+    [InlineData("fails")]
+    [InlineData("hands off")]
+    [InlineData("asked again")]
+    public async Task A_command_its_runtime_left_running_is_unknown_and_keeps_what_it_had_printed(string leaves)
+    {
+        _fixture.HomeDirectory = Path.Combine(_fixture.Root, "home");
+        string root = Path.Combine(_fixture.HomeDirectory, AppIdentity.GlobalFolderName);
+        WorkflowFiles.Agent(root, "developer", "  summary: { type: text }\n", tools: "[Read, Bash]");
+        WorkflowFiles.Agent(root, "closer", "  summary: { type: text }\n");
+        WorkflowFiles.Write(Path.Combine(root, "workflows", "flow.yml"), "name: Flow\nsteps:\n  - agent: developer\n" + (leaves == "hands off" ? "  - agent: closer\n" : string.Empty));
+        await _fixture.StartAsync();
+        TurnGate gate = new();
+        FakeTurn turn = LeavesRunning($"echo live-42; cat '{Hold()}'", gate);
+        _fixture.Provider.Enqueue(leaves == "fails"
+            ? turn.Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test"))
+            : turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(leaves == "asked again" ? """{"other":1}""" : Built)).Emit(new TurnCompleted()));
+        _fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        ThreadId thread = (await Threads.StartAsync(new ScratchpadSource(), "Build it", new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token)).ShouldBeOfType<ThreadStarted>().Id;
+        await using ThreadView view = _fixture.Observe(thread);
+        await PrintedAsync(thread, view);
+
+        gate.Release();
+        await view.WaitForStateAsync(leaves == "fails" ? ThreadState.Failed : ThreadState.Done);
+
+        ToolCallItem row = view.ToolCalls.ShouldHaveSingleItem();
+        (row.Status, row.Run!.State, row.Tail).ShouldBe((ToolCallStatus.Interrupted, CommandState.Unknown, "live-42"));
+        (await Threads.ReadToolOutputAsync(thread, row.Seq, Token))!.Lines.ShouldBe(["live-42"]);
+        Recorded().ShouldBe("interrupted unknown - 8 0");
+    }
+
+    [Fact]
+    public async Task A_command_that_ended_and_whose_result_never_came_keeps_its_exit_code()
+    {
+        PermissionRequest request = FakeAsk.Command("c1", "echo live-42; exit 3").Request;
+        (ThreadId thread, ThreadView view) = await StartAsync(new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host(async (host, cancellationToken) => await host.RunCommandAsync(request, timeout: null, cancellationToken))
+            .Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test")));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Failed);
+            (view.ToolCalls[0].Status, RunOf(view).State, RunOf(view).ExitCode).ShouldBe((ToolCallStatus.Interrupted, CommandState.Exited, 3));
             (await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token))!.Lines.ShouldBe(["live-42"]);
+        }
+
+        Recorded().ShouldBe("interrupted exited 3 8 0");
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        (RunOf(again).State, RunOf(again).ExitCode).ShouldBe((CommandState.Exited, 3));
+    }
+
+    /// <summary>Infosec, L-3: only Saffron's own run of it can say that a command exited.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task A_success_the_runtime_reports_for_a_command_Saffron_did_not_run_is_not_an_exit(int? exitCode)
+    {
+        PermissionRequest request = FakeAsk.Command("c1", "echo hi").Request;
+        (ThreadId thread, ThreadView view) = await StartAsync(new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Emit(new ToolResult("c1", ToolOutcome.Succeeded, "hi", OmittedBlocks: 0, exitCode))
+            .Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted()));
+        await using (view)
+        {
+            await view.WaitForStateAsync(ThreadState.Done);
+            (RunOf(view).State, RunOf(view).ExitCode).ShouldBe((CommandState.Unknown, null));
+        }
+
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        (RunOf(again).State, RunOf(again).ExitCode).ShouldBe((CommandState.Unknown, null));
+    }
+
+    /// <summary>Infosec, L-1 and L-2: what a deleted thread's command had printed is written nowhere on the way out, and the record it never keeps says so.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deleting_a_thread_whose_command_runs_writes_none_of_its_output(bool runtimeReports)
+    {
+        string command = $"seq 1 3000; echo live-42; cat '{Hold()}'";
+        (ThreadId thread, ThreadView view) = await StartAsync(runtimeReports ? ReportsAfterAStop(command) : Running(command, ends: false));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+            List<string> closed = [];
+            int blobs = 0;
+            _store!.BeforeWrite = written =>
+            {
+                foreach (AppendEvent result in written.Ops.OfType<AppendEvent>().Where(op => op.Event.Kind == EventKinds.ToolResult))
+                {
+                    closed.Add(result.Event.PayloadJson);
+                    blobs += Directory.Exists(_fixture.Paths.BlobRoot) ? Directory.GetFiles(_fixture.Paths.BlobRoot, "*", SearchOption.AllDirectories).Length : 0;
+                }
+            };
+
+            await Threads.DeleteAsync(thread, Token);
+
+            string payload = closed.ShouldHaveSingleItem();
+            payload.ShouldNotContain("live-42");
+            payload.ShouldContain("\"output\":\"\"");
+            payload.ShouldContain("\"output_truncated\":true");
+            payload.ShouldContain("\"ended\":\"stopped\"");
+            blobs.ShouldBe(0);
+        }
+    }
+
+    [Fact]
+    public async Task An_older_page_shows_where_a_running_command_has_got_to()
+    {
+        string pipe = Hold();
+        (ThreadId thread, ThreadView view) = await StartAsync(Running($"echo live-42; cat '{pipe}'"));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+
+            (await Threads.ReadOlderAsync(thread, long.MaxValue, 50, Token)).Items.OfType<ToolCallItem>().Single().Run!.State.ShouldBe(CommandState.Running);
+
+            await NamedPipe.WriteAsync(pipe, string.Empty, Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+    }
+
+    [Fact]
+    public async Task A_running_commands_row_keeps_how_it_was_allowed_and_that_it_has_the_network()
+    {
+        string pipe = Hold();
+        PermissionRequest request = FakeAsk.Command("c1", $"echo live-42; cat '{pipe}'", "Fetch", PermissionFlags.Network).Request;
+        (ThreadId thread, ThreadView view) = await StartAsync(new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host(async (host, cancellationToken) => await host.RunCommandAsync(request, timeout: null, cancellationToken))
+            .Emit(new ToolResult("c1", ToolOutcome.Succeeded, string.Empty, OmittedBlocks: 0)).Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted()));
+        await using (view)
+        {
+            await PrintedAsync(thread, view, ApprovalAnswer.AllowWithNetwork);
+
+            ToolCallItem row = view.ToolCalls.Single();
+            (row.Status, row.Run!.State, row.Decision, row.Network).ShouldBe((ToolCallStatus.Running, CommandState.Running, ToolCallDecision.AllowedOnce, true));
+
+            await NamedPipe.WriteAsync(pipe, string.Empty, Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+    }
+
+    /// <summary>A runtime counts its calls from the start in each turn, so an earlier turn's command must not be taken for the call that has its name now.</summary>
+    [Fact]
+    public async Task A_command_that_begins_after_its_turn_ended_is_not_the_next_turns()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("pwd"));
+        await using (view)
+        {
+            await AnswerAsync(thread, view, ApprovalAnswer.AllowForThread);
+            await view.WaitForStateAsync(ThreadState.Done);
+            string pipe = Path.Combine((await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token))!.Lines[0], "hold");
+            NamedPipe.Make(pipe);
+
+            // Let through by the thread's allowance, and held there while its turn fails.
+            TaskCompletionSource decided = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource deciding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _store!.HoldWrite = command =>
+            {
+                if (!command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.Decision))
+                {
+                    return null;
+                }
+
+                deciding.TrySetResult();
+                return decided.Task;
+            };
+            TurnGate failing = new();
+            _fixture.Provider.Enqueue(LeavesRunning("cat hold", failing).Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test")));
+            (await Threads.SendAsync(thread, "Again", Token)).ShouldBe(SendBlock.None);
+            await deciding.Task.WaitAsync(Patience.Limit, Token);
+            failing.Release();
+            await view.WaitForStateAsync(ThreadState.Failed);
+
+            PermissionRequest request = FakeAsk.Command("c1", "echo another").Request;
+            TurnGate ending = new();
+            _fixture.Provider.Enqueue(new FakeTurn().Session()
+                .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+                .Wait(ending).Emit(new TurnCompleted()));
+            (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+            await view.WaitForAsync(seen => seen.ToolCalls.Count == 3);
+            decided.TrySetResult();
+
+            // The earlier turn's command has begun once it opens its pipe.
+            await NamedPipe.WriteAsync(pipe, string.Empty, Token);
+            await Task.WhenAll(_leftRunning).WaitAsync(Patience.Limit, Token);
+            ending.Release();
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            view.ToolCalls[2].Run!.State.ShouldBe(CommandState.NotStarted);
+        }
+    }
+
+    /// <summary>The row says the command ended before its result is committed: a tab that reads its output then waits for that, and isn't told there is none.</summary>
+    [Fact]
+    public async Task The_output_read_as_soon_as_the_row_ends_waits_for_its_result()
+    {
+        string pipe = Hold();
+        (ThreadId thread, ThreadView view) = await StartAsync(Running($"echo live-42; cat '{pipe}'"));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+            TaskCompletionSource commit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _store!.HoldWrite = command => command.Ops.OfType<AppendEvent>().Any(op => op.Event.Kind == EventKinds.ToolResult) ? commit.Task : null;
+            await NamedPipe.WriteAsync(pipe, string.Empty, Token);
+            await view.WaitForAsync(seen => RunOf(seen).State == CommandState.Exited);
+
+            // The flush lets the held write go, and reaches the store once that is in it.
+            _store.BeforeFlush = async () =>
+            {
+                commit.TrySetResult();
+                await written.Task;
+            };
+            Task done = Task.Run(async () =>
+            {
+                await view.WaitForStateAsync(ThreadState.Done);
+                written.TrySetResult();
+            }, Token);
+
+            ToolOutput? read = await Threads.ReadToolOutputAsync(thread, view.ToolCalls[0].Seq, Token);
+            commit.TrySetResult();
+            await done;
+            read.ShouldNotBeNull().Lines.ShouldBe(["live-42"]);
         }
     }
 
@@ -315,9 +662,9 @@ public sealed class CommandTabTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true, CommandState.Stopped)]
+    [InlineData(true, CommandState.Unknown)]
     [InlineData(false, CommandState.NotStarted)]
-    public async Task After_a_kill_a_command_that_was_let_through_was_stopped_and_one_that_waited_never_started(bool allowed, CommandState state)
+    public async Task After_a_kill_a_command_that_was_let_through_is_unknown_and_one_that_waited_never_started(bool allowed, CommandState state)
     {
         (ThreadId thread, ThreadView view) = await StartAsync(Running($"echo one; cat '{Hold()}'", ends: false));
         await using (view)

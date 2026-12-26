@@ -253,7 +253,8 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// What the record keeps of each command still open as its turn or step ends (feature 0044; ADR 0085): a stopped command keeps what it had printed, under
     /// the cap of any other's. Made before the end, outside the thread's lock, as a large output goes to a blob first. Nothing is waited for: a command that will not
-    /// end is read as it is. An output that cannot be written is left out and said to be cut, and the turn still ends.
+    /// end is read as it is. An output that cannot be kept, whatever was thrown, is left out and said to be cut, and the turn still ends. A thread being deleted
+    /// keeps nothing: its output must not be written on the way out.
     /// </summary>
     private Dictionary<string, KeptCommand> KeepOpenCommands(ThreadEntry entry)
     {
@@ -261,7 +262,12 @@ internal sealed partial class ThreadEngine
         bool stopped;
         lock (entry.Gate)
         {
-            stopped = entry.Turn?.Reason is StopReason.Pause or StopReason.Quit;
+            if (entry.Turn?.Reason == StopReason.Delete)
+            {
+                return [];
+            }
+
+            stopped = WasStopped(entry);
             open = [.. entry.OpenCalls.Values.Where(call => call.Kind == ToolKind.Command)
                 .Select(call => (call.CallId, entry.RunningCommands.GetValueOrDefault(call.CallId), entry.CommandResults.GetValueOrDefault(call.CallId)))];
         }
@@ -280,24 +286,36 @@ internal sealed partial class ThreadEngine
                 continue;
             }
 
-            (CommandState state, int? exitCode) = ran is not null ? CommandRuns.EndOf(ran) : (stopped ? CommandState.Stopped : CommandState.Unknown, null);
-            string text = ran?.Kept ?? running!.Output.Kept();
+            (CommandState state, int? exitCode) = ran is not null ? CommandRuns.EndOf(ran) : (CommandRuns.CutOff(stopped), null);
             int length = (int)Math.Min(ran?.TotalCharacters ?? running!.Output.TotalCharacters, int.MaxValue);
             bool truncated = ran?.KeptTruncated ?? running!.Output.Truncated;
-            string? tail = OutputText.TailOf(CleanedEnd(text));
+            string? tail = null;
             try
             {
+                string text = ran?.Kept ?? running!.Output.Kept();
+                tail = OutputText.TailOf(CleanedEnd(text));
                 BlobWrite? blob = WriteBlob(entry, text);
                 kept[callId] = new KeptCommand(state, exitCode, blob is null ? text : null, blob?.Hash, length, truncated || blob?.Truncated == true, tail);
             }
-            catch (StoreWriteException)
+#pragma warning disable CA1031 // Issue #56: nothing here may keep the turn from ending; a thread would work for ever.
+            catch (Exception failure)
+#pragma warning restore CA1031
             {
+                if (failure is not StoreWriteException)
+                {
+                    // WriteBlob has logged its own.
+                    CommandNotKept(logger, failure.GetType().Name);
+                }
+
                 kept[callId] = new KeptCommand(state, exitCode, Output: string.Empty, BlobHash: null, length, Truncated: true, tail);
             }
         }
 
         return kept;
     }
+
+    /// <summary>The user stopped the turn, or Saffron is closing, so what is cut off was stopped. Under the thread's lock.</summary>
+    private static bool WasStopped(ThreadEntry entry) => entry.Turn?.Reason is StopReason.Pause or StopReason.Quit or StopReason.Delete;
 
     private static ToolOutputChanged LiveChange(long seq, LiveText live) =>
         new(seq, live.Text, OutputText.TailOf(live.Output), live.Appended) { Lines = live.Output.Lines, FirstLine = live.Output.FirstLine };
@@ -400,4 +418,6 @@ internal sealed partial class ThreadEngine
 
     private const string SelfTestFolder = "sandbox-check";
 
+    [LoggerMessage(EventId = 1390, Level = LogLevel.Warning, Message = "What a cut-off command had printed could not be kept: {Exception}")]
+    private static partial void CommandNotKept(ILogger logger, string exception);
 }

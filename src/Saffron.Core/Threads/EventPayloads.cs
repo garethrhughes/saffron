@@ -188,6 +188,9 @@ public sealed record MessagePayload(string Role, string Text, bool? Interrupted 
 
     /// <summary>What the user said: a Retry's note, or a typed message, with what was attached.</summary>
     internal UserWords Said() => UserWords.Read(Origin == MessageOrigins.Retry ? Note : Text, Attachments);
+
+    /// <summary>Its name alone: a log or an exception must never hold what was said.</summary>
+    public override string ToString() => nameof(MessagePayload);
 }
 
 /// <summary>A <c>tool_call</c> (feature 0002, section 4.2). Flushed when it arrives (D-10).</summary>
