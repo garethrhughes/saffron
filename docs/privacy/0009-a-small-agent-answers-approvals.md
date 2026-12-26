@@ -8,7 +8,7 @@
 ## What changes
 
 In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the
-provider's small model, which allows it, refuses it or passes it to them. Nothing is built yet: `unverified` until it is.
+provider's small model, which allows it, refuses it or passes it to them. The question and the call are built, but nothing in the app uses them yet: `unverified` until it does.
 
 ## Data
 
@@ -16,6 +16,7 @@ provider's small model, which allows it, refuses it or passes it to them. Nothin
 |---|---|---|---|---|---|---|---|
 | The user's messages in the thread (cut), the command, its start folder, the agent's reason | confidential (may hold personal data) | the thread | to judge the command | the provider (processor), under the user's own credential | Anthropic, `unverified` region | Saffron keeps no copy of the call: its folder and CLI state are removed when it ends, and no session is kept | TLS by the CLI; no tools; fenced as data |
 | The checker's outcome and reason | confidential (derived from the above) | the provider's answer | to show who decided and why | the user; the agent is told the reason of a refusal, and so the provider | `saffron.db`, in the thread's events | until the thread is deleted, with the thread | at most 200 characters; never logged |
+| What the provider's program adds to each call by itself: the path of the call's own folder, which holds the user's account name; the operating system; the date; the model's name | pii (the account name), otherwise internal | the computer | the program's own context; Saffron doesn't use it | the provider (processor), under the user's own credential | Anthropic, `unverified` region | Saffron keeps no copy; at the provider `unverified` | TLS by the CLI; no project path is in it |
 | Whether the switch is on | internal | the user | to know whom to ask | the user | `saffron.db`, with the thread | until the thread is deleted | none needed |
 
 ## Necessity and proportionality
@@ -37,7 +38,7 @@ provider's small model, which allows it, refuses it or passes it to them. Nothin
 
 | Harm | Likelihood | Severity | Mitigation |
 |---|---|---|---|
-| A wrongly allowed command with the open network sends the project's files, which can hold personal data, somewhere else | Low | High | Only a command Saffron can read whole reaches it, and it gets only the sites it names; off by default (R-100) |
+| A wrongly allowed command with the network sends the project's files, which can hold personal data, somewhere else | Low | High | Only a command Saffron can read whole reaches it, and it gets only the sites it names; off by default (R-100) |
 | A leak of this data | Low | Medium | Nothing new leaves the machine but a second copy to the provider that already has it |
 | Re-identification, inference, profiling | n/a | n/a | It judges commands |
 
