@@ -19,7 +19,7 @@ public sealed partial class Gtk4Shell
     internal static IShellScreens ScreensOf(FakeWorld world, string fixture, string? folder) => fixture switch
     {
         Fixtures.ShellPageLive when folder is not null => new PageScreens(world, Path.Combine(folder, ActsFile)),
-        Fixtures.ShellPage or Fixtures.ShellPageSplit or Fixtures.ShellPageRunAgain => new ShownScreens(world.Shells, Fixtures.FramesShell),
+        Fixtures.ShellPage or Fixtures.ShellPageSplit or Fixtures.ShellPageRunAgain or Fixtures.ShellPageBusy => new ShownScreens(world.Shells, Fixtures.FramesShell),
         _ => world.Shells,
     };
 
@@ -34,6 +34,9 @@ public sealed partial class Gtk4Shell
         {
             case Fixtures.ShellPage:
                 WhenOpenThread(workspace, thread => OpenTerminal(thread, () => OpenAShell(thread.Terminal, () => { })));
+                break;
+            case Fixtures.ShellPageBusy:
+                WhenOpenThread(workspace, thread => OpenTerminal(thread, () => OpenAShell(thread.Terminal, () => world.Shells.SetPrograms(thread.Terminal.Shells.Tabs[0].Id, "vim"))));
                 break;
             case Fixtures.ShellPageSplit:
                 WhenOpenThread(workspace, thread => OpenTerminal(thread, () => OpenAShell(thread.Terminal, () =>

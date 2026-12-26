@@ -2,7 +2,7 @@
 """Drives the user's own shells (feature 0045) on the real engine, with a real bash or fish, whose only settings are a prompt this writes into the run's own home folder.
 
 Run by check-shell-engine.sh, never directly. In order: an agent's command fails; a shell is opened and typed in; vim takes the screen; Split, and Run again with Return held; lines of the shell go to the
-provider; a tab is closed with a program running; a thread is deleted with one running; Saffron is closed with one running.
+provider; a tab is closed with a program running; a shell comes late, while the user types somewhere else; a thread is deleted with one running; Saffron is closed with one running.
 What a shell did is read from the files its commands write, never from the window alone. Exits non-zero when a check fails.
 """
 import os
@@ -18,13 +18,14 @@ if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
     sys.exit("drive_shell_engine: run this through scripts/fidelity/check-shell-engine.sh; it sends synthetic input")
 
 import xinput  # noqa: E402
-from shell_page import MESSAGE, Atspi, check, checks, click, comes, focused, goes, has, message, names, on_tab, settles_on, shell_view, start, type_text, wait_for  # noqa: E402
+from shell_page import MESSAGE, Atspi, check, checks, click, comes, focused, goes, has, message, names, node_of, box_of, on_tab, settles_on, shell_view, start, type_text, wait_for  # noqa: E402
 
 OUT = sys.argv[1]
 CANARY, GONE, TURNS, APPDATA, HOME = (os.environ[name] for name in ("CANARY", "GONE", "SAFFRON_SCRIPTED_TURNS", "APPDATA", "HOME"))
 SHELL = os.path.basename(os.environ["SAFFRON_FIXTURE_SHELL"])
 APP_PID = int(os.environ["APP_PID"])
 RUN_AGAIN, NEW, SPLIT, SEND = "Run again in my shell", "New shell", "Split", "Send selection to thread"
+FILTER, HOLD = "Filter by kind", os.path.join(HOME, "hold")
 COMMAND = f"sh fails.sh {CANARY}"
 PROMPT = "mine> "
 xinput.KEYSYMS.update({"grave": 0x60})
@@ -217,6 +218,38 @@ def run_again(thread):
     at_prompt(1, "then the prompt")
 
 
+def a_shell_that_comes_late(thread):
+    """Its settings take a while: Run again opens it and waits for its prompt, and the user goes on in the event log's filter meanwhile."""
+    ran = times_run(thread)
+    xinput.key("e", ("Control", "Shift"))
+    comes(FILTER, "the event log is open")
+    x, y, width, height = box_of(FILTER)
+    os.mkfifo(HOLD)
+    click(RUN_AGAIN, "Run again is pressed with no shell open")
+    # At once: the prompt is waited for no longer than 10 s, and each look at the window takes long.
+    xinput.click(x + width / 2, y + height / 2)
+    type_text("tool")
+    # Its settings read this to its end.
+    open(HOLD, "w", encoding="utf-8").close()
+    os.remove(HOLD)
+    check("the command comes on the shell's prompt", wait_for(lambda: last_line(2).rstrip() == PROMPT + COMMAND), text_of(2))
+    type_text("call")
+    xinput.key("Return")
+    check("what is typed stays in the filter", wait_for(lambda: filter_text() == "toolcall") and focused() == FILTER, (filter_text(), focused()))
+    check("and none of it reaches the shell", times_run(thread) == ran and last_line(2).rstrip() == PROMPT + COMMAND, (times_run(thread), text_of(2)))
+    picture("late")
+    xinput.key("e", ("Control", "Shift"))
+    goes(FILTER, "the event log is closed")
+    xinput.move(*on_tab(2))
+    click("Close Shell 2", "the shell is closed")
+    check("its tab is gone", wait_for(lambda: shell_view(2) is None))
+
+
+def filter_text():
+    node = node_of(FILTER)
+    return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node)) if node else None
+
+
 def lines_for_the_thread():
     click("Split, selected", "Split is pressed again")
     comes(SPLIT, "one is shown")
@@ -303,8 +336,8 @@ def quit_saffron(first):
     click(f"do {CANARY}", "the first thread is opened")
     comes(NEW, "its drawer is open, as it was")
     click(NEW, "+ is pressed")
-    check("a shell opens", wait_for(lambda: any(shell_view(number) for number in (1, 2))), names()[-20:])
-    number = next(number for number in (1, 2) if shell_view(number))
+    check("a shell opens", wait_for(lambda: any(shell_view(number) for number in (1, 2, 3))), names()[-20:])
+    number = next(number for number in (1, 2, 3) if shell_view(number))
     at_prompt(number, "with its prompt")
     sleeps(number, "864003")
     click("Close", "the window's close button is pressed")
@@ -330,8 +363,8 @@ def ended():
 
 try:
     subprocess.run(["setxkbmap", "us"], check=True)
-    write(os.path.join(HOME, ".bash_profile"), f"PS1='{PROMPT}'\n")
-    write(os.path.join(HOME, ".config/fish/config.fish"), f"set -g fish_greeting\nfunction fish_prompt; echo -n '{PROMPT}'; end\n")
+    write(os.path.join(HOME, ".bash_profile"), f"PS1='{PROMPT}'\nif [ -p ~/hold ]; then cat ~/hold; fi\n")
+    write(os.path.join(HOME, ".config/fish/config.fish"), f"set -g fish_greeting\nfunction fish_prompt; echo -n '{PROMPT}'; end\nif test -p ~/hold; cat ~/hold; end\n")
     write(os.path.join(TURNS, CANARY + ".commands"), COMMAND + "\n")
     FIRST = start_thread(f"do {CANARY}")
     comes("Allow once", "Saffron asks about the agent's command")
@@ -344,6 +377,7 @@ try:
     run_again(FIRST)
     lines_for_the_thread()
     close_a_tab()
+    a_shell_that_comes_late(FIRST)
     delete_a_thread()
     quit_saffron(FIRST)
 except Exception:  # noqa: BLE001  it ends the drive, and is a failure as any other

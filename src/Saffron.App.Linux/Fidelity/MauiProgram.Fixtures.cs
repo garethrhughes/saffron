@@ -126,6 +126,9 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSignIn>(world.SignIn);
         services.AddSingleton<Saffron.Contracts.Shells.IUserShells>(world.Shells);
+        services.AddSingleton<Saffron.Contracts.Windowing.IDesktopSession>(provider => new Saffron.Platform.Linux.Windowing.PlasmaSession(
+            new Saffron.Platform.Linux.Secrets.SessionBusEnvironment(Environment.GetEnvironmentVariable(Saffron.Platform.Linux.Secrets.SessionBusEnvironment.AddressVariable), RuntimeDirectory: null),
+            provider.GetRequiredService<ILoggerFactory>().CreateLogger<Saffron.Platform.Linux.Windowing.PlasmaSession>()));
         services.AddSingleton(Gtk4Shell.ScreensOf(world, name, options.FidelityOutputDirectory));
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);

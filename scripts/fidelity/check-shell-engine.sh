@@ -92,6 +92,7 @@ SAY
   else
     ok "no log holds what was typed, printed or attached, a program's name or the project's"
   fi
+  if grep -r -a -q '"NotReleased"' "$LOGS"; then bad "a shell's view was taken away and never let go of"; else ok "every shell's view was let go of"; fi
   # The search can find what is there: the first thread is still in the store. The shell's own history is its own business, in the run's home and data folder.
   if grep -r -a -q "$CANARY" "$APPDATA/saffron.db"*; then ok "the kept thread is in the store"; else bad "the kept thread isn't in the store, so the search shows nothing"; fi
   LEFT="$({ grep -r -a -l "$GONE" "$APPDATA"; find "$APPDATA" -name "*$GONE*"; } 2> /dev/null)"
