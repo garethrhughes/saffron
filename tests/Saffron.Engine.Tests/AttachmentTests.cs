@@ -84,9 +84,10 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         ThreadId thread = await AgentRanAsync();
         MessageAttachment[] many = [.. Enumerable.Repeat(new MessageAttachment("ls", "one"), MessageAttachments.Most + 1)];
         MessageAttachment[] large = [new("ls", new string('x', MessageAttachments.MostCharacters))];
+        MessageAttachment[] mixed = [new("ls", "one") { Source = AttachmentSource.Shell }];
         int before = Fixture.Column("SELECT seq FROM event").Count;
 
-        foreach (MessageAttachment[] refused in (MessageAttachment[][])[many, large])
+        foreach (MessageAttachment[] refused in (MessageAttachment[][])[many, large, mixed])
         {
             await Should.ThrowAsync<ArgumentException>(() => Threads.SendAsync(thread, Words, refused, Token));
             await Should.ThrowAsync<ArgumentException>(() => Threads.RetryAsync(thread, Words, refused, Token));

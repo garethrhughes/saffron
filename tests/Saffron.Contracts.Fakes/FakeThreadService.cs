@@ -1002,7 +1002,7 @@ public sealed class FakeThreadService : IThreadService
     }
 
     private static IReadOnlyList<SentAttachment> SentOf(IReadOnlyList<MessageAttachment> attachments) =>
-        [.. attachments.Select(attachment => new SentAttachment(attachment.Command, attachment.LineCount))];
+        [.. attachments.Select(attachment => new SentAttachment(attachment.Command, attachment.LineCount) { Source = attachment.Source })];
 
     private void KeepAttachments(ThreadId thread, long seq, IReadOnlyList<MessageAttachment> attachments)
     {
