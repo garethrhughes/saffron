@@ -5,6 +5,7 @@
 **Decided by:** Gareth Hughes, 2026-11-30: "Yes" to "xterm.js in a plain WebView is acceptable
 for the shell tab only if S7 fails" (D-6), and "Approved" (proposal 0001). Building the shell
 tab at slice 7 was not asked separately; it is in the approved build order.
+**Amended:** 2026-12-26, after spike S7 passed (below), accepted on record.
 **Amends / Supersedes:** settles the proposed "Terminal" item in `AGENTS.md`. Supersedes the
 handoff's node-pty and xterm.js build note.
 **Privacy:** PIA [0001](../privacy/0001-architecture-plan.md) · **Risks:** R-001
@@ -43,6 +44,17 @@ the fallback only for that view.
   it exists, "Take over in the terminal" opens the user's own terminal in the worktree.
 - **Risks:** rests on **S7**, not run (a PTY package on three OSes, 60 fps drawing under heavy
   output, raw key input). Its failure triggers the fallback above and nothing else.
+
+## Amendment 1, 2026-12-26: S7 passed
+
+[Spike S7](../../spikes/s7-terminal/RESULT.md) ran on Linux. **The shell tab is native; the xterm.js fallback is not used.**
+
+- **Engine:** XTerm.NET (MIT, no dependencies, AOT-compatible), pinned exactly, in one project. It passed 28 of 28 correctness checks. It is a year old with two main authors: S7's checks run on every bump, and a fork is the way out.
+- **View:** Saffron's own, drawn by its own GTK handler, not `GraphicsView` (slower when full of colour, and with no accessible text). p95 is about 3 to 4 ms at the drawer's size; a whole window drawn in software is at the edge of the target.
+- **Pseudo-terminal:** glibc's `posix_spawn` through P/Invoke. No native helper is needed.
+- **Not taken: VTE,** the terminal of GNOME's apps. It is more mature, but reads output on the UI thread (p95 33 to 36 ms), is Linux only, and Ubuntu 24.04's version has no accessible text.
+- The estimate of three to five weeks no longer holds: the engine is adopted.
+- Windows and macOS were not tried (slice 9).
 
 ## Related Decisions
 

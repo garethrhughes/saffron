@@ -10,7 +10,7 @@ for the next slice on 2026-12-26 ("lets crack on with the next"). Points 8 and 9
 ## Context
 
 The drawer has two kinds of tab that share a frame and little else. A command tab shows text Saffron already has: the live output of a running
-command, and the kept output of a finished one. The shell tab is a real terminal, which rests on spike S7. The frame also shows an agent's dev
+command, and the kept output of a finished one. The shell tab is a real terminal, which rests on spike S7 (passed the same day, ADR 0013 amendment 1). The frame also shows an agent's dev
 server running in the background, which Saffron refuses today (`fixed:background`).
 
 ## Decision
@@ -35,9 +35,11 @@ server running in the background, which Saffron refuses today (`fixed:background
    So a stopped command's output is kept as every other's is; until now it was dropped. That changes how long data is kept, so it is the owner's to confirm before 7a is on `main`. A view opened while a command runs gets its live output at once.
    Both amend ADR 0066, point 3.
 8. **For the owner, before 7b:** the shell is the user's own terminal, outside the sandbox, in a folder agents write to. What the shell itself reads
-   there (a prompt's git status, a `direnv` file) can have been written by an agent. Lines sent from a shell go to the model's provider.
+   there (a prompt's git status, a `direnv` file) can have been written by an agent, and so can what the user's own command runs (`npm test`, `make`). Lines sent from a shell go to the model's provider.
 9. **For the owner, before 7c:** whether background commands are wanted now. The sandbox has a network of its own, so a dev server in it can't be
    opened in the user's browser without a way out of the sandbox, which would be a new security exception.
+
+    The draft of 7b is [feature 0045](../features/0045-slice-7b-your-shell.md), with R-099.
 
 ## Rationale
 
