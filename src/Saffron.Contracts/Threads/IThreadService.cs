@@ -36,7 +36,7 @@ public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int Uncomm
 
 /// <summary>What a deletion left (feature 0045, AC-5a). The thread is gone whatever it says.</summary>
 /// <param name="StillRunning">
-/// Programs in the thread's shells that Saffron may not end. With any, the thread's folder or worktree was kept, and the user is told. None for almost every deletion.
+/// Programs in the thread's shells that Saffron may not end, or a shell that didn't start in time. With any, the thread's folder or worktree was kept, and the user is told. None for almost every deletion.
 /// </param>
 public sealed record DeletionResult(Shells.ShellPrograms StillRunning)
 {

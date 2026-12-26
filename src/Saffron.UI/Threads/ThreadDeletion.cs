@@ -28,7 +28,7 @@ public static class ThreadDeletion
             {
                 // The thread is gone, and what Saffron may not end with it isn't: always said (feature 0045, AC-5b). The worktree stays until then.
                 string sentence = removal == WorkspaceRemoval.Remove ? ShellSentences.KeptFolder(done.StillRunning) : ShellSentences.StillRunning(done.StillRunning);
-                services.Ui.Post(() => _ = services.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence)));
+                services.Ui.Post(() => _ = services.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence, ShellSentences.LeftTitle(done.StillRunning))));
             }
         }
     }

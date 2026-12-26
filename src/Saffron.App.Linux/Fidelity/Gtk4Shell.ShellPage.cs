@@ -147,6 +147,9 @@ public sealed partial class Gtk4Shell
                 case "/sudo":
                     Shells.NextStillRunning = new ShellPrograms(["sudo"], 0);
                     break;
+                case "/blind":
+                    Shells.LookTakes = new TaskCompletionSource().Task;
+                    break;
                 case "/exit":
                     Shells.End(shell);
                     break;

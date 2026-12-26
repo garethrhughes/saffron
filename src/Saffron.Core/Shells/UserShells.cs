@@ -487,7 +487,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
 
         // Those of tabs that closed before are tried again.
         IReadOnlyList<string>[] left = await Task.WhenAll([.. open.Select(EndAsync), .. LeftBehind(thread).Select(left => EndAgainAsync(left.Of, left.Process))]).ConfigureAwait(false);
-        return Named(left.SelectMany(names => names).Concat(isThreadsStarting ? [string.Empty] : []));
+        return Named(left.SelectMany(names => names)) with { HasStarting = isThreadsStarting };
     }
 
     /// <summary>Waits for the shells that are starting, but not for ever, nor twice for the same.</summary>
