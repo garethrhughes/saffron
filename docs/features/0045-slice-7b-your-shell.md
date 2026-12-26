@@ -109,6 +109,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **Everything behind `ssh`, `tmux` or a container's shell is one process group:** if something there turned the marks on and the remote shell knows none, a paste of several lines runs line by line, unasked. Run again isn't offered to such a shell.
 - An agent can make a repository after the shell was opened; a prompt that shows git's state then follows it unasked (R-099).
 - The engine's table of combined characters is shared by all shells and holds 100,000: after that a new combination shows and copies as its base character until Saffron restarts.
+- Run again doesn't know a prompt of two rows again after the window was narrowed so that its upper row wraps, nor after Ctrl+L, until the next prompt: it opens a new shell.
 - A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
 - Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 
