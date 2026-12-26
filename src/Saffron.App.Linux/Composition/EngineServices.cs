@@ -59,6 +59,9 @@ public static class EngineServices
         // A connection's server (feature 0039, AC-12): PATH, the home folder, the user's name, language and time zone, and nothing else.
         IReadOnlyDictionary<string, string> connectionEnvironment = Saffron.Core.Connections.ConnectionEnvironment.Capture(Environment.GetEnvironmentVariable);
 
+        // The user's own shells (feature 0045, AC-3): the block of variables this process was started with, whole, and none of it kept by name.
+        Saffron.Platform.Linux.Shells.ShellEnvironment? shellEnvironment = Saffron.Platform.Linux.Shells.ShellEnvironment.ReadOwn();
+
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
 
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
@@ -164,6 +167,10 @@ public static class EngineServices
                 SignInWeb = new Saffron.Mcp.SignInWeb(TimeProvider.System, loggers.CreateLogger<Saffron.Mcp.SignInWeb>()),
                 SignInPages = provider.GetRequiredService<Gtk4SignInPageOpener>(),
                 ConnectionServers = host => new Saffron.Mcp.McpConnectionServers(host, connectionEnvironment),
+
+                // Feature 0045: the user's own shells, as the user and outside the command sandbox, and the terminal each one has.
+                ShellHost = new Saffron.Platform.Linux.Shells.LinuxShellHost(shellEnvironment, TimeProvider.System),
+                ShellTerminals = new Saffron.Terminal.ShellTerminals(TimeProvider.System),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);
         });
@@ -185,6 +192,8 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionSignIn);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Shells);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ShellScreens);
         return services;
     }
 }

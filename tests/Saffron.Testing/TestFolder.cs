@@ -1,7 +1,7 @@
 namespace Saffron.Testing;
 
 /// <summary>A folder of the test's own, gone with it.</summary>
-public sealed class TempFolder : IDisposable
+public sealed class TestFolder : IDisposable
 {
     public string Path { get; } = Directory.CreateTempSubdirectory("saffron-shell-").FullName;
 

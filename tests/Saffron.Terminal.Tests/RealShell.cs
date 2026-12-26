@@ -13,7 +13,7 @@ internal sealed class RealShell : IAsyncDisposable
 {
     public const string Prompt = "READY> ";
 
-    private readonly TempFolder _home = new();
+    private readonly TestFolder _home = new();
     private readonly IShellProcess _process;
     private readonly TerminalHarness _harness;
 

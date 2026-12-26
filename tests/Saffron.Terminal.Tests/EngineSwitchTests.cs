@@ -69,6 +69,16 @@ public sealed class EngineSwitchTests
     [InlineData("BellSound")]
     public void The_switch_is_off(string name) => typeof(TerminalOptions).GetProperty(name)!.GetValue(Options()).ShouldBe(false);
 
+    [Theory]
+    [InlineData("MaxClipboardBytes")]
+    [InlineData("MaxUserVariables")]
+    [InlineData("MaxUserVariableBytes")]
+    [InlineData("MaxImageBytes")]
+    [InlineData("MaxImageRegistryBytes")]
+    [InlineData("MaxSixelPixels")]
+    public void Nothing_of_it_is_kept(string name) =>
+        Convert.ToInt64(typeof(TerminalOptions).GetProperty(name)!.GetValue(Options()), System.Globalization.CultureInfo.InvariantCulture).ShouldBe(0);
+
     [Fact]
     public void Every_window_operation_and_report_is_off()
     {

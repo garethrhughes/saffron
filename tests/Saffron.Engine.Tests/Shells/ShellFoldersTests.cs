@@ -10,7 +10,7 @@ namespace Saffron.Engine.Tests.Shells;
 /// <summary>Feature 0045, AC-2 and AC-2a: what is found of a folder before a shell starts in it.</summary>
 public sealed class ShellFoldersTests : IDisposable
 {
-    private readonly TempFolder _temp = new();
+    private readonly TestFolder _temp = new();
     private readonly FakeFileIdentityReader _files = new();
     private readonly string _root;
 

@@ -127,6 +127,18 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 | `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
 | `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context; a click activates `app.open-thread` (`Notifications/OpenThreadAction.cs`), which any program on the session bus can also do: it presents the window and passes on only the shape of a thread's id |
 
+## The user's own shells (feature 0045)
+
+Not a correction: Core's `IShellHost`, in `Shells/`, registered by the head in `Composition/EngineServices.cs`. It is here, and not
+in `Saffron.Terminal`, because it is all Linux: a session and a terminal of its own for each shell (`posix_spawn`, `/dev/ptmx`),
+the account's record, `/proc/<pid>` and pidfds. `Saffron.Terminal` has the terminal engine and the queues, and no system call.
+
+| File | What it reads or calls |
+|---|---|
+| `Shells/ShellEnvironment.cs` | `/proc/self/environ`, once, at the start: the variables Saffron was started with, less its own and an agent's |
+| `Shells/LinuxShellHost.cs`, `Shells/ShellNative.cs` | The account's shell; `posix_spawn` in a new session, with no descriptor but the terminal's; `/proc/*/cwd`, for a folder still in use |
+| `Shells/ShellSession.cs`, `Shells/LinuxShellProcess.cs` | The session's processes, known by number and start time, and signalled through pidfds |
+
 ## No core files (slice 2d)
 
 `Processes/CoreFileLimit.cs` sets the core-file limit of the process to one byte, soft and hard

@@ -19,7 +19,7 @@ public sealed partial class ShellHostTests : IDisposable
 {
     private static readonly TimeSpan Guard = TimeSpan.FromSeconds(60);
 
-    private readonly TempFolder _folder = new();
+    private readonly TestFolder _folder = new();
     private readonly List<ShellReader> _shells = [];
 
     public void Dispose()

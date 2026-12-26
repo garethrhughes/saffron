@@ -11,7 +11,7 @@ namespace Saffron.Engine.Tests.Shells;
 /// <summary>The user's shells over fakes: threads that are only folders, a host that starts nothing, and terminals that keep what they are told.</summary>
 internal sealed class ShellWorld : IShellThreads, IDisposable
 {
-    private readonly TempFolder _temp = new();
+    private readonly TestFolder _temp = new();
 
     public ShellWorld()
     {
