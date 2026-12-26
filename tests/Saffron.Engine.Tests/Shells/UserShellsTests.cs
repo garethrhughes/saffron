@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Shells;
@@ -414,6 +415,68 @@ public sealed class UserShellsTests : IDisposable
         process.Exit = new ShellExit(ShellEndKind.Exited, 0);
 
         _world.Shells.HoldForRemoval(ShellWorld.One).ShouldNotBeNull().Dispose();
+        process.Graces.Count.ShouldBe(1);
+    }
+
+    /// <summary>AC-8: what a closed tab left is known by its process alone; its text goes with the tab.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_terminal_of_a_closed_tab_is_let_go_whatever_was_left(bool closeThrows)
+    {
+        WeakReference terminal = await CloseLeavingAsync(closeThrows);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        terminal.IsAlive.ShouldBeFalse();
+        (await _world.Shells.EndThreadAsync(ShellWorld.One)).Any.ShouldBeTrue("what it left is still known");
+    }
+
+    // A method of its own, so that no local of the test holds the terminal.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private async Task<WeakReference> CloseLeavingAsync(bool closeThrows)
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        FakeShellProcess process = _world.Host.Started[0];
+        process.CantEnd = process.Programs = ["sudo"];
+        _world.Terminals.Made[0].CloseThrows = closeThrows;
+        WeakReference terminal = new(_world.Terminals.Made[0]);
+        await _world.CloseAsync(shell, endPrograms: true);
+        _world.Terminals.Forget();
+        return terminal;
+    }
+
+    /// <summary>AC-8: a thread whose folder nobody removes doesn't keep it either once its session is empty.</summary>
+    [Theory]
+    [InlineData("an open")]
+    [InlineData("a close")]
+    public async Task What_a_closed_tab_left_is_forgotten_once_it_is_over(string at)
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        ShellId other = await _world.OpenAsync(ShellWorld.One);
+        FakeShellProcess process = _world.Host.Started[0];
+        process.CantEnd = process.Programs = ["sudo"];
+        await _world.CloseAsync(shell, endPrograms: true);
+        if (at == "an open")
+        {
+            // Nothing else is closed after it, and the start comes to nothing: only the open itself can have looked.
+            await _world.CloseAsync(other);
+            _world.Host.Refuses = ShellRefusal.StartFailed;
+        }
+
+        (process.Programs, process.Exit) = ([], new ShellExit(ShellEndKind.Exited, 0));
+        if (at == "an open")
+        {
+            await _world.RefusedAsync(ShellWorld.One);
+        }
+        else
+        {
+            await _world.CloseAsync(other);
+        }
+
+        await _world.Shells.EndThreadAsync(ShellWorld.One);
         process.Graces.Count.ShouldBe(1);
     }
 

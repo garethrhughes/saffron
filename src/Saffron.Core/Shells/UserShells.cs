@@ -90,6 +90,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     /// <summary>Opens a shell in the thread's folder, or in one below it. Blocks while the system starts it.</summary>
     private ShellOpenResult Open(ShellOpenRequest request, string? below, bool offersHome)
     {
+        ForgetWhatIsOver(request.Thread);
         if (Reserve(request.Thread, out ThreadShells? shells) is { } full)
         {
             return new ShellRefused(full);
@@ -387,14 +388,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     /// </summary>
     public IDisposable? HoldForRemoval(ThreadId thread)
     {
-        foreach (Shell shell in LeftBehind(thread))
-        {
-            if (shell.Process.ReadExit() is not null && shell.Process.ReadPrograms().Count == 0)
-            {
-                Settle(shell, isOver: true);
-            }
-        }
-
+        ForgetWhatIsOver(thread);
         lock (_gate)
         {
             if (Of(thread) is not { Count: 0, IsHeld: false, LeftBehind.Count: 0 } shells)
@@ -426,23 +420,37 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     }
 
     /// <summary>What runs in the sessions of tabs that closed. At the quit they were tried already, and nothing waits for the answer.</summary>
-    private List<Shell> LeftBehind(ThreadId? thread)
+    private List<(ThreadShells Of, IShellProcess Process)> LeftBehind(ThreadId? thread)
     {
         lock (_gate)
         {
-            return thread is ThreadId of && _threads.TryGetValue(of, out ThreadShells? shells) ? [.. shells.LeftBehind] : [];
+            return thread is ThreadId of && _threads.TryGetValue(of, out ThreadShells? shells) ? [.. shells.LeftBehind.Select(process => (shells, process))] : [];
         }
     }
 
-    /// <summary>Keeps a closed tab's shell for as long as something of its session runs on, and forgets it then.</summary>
-    private void Settle(Shell shell, bool isOver)
+    /// <summary>
+    /// Keeps a closed tab's process for as long as something of its session runs on, and forgets it then. Never the terminal, whose text goes with the tab (AC-8).
+    /// </summary>
+    private void Settle(ThreadShells of, IShellProcess process, bool isOver)
     {
         lock (_gate)
         {
-            shell.Of.LeftBehind.Remove(shell);
+            of.LeftBehind.Remove(process);
             if (!isOver)
             {
-                shell.Of.LeftBehind.Add(shell);
+                of.LeftBehind.Add(process);
+            }
+        }
+    }
+
+    /// <summary>Forgets what closed tabs left and has ended by now. Looked at when a shell of the thread opens or closes, or its worktree could go: nothing waits for it otherwise.</summary>
+    private void ForgetWhatIsOver(ThreadId thread)
+    {
+        foreach ((ThreadShells of, IShellProcess process) in LeftBehind(thread))
+        {
+            if (process.ReadExit() is not null && process.ReadPrograms().Count == 0)
+            {
+                Settle(of, process, isOver: true);
             }
         }
     }
@@ -464,7 +472,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
 
         // Those of tabs that closed before are tried again.
-        IReadOnlyList<string>[] left = await Task.WhenAll([.. open.Select(EndAsync), .. LeftBehind(thread).Select(EndAgainAsync)]).ConfigureAwait(false);
+        IReadOnlyList<string>[] left = await Task.WhenAll([.. open.Select(EndAsync), .. LeftBehind(thread).Select(left => EndAgainAsync(left.Of, left.Process))]).ConfigureAwait(false);
         return Named(left.SelectMany(names => names));
     }
 
@@ -480,7 +488,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     private async Task<IReadOnlyList<string>> EndNowAsync(Shell shell)
     {
         // The terminal goes on reading meanwhile, or a program that prints as it ends would wait for ever.
-        IReadOnlyList<string> left = await EndSessionAsync(shell).ConfigureAwait(false);
+        IReadOnlyList<string> left = await EndSessionAsync(shell.Process).ConfigureAwait(false);
         try
         {
             await shell.Terminal.DisposeAsync().ConfigureAwait(false);
@@ -492,6 +500,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
             left = left.Count > 0 ? left : [string.Empty];
         }
 
+        ForgetWhatIsOver(shell.Of.Thread);
         bool isLast;
         lock (_gate)
         {
@@ -499,7 +508,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
             _shells.Remove(shell.Id);
             _shareChanges++;
             shells.Open.Remove(shell);
-            Settle(shell, isOver: left.Count == 0);
+            Settle(shells, shell.Process, isOver: left.Count == 0);
             shells.Publish();
             isLast = IsNoneLeft(shells);
         }
@@ -514,18 +523,18 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     }
 
     /// <summary>Tries once more to end what a closed tab left.</summary>
-    private async Task<IReadOnlyList<string>> EndAgainAsync(Shell shell)
+    private async Task<IReadOnlyList<string>> EndAgainAsync(ThreadShells of, IShellProcess process)
     {
-        IReadOnlyList<string> left = await EndSessionAsync(shell).ConfigureAwait(false);
-        Settle(shell, isOver: left.Count == 0);
+        IReadOnlyList<string> left = await EndSessionAsync(process).ConfigureAwait(false);
+        Settle(of, process, isOver: left.Count == 0);
         return left;
     }
 
-    private static async Task<IReadOnlyList<string>> EndSessionAsync(Shell shell)
+    private static async Task<IReadOnlyList<string>> EndSessionAsync(IShellProcess process)
     {
         try
         {
-            return await shell.Process.EndAsync(Grace).ConfigureAwait(false);
+            return await process.EndAsync(Grace).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Whatever went wrong, something may still run: what waits for this keeps the folder and tells the user.
         catch (Exception)
@@ -647,8 +656,8 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
 
         public List<Shell> Open { get; } = [];
 
-        /// <summary>Those whose tab closed while something of their session ran on, that couldn't be ended or may be there.</summary>
-        public List<Shell> LeftBehind { get; } = [];
+        /// <summary>The processes of closed tabs whose sessions something ran on in, that couldn't be ended or may be there.</summary>
+        public List<IShellProcess> LeftBehind { get; } = [];
 
         public int Starting { get; set; }
 

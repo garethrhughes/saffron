@@ -151,6 +151,15 @@ public sealed class FakeShellTerminals : IShellTerminals
         }
     }
 
+    /// <summary>Lets go of those made so far, for a test of what else holds them.</summary>
+    public void Forget()
+    {
+        lock (_gate)
+        {
+            _made.Clear();
+        }
+    }
+
     /// <summary>What the tests of "Run again" come to in terminals made from now on.</summary>
     public ShellPlaced NewPlaced { get; set; } = new(ShellPlaceOutcome.Passed, 80);
 

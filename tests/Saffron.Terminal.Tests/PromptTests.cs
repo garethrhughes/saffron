@@ -88,6 +88,9 @@ public sealed class PromptTests
     public async Task The_users_own_return_runs_all_of_it(string which, string text)
     {
         await using RealShell shell = new(which);
+
+        // Measured first, as Core does: that waits until the prompt is drawn, and a text alone doesn't.
+        await shell.Measure(Token);
         (await shell.Place(text, Token)).ShouldBe(ShellPlaceOutcome.Passed);
 
         shell.Enter("; echo ra''n it");

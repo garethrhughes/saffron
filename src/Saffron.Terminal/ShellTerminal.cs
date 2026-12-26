@@ -544,7 +544,10 @@ internal sealed class ShellTerminal : IShellTerminal
 
     private static ShellPasteRefused Refused(ShellPasteRefusal reason) => new ShellPasteRefused(reason);
 
-    /// <summary>Before the first of anything is given to the shell: what its prompt says, to know it again by (AC-15). A shell that isn't at its prompt yet is never used again.</summary>
+    /// <summary>
+    /// Before the first of anything is given to the shell: what its prompt says, to know it again by (AC-15). One that is awake just now keeps what it was measured by. A shell that was at its prompt
+    /// neither then nor now is never used again.
+    /// </summary>
     private void NoteFirstPrompt()
     {
         if (_isUsed)
@@ -650,6 +653,10 @@ internal sealed class ShellTerminal : IShellTerminal
                         _screen.ScrollToEnd();
                         GiveMarked(text, pasteCharacters: 0);
                         Flush();
+                    }
+                    else if (!_isUsed)
+                    {
+                        _firstPrompt = _screen.ReadPrompt();
                     }
 
                     answer = new ShellPlaced(ShellPlaceOutcome.Passed, room);

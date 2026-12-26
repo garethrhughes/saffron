@@ -148,13 +148,15 @@ public sealed partial class ShellHostTests : IDisposable
     [Fact]
     public async Task A_shell_leads_its_own_session_with_the_terminal_and_every_signal_as_usual()
     {
-        ShellReader shell = Start(StandIn("cut -d' ' -f1,5,6,8 /proc/$$/stat; grep -E 'Sig(Blk|Ign)' /proc/$$/status; [ -t 0 ] && : < /dev/tty && echo has it; stty size; pwd; echo done."), size: new ShellSize(93, 31));
+        // Read by the stand-in itself: while it starts a program it blocks every signal for a moment, and that program could see it.
+        const string Signals = "while read -r name mask; do case $name in SigBlk:|SigIgn:) echo $mask;; esac; done < /proc/$$/status";
+        ShellReader shell = Start(StandIn("cut -d' ' -f1,5,6,8 /proc/$$/stat; " + Signals + "; [ -t 0 ] && : < /dev/tty && echo has it; stty size; pwd; echo done."), size: new ShellSize(93, 31));
 
         string[] lines = (await shell.Until("done.")).Split("\r\n");
 
         string pid = lines[0].Split(' ')[0];
         lines[0].ShouldBe($"{pid} {pid} {pid} {pid}", "the process, its group, its session, and the group that has the terminal");
-        lines[1..3].ShouldAllBe(line => line.EndsWith("0000000000000000", StringComparison.Ordinal));
+        lines[1..3].ShouldBe(["0000000000000000", "0000000000000000"]);
         lines[3..6].ShouldBe(["has it", "31 93", _folder.Path]);
     }
 
