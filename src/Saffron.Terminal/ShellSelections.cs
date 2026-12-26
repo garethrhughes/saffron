@@ -157,7 +157,7 @@ internal sealed class ShellSelections(ShellScreen screen)
         Current = new ShellSelection(++_lastId, from, to);
         _covered.Clear();
 
-        // What has scrolled off the screen can't be written to again.
+        // What has scrolled off the screen can't be written to again, but by a reset, which ends every selection.
         for (long line = Math.Max(from.Line, screen.EndLine - screen.Size.Rows); line <= to.Line; line++)
         {
             if (screen.LineAt(line) is BufferLine cells)
@@ -211,10 +211,11 @@ internal sealed class ShellSelections(ShellScreen screen)
         return at with { Line = line, Column = 0 };
     }
 
+    /// <summary>No further than the last row: after a smaller size the engine can keep lines below it, which no row shows.</summary>
     private ShellPoint LineEnd(ShellPoint at)
     {
         long line = at.Line;
-        while (screen.IsWrapped(line))
+        while (line < screen.EndLine - 1 && screen.IsWrapped(line))
         {
             line++;
         }
@@ -253,7 +254,7 @@ internal sealed class ShellSelections(ShellScreen screen)
         column > 0 ? (line, column - 1) : line > screen.FirstLine && screen.IsWrapped(line - 1) ? (line - 1, screen.Size.Columns - 1) : null;
 
     private (long Line, int Column)? After(long line, int column) =>
-        column < screen.Size.Columns - 1 ? (line, column + 1) : screen.IsWrapped(line) ? (line + 1, 0) : null;
+        column < screen.Size.Columns - 1 ? (line, column + 1) : line < screen.EndLine - 1 && screen.IsWrapped(line) ? (line + 1, 0) : null;
 
     /// <summary>0 for a blank, 1 for a word's character, and each mark its own.</summary>
     private int KindOf(long line, int column)

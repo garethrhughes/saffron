@@ -125,6 +125,64 @@ public sealed class SelectionTests
         probe.Print(output).Frame.Selection.ShouldBeNull();
     }
 
+    /// <summary>A reset blanks the lines above the screen where they are: nothing keeps their text, and their numbers are of a layout that is over.</summary>
+    [Fact]
+    public void It_goes_with_a_reset_from_above_the_screen_too()
+    {
+        using ScreenProbe probe = new(20, 3);
+        probe.Print("old 1\r\nold 2\r\nold 3\r\nold 4\r\nold 5\r\nold 6");
+        probe.Screen.ScrollTo(0);
+        Drag(probe, (0, 1), (5, 2)).ShouldBe("old 2\nold 3");
+        ShellFrame before = probe.Frame;
+        long id = before.Selection!.Id;
+
+        probe.Print($"{E}c");
+
+        probe.Screen.ReadSelection(id).ShouldBeNull();
+        probe.Frame.Selection.ShouldBeNull();
+        probe.Frame.Layout.ShouldNotBe(before.Layout);
+    }
+
+    /// <summary>The lines above the screen are cleared: those that stay keep their numbers.</summary>
+    [Fact]
+    public void It_stays_when_only_the_lines_above_the_screen_go()
+    {
+        using ScreenProbe probe = new(20, 3);
+        probe.Print("old 1\r\nold 2\r\nold 3\r\nold 4");
+        Drag(probe, (0, 2), (5, 2)).ShouldBe("old 4");
+        ShellFrame before = probe.Frame;
+
+        probe.Print($"{E}[3J");
+
+        ShellFrame after = probe.Frame;
+        (after.Layout, after.TopLine, after.FirstLine).ShouldBe((before.Layout, before.TopLine, before.TopLine));
+        Selected(probe).ShouldBe("old 4");
+    }
+
+    /// <summary>After a smaller size the engine can keep lines below the last row: no row shows them, so no selection reaches them.</summary>
+    [Fact]
+    public void It_ends_at_the_last_row()
+    {
+        Random random = new(11);
+        string[] pieces = ["text text text text text ", "\r\n", $"{E}[H", $"{E}[2K", $"{E}[5S", $"{E}[3L", $"{E}[3M", $"{E}[3;1H", "\u6f22\u6f22\u6f22\u6f22", "more_and_more_and_more"];
+        using ScreenProbe probe = new(30, 8, scrollback: 20);
+        for (int step = 0; step < 3_000; step++)
+        {
+            probe.Print(pieces[random.Next(pieces.Length)]);
+            if (random.Next(4) == 0)
+            {
+                probe.Screen.Resize(new ShellSize(random.Next(3, 40), random.Next(1, 10)));
+            }
+
+            foreach (ShellSelectionUnit unit in (ShellSelectionUnit[])[ShellSelectionUnit.Word, ShellSelectionUnit.Line])
+            {
+                ShellFrame frame = probe.Frame;
+                probe.Screen.Select(frame.PointAt(0, frame.Size.Rows - 1), unit);
+                (probe.Frame.Selection?.End.Line ?? 0).ShouldBeLessThan(probe.Frame.EndLine);
+            }
+        }
+    }
+
     [Fact]
     public void It_goes_when_its_lines_are_let_go()
     {

@@ -13,6 +13,7 @@ internal sealed class ScriptedProcess : IShellProcess
     private readonly Queue<byte[]> _output = new();
     private readonly List<byte> _written = [];
     private readonly List<(Func<string, bool> IsMet, TaskCompletionSource<string> Seen)> _waits = [];
+    private readonly TaskCompletionSource _rests = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _room = int.MaxValue;
     private bool _isWoken;
     private ShellExit? _exit;
@@ -30,6 +31,15 @@ internal sealed class ScriptedProcess : IShellProcess
 
     /// <summary>Called as the terminal reads, before it is given what there is.</summary>
     public Action? Reading { get; set; }
+
+    /// <summary>Called as the terminal writes, before anything is taken.</summary>
+    public Action? Writing { get; set; }
+
+    /// <summary>From here on <see cref="Rests"/> tells of the next wait.</summary>
+    public bool TellsOfRest { get; set; }
+
+    /// <summary>The terminal waits with nothing to wait for but a signal: it takes no time at all until one comes.</summary>
+    public Task Rests => _rests.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
     /// <summary>The pieces of output that wait to be read.</summary>
     public int Unread
@@ -83,6 +93,11 @@ internal sealed class ScriptedProcess : IShellProcess
             ShellSignals now;
             while ((now = Now(wantsRoom, watches)) == ShellSignals.None)
             {
+                if (TellsOfRest && limit is null)
+                {
+                    _rests.TrySetResult();
+                }
+
                 if (!Monitor.Wait(_gate, limit ?? Timeout.InfiniteTimeSpan))
                 {
                     return ShellSignals.None;
@@ -113,6 +128,7 @@ internal sealed class ScriptedProcess : IShellProcess
 
     public int Write(ReadOnlySpan<byte> bytes)
     {
+        Writing?.Invoke();
         lock (_gate)
         {
             int taken = Math.Min(bytes.Length, _room);
