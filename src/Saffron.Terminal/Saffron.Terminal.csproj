@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The terminal behind the user's own shells (feature 0045, AC-6; ADR 0013): Core's IShellTerminals over XTerm.NET, with the queues of what the
+       user gives a shell. The only project where XTerm.NET appears (TerminalPlacementTests holds it). UI-free; may reference Saffron.Core only.
+       It reads everything a program prints, inside Saffron's own process (R-099), so every change needs an infosec review. -->
+  <PropertyGroup>
+    <RootNamespace>Saffron.Terminal</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Core\Saffron.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="XTerm.NET" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Saffron.Terminal.Tests" />
+  </ItemGroup>
+</Project>

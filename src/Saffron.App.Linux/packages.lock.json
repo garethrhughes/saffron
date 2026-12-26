@@ -373,6 +373,13 @@
           "Saffron.Core": "[0.1.0, )"
         }
       },
+      "saffron.terminal": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.1.0, )",
+          "XTerm.NET": "[3.0.7, 3.0.7]"
+        }
+      },
       "saffron.ui": {
         "type": "Project",
         "dependencies": {
@@ -478,6 +485,12 @@
         "dependencies": {
           "Serilog": "4.2.0"
         }
+      },
+      "XTerm.NET": {
+        "type": "CentralTransitive",
+        "requested": "[3.0.7, 3.0.7]",
+        "resolved": "3.0.7",
+        "contentHash": "BByse9U/oNlQIigu5ni8ZZeLsYE7o++iR5H2zBbiC7gppvECpfF5TzyzsfmmDK1XTqCjPXYWFvRKN2Hu1vFM9g=="
       },
       "YamlDotNet": {
         "type": "CentralTransitive",
