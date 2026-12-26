@@ -210,6 +210,25 @@ public sealed class NewThreadViewModelTests : IDisposable
     private static NewThreadState State(string draft = "", int others = 0, SendBlock block = SendBlock.None) =>
         new(Source, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), draft, new ComposerState(block, []), others);
 
+    /// <summary>Feature 0044: a key held since it was pressed on what opened the form starts no thread; a press of its own does.</summary>
+    [Fact]
+    public async Task A_held_enter_starts_no_thread_and_a_new_press_does()
+    {
+        using NewThreadViewModel form = _harness.Ui.Run(() => new NewThreadViewModel(_harness.Services, _harness.World.Workspace, Source));
+        _harness.Ui.Post(() => form.Activate());
+        await _harness.Ui.Until(() => form.Composer.Block == SendBlock.None);
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+
+        _harness.Keyboard.IsRepeat = true;
+        _harness.Ui.Run(() => form.Composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
+        form.Composer.IsSubmitting.ShouldBeFalse();
+
+        _harness.Keyboard.IsRepeat = false;
+        _harness.Ui.Run(() => form.Composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
+        await _harness.Ui.Until(() => _harness.World.Threads.Starts.Count > 0);
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(Source, "sent")]);
+    }
+
     [Fact]
     public void The_line_says_the_thread_would_queue_and_changes_as_a_slot_frees()
     {

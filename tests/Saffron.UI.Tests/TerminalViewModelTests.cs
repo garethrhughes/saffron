@@ -530,6 +530,36 @@ public sealed class TerminalViewModelTests : IDisposable
         Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "a", "b", "c"]);
     }
 
+    /// <summary>What was drawn while it ran is let go once it ends: what is shown then is the record's, also in a tab made again.</summary>
+    [Fact]
+    public async Task An_ended_commands_tab_that_is_opened_again_has_nothing_of_the_live_lines()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "half a li")));
+        thread.Terminal.CloseTab(thread.Terminal.Selected!);
+        ToolCallItem ended = Command(1, CommandState.Exited, 0);
+        thread.Apply(Batch(new ItemReplaced(ended)));
+
+        _harness.Ui.Run(() => { thread.Terminal.Open(1, ended.Run!); return 0; });
+        await thread.Terminal.Read;
+
+        _harness.Ui.Run(() => Text(thread.Terminal.Selected!)).ShouldNotContain("half a li");
+    }
+
+    /// <summary>A command that waited before the thread was loaded again is an old one when it is told of after.</summary>
+    [Fact]
+    public void A_command_that_waited_before_the_thread_was_loaded_again_gets_no_tab()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.NotStarted)));
+        thread.Apply(Reset(Command(2)));
+
+        thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 0))));
+
+        Tabs(thread).ShouldBe([2]);
+    }
+
     /// <summary>A command that waited, was let through and ended before anything of it arrived, while a later one runs.</summary>
     [Fact]
     public void A_command_that_waited_and_arrives_already_ended_has_a_tab()
@@ -644,6 +674,43 @@ public sealed class TerminalViewModelTests : IDisposable
 
             card.AcceptsPointerPress().ShouldBeFalse();
         }
+    }
+
+    /// <summary>A sign-off or a rounds question moves as an approval does.</summary>
+    [Fact]
+    public void A_waiting_question_takes_no_press_at_once_after_the_drawer_moved_it()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(new RoundsCardChanged(new RoundsCard(9, 3, "reviewer")), new HeaderChanged(Header(ThreadState.NeedsYou))));
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        card.Arm();
+        foreach (Action move in new Action[] { thread.Terminal.Open, thread.Terminal.ToggleMaximise, thread.Terminal.Close })
+        {
+            _harness.Time.Advance(CardPointerGuard.Length);
+            (card.AcceptsPointerPress(), card.AcceptsKeyPress()).ShouldBe((true, true));
+
+            move();
+
+            (card.AcceptsPointerPress(), card.AcceptsKeyPress()).ShouldBe((false, false));
+        }
+    }
+
+    /// <summary>"Waiting for you" comes under the pointer as the drawer is maximised: the press that follows isn't for it.</summary>
+    [Fact]
+    public void Waiting_for_you_takes_no_press_the_moment_the_drawer_is_maximised()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(new HeaderChanged(Header(ThreadState.NeedsYou))));
+        thread.Terminal.Open();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        thread.Terminal.WaitingGuard.AcceptsPointerPress().ShouldBeTrue();
+
+        thread.Terminal.ToggleMaximise();
+
+        thread.Terminal.ShowsWaiting.ShouldBeTrue();
+        thread.Terminal.WaitingGuard.AcceptsPointerPress().ShouldBeFalse();
     }
 
     [Fact]
