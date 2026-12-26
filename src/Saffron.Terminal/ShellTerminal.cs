@@ -342,8 +342,6 @@ internal sealed class ShellTerminal : IShellTerminal
         {
             End(new ShellExit(ShellEndKind.TerminalFailed, null));
         }
-
-        AnswerPlacings(new ShellPlaced(ShellPlaceOutcome.NotAtPrompt, 0));
     }
 
     /// <summary>One turn: write what there is room for, read one piece, and see what became of the shell.</summary>

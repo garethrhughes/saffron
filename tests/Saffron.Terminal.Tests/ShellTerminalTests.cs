@@ -489,7 +489,10 @@ public sealed class ShellTerminalTests
 
         Task closing = shell.DisposeAsync().AsTask();
         time.Advance(ShellTerminal.LongestClose);
-        await Should.ThrowAsync<TimeoutException>(closing.WaitAsync(Patience.Limit, Token));
+        // The limit here is a hang guard only, and has an exception of the same kind: so the close itself is looked at.
+        await Task.WhenAny(closing, Task.Delay(Patience.Limit, Token));
+        closing.IsFaulted.ShouldBeTrue("the close gave up by itself");
+        closing.Exception!.InnerException.ShouldBeOfType<TimeoutException>();
 
         process.Reading = null;
         held.Set();
