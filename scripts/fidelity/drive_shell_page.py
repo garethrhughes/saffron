@@ -137,8 +137,11 @@ comes(PASTE, "it asks again")
 click("Paste", "Paste is pressed")
 arrives("1 confirmed", since, "the paste is in the shell")
 type_text("y")
-xinput.key("Return")
 arrives("1 key y", since, "and so are the keys, for the user pressed for it")
+# A Return counts once the paste could be read (400 ms, which nothing shows).
+time.sleep(0.6)
+xinput.key("Return")
+arrives("1 key Enter", since, "and a Return after it could be read")
 
 # ---- What comes by itself (AC-10a) ----
 
