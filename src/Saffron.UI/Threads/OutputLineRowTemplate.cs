@@ -6,7 +6,7 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// One line of a command's opened output (feature 0022, AC-3): Geist Mono at the tail's size, one row high and never
-/// wrapped, so the list scrolls sideways to a long line's end; a note ("Output cut at 4 MiB.") in the secondary ink. Only
+/// wrapped, so the list scrolls sideways to a long line's end; a note ("The rest of the output wasn't kept.") in the secondary ink. Only
 /// the rows in and near the viewport have views, so a large output never becomes one label, as the file view's lines.
 /// </summary>
 public sealed class OutputLineRowTemplate : IVirtualRowTemplate

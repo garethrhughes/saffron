@@ -65,7 +65,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         Source = source;
         _saves = saves ?? new DraftSaves();
-        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders);
+        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat };
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
         Composer.RemoveProjectCommand = RemoveProjectCommand;
@@ -818,21 +818,22 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Saves the pending draft now, if there is one. Runs on a timer thread or as the form is left.</summary>
+    /// <summary>
+    /// Saves the pending draft now, if there is one. Runs on a timer thread, as the form is left or as a message is sent. Inside the gate: a draft that is
+    /// no longer pending is always one <see cref="_saves"/> knows of, for whoever waits for it.
+    /// </summary>
     private void FlushDraft()
     {
-        string? draft;
         lock (_draftGate)
         {
-            draft = _pendingDraft;
+            string? draft = _pendingDraft;
             _pendingDraft = null;
             _draftTimer?.Dispose();
             _draftTimer = null;
-        }
-
-        if (draft is not null)
-        {
-            Save(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
+            if (draft is not null)
+            {
+                Save(() => _workspace.SaveDraftAsync(Source, draft, CancellationToken.None));
+            }
         }
     }
 
@@ -869,14 +870,18 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         AgentChoice? agent = ChosenAgent;
         AgentProblem = null;
 
-        // The engine clears the stored draft as it starts the thread. One the user has not seen yet is read first, and kept.
+        // The engine clears the stored draft as it starts the thread, shows the thread, which lets this form go, and only then answers. So what is still to be
+        // saved goes to the store before the start: left pending, it would be saved after that, and the message would be a draft again (feature 0044's check).
+        FlushDraft();
+
+        // A stored draft the user has not seen yet is read first, and kept.
         bool unsettled = _startingUnsettled = !_draftSettled;
         string unseen = string.Empty;
         Task<StartThreadResult> call = Task.Run(async () =>
         {
+            await _saves.Last(Source).WaitAsync(cancel.Token).ConfigureAwait(false);
             if (unsettled)
             {
-                await _saves.Last(Source).WaitAsync(cancel.Token).ConfigureAwait(false);
                 unseen = await ReadStoredDraftAsync(cancel.Token).ConfigureAwait(false);
             }
 

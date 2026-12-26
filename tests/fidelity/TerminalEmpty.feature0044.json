@@ -1,0 +1,54 @@
+{
+ "frame": "TerminalEmpty",
+ "note": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run. (DQ-391 to DQ-397, provisional).",
+ "elements": [
+  {
+   "id": "header:thread"
+  },
+  {
+   "id": "h1:thread-title"
+  },
+  {
+   "id": "button:Changes"
+  },
+  {
+   "id": "button:Terminal"
+  },
+  {
+   "id": "button:More"
+  },
+  {
+   "id": "list:transcript"
+  },
+  {
+   "id": "input:#dr-msg"
+  },
+  {
+   "id": "button:developer"
+  },
+  {
+   "id": "button:sonnet"
+  },
+  {
+   "id": "button:Ask before edits"
+  },
+  {
+   "id": "button:Send"
+  },
+  {
+   "id": "div:Terminal"
+  },
+  {
+   "id": "button:Maximise terminal"
+  },
+  {
+   "id": "button:Close terminal"
+  },
+  {
+   "id": "span:terminal-foot"
+  },
+  {
+   "id": "separator:Terminal height"
+  }
+ ]
+}

@@ -18,16 +18,26 @@ public sealed partial class ThreadView : ContentView
 
     // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
     private View? _focusBeforePanel;
+    private readonly WaitingCardReveal _reveal;
+
+    // How high the thread has to be for the waiting card the user asked for; 0 when none was, or the user set the drawer's height since.
+    private double _cardNeeds;
 
     public ThreadView()
     {
         InitializeComponent();
+        _reveal = new WaitingCardReveal(Transcript);
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
         OverlayShadowBox.Shadow = OverlayShadow();
         ChangesPanel.LeaveRequested += LeavePanel;
         EventsPanel.LeaveRequested += LeavePanel;
+        Drawer.LeaveRequested += () => Composer.FocusInput();
+        foreach (VisualElement above in (VisualElement[])[Header, StripRow, ComposerRow])
+        {
+            above.SizeChanged += (_, _) => ShowTerminal();
+        }
     }
 
     protected override void OnBindingContextChanged()
@@ -36,24 +46,35 @@ public sealed partial class ThreadView : ContentView
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged -= OnComposerChanged;
+            _thread.Dialogs.PropertyChanged -= OnDialogChanged;
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
             _thread.StagesFocusMoves -= MoveStagesFocus;
             _thread.HeaderTextChanged -= QueueFit;
+            _thread.Terminal.FocusMoves -= MoveTerminalFocus;
+            _thread.Terminal.WaitingAsked -= BringWaitingCard;
+            _thread.Terminal.PropertyChanged -= OnTerminalChanged;
+            _thread.Terminal.Size.PropertyChanged -= OnTerminalSize;
         }
 
         _thread = BindingContext as ThreadViewModel;
         _panelWasOpen = false;
         _focusBeforePanel = null;
+        LetWaitingCardGo();
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
+            _thread.Dialogs.PropertyChanged += OnDialogChanged;
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
             _thread.StagesFocusMoves += MoveStagesFocus;
             _thread.HeaderTextChanged += QueueFit;
+            _thread.Terminal.FocusMoves += MoveTerminalFocus;
+            _thread.Terminal.WaitingAsked += BringWaitingCard;
+            _thread.Terminal.PropertyChanged += OnTerminalChanged;
+            _thread.Terminal.Size.PropertyChanged += OnTerminalSize;
         }
 
         // The switch sits inside the Changes panel, whose content is the thread's Changes, but it is the thread's.
@@ -61,6 +82,7 @@ public sealed partial class ThreadView : ContentView
         _changesClose.BindingContext = _thread;
         _commitClose.BindingContext = _thread;
         ShowPanel();
+        ShowTerminal();
         QueueFit();
     }
 
@@ -69,8 +91,13 @@ public sealed partial class ThreadView : ContentView
     // Feature 0031, AC-6: the allowance list opens upward from the permission chip.
     private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ComposerViewModel.IsAllowanceListOpen) && _thread?.Composer.IsAllowanceListOpen == true
-            && Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions) is { } chip)
+        if (args.PropertyName != nameof(ComposerViewModel.IsAllowanceListOpen))
+        {
+            return;
+        }
+
+        ShowCover();
+        if (_thread?.Composer.IsAllowanceListOpen == true && Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions) is { } chip)
         {
             AllowancePopover.Anchor = chip;
         }
@@ -80,8 +107,103 @@ public sealed partial class ThreadView : ContentView
     {
         base.OnSizeAllocated(width, height);
         ShowPanel();
+        ShowTerminal();
         FitHeader();
     }
+
+    private void OnTerminalSize(object? sender, PropertyChangedEventArgs args)
+    {
+        // The user's own height goes before the card's.
+        _cardNeeds = 0;
+        ShowTerminal();
+    }
+
+    private void OnTerminalChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(Terminal.TerminalViewModel.IsWaiting) or nameof(Terminal.TerminalViewModel.IsMaximised) && _thread is not { Terminal: { IsWaiting: true, IsMaximised: false } })
+        {
+            LetWaitingCardGo();
+            ShowTerminal();
+        }
+    }
+
+    private void LetWaitingCardGo()
+    {
+        _reveal.Cancel();
+        _cardNeeds = 0;
+    }
+
+    // "Waiting for you" (AC-3): the card comes into view, the drawer giving way where it must, and only then, asked for by key, does the keyboard go to it: to the card
+    // itself, which answers nothing, from its top when it is higher than the thread can be. Until then it waits on the drawer's text, so that a key typed ahead does nothing.
+    private void BringWaitingCard(bool byKey)
+    {
+        if (_thread is not { } thread)
+        {
+            return;
+        }
+
+        bool aside = byKey && Drawer.FocusAside();
+        _reveal.Bring(
+            thread.Frames,
+            needs =>
+            {
+                // A pixel more: the backend cuts a height down to whole ones.
+                _cardNeeds = Math.Ceiling(needs) + 1;
+                ShowTerminal();
+            },
+            card =>
+            {
+                thread.CardCameIntoView();
+                if (byKey && (!aside || Drawer.HasKeyboardFocus))
+                {
+                    Controls.KeyboardStop.Focus(card);
+                }
+            });
+    }
+
+    // DQ-9: the drawer is as high as the user made it, within what the window has to give; maximised it has the thread's place. Neither can XAML say.
+    private void ShowTerminal()
+    {
+        bool open = _thread is { ShowsTerminal: true };
+        bool maximised = open && _thread is { Terminal.IsMaximised: true };
+        if (Drawer.IsVisible && !open && _thread is { IsConversationShown: true } && Drawer.HasKeyboardFocus)
+        {
+            // Closed from inside it: the keyboard was on what goes away. The composer may be coming back in this same change.
+            Dispatcher.Dispatch(() => Composer.FocusInput());
+        }
+
+        double window = WindowSize().Height;
+        double room = Height - Header.Height - (StripRow.IsVisible ? StripRow.Height : 0) - ComposerRow.Height - Math.Max(Metrics.Terminal.TranscriptMinHeight, _cardNeeds);
+        GridLength height = !open ? new GridLength(0)
+            : maximised ? GridLength.Star
+            : new GridLength(Terminal.TerminalSize.Drawn(_thread!.Terminal.Size.Chosen, window, Height > 0 ? room : double.PositiveInfinity));
+        GridLength transcript = maximised ? new GridLength(0) : GridLength.Star;
+        if (!TranscriptRow.Height.Equals(transcript))
+        {
+            TranscriptRow.Height = transcript;
+        }
+
+        if (!TerminalRow.Height.Equals(height))
+        {
+            TerminalRow.Height = height;
+        }
+
+        Drawer.WindowHeight = window;
+        Drawer.IsVisible = open;
+    }
+
+    private void MoveTerminalFocus(Terminal.TerminalFocus target) => Dispatcher.Dispatch(() =>
+    {
+        bool moved = target switch
+        {
+            Terminal.TerminalFocus.Text => Drawer.FocusText(),
+            _ => false,
+        };
+        if (!moved)
+        {
+            Composer.FocusInput();
+        }
+    });
 
     // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
     // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,
@@ -89,7 +211,7 @@ public sealed partial class ThreadView : ContentView
     private void ShowPanel()
     {
         // Set first: lying over the thread while a request waits closes the panel (M-1), so what is open is read after.
-        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowWidth(), Metrics.DiffPanel.Width);
+        RightPanelPlacement placement = Metrics.DiffPanel.Place(WindowSize().Width, Metrics.DiffPanel.Width);
         if (_thread is not null && Width > 0)
         {
             _thread.PanelOverlays = placement.Overlays;
@@ -136,7 +258,21 @@ public sealed partial class ThreadView : ContentView
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
         CommitPanel.IsVisible = commit;
+        ShowCover();
     }
+
+    private void OnDialogChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(Controls.DialogPresenter.Current))
+        {
+            ShowCover();
+        }
+    }
+
+    // What a dialog, the ⋯ menu, the permission chip's list or a panel over the thread hides of a card hasn't been seen (infosec M-4, L-5): whatever else comes to open
+    // over the transcript belongs here too. Stages and the maximised drawer take the thread's place instead.
+    private void ShowCover() => Transcript.IsCovered = _thread is { } thread
+        && (thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen || OverlayShadowLayer.IsVisible);
 
     // Over the thread (DQ-91): no scrim, so the thread stays live and a click on it leaves the panel open; a shadow on
     // the left edge only, beside the 1 px border (OverlayShadowLayer). Widening the window past 1180 docks it again at its width.
@@ -200,7 +336,7 @@ public sealed partial class ThreadView : ContentView
             return null;
         }
 
-        return new View[] { ChangesButton, MoreButton, PauseButton }.FirstOrDefault(Controls.KeyboardFocus.IsIn);
+        return new View[] { ChangesButton, TerminalButton, MoreButton, PauseButton }.FirstOrDefault(Controls.KeyboardFocus.IsIn);
     }
 
     private static bool IsInside(Element element, Element panel)
@@ -216,8 +352,8 @@ public sealed partial class ThreadView : ContentView
         return false;
     }
 
-    // The window's width: the page's, the outermost element that has one.
-    private double WindowWidth()
+    // The window's size: the page's, the outermost element that has one.
+    private Microsoft.Maui.Graphics.Size WindowSize()
     {
         VisualElement outermost = this;
         while (outermost.Parent is VisualElement parent)
@@ -225,7 +361,7 @@ public sealed partial class ThreadView : ContentView
             outermost = parent;
         }
 
-        return outermost.Width > 0 ? outermost.Width : Width;
+        return outermost.Width > 0 ? new(outermost.Width, outermost.Height) : new(Width, Height);
     }
 
     private void QueueFit()
@@ -259,7 +395,8 @@ public sealed partial class ThreadView : ContentView
         double? activity = thread.HasActivity ? Measured("activity", ActivityLabel, thread.ActivityText, thread.ShowsActivityText) : 0;
         double? changes = Measured("changes", ChangesLabel, thread.ChangesButtonText, thread.ShowsChangesText);
         double? pause = thread.CanPause ? Measured("pause", PauseButton, PauseButton.Text, shown: true) : 0;
-        if (title is not > 0 || chip is null || activity is null || changes is null || pause is null)
+        double? terminal = Measured("terminal", TerminalLabel, TerminalLabel.Text, thread.ShowsTerminalButton);
+        if (title is not > 0 || terminal is null || chip is null || activity is null || changes is null || pause is null)
         {
             if (title is > 0 && thread.HeaderFit != HeaderFit.Full)
             {
@@ -279,7 +416,8 @@ public sealed partial class ThreadView : ContentView
             Pause: pause.Value,
             Changes: (2 * Metrics.ThreadHeader.ButtonBorder) + (2 * Metrics.ThreadHeader.ToggleButtonPaddingHorizontal) + changes.Value,
             ChangesIcon: Metrics.ThreadHeader.ChangesIconButtonWidth,
-            More: Metrics.ThreadHeader.MoreButtonSize);
+            More: Metrics.ThreadHeader.MoreButtonSize,
+            Terminal: (2 * Metrics.ThreadHeader.ButtonBorder) + (2 * Metrics.ThreadHeader.ToggleButtonPaddingHorizontal) + terminal.Value);
         HeaderFitResult fit = ThreadHeaderFit.Choose(widths, Width - HeaderRow.Padding.HorizontalThickness);
         thread.HeaderFit = fit.Fit;
         GridLength column = fit.Fit == HeaderFit.Full ? GridLength.Auto : new GridLength(fit.TitleWidth);
@@ -346,6 +484,10 @@ public sealed partial class ThreadView : ContentView
         {
             ShowPanel();
         }
+        else if (args.PropertyName is nameof(ThreadViewModel.ShowsTerminal) or nameof(ThreadViewModel.ShowsThread))
+        {
+            ShowTerminal();
+        }
         else if (args.PropertyName is nameof(ThreadViewModel.Title) or nameof(ThreadViewModel.LocationChipText)
                  or nameof(ThreadViewModel.LocationChipSuffix) or nameof(ThreadViewModel.HasActivity)
                  or nameof(ThreadViewModel.ActivityText) or nameof(ThreadViewModel.CanPause))
@@ -354,6 +496,8 @@ public sealed partial class ThreadView : ContentView
         }
         else if (args.PropertyName == nameof(ThreadViewModel.IsMoreMenuOpen) && _thread is not null)
         {
+            ShowCover();
+
             // Focus goes into the menu when it opens, and back to the ⋯ button when it closes.
             Dispatcher.Dispatch(() =>
             {

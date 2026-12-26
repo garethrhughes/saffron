@@ -94,6 +94,14 @@ public static class EngineServices
             {
                 launcher = new ExistingLoginLauncher(launcher, live.LoginFolder);
             }
+
+            // The terminal-engine fixture only (Fidelity/ScriptedTurns.cs, scripts/fidelity/check-terminal-engine.sh): a scripted provider in place of
+            // the adapter, which then can start nothing.
+            ScriptedTurns? scripted = provider.GetService<ScriptedTurns>();
+            if (scripted is not null)
+            {
+                launcher = new NoCliLauncher();
+            }
 #endif
             ClaudeCodeProvider adapter = new(
                 new ClaudeCodeOptions
@@ -118,6 +126,11 @@ public static class EngineServices
             if (live?.ModelAlias is { } model)
             {
                 engineProvider = new DefaultModelProvider(adapter, model);
+            }
+
+            if (scripted is not null)
+            {
+                engineProvider = new BridgeScriptProvider(adapter, scripted, provider.GetRequiredService<BridgeOptions>(), processes, loggers.CreateLogger<BridgeScriptProvider>());
             }
 #endif
             SqliteThreadStore store = new(new SqliteStoreOptions { DatabaseFile = paths.DatabaseFile }, TimeProvider.System, loggers.CreateLogger<SqliteThreadStore>());
@@ -181,6 +194,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().WindowSizes);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);

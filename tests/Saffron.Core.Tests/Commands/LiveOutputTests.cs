@@ -14,7 +14,7 @@ public sealed class LiveOutputTests
     private readonly ManualTimeProvider _time = new();
     private readonly List<string> _published = [];
 
-    private LiveOutput Make() => new(_time, _published.Add);
+    private LiveOutput Make() => new(_time, live => _published.Add(live.Text));
 
     [Fact]
     public void The_first_output_is_handed_on_at_once()
@@ -78,13 +78,27 @@ public sealed class LiveOutputTests
     }
 
     [Fact]
-    public void It_holds_at_most_the_last_64_Ki_characters_and_starts_at_a_whole_line()
+    public void It_holds_at_most_the_last_64_Ki_characters_as_whole_lines_and_counts_those_let_go()
     {
-        using LiveOutput live = Make();
-        live.Append(new string('x', 70_000) + "\nkept\n");
+        LiveText? held = null;
+        using LiveOutput live = new(_time, text => held = text);
+        live.Append(string.Concat(Enumerable.Range(0, 1000).Select(number => new string('x', 95) + $"{number:D4}\n")));
 
-        _published.ShouldBe(["kept\n"]);
-        live.Text.ShouldBe("kept\n");
+        held.ShouldNotBeNull();
+        held.Text.Length.ShouldBe(65_500);
+        held.Output.FirstLine.ShouldBe(345);
+        held.Text.ShouldStartWith(new string('x', 95) + "0345\n");
+        held.Text.ShouldEndWith("0999\n");
+    }
+
+    [Fact]
+    public void One_line_longer_than_what_is_held_is_shown_cut()
+    {
+        // Feature 0044: nothing was shown while such a line was printed before.
+        using LiveOutput live = Make();
+        live.Append(new string('x', 70_000));
+
+        _published.ShouldBe([new string('x', 2000) + "…68,000 more characters"]);
     }
 
     [Fact]
@@ -92,7 +106,7 @@ public sealed class LiveOutputTests
     {
         // Re-check of 476eff0, n3: the screen bounds its search for lines pushed out of the window by this.
         List<long> written = [];
-        using LiveOutput live = new(_time, (_, appended) => written.Add(appended));
+        using LiveOutput live = new(_time, text => written.Add(text.Appended));
         live.Append("one\n");
         live.Append("two\n");
         _time.Advance(LiveOutput.Interval);

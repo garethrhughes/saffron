@@ -26,13 +26,13 @@ keyboard flag (L-4); both are fixed below, with the reviewer's minors.
    `FinishesClampedScrolls`. Any other scroll view is left alone.
 7. **AC-7.** A scroll that landed short is finished at the next change of extent, and only that one. A move up made
    before then, in any size of step (including steps under half a pixel), cancels it.
-8. **AC-8.** Focus does not move to the card (D-19), and the card is not held back by it. A transcript row that holds
+8. **AC-8.** Focus does not move to the card (D-19; one exception since [feature 0044](0044-slice-7a-the-drawer-and-command-tabs.md), AC-3: "Waiting for you" pressed by key), and the card is not held back by it. A transcript row that holds
    keyboard focus (a button or a keyboard stop in it, from the keyboard or a click) is kept shown, bound and placed where
    its row is while the card scrolls the view away from it, so the focus stays on that row. Once focus leaves it, the
    list's next change lets it go.
 9. **AC-9.** A card's buttons ignore a pointer press for 400 ms after the card is first painted for its request (as first
    built: bound; feature 0041, D-37), and again whenever a reveal brings it into view. A "more waiting" update or a rebuild of the same request does not start the
-   400 ms again. A focused button activated with Space or Enter answers at once; a pointer click after a stray activate is
+   400 ms again. A focused button activated with Space or Enter answered at once until slice 7a; since [feature 0044](0044-slice-7a-the-drawer-and-command-tabs.md), AC-3, keys and assistive technologies wait the same 400 ms; a pointer click after a stray activate is
    still a pointer click. The 400 ms is measured on a monotonic clock.
 10. **AC-10.** A list given other rows is not moved by a card in the rows it showed before.
 
@@ -106,6 +106,7 @@ true. A card that replaces another, at the bottom, follows like any other row.
     button left its view drawn, bound to the dead row, under new rows, or two card views on top of each other. GTK then
     moves the focus on, as before round 4. When the card is rebuilt for the same request, focus is not moved to the new
     card's matching button; a keyboard user on the card loses it then, as before round 4.
+- **Since feature 0044** a card's wait starts again when a button comes into view or moves on the screen by anything but the user's own scroll, not when the list follows its end and the card stays where it was. A card that came while the thread was hidden, itself or with the whole workspace, is measured when it is shown again. Nothing that allows answers until all it asks about has been shown, and the panel over the thread closes for the question about a project's commands too.
 - **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
   after the card's view is first bound for its request (since feature 0041's D-37: first painted, by the frame clock). Round 3: a rebind, or a "more waiting" update of the same request
   (a new row that keeps the old row's guard), does not start it again. Round 4 (infosec R3-1, R3-2): a reveal restarts
@@ -115,11 +116,11 @@ true. A card that replaces another, at the bottom, follows like any other row.
   `Restart` itself. Why 400 ms: the reveal lands within a frame or
   two, but a click already on its way when the card moved arrives up to a reaction time later (about 250 ms), plus the
   press itself (about 100 ms). Reading a card and deciding takes well over a second, so a deliberate press is never held
-  back. The keyboard is not guarded: GTK emits `activate` for Space, Enter and the accessible activate action before
+  back. The keyboard was not guarded here; since [feature 0044](0044-slice-7a-the-drawer-and-command-tabs.md), AC-3, keys and assistive technologies wait the same 400 ms. GTK emits `activate` for Space, Enter and the accessible activate action before
   `clicked`, and `ContentButtonHandler` sends that click to `ContentButton.ActivateFromKeyboard`. Round 3 (infosec L-4):
   that decision is `ClickOrigin` (tested in `ClickOriginTests`). An activate counts for one click only. A pointer press,
   seen by a capture-phase `Gtk.GestureClick` that claims nothing, clears it, as do unrealize and `DisconnectHandler`. Only a focused button
-  answers from the keys, and focus never jumps to a card (D-19). The time comes from the thread's `TimeProvider`, and the
+  answers from the keys, and focus never jumps to a card (D-19), but for the exception in AC-8. The time comes from the thread's `TimeProvider`, and the
   tests move a manual clock.
 
 ## Checks
@@ -141,7 +142,7 @@ true. A card that replaces another, at the bottom, follows like any other row.
   probe (200 steps of 0.4 px up, then the extent arrives: nothing). `ShortScrollGateTests` and
   `tests/Saffron.UI.Tests/ShortScrollMarkTests.cs` (AC-6): the gate, the mark, and that the transcript sets it.
 - `tests/Saffron.UI.Tests/CardPointerGuardTests.cs` (AC-9): with a manual clock, at 399 ms and at 400 ms, after a rebind
-  and after `Arm`, for the approval, sign-off and rounds cards; the keyboard path answers at once. `Restart`, and a
+  and after `Arm`, for the approval, sign-off and rounds cards; the keyboard path answered at once until feature 0044. `Restart`, and a
   system clock set back an hour while the monotonic clock moves on.
 - **Mutants run in round 2.** Round 1 said each ShortScroll test was seen failing with its rule broken. That was not so:
   `A_scroll_once_finished_is_not_applied_again` passed with its own rule removed, because the move-up rule held it. That

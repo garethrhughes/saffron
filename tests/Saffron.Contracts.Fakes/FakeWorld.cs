@@ -70,6 +70,9 @@ public sealed class FakeWorld
     /// <summary>The running cap and the notifications switch (feature 0037), joined to All threads' footer.</summary>
     public FakeRunSettings RunSettings { get; } = new();
 
+    /// <summary>The window's sizes (feature 0044, AC-2).</summary>
+    public FakeWindowSizes WindowSizes { get; } = new();
+
     /// <summary>The Connections page's side of the engine (feature 0040). Not joined to the others: a fixture or a test sets what it holds.</summary>
     public FakeConnectionSettings Connections { get; } = new();
 

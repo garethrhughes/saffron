@@ -288,7 +288,7 @@ The step now runs both. Its rule that every added row was measured once leaves o
 - **D-36** In a long table the row of the next link and of the one before have views, wherever they are, and so has the row that holds the focus.
 - **D-37** What the user has not had 400 ms to see takes no press (AC-13b). One guard (`CardPointerGuard`) holds for:
   - every button of a dialog but Cancel, by pointer or key, a repeat of a held key included. Such a press leaves the keyboard where it was;
-  - a card's buttons, All threads' rows and Start now, by pointer. Their keys answer at once (feature 0027, D-19: focus never moves to a card), as does a screen reader's action;
+  - a card's buttons, All threads' rows and Start now, by pointer. Their keys answer at once (feature 0027, D-19: focus never moves to a card), as does a screen reader's action; since [feature 0044](0044-slice-7a-the-drawer-and-command-tabs.md), AC-3, keys and assistive technologies wait the same 400 ms on a card's buttons;
   - the Commit panel's primary button, by pointer. Commit, Push and Open pull request take turns in one place, so the wait starts again whenever it becomes another button or the panel is opened: a second click meant for Commit had been able to push.
 
   The wait starts when the first frame that holds the button was painted (`IPressTiming.AfterPaint`, the window's frame clock), and again when a card is moved into view. A window that is hidden paints nothing, and nothing in it takes a press; the wait

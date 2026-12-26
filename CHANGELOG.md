@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A terminal drawer for what agents run.** Terminal in a thread's header, or Ctrl+Shift+T, opens a tab for each command: its output live, in colour, and how it ended. A row's "open in terminal" does the same. A stopped command's output is now kept until you delete the thread.
+- **Send lines of a command's output to the agent.** Select lines in the terminal drawer and press Send selection to thread: they become a chip on your message and go only when you press Send. The agent is told that they are output, not instructions. Ctrl+C copies them.
 - **Sign in to web MCP servers in your browser.** Settings, Connections offers Sign in when a server asks for it. You first see who can act as you, and where, and all it asks for. The access stays in your keychain; Sign out deletes it. While you sign in, Saffron listens on this computer only.
 - **MCP servers on the web.** Settings, Connections, Add connection takes a server's address and its key, which stays in your keychain. In `connections.yml` it is `url:` and `headers:`. Only https, or this computer with no key; no redirects. A site keeps what agents send it.
 - **Import a config.** Settings, Connections reads the MCP servers from another tool's JSON settings file you pick. You see each command or address whole and choose; values go to your keychain, and what can be a key is asked about. Nothing is started or contacted, and your file isn't changed.
@@ -90,6 +92,10 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **You allow only what you have seen.** A long command, a call to an MCP server or a list of project commands could be allowed while part of it was off the screen. The buttons that allow now wait until all of it has been shown; Show it brings up the rest. Deny always works.
+- **An approval that comes while you're elsewhere can be answered.** One that came under the maximised terminal, or while Settings or Agents and skills was open, was drawn as a thin line once you were back, with no buttons to press. It is now drawn whole.
+- **A sent task doesn't come back as a draft.** A new task sent as soon as it was typed could be kept as a draft too: it came back in the next New task, and stayed in Saffron after its thread was deleted.
+- **A deleted thread's branch name goes with it.** The branch is named from the first message's words, and stayed in Saffron's database files until Saffron closed, also when a start failed. It now goes at once, and what a crash left behind goes when Saffron next opens.
 - **A command is over only when everything it started has ended.** What one left in the background could go on for a moment, and a repository the thread had just made then became read-only to it. A command stopped just as it started could run on by itself. Saffron now waits, 5 seconds at most.
 - **A press made too early never answers.** A new card, a dialog's buttons but Cancel, and Commit, Push or Open pull request in the Commit panel take no click until you have seen them for 0.4 seconds. A second click meant for Commit could push, and a slow window could let a click answer a new card.
 - **One approved call to an MCP server is sent once.** If the server doesn't finish its answer or asks for more, the call now ends there. Its row and the agent are told it may have taken effect, and the tool's next call in that thread asks you first.

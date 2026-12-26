@@ -44,7 +44,28 @@ public abstract partial class QuestionCardRow : TranscriptRow
         _guard = new CardPointerGuard(time ?? TimeProvider.System, presses);
         _answer = answer;
         IsPending = true;
+        Presses = presses;
+        Time = time ?? TimeProvider.System;
     }
+
+    /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
+    public CardSight Sight { get; init; } = new();
+
+    /// <summary>Said while a part of what the card asks to allow was never in view; null for a card that allows nothing a repository or an agent wrote.</summary>
+    public virtual string? OutOfView => null;
+
+    /// <summary>What <see cref="Sight"/> is of.</summary>
+    internal static string ContentOf(GateCard card) => string.Join('\0', card.Commands.Select(command => $"{command.Name}\0{command.Line}\0{command.Origin}\0{command.ShadowedBy}"));
+
+    internal IPressTiming Presses { get; }
+
+    internal TimeProvider Time { get; }
+
+    /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
+    internal Action? HeightChanged { get; set; }
+
+    /// <summary>Whether <paramref name="button"/> allows what <see cref="OutOfView"/> is about.</summary>
+    internal bool Allows(QuestionButton button) => OutOfView is not null && button.Word == GateAnswers.Accept;
 
     public abstract string Title { get; }
 
@@ -102,7 +123,16 @@ public abstract partial class QuestionCardRow : TranscriptRow
     }
 
     /// <summary>False while the card has only just moved under the pointer.</summary>
-    public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
+    public bool AcceptsPointerPress() => !Sight.IsSettling && _guard.AcceptsPointerPress();
+
+    /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
+    public bool AcceptsKeyPress() => !Sight.IsSettling && _guard.AcceptsKeyPress();
+
+    /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
+    public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();
+
+    /// <summary>As <see cref="AcceptsKeyPress"/>, for a button that allows.</summary>
+    public bool AllowsKeyPress() => Sight.IsWhole && AcceptsKeyPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer is already on its way.</summary>
     public bool TryTakeAnswer(string word)
@@ -242,6 +272,8 @@ public sealed class GateCardRow : QuestionCardRow
     }
 
     public GateCard Card { get; }
+
+    public override string? OutOfView => Card.Kind == GateCardKind.ProjectCommands ? RunSentences.ListOutOfView : null;
 
     public override long RequestSeq => Card.RequestSeq;
 

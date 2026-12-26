@@ -223,6 +223,46 @@ public sealed class VirtualListPagingTests
         list.ScrollY.ShouldBe(list.Extent - list.Height);
     }
 
+    /// <summary>Feature 0044, AC-11: a list told to stop following stays where it is as rows come, and says so once.</summary>
+    [Fact]
+    public void A_list_told_to_stop_following_stays_where_it_is_as_rows_are_added()
+    {
+        VirtualList list = Long(lines: 100, height: 300, estimate: LineHeight, followsTail: true);
+        int told = 0;
+        list.FollowingChanged += () => told++;
+        double at = list.ScrollY;
+
+        list.StopFollowing();
+        list.StopFollowing();
+        _rows.AddRange(["one more", "and another"]);
+        Settle(list, Platform.Moves);
+
+        (list.StickToBottom, list.ScrollY, told).ShouldBe((false, at, 1));
+    }
+
+    [Fact]
+    public void End_follows_again_and_says_so()
+    {
+        VirtualList list = Long(lines: 100, height: 300, estimate: LineHeight, followsTail: true);
+        list.StopFollowing();
+        bool? follows = null;
+        list.FollowingChanged += () => follows = list.StickToBottom;
+
+        Press(list, ListKey.End, Platform.Moves);
+
+        follows.ShouldBe(true);
+    }
+
+    [Theory]
+    [InlineData(-40, 0)]
+    [InlineData(Top + 1, 0)]
+    [InlineData(Top + LineHeight + 1, 1)]
+    [InlineData(5000, 9)]
+    public void The_row_at_a_place_is_the_nearest_one(double y, int expected) => Fitting(lines: 10).IndexAt(y).ShouldBe(expected);
+
+    [Fact]
+    public void A_list_with_no_rows_has_none_at_any_place() => Built(0).IndexAt(20).ShouldBe(-1);
+
     /// <summary>The rows any part of which is between the scroll offset and the viewport's bottom edge.</summary>
     private IEnumerable<int> InView(VirtualList list)
     {

@@ -73,6 +73,9 @@ public enum ButtonVariant
     /// <summary>A command's tool row, its line and tail: pressed, it opens the command's output under it (feature 0022, AC-3).</summary>
     CommandRow,
 
+    /// <summary>A small button in the primary fill: Send selection to thread (WsTerminal).</summary>
+    SmallPrimary,
+
     /// <summary>A working switch, its face a <c>SwitchFace</c>: the Commit panel's Push the branch (feature 0035, AC-9; WsDone).</summary>
     Switch,
 }
@@ -119,7 +122,20 @@ public sealed class ContentButton : ContentView
     public event EventHandler? KeyboardPressBegan;
 
     /// <summary>Called by the platform's native button, before <see cref="ActivateFromKeyboard"/>.</summary>
-    public void BeginKeyboardPress() => KeyboardPressBegan?.Invoke(this, EventArgs.Empty);
+    public void BeginKeyboardPress()
+    {
+        _keyCounts = AcceptsKeyPress?.Invoke();
+        KeyboardPressBegan?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Asked as Space or Enter goes down on the button; false ignores the press (feature 0044: a key held, or typed ahead, for what was there before).
+    /// Null accepts every one.
+    /// </summary>
+    public Func<bool>? AcceptsKeyPress { get; set; }
+
+    // What was settled as the key went down; null when that wasn't told, or the press has ended.
+    private bool? _keyCounts;
 
     /// <summary>
     /// For a head that has no native button handler for this type yet (Windows and Mac Catalyst, until their
@@ -207,17 +223,25 @@ public sealed class ContentButton : ContentView
     public static ContentButton? KeyboardFocused => _keyboardFocused;
 
     /// <summary>Called by the platform when keyboard focus enters or leaves this button's native widget. UI thread only.</summary>
-    public void SetKeyboardFocus(bool focused)
+    /// <param name="byUser">False when no key or pointer press of the user's brought it: Saffron, or GTK where what had it went away.</param>
+    public void SetKeyboardFocus(bool focused, bool byUser = true)
     {
         if (focused)
         {
             _keyboardFocused = this;
+            if (!byUser)
+            {
+                FocusGiven?.Invoke();
+            }
         }
         else if (ReferenceEquals(_keyboardFocused, this))
         {
             _keyboardFocused = null;
         }
     }
+
+    /// <summary>The keyboard came to the button, and not because the user moved it there: a card's guard starts again, as a key may have been typed ahead (feature 0044).</summary>
+    public Action? FocusGiven { get; set; }
 
     /// <summary>
     /// Offers the Delete key to the button that has keyboard focus. Returns true when its <see cref="DeleteCommand"/>
@@ -236,7 +260,7 @@ public sealed class ContentButton : ContentView
 
     /// <summary>
     /// Asked before a pointer press activates the button; false ignores the press (feature 0027, infosec L-1: a card that
-    /// just moved under the pointer). Null accepts every press. Keyboard activation never asks.
+    /// just moved under the pointer). Null accepts every press. Keyboard activation asks <see cref="AcceptsKeyPress"/>.
     /// </summary>
     public Func<bool>? AcceptsPointerPress { get; set; }
 
@@ -261,8 +285,16 @@ public sealed class ContentButton : ContentView
         }
     }
 
-    /// <summary>Space or Enter on the focused button, or an assistive technology's activate action: never guarded.</summary>
-    public void ActivateFromKeyboard() => Run();
+    /// <summary>Space or Enter on the focused button, or an assistive technology's activate action.</summary>
+    public void ActivateFromKeyboard()
+    {
+        bool counts = _keyCounts ?? AcceptsKeyPress?.Invoke() ?? true;
+        _keyCounts = null;
+        if (counts)
+        {
+            Run();
+        }
+    }
 
     private void Run()
     {

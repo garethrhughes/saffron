@@ -20,10 +20,10 @@ public enum HeaderFit
 
 /// <summary>
 /// The width each part of the header takes as drawn, in full and as it gives way. A part that is not there is 0 and
-/// takes no gap: Working while the thread does not work, Pause while it cannot be paused.
+/// takes no gap: Working while the thread does not work, Pause while it cannot be paused, Terminal once it is in the ⋯ menu.
 /// </summary>
 public sealed record HeaderWidths(
-    double Title, double Chip, double ChipIcon, double Activity, double ActivityDot, double Pause, double Changes, double ChangesIcon, double More);
+    double Title, double Chip, double ChipIcon, double Activity, double ActivityDot, double Pause, double Changes, double ChangesIcon, double More, double Terminal = 0);
 
 /// <summary>How far the header has given way, and the width the title is given.</summary>
 public sealed record HeaderFitResult(HeaderFit Fit, double TitleWidth);
@@ -69,6 +69,7 @@ public static class ThreadHeaderFit
             Metrics.ThreadHeader.SpacerMinWidth,
             widths.Pause,
             fit == HeaderFit.ChangesIcon ? widths.ChangesIcon : widths.Changes,
+            compact ? 0 : widths.Terminal,
             widths.More,
         ];
         double[] present = [.. parts.Where(width => width > 0)];

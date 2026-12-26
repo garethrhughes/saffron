@@ -219,6 +219,9 @@ public sealed record SaffronPalette
     /// <summary>Color.RaisedPress.</summary>
     public required Color RaisedPress { get; init; }
 
+    /// <summary>Color.TermDanger.</summary>
+    public required Color TermDanger { get; init; }
+
     /// <summary>Color.TopBarFieldBorder.</summary>
     public required Color TopBarFieldBorder { get; init; }
 
@@ -308,6 +311,7 @@ public sealed record SaffronPalette
         SurfaceAltClear = Color.FromRgba(0x21, 0x25, 0x2b, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0x4a, 0x50, 0x5d, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x54, 0x59, 0x66, 0xff), // --press-wash over --surface-raised
+        TermDanger = Color.FromRgba(0xdf, 0x7d, 0x86, 0xff), // --danger at 85% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
@@ -387,6 +391,7 @@ public sealed record SaffronPalette
         SurfaceAltClear = Color.FromRgba(0xf8, 0xfa, 0xfc, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0xd1, 0xd8, 0xe0, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0xc4, 0xca, 0xd4, 0xff), // --press-wash over --surface-raised
+        TermDanger = Color.FromRgba(0x84, 0x1a, 0x1d, 0xff), // --danger at 85% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill
@@ -466,6 +471,7 @@ public sealed record SaffronPalette
         SurfaceAltClear = Color.FromRgba(0x1c, 0x1b, 0x1a, 0x00), // --surface-alt at 0% alpha
         RaisedHover = Color.FromRgba(0x42, 0x41, 0x3e, 0xff), // --hover-wash over --surface-raised
         RaisedPress = Color.FromRgba(0x4d, 0x4c, 0x49, 0xff), // --press-wash over --surface-raised
+        TermDanger = Color.FromRgba(0xd4, 0x64, 0x58, 0xff), // --danger at 85% over --title-ink
         TopBarFieldBorder = Color.FromRgba(0xff, 0xff, 0xff, 0x29), // rgba(255, 255, 255, 0.16), command field border
         TopBarFieldFill = Color.FromRgba(0xff, 0xff, 0xff, 0x0f), // rgba(255, 255, 255, 0.06), command field fill
         TopBarPillFill = Color.FromRgba(0xff, 0xff, 0xff, 0x1a), // rgba(255, 255, 255, 0.1), status pill fill

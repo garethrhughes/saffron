@@ -100,6 +100,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         ScreenReader.Announce = text => ScreenReaderAnnouncementsAreNotWired.Announce(window, text);
         RegisterListKeys();
         AttachKeyboardStops(page);
+        AttachPointerDrags(page);
         AttachDialogs(window);
         AttachDragRegions(page, window);
         if (options.FidelityOutputDirectory is not null && !HasFidelityHooks)
@@ -271,6 +272,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             }
         }
 
+        VirtualList.IsScrolledByUser = () => keyboard.IsScrolling;
+        KeyboardStop.IsMovedByUser = () => keyboard.IsMovingFocus;
         KeyboardStop.FocusRequested = static view => view.Handler?.PlatformView is Gtk.Widget widget && widget.GrabFocus();
         foreach (string key in KeyboardStop.KeyNamesOffered)
         {
@@ -278,8 +281,29 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             keyboard.Register(chord, () => KeyboardStop.Offer(chord));
         }
 
-        // Only a stop that copies takes it; anywhere else the key goes on to what has the focus.
-        keyboard.Register(KeyboardStop.Copy, () => KeyboardStop.Offer(KeyboardStop.Copy));
+        // Only a stop that uses one takes it; anywhere else the key goes on to what has the focus.
+        foreach (KeyChord chord in KeyboardStop.ChordsOffered)
+        {
+            keyboard.Register(chord, () => KeyboardStop.Offer(chord));
+        }
+    }
+
+    // MAUI says neither where a held pointer goes nor whether Shift is held (feature 0044): the terminal's lines and its splitter.
+    private static void AttachPointerDrags(Page page)
+    {
+        foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
+        {
+            if (element is View view && PointerDrag.GetDrag(view) is { } drag && view.Handler?.PlatformView is Gtk.Widget widget)
+            {
+                PointerDragsAreNotTold.Attach(
+                    widget,
+                    (x, y, windowY, shift) => drag.Began(new PointerSpot(x, y, windowY, shift)),
+                    (x, y, windowY, shift) => drag.Moved(new PointerSpot(x, y, windowY, shift)),
+                    drag.Ended,
+                    drag.DoublePressed,
+                    drag.ResizesRows);
+            }
+        }
     }
 
     // A view that takes away what has the keyboard asks where it is (feature 0040).
@@ -290,7 +314,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         DialogHost.CaptureFocus = () => window.GetFocus() is { } widget ? () => GiveFocusBack(widget) : null;
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
-        keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Delete), ContentButton.OfferDelete);
+        KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
+        keyboard.Register(delete, () => ContentButton.OfferDelete() || KeyboardStop.Offer(delete));
     }
 
     // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.

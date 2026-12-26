@@ -572,6 +572,19 @@ public static class RunSentences
     public const string InputAndResultShown = "input and result shown";
 
     public const string AllowOnce = "Allow once";
+
+    /// <summary>PLACEHOLDER (infosec M-4 over feature 0044): over a card's buttons while a part of what it asks about was never in view.</summary>
+    public const string CommandOutOfView = "Part of this command is out of view.";
+    public const string CallOutOfView = "Part of this call is out of view.";
+    public const string ListOutOfView = "Part of this list is out of view.";
+
+    /// <summary>PLACEHOLDER: the button that brings it into view, and what a screen reader says after its name.</summary>
+    public const string ShowUnseen = "Show it";
+    public const string ShowUnseenHint = "Shows the next part that has not been in view.";
+
+    /// <summary>PLACEHOLDER: what a screen reader says after the name of a button that allows, meanwhile.</summary>
+    public static string HeldUntilSeen(string outOfView) => outOfView + " It can be pressed once all of it has been shown.";
+
     public const string Deny = "Deny";
     /// <summary>Always allow, which stores the exact command (section 4.3, DQ-37/47).</summary>
     public const string AlwaysAllowExact = "Always allow this exact command";
@@ -699,7 +712,7 @@ public static class RunSentences
     public const string NoOutputKept = "No output kept.";
 
     /// <summary>The line that ends an opened output the record cut (feature 0022, AC-3).</summary>
-    public const string OutputCut = "Output cut at 4 MiB.";
+    public const string OutputCut = "The rest of the output wasn't kept.";
 
     /// <summary>
     /// The status at the right of the Providers card's program row (feature 0002, section 2.6). The trust is matched

@@ -115,6 +115,23 @@ public sealed class WritePathTests : IAsyncDisposable
         _fixture.Count("message_in_flight").ShouldBe(0);
     }
 
+    /// <summary>
+    /// A deletion ends by removing the record of the folders it still had to remove, which names the worktree's branch, and so words of the thread's first
+    /// message. Its bytes must go as the thread's do, and not when Saffron next closes (feature brief 0001, section 3.5).
+    /// </summary>
+    [Fact]
+    public async Task A_setting_that_is_removed_and_scrubbed_leaves_nothing_in_the_files()
+    {
+        SqliteThreadStore store = await _fixture.OpenAsync();
+        await store.WriteAsync(new WriteCommand([new InsertThread(_fixture.Thread("t1"))], Flush: true), Token);
+        await store.WriteAsync(new WriteCommand([new DeleteThread("t1"), new SetSetting("pending_deletion.t1", "\"saffron/words-of-the-message\"", _fixture.Time.GetUtcNow())], Flush: true), Token);
+        _fixture.Count("setting", "value_json LIKE '%words-of-the-message%'").ShouldBe(1);
+
+        await store.WriteAsync(new WriteCommand([new SetSetting("pending_deletion.t1", ValueJson: null, _fixture.Time.GetUtcNow())], Flush: true) { Scrub = true }, Token);
+
+        Directory.EnumerateFiles(_fixture.Directory).Where(file => File.ReadAllBytes(file).AsSpan().IndexOf("words-of-the-message"u8) >= 0).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_command_that_cannot_be_written_is_reported_and_the_rest_of_its_batch_is_kept()
     {

@@ -44,6 +44,38 @@ public sealed class Gtk4KeyTests
         Gtk4KeyMap.ToChord(keyValue, control: true, shift: false, alt: false).ShouldBeNull();
     }
 
+    /// <summary>Feature 0044: a card's button reached with one of these was reached by the user; any other key that brings the focus there was typed for something else.</summary>
+    [Theory]
+    [InlineData(0xff09u, true)] // Tab
+    [InlineData(0xfe20u, true)] // Shift+Tab
+    [InlineData(0xff53u, true)] // Right
+    [InlineData(0xff0du, false)] // Return
+    [InlineData(0x20u, false)] // Space
+    [InlineData(0x44u, false)] // D, as in Ctrl Shift D
+    public void Only_tab_and_the_arrows_move_the_keyboard(uint keyValue, bool moves) => Gtk4KeyboardService.MovesFocus(keyValue).ShouldBe(moves);
+
+    /// <summary>GTK tells of a key press twice, first what key it is and then that it was one: the second must not make Tab look like a move of Saffron's own.</summary>
+    [Fact]
+    public void A_tab_is_the_users_move_whatever_order_gtk_tells_of_it_in()
+    {
+        const uint Tab = 0xff09;
+        const uint Return = 0xff0d;
+        Gtk4KeyboardService keyboard = new();
+
+        After(() => keyboard.HandledKey(Tab), () => keyboard.Handled(Gdk.EventType.KeyPress)).ShouldBeTrue();
+        After(() => keyboard.Handled(Gdk.EventType.KeyPress), () => keyboard.HandledKey(Tab)).ShouldBeTrue();
+        After(() => keyboard.HandledKey(Return), () => keyboard.Handled(Gdk.EventType.KeyPress)).ShouldBeFalse();
+        After(() => keyboard.HandledKey(Tab), () => keyboard.Handled(Gdk.EventType.KeyRelease)).ShouldBeFalse();
+        After(() => keyboard.Handled(Gdk.EventType.ButtonPress)).ShouldBeTrue();
+        After(() => keyboard.Handled(Gdk.EventType.ButtonRelease)).ShouldBeFalse();
+
+        bool After(params Action[] told)
+        {
+            Array.ForEach(told, tell => tell());
+            return keyboard.IsFocusMove;
+        }
+    }
+
     [Fact]
     public void Linux_key_caps_say_ctrl_with_a_space()
     {

@@ -118,16 +118,44 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
         ArgumentNullException.ThrowIfNull(path);
         if (Interlocked.Exchange(ref _open, 1) == 0)
         {
-            _ = ShowAsync(path);
+            _ = ShowAsync(() => RequestAsync(path));
         }
     }
 
-    private async Task ShowAsync(string path)
+    /// <summary>The text of an attachment of a message that was sent (feature 0044, AC-16), under its command, unless something is already open.</summary>
+    public void OpenAttachment(long messageSeq, int index, string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (Interlocked.Exchange(ref _open, 1) == 0)
+        {
+            _ = ShowAsync(() => AttachmentRequestAsync(messageSeq, index, command));
+        }
+    }
+
+    private async Task<DialogRequest> AttachmentRequestAsync(long messageSeq, int index, string command)
+    {
+        string title = Terminal.TerminalSentences.Label(command);
+        IReadOnlyList<string>? lines = null;
+        try
+        {
+            lines = await services.Threads.ReadAttachmentAsync(thread, messageSeq, index, stopped).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException || !stopped.IsCancellationRequested)
+        {
+            // Said as an attachment that can't be read.
+        }
+
+        return lines is null
+            ? new DialogRequest(title, [new DialogRun(Terminal.TerminalSentences.UnreadableText)], [], [new DialogButton(FileViewSentences.Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0, LiteralTitle: true)
+            : FileViewSentences.DialogFor(title, new FileViewText(string.Join('\n', lines), IsMarkdown: false));
+    }
+
+    private async Task ShowAsync(Func<Task<DialogRequest>> ask)
     {
         try
         {
             // Off the UI thread: the read, and cutting up to 2 MiB into rows.
-            DialogRequest request = await Task.Run(() => RequestAsync(path), stopped).ConfigureAwait(false);
+            DialogRequest request = await Task.Run(ask, stopped).ConfigureAwait(false);
             await services.Dialogs.ShowFromAnyThreadAsync(services.Ui, request).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)

@@ -95,4 +95,10 @@ public static class IconPaths
     public const string WindowMinimise = "M1 5h8";
     public const string WindowMaximise = "M1.5 1.5h7v7h-7z";
     public const string WindowClose = "m1.5 1.5 7 7|m8.5 1.5-7 7";
+
+    /// <summary>Terminal in the ⋯ menu (ThreadHeader, Details).</summary>
+    public const string Terminal = "m5 8 4 4-4 4|M12 17h7";
+
+    /// <summary>A command's tab is read only (WsTerminal).</summary>
+    public const string Lock = "M6 11h12v9H6z|M9 11V8a3 3 0 0 1 6 0v3";
 }

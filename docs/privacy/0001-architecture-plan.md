@@ -163,6 +163,10 @@ yet; the wording above is a condition on slice 1.
   `A_delete_cut_short_by_a_kill_is_finished_at_the_next_start`,
   `The_start_up_sweep_removes_folders_with_no_thread_and_leaves_a_live_threads_alone`). Between
   the failure and that next start the transcript is still on disk, with no thread shown for it.
+  That record also holds the worktree's paths and its branch, whose name is made from the first
+  message. It goes when the folders are gone, and the log is truncated then too (feature 0044); if a
+  folder can't be removed, it stays until a start that succeeds. A message sent as a new task leaves
+  the drafts in the transaction that writes its thread.
   Disconnecting the provider deletes the keychain item (AC-19).
   **What "deleted" does and does not mean on disk.** Deleted rows are overwritten with zeros in
   the database file (`secure_delete`) and the write-ahead log is truncated after each thread

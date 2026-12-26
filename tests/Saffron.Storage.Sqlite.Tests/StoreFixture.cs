@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Storage;
@@ -21,9 +22,9 @@ public sealed class StoreFixture : IAsyncDisposable
 
     public SqliteStoreOptions Options(IReadOnlyList<MigrationScript>? scripts = null) => new() { DatabaseFile = DatabaseFile, Scripts = scripts ?? MigrationScripts.Embedded };
 
-    public SqliteThreadStore Create(IReadOnlyList<MigrationScript>? scripts = null, TimeProvider? time = null)
+    public SqliteThreadStore Create(IReadOnlyList<MigrationScript>? scripts = null, TimeProvider? time = null, ILogger<SqliteThreadStore>? logger = null)
     {
-        SqliteThreadStore store = new(Options(scripts), time ?? Time, NullLogger<SqliteThreadStore>.Instance);
+        SqliteThreadStore store = new(Options(scripts), time ?? Time, logger ?? NullLogger<SqliteThreadStore>.Instance);
         _stores.Add(store);
         return store;
     }

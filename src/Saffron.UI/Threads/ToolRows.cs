@@ -25,7 +25,7 @@ public enum GroupPosition
 /// <summary>The mark before a tool row's status word (States): the working dot while it runs, the needs-you diamond while it waits.</summary>
 public enum ToolStatusMark { None, Working, NeedsYou }
 
-/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("Output cut at 4 MiB.") in the secondary ink.</summary>
+/// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("The rest of the output wasn't kept.") in the secondary ink.</summary>
 public sealed record OutputLine(string Text, bool IsNote = false);
 
 /// <summary>
@@ -70,12 +70,21 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <param name="readOutput">Reads a finished command's kept output when its row opens (feature 0022, AC-3).</param>
     /// <param name="measureAgain">Told when the row's height changed by itself (it opened, or its output grew).</param>
-    public ToolCallRow(ToolCallItem item, GroupPosition position, ToolOutputReader? readOutput = null, Action<TranscriptRow>? measureAgain = null)
+    public ToolCallRow(ToolCallItem item, GroupPosition position, ToolOutputReader? readOutput = null, Action<TranscriptRow>? measureAgain = null, Action<long, CommandRun>? openInTerminal = null)
         : base(item.Seq)
     {
         _readOutput = readOutput;
         _measureAgain = measureAgain;
         ToggleCommand = new RelayCommand(Toggle, () => CanOpen);
+        OpenInTerminalCommand = new RelayCommand(() =>
+        {
+            if (Run is { } run)
+            {
+                openInTerminal?.Invoke(Seq, run);
+            }
+        });
+        _offersTerminal = openInTerminal is not null;
+        Run = item.Run;
 
         // A connection's tool goes by the name Saffron offers it under, which is no name to read; the target has both of its own.
         Tool = item.Kind == ToolKind.Connection ? RunSentences.ConnectionRowName : item.Tool;
@@ -90,6 +99,26 @@ public sealed partial class ToolCallRow : TranscriptRow
         CommandOrigin = item.CommandOrigin;
         Position = position;
     }
+
+    private readonly bool _offersTerminal;
+
+    /// <summary>Feature 0044: for a command, how it was run; null for any other call.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersTerminal), nameof(TerminalWidth))]
+    public partial CommandRun? Run { get; private set; }
+
+    /// <summary>"open in terminal" after the status word (AC-7; WsTerminal): once the command has begun.</summary>
+    public bool OffersTerminal => _offersTerminal && Run is { State: not CommandState.NotStarted };
+
+    /// <summary>The words' width, as <see cref="StatusWidth"/> is reckoned; 0 without them.</summary>
+    public double TerminalWidth => !OffersTerminal ? 0
+        : Math.Ceiling(TerminalText.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
+
+    public static string TerminalText { get; } = " · " + Terminal.TerminalSentences.OpenInTerminal;
+
+    public string TerminalName => $"{Target}, {Terminal.TerminalSentences.OpenInTerminal}";
+
+    public IRelayCommand OpenInTerminalCommand { get; }
 
     public string Tool { get; }
 
@@ -318,6 +347,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
         // Before the status, whose change is what redraws the row.
         FileCheck = item.FileCheck;
+        Run = item.Run;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
@@ -550,6 +580,9 @@ public sealed class RetriedRow(long seq, string note, string time) : TranscriptR
 
     /// <summary>The user's note alone; empty when Retry was pressed with none.</summary>
     public string Note { get; } = note;
+
+    /// <summary>The terminal lines that went with the note (feature 0044, AC-16).</summary>
+    public IReadOnlyList<Terminal.SentAttachmentChip> Attachments { get; init; } = [];
 
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
 

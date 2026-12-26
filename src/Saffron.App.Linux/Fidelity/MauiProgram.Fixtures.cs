@@ -49,6 +49,12 @@ public static partial class MauiProgram
     public const string LiveFixture = "live";
 
     /// <summary>
+    /// The real composition again (engine, store, bridge, command sandbox, Saffron's git) with a scripted provider where the CLI adapter is, an in-memory
+    /// secret store and a set answer for Open folder (scripts/fidelity/check-terminal-engine.sh). It starts no CLI and needs no login.
+    /// </summary>
+    public const string TerminalEngineFixture = "terminal-engine";
+
+    /// <summary>
     /// What Open folder answers on the fakes, in place of the OS chooser (feature 0004, scripts/fidelity/check-slice2c.sh).
     /// The fakes never look at it: the project is named after its last part.
     /// </summary>
@@ -67,7 +73,7 @@ public static partial class MauiProgram
     }
 
     static partial void CheckFixture(string name, ref bool known) =>
-        known = name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture or LiveFixture || Fixtures.Create(name) is not null;
+        known = name is EngineFixture or EngineRuntimeMissingFixture or EngineConnectionsFixture or LiveFixture or TerminalEngineFixture || Fixtures.Create(name) is not null;
 
     static partial void AddFixture(IServiceCollection services, LaunchOptions options, IAppPaths paths, ref bool added)
     {
@@ -91,6 +97,13 @@ public static partial class MauiProgram
             return;
         }
 
+        if (name == TerminalEngineFixture)
+        {
+            AddTerminalEngine(services, paths);
+            added = true;
+            return;
+        }
+
         if (Fixtures.Create(name) is not { } world)
         {
             return;
@@ -107,6 +120,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
         services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<IRunSettings>(world.RunSettings);
+        services.AddSingleton<Saffron.Contracts.Windowing.IWindowSizes>(world.WindowSizes);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
@@ -138,6 +152,19 @@ public static partial class MauiProgram
 
         services.AddSingleton<ISecretStore>(secrets);
         services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = picked is { Length: > 0 } ? picked : null });
+    }
+
+    private static void AddTerminalEngine(IServiceCollection services, IAppPaths paths)
+    {
+        string folder = Environment.GetEnvironmentVariable(ScriptedTurns.FolderVariable) is { } set && Path.IsPathFullyQualified(set)
+            ? set
+            : throw new InvalidOperationException($"{ScriptedTurns.FolderVariable} must name the run's folder.");
+        services.AddSaffronEngine(paths);
+        services.AddSingleton(new ScriptedTurns(folder));
+        InMemorySecretStore secrets = new();
+        secrets.Put(Saffron.Providers.ClaudeCode.ClaudeCredentialScheme.Token.Key, LiveOverrides.Placeholder);
+        services.AddSingleton<ISecretStore>(secrets);
+        services.AddSingleton<IFolderPicker>(new FakeFolderPicker { Answer = Environment.GetEnvironmentVariable(LiveOverrides.PickedFolderVariable) });
     }
 
     // The home folder is the run's own, so no connections file, agent or program of the user's is read or written here.
@@ -192,6 +219,7 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().WindowSizes);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);
