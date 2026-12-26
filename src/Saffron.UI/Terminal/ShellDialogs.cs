@@ -68,9 +68,10 @@ public static class ShellDialogs
         [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.CloseAnyway, DialogButtonKind.Danger)]);
 
     /// <summary>AC-5: once for all shells.</summary>
-    public static DialogRequest Quit(ShellsRunning running) => Asked(
+    /// <param name="text">What runs in them, or that nobody can tell.</param>
+    public static DialogRequest Quit(string text) => Asked(
         ShellSentences.QuitTitle,
-        ShellSentences.QuitText(running),
+        text,
         [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.QuitAnyway, DialogButtonKind.Danger)]);
 
     /// <summary>AC-5: the window waits for what is ended. Closing this changes nothing of that.</summary>
@@ -78,8 +79,8 @@ public static class ShellDialogs
         ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0);
 
     /// <summary>AC-5b, where there is no drawer to say it in: Saffron opens it by itself.</summary>
-    public static DialogRequest StillRunning(string sentence) => new(
-        ShellSentences.StillRunningTitle, [new DialogRun(sentence)], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0);
+    public static DialogRequest StillRunning(string sentence, string title = ShellSentences.StillRunningTitle) => new(
+        title, [new DialogRun(sentence)], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0);
 
     private static DialogRequest Asked(string title, string body, IReadOnlyList<DialogButton> buttons, DialogText? text = null, DialogWidth width = DialogWidth.Standard) => new(
         title, [new DialogRun(body)], [], buttons, FocusedButton: 0, CancelButton: 0, text is null ? width : DialogWidth.Wide, Text: text)

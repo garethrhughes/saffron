@@ -101,10 +101,12 @@ public static class ShellSentences
     // AC-5: before programs are ended.
     public const string CloseAnyway = "End and close";
     public const string StillRunningTitle = "Still running";
+    public const string NotStartedTitle = "A shell didn't start";
 
     public static string CloseTitle(string shell) => $"Close {shell}?";
 
     public const string QuitTitle = "Quit Saffron?";
+    public const string QuitUnknownText = "Saffron can't tell what runs in your shells. Quit anyway?";
     public const string QuitAnyway = "End and quit";
 
     // While it takes longer than a moment.
@@ -224,11 +226,20 @@ public static class ShellSentences
         return !running.Programs.Any ? string.Empty : $"{Running(running.Programs)} in this thread's {(running.Shells == 1 ? "shell" : "shells")}, and will be ended.";
     }
 
-    /// <summary>What Saffron may not end, such as a <c>sudo</c> (AC-5b); empty when there is none.</summary>
+    /// <summary>The title over <see cref="StillRunning"/>.</summary>
+    public static string LeftTitle(ShellPrograms left)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        return left.Names.Count + left.More > 0 ? StillRunningTitle : NotStartedTitle;
+    }
+
+    /// <summary>What Saffron may not end, such as a <c>sudo</c> (AC-5b), and that a shell didn't start in time; empty when there is neither.</summary>
     public static string StillRunning(ShellPrograms left)
     {
         ArgumentNullException.ThrowIfNull(left);
-        return !left.Any ? string.Empty : $"{Running(left)} still: Saffron isn't allowed to end {(left.Names.Count + left.More == 1 ? "it" : "them")}. The terminal is closed.";
+        int count = left.Names.Count + left.More;
+        string running = count == 0 ? string.Empty : $"{Running(left)} still: Saffron isn't allowed to end {(count == 1 ? "it" : "them")}. The terminal is closed.";
+        return !left.HasStarting ? running : $"{running} A shell of this thread didn't start in time. Saffron ends it if it still does.".TrimStart();
     }
 
     /// <summary>As <see cref="StillRunning"/>, after a thread was deleted: its folder is kept until Saffron next starts, and longer while the program still works in it (AC-5a).</summary>

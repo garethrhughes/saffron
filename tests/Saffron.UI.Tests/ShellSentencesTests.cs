@@ -62,6 +62,18 @@ public sealed class ShellSentencesTests
         ShellSentences.KeptFolder(ShellPrograms.None).ShouldBeEmpty();
     }
 
+    /// <summary>What hung isn't known to run, and Saffron ends it if it comes.</summary>
+    [Fact]
+    public void A_shell_that_did_not_start_in_time_has_its_own_words()
+    {
+        ShellPrograms starting = ShellPrograms.None with { HasStarting = true };
+        const string late = "A shell of this thread didn't start in time. Saffron ends it if it still does.";
+
+        ShellSentences.StillRunning(starting).ShouldBe(late);
+        ShellSentences.KeptFolder(starting).ShouldBe(late + " The thread's folder is kept for now. Saffron removes it when it next starts.");
+        ShellSentences.StillRunning(new ShellPrograms(["sudo"], 0) { HasStarting = true }).ShouldBe("sudo is running still: Saffron isn't allowed to end it. The terminal is closed. " + late);
+    }
+
     [Fact]
     public void Each_reason_to_show_a_command_first_is_said()
     {

@@ -370,7 +370,8 @@ public sealed class UserShellsTests : IDisposable
         _world.Time.Advance(TimeSpan.FromTicks(1));
 
         // Whatever comes yet would work in the thread's folder: that stays.
-        (await ending.WaitAsync(Stop)).Any.ShouldBe(isThread);
+        ShellPrograms left = await ending.WaitAsync(Stop);
+        (left.Any, left.HasStarting, left.Names.Count + left.More).ShouldBe((isThread, isThread, 0));
         (await End().WaitAsync(Stop)).Any.ShouldBe(isThread, "it isn't waited for again");
         if (isThread)
         {

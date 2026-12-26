@@ -91,7 +91,10 @@ public sealed record ShellPrograms(IReadOnlyList<string> Names, int More)
 
     public static ShellPrograms None { get; } = new([], 0);
 
-    public bool Any => Names.Count + More > 0;
+    /// <summary>A shell of a thread that is deleted didn't start in time, and Saffron no longer waits for it. If it still comes it is ended, but until then nobody knows whether it works in the thread's folder.</summary>
+    public bool HasStarting { get; init; }
+
+    public bool Any => Names.Count + More > 0 || HasStarting;
 
     /// <summary>The count alone: a log or an exception must never hold a program's name.</summary>
     public override string ToString() => $"ShellPrograms {Names.Count + More}";

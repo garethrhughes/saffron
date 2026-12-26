@@ -190,10 +190,89 @@ public sealed class ShellQuestionTests : IDisposable
         public Task<bool> IsEndingAsync() => Task.FromResult(IsEnding);
     }
 
-    /// <summary>The code review's Major 3: a shell that hangs as it starts, or a look that fails or never comes back, keeps no window open.</summary>
+    /// <summary>Infosec Q-1: on a busy machine the look can take longer than it may. Nobody's work is ended without a question for that.</summary>
     [Theory]
-    [InlineData("the look hangs")]
-    [InlineData("the look fails")]
+    [InlineData("fails", false)]
+    [InlineData("fails", true)]
+    [InlineData("hangs", false)]
+    [InlineData("hangs", true)]
+    public async Task A_look_that_does_not_answer_is_asked_about(string look, bool quits)
+    {
+        await OpenAsync("vim");
+        QuitQuestion quit = Quit();
+        DialogRequest question = await LookInVainAsync(quit, look);
+
+        question.Body.Single().Text.ShouldBe(ShellSentences.QuitUnknownText);
+        (question.IsAskedFor, question.FocusedButton, question.CancelButton).ShouldBe((true, 0, 0));
+        question.Buttons.Select(button => button.Text).ShouldBe(["Cancel", ShellSentences.QuitAnyway]);
+
+        // Pressed again it does nothing new.
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        Dialogs.Current.ShouldBe(question);
+        (_closes, Shells.ClosedAll).ShouldBe((0, 0));
+
+        Ui(() => Dialogs.Choose(quits ? ShellDialogs.Yes : 0));
+        await quit.Asked;
+        Ui(() => { });
+        (_closes, Shells.ClosedAll).ShouldBe(quits ? (1, 1) : (0, 0));
+        if (!quits)
+        {
+            Shells.LookTakes = null;
+            _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+            (await QuestionAsync(ShellSentences.QuitTitle)).Body.Single().Text.ShouldContain("vim");
+        }
+    }
+
+    [Fact]
+    public async Task A_logout_passes_with_that_question_open_too()
+    {
+        await OpenAsync("vim");
+        Session session = new();
+        QuitQuestion quit = Quit(session);
+        await LookInVainAsync(quit, "hangs");
+
+        session.IsEnding = true;
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+
+        await _harness.Ui.Until(() => _closes == 1);
+        Shells.ClosedAll.ShouldBe(0, "the engine's stop ends them");
+    }
+
+    /// <summary>Whether the session ends isn't known: then it is the user's close.</summary>
+    [Fact]
+    public async Task A_session_that_can_not_be_asked_is_not_ending()
+    {
+        await OpenAsync("vim");
+        QuitQuestion quit = Quit(new FailingSession());
+
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+
+        await QuestionAsync(ShellSentences.QuitTitle);
+        _closes.ShouldBe(0);
+    }
+
+    private sealed class FailingSession : IDesktopSession
+    {
+        public Task<bool> IsEndingAsync() => Task.FromException<bool>(new IOException("planted"));
+    }
+
+    private async Task<DialogRequest> LookInVainAsync(QuitQuestion quit, string look)
+    {
+        Shells.LookTakes = look == "hangs" ? new TaskCompletionSource().Task : Task.FromException(new IOException("planted"));
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        if (look == "hangs")
+        {
+            await _harness.Time.ArmedAsync(QuitQuestion.LookPatience);
+            _harness.Time.Advance(QuitQuestion.LookPatience);
+        }
+
+        return await QuestionAsync(ShellSentences.QuitTitle);
+    }
+
+    /// <summary>The code review's Major 3: after End and quit nothing keeps the window open, not even with a look that never came back before.</summary>
+    [Theory]
+    [InlineData("the look and the end hang")]
+    [InlineData("the end fails")]
     [InlineData("the end hangs")]
     public async Task Whatever_does_not_answer_the_window_closes(string what)
     {
@@ -201,11 +280,12 @@ public sealed class ShellQuestionTests : IDisposable
         TaskCompletionSource never = new();
         switch (what)
         {
-            case "the look hangs":
-                Shells.LookTakes = never.Task;
+            case "the look and the end hang":
+                Shells.CloseAllTakes = never.Task;
                 break;
-            case "the look fails":
-                Shells.LookTakes = Task.FromException(new IOException("planted"));
+            case "the end fails":
+                Shells.SetPrograms((await Shells.ObserveAsync(Id, TestContext.Current.CancellationToken).FirstAsync(TestContext.Current.CancellationToken)).Shells[0].Id);
+                Shells.CloseAllTakes = Task.FromException(new IOException("planted"));
                 break;
             default:
                 Shells.SetPrograms((await Shells.ObserveAsync(Id, TestContext.Current.CancellationToken).FirstAsync(TestContext.Current.CancellationToken)).Shells[0].Id);
@@ -214,14 +294,17 @@ public sealed class ShellQuestionTests : IDisposable
         }
 
         QuitQuestion quit = Quit();
-        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
-        if (what == "the look hangs")
+        if (what == "the look and the end hang")
         {
-            await _harness.Time.ArmedAsync(QuitQuestion.LookPatience);
-            _closes.ShouldBe(0);
-            _harness.Time.Advance(QuitQuestion.LookPatience);
+            await LookInVainAsync(quit, "hangs");
+            Ui(() => Dialogs.Choose(ShellDialogs.Yes));
         }
-        else if (what == "the end hangs")
+        else
+        {
+            _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        }
+
+        if (what != "the end fails")
         {
             await _harness.Time.ArmedAsync(QuitQuestion.SaysAfter);
             _harness.Time.Advance(QuitQuestion.SaysAfter);
@@ -306,6 +389,24 @@ public sealed class ShellQuestionTests : IDisposable
         DialogRequest told = await QuestionAsync(ShellSentences.StillRunningTitle);
         told.IsAskedFor.ShouldBeFalse();
         told.Body.Single().Text.ShouldBe(hasWorktree ? ShellSentences.KeptFolder(left) : ShellSentences.StillRunning(left));
+    }
+
+    /// <summary>A shell that hung as it started isn't one that Saffron may not end.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_the_delete_a_shell_that_did_not_start_is_said_as_that(bool hasWorktree)
+    {
+        AddThread(hasWorktree);
+        ShellPrograms left = ShellPrograms.None with { HasStarting = true };
+        _harness.World.Threads.NextDeletion = new DeletionResult(left);
+
+        Task deleting = ThreadDeletion.AskAndDeleteAsync(_harness.Services, Id, "Notes");
+        DialogRequest question = await QuestionAsync(PlaceSentences.DeleteTitle);
+        Ui(() => Dialogs.Choose(question.Buttons.Count - 1));
+        await deleting;
+
+        (await QuestionAsync(ShellSentences.NotStartedTitle)).Body.Single().Text.ShouldBe(hasWorktree ? ShellSentences.KeptFolder(left) : ShellSentences.StillRunning(left));
     }
 
     private void AddThread(bool hasWorktree)
