@@ -412,4 +412,10 @@ public sealed class NetworkCommandTests
         NetworkCommand.Hosts(command, program => program != missing).ShouldBeNull();
         NetworkCommand.Hosts(command, static _ => true).ShouldNotBeNull();
     }
+
+    /// <summary>An option is accepted by its name: one that is added to a list and not looked at here is refused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_option_nobody_named_has_no_accepted_value(bool isCurl) => NetworkCommand.IsListedValue(isCurl, "--made-up", "1").ShouldBeFalse();
 }
