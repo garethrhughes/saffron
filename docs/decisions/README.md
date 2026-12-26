@@ -86,5 +86,6 @@
 | [0082](0082-the-assistant-knows-saffrons-own-files.md) | The built-in assistant is given two shipped skills, `saffron-files` and `saffron-workflows`, from Saffron's own root only; a third bridge tool, `check_saffron_file`, says whether Saffron would load a file in the thread's `.saffron/`, writes nothing and never quotes a file outside the working folder; amends 0071, 0008 and 0038 | Accepted (scope the owner's; rest on record); built, reviewed 2026-12-23 (reviewer PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS), fixed | 2026-12-23 |
 | [0083](0083-connections.md) | Connections: local servers run as the user, a repository's are accepted once, new tools ask, and browser sign-in may open a port on this computer while it lasts | Accepted | 2026-12-23 |
 | [0084](0084-replies-are-drawn-as-markdown.md) | Replies are drawn as Markdown by Saffron's own parser; a link opens only after its whole address was shown; nothing is fetched | Accepted on record | 2026-12-25 |
+| [0085](0085-slice-7-in-three-parts.md) | Slice 7, the terminal drawer, in three parts: the drawer and command tabs, your shell, background commands | Accepted on record | 2026-12-26 |
 
 The owner's review of slice 2's pending records: [owner-review-2026-12-03.md](owner-review-2026-12-03.md).
