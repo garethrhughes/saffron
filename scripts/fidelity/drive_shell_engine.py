@@ -218,6 +218,23 @@ def run_again(thread):
     at_prompt(1, "then the prompt")
 
 
+def a_fast_typist(thread):
+    """The user types on at once on the command that Run again put there, and presses Return once, in under a second: the echo of their keys must not put it off."""
+    ran = times_run(thread)
+    more = "; echo z"
+    go_to_run_again()
+    xinput.key("Return", pause=0.15)
+    started = time.monotonic()
+    for letter in more:
+        type_text(letter)
+        time.sleep(0.07)  # the speed of a hand
+    xinput.key("Return")
+    took = time.monotonic() - started
+    check("one Return at the end of quick typing runs the command", wait_for(lambda: times_run(thread) == ran + 1), (times_run(thread), text_of(1)))
+    check("with all that was typed, in under a second", PROMPT + COMMAND + more in text_of(1) and took < 1, (took, text_of(1)))
+    at_prompt(1, "then the prompt")
+
+
 def a_shell_that_comes_late(thread):
     """Its settings take a while: Run again opens it and waits for its prompt, and the user goes on in the event log's filter meanwhile."""
     ran = times_run(thread)
@@ -375,6 +392,7 @@ try:
     open_shell(FIRST, 1)
     shell_at_work(FIRST)
     run_again(FIRST)
+    a_fast_typist(FIRST)
     lines_for_the_thread()
     close_a_tab()
     a_shell_that_comes_late(FIRST)
