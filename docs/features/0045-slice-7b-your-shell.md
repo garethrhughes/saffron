@@ -93,6 +93,9 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **The PTY, sessions and pidfds** are in `Saffron.Platform.Linux`, behind an interface in Core; `Saffron.Terminal` holds the engine's adapter and the queues.
 - **"An agent is working in this folder"** is a fact on the shell's tab, from Core.
 - **From infosec's review of the view (2026-12-27):** a draw that fails never stops the next frame; a paste's question names its shell and can be answered only for it; the desktop's primary selection is written only when the user selects.
+- **The way out by keyboard:** Ctrl and the key left of 1, whatever it types, but where its character has a control code (Portuguese's `\`), which stays the shell's. Ctrl+Shift+T works everywhere.
+- **Keys typed while a paste waits** for the clipboard (2 s at most) are dropped if the paste asks or is refused, as they were meant to follow it; the page says so.
+- **GTK 4.14** is the oldest the package takes: a screen reader gets nothing of the terminal before it.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
 - **Run again, as built:** offered for commands recorded from this version on, as the folder a command ran in wasn't kept before (now kept with its result, relative to the thread's folder). After Ctrl+C at fish's prompt, or when a running program took the Return, it opens a new shell. Its folder question also covers a `.git` between the command's folder and the thread's.
 - **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
