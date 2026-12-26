@@ -38,6 +38,7 @@ public sealed partial class Gtk4Shell
                 break;
             case Fixtures.TerminalWaitingLong:
             case Fixtures.TerminalWaitingTall:
+            case Fixtures.TerminalWaitingUnseen:
                 // Its command is too far up to be loaded: there is no tab, and no output to wait for.
                 WhenOpenThread(workspace, thread =>
                 {

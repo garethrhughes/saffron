@@ -153,8 +153,9 @@ public sealed partial class TranscriptRowTemplate
 
         public static Grid FieldView(ReturnedFieldRow field)
         {
-            Label name = new() { Text = field.Name, Margin = new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0) };
-            name.SetDynamicResource(StyleProperty, TextStyles.Mono12);
+            // A name longer than its column wraps: cut, a part of what a card asks about would never be shown (infosec M-4 over feature 0044).
+            Label name = new() { Text = field.Name, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], Margin = new Thickness(0, Metrics.ReturnedBlock.NameTop, 0, 0) };
+            name.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
             name.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             Grid grid = new()
             {

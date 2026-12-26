@@ -147,6 +147,9 @@ public sealed partial class TranscriptRowTemplate
         private readonly ActivityIndicator _withoutNetworkSpinner = Spinner();
         private readonly ContentButton _withoutNetwork;
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
+        private readonly ContentButton[] _allowing;
+        private readonly CardWatch _watch;
+        private readonly HeldLine _held;
         private ApprovalCardRow? _row;
 
         public ApprovalCardView()
@@ -222,9 +225,7 @@ public sealed partial class TranscriptRowTemplate
             _startFolder.IsVisible = false;
             DesignId.SetId(_startFolder, CardStartFolderId);
             _acceptTool = RaisedButton(RunSentences.AllowToolFromNowOn, _acceptToolSpinner);
-            SemanticProperties.SetHint(_acceptTool, RunSentences.ToolFromNowOnGives);
             _toolInThread = RaisedButton(RunSentences.AllowToolInThread, _toolInThreadSpinner);
-            SemanticProperties.SetHint(_toolInThread, RunSentences.ToolInThreadGives);
             _connection.SetDynamicResource(StyleProperty, TextStyles.Mono12Wrap);
             _connection.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             _connection.IsVisible = false;
@@ -245,12 +246,18 @@ public sealed partial class TranscriptRowTemplate
                 Children = { _withNetwork, _allowOnce, _withoutNetwork, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _deny, _filler },
             };
 
-            _card = new Border
+            _allowing = [_allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork];
+            _watch = new CardWatch(this, [_connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _takesLead, _takesBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote], buttons);
+
+            _card = new Border();
+            _held = new HeldLine(this, _watch, _card);
+            _card.StrokeThickness = Metrics.ApprovalCard.Border;
+            _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
+            _card.Padding = Metrics.ApprovalCard.Padding;
+            _card.Content = new VerticalStackLayout
             {
-                StrokeThickness = Metrics.ApprovalCard.Border,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
-                Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _takesLead, _takesBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, buttons } },
+                Spacing = Metrics.ApprovalCard.Gap,
+                Children = { heading, _connection, _commandBox, _descriptionLead, _descriptionBox, _descriptionCut, _takesLead, _takesBox, _startFolder, _source, _lead, _body, ruleLine, _allowanceNote, _held, buttons },
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -260,13 +267,7 @@ public sealed partial class TranscriptRowTemplate
             Content = _card;
         }
 
-        public void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now)
-        {
-            if (ButtonsSeen.AnyComesIntoView(this, ((IVisualTreeElement)_card).GetVisualTreeDescendants().OfType<ContentButton>(), before, now))
-            {
-                _row?.Restart();
-            }
-        }
+        public void InView((double Top, double Bottom) view, bool scrolled, bool settling) => _watch.InView(view, scrolled, settling);
 
         /// <summary>
         /// The card takes the keyboard itself, before its buttons, and answers nothing with it: where "Waiting for you" sends it (feature 0044, AC-3). It has keys, though it
@@ -333,6 +334,8 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null)
             {
                 _row.PropertyChanged -= OnRowChanged;
+                _row.Sight.Changed -= OnSightChanged;
+                _watch.Unfollow();
             }
 
             ApprovalCardRow? row = _row = BindingContext as ApprovalCardRow;
@@ -341,16 +344,23 @@ public sealed partial class TranscriptRowTemplate
                 return;
             }
 
+            row.Sight.Changed += OnSightChanged;
+
             row.PropertyChanged += OnRowChanged;
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork, _deny })
+            _watch.Follow(row.Sight, holds: true, row.Presses, row.Time, row.Restart);
+            foreach (ContentButton button in _allowing)
             {
-                button.AcceptsPointerPress = row.AcceptsPointerPress;
-                button.AcceptsKeyPress = row.AcceptsKeyPress;
+                button.AcceptsPointerPress = row.AllowsPointerPress;
+                button.AcceptsKeyPress = row.AllowsKeyPress;
                 button.FocusGiven = row.Restart;
             }
+
+            _deny.AcceptsPointerPress = row.AcceptsPointerPress;
+            _deny.AcceptsKeyPress = row.AcceptsKeyPress;
+            _deny.FocusGiven = row.Restart;
 
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
@@ -379,7 +389,6 @@ public sealed partial class TranscriptRowTemplate
             _forThread.Command = row.AlwaysAllowCommand;
             _allowance.IsVisible = row.OffersAllowance;
             _allowance.Command = row.AllowForThreadCommand;
-            SemanticProperties.SetHint(_allowance, row.AllowanceSentence);
             _startFolder.Text = row.StartFolderLine;
             _startFolder.IsVisible = row.StartFolderLine.Length > 0;
             _allowanceNote.Text = row.Note;
@@ -398,18 +407,49 @@ public sealed partial class TranscriptRowTemplate
             _deny.Command = row.DenyCommand;
             _filler.Text = row.FillerText;
             ShowPending(row);
+            ShowHeld(row);
+        }
+
+        // What allows looks disabled and says why while a part of what it allows was never in view.
+        private void ShowHeld(ApprovalCardRow row)
+        {
+            string? outOfView = row.Sight.IsHeld ? row.OutOfView : null;
+            _held.Show(outOfView, row.IsPending);
+            foreach (ContentButton button in _allowing)
+            {
+                SayHeld(button, outOfView, button == _acceptTool ? RunSentences.ToolFromNowOnGives : button == _toolInThread ? RunSentences.ToolInThreadGives : button == _allowance ? row.AllowanceSentence : null);
+            }
+        }
+
+        private void OnSightChanged()
+        {
+            if (_row is not { } row)
+            {
+                return;
+            }
+
+            if (!row.Sight.IsHeld)
+            {
+                // Seen whole: the wait begins now.
+                row.Restart();
+            }
+
+            ShowPending(row);
+            ShowHeld(row);
+            row.HeightChanged?.Invoke();
         }
 
         private void ShowPending(ApprovalCardRow row)
         {
-            _allowOnce.IsEnabled = row.IsPending && !row.OffersNetwork;
-            _alwaysAllow.IsEnabled = row.IsPending && row.OffersAlwaysAllow;
-            _forThread.IsEnabled = row.IsPending && row.OffersForThread;
-            _allowance.IsEnabled = row.IsPending && row.OffersAllowance;
-            _acceptTool.IsEnabled = row.IsPending && row.OffersAcceptTool;
-            _toolInThread.IsEnabled = row.IsPending && row.OffersToolInThread;
-            _withNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
-            _withoutNetwork.IsEnabled = row.IsPending && row.OffersNetwork;
+            bool allows = row.IsPending && !row.Sight.IsHeld;
+            _allowOnce.IsEnabled = allows && !row.OffersNetwork;
+            _alwaysAllow.IsEnabled = allows && row.OffersAlwaysAllow;
+            _forThread.IsEnabled = allows && row.OffersForThread;
+            _allowance.IsEnabled = allows && row.OffersAllowance;
+            _acceptTool.IsEnabled = allows && row.OffersAcceptTool;
+            _toolInThread.IsEnabled = allows && row.OffersToolInThread;
+            _withNetwork.IsEnabled = allows && row.OffersNetwork;
+            _withoutNetwork.IsEnabled = allows && row.OffersNetwork;
             _deny.IsEnabled = row.IsPending;
             Spin(_allowOnceSpinner, row.Pressed == ApprovalAnswer.AllowOnce && !row.OffersNetwork);
             Spin(_withoutNetworkSpinner, row.Pressed == ApprovalAnswer.AllowOnce && row.OffersNetwork);
@@ -433,6 +473,7 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(ApprovalCardRow.IsPending) or nameof(ApprovalCardRow.Pressed))
             {
                 ShowPending(_row);
+                ShowHeld(_row);
             }
         }
     }

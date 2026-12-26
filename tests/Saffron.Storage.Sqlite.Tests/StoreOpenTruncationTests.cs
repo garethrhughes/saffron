@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Saffron.Core.Storage;
@@ -49,10 +50,14 @@ public sealed class StoreOpenTruncationTests : IAsyncDisposable
         (await read.ExecuteScalarAsync(Token)).ShouldBe(1L);
         EventIds logged = new();
         SqliteThreadStore store = _next.Create(logger: logged);
+        List<long> waits = [];
+        logged.Logged = () => waits.Add(WaitForLocks(store));
 
         (await store.OpenAsync(Token)).ShouldBe(StoreOpenOutcome.Ready);
 
         logged.Seen.ShouldBe([WalNotTruncated]);
+        waits.ShouldBe([0], "the opening doesn't wait for the reader");
+        WaitForLocks(store).ShouldBe(5000, "and a write waits for a lock again");
         await store.WriteAsync(new WriteCommand([new InsertThread(_next.Thread("t2"))], Flush: true), Token);
         _next.Count("thread").ShouldBe(2);
     }
@@ -71,6 +76,15 @@ public sealed class StoreOpenTruncationTests : IAsyncDisposable
         FilesHoldingTheCanary().ShouldBe(["saffron.db-wal"]);
     }
 
+    /// <summary>How long the store's own writer waits for a lock now, in milliseconds. It is told by its connection alone, so that is asked.</summary>
+    private static long WaitForLocks(SqliteThreadStore store)
+    {
+        SqliteConnection writer = (SqliteConnection)typeof(SqliteThreadStore).GetField("_writer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!;
+        using SqliteCommand ask = writer.CreateCommand();
+        ask.CommandText = "PRAGMA busy_timeout;";
+        return (long)ask.ExecuteScalar()!;
+    }
+
     private string?[] FilesHoldingTheCanary() =>
         [.. Directory.EnumerateFiles(_next.Directory).Where(file => File.ReadAllBytes(file).AsSpan().IndexOf("canary-words"u8) >= 0).Select(Path.GetFileName)];
 
@@ -78,11 +92,17 @@ public sealed class StoreOpenTruncationTests : IAsyncDisposable
     {
         public List<int> Seen { get; } = [];
 
+        public Action Logged { get; set; } = () => { };
+
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Seen.Add(eventId.Id);
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Seen.Add(eventId.Id);
+            Logged();
+        }
     }
 }

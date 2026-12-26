@@ -7,6 +7,7 @@ Run by check-terminal-engine.sh, never directly. Phases, on one data folder:
          4  another thread, whose second command runs: the first thread and back, with lines selected in the first command's tab, then in the second's: the tab, the
             selection, the chips, and the lines that came meanwhile and after
          5  the next command asks while the drawer is maximised: "Waiting for you" brings the card, and only another press answers it
+         7  the next command asks while Settings is open, and the next while Agents and skills is: back at the thread, the card is drawn whole and answers
          2  a command that has printed is stopped
   again  2  after a restart: the stopped command's row opens what it had printed
          1  and the first one's, with its code
@@ -289,7 +290,7 @@ def fence_of(lines):
 # ---- the phases -----------------------------------------------------------------------------------------------------
 
 A, FAILS, HOLD = CANARY + "a", CANARY + "b", CANARY + "h"
-B1, B2, B3, B4 = CANARY + "c", CANARY + "d", CANARY + "e", CANARY + "f"
+B1, B2, B3, B4, B5, B6 = (CANARY + letter for letter in "cdefgi")
 
 
 def lines_of(name, first, count):
@@ -430,8 +431,27 @@ def scenario_5(second):
     picture("5-restored")
     click(ALLOW, "Allow once is pressed")
     comes(tab(B4, "running"), "the command runs")
-    tell(second, B4, "end", "0")
-    comes(tab(B4, "exited with code 0"), "and ends")
+
+
+def scenario_7(second):
+    for ends, asks, page in ((B4, B5, "Settings"), (B5, B6, "Agents and skills")):
+        # A view that has drawn no card yet: one that had measures the next as it was, also while it is hidden.
+        open_thread("do a", "the first thread")
+        comes(row(A), "its rows are shown")
+        open_thread("do b", "the second thread")
+        comes(tab(ends, "running"), "its command runs")
+        click(page, f"{page} is opened while the command runs")
+        goes(MESSAGE, "the thread is not shown")
+        tell(second, ends, "end", "0")
+        check("the next command asks meanwhile", wait_for(lambda: state_of(second) == "needs_you"), state_of(second))
+        click("Workspace", "the user goes back")
+        comes(ALLOW, "the card is there")
+        check(f"and drawn whole, though it came under {page}", wait_for(lambda: has(ALLOW) and drawn(ALLOW, PRIMARY), 5.0), (box_of(ALLOW), box_of(command(asks))))
+        picture("7-" + page.split()[0].lower())
+        click(ALLOW, "Allow once is pressed")
+        comes(tab(asks, "running"), "the command runs")
+    tell(second, B6, "end", "0")
+    comes(tab(B6, "exited with code 0"), "and ends")
     check("the thread is done", wait_for(lambda: state_of(second) == "done"), state_of(second))
 
 
@@ -456,7 +476,7 @@ STOP = "Pause"
 
 def phase_first():
     script("a", command(A))
-    script("b", command(B1), command(B2), command(B3), command(B4))
+    script("b", command(B1), command(B2), command(B3), command(B4), command(B5), command(B6))
     script("hold", command(HOLD))
     first = start_thread("do a")
     comes(ALLOW, "Saffron asks about the first command")
@@ -470,6 +490,7 @@ def phase_first():
     allow(B1)
     scenario_4(second)
     scenario_5(second)
+    scenario_7(second)
     scenario_2(first)
 
 

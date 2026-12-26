@@ -26,6 +26,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     private readonly VirtualList _list;
     private readonly WaitingCardReveal _reveal;
     private bool _scrolls = true;
+    private double _heightWhenShown;
 
     static WaitingCardRevealTests() => PopoverHeightTests.Prepare();
 
@@ -50,6 +51,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     private static ThreadDelta Card(string card) => card switch
     {
         "approval" => new ApprovalChanged(Approval()),
+        "steps" => new ApprovalChanged(Approval() with { Input = string.Join('\n', Enumerable.Range(1, 10).Select(step => "echo step " + step)) }),
         "network" => new ApprovalChanged(Approval() with { Offer = ApprovalOfferKind.Network }),
         "sign-off" => new GateCardChanged(new GateCard(50, "brief_ok", [], [GateAnswers.Accept, GateAnswers.Revise])),
         _ => new RoundsCardChanged(new RoundsCard(50, 3, "reviewer")),
@@ -137,7 +139,7 @@ public sealed class WaitingCardRevealTests : IDisposable
         _harness.Ui.Run(() => _list.ScrollY).ShouldBe(_harness.Ui.Run(() => _list.Extent - _list.LastRow!.Value.Height), VirtualListLayout.BottomTolerance);
         _needs.ShouldNotBeEmpty();
         _needs[^1].ShouldBeGreaterThan(60);
-        _needs[^1].ShouldBe(_harness.Ui.Run(() => _list.LastRow!.Value.Height + _list.BottomInset));
+        _needs[^1].ShouldBe(_heightWhenShown + _list.BottomInset);
     }
 
     /// <summary>The drawer gives way a frame or two late: the card that then fits is shown whole, and not from its top first.</summary>
@@ -165,6 +167,34 @@ public sealed class WaitingCardRevealTests : IDisposable
 
         _shown.ShouldHaveSingleItem();
         _harness.Ui.Run(() => _list.ShowsLastRowWhole).ShouldBeTrue();
+    }
+
+    /// <summary>A drawer that gives way a little every frame: a card is only too high for its place once the place has stood still.</summary>
+    [Fact]
+    public void A_place_that_changes_every_frame_is_not_taken_for_too_low()
+    {
+        Opened("approval", messages: 1, height: 60);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            return true;
+        });
+        for (int frame = 1; frame < 12; frame++)
+        {
+            _harness.Ui.Run(() =>
+            {
+                Arrange(60 + frame);
+                return true;
+            });
+            Frame();
+        }
+
+        _shown.ShouldBeEmpty();
+        while (Frame())
+        {
+        }
+
+        _shown.ShouldHaveSingleItem();
     }
 
     /// <summary>What the thread's place was the last time says nothing of what the drawer gives now.</summary>
@@ -222,7 +252,8 @@ public sealed class WaitingCardRevealTests : IDisposable
         int frames = 0;
         while (Frame())
         {
-            (++frames).ShouldBeLessThan(3);
+            // The card itself looks for a few frames more what of it stays in view (CardWatch).
+            (++frames).ShouldBeLessThan(40);
         }
 
         _shown.ShouldBeEmpty();
@@ -301,6 +332,28 @@ public sealed class WaitingCardRevealTests : IDisposable
         });
     }
 
+    /// <summary>Infosec M-4: on the way to a card's top its end goes by, for a few frames that nobody can read: that is not what the user was shown.</summary>
+    [Fact]
+    public void What_goes_by_while_the_card_is_brought_into_view_counts_as_not_seen()
+    {
+        // It came under something: nothing of it was seen before.
+        _list.IsCovered = true;
+        Opened("steps", messages: 30, height: 200);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            _list.IsCovered = false;
+            return true;
+        });
+        while (Frame())
+        {
+        }
+
+        _shown.ShouldHaveSingleItem();
+        CardSight sight = _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight);
+        (sight.IsWhole, sight.IsHeld).ShouldBe((false, true));
+    }
+
     /// <summary>All is laid out, but the platform has not scrolled there: asked for is not shown.</summary>
     [Fact]
     public void A_card_the_platform_has_not_scrolled_to_is_not_told_of()
@@ -353,7 +406,11 @@ public sealed class WaitingCardRevealTests : IDisposable
         _shown.ShouldBeEmpty();
     }
 
-    private void Bring() => _reveal.Bring(_harness.Keyboard, _needs.Add, _shown.Add);
+    private void Bring() => _reveal.Bring(_harness.Keyboard, _needs.Add, card =>
+    {
+        _shown.Add(card);
+        _heightWhenShown = _list.LastRow!.Value.Height;
+    });
 
     private void Arrange(double height) => ((IView)_list).Arrange(new Rect(0, 0, 600, height));
 

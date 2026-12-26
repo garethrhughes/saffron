@@ -369,7 +369,7 @@ public sealed class CardPointerGuardTests
     {
         View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
         view.BindingContext = row;
-        return view;
+        return row is ApprovalCardRow ? SeenCard.Show(view) : view;
     }
 
     private static void FocusCame(ContentButton button, bool byUser)

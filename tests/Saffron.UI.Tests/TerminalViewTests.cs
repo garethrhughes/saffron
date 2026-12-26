@@ -345,6 +345,7 @@ public sealed class TerminalViewTests : IDisposable
         {
             View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
             view.BindingContext = row;
+            SeenCard.Show(view);
             return Named(view, "button:Allow once");
         });
         _harness.Time.Advance(CardPointerGuard.Length);

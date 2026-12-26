@@ -29,11 +29,14 @@ public interface IPartlyShown
     void ShowPart(double top, double bottom);
 }
 
-/// <summary>A row view that is told when the view over it moves: a card whose buttons answer nothing until they have been seen for a while (feature 0044).</summary>
+/// <summary>A row view that is told what of it is in view: a card whose buttons answer nothing until they have been seen for a while (feature 0044).</summary>
 public interface IWatchesTheView
 {
-    /// <summary>What is shown went from <paramref name="before"/> to <paramref name="now"/>, each from the row's own top. Either may lie outside the row.</summary>
-    void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now);
+    /// <summary>After each scroll and each layout, whether or not it changed something for this row.</summary>
+    /// <param name="view">What is shown, from the row's own top; either end may lie outside the row. Empty when nothing of the list can be seen.</param>
+    /// <param name="scrolled">The user scrolled the view; false when a layout, the list itself, or what covers it may have changed it.</param>
+    /// <param name="settling">The list is to scroll, as a row above that grows while it follows its end has it do: where the row then stands is told after.</param>
+    void InView((double Top, double Bottom) view, bool scrolled, bool settling);
 }
 
 /// <summary>
@@ -81,8 +84,8 @@ public sealed class VirtualList : ScrollView
     // While the list asks for a scroll of its own, which the platform makes at once: also in the turn of the main loop that handles a wheel.
     private bool _scrollsItself;
 
-    // What the rows were last told is shown.
-    private (double Top, double Bottom) _seen;
+    // Those the list is in: hidden with one of them it is still visible itself.
+    private readonly List<VisualElement> _around = [];
 
     // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4), and its index,
     // moved with the rows inserted and removed above it (round 5).
@@ -104,7 +107,7 @@ public sealed class VirtualList : ScrollView
         SizeChanged += (_, _) =>
         {
             UpdateCut();
-            TellTheView();
+            TellTheView(scrolled: false);
             Refresh();
         };
         _canvas.SizeChanged += (_, _) => ApplyScroll();
@@ -372,20 +375,25 @@ public sealed class VirtualList : ScrollView
             }
         }
 
+        if (propertyName is nameof(Window) or nameof(Parent))
+        {
+            FollowAround();
+        }
+
         if (propertyName == nameof(IsVisible))
         {
-            _wasHidden = true;
+            OnShownOrHidden();
         }
     }
 
     /// <summary>
-    /// What came while the list was hidden gets its views and its heights with the first layout after it is shown. Not as <c>IsVisible</c> changes: MAUI
-    /// tells the platform after that, and what is measured before is measured in a hidden view.
+    /// What came while the list was hidden, itself or with what it is in, gets its views and its heights with the first layout after it is shown. Not as
+    /// <c>IsVisible</c> changes: MAUI tells the platform after that, and what is measured before is measured in a hidden view.
     /// </summary>
     protected override Size ArrangeOverride(Rect bounds)
     {
         Size size = base.ArrangeOverride(bounds);
-        if (_wasHidden && IsVisible)
+        if (_wasHidden && IsInAShownPlace())
         {
             _wasHidden = false;
             Refresh();
@@ -570,24 +578,139 @@ public sealed class VirtualList : ScrollView
         Refresh();
     }
 
-    /// <summary>Tells the rows that something else of them is shown now. The rows are where they were: the view moved.</summary>
-    private void TellTheView()
+    /// <summary>
+    /// The row is scrolled to <paramref name="top"/> from its own top, or as near as there is to go: asked for by the user, as a key is.
+    /// </summary>
+    internal void ShowFrom(object row, double top)
     {
-        (double Top, double Bottom) before = _seen;
-        (double Top, double Bottom) now = _seen = (ScrollY, ScrollY + Height);
-        if (before == now || Source is not { } source)
+        if (Source is not { } source || Height <= 0 || IndexOf(source, row) is not { } index)
         {
             return;
         }
 
-        foreach ((object row, View view) in _realised)
+        UserScrolled?.Invoke();
+        double target = Math.Clamp(TopInset + _layout.TopOf(index) + top, 0, Math.Max(0, Extent - Height));
+        _layout.UserScrolledTo(target, Viewport);
+        _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
+        TellFollowing();
+        PostScroll();
+    }
+
+    /// <summary>The list a view is a row of, or in one; null when it is in none.</summary>
+    internal static VirtualList? Around(View view)
+    {
+        Element? at = view.Parent;
+        while (at is not null and not VirtualList)
         {
-            if (view is IWatchesTheView watcher && IndexOf(source, row) is { } index)
+            at = at.Parent;
+        }
+
+        return (VirtualList?)at;
+    }
+
+    /// <summary>Something lies over the list, so that nobody sees its rows: a dialog, a panel. Its owner says so.</summary>
+    internal bool IsCovered
+    {
+        get;
+        set
+        {
+            if (field != value)
             {
-                double top = TopInset + _layout.TopOf(index);
-                watcher.ViewMoved((before.Top - top, before.Bottom - top), (now.Top - top, now.Bottom - top));
+                field = value;
+                TellTheView(scrolled: false);
             }
         }
+    }
+
+    /// <summary>Saffron is bringing a row into view, over some frames and by ways round: what goes by until it is there is not what the user is shown.</summary>
+    internal bool IsBringing
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                TellTheView(scrolled: false);
+            }
+        }
+    }
+
+    private bool CanBeSeen() => IsInAShownPlace() && Height > 0 && !IsCovered && !IsBringing;
+
+    /// <summary>Neither the list nor what it is in is hidden: a page left for Settings hides the workspace, and its lists stay visible themselves.</summary>
+    private bool IsInAShownPlace()
+    {
+        for (Element? at = this; at is VisualElement element; at = at.Parent)
+        {
+            if (!element.IsVisible)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Tells the rows that watch what of them is shown: the view moved, or they did.</summary>
+    private void TellTheView(bool scrolled)
+    {
+        if (Source is not { } source)
+        {
+            return;
+        }
+
+        // Copied, when there are any: a row told of the view may have itself measured again.
+        KeyValuePair<object, View>[] watching = _realised.Any(static row => row.Value is IWatchesTheView) ? [.. _realised.Where(static row => row.Value is IWatchesTheView)] : [];
+        bool canBeSeen = watching.Length > 0 && CanBeSeen();
+        bool settling = canBeSeen && !scrolled && !_scrollsItself && IsScrollOutstanding();
+        foreach ((object row, View view) in watching)
+        {
+            if (IndexOf(source, row) is { } index)
+            {
+                double top = TopInset + _layout.TopOf(index);
+                ((IWatchesTheView)view).InView(canBeSeen ? (ScrollY - top, ScrollY + Height - top) : default, scrolled, settling);
+            }
+        }
+    }
+
+    private void FollowAround()
+    {
+        foreach (VisualElement element in _around)
+        {
+            element.PropertyChanged -= OnAroundChanged;
+        }
+
+        _around.Clear();
+        for (Element? at = Parent; at is not null; at = at.Parent)
+        {
+            if (at is VisualElement element)
+            {
+                element.PropertyChanged += OnAroundChanged;
+                _around.Add(element);
+            }
+        }
+    }
+
+    private void OnAroundChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(Parent))
+        {
+            FollowAround();
+        }
+        else if (args.PropertyName == nameof(IsVisible))
+        {
+            OnShownOrHidden();
+        }
+    }
+
+    private void OnShownOrHidden()
+    {
+        _wasHidden = true;
+        TellTheView(scrolled: false);
+
+        // Shown again with what it is in, at the place and the size it had: without this no layout need come.
+        ((IView)this).InvalidateMeasure();
     }
 
     // Rows that watch are few and near the end.
@@ -619,7 +742,7 @@ public sealed class VirtualList : ScrollView
         _layout.Moved(_lastScrollY, args.ScrollY, Viewport);
         _lastScrollY = args.ScrollY;
         TellFollowing();
-        TellTheView();
+        TellTheView(scrolled: !_scrollsItself);
         if (!_scrollsItself && IsScrolledByUser?.Invoke() == true)
         {
             UserScrolled?.Invoke();
@@ -636,12 +759,12 @@ public sealed class VirtualList : ScrollView
     }
 
     /// <summary>
-    /// Realises the rows in range, measures the ones that need it, and asks for one layout pass. Not while the list is hidden: GTK does not measure what is in
-    /// a hidden view reliably, and a height is measured once (an approval that came under the maximised terminal was drawn 1 px high).
+    /// Realises the rows in range, measures the ones that need it, and asks for one layout pass. Not while the list is hidden, itself or with what it is in:
+    /// GTK does not measure what is in a hidden view reliably, and a height is measured once (an approval that came under the maximised terminal was drawn 1 px high).
     /// </summary>
     private void Refresh()
     {
-        if (_refreshing || !IsVisible || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
+        if (_refreshing || !IsInAShownPlace() || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
         {
             return;
         }
@@ -1096,6 +1219,7 @@ public sealed class VirtualList : ScrollView
                 // With rows wider than the list, the sentinel also holds the extent sideways.
                 double right = list.ScrollsSideways ? Math.Max(0, Math.Max(bounds.Width, list.CanvasWidth) - 1) : 0;
                 ((IView)canvas._sentinel).Arrange(new Rect(right, Math.Max(0, list.Extent - 1), 1, 1));
+                list.TellTheView(scrolled: false);
                 return new Size(bounds.Width, list.Extent);
             }
 
