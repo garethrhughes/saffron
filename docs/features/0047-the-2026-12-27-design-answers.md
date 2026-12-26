@@ -10,6 +10,7 @@
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
 
 ## For every round
 
@@ -46,6 +47,16 @@
 - **C-3.** Infosec looks at the keys that no longer reach the shell (DQ-399, DQ-400) and at reasons drawn as points (DQ-405) before they are built. A full-screen program still gets the scroll keys.
 - **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
 - **C-5.** No key, selection, clipboard text or shell output is logged.
+
+## Round D: commands, the sandbox and the network
+
+- **D-1.** The twelve changes of the delta. `SettingsProjectCommands` and `SettingsSandbox` are new screens, compared by `check-geometry.sh`.
+- **D-2.** The words under "Words that need a second look" wait for infosec (AC-5). What the agent reads of a refusal doesn't change.
+- **D-3.** A project's commands in Settings (DQ-242) follow ADR 0074: the order of the sources, nothing written into the repository, and a repository's file or an agent's set accepted only on the card at a thread's start. A command the user enters is theirs, kept in Saffron's own store.
+- **D-4.** The Sandbox page moves the registries and folders out of Providers; what they do, their checks and their deny list stay. The switch writes the setting the page writes today.
+- **D-5.** On the network card no button is filled, and Run without network comes first. The 250 ms rule for what has to be read holds, for each point of the list too.
+- **D-6.** A path in a refusal is shown to the user only, never sent to the agent or logged.
+- **D-7.** Round B's review rule editor is the one the opened project shows (DQ-200). If round B put it in the project's card, it moves into this frame's place.
 
 ## Privacy screening
 

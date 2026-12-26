@@ -2,6 +2,10 @@
 
 Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08, 2026-12-14 and 2026-12-27. Read this file first, then open the frame you are building.
 
+## Answered on 2026-12-27: commands, the sandbox and the network
+
+DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282 and DQ-286 are answered in `DELTA-2026-12-27-commands-answers.md`. New frames: `SettingsProjectCommands` and `SettingsSandbox` (screens) and the answer sheets `CommandRows` and `CommandCards`. No existing frame changed. Settings gains a page, Sandbox, last in its list; the older Settings frames don't draw it.
+
 ## Answered on 2026-12-27: the terminal
 
 DQ-391 to DQ-411 and the unnumbered items of features 0044 and 0045 are answered in `DELTA-2026-12-27-terminal-answers.md`. New answer sheets: `TerminalDrawer` and `TerminalMessages`. `WsTerminal` is corrected: the shell's tab is "Shell 1" with a ×, its heading names the folder, Split is drawn on, selected lines are in one ink, and the drawer's bar is 37 high. `tokens.css` gains `term-danger`.
@@ -59,7 +63,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Forty-eight frames are exported: the eighteen screens and the thirty answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Fifty-two frames are exported: the eighteen screens and the thirty-four answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 

@@ -467,6 +467,42 @@
       "x": 1560,
       "y": 0,
       "expand": "fill"
+    },
+    "SettingsProjectCommands.dc.html": {
+      "h": 900,
+      "page": "answers9",
+      "title": "Settings: Projects, a project opened",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "SettingsSandbox.dc.html": {
+      "h": 900,
+      "page": "answers9",
+      "title": "Settings: Sandbox",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
+    },
+    "CommandRows.dc.html": {
+      "h": 1760,
+      "page": "answers9",
+      "title": "Command rows: output, network and refusals",
+      "w": 1440,
+      "x": 0,
+      "y": 1020,
+      "expand": "fill"
+    },
+    "CommandCards.dc.html": {
+      "h": 1440,
+      "page": "answers9",
+      "title": "Command cards",
+      "w": 1440,
+      "x": 1560,
+      "y": 1020,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -533,7 +569,9 @@
     "answers7-heading",
     "a7-0",
     "answers8-heading",
-    "a8-0"
+    "a8-0",
+    "answers9-heading",
+    "a9-0"
   ],
   "notes": {
     "a-0": {
@@ -982,6 +1020,23 @@
       "w": 440,
       "x": 3120,
       "y": 0
+    },
+    "answers9-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers9",
+      "text": "Commands, the sandbox and the network: DQ-226 to DQ-286",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a9-0": {
+      "fill": "blue",
+      "page": "answers9",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-commands-answers.md by question number. The two Settings frames are screens, so their geometry is a spec; the other two are answer sheets. The delta lists the words infosec should confirm before they are built.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
     }
   },
   "order": [
@@ -1039,7 +1094,11 @@
     "CommitPanel.dc.html",
     "CommitMessages.dc.html",
     "TerminalDrawer.dc.html",
-    "TerminalMessages.dc.html"
+    "TerminalMessages.dc.html",
+    "SettingsProjectCommands.dc.html",
+    "SettingsSandbox.dc.html",
+    "CommandRows.dc.html",
+    "CommandCards.dc.html"
   ],
   "pages": [
     {
@@ -1089,6 +1148,10 @@
     {
       "id": "answers8",
       "name": "Answers 2026-12-27: terminal"
+    },
+    {
+      "id": "answers9",
+      "name": "Answers 2026-12-27: commands"
     }
   ],
   "title": "Saffron: agent workbench"
