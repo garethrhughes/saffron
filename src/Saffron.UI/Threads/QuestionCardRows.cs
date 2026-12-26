@@ -45,6 +45,7 @@ public abstract partial class QuestionCardRow : TranscriptRow
         _answer = answer;
         IsPending = true;
         Presses = presses;
+        Time = time ?? TimeProvider.System;
     }
 
     /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
@@ -57,6 +58,8 @@ public abstract partial class QuestionCardRow : TranscriptRow
     internal static string ContentOf(GateCard card) => string.Join('\0', card.Commands.Select(command => $"{command.Name}\0{command.Line}\0{command.Origin}\0{command.ShadowedBy}"));
 
     internal IPressTiming Presses { get; }
+
+    internal TimeProvider Time { get; }
 
     /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
     internal Action? HeightChanged { get; set; }

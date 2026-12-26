@@ -33,6 +33,7 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && (OffersAllowance || OffersToolInThread));
         IsPending = true;
         Presses = presses;
+        Time = time ?? TimeProvider.System;
     }
 
     /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
@@ -46,6 +47,8 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
 
     internal IPressTiming Presses { get; }
+
+    internal TimeProvider Time { get; }
 
     /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
     internal Action? HeightChanged { get; set; }

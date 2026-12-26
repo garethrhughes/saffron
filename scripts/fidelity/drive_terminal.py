@@ -482,12 +482,15 @@ def show_all():
     """Return on Show it, again and again, until all was shown; how often it took."""
     presses = 0
     while has(UNSEEN) and presses < 40:
-        check("the keyboard stays on Show it", focused() == SHOW, focused())
+        here = focused()
+        if here != SHOW and not has(UNSEEN):
+            break  # The rest was seen meanwhile: the line went, and the keyboard to the card.
+        check("the keyboard stays on Show it", here == SHOW, here)
         before = largest(CARD)
         xinput.key("Return")
         presses += 1
         wait_for(lambda: not has(UNSEEN) or largest(CARD) != before, 3)
-        time.sleep(0.3)  # The frames in which what came into view is painted: no part is counted before.
+        time.sleep(0.6)  # A part counts once it has been in view for 250 ms, which nothing shows.
     return presses
 
 
@@ -500,6 +503,8 @@ def scenario_unseen():
     xinput.key("End")
     check("End shows its buttons", wait_for(lambda: in_thread("Allow once"), 5), f"{box_of('Allow once')} in {thread_box()}")
     picture("held")
+    time.sleep(1.0)  # What must not come has no signal.
+    check("and what glided by on the way, in a fifth of a second, is not taken for seen", has(UNSEEN))
     for name in ("Allow once", "Always allow this exact command"):
         ready, why = allows(name)
         check(f"{name} is held back and says why", not ready and UNSEEN in why, (ready, why))
@@ -522,7 +527,7 @@ def scenario_unseen():
     check("by key Show it comes before any button that allows", order[-1] == SHOW and not any("llow" in (name or "") for name in order), order)
     picture("show")
     shown_first = show_all()
-    check("Show it goes through the command a view at a time", (1 if xinput.height() >= 900 else 2) <= shown_first < 40, shown_first)
+    check("Show it goes through the command a view at a time", 2 <= shown_first < 40, shown_first)
     goes(UNSEEN, "and the line goes once all was shown")
     settles_on(CARD, "the keyboard goes to the card, not to a button that allows")
     xinput.key("Return")

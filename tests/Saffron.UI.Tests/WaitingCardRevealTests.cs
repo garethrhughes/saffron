@@ -253,7 +253,7 @@ public sealed class WaitingCardRevealTests : IDisposable
         while (Frame())
         {
             // The card itself looks for a few frames more what of it stays in view (CardWatch).
-            (++frames).ShouldBeLessThan(8);
+            (++frames).ShouldBeLessThan(40);
         }
 
         _shown.ShouldBeEmpty();

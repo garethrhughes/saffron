@@ -350,7 +350,7 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
-            _watch.Follow(row.Sight, holds: true, row.Presses, row.Restart);
+            _watch.Follow(row.Sight, holds: true, row.Presses, row.Time, row.Restart);
             foreach (ContentButton button in _allowing)
             {
                 button.AcceptsPointerPress = row.AllowsPointerPress;

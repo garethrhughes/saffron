@@ -7,40 +7,43 @@ namespace Saffron.UI.Threads;
 
 /// <summary>
 /// What of a card's view is on screen (feature 0044): it starts the card's wait again when a button comes into view or is moved by something other than the user's scroll
-/// (AC-3, infosec L-4), and tells the card's <see cref="CardSight"/> which parts of what it asks about have been painted in view (M-4). UI thread only.
+/// (AC-3, infosec L-4), and tells the card's <see cref="CardSight"/> which parts of what it asks about have stayed in view (M-4). UI thread only.
 /// </summary>
 /// <param name="row">The card's row view.</param>
 /// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't.</param>
 /// <param name="buttonRow">What the buttons are laid out in: it moves when anything above them in the card changes its height.</param>
 internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout buttonRow)
 {
-    /// <summary>A view that has stood so many frames is where it stays: a card that is only being laid out says nothing of parts out of view.</summary>
-    private const int StillFrames = 3;
+    /// <summary>
+    /// 250 ms: how long a part has to stay in view to count. A frame is not enough: GTK glides to where a key scrolls, about ten frames over a fifth of a second,
+    /// and End would show the whole of a command to nobody. Shorter than a card's own wait (<see cref="CardPointerGuard.Length"/>), so one that fits is never held up by it.
+    /// </summary>
+    internal static readonly TimeSpan LongEnough = TimeSpan.FromMilliseconds(250);
 
     // Less than this is rounding.
     private const double Moved = 1;
 
     private CardSight? _sight;
     private IPressTiming? _frames;
+    private TimeProvider _time = TimeProvider.System;
     private Action? _restart;
     private bool _holds;
 
     // What is shown of the row, from its own top; empty when nothing is.
     private (double Top, double Bottom) _view;
 
-    // What has stayed in view since the frame that is waited for was asked for, for how many frames, and what the view last came to rest at.
+    // What has stayed in view since it was painted, and what the view last came to rest at.
     private Sighting? _staying;
     private Sighting? _rested;
-    private int _still;
     private int _turn;
     private bool _placesAsked;
 
     /// <param name="holds">Whether the card's buttons wait for all of it to be seen.</param>
     /// <param name="restart">Starts the card's wait again.</param>
-    public void Follow(CardSight sight, bool holds, IPressTiming frames, Action restart)
+    public void Follow(CardSight sight, bool holds, IPressTiming frames, TimeProvider time, Action restart)
     {
         Unfollow();
-        (_sight, _holds, _frames, _restart) = (sight, holds, frames, restart);
+        (_sight, _holds, _frames, _time, _restart) = (sight, holds, frames, time, restart);
         buttonRow.PropertyChanged += OnButtonRowChanged;
     }
 
@@ -177,7 +180,6 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         }
         else if (_rested != now)
         {
-            _still = 0;
             Wait(now);
         }
     }
@@ -192,31 +194,38 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     {
         _staying = now;
         int turn = ++_turn;
-        _frames?.AfterPaint(() =>
+        _frames?.AfterPaint(() => Painted(turn, now, _time.GetTimestamp()));
+    }
+
+    // Each frame since the first, until the view was there for long enough: a window that isn't painted shows nothing.
+    private void Painted(int turn, Sighting first, long since)
+    {
+        if (turn != _turn || _staying is not { } stayed || _sight is not { } sight)
         {
-            if (turn != _turn || _staying is not { } stayed || _sight is not { } sight)
-            {
-                return;
-            }
+            return;
+        }
 
-            // As it was painted.
-            sight.Add(stayed);
-            if (sight.IsWhole || Now() is not { } next)
-            {
-                Rest();
-                return;
-            }
+        if (_time.GetElapsedTime(since) < LongEnough)
+        {
+            _frames?.AfterPaint(() => Painted(turn, first, since));
+            return;
+        }
 
-            _still = next == stayed ? _still + 1 : 0;
-            if (_still < StillFrames)
-            {
-                Wait(next);
-                return;
-            }
-
+        sight.Add(stayed);
+        if (sight.IsWhole || Now() is not { } next)
+        {
+            Rest();
+        }
+        else if (next != first)
+        {
+            Wait(next);
+        }
+        else
+        {
+            // It stands still, with a part never seen.
             _rested = next;
             Rest();
             sight.Hold();
-        });
+        }
     }
 }

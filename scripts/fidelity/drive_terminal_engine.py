@@ -435,6 +435,11 @@ def scenario_5(second):
 
 def scenario_7(second):
     for ends, asks, page in ((B4, B5, "Settings"), (B5, B6, "Agents and skills")):
+        # A view that has drawn no card yet: one that had measures the next as it was, also while it is hidden.
+        open_thread("do a", "the first thread")
+        comes(row(A), "its rows are shown")
+        open_thread("do b", "the second thread")
+        comes(tab(ends, "running"), "its command runs")
         click(page, f"{page} is opened while the command runs")
         goes(MESSAGE, "the thread is not shown")
         tell(second, ends, "end", "0")

@@ -51,7 +51,7 @@ public sealed class CardSight
     /// <summary>What isn't counted at the bottom edge of a view so high: a line cut there. Of a very low view a line or two is all there is.</summary>
     internal static double Edge(double viewHeight) => Math.Min(MostEdge, viewHeight / 3);
 
-    /// <summary>This has been on screen for a frame.</summary>
+    /// <summary>This has been on screen for a while (<see cref="CardWatch.LongEnough"/>).</summary>
     internal void Add(Sighting seen)
     {
         if (IsWhole)

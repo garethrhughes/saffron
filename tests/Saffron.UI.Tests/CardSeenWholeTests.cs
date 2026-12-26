@@ -158,7 +158,16 @@ public sealed class CardSeenWholeTests : IDisposable
         _height = High;
         Opened("exact");
         Frame();
-        _harness.Time.Advance(CardPointerGuard.Length);
+
+        // From the first frame: not before the card's own wait is over, and no later either.
+        int wait = (int)Math.Ceiling(CardPointerGuard.Length / TestKeyboard.FrameLength);
+        for (int frame = 0; frame < wait; frame++)
+        {
+            Press("Allow once").ShouldBeFalse();
+            Line().ShouldBeNull();
+            Frame();
+        }
+
         Line().ShouldBeNull();
         Press("Allow once").ShouldBeTrue();
     }
@@ -169,12 +178,23 @@ public sealed class CardSeenWholeTests : IDisposable
     {
         Opened("exact");
         Settle();
-        SeeAll(settle: false);
+        ApprovalCardRow row = (ApprovalCardRow)_thread.Rows.Rows[^1];
+        double at = CardTop();
+        ScrollTo(at);
+        while (!row.Sight.IsWhole)
+        {
+            Frame();
+            if (!_harness.Keyboard.WaitsForPaint)
+            {
+                ScrollTo(at += 60);
+            }
+        }
 
         Press("Allow once").ShouldBeFalse();
+        Frame();
         _harness.Time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
         Press("Allow once").ShouldBeFalse();
-        Settle();
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(1));
         Press("Allow once").ShouldBeTrue();
     }
 
@@ -208,6 +228,60 @@ public sealed class CardSeenWholeTests : IDisposable
         ScrollTo(top);
         Settle();
         Line().ShouldBe(OutOfView);
+    }
+
+    /// <summary>As End does on GTK: the view glides there over ten frames or so, each of them painted, and nobody has read what went by.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void What_glides_by_counts_as_not_seen(int seconds)
+    {
+        Opened("exact");
+        ScrollTo(CardTop());
+        Settle();
+        double top = CardTop();
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        for (int frame = 1; frame <= 12 * seconds; frame++)
+        {
+            ScrollTo(top + ((end - top) * frame / (12 * seconds)));
+            Frame();
+        }
+
+        Settle();
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+    }
+
+    /// <summary>A part that came just before the moment was over was not there for as long: only what stayed all the while counts.</summary>
+    [Fact]
+    public void What_came_at_the_last_moment_counts_as_not_seen()
+    {
+        Opened("exact");
+        Settle();
+        double top = CardTop();
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        for (double at = top + 60; at < end; at += 60)
+        {
+            // At rest, then a little further, which is where the moment begins.
+            ScrollTo(top);
+            Settle();
+            ScrollTo(top + 2);
+            for (int frame = 0; frame < 14; frame++)
+            {
+                Frame();
+            }
+
+            for (int frame = 0; frame < 4; frame++)
+            {
+                ScrollTo(at);
+                Frame();
+            }
+        }
+
+        ScrollTo(top);
+        Settle();
+        Line().ShouldBe(OutOfView);
+        Presses("Allow once").ShouldAllBe(answered => !answered);
     }
 
     /// <summary>What went by between two frames was never painted.</summary>
@@ -524,7 +598,8 @@ public sealed class CardSeenWholeTests : IDisposable
         {
             View made = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
             made.BindingContext = row;
-            return SeenCard.Show(made);
+            SeenCard.Lay(made);
+            return made;
         });
         double high = view.Height;
         See(60);
@@ -542,7 +617,7 @@ public sealed class CardSeenWholeTests : IDisposable
         {
             ((IWatchesTheView)view).InView((from, from + high), scrolled: true, settling: false);
             _harness.Time.Advance(CardPointerGuard.Length);
-            for (int frame = 0; frame < 6 && !row.Sight.IsWhole; frame++)
+            for (int frame = 0; frame < 40 && !row.Sight.IsWhole; frame++)
             {
                 _harness.Keyboard.Paint();
             }
@@ -729,7 +804,7 @@ public sealed class CardSeenWholeTests : IDisposable
     {
         for (int frames = 0; Frame(); frames++)
         {
-            frames.ShouldBeLessThan(30, "frames are asked for without end");
+            frames.ShouldBeLessThan(80, "frames are asked for without end");
         }
     }
 
@@ -743,13 +818,10 @@ public sealed class CardSeenWholeTests : IDisposable
 
     private double CardTop() => _harness.Ui.Run(CardTopNow);
 
-    private void SeeAll(bool settle = true)
+    private void SeeAll()
     {
         See(0);
-        if (settle)
-        {
-            _harness.Time.Advance(CardPointerGuard.Length);
-        }
+        _harness.Time.Advance(CardPointerGuard.Length);
     }
 
     // A slow scroll from one part of the card to another.

@@ -130,7 +130,7 @@ public sealed partial class TranscriptRowTemplate
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
             row.Sight.Changed += OnSightChanged;
-            _watch.Follow(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Restart);
+            _watch.Follow(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Time, row.Restart);
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
