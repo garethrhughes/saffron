@@ -230,7 +230,7 @@ internal sealed partial class ThreadEngine
             // A hook that came after the first look refuses the clean-up too: what is left is removed at a later start, by this record.
             if (!Directory.Exists(path))
             {
-                await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                await ForgetPendingWorkspaceAsync(pendingKey).ConfigureAwait(false);
             }
 
             WorkspaceNotMade(logger, failure.Code);
@@ -251,7 +251,7 @@ internal sealed partial class ThreadEngine
             GitOutcome removed = await git.RemoveAsync(worktree, deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
             if (removed.WorktreeRemoved)
             {
-                await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                await ForgetPendingWorkspaceAsync(pendingKey).ConfigureAwait(false);
             }
 
             StartCancelled(logger);
@@ -273,7 +273,7 @@ internal sealed partial class ThreadEngine
                 GitOutcome outcome = await git.RemoveAsync(worktree, deleteBranch: true, CancellationToken.None).ConfigureAwait(false);
                 if (outcome.WorktreeRemoved)
                 {
-                    await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                    await ForgetPendingWorkspaceAsync(pendingKey).ConfigureAwait(false);
                 }
             }).ConfigureAwait(false);
         WorkspaceMade(logger, WorkspaceKind.Worktree, watch.ElapsedMilliseconds);
@@ -297,7 +297,7 @@ internal sealed partial class ThreadEngine
                 || (await RemoveQuietlyAsync(new WorktreeRecord(threadId, record.CommonDirectory, record.Path, record.Branch, string.Empty), CancellationToken.None).ConfigureAwait(false)).WorktreeRemoved;
             if (done)
             {
-                await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                await ForgetPendingWorkspaceAsync(key).ConfigureAwait(false);
                 finished++;
             }
             else
@@ -308,6 +308,10 @@ internal sealed partial class ThreadEngine
 
         return (finished, failed);
     }
+
+    /// <summary>Scrubbed: the record names the branch, and so words of the first message, and no thread is left whose own deletion would scrub them.</summary>
+    private async Task ForgetPendingWorkspaceAsync(string key) =>
+        await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
 
     private static PendingWorkspace? ReadPendingWorkspace(string json)
     {

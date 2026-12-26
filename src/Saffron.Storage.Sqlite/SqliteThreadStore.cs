@@ -780,6 +780,7 @@ public sealed partial class SqliteThreadStore : IThreadStore
             }
 
             _writer = SqliteConnections.OpenWriter(_options.DatabaseFile);
+            ScrubLeftFromLastTime(_writer);
             _writerLoop = Task.Run(RunWriterAsync);
             return StoreOpenOutcome.Ready;
         }
@@ -1023,9 +1024,33 @@ public sealed partial class SqliteThreadStore : IThreadStore
             return;
         }
 
+        TruncateLog(_writer!);
+    }
+
+    /// <summary>
+    /// A deletion's words are still in the log when Saffron was killed before it was truncated, or a reader held it. It is tried again at each opening, which
+    /// does not wait: with a reader in the way it is left for the next time.
+    /// </summary>
+    private void ScrubLeftFromLastTime(SqliteConnection writer)
+    {
+        SetPragma(writer, SqliteConnections.DoNotWaitForLocks);
+        TruncateLog(writer);
+        SetPragma(writer, SqliteConnections.WaitForLocks);
+    }
+
+    private static void SetPragma(SqliteConnection connection, string pragma)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        // One of the constants of SqliteConnections.
+        command.CommandText = pragma; // nosemgrep: csharp-sqli
+        command.ExecuteNonQuery();
+    }
+
+    private void TruncateLog(SqliteConnection writer)
+    {
         try
         {
-            using SqliteCommand checkpoint = _writer!.CreateCommand();
+            using SqliteCommand checkpoint = writer.CreateCommand();
             checkpoint.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
             using SqliteDataReader result = checkpoint.ExecuteReader();
             if (result.Read() && result.GetInt64(0) != 0)

@@ -357,6 +357,7 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         _fixture.Git.Worktrees.ShouldBeEmpty();
         _fixture.Git.Branches.ShouldBeEmpty();
         _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        DatabaseFilesHolding("saffron/x-0193a6").ShouldBeEmpty();
     }
 
     [Fact]
@@ -456,9 +457,53 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
             await _fixture.RestartAsync();
         }
 
-        Directory.EnumerateFiles(_fixture.Paths.DataDirectory, "saffron.db*")
-            .Where(file => File.ReadAllBytes(file).AsSpan().IndexOf("zanzibar-"u8) >= 0).Select(Path.GetFileName).ShouldBeEmpty();
+        DatabaseFilesHolding("zanzibar-").ShouldBeEmpty();
     }
+
+    /// <summary>The record of a worktree being made names its branch too: no file of the database holds it once a start that came to nothing has removed it.</summary>
+    [Theory]
+    [InlineData("git failed")]
+    [InlineData("cancelled")]
+    [InlineData("not written")]
+    public async Task Once_a_start_has_failed_no_file_of_the_database_holds_the_branch_it_made(string how)
+    {
+        await StartWithRepositoryAsync();
+        using CancellationTokenSource cancel = new();
+        TaskCompletionSource adding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Git.AddStarted = adding;
+        _fixture.Git.AddWaitsFor = release.Task;
+        _fixture.Git.AddFailure = how == "git failed" ? "git_failed" : null;
+        if (how == "not written")
+        {
+            _fixture.Execute("CREATE TRIGGER refuse_thread BEFORE INSERT ON thread BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        }
+
+        Task<StartThreadResult> starting = Threads.StartAsync(new ProjectSource(_projectId), "Zanzibar", new Placement(WorkspaceKind.Worktree, "main"), cancel.Token);
+        await adding.Task.WaitAsync(Token);
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%' AND value_json LIKE '%zanzibar-%'").ShouldBe(["1"]);
+        if (how == "cancelled")
+        {
+            await cancel.CancelAsync();
+        }
+
+        release.SetResult();
+        if (how == "not written")
+        {
+            await Should.ThrowAsync<Saffron.Core.Storage.StoreWriteException>(() => starting.WaitAsync(Token));
+        }
+        else
+        {
+            (await starting.WaitAsync(Token)).ShouldNotBeOfType<ThreadStarted>();
+        }
+
+        _fixture.Column("SELECT count(*) FROM setting WHERE key LIKE 'workspace.pending.%'").ShouldBe(["0"]);
+        DatabaseFilesHolding("zanzibar-").ShouldBeEmpty();
+    }
+
+    private string?[] DatabaseFilesHolding(string words) =>
+        [.. Directory.EnumerateFiles(_fixture.Paths.DataDirectory, "saffron.db*")
+            .Where(file => File.ReadAllBytes(file).AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(words)) >= 0).Select(Path.GetFileName)];
 
     [Fact]
     public async Task Deleting_with_keep_leaves_both_and_the_sweep_leaves_them()
