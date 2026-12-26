@@ -1,0 +1,403 @@
+{
+ "frame": "ConnectionsTrust.dc.html",
+ "title": "Connections: a project's file, import, and what is left over",
+ "viewport": {
+  "w": 1440,
+  "h": 2500
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Connections: a project's file, import, and what ",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Connections: a project's file, import, and what ",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-331 to DQ-333 · DQ-335 · DQ-376A project's fi",
+   "x": 48,
+   "y": 149.5,
+   "w": 656,
+   "h": 1402
+  },
+  {
+   "tag": "h2",
+   "label": "A project's file asks",
+   "x": 282.5,
+   "y": 149.5,
+   "w": 131,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Connections file",
+   "x": 90,
+   "y": 258.5,
+   "w": 132.5,
+   "h": 24.5
+  },
+  {
+   "tag": "button",
+   "label": "Not now",
+   "x": 508,
+   "y": 1256.5,
+   "w": 77,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Accept",
+   "x": 592.5,
+   "y": 1256.5,
+   "w": 69.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-334It changed while you looked awayOnly this ",
+   "x": 48,
+   "y": 1579,
+   "w": 656,
+   "h": 286
+  },
+  {
+   "tag": "h2",
+   "label": "It changed while you looked away",
+   "x": 97.5,
+   "y": 1579,
+   "w": 224.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Connections file",
+   "x": 90,
+   "y": 1671,
+   "w": 132.5,
+   "h": 24.5
+  },
+  {
+   "tag": "button",
+   "label": "Show what it says now",
+   "x": 105,
+   "y": 1747,
+   "w": 150,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-336 · DQ-339A file in useAnd the question bef",
+   "x": 48,
+   "y": 1893,
+   "w": 656,
+   "h": 557
+  },
+  {
+   "tag": "h2",
+   "label": "A file in use",
+   "x": 157,
+   "y": 1893,
+   "w": 78,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Connections file",
+   "x": 90,
+   "y": 1984.5,
+   "w": 132.5,
+   "h": 24.5
+  },
+  {
+   "tag": "button",
+   "label": "Stop using this file",
+   "x": 90,
+   "y": 2068.5,
+   "w": 127,
+   "h": 29.5
+  },
+  {
+   "tag": "div",
+   "label": "Stop using this file?",
+   "x": 69,
+   "y": 2130.5,
+   "w": 460,
+   "h": 243.5
+  },
+  {
+   "tag": "h3",
+   "label": "Stop using this file?",
+   "x": 90,
+   "y": 2149.5,
+   "w": 418,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 329.5,
+   "y": 2322.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop using it",
+   "x": 405.5,
+   "y": 2322.5,
+   "w": 102.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-377Import a configStands where a connection's",
+   "x": 736,
+   "y": 149.5,
+   "w": 656,
+   "h": 1411
+  },
+  {
+   "tag": "h2",
+   "label": "Import a config",
+   "x": 785.5,
+   "y": 149.5,
+   "w": 101.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Import from mcp.json",
+   "x": 778,
+   "y": 241,
+   "w": 572,
+   "h": 24.5
+  },
+  {
+   "tag": "span",
+   "label": "Add this one",
+   "x": 778,
+   "y": 452.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "input",
+   "label": "#ci-n",
+   "x": 806,
+   "y": 553.5,
+   "w": 260,
+   "h": 34
+  },
+  {
+   "tag": "span",
+   "label": "Add this one",
+   "x": 778,
+   "y": 618.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Show",
+   "x": 1021.5,
+   "y": 715.5,
+   "w": 31.5,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Keep it in the keychain",
+   "x": 821,
+   "y": 835,
+   "w": 148.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Add it as it is",
+   "x": 977.5,
+   "y": 835,
+   "w": 94,
+   "h": 29.5
+  },
+  {
+   "tag": "span",
+   "label": "Add this one",
+   "x": 778,
+   "y": 999.5,
+   "w": 16,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1144,
+   "y": 1118.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add 1 connection",
+   "x": 1220.5,
+   "y": 1118.5,
+   "w": 129.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Add it",
+   "x": 812,
+   "y": 1396.5,
+   "w": 213.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "As a command",
+   "x": 814,
+   "y": 1398.5,
+   "w": 100.5,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "As a web server",
+   "x": 916.5,
+   "y": 1398.5,
+   "w": 107,
+   "h": 23.5
+  },
+  {
+   "tag": "button",
+   "label": "Open notes",
+   "x": 772,
+   "y": 1511,
+   "w": 64.5,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-326 · DQ-383 · DQ-386 · DQ-388Left overOpened",
+   "x": 736,
+   "y": 1588.5,
+   "w": 656,
+   "h": 393
+  },
+  {
+   "tag": "h2",
+   "label": "Left over",
+   "x": 964,
+   "y": 1588.5,
+   "w": 60,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Left over",
+   "x": 772,
+   "y": 1674.5,
+   "w": 584,
+   "h": 24.5
+  },
+  {
+   "tag": "h3",
+   "label": "Values",
+   "x": 772,
+   "y": 1737,
+   "w": 584,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Delete",
+   "x": 1308,
+   "y": 1772,
+   "w": 37,
+   "h": 17.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign-ins",
+   "x": 772,
+   "y": 1808.5,
+   "w": 584,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Sign out",
+   "x": 1298,
+   "y": 1843,
+   "w": 47,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-325 · DQ-338Giving it to an agentThe Add chip",
+   "x": 736,
+   "y": 2009.5,
+   "w": 656,
+   "h": 425
+  },
+  {
+   "tag": "h2",
+   "label": "Giving it to an agent",
+   "x": 845,
+   "y": 2009.5,
+   "w": 134.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Agents",
+   "x": 757,
+   "y": 2082.5,
+   "w": 280,
+   "h": 257
+  },
+  {
+   "tag": "div",
+   "label": "assistant",
+   "x": 762,
+   "y": 2113,
+   "w": 270,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "reviewer",
+   "x": 762,
+   "y": 2145,
+   "w": 270,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "release-notes",
+   "x": 762,
+   "y": 2202.5,
+   "w": 270,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "triage",
+   "x": 762,
+   "y": 2260,
+   "w": 270,
+   "h": 31
+  }
+ ]
+}

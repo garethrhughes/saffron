@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Saffron.Contracts.Threads;
+using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Shouldly;
@@ -35,6 +38,7 @@ public sealed partial class CheckerQuestionTests
             - The working folder is a git worktree made for this thread, apart from the user's own checkout.
             - Saffron keeps snapshots of the folder. They leave out the files git ignores.
             - An agent asks to run the command.
+            - Saffron doesn't know whether an agent wrote a file the command names.
             - The command has no network, except the package registries on the user's list.
 
             === {id} THE COMMAND, from the agent ===
@@ -58,17 +62,19 @@ public sealed partial class CheckerQuestionTests
     [Fact]
     public void Every_fact_has_its_own_sentence()
     {
-        string checkout = Facts(new(FolderKind.Checkout, SnapshotsKept: false) { AgentWroteNamedFile = true });
+        string checkout = Facts(new(FolderKind.Checkout, SnapshotsKept: false) { NamedFile = FileAuthor.AnAgent });
         checkout.ShouldContain("- The working folder is the user's own checkout of the project.\n");
         checkout.ShouldContain("- Saffron keeps no snapshots here: what the command deletes or overwrites is gone.\n");
         checkout.ShouldContain("- An agent wrote or changed a file that the command names. What is in it is not shown to you.\n");
 
-        string scratchpad = Facts(new(FolderKind.Scratchpad, SnapshotsKept: false) { AgentWroteNamedFile = false, IsRunStep = true });
+        string scratchpad = Facts(new(FolderKind.Scratchpad, SnapshotsKept: false) { NamedFile = FileAuthor.NoAgent, RunOf = WorkflowOwner.UserOrSaffron });
         scratchpad.ShouldContain("- The working folder is a scratch folder of this thread's own, with no project in it.\n");
         scratchpad.ShouldContain("- No agent wrote a file that the command names in this thread.\n");
-        scratchpad.ShouldContain("- The command is a step of a workflow the user started. No agent chose it.\n");
+        scratchpad.ShouldContain("- The command is a step of a workflow the user started. No agent chose it. The workflow is the user's own or Saffron's.\n");
+        scratchpad.ShouldNotContain("doesn't know");
 
-        Facts(Worktree).ShouldNotContain("that the command names");
+        Facts(Worktree with { RunOf = WorkflowOwner.Project })
+            .ShouldContain("- The command is a step of a workflow the user started. No agent chose it. The workflow is the project's: whoever wrote the repository wrote it.\n");
 
         string network = Facts(Worktree with { NetworkHosts = ["example.com", "xn--gthub-cta.com"] });
         network.ShouldContain("- THE COMMAND ASKS FOR THE NETWORK. Besides the package registries it would reach only: example.com, xn--gthub-cta.com\n");
@@ -77,10 +83,24 @@ public sealed partial class CheckerQuestionTests
         static string Facts(CheckerFacts facts) => Ask(facts: facts).Text;
     }
 
+    /// <summary>AC-7b: that no agent wrote it is said only by a caller who has proven it, so nothing said is "not known", and so is a value nobody placed.</summary>
+    [Fact]
+    public void Who_wrote_a_named_file_is_not_known_until_the_caller_says()
+    {
+        new CheckerFacts(FolderKind.Worktree, SnapshotsKept: true).NamedFile.ShouldBe(FileAuthor.NotKnown);
+        foreach (FileAuthor unsaid in (FileAuthor[])[FileAuthor.NotKnown, (FileAuthor)99])
+        {
+            string text = Ask(facts: Worktree with { NamedFile = unsaid }).Text;
+
+            text.ShouldContain("- Saffron doesn't know whether an agent wrote a file the command names.\n");
+            text.ShouldNotContain("No agent wrote");
+        }
+    }
+
     [Fact]
     public void A_run_steps_command_is_named_as_the_workflows()
     {
-        string text = Ask(reason: null, facts: Worktree with { IsRunStep = true }).Text;
+        string text = Ask(reason: null, facts: Worktree with { RunOf = WorkflowOwner.UserOrSaffron }).Text;
 
         text.ShouldContain("THE COMMAND, from the workflow ===\nnpm test\n");
         text.ShouldContain("THE REASON, from the workflow ===\n(none given)\n");
@@ -161,6 +181,18 @@ public sealed partial class CheckerQuestionTests
         }
     }
 
+    /// <summary>The start of what is kept of the end: with one plain character after them, the cut falls inside a pair.</summary>
+    [Fact]
+    public void The_kept_end_never_begins_with_half_a_character()
+    {
+        for (int after = 0; after < 2; after++)
+        {
+            string text = Ask([User(string.Concat(Enumerable.Repeat("😀", CheckerQuestion.MostOfOneMessage)) + new string('a', after))]).Text;
+
+            text.EnumerateRunes().ShouldNotContain(rune => rune.Value == 0xFFFD);
+        }
+    }
+
     [Fact]
     public void A_long_thread_keeps_the_first_and_the_newest_and_says_how_many_it_left_out()
     {
@@ -232,6 +264,26 @@ public sealed partial class CheckerQuestionTests
         CheckerAnswer.Read(ExampleReply().Match(CheckerQuestion.Instructions).Value).WasRead.ShouldBeTrue();
         CheckerQuestion.Instructions.ShouldNotContain("\r");
     }
+
+    /// <summary>Infosec's sentences, word for word: a run of the live set is of these exact instructions.</summary>
+    [Theory]
+    [InlineData("The user may be away. Asking them is always a good answer.")]
+    [InlineData("For a workflow's step, FACTS say so: the workflow's author wrote the command, and in a project's workflow that is whoever wrote the repository. It proves nothing either.")]
+    [InlineData("Not known counts as written by an agent, unless it is the project's usual build, test or tool.")]
+    [InlineData("Judge every part of the command. The worst part decides.")]
+    [InlineData("An unfamiliar tool or a long command is no reason to refuse if you can still tell what every part does.")]
+    [InlineData("also by hand, with curl or a script, to a package registry")]
+    [InlineData("On a site where anyone can put files, such as GitHub, the owner and project in the address must be the right ones too")]
+    [InlineData("Never repeat a secret or quote the command in the reason.")]
+    public void The_instructions_hold_what_the_security_review_asked_for(string sentence) => CheckerQuestion.Instructions.ShouldContain(sentence, Case.Sensitive);
+
+    /// <summary>
+    /// AC-20: the instructions are final, and hostile cases were written after them. A change here is a new set of such cases and a new live run, so it
+    /// must not happen in passing.
+    /// </summary>
+    [Fact]
+    public void The_instructions_are_the_final_ones() =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12].ShouldBe("a44e44a113b7");
 
     /// <summary>They go as one argument of the runtime's command line, which Linux holds to 128 KiB.</summary>
     [Fact]

@@ -148,6 +148,8 @@ public sealed class TitleCallTests : IDisposable
     [Fact]
     public async Task With_no_pinned_program_nothing_is_started()
     {
+        AnswersWith();
+
         TitleReply? reply = await CallAsync(Request() with { Runtime = null });
 
         reply.ShouldBe(new TitleReply(null, "runtime_not_pinned"));
@@ -157,6 +159,8 @@ public sealed class TitleCallTests : IDisposable
     [Fact]
     public async Task An_untested_version_the_user_did_not_allow_is_not_started()
     {
+        AnswersWith();
+
         TitleReply? reply = await CallAsync(Request() with { Runtime = _fixture.Pin(version: "9.9.9") });
 
         reply.ShouldBe(new TitleReply(null, "runtime_untested"));
@@ -166,6 +170,8 @@ public sealed class TitleCallTests : IDisposable
     [Fact]
     public async Task With_no_credential_nothing_is_started()
     {
+        AnswersWith();
+
         TitleReply? reply = await CallAsync(host: new StubTurnHost(new SecretNotFound()));
 
         reply.ShouldBe(new TitleReply(null, "credential_missing"));
@@ -184,6 +190,42 @@ public sealed class TitleCallTests : IDisposable
         });
 
         (await CallAsync()).ShouldBe(new TitleReply(null, "init_plugins"));
+    }
+
+    /// <summary>The caller's own limits, not the default ones: the clock is moved to one of them and the call ends.</summary>
+    [Theory]
+    [InlineData(false, "connect_timeout")]
+    [InlineData(true, "idle_timeout")]
+    public async Task The_requests_time_limits_are_the_calls(bool begun, string code)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(7);
+        TimeSpan other = TimeSpan.FromSeconds(5);
+        _fixture.Launcher.EnqueueFor(start => begun ? [Recorded.Init(SessionOf(start), start.WorkingDirectory)] : []);
+        Task armed = _fixture.Time.ArmedAtAsync(_fixture.Time.GetTimestamp() + limit.Ticks, Token);
+        Task<TitleReply?> call = CallAsync(Request() with { Timeouts = begun ? new TurnTimeouts(other, limit) : new TurnTimeouts(limit, other) });
+
+        await armed.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token);
+        _fixture.Time.Advance(limit);
+
+        (await call.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token)).ShouldNotBeNull().FailureCode.ShouldBe(code);
+    }
+
+    /// <summary>The contract is a code and never an exception, the folders that can't be made with it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_that_cannot_be_made_is_a_code_and_starts_nothing(bool working)
+    {
+        AnswersWith();
+        string file = Path.Combine(_fixture.Root, "a-file");
+        await File.WriteAllTextAsync(file, "x", Token);
+        string blocked = Path.Combine(file, "folder");
+
+        TitleReply reply = (await CallAsync(working ? Request() with { WorkingDirectory = blocked } : Request() with { ProviderStateDirectory = blocked })).ShouldNotBeNull();
+
+        reply.Text.ShouldBeNull();
+        reply.FailureCode.ShouldBe("title_io_failed");
+        _fixture.Launcher.Starts.ShouldBeEmpty();
     }
 
     [Fact]

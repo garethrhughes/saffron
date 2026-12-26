@@ -22,8 +22,8 @@ public sealed partial class GitArgumentsTests
     private const string Guard = "src/Saffron.Core/Permissions/GitGuard.cs";
 
     /// <summary>
-    /// The list of publishing commands the checker is never asked about (feature 0046, AC-5) names <c>gem push</c> and <c>nuget push</c>. Only that
-    /// one word is let through, and only there; every other git argument in it is still found.
+    /// The list of publishing commands the checker is never asked about (feature 0046, AC-5) names <c>gem push</c>, <c>nuget push</c>,
+    /// <c>docker push</c> and others like them. Only that one word is let through, and only there; every other git argument in it is still found.
     /// </summary>
     private const string PublishList = "src/Saffron.Core/Permissions/PublishForms.cs";
 

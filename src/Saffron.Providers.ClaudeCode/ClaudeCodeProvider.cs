@@ -141,6 +141,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>A title call's stream ended with neither a result nor a failure.</summary>
     private const string TitleNoEnd = "title_no_end";
 
+    /// <summary>A file or folder of the call's own couldn't be made, read or written: a full disk, a folder that isn't writable.</summary>
+    private const string TitleIoFailed = "title_io_failed";
+    private const string CheckIoFailed = "check_io_failed";
+    private const string CheckFailed = "check_failed";
+
     /// <summary>What else ends a checker's call with no answer (feature 0046): the same two, a second message, one that is too long, and none.</summary>
     private const string CheckToolCalled = "check_tool_called";
     private const string CheckNoEnd = "check_no_end";
@@ -195,6 +200,18 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
+        try
+        {
+            return await TitledAsync(request, host, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new TitleReply(null, TitleIoFailed);
+        }
+    }
+
+    private async Task<TitleReply> TitledAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
         StringBuilder streamed = new();
         string? whole = null;
         await foreach (ProviderEvent happened in SmallCallAsync(request, new SmallCall(SystemPrompt: null), host, cancellationToken).ConfigureAwait(false))
@@ -230,6 +247,23 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
+        try
+        {
+            return await CheckedAsync(request, host, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+        {
+            return new CheckReply(null, CheckIoFailed);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            // The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
+            return new CheckReply(null, CheckFailed);
+        }
+    }
+
+    private async Task<CheckReply> CheckedAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
         SmallCall call = new(request.Instructions);
         TurnUsage? usage = null;
         string? answer = null;

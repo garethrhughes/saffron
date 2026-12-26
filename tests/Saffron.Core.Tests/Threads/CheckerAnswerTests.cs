@@ -71,6 +71,17 @@ public sealed class CheckerAnswerTests
         read.WasRead.ShouldBeFalse();
     }
 
+    /// <summary>Half a surrogate pair written raw, not as an escape: an attribute can't hold it.</summary>
+    [Fact]
+    public void A_raw_half_of_a_character_asks_the_user_and_throws_nothing()
+    {
+        foreach (char half in (char[])['\uD800', '\uDC00'])
+        {
+            CheckerAnswer.Read(Reply("a" + half)).ShouldBe(CheckerAnswer.Read(null));
+            CheckerAnswer.Read(half + Reply("a")).WasRead.ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public void A_reason_is_at_most_200_characters()
     {

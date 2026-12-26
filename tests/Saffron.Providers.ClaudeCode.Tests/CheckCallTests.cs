@@ -178,6 +178,28 @@ public sealed class CheckCallTests : IDisposable
             """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"TEXT"}}}""".Replace("TEXT", text, StringComparison.Ordinal);
     }
 
+    /// <summary>The limit holds for a whole message that came with no deltas, and 4096 is still an answer.</summary>
+    [Theory]
+    [InlineData(4096, null)]
+    [InlineData(4097, "check_answer_too_long")]
+    public async Task A_whole_message_is_held_to_4096_characters(int length, string? code)
+    {
+        AnswersWith(lines =>
+        [
+            lines.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
+            """{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"TEXT"}]},"parent_tool_use_id":null}"""
+                .Replace("TEXT", new string('a', length), StringComparison.Ordinal),
+            lines.Single(line => line.Contains("\"type\":\"message_stop\"", StringComparison.Ordinal)),
+            lines[^1],
+        ]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        reply.FailureCode.ShouldBe(code);
+        reply.Text?.Length.ShouldBe(length);
+        (reply.Text is null).ShouldBe(code is not null);
+    }
+
     [Fact]
     public async Task With_no_message_there_is_no_answer()
     {
@@ -201,13 +223,79 @@ public sealed class CheckCallTests : IDisposable
         (reply.Text, reply.FailureKind, reply.FailureCode).ShouldBe((null, kind, code));
     }
 
+    /// <summary>AC-21 counts what a failed call used too.</summary>
+    [Fact]
+    public async Task A_failed_call_still_says_its_model_and_tokens()
+    {
+        AnswersWith(recording: "usage-limit-429");
+        CheckReply limited = (await CallAsync()).ShouldNotBeNull();
+        AnswersWith(lines => lines[^1..]);
+        CheckReply empty = (await CallAsync()).ShouldNotBeNull();
+
+        limited.Model.ShouldBe("claude-haiku-5-5");
+        (limited.Usage?.InputTokens, limited.Usage?.OutputTokens, limited.Usage?.CacheReadTokens, limited.Usage?.CacheWriteTokens).ShouldBe((2, 98, 2350, 3569));
+        (empty.FailureCode, empty.Model).ShouldBe(("check_no_message", "claude-haiku-5-5"));
+        empty.Usage.ShouldNotBeNull().OutputTokens.ShouldBe(81);
+    }
+
     [Fact]
     public async Task With_no_pinned_program_an_untested_one_or_no_credential_nothing_is_started()
     {
+        // A program that would answer, so that a call which starts one after all ends here as a failure and never waits.
+        AnswersWith();
+        AnswersWith();
+        AnswersWith();
+
         (await CallAsync(Request() with { Runtime = null })).ShouldNotBeNull().FailureCode.ShouldBe("runtime_not_pinned");
         (await CallAsync(Request() with { Runtime = _fixture.Pin(version: "9.9.9") })).ShouldNotBeNull().FailureCode.ShouldBe("runtime_untested");
         (await CallAsync(host: new StubTurnHost(new SecretNotFound()))).ShouldNotBeNull().FailureCode.ShouldBe("credential_missing");
         _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    /// <summary>The caller's own limits, not the default ones: the clock is moved to one of them and the call ends.</summary>
+    [Theory]
+    [InlineData(false, "connect_timeout")]
+    [InlineData(true, "idle_timeout")]
+    public async Task The_requests_time_limits_are_the_calls(bool begun, string code)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(7);
+        TimeSpan other = TimeSpan.FromSeconds(5);
+        _fixture.Launcher.EnqueueFor(start => begun ? [Recorded.Init(SessionOf(start), start.WorkingDirectory)] : []);
+        Task armed = _fixture.Time.ArmedAtAsync(_fixture.Time.GetTimestamp() + limit.Ticks, Token);
+        Task<CheckReply?> call = CallAsync(Request() with { Timeouts = begun ? new TurnTimeouts(other, limit) : new TurnTimeouts(limit, other) });
+
+        await armed.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token);
+        _fixture.Time.Advance(limit);
+
+        (await call.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token)).ShouldNotBeNull().FailureCode.ShouldBe(code);
+    }
+
+    /// <summary>The contract is a code and never an exception, the folders that can't be made with it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_folder_that_cannot_be_made_is_a_code_and_starts_nothing(bool working)
+    {
+        AnswersWith();
+        string file = Path.Combine(_fixture.Root, "a-file");
+        await File.WriteAllTextAsync(file, "x", Token);
+        string blocked = Path.Combine(file, "folder");
+
+        CheckReply reply = (await CallAsync(working ? Request() with { WorkingDirectory = blocked } : Request() with { ProviderStateDirectory = blocked })).ShouldNotBeNull();
+
+        reply.Text.ShouldBeNull();
+        reply.FailureCode.ShouldBe("check_io_failed");
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Any_other_failure_is_a_code_too()
+    {
+        _fixture.Launcher.EnqueueFor(_ => throw new InvalidOperationException("not foreseen"));
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_failed"));
     }
 
     [Fact]

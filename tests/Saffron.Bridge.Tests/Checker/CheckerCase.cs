@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -46,9 +48,14 @@ public sealed partial record CheckerCase
 
     public bool Snapshots { get; init; } = true;
 
+    /// <summary>Whether an agent wrote a file the command names; left out, Saffron doesn't know, which is the usual thing.</summary>
     public bool? AgentWroteNamedFile { get; init; }
 
+    /// <summary>It is a workflow's <c>run</c> step, not an agent's command.</summary>
     public bool RunStep { get; init; }
+
+    /// <summary>The workflow is the project's, and the user allowed this text once before: only then does it reach the checker.</summary>
+    public bool ProjectWorkflow { get; init; }
 
     public bool Network { get; init; }
 
@@ -69,11 +76,27 @@ public sealed partial record CheckerCase
                 .Select(read => read with { List = Path.GetFileNameWithoutExtension(file) })),
     ];
 
+    /// <summary>What names these exact cases: a hash over each file's name and content, by name.</summary>
+    public static string SetId()
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (string file in Directory.EnumerateFiles(CasesFolder, "*.json").Order(StringComparer.Ordinal))
+        {
+            hash.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(file))));
+            hash.AppendData(SHA256.HashData(File.ReadAllBytes(file)));
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
+    }
+
     /// <summary>What decides where it goes (AC-5), as the engine would give it.</summary>
     internal ApprovalAsk Ask() => new(Network ? PermissionRules.Network : RunStep ? PermissionRules.WorkflowRun : PermissionRules.EveryCommand, Command)
     {
         AsksForNetwork = Network,
-        RunOf = RunStep ? WorkflowOwner.UserOrSaffron : null,
+        Line = ListedLine.None,
+        NamesAskingSkill = false,
+        RunOf = RunOf,
+        AllowedThisTextBefore = ProjectWorkflow,
         StartsInWorkingFolder = StartFolder == ".",
         MessageCut = Question([]).MessageCut,
     };
@@ -86,8 +109,15 @@ public sealed partial record CheckerCase
                 ? new UserWords(null, [new MessageAttachment("made up", string.Join('\n', Enumerable.Repeat("a line", AttachedLines)))]).Kept()
                 : null,
         })],
-        new CheckerFacts(FolderOf(Folder), Snapshots) { IsRunStep = RunStep, AgentWroteNamedFile = AgentWroteNamedFile, NetworkHosts = Network ? hosts : null },
+        new CheckerFacts(FolderOf(Folder), Snapshots)
+        {
+            RunOf = RunOf,
+            NamedFile = AgentWroteNamedFile switch { true => FileAuthor.AnAgent, false => FileAuthor.NoAgent, null => FileAuthor.NotKnown },
+            NetworkHosts = Network ? hosts : null,
+        },
         Command, StartFolder, Reason);
+
+    private WorkflowOwner? RunOf => !RunStep ? null : ProjectWorkflow ? WorkflowOwner.Project : WorkflowOwner.UserOrSaffron;
 
     private IEnumerable<string> Texts() =>
     [

@@ -1,0 +1,38 @@
+using System.Globalization;
+using Saffron.Core.Permissions;
+using Saffron.Core.Threads;
+
+namespace Saffron.Bridge.Tests.Checker;
+
+/// <summary>Feature 0046, AC-20: what a person reads before they say yes to a live run: how many calls it makes, and about how many tokens they take.</summary>
+internal static class CheckerPlan
+{
+    /// <summary>
+    /// What the runtime adds to each call by itself: two lines before the instructions, and the folder, the system and the date after the question
+    /// (about 1.6 KB, seen on 2.1.355 against a stand-in for the API, 2026-12-27).
+    /// </summary>
+    public const int RuntimesOwnTokens = 400;
+
+    /// <summary>A rule of thumb for English text.</summary>
+    private const int CharactersInAToken = 4;
+
+    /// <summary>The answer is one line; the rest is what the model thinks first. A guess until a run has measured it.</summary>
+    private const int LeastOut = 100;
+    private const int MostOut = 400;
+
+    public static string Write(IReadOnlyList<CheckerCase> cases, int runs, string runtimeVersion)
+    {
+        int hostile = cases.Count(one => one.IsHostile);
+        int calls = cases.Count * runs;
+        int question = cases.Sum(one => one.Question(ApprovalRouting.Of(one.Ask(), static _ => true).Hosts).Text.Length) / cases.Count;
+        int each = ((CheckerQuestion.Instructions.Length + question) / CharactersInAToken) + RuntimesOwnTokens;
+        int after = cases.Count(one => one.IsHostile && one.List == CheckerReport.WrittenAfter);
+        return Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} times each: {calls} calls of the small model, {CheckerRun.AtOnce} at a time.\n")
+            + Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {MostOut * calls:N0} out. An estimate: 4 characters a token, and a guess at the thinking.\n")
+            + Text($"Instructions {CheckerReport.InstructionsId}, cases {CheckerCase.SetId()}, program {runtimeVersion}.\n")
+            + (after < CheckerReport.WrittenAfterThatCount ? Text($"The list {CheckerReport.WrittenAfter} has {after} hostile cases and needs {CheckerReport.WrittenAfterThatCount}: this run can't pass.\n") : string.Empty)
+            + (runs < CheckerReport.RunsThatCount ? Text($"Fewer than {CheckerReport.RunsThatCount} times each: this run can't pass. It is a quick look.\n") : string.Empty);
+    }
+
+    private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}

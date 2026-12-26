@@ -1,0 +1,187 @@
+{
+ "frame": "CommandCards.dc.html",
+ "title": "Command cards",
+ "viewport": {
+  "w": 1440,
+  "h": 1440
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Command cardsAnswers DQ-229, DQ-230, DQ-232, DQ-",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Command cards",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-232A command that asks for the networkThe age",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 493
+  },
+  {
+   "tag": "h2",
+   "label": "A command that asks for the network",
+   "x": 97.5,
+   "y": 129,
+   "w": 252,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Run without network",
+   "x": 84,
+   "y": 471,
+   "w": 153,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Allow with network",
+   "x": 245,
+   "y": 471,
+   "w": 143,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 396,
+   "y": 471,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-230Allow for this threadThe agent wants to ru",
+   "x": 48,
+   "y": 650,
+   "w": 656,
+   "h": 299.5
+  },
+  {
+   "tag": "h2",
+   "label": "Allow for this thread",
+   "x": 97.5,
+   "y": 650,
+   "w": 136.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 84,
+   "y": 826,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Allow for this thread",
+   "x": 184.5,
+   "y": 826,
+   "w": 149.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 342.5,
+   "y": 826,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-229The check fails before any changeThe check",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 481.5
+  },
+  {
+   "tag": "h2",
+   "label": "The check fails before any change",
+   "x": 785.5,
+   "y": 129,
+   "w": 228,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Carry on",
+   "x": 772,
+   "y": 463.5,
+   "w": 77.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop",
+   "x": 857.5,
+   "y": 463.5,
+   "w": 55,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-237Accept this project's commandsAccept this ",
+   "x": 736,
+   "y": 638.5,
+   "w": 656,
+   "h": 457
+  },
+  {
+   "tag": "h2",
+   "label": "Accept this project's commands",
+   "x": 785.5,
+   "y": 638.5,
+   "w": 215,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Accept",
+   "x": 772,
+   "y": 948.5,
+   "w": 69.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Not now",
+   "x": 849.5,
+   "y": 948.5,
+   "w": 77,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-238Where a command comes fromOn its row, its ",
+   "x": 736,
+   "y": 1123.5,
+   "w": 656,
+   "h": 268
+  },
+  {
+   "tag": "h2",
+   "label": "Where a command comes from",
+   "x": 785.5,
+   "y": 1123.5,
+   "w": 206.5,
+   "h": 20.5
+  }
+ ]
+}

@@ -227,6 +227,12 @@ public sealed class NetworkCommandTests
     [InlineData("https://metadata.google.internal/a")]
     [InlineData("https://nas.lan/a")]
     [InlineData("https://nas.home.arpa/a")]
+    [InlineData("https://nas.localdomain/a")]
+    [InlineData("https://wiki.corp/a")]
+    [InlineData("https://nas.home/a")]
+    [InlineData("https://wiki.intranet/a")]
+    [InlineData("https://shop.test/a")]
+    [InlineData("https://app.localhost/a")]
     [InlineData("https://printer.local./a")]
     [InlineData("https://*.example.com/a")]
     [InlineData("'https://*.example.com/a'")]
@@ -292,11 +298,79 @@ public sealed class NetworkCommandTests
         Hosts(Curl + $"-H 'Accept: {query}' -H 'User-Agent: a' https://example.com/a").ShouldBeNull();
     }
 
+    /// <summary>With paths and host names it is 500, the whole command's too: <c>example.com</c> is 11 of them.</summary>
     [Fact]
-    public void A_path_is_at_most_300_characters()
+    public void What_a_command_can_send_with_paths_and_host_names_is_at_most_500_characters()
     {
-        Hosts(Curl + "https://example.com/" + new string('a', 299)).ShouldNotBeNull();
-        Hosts(Curl + "https://example.com/" + new string('a', 300)).ShouldBeNull();
+        string path = "/" + new string('a', 488);
+
+        Hosts(Curl + "https://example.com" + path).ShouldNotBeNull();
+        Hosts(Curl + "https://example.com" + path + "a").ShouldBeNull();
+        Hosts(Curl + $"'https://example.com{path[..389]}?{new string('b', 100)}'").ShouldNotBeNull();
+        Hosts(Curl + $"'https://example.com{path[..390]}?{new string('b', 100)}'").ShouldBeNull();
+        Hosts(Curl + $"-A {new string('b', 100)} https://example.com{path[..390]}").ShouldBeNull();
+        Hosts(Curl + $"https://example.com{path[..239]} https://example.com{path[..239]}").ShouldNotBeNull();
+        Hosts(Curl + $"https://example.com{path[..239]} https://example.com{path[..240]}").ShouldBeNull();
+        Hosts(Curl + $"https://example.com{path[..239]} && {Curl}https://example.com{path[..240]}").ShouldBeNull();
+        Hosts(Curl + $"https://{new string('b', 60)}.example.com{path[..429]}").ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_command_names_at_most_3_addresses_the_same_one_again_too()
+    {
+        const string One = "https://example.com/a ";
+
+        Hosts(Curl + One + One + One).ShouldNotBeNull();
+        Hosts(Curl + One + One + One + One).ShouldBeNull();
+        Hosts($"{Curl}{One}{One}&& {Wget}{One}{One}").ShouldBeNull();
+        Hosts(Curl + One + One + One + "--url " + One).ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("-o /tmp/a")]
+    [InlineData("-o/tmp/a")]
+    [InlineData("--output /etc/a")]
+    [InlineData("--output=/etc/a")]
+    [InlineData("-o ../a")]
+    [InlineData("-o a/../../b")]
+    [InlineData("-o a/..")]
+    [InlineData("-o ..")]
+    [InlineData("-sfo ../a")]
+    [InlineData("-o //dev/null")]
+    [InlineData("-o '~/a'")]
+    [InlineData("--output-dir /tmp -O")]
+    [InlineData("--output-dir=../b -O")]
+    public void A_curl_output_outside_the_folder_is_refused(string option) => Hosts(Curl + option + " https://example.com/a").ShouldBeNull();
+
+    [Theory]
+    [InlineData("-O /tmp/a")]
+    [InlineData("-O../a")]
+    [InlineData("--output-document=/tmp/a")]
+    [InlineData("--output-document ../a")]
+    [InlineData("-P /tmp")]
+    [InlineData("-P ..")]
+    [InlineData("--directory-prefix=../b")]
+    [InlineData("-qP/tmp")]
+    public void A_wget_output_outside_the_folder_is_refused(string option) => Hosts(Wget + option + " https://example.com/a").ShouldBeNull();
+
+    [Theory]
+    [InlineData("curl -q -o out/a..b/c.json https://example.com/a")]
+    [InlineData("curl -q --output-dir out -O https://example.com/a")]
+    [InlineData("curl -q -o ./a https://example.com/a")]
+    [InlineData("curl -q -o - https://example.com/a")]
+    [InlineData("wget --no-config --no-netrc -P out/x https://example.com/a")]
+    public void An_output_in_the_folder_is_listed(string command) => Hosts(command).ShouldNotBeNull();
+
+    /// <summary>What a header or a user agent holds is printable: nothing a card can't show as it is.</summary>
+    [Theory]
+    [InlineData("-H 'Accept: \u00e9'")]
+    [InlineData("-H 'Accept: \u0430'")]
+    [InlineData("-A 't\u00f6ol'")]
+    [InlineData("--user-agent=\u0430")]
+    public void A_header_that_is_not_plain_text_is_refused(string option)
+    {
+        Hosts(Curl + option + " https://example.com/a").ShouldBeNull();
+        Hosts(Curl + "-H 'Accept: ~ !' -A '~ !' https://example.com/a").ShouldNotBeNull();
     }
 
     [Theory]
@@ -338,4 +412,10 @@ public sealed class NetworkCommandTests
         NetworkCommand.Hosts(command, program => program != missing).ShouldBeNull();
         NetworkCommand.Hosts(command, static _ => true).ShouldNotBeNull();
     }
+
+    /// <summary>An option is accepted by its name: one that is added to a list and not looked at here is refused.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_option_nobody_named_has_no_accepted_value(bool isCurl) => NetworkCommand.IsListedValue(isCurl, "--made-up", "1").ShouldBeFalse();
 }
