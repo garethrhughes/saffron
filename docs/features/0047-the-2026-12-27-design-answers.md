@@ -34,7 +34,7 @@
 
 - **B-1.** First the files in [`docs/design/queued/round-b`](../design/queued/README.md) go to their place, with the workflow strip at 46 and `WsDone` as corrected, since its reference has changed; then the other changes of the delta.
 - **B-2.** The words under "Words that need a second look" wait for infosec (AC-5).
-- **B-3.** Commit without hooks and Push without hooks (item 2, issue #72) amend the one answer on hooks per project (ADR 0075), so they wait for the owner. Nothing else depends on them.
+- **B-3.** Commit without hooks and Push without hooks (item 2, issue #72): accepted by the owner, 2026-12-27 ("Yeah"). They are built as [ADR 0075, amendment 8](../decisions/0075-slice-5b-publish-and-push.md) says, its five points each with a test.
 - **B-4.** Nothing here changes when Commit, Push or a pull request is offered, what a review has to cover, or what is refused.
 - **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
 - **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
