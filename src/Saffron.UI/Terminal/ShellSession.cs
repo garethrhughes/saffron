@@ -257,7 +257,13 @@ public sealed class ShellSession : IDisposable
         ShellSelectionText? text = await ReadSelectionAsync(ShellTextFor.Clipboard).ConfigureAwait(false);
         if (text is { Text.Length: > 0 })
         {
-            _ui.Post(() => _surface.Write(to, text.Text));
+            _ui.Post(() =>
+            {
+                if (!_token.IsCancellationRequested)
+                {
+                    _surface.Write(to, text.Text);
+                }
+            });
         }
     }
 

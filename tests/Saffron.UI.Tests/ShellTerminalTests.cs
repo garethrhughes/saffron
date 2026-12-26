@@ -733,6 +733,25 @@ public sealed class ShellTerminalTests : IDisposable
     }
 
     [Fact]
+    public async Task A_copy_that_comes_after_the_view_was_left_writes_nowhere()
+    {
+        SlowSelection screens = new();
+        await ShownWithAsync(screens);
+        Do(_view.Copy);
+        ShellSession session = _view.Session!;
+        Do(() => _view.Attach(null));
+
+        int posts = _ui.Posts;
+        screens.Text.SetResult(new ShellSelectionText("late"));
+
+        // The one for the middle button, and the user's own.
+        await _ui.Until(() => _ui.Posts >= posts + 2);
+
+        session.Frame!.Selection.ShouldNotBeNull();
+        _surface.Written.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task A_closed_tab_ends_the_watch_and_its_last_picture_stays()
     {
         await ShownAsync();
@@ -830,6 +849,20 @@ public sealed class ShellTerminalTests : IDisposable
         public override void ExtendSelection(ShellId shell, ShellPoint until) => Selections.Add($"extend {until.Column}");
     }
 
+    /// <summary>Has a selection, whose text comes when a test says so.</summary>
+    private sealed class SlowSelection : StubScreens
+    {
+        public TaskCompletionSource<ShellSelectionText?> Text { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async IAsyncEnumerable<ShellFrame> ObserveAsync(ShellId shell, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            yield return FakeUserShells.FrameOf(Size, "abc") with { Selection = new ShellSelection(1, new ShellPoint(1, 0, 0), new ShellPoint(1, 0, 3)) };
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        public override Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken) => Text.Task;
+    }
+
     private class StubScreens : IShellScreens
     {
         public virtual async IAsyncEnumerable<ShellFrame> ObserveAsync(ShellId shell, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -900,6 +933,6 @@ public sealed class ShellTerminalTests : IDisposable
         {
         }
 
-        public Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken) => Task.FromResult<ShellSelectionText?>(null);
+        public virtual Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken) => Task.FromResult<ShellSelectionText?>(null);
     }
 }
