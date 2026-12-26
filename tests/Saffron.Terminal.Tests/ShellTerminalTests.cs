@@ -605,7 +605,7 @@ public sealed class ShellTerminalTests
     }
 
     [Fact]
-    public async Task What_is_said_aloud_is_what_was_printed_at_a_bounded_rate()
+    public async Task What_is_said_aloud_is_the_screen_at_a_bounded_rate()
     {
         ManualTimeProvider time = new();
         ScriptedProcess process = new();
@@ -614,7 +614,7 @@ public sealed class ShellTerminalTests
         await shell.ScreenUntil("$", Token);
         await using IAsyncEnumerator<ShellSpoken> spoken = shell.Terminal.ObserveSpokenAsync(Token).GetAsyncEnumerator(Token);
         (await spoken.MoveNextAsync()).ShouldBeTrue();
-        (spoken.Current.Printed, spoken.Current.Caret).ShouldBe((string.Empty, 2));
+        (spoken.Current.Text.TrimEnd('\n'), spoken.Current.Caret).ShouldBe(("$ ", 2));
 
         Task<bool> next = spoken.MoveNextAsync().AsTask();
         process.Print("ls\r\nfile\r\n$ ");
@@ -622,17 +622,7 @@ public sealed class ShellTerminalTests
         next.IsCompleted.ShouldBeFalse("not before its time");
         time.Advance(ShellSpoken.LeastInterval);
         (await next).ShouldBeTrue();
-        spoken.Current.Printed.ShouldBe("ls\nfile\n$ ");
-        spoken.Current.PrintedCut.ShouldBeFalse();
-
-        next = spoken.MoveNextAsync().AsTask();
-        process.Print(string.Concat(Enumerable.Range(0, 1000).Select(line => line.ToString("D4", CultureInfo.InvariantCulture) + "\r\n")));
-        await shell.ScreenUntil("0999", Token);
-        time.Advance(ShellSpoken.LeastInterval);
-        await next;
-        spoken.Current.Printed.Length.ShouldBe(ShellSpoken.MostPrinted);
-        spoken.Current.Printed.ShouldEndWith("0998\n0999\n");
-        spoken.Current.PrintedCut.ShouldBeTrue();
+        (spoken.Current.Text.TrimEnd('\n'), spoken.Current.Caret).ShouldBe(("$ ls\nfile\n$ ", 12));
     }
 
     [Fact]

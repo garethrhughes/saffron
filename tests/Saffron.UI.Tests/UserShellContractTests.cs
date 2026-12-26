@@ -108,7 +108,7 @@ public sealed class UserShellContractTests
             new ShellClosed(new ShellPrograms([secret], 0)), new DeletionResult(new ShellPrograms([secret], 0)),
             new ShellFolderQuestion("q", ShellFolderFinding.Repository, secret, true), new ShellFolderAsks(new ShellFolderQuestion("q", ShellFolderFinding.Repository, secret, true)),
             new RunAgainAsksFolder(new ShellFolderQuestion("q", ShellFolderFinding.Repository, secret, false)), new RunAgainAsksText("q", secret, RunAgainReasons.NotAscii, new ShellId(1)),
-            new RunAgainRefused(RunAgainRefusal.NotAtPrompt, secret), ShellKey.Of(secret), new ShellPasteAsks("q", secret), new ShellSelectionText(secret), new ShellSpoken(secret, 0, secret, false),
+            new RunAgainRefused(RunAgainRefusal.NotAtPrompt, secret), ShellKey.Of(secret), new ShellPasteAsks("q", secret), new ShellSelectionText(secret), new ShellSpoken(secret, 0),
         ];
 
         foreach (object one in all)

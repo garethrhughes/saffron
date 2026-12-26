@@ -188,7 +188,7 @@ internal sealed class ShellTerminal : IShellTerminal
     public async IAsyncEnumerable<ShellFrame> ObserveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         long seen = -1;
-        while (await NextFrameAsync(seen, isSpoken: false, null, cancellationToken).ConfigureAwait(false) is { } next)
+        while (await NextFrameAsync(seen, isSpoken: false, cancellationToken).ConfigureAwait(false) is { } next)
         {
             seen = next.Of;
             yield return next.Frame!;
@@ -198,11 +198,9 @@ internal sealed class ShellTerminal : IShellTerminal
     public async IAsyncEnumerable<ShellSpoken> ObserveSpokenAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         long seen = -1;
-        SpokenPlace? place = null;
-        while (await NextFrameAsync(seen, isSpoken: true, place, cancellationToken).ConfigureAwait(false) is { } next)
+        while (await NextFrameAsync(seen, isSpoken: true, cancellationToken).ConfigureAwait(false) is { } next)
         {
             seen = next.Of;
-            place = next.Place;
             yield return next.Spoken!;
             await Task.Delay(ShellSpoken.LeastInterval, _time, cancellationToken).ConfigureAwait(false);
         }
@@ -220,9 +218,9 @@ internal sealed class ShellTerminal : IShellTerminal
         await _running.WaitAsync(LongestClose, _time).ConfigureAwait(false);
     }
 
-    private async Task<Shown?> NextFrameAsync(long seen, bool isSpoken, SpokenPlace? place, CancellationToken cancellationToken)
+    private async Task<Shown?> NextFrameAsync(long seen, bool isSpoken, CancellationToken cancellationToken)
     {
-        FrameAsk ask = new(seen, isSpoken, place);
+        FrameAsk ask = new(seen, isSpoken);
         using CancellationTokenRegistration stop = cancellationToken.Register(() => ask.Answer.TrySetCanceled(cancellationToken));
         return !Do(() => _asks.Add(ask)) ? null : await ask.Answer.Task.ConfigureAwait(false);
     }
@@ -710,13 +708,13 @@ internal sealed class ShellTerminal : IShellTerminal
         if (_hasFailed)
         {
             ShellFrame last = _lastFrame ?? Empty(_screen.Size);
-            return ask.Answer.TrySetResult(ask.IsSpoken ? new Shown(now, null, new ShellSpoken(string.Empty, 0, string.Empty, false), null) : new Shown(now, last with { Selection = null }, null, null));
+            return ask.Answer.TrySetResult(ask.IsSpoken ? new Shown(now, null, new ShellSpoken(string.Empty, 0)) : new Shown(now, last with { Selection = null }, null));
         }
 
         if (ask.IsSpoken)
         {
-            (ShellSpoken spoken, SpokenPlace place) = Spoken.Read(_screen, ask.Place);
-            return ask.Answer.TrySetResult(new Shown(now, null, spoken, place));
+            (string text, int caret) = _screen.ReadScreen();
+            return ask.Answer.TrySetResult(new Shown(now, null, new ShellSpoken(text, caret)));
         }
 
         if (_lastFrame is null || _lastFrameOf != now)
@@ -725,7 +723,7 @@ internal sealed class ShellTerminal : IShellTerminal
             _lastFrameOf = now;
         }
 
-        return ask.Answer.TrySetResult(new Shown(now, _lastFrame, null, null));
+        return ask.Answer.TrySetResult(new Shown(now, _lastFrame, null));
     }
 
     private static ShellFrame Empty(ShellSize size) => new(size, 0, 0, 0, size.Rows, [.. Enumerable.Repeat(ShellRow.Blank, size.Rows)], null, null);
@@ -736,9 +734,9 @@ internal sealed class ShellTerminal : IShellTerminal
     private readonly record struct Act(Action Do, Merge Merge);
 
     /// <param name="Of">The <see cref="ShellScreen.Changes"/> it shows.</param>
-    private sealed record Shown(long Of, ShellFrame? Frame, ShellSpoken? Spoken, SpokenPlace? Place);
+    private sealed record Shown(long Of, ShellFrame? Frame, ShellSpoken? Spoken);
 
-    private sealed record FrameAsk(long Seen, bool IsSpoken, SpokenPlace? Place)
+    private sealed record FrameAsk(long Seen, bool IsSpoken)
     {
         public TaskCompletionSource<Shown?> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

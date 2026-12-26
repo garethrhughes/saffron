@@ -14,7 +14,7 @@ public interface IShellScreens
     /// </summary>
     IAsyncEnumerable<ShellFrame> ObserveAsync(ShellId shell, CancellationToken cancellationToken);
 
-    /// <summary>For a screen reader (AC-12): the screen's text and caret, and what was printed, at most once in <see cref="ShellSpoken.LeastInterval"/>. Costs nothing when no one reads it.</summary>
+    /// <summary>For a screen reader (AC-12): the screen's text and caret, at most once in <see cref="ShellSpoken.LeastInterval"/>. Costs nothing when no one reads it.</summary>
     IAsyncEnumerable<ShellSpoken> ObserveSpokenAsync(ShellId shell, CancellationToken cancellationToken);
 
     /// <summary>What the theme gives the 16 colours and the screen, now and when the theme changes. For the engine's answers to a program that asks for its colours, as an editor does to choose light or dark.</summary>
@@ -103,12 +103,8 @@ public sealed record ShellSelectionText(string Text)
 /// <summary>What a screen reader is given of a shell (AC-12). Concealed cells are blanks in all of it.</summary>
 /// <param name="Text">The screen's rows, joined by <c>\n</c>, blanks at a row's end left out but before the caret.</param>
 /// <param name="Caret">Where the cursor is in <paramref name="Text"/>, in UTF-16 units and never inside a character.</param>
-/// <param name="Printed">What was printed since the last, to announce; at most its last <see cref="MostPrinted"/> characters. Empty in the first, for a full-screen program, and when nothing was.</param>
-/// <param name="PrintedCut">More was printed than <paramref name="Printed"/> has.</param>
-public sealed record ShellSpoken(string Text, int Caret, string Printed, bool PrintedCut)
+public sealed record ShellSpoken(string Text, int Caret)
 {
-    public const int MostPrinted = 1_000;
-
     public static readonly TimeSpan LeastInterval = TimeSpan.FromMilliseconds(250);
 
     /// <summary>Its name alone: a log or an exception must never hold the text.</summary>
