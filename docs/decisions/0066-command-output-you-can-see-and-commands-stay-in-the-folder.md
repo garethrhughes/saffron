@@ -31,6 +31,8 @@ it reads as an attempt to leave the project.
 3. **The live output is not an event.** Chunks are held in memory for the running call only, at most the last 64 Ki
    characters (`OutputTail`), and dropped when the call ends; what the record keeps is unchanged (the tool result's
    blob). Nothing of it is logged. A thread reopened after a restart shows the kept output, never a live one.
+   *Amended by [ADR 0085](0085-slice-7-in-three-parts.md), point 7 (2026-12-26): a stopped command's output is kept too, and a view opened while a
+   command runs gets the live output at once.*
 4. **Output is drawn safely.** Terminal escape sequences are removed, carriage-return overwrites keep the last write of
    the line, and every hidden or direction-changing character is drawn as `\u{XXXX}`, by the rule the approval card and
    the diff share (`CommandRules.ForDisplay`).
