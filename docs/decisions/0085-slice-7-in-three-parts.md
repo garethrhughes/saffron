@@ -32,6 +32,8 @@ server running in the background, which Saffron refuses today (`fixed:background
 6. **What is attached is the user's to send.** Selected lines become a chip on the composer; nothing goes before Send. They are stored with the
    message and given to the agent as fenced data, before the user's own words.
 7. **Nothing of a tab is logged,** and closing the drawer or changing thread loses nothing: a finished command's text is read from the thread's record.
+   So a stopped command's output is kept as every other's is; until now it was dropped. A view opened while a command runs gets its live output at once.
+   Both amend ADR 0066, point 3.
 8. **For the owner, before 7b:** the shell is the user's own terminal, outside the sandbox, in a folder agents write to. What the shell itself reads
    there (a prompt's git status, a `direnv` file) can have been written by an agent. Lines sent from a shell go to the model's provider.
 9. **For the owner, before 7c:** whether background commands are wanted now. The sandbox has a network of its own, so a dev server in it can't be

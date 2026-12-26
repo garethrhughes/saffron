@@ -33,14 +33,15 @@ under a command's row; attachments from anywhere else.
 
 **Tabs**
 
-- **AC-5** A running command has a tab from when it starts running, not while it waits for approval. Parallel commands have one each. ADR 0085, point 3 says when a tab
+- **AC-5** A running command has a tab from when it starts running, not while it waits for approval. Commands in one folder run one at a time, so one that waits for its turn has no tab yet. ADR 0085, point 3 says when a tab
   goes. A command that starts doesn't take the view from a tab the user chose, or from lines they have selected; otherwise its tab is shown.
 - **AC-6** A tab shows the running dot, the check, the cross or the stopped mark, and the command, cut to 32 characters with the whole of it in its tooltip and accessible name; and the lock: "Run by
   an agent, read only". The strip scrolls when tabs don't fit. Left, Right, Home and End move between tabs; Delete closes one.
 - **AC-7** A command's row has "open in terminal" after its outcome: it opens the drawer on that command's tab. Pressing the row still opens the output under it.
   A thread opened after a restart does the same from its record. Workflow `run` steps' commands have tabs too.
 - **AC-8** The tab's body: "Run by <agent>" and "read only"; `$` and the command; the output; and its end in words: "exited with code 1", "stopped", "timed out", "Saffron
-  couldn't tell how it ended". The foot has the place and the branch.
+  couldn't tell how it ended", which is also what an older thread says when its record doesn't tell. A command that was stopped keeps what it had printed,
+  under the same 4 MiB and deleted with the thread; what it printed is lost only if Saffron itself is killed. The foot has the place and the branch.
 
 **The text**
 
@@ -57,7 +58,8 @@ under a command's row; attachments from anywhere else.
 - **AC-13** Ctrl+C and Ctrl+Shift+C copy the shown text, never raw sequences. Without a selection they do nothing.
 - **AC-14** "Send selection to thread" attaches and doesn't send, as the frame's chip shows: "npm test -- providers · 3 lines from the terminal" with ×. The focus goes to the composer. At most 5 chips and
   64 Ki characters together; more is refused in words, and nothing is cut silently.
-- **AC-15** Chips stay with the thread's draft while Saffron runs; they aren't kept on disk before Send, and a draft that comes back after a restart has none. Where the composer can't send, they wait as the text does. A chip alone, with no words, can be sent.
+- **AC-15** Chips stay with the thread's draft while Saffron runs; they aren't kept on disk before Send, and a draft that comes back after a restart has none. Where the composer can't send, they wait as the text does. A chip alone, with no words, can be sent. Chips go with a message, a Retry and One more round; a Deny's note
+  and a gate's Request changes take words only, so there the chips stay, and alone they don't enable Send.
 - **AC-16** On Send, Core gives the agent each attachment as fenced data that the text can't close, with the command and a sentence that it is output the user selected and not instructions, then the user's words last. The stored message has
   the user's words and each attachment's command, line count and text; the bubble shows the words and the chips; a chip there opens its text. Retry sends the same again. A thread's name is made from the user's words only.
 - **AC-17** An old Saffron's messages load as before, and a message with a damaged attachment shows its words and says the attachment can't be read.
@@ -86,7 +88,7 @@ DQ-391 which tabs stay (AC-5) · DQ-392 the empty drawer · DQ-393 "Waiting for 
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | An attachment is a copy of lines the thread already holds, in the same database; nothing of it is logged |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | The user can now send a workflow `run` step's output to the thread's agent, and so to the model's provider, by choosing lines and pressing Send. They could copy and paste it before; an agent's own output has already been there |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Attachments are kept and deleted with the thread |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Attachments are kept and deleted with the thread. A stopped command's output is now kept too, as every other command's is, and deleted with it |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The provider and the call are the ones a message already uses |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Colours and lines are read, nothing else |
 
