@@ -312,7 +312,7 @@ internal sealed partial class ThreadEngine(
     }
 
     /// <summary>Keeps a worktree (feature 0004, section 4.5): a caller that did not ask removes nothing of the user's repository.</summary>
-    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken) => DeleteAsync(thread, WorkspaceRemoval.Keep, cancellationToken);
+    public Task<DeletionResult> DeleteAsync(ThreadId thread, CancellationToken cancellationToken) => DeleteAsync(thread, WorkspaceRemoval.Keep, cancellationToken);
 
     /// <summary>Feature 0004, section 4.5: what the delete prompt says. Only a worktree thread has anything to offer.</summary>
     public async Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
@@ -327,11 +327,11 @@ internal sealed partial class ThreadEngine(
         return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.UncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef, ChangesUnknown: !facts.ChangesChecked, facts.RemovalRefused) { SettingsInProject = facts.SettingsInProject };
     }
 
-    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
+    public Task<DeletionResult> DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
     {
         lifecycle.EnsureReady();
         ThreadEntry? entry = catalog.Find(thread);
-        return entry is null ? Task.CompletedTask : Task.Run(() => DeleteCoreAsync(entry, removal), cancellationToken);
+        return entry is null ? Task.FromResult(DeletionResult.Done) : Task.Run(() => DeleteCoreAsync(entry, removal), cancellationToken);
     }
 
     public IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken)

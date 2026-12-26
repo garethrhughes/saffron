@@ -209,7 +209,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
-    private async Task DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
+    private async Task<DeletionResult> DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
     {
         ActiveTurn? turn;
         string? notification;
@@ -217,7 +217,7 @@ internal sealed partial class ThreadEngine
         {
             if (entry.Deleted)
             {
-                return;
+                return DeletionResult.Done;
             }
 
             entry.Deleted = true;
@@ -270,6 +270,7 @@ internal sealed partial class ThreadEngine
         try
         {
             await DeleteRowsAndFilesAsync(entry, removal, removeFiles: held).ConfigureAwait(false);
+            return DeletionResult.Done;
         }
         finally
         {

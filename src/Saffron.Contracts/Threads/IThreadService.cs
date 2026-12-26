@@ -34,6 +34,15 @@ public sealed record DeletionPrompt(bool HasWorktree, string? Branch, int Uncomm
     public bool SettingsInProject { get; init; }
 }
 
+/// <summary>What a deletion left (feature 0045, AC-5a). The thread is gone whatever it says.</summary>
+/// <param name="StillRunning">
+/// Programs in the thread's shells that Saffron may not end. With any, the thread's folder or worktree was kept, and the user is told. None for almost every deletion.
+/// </param>
+public sealed record DeletionResult(Shells.ShellPrograms StillRunning)
+{
+    public static DeletionResult Done { get; } = new(Shells.ShellPrograms.None);
+}
+
 /// <summary>Commands return once accepted; what they cause arrives on the delta stream (proposal 0001, section 4).</summary>
 public interface IThreadService
 {
@@ -218,8 +227,8 @@ public interface IThreadService
     /// <summary>Failed to Stopped with reason None; the failure card goes, the error row stays. Does nothing in any other state.</summary>
     Task StopAsync(ThreadId thread, CancellationToken cancellationToken);
 
-    /// <summary>Removes everything section 3.5 lists. Completes when all of it is gone.</summary>
-    Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken);
+    /// <summary>Removes everything section 3.5 lists. Completes when all of it is gone, or when what is kept is known.</summary>
+    Task<DeletionResult> DeleteAsync(ThreadId thread, CancellationToken cancellationToken);
 
     /// <summary>What the delete confirmation must say for <paramref name="thread"/> (feature 0004, section 4.5).</summary>
     Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken);
@@ -227,8 +236,9 @@ public interface IThreadService
     /// <summary>
     /// As <see cref="DeleteAsync(ThreadId, CancellationToken)"/>, and with <see cref="WorkspaceRemoval.Remove"/> also
     /// removes a worktree thread's worktree and branch. The one-argument form means <see cref="WorkspaceRemoval.Keep"/>.
+    /// The thread's shells are ended first, without asking (feature 0045, AC-5a); the page asks before, with <see cref="Shells.IUserShells.ReadRunningAsync"/>.
     /// </summary>
-    Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken);
+    Task<DeletionResult> DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken);
 
     /// <summary>The newest <paramref name="newestItems"/> items as a ThreadReset, then changes, until cancelled or the thread is removed.</summary>
     IAsyncEnumerable<ThreadDeltaBatch> ObserveAsync(ThreadId thread, int newestItems, CancellationToken cancellationToken);

@@ -278,6 +278,12 @@ public sealed record ToolCallItem(
 
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files that ended with an answer, which; else none.</summary>
     public FileCheckResult FileCheck { get; init; }
+
+    /// <summary>
+    /// Feature 0045, AC-15a: a command that ran and has ended, so "Run again in my shell" is offered on it. Never for one that was denied, or that the git guard, the folder check
+    /// or the sandbox refused. The engine holds it again (<see cref="Shells.IUserShells.RunAgainAsync"/>).
+    /// </summary>
+    public bool CanRunAgain { get; init; }
 }
 
 /// <summary>What Saffron answered about one of its own files (feature 0038, AC-10): the row says it in place of "done".</summary>
