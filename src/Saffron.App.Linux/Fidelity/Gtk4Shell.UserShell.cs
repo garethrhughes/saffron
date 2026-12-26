@@ -31,7 +31,7 @@ public sealed partial class Gtk4Shell
         WhenOpenThread(workspace, thread =>
         {
             thread.Terminal.Open();
-            if (fixture is Fixtures.ShellLooks or Fixtures.ShellBenchPlainTall or Fixtures.ShellBenchColouredTall)
+            if (fixture is Fixtures.ShellLooks or Fixtures.ShellBenchPlainTall or Fixtures.ShellBenchColouredTall or Fixtures.ShellBenchMarksTall)
             {
                 thread.Terminal.ToggleMaximiseCommand.Execute(null);
             }
@@ -49,10 +49,18 @@ public sealed partial class Gtk4Shell
                         AddShell(drawer, new ShownScreens(world.Shells, Fixtures.LooksOfShell), id);
                         break;
                     case Fixtures.ShellLive when folder is not null:
-                        PlayShell(page, drawer, new DrivenScreens(world.Shells, Path.Combine(folder, "acts")), id);
+                        PlayShell(
+                            page, drawer, new DrivenScreens(world.Shells, Path.Combine(folder, "acts")), id,
+                            ((ShellOpened)world.Shells.OpenAsync(new ShellOpenRequest(Fixtures.MainThread, new ShellSize(80, 13)), CancellationToken.None).Result).Shell);
                         break;
-                    case Fixtures.ShellBenchPlain or Fixtures.ShellBenchColoured or Fixtures.ShellBenchPlainTall or Fixtures.ShellBenchColouredTall when folder is not null:
-                        Measure(AddShell(drawer, new BenchScreens(world.Shells, fixture is Fixtures.ShellBenchColoured or Fixtures.ShellBenchColouredTall), id), Path.Combine(folder, "bench"));
+                    case Fixtures.ShellBenchPlain or Fixtures.ShellBenchPlainTall when folder is not null:
+                        Measure(AddShell(drawer, new BenchScreens(world.Shells, (size, number) => Fixtures.BenchShell(size, number, coloured: false)), id), Path.Combine(folder, "bench"));
+                        break;
+                    case Fixtures.ShellBenchColoured or Fixtures.ShellBenchColouredTall when folder is not null:
+                        Measure(AddShell(drawer, new BenchScreens(world.Shells, (size, number) => Fixtures.BenchShell(size, number, coloured: true)), id), Path.Combine(folder, "bench"));
+                        break;
+                    case Fixtures.ShellBenchMarks or Fixtures.ShellBenchMarksTall when folder is not null:
+                        Measure(AddShell(drawer, new BenchScreens(world.Shells, Fixtures.BenchMarks), id), Path.Combine(folder, "bench"));
                         break;
                     case Fixtures.ShellLeaks when folder is not null:
                         CountLeaks(drawer, new ShownScreens(world.Shells, Fixtures.FramesShell), id, Path.Combine(folder, "leaks"));
@@ -75,24 +83,35 @@ public sealed partial class Gtk4Shell
         return view;
     }
 
-    private static void PlayShell(Page page, Grid drawer, DrivenScreens screens, ShellId id)
+    private static void PlayShell(Page page, Grid drawer, DrivenScreens screens, ShellId id, ShellId second)
     {
         ShellTerminal view = AddShell(drawer, screens, id);
-        string? asked = null;
+        ShellPasteQuestion? asked = null;
         view.LeaveRequested += () =>
         {
             screens.Write("leave");
             ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<ThreadView>().Single().FocusMessageBox();
         };
-        view.PasteAsked += asks =>
+        view.PasteAsked += question =>
         {
-            asked = asks.Id;
-            screens.Write($"asks {DrivenScreens.Shown(asks.Text)}");
+            asked = question;
+            screens.Write($"asks {DrivenScreens.Shown(question.Asks.Text)}{(question.IsTypingDropped ? " typing dropped" : string.Empty)}");
         };
-        view.PasteRefused += reason => screens.Write($"refused {reason}");
+        view.PasteRefused += failure => screens.Write($"refused {failure.Reason}{(failure.IsTypingDropped ? " typing dropped" : string.Empty)}");
         view.MenuAsked += at => screens.Write(string.Create(CultureInfo.InvariantCulture, $"menu {at.X:0},{at.Y:0}"));
         view.KeysChanged += () => screens.Write($"keys {view.HasKeys}");
-        screens.Answered += () => view.ConfirmPaste(asked ?? string.Empty);
+        screens.Answered += () =>
+        {
+            if (asked is { } question)
+            {
+                view.ConfirmPaste(question.Shell, question.Asks.Id);
+            }
+        };
+        screens.Swapped += () => NextTurn(() =>
+        {
+            view.Shell = view.Shell == id ? second : null;
+            screens.Write($"shows {(view.Shell is null ? "none" : "the second")}");
+        });
     }
 
     /// <summary>The time GTK's main thread works on each frame, from the frame clock's beginning of it to its end: laying out, drawing the changed rows, and with the cairo renderer painting them too.</summary>
@@ -252,7 +271,7 @@ public sealed partial class Gtk4Shell
     }
 
     /// <summary>Another frame each time one is asked for, as a large file that prints gives.</summary>
-    private sealed class BenchScreens(FakeUserShells shells, bool coloured) : PassedScreens(shells)
+    private sealed class BenchScreens(FakeUserShells shells, Func<ShellSize, long, ShellFrame> picture) : PassedScreens(shells)
     {
         private ShellSize _size = new(80, 13);
 
@@ -264,12 +283,12 @@ public sealed partial class Gtk4Shell
             for (long number = 0; ; number++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return Fixtures.BenchShell(_size, number, coloured);
+                yield return picture(_size, number);
             }
         }
     }
 
-    /// <summary>The frame's shell for the drive: writes down each call, types what is typed on its last line, and answers F5 to F9.</summary>
+    /// <summary>The frame's shell for the drive: writes down each call, types what is typed on its last line, and answers F3 to F9.</summary>
     private sealed class DrivenScreens(FakeUserShells shells, string file) : ShownScreens(shells, Fixtures.FramesShell)
     {
         private readonly Lock _gate = new();
@@ -278,6 +297,12 @@ public sealed partial class Gtk4Shell
 
         /// <summary>F9: yes to the paste that was asked about.</summary>
         public event Action? Answered;
+
+        /// <summary>The wheel's next turn after F3: another shell comes into the view, or none. A turn, as a key would end what is being composed.</summary>
+        public event Action? Swapped;
+
+        private bool _isSwapDue;
+        private bool _blinks = true;
 
         public static string Shown(string text) => text.Replace("\n", "\\n", StringComparison.Ordinal).Replace("\u001b", "\\e", StringComparison.Ordinal);
 
@@ -308,6 +333,14 @@ public sealed partial class Gtk4Shell
                     _typed += key.Text;
                     Print(shell);
                     break;
+                case ShellKeyName.F3:
+                    _isSwapDue = true;
+                    break;
+                case ShellKeyName.F4:
+                    // The cursor stays lit, for a look at the pixels.
+                    _blinks = !_blinks;
+                    Print(shell);
+                    break;
                 case ShellKeyName.F5:
                     Change(shell, frame => frame with { Mouse = frame.Mouse == ShellMouseReports.None ? ShellMouseReports.Drags : ShellMouseReports.None });
                     break;
@@ -335,7 +368,18 @@ public sealed partial class Gtk4Shell
 
         public override void SendMouse(ShellId shell, ShellMouse mouse) => Write($"mouse {mouse.Action} {mouse.Button} {mouse.Column},{mouse.Row} {mouse.Modifiers}");
 
-        public override void SendWheel(ShellId shell, int lines, int column, int row, ShellModifiers modifiers) => Write($"wheel {lines} {column},{row} {modifiers}");
+        public override void SendWheel(ShellId shell, int lines, int column, int row, ShellModifiers modifiers)
+        {
+            if (_isSwapDue)
+            {
+                _isSwapDue = false;
+                _typed = string.Empty;
+                Swapped?.Invoke();
+                return;
+            }
+
+            Write($"wheel {lines} {column},{row} {modifiers}");
+        }
 
         public override void ScrollToLine(ShellId shell, long layout, long line)
         {
@@ -386,7 +430,7 @@ public sealed partial class Gtk4Shell
             ShellRow typed = FakeUserShells.RowOf(_typed);
             ShellRow line = new([.. frame.Rows[row].Runs, .. typed.Runs.Select(run => run with { Column = run.Column + column })]);
             int cells = typed.Runs.Sum(run => run.Cells);
-            ShellFrame next = frame with { Rows = frame.Rows.SetItem(row, line), Cursor = new ShellCursor(column + cells, row, 1, ShellCursorShape.Block, Blinks: true) };
+            ShellFrame next = frame with { Rows = frame.Rows.SetItem(row, line), Cursor = new ShellCursor(column + cells, row, 1, ShellCursorShape.Block, _blinks) };
             Shells.Show(shell, next);
             string[] lines = [.. next.Rows.Select(TextOf)];
             lines[row] += _typed.Length == 0 ? " " : string.Empty;

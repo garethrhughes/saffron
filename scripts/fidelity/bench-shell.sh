@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# How long GTK's main thread works on a frame of the user's shell (feature 0045, AC-7) when every row of it is another in every frame, plain and coloured, in the terminal
-# drawer at its own height and maximised. In the isolated session run-headless.sh starts. It measures, and fails only when
+# How long GTK's main thread works on a frame of the user's shell (feature 0045, AC-7) when every row of it is another in every frame, plain, coloured, and full of
+# characters that take long to lay out (which are made over several frames, TerminalPainter.MostTime), in the terminal drawer at its own height and maximised. In the isolated session run-headless.sh starts. It measures, and fails only when
 # a p95 at the drawer's own height, which the budget is for, is over the 16.7 ms of a frame; maximised it says so. Another build at the same time makes the figures worse: run it on a quiet machine.
 #
 #   scripts/fidelity/bench-shell.sh <empty out-dir> [Debug]
@@ -23,7 +23,7 @@ STATUS=0
 # The bench writes its file when it has all its frames: wait for that.
 WAIT='for _ in $(seq 1 600); do [ -s "$OUT/bench" ] && exit 0; kill -0 "$APP_PID" || exit 1; sleep 0.1; done; exit 1'
 for SIZE in ${SIZES:-1440x900}; do
-  for FIXTURE in shell-bench-plain shell-bench-coloured shell-bench-plain-tall shell-bench-coloured-tall; do
+  for FIXTURE in shell-bench-plain shell-bench-coloured shell-bench-marks shell-bench-plain-tall shell-bench-coloured-tall shell-bench-marks-tall; do
     AT="$OUT/$SIZE/$FIXTURE"
     mkdir -p "$OUT/$SIZE"
     if PRIVATE_HOME=1 WM=kwin_x11 GSK_RENDERER="${RENDERER:-cairo}" SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" AFTER_READY="$WAIT" \

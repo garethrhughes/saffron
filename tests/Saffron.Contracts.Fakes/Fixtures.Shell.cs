@@ -22,9 +22,13 @@ public static partial class Fixtures
     public const string ShellBenchPlain = "shell-bench-plain";
     public const string ShellBenchColoured = "shell-bench-coloured";
 
+    /// <summary>And of the characters that take longest to lay out: each cell another, with as many marks as a cell can have.</summary>
+    public const string ShellBenchMarks = "shell-bench-marks";
+
     /// <summary>The same with the drawer maximised.</summary>
     public const string ShellBenchPlainTall = "shell-bench-plain-tall";
     public const string ShellBenchColouredTall = "shell-bench-coloured-tall";
+    public const string ShellBenchMarksTall = "shell-bench-marks-tall";
 
     /// <summary>Views made and let go of, over and over, and how many of them stay.</summary>
     public const string ShellLeaks = "shell-leaks";
@@ -65,7 +69,8 @@ public static partial class Fixtures
             [
                 new(0, 2, "漢", ShellStyle.Plain), new(2, 2, "字", ShellStyle.Plain), new(4, 1, "|", ShellStyle.Plain), new(5, 2, "\U0001f600", ShellStyle.Plain),
                 new(7, 2, "\U0001f469\u200d\U0001f4bb", ShellStyle.Plain), new(9, 1, "|", ShellStyle.Plain), new(10, 1, "e\u0301", ShellStyle.Plain), new(11, 1, "|", ShellStyle.Plain),
-                new(12, 1, "ש", ShellStyle.Plain), new(13, 1, "ל", ShellStyle.Plain), new(14, 9, "| aligned", ShellStyle.Plain),
+                new(12, 1, "ש", ShellStyle.Plain), new(13, 1, "ל", ShellStyle.Plain), new(14, 9, "| aligned", ShellStyle.Plain), new(24, 2, "#\ufe0f", ShellStyle.Plain),
+                new(26, 2, "1\ufe0f\u20e3", ShellStyle.Plain), new(28, 1, "|", ShellStyle.Plain),
             ]),
             FakeUserShells.RowOf("selected text, from here to there"),
         ];
@@ -123,6 +128,26 @@ public static partial class Fixtures
             })]);
         })];
         return FakeUserShells.FrameOf(size) with { FirstLine = 0, TopLine = number * size.Rows, EndLine = (number + 1) * size.Rows, Rows = [.. rows] };
+    }
+
+    /// <summary>A frame in which no two cells are alike and each has 63 marks, the most a cell is given.</summary>
+    public static ShellFrame BenchMarks(ShellSize size, long number)
+    {
+        const int marks = 63, firstLetter = 0x100, letters = 0x150, firstMark = 0x300, kinds = 0x70;
+        ImmutableArray<ShellRow> rows = [.. Enumerable.Range(0, size.Rows).Select(row => new ShellRow([.. Enumerable.Range(0, size.Columns).Select(column =>
+        {
+            int cell = (int)(number * 31) + (row * size.Columns) + column;
+            string text = string.Create(marks + 1, cell, static (span, cell) =>
+            {
+                span[0] = (char)(firstLetter + (cell % letters));
+                for (int at = 1; at < span.Length; at++)
+                {
+                    span[at] = (char)(firstMark + ((cell + (at * 7)) % kinds));
+                }
+            });
+            return new ShellRun(column, 1, text, ShellStyle.Plain);
+        })]))];
+        return FakeUserShells.FrameOf(size) with { FirstLine = 0, TopLine = number * size.Rows, EndLine = (number + 1) * size.Rows, Rows = rows };
     }
 
     private static ImmutableArray<ShellRow> Fill(ShellSize size, ShellRow[] rows) => [.. rows.Take(size.Rows), .. Enumerable.Repeat(ShellRow.Blank, Math.Max(0, size.Rows - rows.Length))];

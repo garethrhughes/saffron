@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # A shell's view end to end (feature 0045, stream B), on a made-up shell in the terminal drawer: keys, a dead key, the clipboard, the mouse, a screen reader, a resize (drive_shell.py); then that
+# its text is where the frame has it, and that
 # views made and let go of leave nothing. In the isolated session run-headless.sh starts, with a display, a clipboard, a home and a data folder of the run's own.
 #
 #   scripts/fidelity/check-shell.sh <empty out-dir> [Debug]
@@ -41,6 +42,21 @@ for SIZE in ${SIZES:-1440x900 960x640}; do
     echo "ok   $SIZE: no log holds what was typed, pasted or shown"
   fi
 done
+
+# The frame's rows where the frame has them, and every look a row can have drawn without a failure.
+for FIXTURE in shell shell-looks; do
+  AT="$OUT/$FIXTURE"
+  if ! PRIVATE_HOME=1 WM=kwin_x11 "$HERE/run-headless.sh" "$AT" --fidelity-fixture "$FIXTURE" --theme "${THEME:-dark}" > "$AT.log" 2>&1; then
+    echo "FAIL $FIXTURE: it did not come up (see $AT.log)"
+    STATUS=1
+  elif grep -r -q "Drawing a shell failed" "$AT/data"; then
+    echo "FAIL $FIXTURE: something in it could not be drawn"
+    STATUS=1
+  else
+    echo "ok   $FIXTURE: all of it is drawn"
+  fi
+done
+python3 "$HERE/shell_text.py" "$OUT/shell" "${THEME:-dark}" || STATUS=1
 
 WAIT='for _ in $(seq 1 600); do [ -s "$OUT/leaks" ] && exit 0; kill -0 "$APP_PID" || exit 1; sleep 0.1; done; exit 1'
 PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 AFTER_READY="$WAIT" "$HERE/run-headless.sh" "$OUT/leaks" --fidelity-fixture shell-leaks > "$OUT/leaks.log" 2>&1
