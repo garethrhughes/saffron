@@ -33,6 +33,22 @@ public sealed class KeyTests
         probe.Screen.KeyBytes(ShellKey.Of(text, modifiers)).ShouldBe(bytes);
     }
 
+    /// <summary>With Caps Lock on the view gives a capital: Ctrl+C is still Ctrl+C.</summary>
+    [Theory]
+    [InlineData(ShellModifiers.Control)]
+    [InlineData(ShellModifiers.Control | ShellModifiers.Shift)]
+    public void Every_letter_has_its_control_character_large_or_small(ShellModifiers modifiers)
+    {
+        using ScreenProbe probe = new();
+        for (char letter = 'a'; letter <= 'z'; letter++)
+        {
+            string control = ((char)(letter - 'a' + 1)).ToString();
+            probe.Screen.KeyBytes(ShellKey.Of(letter.ToString(), modifiers)).ShouldBe(control);
+            probe.Screen.KeyBytes(ShellKey.Of(char.ToUpperInvariant(letter).ToString(), modifiers)).ShouldBe(control);
+            probe.Screen.KeyBytes(ShellKey.Of(char.ToUpperInvariant(letter).ToString(), modifiers | ShellModifiers.Alt)).ShouldBe(E + control);
+        }
+    }
+
     [Theory]
     [InlineData(ShellKeyName.Enter, ShellModifiers.None, "\r")]
     [InlineData(ShellKeyName.Enter, ShellModifiers.Alt, E + "\r")]

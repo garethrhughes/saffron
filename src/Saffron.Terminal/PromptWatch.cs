@@ -7,7 +7,7 @@ namespace Saffron.Terminal;
 internal sealed class PromptWatch
 {
     private const string Return = "\r";
-    private const string Interrupt = "\u0003";
+    public const char Interrupt = '\u0003';
 
     private bool _isTyped;
     private bool _isEntered;
@@ -30,7 +30,7 @@ internal sealed class PromptWatch
             _isEntered = true;
             _wasLeft = false;
         }
-        else if (bytes == Interrupt)
+        else if (bytes is [Interrupt])
         {
             // Given to a program, it leaves nothing for the prompt that comes next, which is then empty; given at a prompt, that prompt has to be left.
             _isTyped = false;

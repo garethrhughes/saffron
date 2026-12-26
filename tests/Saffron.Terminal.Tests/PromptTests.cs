@@ -112,6 +112,23 @@ public sealed class PromptTests
         shell.HasRun.ShouldBeFalse();
     }
 
+    /// <summary>Infosec A-3: a program that asked for a paste's marks and was killed, and one after it that knows none.</summary>
+    [Fact]
+    public async Task A_program_after_one_that_was_killed_gets_no_lines_unasked()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+        string killed = shell.Script("killed", "#!/bin/sh\nprintf '\\033[?2004hmarks'\nread x\nkill -9 $$\n");
+        string next = shell.Script("next", "#!/bin/sh\necho next is up\nexec cat\n");
+        shell.Enter($"{killed}; {next}");
+        await shell.Until("marks", Token);
+        (await shell.Terminal.PasteAsync("a\n", Token)).ShouldBeOfType<ShellPasted>();
+        shell.Enter(string.Empty);
+        await shell.Until("next is up", Token);
+
+        (await shell.Terminal.PasteAsync("b\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+    }
+
     [Fact]
     public async Task Another_shell_inside_it_is_not_its_prompt()
     {

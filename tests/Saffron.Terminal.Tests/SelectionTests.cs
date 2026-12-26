@@ -153,6 +153,33 @@ public sealed class SelectionTests
         probe.Frame.Selection.ShouldBeNull();
     }
 
+    /// <summary>Infosec A-5: whatever is printed, a selection stays the one the user made or goes. Its name is new only by the user's act.</summary>
+    [Fact]
+    public void Nothing_printed_makes_a_selection()
+    {
+        Random random = new(7);
+        string[] pieces = ["text ", "\r\n", $"{E}[H", $"{E}[2K", $"{E}[?1049h", $"{E}[?1049l", $"{E}[5S", $"{E}[3L", $"{E}[?1003h", "\u6f22", $"{E}c", $"{E}[?5h"];
+        using ScreenProbe probe = new(20, 5, scrollback: 10);
+        probe.Print("one two\r\nthree");
+        int kept = 0;
+        for (int round = 0; round < 300; round++)
+        {
+            ShellFrame frame = probe.Frame;
+            probe.Screen.Select(frame.PointAt(random.Next(20), random.Next(5)), ShellSelectionUnit.Line);
+            long? id = probe.Frame.Selection?.Id;
+            for (int step = 0; step < 5; step++)
+            {
+                probe.Print(pieces[random.Next(pieces.Length)]);
+                long? now = probe.Frame.Selection?.Id;
+                (now is null || now == id).ShouldBeTrue();
+                id = now;
+                kept += now is null ? 0 : 1;
+            }
+        }
+
+        kept.ShouldBeGreaterThan(50);
+    }
+
     [Theory]
     [InlineData("a\u00adb\u3164c", "abc")]
     [InlineData("\U0001f469\u200d\U0001f4bb \u2764\ufe0f \ue0b0", "\U0001f469\u200d\U0001f4bb \u2764\ufe0f \ue0b0")]

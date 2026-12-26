@@ -233,6 +233,26 @@ public sealed class ScreenTests
     }
 
     /// <summary>Nothing that draws as nothing, or turns text round, reaches the view; a font's own signs do.</summary>
+    /// <summary>Infosec A-4: one that starts with a digit is still alone in its run, for the view to place.</summary>
+    [Theory]
+    [InlineData("1\ufe0f")]
+    [InlineData("1\ufe0f\u20e3")]
+    [InlineData("#\u20e3")]
+    [InlineData("\u00a9\ufe0f")]
+    [InlineData("\u2764\ufe0f")]
+    [InlineData("\U0001f1e6\U0001f1fa")]
+    [InlineData("\U0001f44d\U0001f3fd")]
+    [InlineData("\U0001f469\u200d\U0001f4bb")]
+    public void An_emoji_of_several_is_alone_in_its_run(string emoji)
+    {
+        using ScreenProbe probe = new();
+        ShellRow row = probe.Print($"ab{emoji}cd").Frame.Rows[0];
+
+        row.Runs.Select(run => run.Text).ShouldBe(["ab", emoji, "cd"]);
+        (row.Runs[1].Column, row.Runs[2].Column).ShouldBe((2, 2 + row.Runs[1].Cells));
+        row.Runs[1].Cells.ShouldBeInRange(1, 2);
+    }
+
     [Fact]
     public void Hidden_characters_are_left_out()
     {

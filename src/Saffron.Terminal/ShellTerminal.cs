@@ -48,7 +48,9 @@ internal sealed class ShellTerminal : IShellTerminal
     private long _lastFrameOf = -1;
     private long? _drawingSince;
     private PasteQuestion? _question;
-    private long _lastQuestion;
+
+    /// <summary>The group that had the terminal as bracketed paste was turned on; 0 when it is off or nobody had it.</summary>
+    private int _marksAreOf;
     private bool _isHungUp;
     private bool _wasCut;
     private volatile bool _hasFailed;
@@ -64,7 +66,11 @@ internal sealed class ShellTerminal : IShellTerminal
         _screen = new ShellScreen(start.Size, start.ScrollbackLines, start.Colours);
         _columns = _screen.Size.Columns;
         _screen.Replied += _out.Answer;
-        _screen.BracketedPasteSet += _prompt.BracketedPasteSet;
+        _screen.BracketedPasteSet += isOn =>
+        {
+            _marksAreOf = isOn ? _process.ForegroundGroup : 0;
+            _prompt.BracketedPasteSet(isOn);
+        };
         _running = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -75,6 +81,11 @@ internal sealed class ShellTerminal : IShellTerminal
     public int Columns => _columns;
 
     private bool IsRunning => _ended is null;
+
+    /// <summary>
+    /// The program that has the terminal now asked for a paste's marks itself. One that was killed leaves them on: the next one doesn't know them, and would take each line end as Return.
+    /// </summary>
+    private bool TakesMarks => _screen.TakesBracketedPaste && _marksAreOf > 0 && _marksAreOf == _process.ForegroundGroup;
 
     public void LimitScrollback(int lines) => Do(() => _screen.LimitScrollback(lines));
 
@@ -370,6 +381,12 @@ internal sealed class ShellTerminal : IShellTerminal
     {
         while (!_out.IsEmpty)
         {
+            if (_out.NextIsFor is int group && group != _process.ForegroundGroup)
+            {
+                _out.Skip();
+                continue;
+            }
+
             int written = _process.Write(_out.Next);
             if (written < 0)
             {
@@ -416,6 +433,12 @@ internal sealed class ShellTerminal : IShellTerminal
     {
         if (IsRunning)
         {
+            if (bytes.EndsWith(PromptWatch.Interrupt))
+            {
+                // Taken back, whatever the dialog still says.
+                _question = null;
+            }
+
             _prompt.Given(bytes, _screen.TakesBracketedPaste);
             _out.Give(bytes);
         }
@@ -450,9 +473,9 @@ internal sealed class ShellTerminal : IShellTerminal
             return Refused(ShellPasteRefusal.Empty);
         }
 
-        if (!_screen.TakesBracketedPaste && cleaned.Contains('\n', StringComparison.Ordinal))
+        if (!TakesMarks && cleaned.Contains('\n', StringComparison.Ordinal))
         {
-            _question = new PasteQuestion($"paste-{++_lastQuestion}", cleaned, _process.ForegroundGroup);
+            _question = new PasteQuestion(Guid.NewGuid().ToString("N"), cleaned, _process.ForegroundGroup);
             return new ShellPasteAsks(_question.Id, cleaned);
         }
 
@@ -492,9 +515,13 @@ internal sealed class ShellTerminal : IShellTerminal
     private void GiveMarked(string cleaned, int pasteCharacters)
     {
         string sent = cleaned.Replace('\n', '\r');
-        sent = _screen.TakesBracketedPaste ? PasteStart + sent + PasteEnd : sent;
+        bool hasMarks = TakesMarks;
+
+        // What waits goes to no other program than this one. Only lines agreed to at the shell's own prompt go on: each command they start has the terminal for a while.
+        int group = _process.ForegroundGroup;
+        int? onlyFor = group > 0 && (hasMarks || !_process.ReadPrompt().ShellHasTerminal) ? group : null;
         _prompt.Typed();
-        _out.Give(sent, pasteCharacters);
+        _out.Give(hasMarks ? PasteStart + sent + PasteEnd : sent, pasteCharacters, onlyFor);
     }
 
     private static ShellPasteRefused Refused(ShellPasteRefusal reason) => new ShellPasteRefused(reason);
@@ -560,7 +587,8 @@ internal sealed class ShellTerminal : IShellTerminal
             && _prompt.IsEmptyLine
             && !_screen.IsAlternate;
         bool isMeasuring = placing.Asked.Text is null;
-        if (isAtPrompt && _screen.TakesBracketedPaste && !(isMeasuring && facts.IsBusy))
+        bool takesMarks = TakesMarks;
+        if (isAtPrompt && takesMarks && !(isMeasuring && facts.IsBusy))
         {
             int room = _screen.Size.Columns - _screen.Cursor.Column;
             if (placing.Claim())
@@ -580,7 +608,7 @@ internal sealed class ShellTerminal : IShellTerminal
 
         // Waited for only when waiting can change it: a shell that starts, not a line the user has begun.
         bool isWaitedFor = placing.Asked.WaitsUpTo is not null && !_prompt.IsTyped && _time.GetTimestamp() < placing.Until;
-        return !isWaitedFor && placing.Answer(new ShellPlaced(isAtPrompt && !_screen.TakesBracketedPaste ? ShellPlaceOutcome.NoBracketedPaste : ShellPlaceOutcome.NotAtPrompt, 0));
+        return !isWaitedFor && placing.Answer(new ShellPlaced(isAtPrompt && !takesMarks ? ShellPlaceOutcome.NoBracketedPaste : ShellPlaceOutcome.NotAtPrompt, 0));
     }
 
     private void AnswerAsks()

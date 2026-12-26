@@ -219,6 +219,131 @@ public sealed class ShellTerminalTests
         process.Written.ShouldBeEmpty();
     }
 
+    /// <summary>Infosec A-1: a question can be answered only for its own shell, whichever others have asked.</summary>
+    [Fact]
+    public async Task A_yes_in_another_shell_sends_nothing_in_either()
+    {
+        ScriptedProcess first = new();
+        ScriptedProcess second = new();
+        await using TerminalHarness one = new(first);
+        await using TerminalHarness two = new(second);
+        ShellPasteAsks shown = (await one.Terminal.PasteAsync("shown\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        ShellPasteAsks other = (await two.Terminal.PasteAsync("other\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+
+        other.Id.ShouldNotBe(shown.Id);
+        (await two.Terminal.ConfirmPasteAsync(shown.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+        (first.Written, second.Written).ShouldBe((string.Empty, string.Empty));
+
+        (await two.Terminal.ConfirmPasteAsync(other.Id, Token)).ShouldBeOfType<ShellPasted>();
+        (await second.WrittenUntil("\r")).ShouldBe("other\r");
+    }
+
+    [Fact]
+    public async Task A_yes_is_for_the_newest_question_alone()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks old = (await shell.Terminal.PasteAsync("old\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        await shell.Terminal.PasteAsync("new\n", Token);
+
+        (await shell.Terminal.ConfirmPasteAsync(old.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>A-1: a program that has asked for marks since the question gets them.</summary>
+    [Fact]
+    public async Task At_the_yes_the_marks_are_looked_at_again()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+
+        (await process.WrittenUntil("~")).ShouldBe($"{E}[200~ls\r{E}[201~");
+    }
+
+    /// <summary>A-2: Ctrl+C takes a question back, and a paste that waits is before the Ctrl+C or nowhere.</summary>
+    [Fact]
+    public async Task Nothing_of_a_paste_is_written_after_an_interrupt()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        shell.Terminal.SendKey(ShellKey.Of("C", ShellModifiers.Control));
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+
+        process.MakeRoom(3);
+        (await shell.Terminal.PasteAsync("waiting", Token)).ShouldBeOfType<ShellPasted>();
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("g\u0003")).ShouldBe("\u0003waiting\u0003");
+    }
+
+    /// <summary>A-3: marks belong to the program that asked for them. One that was killed leaves them on, and the next one would take each line end as Return.</summary>
+    [Fact]
+    public async Task Marks_a_program_left_on_are_not_the_next_ones()
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200 };
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        process.ForegroundGroup = 300;
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+        (await process.WrittenUntil("\r")).ShouldBe("ls\r");
+
+        process.Print($"{E}[?2004h again");
+        await shell.ScreenUntil("again", Token);
+        (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasted>();
+    }
+
+    /// <summary>The rest of a paste that waited goes to no other program: the marks it began with, or the yes, were for the one that was there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_waits_of_a_paste_is_dropped_when_its_program_has_gone(bool marks)
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200, Prompt = new ShellPromptFacts(false, true, false, false, Here) };
+        await using TerminalHarness shell = new(process);
+        process.Print((marks ? $"{E}[?2004h" : string.Empty) + "ready");
+        await shell.ScreenUntil("ready", Token);
+        process.MakeRoom(marks ? 8 : 2);
+        if (await shell.Terminal.PasteAsync("a\nrm x\n", Token) is ShellPasteAsks asks)
+        {
+            (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+        }
+
+        await shell.Settled(Token);
+        process.ForegroundGroup = 100;
+        shell.Terminal.SendText("k");
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("k")).ShouldBe(marks ? $"{E}[200~a\rk" : "a\rk");
+        (await shell.Terminal.PasteAsync(new string('x', ShellLimits.MostPasteCharacters), Token)).ShouldBeOfType<ShellPasted>();
+    }
+
+    /// <summary>Lines pasted at a shell's prompt after a yes are its to run one by one: each command they start is another program.</summary>
+    [Fact]
+    public async Task Lines_agreed_to_at_the_shells_own_prompt_all_go_to_it()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.MakeRoom(2);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("a\nb\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        await shell.Terminal.ConfirmPasteAsync(asks.Id, Token);
+        await shell.Settled(Token);
+        process.ForegroundGroup = 200;
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("b\r")).ShouldBe("a\rb\r");
+    }
+
     [Fact]
     public async Task Pastes_have_limits_and_say_which()
     {
@@ -670,6 +795,18 @@ public sealed class ShellTerminalTests
         await shell.Settled(Token);
 
         process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>A-3, for Run again: brackets another program left on are not the shell's.</summary>
+    [Fact]
+    public async Task Marks_another_program_left_on_are_no_prompt()
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200 };
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        process.ForegroundGroup = 100;
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NoBracketedPaste);
     }
 
     private static async Task<TerminalHarness> AtPrompt(ScriptedProcess process)

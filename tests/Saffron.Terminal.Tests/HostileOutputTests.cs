@@ -119,7 +119,7 @@ public sealed partial class HostileOutputTests
     {
         Random random = new(seed);
         using ScreenProbe probe = new(40, 12, scrollback: 100);
-        string[] pieces = [E, "[", "]", "?", ";", "1", "25", "1049", "h", "l", "m", "H", "J", "K", "L", "M", "r", "s", "X", "@", "P", "\r", "\n", "\t", "\b", "(0", "(B", "\u009b", "\u6f22", "\U0001f469", "\u200d", "\u0301", "text", " ", "#8", "6", "$v", "$x", "'}", "69", "c"];
+        string[] pieces = [E, "[", "]", "?", ";", "1", "25", "1049", "h", "l", "m", "H", "J", "K", "L", "M", "r", "s", "X", "@", "P", "\r", "\n", "\t", "\b", "(0", "(B", "\u009b", "\u6f22", "\U0001f469", "\u200d", "\u0301", "text", " ", "#8", "6", "$v", "$x", "'}", "69", "c", "\ufe0f", "\u20e3", "\u202e", "\u2066", "\u200b", "\u0085", "\u001b[8m", "\u001b[28m", "\u001b[1;31m", "\u001b[38;5;9m", "\u001b[48;5;15m", "\u001b[4;58;5;12m", "\u001b[97;107m"];
         byte[] block = new byte[512];
         for (int round = 0; round < 400; round++)
         {
@@ -166,6 +166,11 @@ public sealed partial class HostileOutputTests
         }
     }
 
+    /// <summary>No control, format or bidirectional character (infosec A-4); a joiner only behind what it joins.</summary>
+    private static bool IsDrawable((Rune Rune, int Index) at) =>
+        Rune.GetUnicodeCategory(at.Rune) is not (UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
+            || (at.Index > 0 && at.Rune.Value is 0x200C or 0x200D);
+
     private static void ShouldBeWhole(ScreenProbe probe)
     {
         ShellFrame frame = probe.Frame;
@@ -183,6 +188,8 @@ public sealed partial class HostileOutputTests
             {
                 bool isAscii = run.Text.All(character => character is >= ' ' and <= '~');
                 bool isWhole = run.Column >= end && run.Cells > 0 && run.Text.Length > 0 && (!isAscii || run.Text.Length == run.Cells) && (isAscii || run.Cells <= 2);
+                isWhole &= (isAscii || run.Text.Length <= 64) && run.Text.EnumerateRunes().Select((rune, index) => (rune, index)).All(IsDrawable)
+                    && new[] { run.Style.Foreground, run.Style.Background, run.Style.UnderlineColour ?? ShellColour.Foreground }.All(colour => colour.Kind != ShellColourKind.Sixteen || colour.Value is >= 0 and <= 15);
                 isWhole.ShouldBeTrue(string.Create(CultureInfo.InvariantCulture, $"a run of {run.Cells} at {run.Column}, {run.Text.Length} long"));
                 end = run.Column + run.Cells;
             }

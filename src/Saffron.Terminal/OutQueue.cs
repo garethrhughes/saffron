@@ -47,11 +47,17 @@ internal sealed class OutQueue
         }
     }
 
-    public void Give(string text, int pasteCharacters = 0)
+    /// <summary>The group of the only program the piece in <see cref="Next"/> is for; null when it is for whichever has the terminal.</summary>
+    public int? NextIsFor => Next.IsEmpty ? null : _writing?.OnlyFor;
+
+    /// <summary>Lets go of what is left of the piece in <see cref="Next"/>.</summary>
+    public void Skip() => Wrote(Next.Length);
+
+    public void Give(string text, int pasteCharacters = 0, int? onlyFor = null)
     {
         if (text.Length > 0)
         {
-            Piece piece = new(Encoding.UTF8.GetBytes(text), pasteCharacters, IsAnswer: false);
+            Piece piece = new(Encoding.UTF8.GetBytes(text), pasteCharacters, IsAnswer: false, onlyFor);
             _given.Enqueue(piece);
             _givenBytes += piece.Bytes.Length;
             PasteCharacters += pasteCharacters;
@@ -98,5 +104,5 @@ internal sealed class OutQueue
         PasteCharacters = 0;
     }
 
-    private sealed record Piece(byte[] Bytes, int PasteCharacters, bool IsAnswer);
+    private sealed record Piece(byte[] Bytes, int PasteCharacters, bool IsAnswer, int? OnlyFor = null);
 }
