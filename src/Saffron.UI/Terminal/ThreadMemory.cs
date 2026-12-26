@@ -31,6 +31,12 @@ public sealed class ThreadMemory
     /// <summary>The tab the user chose to look at; a new command doesn't take the view from it.</summary>
     public long? Chosen { get; set; }
 
+    /// <summary>The commands that can be put on the prompt of the user's shell again (feature 0045, AC-15), as their rows said.</summary>
+    public HashSet<long> RunnableAgain { get; } = [];
+
+    /// <summary>Where the thread's shells are in the drawer.</summary>
+    public ShellPlaces Shells { get; } = new();
+
     /// <summary>
     /// What is attached to the unsent message. It says when it changes: a message can be taken after the user left its thread and came back, and the
     /// composer they came back to has the same list.

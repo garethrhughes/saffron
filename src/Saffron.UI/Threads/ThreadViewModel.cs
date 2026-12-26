@@ -50,6 +50,12 @@ public sealed record ThreadServices(
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
 
+    /// <summary>The user's own shells (feature 0045); null, or not supported: nothing offers one.</summary>
+    public Saffron.Contracts.Shells.IUserShells? Shells { get; init; }
+
+    /// <summary>What the shells show, and what is typed in them.</summary>
+    public Saffron.Contracts.Shells.IShellScreens? ShellScreens { get; init; }
+
     /// <summary>Where the drawer's height is kept (feature 0044, AC-2); null: it holds while Saffron runs.</summary>
     public IWindowSizes? WindowSizes { get; init; }
 }
@@ -81,6 +87,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "G");
 
     /// <summary>
+    /// The way into the user's shell from anywhere in the window (feature 0045, AC-10), and, in the shell, back to the composer. Ctrl on every system, as in other editors.
+    /// </summary>
+    public static readonly KeyChord ShellChord = new(KeyModifiers.Primary, "`");
+
+    /// <summary>
     /// Opens and closes the terminal drawer from anywhere in the window while a thread is shown (feature 0044, AC-1): Ctrl+Shift+T on Linux and
     /// Windows, ⌘T on macOS.
     /// </summary>
@@ -103,6 +114,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private IDisposable? _eventsKey;
     private IDisposable? _stagesKey;
     private IDisposable? _terminalKey;
+    private IDisposable? _shellKey;
+    private readonly ThreadMemory _memory;
+    private bool _saysShellChanges;
     private readonly RelayCommand _terminalFromMenu;
     private IDisposable? _stagesEscape;
     private Subscription? _stagesSubscription;
@@ -153,11 +167,13 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
+        _memory = memory;
         Terminal.PropertyChanged += OnTerminalChanged;
+        Terminal.Shells.PropertyChanged += OnShellsChanged;
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), OpenAttachment = _files.OpenUnsent, DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
 
         Composer.HoldAttachments(memory.Attachments);
 
@@ -410,6 +426,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _subscription ??= Subscription.Start(token => _services.Threads.ObserveAsync(Id, PageSize, token), _services.Ui, Apply);
         _stagesSubscription ??= Subscription.Start(token => _services.Stages.ObserveStagesAsync(Id, token), _services.Ui, ApplyStages);
+        Terminal.Shells.Activate();
         if (_isShown)
         {
             return;
@@ -429,6 +446,22 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _terminalKey = _services.Keyboard.Register(TerminalChord, () =>
         {
             ToggleTerminal();
+            return true;
+        });
+        _shellKey = _services.Keyboard.Register(ShellChord, () =>
+        {
+            if (!Terminal.Shells.IsSupported)
+            {
+                return false;
+            }
+
+            // Held since it brought the user out of the shell: it doesn't take them back.
+            if (!_services.Keyboard.IsRepeat)
+            {
+                LeaveStagesForTerminal();
+                Terminal.EnterShell();
+            }
+
             return true;
         });
         _stagesKey = _services.Keyboard.Register(StagesChord, () =>
@@ -551,7 +584,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
                     ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time)
-                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Keyboard, _services.Time) : null);
+                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Keyboard, _services.Time, Terminal.Shells.IsSupported ? TakeOver : null) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
@@ -646,7 +679,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case RoundsCardChanged changed:
                     if (changed.Card is not null || _question is RoundsCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _services.Time));
+                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _services.Time, Terminal.Shells.IsSupported ? TakeOver : null));
                     }
 
                     break;
@@ -1095,9 +1128,27 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             Changes.Close();
         }
 
+        SayShellChanges();
         if (IsEventsOpen)
         {
             EventLog.Activate();
+        }
+    }
+
+    // AC-21 of feature 0045: once for the thread, from when the list first shows after a shell was opened until it goes.
+    private void SayShellChanges()
+    {
+        bool says = _saysShellChanges ? ShowsChangesList : ShowsChangesList && Terminal.Shells.EverOpened && !_memory.Shells.ChangesNoted;
+        _saysShellChanges = says;
+        _memory.Shells.ChangesNoted |= says;
+        Changes.SayShellChanges(says);
+    }
+
+    private void OnShellsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ShellsViewModel.EverOpened))
+        {
+            SayShellChanges();
         }
     }
 
@@ -1171,14 +1222,25 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     // "open in terminal" on a command's row, or on one of a step's in Stages.
-    private void OpenInTerminal(long seq, CommandRun run)
+    private void OpenInTerminal(long seq, CommandRun run, bool canRunAgain)
+    {
+        LeaveStagesForTerminal();
+        Terminal.Open(seq, run, canRunAgain);
+    }
+
+    private void LeaveStagesForTerminal()
     {
         if (IsStagesOpen)
         {
             ShowConversation();
         }
+    }
 
-        Terminal.Open(seq, run);
+    // "Take over in the terminal" on the rounds card (feature 0045, AC-17): the drawer opens with a shell, and the card waits as it is.
+    private void TakeOver()
+    {
+        LeaveStagesForTerminal();
+        Terminal.TakeOver();
     }
 
     private bool Attach(MessageAttachment attachment)
@@ -1293,8 +1355,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _stagesKey = null;
         _terminalKey?.Dispose();
         _terminalKey = null;
+        _shellKey?.Dispose();
+        _shellKey = null;
         Terminal.Leave();
+        Terminal.Dispose();
         Terminal.PropertyChanged -= OnTerminalChanged;
+        Terminal.Shells.PropertyChanged -= OnShellsChanged;
         Terminal.WaitingAsked -= RevealCard;
         _stagesEscape?.Dispose();
         _stagesEscape = null;
@@ -1608,7 +1674,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     private IReadOnlyList<SentAttachmentChip> ChipsOf(UserMessageItem message) =>
-        [.. message.Attachments.Select((attachment, index) => new SentAttachmentChip(attachment, index, (at, sent) => _files.OpenAttachment(message.Seq, at, sent.Command)))];
+        [.. message.Attachments.Select((attachment, index) => new SentAttachmentChip(attachment, index, (at, sent) => _files.OpenAttachment(message.Seq, at, sent)))];
 
     private IEnumerable<TranscriptRow> RowsFor(ThreadItem item)
     {
@@ -1648,7 +1714,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
             case ToolCallItem tool:
-                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain, OpenInTerminal);
+                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain, (seq, run) => OpenInTerminal(seq, run, tool.CanRunAgain));
                 break;
             case AgentMessageItem agent:
                 if (agent.Model is { } model)

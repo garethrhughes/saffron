@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Shells;
+using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 
 namespace Saffron.UI.Terminal;
@@ -76,6 +77,21 @@ public sealed class ShellTerminal : View
     /// <summary>The user is typing here.</summary>
     public bool HasKeys => _hasKeys;
 
+    /// <summary>The view the user is typing in, wherever it is in the window; null when no shell has the keys.</summary>
+    public static ShellTerminal? Typing { get; private set; }
+
+    /// <summary>The stop beside it that gets the keys when Saffron has to take them from it: one that does nothing with what is typed on. Set by its page.</summary>
+    public View? Aside { get; init; }
+
+    /// <summary>Takes the keys from the shell at once, before anything more can be typed in it: for a question the user asked for, and before the view shows something else.</summary>
+    public void GiveKeysAway()
+    {
+        if (_hasKeys && Aside is { } aside)
+        {
+            KeyboardStop.Focus(aside);
+        }
+    }
+
     /// <summary>Ctrl+` (AC-10): the keys go to the composer.</summary>
     public event Action? LeaveRequested;
 
@@ -123,7 +139,8 @@ public sealed class ShellTerminal : View
         _surface = surface;
         if (surface is null)
         {
-            (_hasKeys, _isRead) = (false, false);
+            _isRead = false;
+            SetHolder(false);
         }
 
         ShowShell();
@@ -141,10 +158,16 @@ public sealed class ShellTerminal : View
     {
         if (_hasKeys != here)
         {
-            _hasKeys = here;
+            SetHolder(here);
             Session?.SetFocus(here);
             KeysChanged?.Invoke();
         }
+    }
+
+    private void SetHolder(bool here)
+    {
+        _hasKeys = here;
+        Typing = here ? this : ReferenceEquals(Typing, this) ? null : Typing;
     }
 
     public void Pressed(ShellKey key) => Session?.Press(key);

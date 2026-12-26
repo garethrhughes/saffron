@@ -113,6 +113,8 @@ public sealed class Harness : IDisposable
             Clipboard = new CopiedText(Copied),
             LinkOpener = Links,
             WindowSizes = World.WindowSizes,
+            Shells = World.Shells,
+            ShellScreens = World.Shells,
         };
     }
 

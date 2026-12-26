@@ -112,6 +112,8 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSignIn>(world.SignIn);
+        services.AddSingleton<Saffron.Contracts.Shells.IUserShells>(world.Shells);
+        services.AddSingleton<Saffron.Contracts.Shells.IShellScreens>(world.Shells);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
@@ -188,6 +190,8 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Registries);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Shells);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ShellScreens);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);

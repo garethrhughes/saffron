@@ -1,0 +1,753 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Terminal;
+
+/// <summary>One of the drawer's two places. Without Split only the active one is seen.</summary>
+public enum DrawerPane
+{
+    /// <summary>A shell's.</summary>
+    Left,
+
+    /// <summary>The commands', or in Split another shell's.</summary>
+    Right,
+}
+
+/// <summary>What a window keeps of where a thread's shells are in the drawer. The shells themselves are the engine's. UI thread only.</summary>
+public sealed class ShellPlaces
+{
+    internal ShellId? Left { get; set; }
+
+    /// <summary>Null: the commands.</summary>
+    internal ShellId? Right { get; set; }
+
+    internal bool IsSplit { get; set; }
+
+    internal DrawerPane Active { get; set; } = DrawerPane.Right;
+
+    /// <summary>The shell last seen in the open drawer.</summary>
+    internal ShellId? LastSeen { get; set; }
+
+    /// <summary>The Changes panel has said that the user's own changes show there too (AC-21).</summary>
+    internal bool ChangesNoted { get; set; }
+}
+
+/// <summary>
+/// The user's own shells in a thread's drawer (feature 0045, stream C): their tabs, which of them is in view, and the questions before one opens, gets a text or closes. A shell starts only
+/// from what the user presses (AC-1), and nothing here gives one the keys but what they pressed for (AC-10a). No folder, program's name, command or pasted text is ever in a log or an exception.
+/// </summary>
+public sealed partial class ShellsViewModel : ObservableObject, IDisposable
+{
+    private static readonly ShellSize UsualSize = new(80, 24);
+
+    private readonly ThreadServices _services;
+    private readonly IUserShells? _shells;
+    private readonly ThreadId _thread;
+    private readonly ShellPlaces _places;
+    private readonly CancellationToken _stopped;
+    private Subscription? _tabs;
+
+    // A shell the user asked for whose tab hasn't come yet, and where the keys were as they pressed.
+    private (ShellId Shell, object? KeysWere)? _due;
+
+    // One question or start at a time: a second press while the first is under way is no second shell.
+    private bool _isAsking;
+    private IDisposable? _menuEscape;
+    private bool _isSeen;
+    private bool _hasCommands;
+
+    // Which tabs there are comes from two streams; until both have said, where the user was is left as it is.
+    private bool _isLoaded;
+    private bool _commandsAreKnown;
+
+    public ShellsViewModel(ThreadServices services, ThreadId thread, ShellPlaces places, CancellationToken stopped)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _services = services;
+        _shells = services.Shells is { IsSupported: true } shells ? shells : null;
+        _thread = thread;
+        _places = places;
+        _stopped = stopped;
+        CloseGuard = new CardPointerGuard(services.Time, services.Keyboard);
+        CloseGuard.Arm(0);
+    }
+
+    /// <summary>The thread is shown: its shells' tabs are followed from now on.</summary>
+    public void Activate()
+    {
+        if (_shells is { } shells)
+        {
+            _tabs ??= Subscription.Start(token => shells.ObserveAsync(_thread, token), _services.Ui, Take);
+        }
+    }
+
+    /// <summary>What the panes show changed, or which of them is active.</summary>
+    public event Action? Arranged;
+
+    /// <summary>The user pressed for a shell, which is in view now: it gets the keys.</summary>
+    public event Action? KeysAsked;
+
+    /// <summary>Where shells aren't supported, nothing offers one (AC-1).</summary>
+    public bool IsSupported => _shells is not null;
+
+    /// <summary>The thread's tabs have come, though there may be none.</summary>
+    internal bool HasArrived => _isLoaded;
+
+    public IShellScreens? Screens => IsSupported ? _services.ShellScreens : null;
+
+    public ObservableCollection<ShellTabItem> Tabs { get; } = [];
+
+    /// <summary>A tab's × that came under the pointer because the tabs moved takes no press at once.</summary>
+    public CardPointerGuard CloseGuard { get; }
+
+    /// <summary>The size a new shell starts at: the view's room.</summary>
+    public ShellSize Room { get; set; } = UsualSize;
+
+    /// <summary>Where the keys are now, for the view to say: the shell or the message they are typed in, or null. What the user waited for doesn't take them from where they went on typing.</summary>
+    public Func<object?>? KeysAreIn { get; set; }
+
+    /// <summary>What Saffron has to say of the shells, over the terminals; empty for nothing. Never a question, and it takes no keys.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNotice))]
+    public partial string Notice { get; private set; } = string.Empty;
+
+    public bool HasNotice => Notice.Length > 0;
+
+    /// <summary>The command that couldn't be put on a prompt, for Copy.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersCopy))]
+    private partial string? Uncopied { get; set; }
+
+    public bool OffersCopy => Uncopied is not null;
+
+    /// <summary>A shell was opened in the thread since Saffron started.</summary>
+    [ObservableProperty]
+    public partial bool EverOpened { get; private set; }
+
+    /// <summary>The shell in the left place; null without one in view.</summary>
+    public ShellTabItem? Left => IsSplitShown || _places.Active == DrawerPane.Left ? Find(_places.Left) : null;
+
+    /// <summary>The second shell of a Split; null without one in view.</summary>
+    public ShellTabItem? Right => IsSplitShown ? Find(_places.Right) : null;
+
+    /// <summary>The commands are in view, or what the drawer says when it has nothing.</summary>
+    public bool ShowsCommands => IsSplitShown ? _places.Right is null : _places.Active == DrawerPane.Right;
+
+    public DrawerPane Active => _places.Active;
+
+    /// <summary>The window has room for two (AC-20): not while the right panel lies over the thread.</summary>
+    public bool FitsSplit { get; private set; } = true;
+
+    /// <summary>Two tabs are side by side.</summary>
+    public bool IsSplitShown => _places.IsSplit && FitsSplit;
+
+    /// <summary>Split is offered: there is a shell, and another tab to be beside it.</summary>
+    public bool OffersSplit => FitsSplit && Tabs.Count > 0 && Tabs.Count + (_hasCommands ? 1 : 0) > 1;
+
+    public string SplitText => IsSplitShown ? ShellSentences.Unsplit : ShellSentences.Split;
+
+    /// <summary>What a shell's menu offers.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<PopupMenuItem> Menu { get; private set; } = [];
+
+    [ObservableProperty]
+    public partial bool IsMenuOpen { get; private set; }
+
+    /// <summary>The menu goes without a choice, by Escape or a press beside it: what had the keyboard in it is about to go.</summary>
+    public event Action? MenuCloses;
+
+    /// <summary>The last thing asked of the engine, for tests to await.</summary>
+    internal Task Asked { get; private set; } = Task.CompletedTask;
+
+    public void Dispose()
+    {
+        HideMenu();
+        _tabs?.Dispose();
+    }
+
+    /// <summary>A shell's menu (AC-13): Copy with a selection, Paste and Select all.</summary>
+    public void OpenMenu(Action? copy, Action? paste, Action selectAll)
+    {
+        ArgumentNullException.ThrowIfNull(selectAll);
+        Menu =
+        [
+            .. copy is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Copy, copy)],
+            .. paste is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Paste, paste)],
+            Item(ShellSentences.SelectAll, selectAll),
+        ];
+        IsMenuOpen = true;
+        _menuEscape ??= _services.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () =>
+        {
+            CloseMenu();
+            return true;
+        });
+
+        PopupMenuItem Item(string text, Action act) => new(text, new RelayCommand(() =>
+        {
+            // First: it says where the keyboard goes before the row that has it is gone.
+            act();
+            HideMenu();
+        }));
+    }
+
+    [RelayCommand]
+    public void CloseMenu()
+    {
+        if (IsMenuOpen)
+        {
+            MenuCloses?.Invoke();
+            HideMenu();
+        }
+    }
+
+    private void HideMenu()
+    {
+        IsMenuOpen = false;
+        _menuEscape?.Dispose();
+        _menuEscape = null;
+    }
+
+    /// <summary>The drawer shows, or no longer does.</summary>
+    internal void SetSeen(bool seen)
+    {
+        _isSeen = seen;
+        NoteSeen();
+    }
+
+    /// <summary>The drawer has commands' tabs, or none.</summary>
+    /// <param name="known">The thread's items are loaded, so this is all of them.</param>
+    internal void SetCommands(bool has, bool known)
+    {
+        if (_hasCommands != has || (known && !_commandsAreKnown))
+        {
+            (_hasCommands, _commandsAreKnown) = (has, _commandsAreKnown || known);
+            Arrange();
+        }
+    }
+
+    public void SetFitsSplit(bool fits)
+    {
+        if (FitsSplit != fits)
+        {
+            FitsSplit = fits;
+            Arrange();
+        }
+    }
+
+    /// <summary>"+", or "Open a shell".</summary>
+    [RelayCommand]
+    public void Open()
+    {
+        if (_shells is { } shells)
+        {
+            object? keysWere = KeysAreIn?.Invoke();
+            Ask(() => OpenAsync(shells, keysWere));
+        }
+    }
+
+    /// <summary>"Take over in the terminal" (AC-17): the shell seen last, or a new one.</summary>
+    public void TakeOver()
+    {
+        if (LastRunning() is { } shell)
+        {
+            Show(shell.Id);
+            KeysAsked?.Invoke();
+        }
+        else
+        {
+            Open();
+        }
+    }
+
+    /// <summary>Ctrl+` from elsewhere (AC-10): the shell in view, else the one seen last. False when the thread has none.</summary>
+    public bool Enter()
+    {
+        if ((_places.Active == DrawerPane.Right ? Right ?? Left : Left ?? Right) is { } seen)
+        {
+            Activate(seen.Id);
+        }
+        else if ((Find(_places.LastSeen) ?? Tabs.LastOrDefault()) is { } last)
+        {
+            Show(last.Id);
+        }
+        else
+        {
+            return false;
+        }
+
+        KeysAsked?.Invoke();
+        return true;
+    }
+
+    /// <summary>The user pressed its tab.</summary>
+    public void Select(ShellTabItem tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        Show(tab.Id);
+        KeysAsked?.Invoke();
+    }
+
+    /// <summary>The strip's keys brought it into view: the keys stay on the strip.</summary>
+    internal void Look(ShellTabItem tab) => Show(tab.Id);
+
+    /// <summary>The user pressed a command's tab: the commands are in view.</summary>
+    internal void ShowCommands()
+    {
+        _places.Right = null;
+        _places.Active = DrawerPane.Right;
+        Arrange();
+    }
+
+    /// <summary>The user went into this place: it is the one a tab goes to.</summary>
+    public void Activate(DrawerPane pane)
+    {
+        if (_places.Active != pane && IsSplitShown)
+        {
+            _places.Active = pane;
+            Arrange();
+        }
+    }
+
+    private void Activate(ShellId shell) => Activate(_places.Left == shell ? DrawerPane.Left : DrawerPane.Right);
+
+    /// <summary>Split, and undone again: the place that is active stays.</summary>
+    [RelayCommand]
+    public void Split()
+    {
+        if (IsSplitShown)
+        {
+            Unsplit();
+        }
+        else if (OffersSplit)
+        {
+            if (_places.Active == DrawerPane.Left)
+            {
+                _places.Right = _hasCommands ? null : Tabs.Last(tab => tab.Id != _places.Left).Id;
+            }
+            else
+            {
+                _places.Left = (Find(_places.LastSeen) ?? Tabs[^1]).Id;
+            }
+
+            _places.IsSplit = true;
+        }
+
+        Arrange();
+    }
+
+    private void Unsplit()
+    {
+        _places.IsSplit = false;
+        if (_places is { Active: DrawerPane.Right, Right: { } right })
+        {
+            (_places.Left, _places.Right, _places.Active) = (right, null, DrawerPane.Left);
+        }
+    }
+
+    /// <summary>A tab's ×, or Delete on the strip (AC-5). Something else than the shell that runs in it is asked about first.</summary>
+    public void Close(ShellTabItem tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (_shells is not { } shells || tab.IsClosing || _services.Keyboard.IsRepeat)
+        {
+            return;
+        }
+
+        tab.IsClosing = true;
+        Say(string.Empty);
+        Run(async () =>
+        {
+            try
+            {
+                // Not the page's to cancel: what the user asked to end is ended, and what couldn't be is said, though they went to another thread.
+                ShellCloseResult result = await shells.CloseAsync(tab.Id, endPrograms: false, CancellationToken.None).ConfigureAwait(false);
+                if (result is ShellCloseAsks asks)
+                {
+                    if (await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.Close(tab.Label, asks.Programs)).ConfigureAwait(false) != ShellDialogs.Yes)
+                    {
+                        return;
+                    }
+
+                    result = await shells.CloseAsync(tab.Id, endPrograms: true, CancellationToken.None).ConfigureAwait(false);
+                }
+
+                if (result is ShellClosed { StillRunning: { Any: true } left })
+                {
+                    Tell(ShellSentences.StillRunning(left));
+                }
+            }
+            finally
+            {
+                _services.Ui.Post(() => tab.IsClosing = false);
+            }
+        });
+    }
+
+    /// <summary>"Run again in my shell" (AC-15, AC-16). Each question is answered once; nothing is on a prompt until the engine says so, and nothing is ever run.</summary>
+    internal void RunAgain(long call)
+    {
+        if (_shells is not { } shells)
+        {
+            return;
+        }
+
+        object? keysWere = KeysAreIn?.Invoke();
+        Ask(() => RunAgainAsync(shells, new RunAgainRequest(_thread, call, InView(), Room), keysWere));
+    }
+
+    /// <summary>The shell in view, in Split the one with the keys; with the commands in view, the one seen last.</summary>
+    private ShellId? InView() => (Active == DrawerPane.Right ? Right ?? Left : Left ?? Right)?.Id ?? Find(_places.LastSeen)?.Id;
+
+    private async Task RunAgainAsync(IUserShells shells, RunAgainRequest request, object? keysWere)
+    {
+        while (true)
+        {
+            switch (await shells.RunAgainAsync(request, _stopped).ConfigureAwait(false))
+            {
+                case RunAgainPlaced placed:
+                    Post(() => ShowAsked(placed.Shell, keysWere));
+                    return;
+
+                case RunAgainAsksText asks:
+                    string name = await OnUiAsync(() => NameOf(asks.Shell)).ConfigureAwait(false);
+                    if (await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.RunAgain(name, asks)).ConfigureAwait(false) != ShellDialogs.Yes)
+                    {
+                        return;
+                    }
+
+                    // The question names its shell: it goes there, or the engine says why not.
+                    request = request with { Shown = asks.Shell, Text = asks.Id, Folder = null };
+                    break;
+
+                case RunAgainAsksFolder asks:
+                    if (await AskFolderAsync(asks.Question with { OffersHome = false }).ConfigureAwait(false) is not { } answer)
+                    {
+                        return;
+                    }
+
+                    request = request with { Folder = answer };
+                    break;
+
+                case RunAgainRefused refused:
+                    Post(() =>
+                    {
+                        Say(ShellSentences.Refused(refused), refused.Copy);
+                        if (refused.Opened is { } opened)
+                        {
+                            ShowAsked(opened, keysWere, givesKeys: false);
+                        }
+                    });
+                    return;
+            }
+        }
+    }
+
+    /// <summary>The refused command, on the clipboard.</summary>
+    [RelayCommand]
+    public void CopyRefused()
+    {
+        if (Uncopied is { } text && _services.Clipboard is { } clipboard)
+        {
+            clipboard.SetText(text);
+            Say(string.Empty);
+        }
+    }
+
+    [RelayCommand]
+    public void DismissNotice() => Say(string.Empty);
+
+    /// <summary>A paste a program would run (AC-14): the text is shown and the shell named. <paramref name="yes"/> runs on the UI thread, once, for the user's yes alone.</summary>
+    public void AskPaste(ShellId shell, ShellPasteAsks asks, bool droppedTyping, Action yes)
+    {
+        ArgumentNullException.ThrowIfNull(asks);
+        ArgumentNullException.ThrowIfNull(yes);
+        if (_services.Dialogs.Current is not null)
+        {
+            Say(ShellSentences.PasteOverQuestion);
+            return;
+        }
+
+        // Shown before this returns: the next key the user presses is the question's.
+        Task<int> answer = _services.Dialogs.ShowAsync(ShellDialogs.Paste(NameOf(shell), asks, droppedTyping));
+        Asked = WaitAsync();
+
+        async Task WaitAsync()
+        {
+            if (await answer.ConfigureAwait(false) == ShellDialogs.Yes)
+            {
+                Post(yes);
+            }
+        }
+    }
+
+    /// <summary>Nothing was pasted, and why; null when the program that has the clipboard didn't answer.</summary>
+    public void PasteRefused(ShellPasteRefusal? reason, bool droppedTyping)
+    {
+        string why = reason is { } known ? ShellSentences.Refused(known) : ShellSentences.ClipboardSilent;
+        Say(!droppedTyping ? why : why.Length == 0 ? ShellSentences.TypingDropped : $"{why} {ShellSentences.TypingDropped}");
+    }
+
+    /// <summary>The selection was no longer what the user saw.</summary>
+    internal void SelectionGone() => Say(ShellSentences.SelectionGone);
+
+    private async Task OpenAsync(IUserShells shells, object? keysWere)
+    {
+        ShellFolderAnswer? answer = null;
+        while (true)
+        {
+            switch (await shells.OpenAsync(new ShellOpenRequest(_thread, Room, answer), _stopped).ConfigureAwait(false))
+            {
+                case ShellOpened opened:
+                    Post(() => ShowAsked(opened.Shell, keysWere));
+                    return;
+
+                case ShellFolderAsks asks:
+                    answer = await AskFolderAsync(asks.Question).ConfigureAwait(false);
+                    if (answer is null)
+                    {
+                        return;
+                    }
+
+                    break;
+
+                case ShellRefused refused:
+                    Post(() => Say(ShellSentences.Refused(refused.Reason)));
+                    return;
+            }
+        }
+    }
+
+    // Asked again whenever the engine asks again: an answer is for one question, and isn't kept.
+    private async Task<ShellFolderAnswer?> AskFolderAsync(ShellFolderQuestion question)
+    {
+        int button = await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.Folder(question)).ConfigureAwait(false);
+        return ShellDialogs.FolderChoice(question, button) is { } choice ? new ShellFolderAnswer(question.Id, choice) : null;
+    }
+
+    private void Ask(Func<Task> ask)
+    {
+        if (_isAsking)
+        {
+            return;
+        }
+
+        _isAsking = true;
+        Say(string.Empty);
+        Run(async () =>
+        {
+            try
+            {
+                await ask().ConfigureAwait(false);
+            }
+            finally
+            {
+                Post(() => _isAsking = false);
+            }
+        });
+    }
+
+    private void Run(Func<Task> act) => Asked = Task.Run(async () =>
+    {
+        try
+        {
+            await act().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (_stopped.IsCancellationRequested)
+        {
+            // The page is gone.
+        }
+#pragma warning disable CA1031 // Whatever the engine throws, the window outlives it. What is said names nothing of the shell's.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            Post(() => Say(ShellSentences.Failed));
+        }
+    });
+
+    // What still runs is always said: over the terminals, or in a dialog once the page is gone.
+    private void Tell(string sentence) => _services.Ui.Post(() =>
+    {
+        if (_stopped.IsCancellationRequested)
+        {
+            _ = _services.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence));
+        }
+        else
+        {
+            Say(sentence);
+        }
+    });
+
+    private void Post(Action action) => _services.Ui.Post(() =>
+    {
+        if (!_stopped.IsCancellationRequested)
+        {
+            action();
+        }
+    });
+
+    private Task<T> OnUiAsync<T>(Func<T> read)
+    {
+        TaskCompletionSource<T> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() => done.TrySetResult(read()));
+        return done.Task;
+    }
+
+    private void Say(string notice, string? copy = null)
+    {
+        Uncopied = copy;
+        Notice = notice;
+    }
+
+    private string NameOf(ShellId shell) => Find(shell)?.Label ?? ShellSentences.YourShell;
+
+    private ShellTabItem? Find(ShellId? shell) => shell is { } id ? Tabs.FirstOrDefault(tab => tab.Id == id) : null;
+
+    private ShellTabItem? LastRunning() =>
+        Find(InView()) is { Tab.IsRunning: true } seen ? seen : Tabs.LastOrDefault(tab => tab.Tab.IsRunning);
+
+    // What the user pressed for has come. It is shown whatever they looked at meanwhile; it gets the keys unless they went on typing somewhere else.
+    private void ShowAsked(ShellId shell, object? keysWere, bool givesKeys = true)
+    {
+        if (Find(shell) is null)
+        {
+            _due = givesKeys ? (shell, keysWere) : null;
+            return;
+        }
+
+        _due = null;
+        object? now = KeysAreIn?.Invoke();
+        Show(shell);
+        if (givesKeys && (now is null || Equals(now, keysWere) || Equals(now, shell)))
+        {
+            KeysAsked?.Invoke();
+        }
+    }
+
+    private void Show(ShellId shell)
+    {
+        if (IsSplitShown && (_places.Left == shell || _places.Right == shell))
+        {
+            _places.Active = _places.Left == shell ? DrawerPane.Left : DrawerPane.Right;
+        }
+        else if (IsSplitShown && _places.Active == DrawerPane.Right)
+        {
+            _places.Right = shell;
+        }
+        else
+        {
+            (_places.Left, _places.Active) = (shell, DrawerPane.Left);
+        }
+
+        Arrange();
+    }
+
+    private void Take(ShellTabs tabs)
+    {
+        bool moved = !_isLoaded;
+        _isLoaded = true;
+        for (int index = Tabs.Count - 1; index >= 0; index--)
+        {
+            if (!tabs.Shells.Any(tab => tab.Id == Tabs[index].Id))
+            {
+                Leave(Tabs[index], index);
+                Tabs.RemoveAt(index);
+                moved = true;
+            }
+        }
+
+        foreach (ShellTab tab in tabs.Shells)
+        {
+            if (Find(tab.Id) is { } known)
+            {
+                known.Tab = tab;
+            }
+            else
+            {
+                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close));
+                moved = true;
+            }
+        }
+
+        EverOpened = tabs.EverOpened;
+        if (moved)
+        {
+            CloseGuard.Restart();
+            Arrange();
+        }
+
+        if (_due is { } due)
+        {
+            ShowAsked(due.Shell, due.KeysWere);
+        }
+    }
+
+    // A tab in view goes: in Split the other one stays, alone; else the one beside it is shown.
+    private void Leave(ShellTabItem gone, int at)
+    {
+        if (_places.LastSeen == gone.Id)
+        {
+            _places.LastSeen = null;
+        }
+
+        if (_places.IsSplit && (_places.Left == gone.Id || _places.Right == gone.Id))
+        {
+            _places.Active = _places.Left == gone.Id ? DrawerPane.Right : DrawerPane.Left;
+            Unsplit();
+        }
+
+        if (_places.Left == gone.Id)
+        {
+            _places.Left = (at + 1 < Tabs.Count ? Tabs[at + 1] : at > 0 ? Tabs[at - 1] : null)?.Id;
+        }
+    }
+
+    // Puts right what the tabs that are left can't show, once both kinds are known, and says what is in view.
+    private void Arrange()
+    {
+        if (_isLoaded && _commandsAreKnown)
+        {
+            _places.Left = Find(_places.Left)?.Id;
+            _places.Right = Find(_places.Right)?.Id;
+            if (_places.IsSplit && (_places.Left is null || (_places.Right is null && !_hasCommands)))
+            {
+                Unsplit();
+            }
+
+            if (_places is { Active: DrawerPane.Left, Left: null })
+            {
+                _places.Active = DrawerPane.Right;
+            }
+
+            if (_places.Active == DrawerPane.Right && _places.Right is null && !_hasCommands && Tabs.Count > 0)
+            {
+                (_places.Left, _places.Active) = ((Find(_places.LastSeen) ?? Tabs[^1]).Id, DrawerPane.Left);
+            }
+        }
+
+        foreach (ShellTabItem tab in Tabs)
+        {
+            tab.IsSelected = ReferenceEquals(tab, Left) || ReferenceEquals(tab, Right);
+        }
+
+        NoteSeen();
+        OnPropertyChanged(nameof(OffersSplit));
+        OnPropertyChanged(nameof(IsSplitShown));
+        OnPropertyChanged(nameof(SplitText));
+        Arranged?.Invoke();
+    }
+
+    private void NoteSeen()
+    {
+        if (_isSeen && ((Active == DrawerPane.Right ? Right ?? Left : Left ?? Right)?.Id is { } seen))
+        {
+            _places.LastSeen = seen;
+        }
+    }
+}

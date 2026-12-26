@@ -15,6 +15,51 @@ public static class ShellSentences
 
     public const string OpenShell = "Open a shell";
 
+    /// <summary>The frame's, at the bar's right.</summary>
+    public const string TypeHere = "you type here";
+
+    /// <summary>"+", for a screen reader and its tooltip (the frame's).</summary>
+    public const string NewShell = "New shell";
+
+    /// <summary>The frame's; the button beside the drawer's Maximise.</summary>
+    public const string Split = "Split";
+
+    public const string Unsplit = "One tab";
+
+    /// <summary>The frame's, on a command's bar.</summary>
+    public const string RunAgain = "Run again in my shell";
+
+    /// <summary>The frame's (WsRounds), on the rounds card.</summary>
+    public const string TakeOver = "Take over in the terminal";
+
+    /// <summary>In a drawer with no tab (AC-1).</summary>
+    public const string Empty = "Commands that agents run in this thread show here. You can open a shell of your own too.";
+
+    public const string Copy = "Copy";
+
+    public const string SelectAll = "Select all";
+
+    public const string Dismiss = "Dismiss";
+
+    /// <summary>The composer's chip and a sent message's (AC-18).</summary>
+    public const string FromYourShell = "from your shell";
+
+    /// <summary>Over the text of lines from the user's shell.</summary>
+    public const string AttachmentTitle = "From your shell";
+
+    /// <summary>After a paste that was asked about or refused, when the user went on typing.</summary>
+    public const string TypingDropped = "What you typed after it wasn't sent.";
+
+    public const string ClipboardSilent = "The program that has the clipboard didn't answer, so nothing was pasted.";
+
+    public const string PasteOverQuestion = "Another question is open. Answer it first, then paste again.";
+
+    public const string SelectionGone = "What you selected has changed. Select it again.";
+
+    public static string SelectedIn(string shell) => $"Selected in {shell}";
+
+    public const string Failed = "That didn't work. Try again.";
+
     /// <summary>AC-21, in the bar.</summary>
     public const string AgentWorking = "An agent is working in this folder";
 
@@ -30,19 +75,34 @@ public static class ShellSentences
     public const string OpenHome = "Open in my home folder";
 
     // AC-14: a paste a program would run.
-    public const string PasteTitle = "Paste this text?";
     public const string PasteText = "It has a line end, which works like Return here: what comes before it runs at once.";
     public const string Paste = "Paste";
 
+    /// <summary>It names the shell.</summary>
+    public static string PasteTitle(string shell) => $"Paste this text into {shell}?";
+
     // AC-16: the command before it goes on the prompt.
-    public const string RunAgainTitle = "Put this on your prompt?";
     public const string RunAgainPut = "Put on my prompt";
 
+    /// <summary>It is put there, and not run.</summary>
+    public const string RunAgainText = "It runs only when you press Return there.";
+
+    public static string RunAgainTitle(string shell) => $"Put this on the prompt of {shell}?";
+
     // AC-5: before programs are ended.
-    public const string CloseTitle = "Close this shell?";
     public const string CloseAnyway = "End and close";
+    public const string StillRunningTitle = "Still running";
+
+    public static string CloseTitle(string shell) => $"Close {shell}?";
+
     public const string QuitTitle = "Quit Saffron?";
     public const string QuitAnyway = "End and quit";
+
+    /// <summary>AC-18a, under a chip of the user's shell.</summary>
+    public static string GoesTo(string provider) => $"This goes to {provider} when you send. Check it for passwords and keys.";
+
+    /// <summary>A chip's words: "3 lines from your shell".</summary>
+    public static string LinesFromShell(int count) => string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "line" : "lines")} {FromYourShell}");
 
     /// <summary>"Shell 1": never named by a program (AC-13a).</summary>
     public static string Tab(int number) => string.Create(CultureInfo.InvariantCulture, $"Shell {number}");

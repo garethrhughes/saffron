@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Threads;
@@ -15,13 +16,19 @@ public enum TerminalFocus
 
     /// <summary>The thread's message.</summary>
     Composer,
+
+    /// <summary>The user's shell in view: only for what they pressed for it (feature 0045, AC-10a).</summary>
+    Shell,
+
+    /// <summary>"Open a shell", in a drawer with nothing in it.</summary>
+    OpenShell,
 }
 
 /// <summary>
 /// The terminal drawer of a thread (feature 0044; frame WsTerminal): a tab for each command that runs, for the newest one, and for each the user kept. It
 /// is fed by the thread's own batches, reads a finished command's output from the record, and asks the engine for nothing else.
 /// </summary>
-public sealed partial class TerminalViewModel : ObservableObject
+public sealed partial class TerminalViewModel : ObservableObject, IDisposable
 {
     private readonly ThreadServices _services;
     private readonly ThreadId _thread;
@@ -37,6 +44,7 @@ public sealed partial class TerminalViewModel : ObservableObject
     private readonly HashSet<long> _waited = [];
     private long? _newest;
     private bool _hadSelection;
+    private bool _isLoaded;
 
     /// <param name="attach">Puts lines on the composer; false when it refused them, which it says itself.</param>
     /// <param name="stopped">Cancelled when the thread's view closes.</param>
@@ -55,6 +63,9 @@ public sealed partial class TerminalViewModel : ObservableObject
         SendGuard.Arm(0);
         TabsGuard = new CardPointerGuard(services.Time, services.Keyboard);
         TabsGuard.Arm(0);
+        Shells = new ShellsViewModel(services, thread, memory.Shells, stopped);
+        Shells.Arranged += OnArranged;
+        Shells.KeysAsked += OnShellKeys;
         IsOpen = memory.IsTerminalOpen;
         IsMaximised = memory.IsTerminalMaximised;
         Refresh();
@@ -69,6 +80,9 @@ public sealed partial class TerminalViewModel : ObservableObject
     public event Action<bool>? WaitingAsked;
 
     public TerminalSize Size { get; }
+
+    /// <summary>The user's own shells, beside the commands (feature 0045).</summary>
+    public ShellsViewModel Shells { get; }
 
     public ObservableCollection<TerminalTab> Tabs { get; } = [];
 
@@ -85,12 +99,21 @@ public sealed partial class TerminalViewModel : ObservableObject
     public string MaximiseText => IsMaximised ? TerminalSentences.Restore : TerminalSentences.Maximise;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTabs), nameof(IsEmpty))]
+    [NotifyPropertyChangedFor(nameof(HasTabs), nameof(HasAnyTab), nameof(IsEmpty), nameof(OffersRunAgain))]
     public partial TerminalTab? Selected { get; private set; }
 
     public bool HasTabs => Selected is not null;
 
     public bool IsEmpty => !HasTabs;
+
+    /// <summary>A command's tab or a shell's.</summary>
+    public bool HasAnyTab => HasTabs || Shells.Tabs.Count > 0;
+
+    /// <summary>What the drawer says when it has nothing: where shells are supported, that there is one to open (feature 0045, AC-1).</summary>
+    public string EmptyText => Shells.IsSupported ? ShellSentences.Empty : TerminalSentences.Empty;
+
+    /// <summary>"Run again in my shell", on the shown command's bar (feature 0045, AC-15).</summary>
+    public bool OffersRunAgain => Shells.IsSupported && Selected is { } tab && _memory.RunnableAgain.Contains(tab.Seq);
 
     /// <summary>The thread needs the user (AC-3); while the drawer is maximised its bar says so, as the card is under it.</summary>
     [ObservableProperty]
@@ -137,6 +160,7 @@ public sealed partial class TerminalViewModel : ObservableObject
         _runs.Clear();
         _waited.Clear();
         _newest = null;
+        _isLoaded = true;
         foreach (ToolCallItem item in items.OfType<ToolCallItem>())
         {
             Note(item);
@@ -161,6 +185,8 @@ public sealed partial class TerminalViewModel : ObservableObject
         {
             Refresh();
         }
+
+        OnPropertyChanged(nameof(OffersRunAgain));
     }
 
     public void ShowLive(ToolOutputChanged output)
@@ -205,15 +231,100 @@ public sealed partial class TerminalViewModel : ObservableObject
         IsMaximised = false;
     }
 
+    /// <summary>"Run again in my shell": nothing runs before the user presses Return there.</summary>
+    [RelayCommand]
+    public void RunAgain()
+    {
+        if (OffersRunAgain && Selected is { } tab && !_services.Keyboard.IsRepeat)
+        {
+            Shells.RunAgain(tab.Seq);
+        }
+    }
+
+    /// <summary>"Take over in the terminal" on the rounds card (feature 0045, AC-17): the drawer opens at a shell. The card waits on.</summary>
+    public void TakeOver()
+    {
+        Open();
+        Shells.TakeOver();
+    }
+
+    /// <summary>Ctrl+` from anywhere but a shell (feature 0045, AC-10): the drawer opens and the user types in the shell they saw last; without one, "Open a shell" has the keyboard.</summary>
+    public void EnterShell()
+    {
+        Open();
+        if (!Shells.Enter())
+        {
+            FocusMoves?.Invoke(HasTabs ? TerminalFocus.Text : TerminalFocus.OpenShell);
+        }
+    }
+
+    /// <summary>Ctrl+` in a shell: the composer, which a maximised drawer lies over.</summary>
+    public void LeaveShell()
+    {
+        // A dialog that opened by itself waits for the user, who comes to it by the same key.
+        if (_services.Dialogs.TakeKeys())
+        {
+            return;
+        }
+
+        IsMaximised = false;
+        FocusMoves?.Invoke(TerminalFocus.Composer);
+    }
+
+    /// <summary>"Send selection to thread" on lines of the user's shell (feature 0045, AC-18): exactly what the engine reads of what they see selected, as a chip; nothing is sent.</summary>
+    public void SendShellSelection(Func<Task<ShellSelectionText?>> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        Task<ShellSelectionText?> reading = read();
+        Read = WaitAsync();
+
+        async Task WaitAsync()
+        {
+            ShellSelectionText? lines;
+            try
+            {
+                lines = await reading.WaitAsync(_stopped).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            _services.Ui.Post(() =>
+            {
+                if (!_stopped.IsCancellationRequested)
+                {
+                    SendShellLines(lines);
+                }
+            });
+        }
+    }
+
+    private void SendShellLines(ShellSelectionText? lines)
+    {
+        if (lines is null)
+        {
+            Shells.SelectionGone();
+            return;
+        }
+
+        IsMaximised = false;
+        _attach(new MessageAttachment(string.Empty, lines.Text) { Source = AttachmentSource.Shell });
+        FocusMoves?.Invoke(TerminalFocus.Composer);
+    }
+
     /// <summary>"open in terminal" on a command's row (AC-7): its tab, which now stays, in the open drawer.</summary>
-    public void Open(long seq, CommandRun run)
+    /// <param name="canRunAgain">As its row says (feature 0045, AC-15a): the drawer knows nothing of a row above what is loaded.</param>
+    public void Open(long seq, CommandRun run, bool canRunAgain = false)
     {
         ArgumentNullException.ThrowIfNull(run);
+        _ = canRunAgain && _memory.RunnableAgain.Add(seq);
         _memory.Closed.Remove(seq);
         _runs[seq] = run;
         Keep(seq);
         _memory.Chosen = seq;
         Refresh();
+        Shells.ShowCommands();
         Open();
         FocusMoves?.Invoke(TerminalFocus.Text);
     }
@@ -235,32 +346,76 @@ public sealed partial class TerminalViewModel : ObservableObject
         Keep(tab.Seq);
         _memory.Chosen = tab.Seq;
         Show(tab);
+        Shells.ShowCommands();
     }
 
-    /// <summary>Left and Right (-1, 1) in the strip, and Home and End.</summary>
+    /// <summary>The words of the tab the strip is at: in Split, the active place's.</summary>
+    public string? ActiveName => ActiveShell?.AccessibleName ?? Selected?.AccessibleName;
+
+    private ShellTabItem? ActiveShell => Shells.Active == DrawerPane.Right ? Shells.Right ?? (Shells.ShowsCommands ? null : Shells.Left) : Shells.Left;
+
+    /// <summary>Left and Right (-1, 1) in the strip, and Home and End: the shells' tabs, then the commands'. A shell comes into view so; it gets no keys.</summary>
     public bool SelectTab(ListKey key)
     {
-        if (Selected is null)
+        if (!HasAnyTab)
         {
             return false;
         }
 
-        int at = Tabs.IndexOf(Selected);
+        int shells = Shells.Tabs.Count, last = shells + Tabs.Count - 1;
+        int at = ActiveShell is { } shell ? Shells.Tabs.IndexOf(shell) : Selected is null ? 0 : shells + Tabs.IndexOf(Selected);
         int to = key switch
         {
             ListKey.LineUp => at - 1,
             ListKey.LineDown => at + 1,
             ListKey.Home => 0,
-            ListKey.End => Tabs.Count - 1,
+            ListKey.End => last,
             _ => at,
         };
-        if (to < 0 || to >= Tabs.Count || to == at)
+        if (to < 0 || to > last || to == at)
         {
             return false;
         }
 
-        Select(Tabs[to]);
+        if (to < shells)
+        {
+            Shells.Look(Shells.Tabs[to]);
+        }
+        else
+        {
+            Select(Tabs[to - shells]);
+        }
+
         return true;
+    }
+
+    /// <summary>Delete on the strip: closes the tab it is at.</summary>
+    public void CloseActive()
+    {
+        if (ActiveShell is { } shell)
+        {
+            Shells.Close(shell);
+        }
+        else if (Selected is { } tab)
+        {
+            CloseTab(tab);
+        }
+    }
+
+    // The commands' tab is marked as shown only while the commands are in view.
+    private void OnArranged()
+    {
+        Selected?.IsSelected = Shells.ShowsCommands;
+        OnPropertyChanged(nameof(HasAnyTab));
+    }
+
+    private void OnShellKeys() => FocusMoves?.Invoke(TerminalFocus.Shell);
+
+    public void Dispose()
+    {
+        Shells.Arranged -= OnArranged;
+        Shells.KeysAsked -= OnShellKeys;
+        Shells.Dispose();
     }
 
     /// <summary>A tab's ×, or Delete: the tab goes, never the command. The one beside it is shown.</summary>
@@ -381,7 +536,11 @@ public sealed partial class TerminalViewModel : ObservableObject
         FocusMoves?.Invoke(TerminalFocus.Composer);
     }
 
-    partial void OnIsOpenChanged(bool value) => _memory.IsTerminalOpen = value;
+    partial void OnIsOpenChanged(bool value)
+    {
+        _memory.IsTerminalOpen = value;
+        Shells.SetSeen(value);
+    }
 
     partial void OnIsMaximisedChanged(bool value)
     {
@@ -405,6 +564,7 @@ public sealed partial class TerminalViewModel : ObservableObject
             return false;
         }
 
+        _ = item.CanRunAgain ? _memory.RunnableAgain.Add(item.Seq) : _memory.RunnableAgain.Remove(item.Seq);
         if (run.State == CommandState.NotStarted)
         {
             _waited.Add(item.Seq);
@@ -527,6 +687,8 @@ public sealed partial class TerminalViewModel : ObservableObject
             ?? (next is not null && Tabs.Contains(next) ? next : null)
             ?? (Tabs.Count > 0 ? Tabs[^1] : null));
         OnPropertyChanged(nameof(ShowsJump));
+        OnPropertyChanged(nameof(OffersRunAgain));
+        Shells.SetCommands(HasTabs, _isLoaded);
         ReadSelected();
     }
 
@@ -548,7 +710,7 @@ public sealed partial class TerminalViewModel : ObservableObject
         Selected = tab;
         if (tab is not null)
         {
-            tab.IsSelected = true;
+            tab.IsSelected = Shells.ShowsCommands;
         }
 
         OnSelection();

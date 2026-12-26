@@ -10,21 +10,19 @@ using Saffron.UI.Infrastructure;
 namespace Saffron.UI.Terminal;
 
 /// <summary>
-/// The terminal drawer's view (feature 0044). Three keyboard stops beside its buttons: the splitter, the tabs, the shown command's text. How high it is, is
-/// the thread view's to say, which knows the window.
+/// The terminal drawer's view (features 0044 and 0045). Its keyboard stops beside its buttons: the splitter, the tabs, the shown command's text, a shell's bar, and
+/// the shell itself, which only the user's press or key goes into. How high it is, is the thread view's to say, which knows the window.
 /// </summary>
 public sealed partial class TerminalDrawer : ContentView
 {
-    // The rows of its grid that "Send selection to thread" can be in.
-    private const int SelectionOwnRow = 5;
-    private const int FootRow = 7;
-
     private readonly TerminalRowTemplate _rows;
     private TerminalViewModel? _terminal;
     private TerminalTab? _shown;
     private double _heldAt;
     private double _heldHeight;
     private bool _waitingByKey;
+    private bool _hadShellSelection;
+    private ShellPane? _menuPane;
 
     public TerminalDrawer()
     {
@@ -34,15 +32,41 @@ public sealed partial class TerminalDrawer : ContentView
         Lines.FollowingChanged += OnFollowing;
         Lines.Scrolled += (_, _) => ShowEdge();
         Lines.SizeChanged += (_, _) => ShowEdge();
-        BindableLayout.SetItemTemplate(TabRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
+        BindableLayout.SetItemTemplate(CommandRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
+        BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false, () => _terminal?.Shells.CloseGuard.Restart())));
         TabScroll.Scrolled += (_, _) => ShowFades();
         TabRow.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
+        Bar.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
+        BarButtons.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
         SizeChanged += (_, _) => PlaceSelection();
+        Body.SizeChanged += (_, _) => ShowRoom();
+        foreach (ShellPane pane in (ShellPane[])[LeftPane, RightPane])
+        {
+            pane.LeaveRequested += () => _terminal?.LeaveShell();
+            pane.KeysChanged += () => ShowKeys(pane);
+            pane.SelectionChanged += PlaceSelection;
+            pane.MenuAsked += at => OpenMenu(pane, at);
+        }
+
+        KeyboardStop.FocusedChanged += OnStop;
+        Loaded += (_, _) =>
+        {
+            KeyboardStop.FocusedChanged -= OnStop;
+            KeyboardStop.FocusedChanged += OnStop;
+            ShowPanes();
+        };
+        Unloaded += (_, _) =>
+        {
+            KeyboardStop.FocusedChanged -= OnStop;
+            LetShellsGo();
+        };
         JumpButton.Clicked += (_, _) => JumpToEnd();
         WaitingButton.KeyboardPressBegan += (_, _) => _waitingByKey = true;
         WaitingButton.Clicked += (_, _) => ShowWaiting();
         WaitingButton.AcceptsPointerPress = () => _terminal?.WaitingGuard.AcceptsPointerPress() != false;
         SendButton.AcceptsPointerPress = () => _terminal?.SendGuard.AcceptsPointerPress() != false;
+        FootSendButton.AcceptsPointerPress = () => _terminal?.SendGuard.AcceptsPointerPress() != false;
+        FootSendButton.Clicked += (_, _) => SendFromFoot();
         KeyboardStop.SetKeys(TabStop, TabKeys);
         KeyboardStop.SetKeys(TextStop, TextKeys);
         KeyboardStop.SetKeys(Splitter, SplitterKeys);
@@ -64,12 +88,22 @@ public sealed partial class TerminalDrawer : ContentView
     public double WindowHeight { get; set; }
 
     public bool HasKeyboardFocus =>
-        (KeyboardStop.Focused is { } stop && (ReferenceEquals(stop, TabStop) || ReferenceEquals(stop, TextStop) || ReferenceEquals(stop, Splitter))) || KeyboardFocus.IsIn(this);
+        (KeyboardStop.Focused is { } stop && (ReferenceEquals(stop, TabStop) || ReferenceEquals(stop, TextStop) || ReferenceEquals(stop, Splitter)
+            || ReferenceEquals(stop, LeftPane.Bar) || ReferenceEquals(stop, RightPane.Bar)))
+        || ShellWithKeys is not null || KeyboardFocus.IsIn(this);
 
-    public bool FocusText() => TextStop.IsVisible && KeyboardStop.Focus(TextStop);
+    /// <summary>The shell the user is typing in here; null when it is none.</summary>
+    public ShellTabItem? ShellWithKeys => LeftPane.HasKeys ? LeftPane.Tab : RightPane.HasKeys ? RightPane.Tab : null;
+
+    public bool FocusText() => CommandPane.IsVisible && TextStop.IsVisible && KeyboardStop.Focus(TextStop);
+
+    /// <summary>The shell in view, in Split the active one: only for what the user pressed for it (feature 0045, AC-10a).</summary>
+    public bool FocusShell() => ActivePane?.TakeKeys() == true;
+
+    public bool FocusOpenShell() => CommandPane.IsVisible && OpenShellButton.IsVisible && OpenShellButton.Focus();
 
     /// <summary>The keyboard waits here, where Return and Space do nothing, until what it goes to is shown.</summary>
-    public bool FocusAside() => FocusText() || (Splitter.IsVisible && KeyboardStop.Focus(Splitter));
+    public bool FocusAside() => FocusText() || ActivePane?.FocusBar() == true || (Splitter.IsVisible && KeyboardStop.Focus(Splitter));
 
     protected override void OnBindingContextChanged()
     {
@@ -79,6 +113,11 @@ public sealed partial class TerminalDrawer : ContentView
             _terminal.PropertyChanged -= OnTerminalChanged;
             _terminal.SelectionChanged -= _rows.ShowSelection;
             _terminal.Tabs.CollectionChanged -= OnTabs;
+            _terminal.Shells.Tabs.CollectionChanged -= OnTabs;
+            _terminal.Shells.Arranged -= ShowPanes;
+            _terminal.Shells.MenuCloses -= LeaveMenu;
+            _terminal.Shells.PropertyChanged -= OnShellsChanged;
+            LetShellsGo();
         }
 
         _terminal = BindingContext as TerminalViewModel;
@@ -87,21 +126,67 @@ public sealed partial class TerminalDrawer : ContentView
             _terminal.PropertyChanged += OnTerminalChanged;
             _terminal.SelectionChanged += _rows.ShowSelection;
             _terminal.Tabs.CollectionChanged += OnTabs;
+            _terminal.Shells.Tabs.CollectionChanged += OnTabs;
+            _terminal.Shells.Arranged += ShowPanes;
+            _terminal.Shells.MenuCloses += LeaveMenu;
+            _terminal.Shells.PropertyChanged += OnShellsChanged;
         }
 
-        BindableLayout.SetItemsSource(TabRow, _terminal?.Tabs);
+        BindableLayout.SetItemsSource(CommandRow, _terminal?.Tabs);
+        BindableLayout.SetItemsSource(ShellRow, _terminal?.Shells.Tabs);
+        ShellRow.IsVisible = _terminal?.Shells.Tabs.Count > 0;
         ShowTopEdge();
         ShowTab();
+        ShowPanes();
+        ShowRoom();
         PlaceSelection();
     }
 
-    // Where "Send selection to thread" would leave the text under two lines, it takes the branch's place at the foot: what is about to be sent is still in view.
+    // Where "Send selection to thread" would leave the text under two lines, it takes the branch's place at the foot: what is about to be sent is still in view. A shell's is always
+    // there: its terminal must not get another size because the user selected something in it.
     private void PlaceSelection()
     {
         bool low = Height > 0 && Height < Metrics.Terminal.RoomySelectionHeight;
-        Grid.SetRow(SelectionRow, low ? FootRow : SelectionOwnRow);
-        SelectionRow.Padding = low ? Metrics.Terminal.FootSelectionPadding : Metrics.Terminal.SelectionPadding;
-        FootLabel.IsVisible = !low || _terminal?.HasSelection != true;
+        ShellPane? shell = SelectedPane;
+        bool lines = CommandPane.IsVisible && _terminal?.HasSelection == true;
+        SelectionRow.IsVisible = lines && !low;
+        FootSelectionRow.IsVisible = shell is not null || (lines && low);
+        FootLabel.IsVisible = !FootSelectionRow.IsVisible;
+        FootSelectionLabel.Text = shell?.Tab is { } tab ? ShellSentences.SelectedIn(tab.Label) : _terminal?.SelectionText ?? string.Empty;
+        bool has = shell is not null;
+        if (has && !_hadShellSelection)
+        {
+            // It came under the pointer as the lines were let go.
+            _terminal?.SendGuard.Restart();
+        }
+
+        _hadShellSelection = has;
+    }
+
+    // The shell whose lines the foot offers; none while the commands are the active place and have lines of their own.
+    private ShellPane? SelectedPane
+    {
+        get
+        {
+            if (_terminal is not { } terminal || (terminal is { HasSelection: true, Shells: { ShowsCommands: true, Active: DrawerPane.Right } }))
+            {
+                return null;
+            }
+
+            return ActivePane is { HasSelection: true } active ? active : LeftPane.HasSelection ? LeftPane : RightPane.HasSelection ? RightPane : null;
+        }
+    }
+
+    private void SendFromFoot()
+    {
+        if (SelectedPane?.Terminal is { } shell)
+        {
+            _terminal?.SendShellSelection(shell.ReadSelectionAsync);
+        }
+        else
+        {
+            _terminal?.SendSelection();
+        }
     }
 
     // The button goes as it is pressed, and what had the keyboard with it: the text it moved has it next.
@@ -125,7 +210,135 @@ public sealed partial class TerminalDrawer : ContentView
     // Maximised, the drawer begins at the header's own line and can't be resized.
     private void ShowTopEdge() => Splitter.IsVisible = TopLine.IsVisible = _terminal?.IsMaximised != true;
 
-    private void OnTabs(object? sender, NotifyCollectionChangedEventArgs args) => Dispatcher.Dispatch(KeepShownTabInView);
+    private void OnTabs(object? sender, NotifyCollectionChangedEventArgs args)
+    {
+        ShellRow.IsVisible = _terminal?.Shells.Tabs.Count > 0;
+        Dispatcher.Dispatch(KeepShownTabInView);
+    }
+
+    private ShellPane? ActivePane =>
+        RightPane.Tab is not null && (LeftPane.Tab is null || _terminal?.Shells.Active == DrawerPane.Right) ? RightPane : LeftPane.Tab is not null ? LeftPane : null;
+
+    protected override void OnPropertyChanged([System.Runtime.CompilerServices.CallerMemberName] string? propertyName = null)
+    {
+        base.OnPropertyChanged(propertyName);
+        if (propertyName == nameof(IsVisible) && _rows is not null)
+        {
+            ShowPanes();
+        }
+    }
+
+    // What is in each of the two places. A terminal that isn't in view watches no shell.
+    private void ShowPanes()
+    {
+        if (!IsVisible || _terminal?.Shells is not { } shells)
+        {
+            LetShellsGo();
+            return;
+        }
+
+        bool split = shells.IsSplitShown;
+        LeftPane.Show(shells.Left, shells);
+        RightPane.Show(shells.Right, shells);
+        LeftPane.IsVisible = shells.Left is not null;
+        RightPane.IsVisible = shells.Right is not null;
+        CommandPane.IsVisible = shells.ShowsCommands;
+        Divider.IsVisible = split;
+        const int right = 2, whole = 3;
+        Grid.SetColumnSpan(LeftPane, split ? 1 : whole);
+        Grid.SetColumn(CommandPane, split ? right : 0);
+        Grid.SetColumnSpan(CommandPane, split ? 1 : whole);
+        ShowRoom();
+        ShowAccent();
+        PlaceSelection();
+        ShowStripName();
+        Dispatcher.Dispatch(KeepShownTabInView);
+    }
+
+    private void LetShellsGo()
+    {
+        LeftPane.Show(null, null);
+        RightPane.Show(null, null);
+    }
+
+    // A new shell starts at the size it will be shown in.
+    private void ShowRoom()
+    {
+        if (_terminal is { } terminal && Body.Width > 0 && Body.Height > 0)
+        {
+            double width = terminal.Shells.IsSplitShown ? (Body.Width - Metrics.Terminal.SplitGap) / 2 : Body.Width;
+            double bar = LeftPane.Tab is not null ? LeftPane.Bar.Height : Metrics.Terminal.BarHeight;
+            terminal.Shells.Room = ShellGrid.SizeIn(width, Body.Height - bar);
+        }
+    }
+
+    private void OnStop()
+    {
+        if (_terminal is { } terminal && ReferenceEquals(KeyboardStop.Focused, TextStop))
+        {
+            terminal.Shells.Activate(DrawerPane.Right);
+        }
+
+        ShowAccent();
+    }
+
+    private void ShowKeys(ShellPane pane)
+    {
+        if (pane.HasKeys)
+        {
+            _terminal?.Shells.Activate(ReferenceEquals(pane, LeftPane) ? DrawerPane.Left : DrawerPane.Right);
+        }
+
+        ShowAccent();
+        PlaceSelection();
+    }
+
+    // AC-20: the line over the place that has the keys, and only where there are two.
+    private void ShowAccent()
+    {
+        bool split = _terminal?.Shells.IsSplitShown == true;
+        LeftPane.ShowAccent(split && LeftPane.HasKeys);
+        RightPane.ShowAccent(split && RightPane.HasKeys);
+        CommandAccent.IsVisible = split && CommandPane.IsVisible && ReferenceEquals(KeyboardStop.Focused, TextStop);
+    }
+
+    private void OnShellsChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(ShellsViewModel.Notice) && _terminal?.Shells.Notice is { Length: > 0 } notice)
+        {
+            ScreenReader.Announce(notice);
+        }
+    }
+
+    // ---- A shell's menu ----
+
+    private void OpenMenu(ShellPane pane, Microsoft.Maui.Graphics.Point at)
+    {
+        if (_terminal?.Shells is not { } shells || pane.Terminal is not { } terminal)
+        {
+            return;
+        }
+
+        _menuPane = pane;
+        shells.OpenMenu(
+            terminal.HasSelection ? () => Do(terminal.Copy) : null,
+            pane.Tab is { Tab.IsRunning: true } ? () => Do(terminal.Paste) : null,
+            () => Do(terminal.SelectAll));
+        double x = pane.X + Body.X + at.X, y = pane.Y + Body.Y + at.Y;
+        Microsoft.Maui.Graphics.Size size = ((IView)Menu).Measure(double.PositiveInfinity, double.PositiveInfinity);
+        double most = Metrics.Terminal.MenuMargin;
+        Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
+        Menu.FocusFirst();
+
+        void Do(Action act)
+        {
+            pane.TakeKeys();
+            act();
+        }
+    }
+
+    // The keys wait on the bar: the menu going gives the shell nothing.
+    private void LeaveMenu() => _menuPane?.FocusBar();
 
     private void OnTerminalChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -137,7 +350,7 @@ public sealed partial class TerminalDrawer : ContentView
         {
             ShowTopEdge();
         }
-        else if (args.PropertyName == nameof(TerminalViewModel.HasSelection))
+        else if (args.PropertyName is nameof(TerminalViewModel.HasSelection) or nameof(TerminalViewModel.SelectionText))
         {
             PlaceSelection();
         }
@@ -175,14 +388,16 @@ public sealed partial class TerminalDrawer : ContentView
         }
     }
 
+    private void ShowStripName() => SemanticProperties.SetDescription(TabStop, $"{TerminalSentences.Tabs}, {_terminal?.ActiveName}");
+
     private void ShowNames()
     {
+        ShowStripName();
         if (_shown is { } tab)
         {
             // In capitals here: GTK's label doesn't transform a text that comes later. A screen reader is given the words.
             RunByLabel.Text = tab.RunBy.ToUpperInvariant();
             SemanticProperties.SetDescription(RunByLabel, tab.RunBy);
-            SemanticProperties.SetDescription(TabStop, $"{TerminalSentences.Tabs}, {tab.AccessibleName}");
             SemanticProperties.SetDescription(TextStop, TerminalSentences.OutputOf(tab.Run));
             SemanticProperties.SetDescription(Lines, TerminalSentences.OutputOf(tab.Run));
         }
@@ -213,9 +428,9 @@ public sealed partial class TerminalDrawer : ContentView
             return false;
         }
 
-        if (terminal.Selected is { } now)
+        if (terminal.ActiveName is { } now)
         {
-            ScreenReader.Announce(now.AccessibleName);
+            ScreenReader.Announce(now);
         }
         else
         {
@@ -362,12 +577,24 @@ public sealed partial class TerminalDrawer : ContentView
             TabScroll.HeightRequest = height;
         }
 
-        if (_shown is { } tab && TabRow.Children.OfType<View>().FirstOrDefault(view => ReferenceEquals(view.BindingContext, tab)) is { Width: > 0 } drawn && TabScroll.Width > 0)
+        // The tabs have what they need, within what "+" and the buttons at the right leave.
+        double needed = ((IView)TabRow).Measure(double.PositiveInfinity, double.PositiveInfinity).Width;
+        double room = Bar.Width - Bar.Padding.HorizontalThickness - BarButtons.Width - Bar.ColumnSpacing
+            - (NewShellButton.IsVisible ? NewShellButton.Width + Bar.ColumnSpacing : 0) - Bar.ColumnSpacing;
+        if (needed > 0 && room > 0 && Math.Min(needed, room) is var width && Math.Abs(TabScroll.WidthRequest - width) > 0.5)
         {
+            TabScroll.WidthRequest = width;
+        }
+
+        object? tab = _terminal?.Shells is { ShowsCommands: false } shells ? (shells.Active == DrawerPane.Right ? shells.Right ?? shells.Left : shells.Left) : _shown;
+        HorizontalStackLayout row = tab is ShellTabItem ? ShellRow : CommandRow;
+        if (tab is not null && row.Children.OfType<View>().FirstOrDefault(view => ReferenceEquals(view.BindingContext, tab)) is { Width: > 0 } drawn && TabScroll.Width > 0)
+        {
+            double left = row.X + drawn.X;
             double fade = Metrics.Terminal.FadeWidth;
             double target = TabScroll.ScrollX;
-            target = Math.Max(target, drawn.X + drawn.Width - TabScroll.Width + fade);
-            target = Math.Clamp(Math.Min(target, drawn.X - fade), 0, Math.Max(0, TabRow.Width - TabScroll.Width));
+            target = Math.Max(target, left + drawn.Width - TabScroll.Width + fade);
+            target = Math.Clamp(Math.Min(target, left - fade), 0, Math.Max(0, TabRow.Width - TabScroll.Width));
             if (Math.Abs(target - TabScroll.ScrollX) > 0.5)
             {
                 _ = TabScroll.ScrollToAsync(target, 0, animated: false);

@@ -1,0 +1,256 @@
+using Saffron.Contracts.Fakes;
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Shell;
+using Saffron.UI.Terminal;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0045: the questions about the user's shells beyond one thread's page (closing Saffron's window, deleting a thread), and what every such dialog holds to.</summary>
+public sealed class ShellQuestionTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly KeyChord Enter = new(KeyModifiers.None, KeyNames.Enter);
+
+    private readonly Harness _harness = new();
+    private int _closes;
+
+    public void Dispose() => _harness.Dispose();
+
+    private FakeUserShells Shells => _harness.World.Shells;
+
+    private DialogPresenter Dialogs => _harness.Dialogs;
+
+    private void Ui(Action act) => _harness.Ui.Run(() => { act(); return 0; });
+
+    private QuitQuestion Quit()
+    {
+        QuitQuestion? quit = null;
+        return quit = new QuitQuestion(Shells, Dialogs, _harness.Ui, () =>
+        {
+            _closes++;
+
+            // The window asks again, and goes.
+            quit!.MayClose().ShouldBeTrue();
+        });
+    }
+
+    private async Task<ShellId> OpenAsync(params string[] programs)
+    {
+        ShellId shell = ((ShellOpened)await Shells.OpenAsync(new ShellOpenRequest(Id, new ShellSize(80, 24)), CancellationToken.None)).Shell;
+        Shells.SetPrograms(shell, programs);
+        return shell;
+    }
+
+    private async Task<DialogRequest> QuestionAsync(string title)
+    {
+        await _harness.Ui.Until(() => Dialogs.Current?.Title == title);
+        return Dialogs.Current!;
+    }
+
+    // ---- AC-5: closing the window ----
+
+    [Fact]
+    public async Task With_nothing_running_in_them_the_shells_are_ended_and_the_window_closes_without_a_question()
+    {
+        await OpenAsync();
+        QuitQuestion quit = Quit();
+
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        await quit.Asked;
+        await _harness.Ui.Until(() => _closes == 1);
+
+        Dialogs.Current.ShouldBeNull();
+        Shells.ClosedAll.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task With_a_program_running_closing_asks_once_however_often_it_is_pressed()
+    {
+        await OpenAsync("vim");
+        await OpenAsync("top");
+        QuitQuestion quit = Quit();
+
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        DialogRequest question = await QuestionAsync(ShellSentences.QuitTitle);
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+
+        (question.IsAskedFor, question.FocusedButton, question.CancelButton).ShouldBe((true, 0, 0));
+        question.Body.Single().Text.ShouldContain("vim");
+        question.Body.Single().Text.ShouldContain("top");
+        Ui(() => Dialogs.Choose(ShellDialogs.Yes));
+        await quit.Asked;
+        await _harness.Ui.Until(() => _closes == 1);
+        Shells.ClosedAll.ShouldBe(1);
+        Dialogs.Current.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Cancel_keeps_the_window_and_the_shells_and_the_next_close_asks_again()
+    {
+        await OpenAsync("vim");
+        QuitQuestion quit = Quit();
+        _harness.Ui.Run(quit.MayClose);
+        await QuestionAsync(ShellSentences.QuitTitle);
+
+        Ui(() => Dialogs.Choose(0));
+        await quit.Asked;
+        Ui(() => { });
+        (_closes, Shells.ClosedAll).ShouldBe((0, 0));
+
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        await QuestionAsync(ShellSentences.QuitTitle);
+    }
+
+    /// <summary>Infosec 7: what could not be ended is said while there is a window to say it in.</summary>
+    [Fact]
+    public async Task What_could_not_be_ended_is_said_before_the_window_goes()
+    {
+        await OpenAsync();
+        ShellPrograms left = new(["sudo"], 1);
+        Shells.NextStillRunning = left;
+        QuitQuestion quit = Quit();
+
+        _harness.Ui.Run(quit.MayClose);
+        DialogRequest told = await QuestionAsync(ShellSentences.StillRunningTitle);
+        _closes.ShouldBe(0);
+        told.Body.Single().Text.ShouldBe(ShellSentences.StillRunning(left));
+        Ui(() => Dialogs.Choose(0));
+
+        await _harness.Ui.Until(() => _closes == 1);
+    }
+
+    /// <summary>The dialog that was open is answered with its Cancel: the user can always leave.</summary>
+    [Fact]
+    public async Task A_dialog_that_was_open_gives_way_to_the_question()
+    {
+        await OpenAsync("vim");
+        Task<int> other = _harness.Ui.Run(() => Dialogs.ShowAsync(ShellDialogs.Close("Shell 1", new ShellPrograms(["vim"], 0))));
+        QuitQuestion quit = Quit();
+
+        _harness.Ui.Run(quit.MayClose);
+        await QuestionAsync(ShellSentences.QuitTitle);
+
+        (await other).ShouldBe(0);
+    }
+
+    [Fact]
+    public void Where_there_are_no_shells_the_window_just_closes()
+    {
+        Shells.IsSupported = false;
+
+        Quit().MayClose().ShouldBeTrue();
+    }
+
+    // ---- AC-5: deleting a thread ----
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Deleting_a_thread_says_what_runs_in_its_shells(bool hasWorktree)
+    {
+        await OpenAsync("vim");
+        await Shells.OpenAsync(new ShellOpenRequest(new ThreadId("another"), new ShellSize(80, 24)), CancellationToken.None);
+        AddThread(hasWorktree);
+
+        Task deleting = ThreadDeletion.AskAndDeleteAsync(_harness.Services, Id, "Notes");
+        DialogRequest question = await QuestionAsync(PlaceSentences.DeleteTitle);
+
+        question.IsAskedFor.ShouldBeTrue();
+        string.Concat(question.Warnings[0].Select(run => run.Text)).ShouldBe(ShellSentences.DeleteText(new ShellsRunning(1, new ShellPrograms(["vim"], 0))));
+        Ui(() => Dialogs.Choose(0));
+        await deleting;
+        _harness.World.Threads.Deletes.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task After_the_delete_what_still_runs_is_said_and_that_the_folder_was_kept_where_it_was(bool hasWorktree)
+    {
+        AddThread(hasWorktree);
+        ShellPrograms left = new(["sudo"], 0);
+        _harness.World.Threads.NextDeletion = new DeletionResult(left);
+
+        Task deleting = ThreadDeletion.AskAndDeleteAsync(_harness.Services, Id, "Notes");
+        DialogRequest question = await QuestionAsync(PlaceSentences.DeleteTitle);
+        question.Warnings.ShouldAllBe(warning => !string.Concat(warning.Select(run => run.Text)).Contains("shell", StringComparison.OrdinalIgnoreCase));
+        Ui(() => Dialogs.Choose(question.Buttons.Count - 1));
+        await deleting;
+
+        DialogRequest told = await QuestionAsync(ShellSentences.StillRunningTitle);
+        told.IsAskedFor.ShouldBeFalse();
+        told.Body.Single().Text.ShouldBe(hasWorktree ? ShellSentences.KeptFolder(left) : ShellSentences.StillRunning(left));
+    }
+
+    private void AddThread(bool hasWorktree)
+    {
+        _harness.World.Threads.AddThread(
+            new ThreadHeader(Id, "Notes", new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.Done, ThreadStateReason.None, CanPause: false),
+            [], new ComposerState(SendBlock.None, []));
+        if (hasWorktree)
+        {
+            _harness.World.Threads.SetDeletionPrompt(Id, new DeletionPrompt(HasWorktree: true, "saffron/notes", 0, 0, RepositoryReachable: true, "main"));
+        }
+    }
+
+    // ---- The dialogs ----
+
+    /// <summary>Infosec 1: the Return that asked, still held, answers nothing; a new one gives the default, which is No.</summary>
+    [Fact]
+    public async Task A_held_key_answers_no_question()
+    {
+        TestKeyboard keyboard = _harness.Keyboard;
+        Task<int> answer = _harness.Ui.Run(() => Dialogs.ShowAsync(ShellDialogs.RunAgain("Shell 1", new RunAgainAsksText("t", "a\nb", RunAgainReasons.SeveralLines, default))));
+        keyboard.IsRepeat = true;
+
+        Ui(() =>
+        {
+            keyboard.Press(Enter).ShouldBeTrue();
+            keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.Space)).ShouldBeTrue();
+        });
+        answer.IsCompleted.ShouldBeFalse();
+
+        keyboard.IsRepeat = false;
+        Ui(() => keyboard.Press(new KeyChord(KeyModifiers.None, KeyboardStop.Space)).ShouldBeFalse());
+        Ui(() => keyboard.Press(Enter));
+        (await answer).ShouldBe(0);
+    }
+
+    /// <summary>Infosec 6: the text is drawn as it is, with nothing in it hidden and nothing made of it.</summary>
+    [Fact]
+    public void A_text_to_read_hides_nothing_and_is_cut_nowhere_inside_a_character()
+    {
+        DialogText text = DialogText.Of("a\r\n\tb\u202e\u200b\u001b[31m\u00ad\n" + new string('x', 999) + "\U0001f600y");
+
+        text.Rows.Select(row => row.Text).ShouldBe(["a", @"	b\u{202E}\u{200B}\u{001B}[31m\u{00AD}", new string('x', 999), "\U0001f600y"]);
+    }
+
+    [Fact]
+    public async Task What_is_told_waits_for_the_question_that_shows_and_is_not_dropped()
+    {
+        Task<int> question = _harness.Ui.Run(() => Dialogs.ShowAsync(ShellDialogs.Close("Shell 1", new ShellPrograms(["vim"], 0))));
+        Task first = _harness.Ui.Run(() => Dialogs.TellAsync(ShellDialogs.StillRunning("one")));
+        Task second = _harness.Ui.Run(() => Dialogs.TellAsync(ShellDialogs.StillRunning("two")));
+        Dialogs.Current!.Title.ShouldBe(ShellSentences.CloseTitle("Shell 1"));
+
+        Ui(() => Dialogs.Choose(0));
+        (await question).ShouldBe(0);
+        List<string> told = [];
+        for (int count = 0; count < 2; count++)
+        {
+            await QuestionAsync(ShellSentences.StillRunningTitle);
+            told.Add(Dialogs.Current!.Body.Single().Text);
+            Ui(() => Dialogs.Choose(0));
+        }
+
+        await Task.WhenAll(first, second);
+        told.ShouldBe(["one", "two"], ignoreOrder: true);
+    }
+}

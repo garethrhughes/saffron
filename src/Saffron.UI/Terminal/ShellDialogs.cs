@@ -1,0 +1,85 @@
+using Saffron.Contracts.Shells;
+using Saffron.UI.Controls;
+
+namespace Saffron.UI.Terminal;
+
+/// <summary>
+/// The questions about the user's shells (feature 0045). Each is asked for by the user's own press, and No has the focus and is what Escape gives.
+/// </summary>
+public static class ShellDialogs
+{
+    private const string Cancel = "Cancel";
+    private const string No = "Don't paste";
+
+    /// <summary>The button that goes on, in each but the folder's.</summary>
+    public const int Yes = 1;
+
+    /// <summary>AC-14: the text as it would be sent. It names the shell.</summary>
+    public static DialogRequest Paste(string shell, ShellPasteAsks asks, bool droppedTyping)
+    {
+        ArgumentNullException.ThrowIfNull(asks);
+        return Asked(
+            ShellSentences.PasteTitle(shell),
+            droppedTyping ? $"{ShellSentences.PasteText} {ShellSentences.TypingDropped}" : ShellSentences.PasteText,
+            [new DialogButton(No, DialogButtonKind.Ghost), new DialogButton(ShellSentences.Paste, DialogButtonKind.Raised)],
+            DialogText.Of(asks.Text));
+    }
+
+    /// <summary>AC-16: exactly what would be on the prompt, and each reason it is shown.</summary>
+    public static DialogRequest RunAgain(string shell, RunAgainAsksText asks)
+    {
+        ArgumentNullException.ThrowIfNull(asks);
+        return Asked(
+            ShellSentences.RunAgainTitle(shell),
+            string.Join(' ', [.. ShellSentences.Reasons(asks.Reasons), ShellSentences.RunAgainText]),
+            [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.RunAgainPut, DialogButtonKind.Raised)],
+            DialogText.Of(asks.Drawn));
+    }
+
+    /// <summary>AC-2a.</summary>
+    public static DialogRequest Folder(ShellFolderQuestion question)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+        DialogButton cancel = new(Cancel, DialogButtonKind.Ghost), here = new(ShellSentences.OpenHere, DialogButtonKind.Raised);
+        return Asked(
+            ShellSentences.FolderTitle,
+            ShellSentences.FolderText(question.Finding),
+            question.OffersHome ? [cancel, here, new DialogButton(ShellSentences.OpenHome, DialogButtonKind.Raised)] : [cancel, here],
+            DialogText.Of(question.Folder),
+            DialogWidth.Wide);
+    }
+
+    /// <summary>What a button of <see cref="Folder"/> answers; null for Cancel.</summary>
+    public static ShellFolderChoice? FolderChoice(ShellFolderQuestion question, int button)
+    {
+        ArgumentNullException.ThrowIfNull(question);
+        return button switch
+        {
+            Yes => ShellFolderChoice.Here,
+            2 when question.OffersHome => ShellFolderChoice.Home,
+            _ => null,
+        };
+    }
+
+    /// <summary>AC-5.</summary>
+    public static DialogRequest Close(string shell, ShellPrograms programs) => Asked(
+        ShellSentences.CloseTitle(shell),
+        ShellSentences.CloseText(programs),
+        [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.CloseAnyway, DialogButtonKind.Danger)]);
+
+    /// <summary>AC-5: once for all shells.</summary>
+    public static DialogRequest Quit(ShellsRunning running) => Asked(
+        ShellSentences.QuitTitle,
+        ShellSentences.QuitText(running),
+        [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.QuitAnyway, DialogButtonKind.Danger)]);
+
+    /// <summary>AC-5b, where there is no drawer to say it in: Saffron opens it by itself.</summary>
+    public static DialogRequest StillRunning(string sentence) => new(
+        ShellSentences.StillRunningTitle, [new DialogRun(sentence)], [], [new DialogButton(Threads.FileViewSentences.Close, DialogButtonKind.Raised)], FocusedButton: 0, CancelButton: 0);
+
+    private static DialogRequest Asked(string title, string body, IReadOnlyList<DialogButton> buttons, DialogText? text = null, DialogWidth width = DialogWidth.Standard) => new(
+        title, [new DialogRun(body)], [], buttons, FocusedButton: 0, CancelButton: 0, text is null ? width : DialogWidth.Wide, Text: text)
+    {
+        IsAskedFor = true,
+    };
+}

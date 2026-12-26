@@ -23,9 +23,9 @@ public static class TerminalKeys
             return false;
         }
 
-        if (chord.Key == KeyNames.Delete && terminal.Selected is { } shown)
+        if (chord.Key == KeyNames.Delete && terminal.HasAnyTab)
         {
-            terminal.CloseTab(shown);
+            terminal.CloseActive();
             return true;
         }
 

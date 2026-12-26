@@ -218,11 +218,19 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     /// <summary>The terminal lines that go with the message (feature 0044, AC-14), as chips above the text.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAttachments), nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(HasAttachments), nameof(CanSubmit), nameof(ShellNote), nameof(HasShellNote))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
     public partial IReadOnlyList<Terminal.AttachmentChip> Attachments { get; private set; } = [];
 
     public bool HasAttachments => Attachments.Count > 0;
+
+    /// <summary>Feature 0045, AC-18a: under the chips while one has lines of the user's shell, where they go. Empty otherwise.</summary>
+    public string ShellNote => HasShellNote ? Terminal.ShellSentences.GoesTo(_providers.Words.Provider) : string.Empty;
+
+    public bool HasShellNote => Attachments.Any(chip => chip.IsFromShell);
+
+    /// <summary>Opens the text of a shell's lines; null: the chip is only read.</summary>
+    public Action<MessageAttachment>? OpenAttachment { get; init; }
 
     /// <summary>Why the last lines weren't attached (AC-14); empty once anything about the attachments changes.</summary>
     [ObservableProperty]
@@ -301,7 +309,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     {
         AttachmentProblem = string.Empty;
         AttachmentsGuard?.Restart();
-        Attachments = [.. _attachments.Select(attachment => new Terminal.AttachmentChip(attachment, new RelayCommand(() => RemoveAttachments([attachment]))))];
+        Attachments = [.. _attachments.Select(attachment => new Terminal.AttachmentChip(attachment, new RelayCommand(() => RemoveAttachments([attachment])), OpenAttachment))];
     }
 
     /// <summary>The one line above a blocked composer, or empty. A missing project's sentence (DQ-51) and the first-run card (DQ-15) say it instead.</summary>
@@ -568,5 +576,6 @@ public sealed partial class ComposerViewModel : ObservableObject
         OnPropertyChanged(nameof(HasBlockSentence));
         OnPropertyChanged(nameof(FirstRunTitle));
         OnPropertyChanged(nameof(FirstRunSentence));
+        OnPropertyChanged(nameof(ShellNote));
     }
 }

@@ -52,6 +52,7 @@ public sealed partial class ThreadView : ContentView
             _thread.StagesFocusMoves -= MoveStagesFocus;
             _thread.HeaderTextChanged -= QueueFit;
             _thread.Terminal.FocusMoves -= MoveTerminalFocus;
+            _thread.Terminal.Shells.KeysAreIn = null;
             _thread.Terminal.WaitingAsked -= BringWaitingCard;
             _thread.Terminal.PropertyChanged -= OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged -= OnTerminalSize;
@@ -70,6 +71,7 @@ public sealed partial class ThreadView : ContentView
             _thread.StagesFocusMoves += MoveStagesFocus;
             _thread.HeaderTextChanged += QueueFit;
             _thread.Terminal.FocusMoves += MoveTerminalFocus;
+            _thread.Terminal.Shells.KeysAreIn = () => Drawer.ShellWithKeys?.Id ?? (Composer.HasInputFocus ? Composer : (object?)null);
             _thread.Terminal.WaitingAsked += BringWaitingCard;
             _thread.Terminal.PropertyChanged += OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged += OnTerminalSize;
@@ -190,6 +192,8 @@ public sealed partial class ThreadView : ContentView
         bool moved = target switch
         {
             Terminal.TerminalFocus.Text => Drawer.FocusText(),
+            Terminal.TerminalFocus.Shell => Drawer.FocusShell(),
+            Terminal.TerminalFocus.OpenShell => Drawer.FocusOpenShell(),
             _ => false,
         };
         if (!moved)
@@ -223,6 +227,9 @@ public sealed partial class ThreadView : ContentView
         }
 
         _panelWasOpen = open;
+
+        // Feature 0045, AC-20: two terminals side by side have no room under a panel that lies over the thread.
+        _thread?.Terminal.Shells.SetFitsSplit(!(open && placement.Overlays));
         bool focusInside = (ChangesPanel.IsVisible && (ChangesPanel.HasKeyboardFocus || Controls.KeyboardFocus.IsIn(ChangesPanel)))
             || (EventsPanel.IsVisible && (EventsPanel.HasKeyboardFocus || Controls.KeyboardFocus.IsIn(EventsPanel)))
             || (CommitPanel.IsVisible && (Controls.KeyboardFocus.IsIn(CommitPanel) || (Controls.KeyboardStop.Focused is { } focused && IsInside(focused, CommitPanel))));

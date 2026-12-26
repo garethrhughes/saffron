@@ -383,20 +383,21 @@ public sealed class TerminalViewTests : IDisposable
     {
         TerminalViewModel terminal = Terminal(1);
         terminal.ShowLive(new ToolOutputChanged(1, "a\nb", "b") { Lines = [new("a", []), new("b", [])] });
-        (HorizontalStackLayout row, Label foot) = Ui(() =>
+        (View[] rows, Label foot) = Ui<(View[], Label)>(() =>
         {
             TerminalDrawer drawer = new() { BindingContext = terminal };
             ((IView)drawer).Arrange(new Rect(0, 0, 800, height));
-            return (All<HorizontalStackLayout>(drawer).Single(stack => stack.Children.Contains(Named(drawer, "button:Send selection to thread"))),
+            return ([.. All<HorizontalStackLayout>(drawer).Where(stack => stack.Children.OfType<View>().Any(part => DesignId.GetId(part) == "button:Send selection to thread"))],
                 All<Label>(drawer).Single(label => DesignId.GetId(label) == "span:terminal-foot"));
         });
         foot.IsVisible.ShouldBeTrue();
 
         Ui(() => { terminal.Press(0, extends: false); return 0; });
 
-        Grid.GetRow(row).ShouldBe(atFoot ? 7 : 5);
+        rows.Select(row => row.IsVisible).ShouldBe([!atFoot, atFoot]);
         foot.IsVisible.ShouldBe(!atFoot);
         Ui(() => { terminal.ClearSelection(); return 0; });
+        rows.ShouldAllBe(row => !row.IsVisible);
         foot.IsVisible.ShouldBeTrue();
     }
 
