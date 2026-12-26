@@ -78,6 +78,9 @@ public sealed partial class TerminalTab : ObservableObject
 
     private bool _restored;
 
+    /// <summary>Lines are selected, or were when the thread was left and its output, which says whether they still are, isn't here yet.</summary>
+    internal bool HoldsSelection => Selection is not null || (!_restored && Restored is { Selection: not null, SelectedText: not null });
+
     /// <summary>Its kept output was asked for, so it is asked for once.</summary>
     internal bool IsRead { get; set; }
 
@@ -95,7 +98,13 @@ public sealed partial class TerminalTab : ObservableObject
         }
     }
 
-    public void ShowKept(KeptOutput kept) => Keep(Output.ShowKept(kept, Run));
+    public void ShowKept(KeptOutput kept)
+    {
+        Keep(Output.ShowKept(kept, Run));
+
+        // Nothing more comes, so what is not selected again by now never is.
+        _restored = true;
+    }
 
     private void ShowRun()
     {

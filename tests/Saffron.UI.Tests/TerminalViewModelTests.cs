@@ -743,6 +743,30 @@ public sealed class TerminalViewModelTests : IDisposable
         again.Terminal.Selection.ShouldBe(new LineSelection(1, 1));
     }
 
+    /// <summary>The tab was never pressed: its lines selected keep it in view (AC-5), and are known only once its kept output was read.</summary>
+    [Fact]
+    public async Task Another_thread_and_back_shows_the_tab_with_lines_selected_and_not_a_newer_commands()
+    {
+        _harness.World.Threads.ToolOutputs[1] = Kept("a", "b");
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Terminal.Open();
+        thread.Apply(Batch(Live(1, 0, "a", "b")));
+        thread.Terminal.Press(1, extends: false);
+        ToolCallItem[] items = [Command(1, CommandState.Exited, 1), Command(2)];
+        thread.Apply(Batch(new ItemReplaced(items[0]), new ItemsAppended([items[1]])));
+        thread.Terminal.Selected!.Seq.ShouldBe(1);
+        thread.Dispose();
+
+        ThreadViewModel again = _harness.Ui.Run(Create);
+        _harness.Ui.Post(() => again.Apply(Reset(items)));
+        _harness.Ui.Run(() => again.Terminal.Selected!.Seq).ShouldBe(1);
+        await _harness.Ui.Until(() => again.Terminal.HasSelection);
+
+        _harness.Ui.Run(() => again.Terminal.Selected!.Seq).ShouldBe(1);
+        _harness.Ui.Run(() => again.Terminal.Selection).ShouldBe(new LineSelection(1, 1));
+    }
+
     private ThreadViewModel InStages()
     {
         ThreadViewModel thread = Create();
