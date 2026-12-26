@@ -108,6 +108,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **A sixth condition for Run again (AC-15):** the prompt's own text is exactly what it was when the shell first showed one; otherwise a new shell is opened. Both reviews showed that bash's continuation prompt (after `rm -rf \` and Return, say), `read -e` and fish's `read` pass the five. A prompt that changes, with git's state or the time, then always gets a new shell. So does a shell typed into before its first prompt, and one whose prompt is empty or ends in a row that is just `>`.
 - **The engine is XTerm.NET 3.0.3** (2026-11-09): the newest that meets AC-6's 14 days when it was taken. The later ones, to 3.0.7, fix nothing Saffron uses; overline isn't drawn. The lockfile's hash holds the binary; the commit it names is only what the package says of itself.
 - **What a closed tab left running** stays with its thread: a later delete counts it, and no worktree is removed by itself while it, or any program Saffron can see, works in the folder. A close waits 10 s at most for the terminal; past that the folder is kept.
+- **fish 3** (Ubuntu 24.04 has 3.7) turns the marks on before it works its prompt out, so Run again also waits until fish has drawn something since; pressed while an open fish 3 shell still works its prompt out, it opens a new one.
 - **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
 
 ## Known limits
