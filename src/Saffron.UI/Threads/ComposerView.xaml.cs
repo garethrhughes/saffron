@@ -33,6 +33,9 @@ public sealed partial class ComposerView : ContentView
             Content = new Terminal.AttachmentChipView(() => _composer?.AttachmentsGuard?.AcceptsPointerPress() != false, () => Dispatcher.Dispatch(() => FocusInput())),
         }));
         Attached.SizeChanged += (_, _) => FitAttached();
+
+        // A chip that goes may leave the layout as high as before: the scroll view stretches it to its own height.
+        Attached.ChildRemoved += (_, _) => FitAttached();
     }
 
     // A scroll view on GTK asks for more height than its content, and never stops at a most: both are said here, from the chips as they are drawn.
@@ -40,7 +43,10 @@ public sealed partial class ComposerView : ContentView
     {
         // Measured, not read: a chip's own frame comes some turns after its layout's.
         double line = Attached.Children.OfType<IView>().Select(chip => chip.Measure(double.PositiveInfinity, double.PositiveInfinity).Height).DefaultIfEmpty(0).Max();
-        double height = AttachedHeight(Attached.Height, line);
+
+        // Asked, not read, too: the layout is never lower than the scroll view, so its own height would keep the box too high once it was.
+        double all = Attached.Width > 0 ? ((IView)Attached).Measure(Attached.Width, double.PositiveInfinity).Height : 0;
+        double height = AttachedHeight(all, line);
         if (height > 0 && Math.Abs(AttachedScroll.HeightRequest - height) > 0.5)
         {
             AttachedScroll.HeightRequest = height;
@@ -48,9 +54,9 @@ public sealed partial class ComposerView : ContentView
 
         // The one just attached is the last: it is brought into view.
         int count = Attached.Children.Count;
-        if (count > _attachedShown && Attached.Height > height)
+        if (count > _attachedShown && all > height)
         {
-            Dispatcher.Dispatch(() => _ = AttachedScroll.ScrollToAsync(0, Math.Max(0, Attached.Height - height), animated: false));
+            Dispatcher.Dispatch(() => _ = AttachedScroll.ScrollToAsync(0, all - height, animated: false));
         }
 
         _attachedShown = count;
