@@ -79,12 +79,12 @@ public sealed partial class Gtk4Shell
         ("div:Workflow", "surface-alt", palette => palette.SurfaceAlt, 4, 4),
         ("nav:Stages", "surface-alt", palette => palette.SurfaceAlt, 4, -8),
         ("div:Terminal", "term-bg", palette => palette.TermBg, 4, -60),
-        ("button:Send selection to thread", "primary", palette => palette.Primary, 5, 5),
     ];
 
     /// <summary>The right panel's two views: in a window under 1180 wide they lie over the thread (DQ-71, DQ-81).</summary>
     /// Stages (feature 0018) lies over the thread's middle and right panes in the same way while it is open.
-    private static readonly string[] Overlays = ["aside:Changes", "aside:Events", "nav:Stages", "section:Stage detail"];
+    /// The terminal drawer (feature 0044) takes the place of the thread's lower part, and maximised of all of it.
+    private static readonly string[] Overlays = ["aside:Changes", "aside:Events", "nav:Stages", "section:Stage detail", "div:Terminal"];
 
     partial void AfterAttach(Page page, Gtk.Window window)
     {
