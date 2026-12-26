@@ -1103,7 +1103,8 @@ internal sealed partial class ThreadEngine(
                 if (current.Workflow is { Current: not null, Running: null })
                 {
                     // Feature 0016: a run or report step runs again; nothing is sent to an agent, and only the note is stored.
-                    if (note.AttachmentCount > 0)
+                    // What stands in its way, such as a folder that is gone, is said first (feature 0044, infosec L-1).
+                    if (block == SendBlock.None && note.AttachmentCount > 0)
                     {
                         throw new ArgumentException("A step Saffron runs itself takes no attachments.", nameof(note));
                     }

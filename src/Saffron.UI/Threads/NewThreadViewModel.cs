@@ -65,7 +65,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         _workspace = workspace;
         Source = source;
         _saves = saves ?? new DraftSaves();
-        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders);
+        Composer = new ComposerViewModel(ComposerForm.NewThread, services.Providers, StartAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat };
         Composer.PropertyChanged += OnComposerChanged;
         RemoveProjectCommand = new AsyncRelayCommand(RemoveProjectAsync, () => CanRemoveProject);
         Composer.RemoveProjectCommand = RemoveProjectCommand;

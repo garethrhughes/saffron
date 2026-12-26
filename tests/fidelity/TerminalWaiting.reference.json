@@ -1,0 +1,123 @@
+{
+ "frame": "TerminalWaiting (no frame)",
+ "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer maximised while the thread waits for the user. (DQ-391 to DQ-397, provisional).",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "thread",
+   "x": 304,
+   "y": 44,
+   "w": 1136,
+   "h": 58
+  },
+  {
+   "tag": "h1",
+   "label": "thread-title",
+   "x": 324,
+   "y": 61.45,
+   "w": 240,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Pause",
+   "x": 1140,
+   "y": 56,
+   "w": 64,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 1216,
+   "y": 57.075,
+   "w": 76,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Terminal",
+   "x": 1304,
+   "y": 57.075,
+   "w": 74,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 1390,
+   "y": 57,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "div",
+   "label": "Terminal",
+   "x": 304,
+   "y": 102,
+   "w": 1136,
+   "h": 798
+  },
+  {
+   "tag": "button",
+   "label": "npm test -- providers",
+   "x": 316,
+   "y": 108.8,
+   "w": 204,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Close npm test -- providers",
+   "x": 496,
+   "y": 112.5,
+   "w": 18,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Waiting for you",
+   "x": 1228,
+   "y": 108.8,
+   "w": 105,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Maximise terminal",
+   "x": 1337,
+   "y": 108.8,
+   "w": 63,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 1404,
+   "y": 108,
+   "w": 24,
+   "h": 27
+  },
+  {
+   "tag": "pre",
+   "label": "output",
+   "x": 304,
+   "y": 163.95,
+   "w": 1136,
+   "h": 709
+  },
+  {
+   "tag": "span",
+   "label": "terminal-foot",
+   "x": 320,
+   "y": 879.05,
+   "w": 1104,
+   "h": 15
+  }
+ ]
+}

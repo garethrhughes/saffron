@@ -1,0 +1,231 @@
+using System.Runtime.CompilerServices;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Shells;
+using Saffron.UI.Infrastructure;
+
+namespace Saffron.UI.Terminal;
+
+/// <summary>
+/// The view of one of the user's shells (feature 0045, stream B): its text, cursor, selection and scroll bar, with the space round them that the frame has. It knows the shell's contracts only; a platform
+/// draws it and tells it what the user does (<see cref="IShellSurface"/>). To show another shell, set <see cref="Shell"/>; a view that is no longer needed is let go of with <see cref="Release"/>.
+/// It never takes the keys by itself but for a press on it (AC-10a). UI thread only.
+/// </summary>
+public sealed class ShellTerminal : View
+{
+    public static readonly BindableProperty ScreensProperty = BindableProperty.Create(
+        nameof(Screens), typeof(IShellScreens), typeof(ShellTerminal), null, propertyChanged: (view, _, _) => ((ShellTerminal)view).ShowShell());
+
+    public static readonly BindableProperty ShellProperty = BindableProperty.Create(
+        nameof(Shell), typeof(ShellId?), typeof(ShellTerminal), null, propertyChanged: (view, _, _) => ((ShellTerminal)view).ShowShell());
+
+    // Each role it is drawn in, as a property of its own that follows the theme.
+    private static readonly Dictionary<string, BindableProperty> Colours = ShellInk.Roles.ToDictionary(
+        role => role,
+        role => BindableProperty.CreateAttached(role, typeof(Color), typeof(ShellTerminal), null));
+
+    private static readonly HashSet<string> ColourNames = [.. ShellInk.Roles];
+
+    private readonly TimeProvider _time;
+    private readonly IUiDispatcher? _ui;
+    private IShellSurface? _surface;
+    private ShellLook? _look;
+    private bool _isLookDue;
+    private double _width;
+    private double _height;
+    private bool _hasKeys;
+    private bool _isRead;
+
+    public ShellTerminal()
+        : this(null, TimeProvider.System)
+    {
+    }
+
+    internal ShellTerminal(IUiDispatcher? ui, TimeProvider time)
+    {
+        (_ui, _time) = (ui, time);
+        foreach ((string role, BindableProperty property) in Colours)
+        {
+            SetDynamicResource(property, role);
+        }
+    }
+
+    /// <summary>Where the shells are.</summary>
+    public IShellScreens? Screens
+    {
+        get => (IShellScreens?)GetValue(ScreensProperty);
+        set => SetValue(ScreensProperty, value);
+    }
+
+    /// <summary>The shell shown; null for none.</summary>
+    public ShellId? Shell
+    {
+        get => (ShellId?)GetValue(ShellProperty);
+        set => SetValue(ShellProperty, value);
+    }
+
+    /// <summary>The shell in the view, once a platform draws it.</summary>
+    internal ShellSession? Session { get; private set; }
+
+    /// <summary>Lines of the shell are selected, as the user sees them.</summary>
+    public bool HasSelection => Session?.Frame?.Selection is not null;
+
+    /// <summary>The view is at the end of what was printed and follows it.</summary>
+    public bool IsAtEnd => Session?.Frame?.IsAtEnd != false;
+
+    /// <summary>The user is typing here.</summary>
+    public bool HasKeys => _hasKeys;
+
+    /// <summary>Ctrl+` (AC-10): the keys go to the composer.</summary>
+    public event Action? LeaveRequested;
+
+    /// <summary>A paste to read and answer first (AC-14); yes is <see cref="ConfirmPaste"/>, and no is nothing. Its text is the user's.</summary>
+    public event Action<ShellPasteAsks>? PasteAsked;
+
+    /// <summary>Nothing was pasted, and why; null when the program that has the clipboard didn't answer.</summary>
+    public event Action<ShellPasteRefusal?>? PasteRefused;
+
+    public event Action? SelectionChanged;
+
+    /// <summary>The menu was asked for at this point of the view: Copy (with <see cref="HasSelection"/>), Paste and Select all.</summary>
+    public event Action<Point>? MenuAsked;
+
+    /// <summary>The keys came to the view or left it.</summary>
+    public event Action? KeysChanged;
+
+    public void Copy() => Session?.Copy();
+
+    /// <summary>From the menu.</summary>
+    public void Paste() => Session?.Paste(ShellClipboard.Copied);
+
+    public void ConfirmPaste(string question) => Session?.ConfirmPaste(question);
+
+    public void SelectAll() => Session?.SelectAll();
+
+    /// <summary>The selected lines as they are attached to a message (AC-18), or null when the selection is no longer the one that is seen.</summary>
+    public Task<ShellSelectionText?> ReadSelectionAsync() => Session?.ReadSelectionAsync(ShellTextFor.Message) ?? Task.FromResult<ShellSelectionText?>(null);
+
+    /// <summary>Gives the view the keys: only for a press or a key of the user's that asks for it (AC-10a).</summary>
+    public bool TakeKeys() => _surface?.TakeFocus() ?? false;
+
+    /// <summary>The view is not needed again: it stops watching the shell and lets go of what the platform made for it.</summary>
+    public void Release()
+    {
+        Shell = null;
+        Handler?.DisconnectHandler();
+    }
+
+    // ---- What the platform tells ----
+
+    /// <summary>A platform draws the view from now on, or, with null, no longer does.</summary>
+    public void Attach(IShellSurface? surface)
+    {
+        _surface = surface;
+        if (surface is null)
+        {
+            (_hasKeys, _isRead) = (false, false);
+        }
+
+        ShowShell();
+    }
+
+    public void Drawn() => Session?.Drawn();
+
+    public void Sized(double width, double height)
+    {
+        (_width, _height) = (width, height);
+        Session?.Resize(width, height);
+    }
+
+    public void SetKeys(bool here)
+    {
+        if (_hasKeys != here)
+        {
+            _hasKeys = here;
+            Session?.SetFocus(here);
+            KeysChanged?.Invoke();
+        }
+    }
+
+    public void Pressed(ShellKey key) => Session?.Press(key);
+
+    public void Typed(string text) => Session?.Type(text);
+
+    public void PressedAt(double x, double y, ShellMouseButton button, int presses, ShellModifiers modifiers) => Session?.PressAt(x, y, button, presses, modifiers);
+
+    public void MovedTo(double x, double y, ShellModifiers modifiers) => Session?.MoveTo(x, y, modifiers);
+
+    public void LetGoAt(double x, double y, ShellMouseButton button, ShellModifiers modifiers) => Session?.LetGoAt(x, y, button, modifiers);
+
+    public void Wheeled(double lines, double x, double y, ShellModifiers modifiers) => Session?.Wheel(lines, x, y, modifiers);
+
+    public void Dropped(string text) => Session?.Drop(text);
+
+    /// <summary>The key that opens a menu, on a keyboard that has one: at the cursor.</summary>
+    public void MenuPressed()
+    {
+        if (Session?.Frame is { } frame)
+        {
+            ShellCursor at = frame.Cursor ?? default;
+            MenuAsked?.Invoke(new Point(
+                Design.Metrics.Terminal.TextPadding.Left + (at.Column * ShellGrid.ColumnWidth), Design.Metrics.Terminal.TextPadding.Top + ShellGrid.RowTop(at.Row + 1)));
+        }
+    }
+
+    /// <summary>A screen reader asked what is in the view.</summary>
+    public void Read()
+    {
+        _isRead = true;
+        Session?.Listen();
+    }
+
+    private void ShowShell()
+    {
+        Session?.Dispose();
+        Session = null;
+        if (Screens is not { } screens || Shell is not { } shell || _surface is not { } surface)
+        {
+            return;
+        }
+
+        UseLook();
+        ShellSession session = Session = new(screens, shell, surface, _look, _ui ?? new MauiUiDispatcher(Dispatcher), _time);
+        session.LeaveRequested += () => LeaveRequested?.Invoke();
+        session.PasteAsked += asks => PasteAsked?.Invoke(asks);
+        session.PasteRefused += reason => PasteRefused?.Invoke(reason);
+        session.SelectionChanged += () => SelectionChanged?.Invoke();
+        session.MenuAsked += at => MenuAsked?.Invoke(at);
+        session.Resize(_width, _height);
+        session.SetFocus(_hasKeys);
+        if (_isRead)
+        {
+            session.Listen();
+        }
+    }
+
+    protected override void OnPropertyChanged([CallerMemberName] string? propertyName = null)
+    {
+        base.OnPropertyChanged(propertyName);
+
+        // A theme changes all of them, one after the other.
+        if (propertyName is not null && ColourNames.Contains(propertyName) && Session is not null && !_isLookDue)
+        {
+            _isLookDue = true;
+            (_ui ?? new MauiUiDispatcher(Dispatcher)).Post(UseLook);
+        }
+    }
+
+    private void UseLook()
+    {
+        _isLookDue = false;
+        ShellLook? look = ShellLook.From(role => (Color?)GetValue(Colours[role]));
+        if (look is null)
+        {
+            return;
+        }
+
+        _look = look;
+        Screens?.UseColours(new ShellColours(look.Inks, look.Foreground, look.Background, look.Cursor));
+        Session?.UseLook(look);
+    }
+}

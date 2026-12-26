@@ -1,0 +1,131 @@
+{
+ "frame": "TerminalEmptyMinimum (no frame)",
+ "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run, at the minimum window. (DQ-391 to DQ-397, provisional).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "thread",
+   "x": 304,
+   "y": 44,
+   "w": 656,
+   "h": 56
+  },
+  {
+   "tag": "h1",
+   "label": "thread-title",
+   "x": 324,
+   "y": 60.45,
+   "w": 240,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Changes",
+   "x": 822,
+   "y": 56.075,
+   "w": 76,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "More",
+   "x": 910,
+   "y": 56,
+   "w": 30,
+   "h": 31
+  },
+  {
+   "tag": "list",
+   "label": "transcript",
+   "x": 304,
+   "y": 100,
+   "w": 656,
+   "h": 197
+  },
+  {
+   "tag": "input",
+   "label": "#dr-msg",
+   "x": 343,
+   "y": 318,
+   "w": 578,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "developer",
+   "x": 343,
+   "y": 351.8,
+   "w": 92,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "sonnet",
+   "x": 443,
+   "y": 351.8,
+   "w": 80,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "Ask before edits",
+   "x": 531,
+   "y": 351.8,
+   "w": 128,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "Send",
+   "x": 891,
+   "y": 350.5,
+   "w": 30,
+   "h": 30
+  },
+  {
+   "tag": "div",
+   "label": "Terminal",
+   "x": 304,
+   "y": 408,
+   "w": 656,
+   "h": 232
+  },
+  {
+   "tag": "button",
+   "label": "Maximise terminal",
+   "x": 847,
+   "y": 415.8,
+   "w": 73,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 924,
+   "y": 415,
+   "w": 24,
+   "h": 27
+  },
+  {
+   "tag": "span",
+   "label": "terminal-foot",
+   "x": 320,
+   "y": 619.05,
+   "w": 624,
+   "h": 15
+  },
+  {
+   "tag": "separator",
+   "label": "Terminal height",
+   "x": 304,
+   "y": 408,
+   "w": 656,
+   "h": 6
+  }
+ ]
+}

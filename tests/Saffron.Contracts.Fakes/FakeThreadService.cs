@@ -543,6 +543,7 @@ public sealed class FakeThreadService : IThreadService
     public Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
         Require(attachments);
+        Refuses();
         ThreadHeader header;
         ComposerState composer;
         long seq;
@@ -612,6 +613,17 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>What RetryAsync answers. With None, a Failed thread whose card can be retried resumes, as the engine would.</summary>
     public SendBlock RetryResult { get; set; } = SendBlock.None;
 
+    /// <summary>What a message, a Retry and One more round throw, as the engine does for an argument it can't take, once <see cref="Refuses"/> says so.</summary>
+    public Exception? Thrown { get; set; }
+
+    private void Refuses()
+    {
+        if (Thrown is { } thrown)
+        {
+            throw thrown;
+        }
+    }
+
     private readonly List<IReadOnlyList<MessageAttachment>> _retryAttachments = [];
 
     /// <summary>What each of <see cref="Retries"/> had attached (feature 0044, AC-16); empty for none.</summary>
@@ -622,6 +634,7 @@ public sealed class FakeThreadService : IThreadService
     public Task<SendBlock> RetryAsync(ThreadId thread, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
         Require(attachments);
+        Refuses();
         ThreadHeader header;
         ComposerState composer;
         long seq;
@@ -757,6 +770,7 @@ public sealed class FakeThreadService : IThreadService
         ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
         Require(attachments);
+        Refuses();
         if (attachments.Count > 0 && answer != RoundsAnswer.OneMoreRound)
         {
             throw new ArgumentException("Only One more round takes attachments.", nameof(attachments));

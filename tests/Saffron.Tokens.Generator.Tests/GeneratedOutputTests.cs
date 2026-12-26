@@ -37,6 +37,9 @@ public sealed partial class GeneratedOutputTests
     [
         ("RaisedHover", "#4a505dff"),
         ("RaisedPress", "#545966ff"),
+
+        // Feature 0044, AC-10: danger at 85% over the title ink.
+        ("TermDanger", "#df7d86ff"),
     ];
 
     // DELTA-2026-11-30-top-bar.md sections 2 and 3, and the Linux window buttons' states in

@@ -1,5 +1,6 @@
 using Saffron.Contracts.Input;
 using Saffron.Core.Input;
+using Saffron.Platform.Linux.Terminal;
 
 namespace Saffron.Platform.Linux.Input;
 
@@ -22,6 +23,12 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     private bool _isHandling;
 
     public bool IsRepeat { get; private set; }
+
+    /// <summary>
+    /// Which chords are still the window's while a terminal has the keys (feature 0045, AC-10); every other goes to the program in it, though something of the window's listens for it.
+    /// Set by the head; without it all are the window's.
+    /// </summary>
+    public Func<KeyChord, bool>? IsWindowsInTerminal { get; set; }
 
     public TimeSpan PressAge => _clock.Age;
 
@@ -63,11 +70,12 @@ public sealed class Gtk4KeyboardService : IKeyboardService
         {
             Handling(controller.GetCurrentEventTime());
             Pressed(args.Keycode);
-            return Dispatch(Gtk4KeyMap.ToChord(
+            KeyChord? chord = Gtk4KeyMap.ToChord(
                 args.Keyval,
                 args.State.HasFlag(Gdk.ModifierType.ControlMask),
                 args.State.HasFlag(Gdk.ModifierType.ShiftMask),
-                args.State.HasFlag(Gdk.ModifierType.AltMask)));
+                args.State.HasFlag(Gdk.ModifierType.AltMask));
+            return DispatchFrom(chord, TerminalArea.IsTerminal(window.GetFocus()));
         };
         controller.OnKeyReleased += (_, args) => Released(args.Keycode);
         window.AddController(controller);
@@ -128,6 +136,9 @@ public sealed class Gtk4KeyboardService : IKeyboardService
         // A handler may dispose its own registration, so iterate a copy.
         return handlers.AsEnumerable().Reverse().ToArray().Any(handler => handler());
     }
+
+    /// <summary>Offers a chord that was pressed with the keys in a terminal, or not.</summary>
+    internal bool DispatchFrom(KeyChord? chord, bool isInTerminal) => !(isInTerminal && chord is not null && IsWindowsInTerminal?.Invoke(chord) == false) && Dispatch(chord);
 
     private sealed class Registration(Action remove) : IDisposable
     {

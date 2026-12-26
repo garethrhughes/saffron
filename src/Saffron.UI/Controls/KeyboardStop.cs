@@ -26,6 +26,21 @@ public static class KeyboardStop
     /// <summary>Copies what a stop holds, where it has something to copy.</summary>
     public static readonly KeyChord Copy = new(KeyModifiers.Primary, "C");
 
+    /// <summary>Copies too, as a terminal's own key does (feature 0044, AC-13).</summary>
+    public static readonly KeyChord CopyAsTerminal = new(KeyModifiers.Primary | KeyModifiers.Shift, "C");
+
+    public static readonly KeyChord SelectAll = new(KeyModifiers.Primary, "A");
+
+    /// <summary>
+    /// The keys with modifiers a stop may be offered beside <see cref="KeyNamesOffered"/>: copying, and what takes lines (feature 0044, AC-12). Only a stop that
+    /// uses one takes it; anywhere else it goes on to what has the focus.
+    /// </summary>
+    public static IReadOnlyList<KeyChord> ChordsOffered { get; } =
+    [
+        Copy, CopyAsTerminal, SelectAll,
+        .. new[] { Up, Down, Home, End, PageUp, PageDown }.Select(key => new KeyChord(KeyModifiers.Shift, key)),
+    ];
+
     /// <summary>The stop's handler: offered each key pressed while the stop has focus; true when it used the key.</summary>
     public static readonly BindableProperty KeysProperty =
         BindableProperty.CreateAttached("Keys", typeof(Func<KeyChord, bool>), typeof(KeyboardStop), null);

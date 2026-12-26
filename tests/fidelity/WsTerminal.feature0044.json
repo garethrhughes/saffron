@@ -1,0 +1,22 @@
+{
+  "frame": "WsTerminal.dc.html",
+  "note": "Feature 0044, on the terminal fixture: two commands' tabs, the failed one shown with three lines selected, and those lines attached to the message. The frame's own drawer is 392 high; DQ-9's 232 is built (DQ-397), so the drawer's parts are judged by where they are from its bar (its Close button), and the composer's from its Send button. Terminal, More and Changes on every edge. Pause isn't drawn: the frame's thread works, this one is done, so that a message can take the chip; without it the header is 2 px lower and the title 1 px higher. The tabs by width and height: the frame's shell tab (fish) before them is slice 7b's. The chip's x by its own size and place: the frame draws the chip 10 above the message, and so does the build. Left out by name: button:fish, button:New shell, button:Split, the shell's pane, button:Run again in my shell, button:Stop npm run dev and 1 running (7b and 7c), the workflow strip, the step header; the two pre boxes, as the frame splits the drawer. The lines' colours, the selection and the words are reviewed by eye against reference/WsTerminal.*.png.",
+  "elements": [
+    { "id": "header:thread", "reference": "header:Model calls behind a Provider feat/provider-inte", "compare": ["x", "y", "w"] },
+    { "id": "h1:thread-title", "reference": "h1:Model calls behind a Provider", "compare": ["x", "w", "h"] },
+    { "id": "button:Changes" },
+    { "id": "button:Terminal" },
+    { "id": "button:More" },
+    { "id": "button:npm run dev", "textSized": true, "compare": ["y", "w", "h"], "anchor": "button:Close terminal" },
+    { "id": "button:npm test -- providers", "textSized": true, "compare": ["y", "w", "h"], "anchor": "button:Close terminal" },
+    { "id": "button:Maximise terminal", "reference": "button:Maximise#2", "anchor": "button:Close terminal" },
+    { "id": "button:Close terminal", "compare": ["x", "w", "h"] },
+    { "id": "button:Send selection to thread", "compare": ["w", "h"] },
+    { "id": "button:Remove attachment", "textSized": true, "anchor": "button:Send" },
+    { "id": "input:#dr-msg", "anchor": "button:Send" },
+    { "id": "button:developer", "anchor": "button:Send" },
+    { "id": "button:sonnet", "anchor": "button:Send" },
+    { "id": "button:Ask before edits", "anchor": "button:Send" },
+    { "id": "button:Send", "compare": ["x", "w", "h"] }
+  ]
+}

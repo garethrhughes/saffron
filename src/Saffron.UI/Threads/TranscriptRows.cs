@@ -17,6 +17,11 @@ public abstract class TranscriptRow(long seq) : ObservableObject
 public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
 {
     public string Text { get; } = text;
+
+    /// <summary>The terminal lines that went with the words (feature 0044, AC-16).</summary>
+    public IReadOnlyList<Terminal.SentAttachmentChip> Attachments { get; init; } = [];
+
+    public bool HasText => Text.Length > 0;
 }
 
 /// <summary>

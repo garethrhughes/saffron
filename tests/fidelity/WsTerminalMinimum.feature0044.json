@@ -1,0 +1,78 @@
+{
+ "frame": "WsTerminalMinimum",
+ "note": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the terminal drawer at the minimum window, two commands' tabs, three lines selected and their chip on the message; Terminal is in the More menu. (DQ-391 to DQ-397, provisional).",
+ "elements": [
+  {
+   "id": "header:thread"
+  },
+  {
+   "id": "h1:thread-title"
+  },
+  {
+   "id": "button:Changes"
+  },
+  {
+   "id": "button:More"
+  },
+  {
+   "id": "list:transcript"
+  },
+  {
+   "id": "box:tool-tail-rule"
+  },
+  {
+   "id": "button:Remove attachment"
+  },
+  {
+   "id": "input:#dr-msg"
+  },
+  {
+   "id": "button:developer"
+  },
+  {
+   "id": "button:sonnet"
+  },
+  {
+   "id": "button:Ask before edits"
+  },
+  {
+   "id": "button:Send"
+  },
+  {
+   "id": "div:Terminal"
+  },
+  {
+   "id": "button:npm run dev"
+  },
+  {
+   "id": "button:Close npm run dev"
+  },
+  {
+   "id": "button:npm test -- providers"
+  },
+  {
+   "id": "button:Close npm test -- providers"
+  },
+  {
+   "id": "button:Maximise terminal"
+  },
+  {
+   "id": "button:Close terminal"
+  },
+  {
+   "id": "pre:output"
+  },
+  {
+   "id": "button:Send selection to thread"
+  },
+  {
+   "id": "span:lines-selected"
+  },
+  {
+   "id": "span:terminal-foot"
+  },
+  {
+   "id": "separator:Terminal height"
+  }
+ ]
+}

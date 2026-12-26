@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- An open thread (docs/design/Main.dc.html, ThreadSingle.dc.html and ThreadHeader.dc.html, without what later slices
-     add: Terminal and the Commit bar). A workflow thread has the workflow strip under its header, across the full width
+     add). A workflow thread has the workflow strip under its header, across the full width
      as Main's is; while Stages is open it takes the transcript's, the composer's and the right-hand panel's place
      (feature 0018, DQ-188). Header, then the transcript on the virtual
      panel and the composer in its reply form; and, when it is open, the right-hand panel (DQ-16) on its Changes view
@@ -13,10 +13,18 @@
              xmlns:d="clr-namespace:Saffron.UI.Design"
              xmlns:g="clr-namespace:Saffron.UI.Changes"
              xmlns:m="clr-namespace:Saffron.UI.Commits"
+             xmlns:r="clr-namespace:Saffron.UI.Terminal"
              xmlns:t="clr-namespace:Saffron.UI.Threads"
              x:Class="Saffron.UI.Threads.ThreadView"
              x:DataType="t:ThreadViewModel">
-    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="0" ColumnSpacing="0">
+    <Grid RowSpacing="0" ColumnSpacing="0">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="TranscriptRow" Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition x:Name="TerminalRow" Height="0" />
+        </Grid.RowDefinitions>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition x:Name="PanelColumn" Width="0" />
@@ -26,7 +34,7 @@
              the right. No folder path and no key caps: the path is in the chip's tooltip, the key in Changes'. As it
              narrows the title is cut to 120, then the chip becomes its icon and Working its dot, then Changes becomes
              the panel icon; the code-behind measures and the view model says which (ThreadHeaderFit). -->
-        <Grid Grid.Row="0" Grid.ColumnSpan="2" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
+        <Grid Grid.Row="0" Grid.ColumnSpan="2" x:Name="Header" d:DesignId.Id="header:thread" RowDefinitions="Auto,Auto" RowSpacing="0">
             <Grid Grid.Row="0" x:Name="HeaderRow" Padding="{x:Static d:Metrics+ThreadHeader.Padding}"
                   ColumnSpacing="{x:Static d:Metrics+ThreadHeader.Gap}">
                 <Grid.ColumnDefinitions>
@@ -118,8 +126,8 @@
                     </ContentView>
                 </HorizontalStackLayout>
 
-                <!-- A stack, not columns: a hidden button must leave no gap. The order (DQ-72): Pause, Changes, Terminal
-                     (a later slice), ⋯. Events is not a header button: it is a view of the right panel. -->
+                <!-- A stack, not columns: a hidden button must leave no gap. The order (DQ-72): Pause, Changes,
+                     Terminal, ⋯. Events is not a header button: it is a view of the right panel. -->
                 <HorizontalStackLayout Grid.Column="3" Spacing="{x:Static d:Metrics+ThreadHeader.Gap}" VerticalOptions="Center">
                     <Button x:Name="PauseButton" d:DesignId.Id="button:Pause" Text="Pause"
                             Style="{StaticResource Control.TextButton}"
@@ -185,7 +193,27 @@
                             </Border>
                         </Grid>
                     </Grid>
-                    <!-- ⋯ (DQ-23, DQ-93): 30 by 31; its menu holds Events, a line and Delete thread… at every width (DQ-89). -->
+                    <!-- Terminal (WsTerminal; feature 0044, AC-1): Changes' look; first in the ⋯ menu once the header has given way. -->
+                    <c:ContentButton x:Name="TerminalButton" Variant="HeaderToggle" d:DesignId.Id="button:Terminal"
+                                     SemanticProperties.Description="{x:Static r:TerminalSentences.Terminal}"
+                                     c:Tooltip.Text="{x:Static r:TerminalSentences.Terminal}" c:Tooltip.KeyShortcuts="{Binding Terminal.Keys}"
+                                     Command="{Binding ToggleTerminalCommand}" IsVisible="{Binding ShowsTerminalButton}" VerticalOptions="Center">
+                        <Border StrokeThickness="{x:Static d:Metrics+ThreadHeader.ButtonBorder}"
+                                Stroke="{DynamicResource Color.BorderColor}"
+                                Padding="{x:Static d:Metrics+ThreadHeader.ToggleButtonPadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+ThreadHeader.ButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Border.Triggers>
+                                <DataTrigger TargetType="Border" Binding="{Binding ShowsTerminal}" Value="True">
+                                    <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+                                </DataTrigger>
+                            </Border.Triggers>
+                            <Label x:Name="TerminalLabel" Text="{x:Static r:TerminalSentences.Terminal}" Style="{StaticResource Text.BodyMedium}"
+                                   TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        </Border>
+                    </c:ContentButton>
+                    <!-- ⋯ (DQ-23, DQ-93): 30 by 31; its menu holds Events, a line and Delete thread… at every width (DQ-89), and Terminal where the row has none. -->
                     <c:ContentButton x:Name="MoreButton" Variant="HeaderToggle" d:DesignId.Id="button:More"
                                      SemanticProperties.Description="More"
                                      Command="{Binding ToggleMoreMenuCommand}" VerticalOptions="Center">
@@ -204,52 +232,55 @@
                      Color="{DynamicResource Color.BorderColor}" />
         </Grid>
 
-        <ContentView Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding Strip.IsShown}">
+        <ContentView Grid.Row="1" Grid.ColumnSpan="2" x:Name="StripRow" IsVisible="{Binding Strip.IsShown}">
             <t:WorkflowStripView x:Name="Strip" BindingContext="{Binding Strip}" />
         </ContentView>
 
-        <c:VirtualList Grid.Row="2" d:DesignId.Id="list:transcript" IsVisible="{Binding IsConversationShown}"
+        <c:VirtualList Grid.Row="2" x:Name="Transcript" d:DesignId.Id="list:transcript" IsVisible="{Binding ShowsThread}"
                        SemanticProperties.Description="Thread"
                        Source="{Binding Rows}" NearTopCommand="{Binding LoadOlderCommand}"
                        RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
                        TopInset="{x:Static d:Metrics+Transcript.PaddingTop}"
                        TakesPagingKeys="True" FinishesClampedScrolls="True" />
 
-        <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding IsConversationShown}">
+        <Grid Grid.Row="3" x:Name="ComposerRow" Padding="{x:Static d:Metrics+Composer.OuterPadding}" IsVisible="{Binding ShowsThread}">
             <t:ComposerView x:Name="Composer" BindingContext="{Binding Composer}" />
         </Grid>
+
+        <!-- Feature 0044: the terminal drawer, in the thread's column; the right-hand panel keeps its whole height. How high it is, the code-behind says. -->
+        <r:TerminalDrawer Grid.Row="4" x:Name="Drawer" BindingContext="{Binding Terminal}" IsVisible="False" />
 
         <!-- DQ-91 (Details): the panel over the thread casts a shadow on its left edge only. It is drawn by a box under
              the panel, in a layer clipped to the rows under the header (the frame's container clips it there too) that
              takes no input, so the thread stays live under and beside it. -->
-        <Grid Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="OverlayShadowLayer" IsClippedToBounds="True"
+        <Grid Grid.Row="2" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="OverlayShadowLayer" IsClippedToBounds="True"
               InputTransparent="True" IsVisible="False" AutomationProperties.IsInAccessibleTree="False">
             <Border x:Name="OverlayShadowBox" StrokeThickness="0" HorizontalOptions="End"
                     BackgroundColor="{DynamicResource Color.Surface}" />
         </Grid>
-        <g:ChangesView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="ChangesPanel"
+        <g:ChangesView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="ChangesPanel"
                        BindingContext="{Binding Changes}" IsVisible="False" />
-        <t:EventsView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
+        <t:EventsView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="EventsPanel" IsVisible="False" />
         <!-- Feature 0020 (WsDone): the Commit panel in the Changes view's place while the thread offers a commit. -->
-        <m:CommitView Grid.Row="2" Grid.RowSpan="2" Grid.Column="1" x:Name="CommitPanel" BindingContext="{Binding Commit}" IsVisible="False" />
+        <m:CommitView Grid.Row="2" Grid.RowSpan="3" Grid.Column="1" x:Name="CommitPanel" BindingContext="{Binding Commit}" IsVisible="False" />
 
         <!-- Stages (DQ-188), in place of the transcript, the composer and the panel while it is open. -->
-        <t:StagesPane Grid.Row="2" Grid.RowSpan="2" Grid.ColumnSpan="2" x:Name="StagesPane" BindingContext="{Binding Stages}"
+        <t:StagesPane Grid.Row="2" Grid.RowSpan="3" Grid.ColumnSpan="2" x:Name="StagesPane" BindingContext="{Binding Stages}"
                       IsVisible="False" />
 
         <!-- Feature 0031, AC-6 (placement PLACEHOLDER, a designer question): the permission chip's list while the thread holds
              an allowance, upward from the chip as the new thread's chip lists open (DQ-61); each allowance with Remove. -->
-        <c:Popover x:Name="AllowancePopover" Grid.Row="0" Grid.RowSpan="4" Side="Above"
+        <c:Popover x:Name="AllowancePopover" Grid.Row="0" Grid.RowSpan="5" Side="Above"
                    List="{Binding Composer.AllowanceList}" IsOpen="{Binding Composer.IsAllowanceListOpen}"
                    DismissCommand="{Binding Composer.CloseAllowanceListCommand}" />
 
         <!-- The ⋯ menu, over everything; a click anywhere else closes it. -->
-        <Grid Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="2" IsVisible="{Binding IsMoreMenuOpen}">
+        <Grid Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" IsVisible="{Binding IsMoreMenuOpen}">
             <Grid.GestureRecognizers>
                 <TapGestureRecognizer Command="{Binding CloseMoreMenuCommand}" />
             </Grid.GestureRecognizers>
         </Grid>
-        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="4" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" x:Name="MoreMenu" d:DesignId.Id="menu:More"
                          Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />

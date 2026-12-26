@@ -528,6 +528,98 @@ public static class Metrics
         public static readonly Thickness UnderRowPadding = new(UnderRowPaddingHorizontal, 0);
     }
 
+    /// <summary>The terminal drawer (WsTerminal; feature 0044) and the chips of its lines.</summary>
+    public static class Terminal
+    {
+        /// <summary>DQ-9: 232 high at first, never under 140, at most 60 % of the window.</summary>
+        public const double DefaultHeight = 232;
+        public const double MinHeight = 140;
+
+        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left (PLACEHOLDER).</summary>
+        public const double RoomySelectionHeight = 178;
+        public const double MostOfWindow = 0.6;
+
+        /// <summary>What the drawer leaves of the transcript above the composer, while the window has it to give.</summary>
+        public const double TranscriptMinHeight = 80;
+
+        public const double Border = 1;
+
+        /// <summary>The splitter: the drawer's 1 px top border, 6 px to take hold of, 2 px of accent while it is held (DQ-9).</summary>
+        public const double SplitterHeight = 6;
+        public const double SplitterHeld = 2;
+
+        /// <summary>How far one press of Up or Down moves the splitter.</summary>
+        public const double SplitterStep = 16;
+
+        public const double BarGap = 4;
+        public const double TabGap = 6;
+        public const double TabRadius = 6;
+        public const double TabDot = 7;
+        public const double TabMark = 10;
+        public const double TabMarkStroke = 3;
+        public const double TabLock = 10;
+        public const double TabLockStroke = 2.5;
+        public const double CloseIcon = 12;
+        public const double CloseStroke = 2.5;
+        public const double SmallButtonRadius = 6;
+        public const double HeaderGap = 8;
+        public const double FootGap = 14;
+        public const double FontSize = 12;
+        public const double LineHeight = 20.4;
+        public const double TextPaddingVertical = 10;
+        public const double TextPaddingHorizontal = 16;
+
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        public const double ShellCursorWidth = 7;
+        public const double ShellCursorHeight = 14;
+        public const double ShellCursorLine = 2;
+        public const double ShellCursorRing = 1;
+
+        /// <summary>The thickness of an underline in the user's shell.</summary>
+        public const double ShellLine = 1;
+
+        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        public const double ShellThumbMargin = 3;
+        public const double ShellThumbLeast = 24;
+        public const double ChipRadius = 8;
+        public const double ChipGap = 8;
+
+        /// <summary>How many lines of the message's chips are drawn at once, the half to show that there are more (PLACEHOLDER: the frame has one chip).</summary>
+        public const double ChipLines = 2.5;
+
+        /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
+        public const double TabCloseHit = 18;
+
+        /// <summary>How long a tab's × stays after the pointer left the tab.</summary>
+        public static readonly TimeSpan TabCloseLinger = TimeSpan.FromMilliseconds(100);
+        public const double FadeWidth = 24;
+
+        /// <summary>The mark at the view's right edge of a line that goes on past it.</summary>
+        public const double MoreWidth = 16;
+
+        /// <summary>What it leaves at the edge for the scroll bar that comes over the text.</summary>
+        public const double MoreMargin = 10;
+        public const double JumpMargin = 10;
+        public const double ProblemGap = 6;
+
+        public static readonly Thickness BarPadding = new(12, 6);
+        public static readonly Thickness TabPadding = new(10, 4);
+        public static readonly Thickness MaximisePadding = new(9, 3);
+        public static readonly Thickness ClosePadding = new(6, 7.5);
+        public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
+        public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
+        public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
+        public static readonly Thickness FootSelectionPadding = new(16, 0);
+        public static readonly Thickness TextMargin = new(0, TextPaddingVertical, 0, 0);
+        public static readonly Thickness SendPadding = new(10, 4);
+        public static readonly Thickness FootPadding = new(16, 5);
+        public static readonly Thickness ChipPadding = new(10, 4, 8, 4);
+        public static readonly Thickness ChipRemovePadding = new(2, 0);
+
+        /// <summary>A sent message's chip has no ×, so its sides are alike (PLACEHOLDER, DQ-395).</summary>
+        public static readonly Thickness SentChipPadding = new(10, 4);
+    }
+
     /// <summary>
     /// In place of the composer when a project's folder is missing (Projects.dc.html, "A thread in a missing project"):
     /// a card with a 1 px border, radius 12, <c>surface</c>, padding 14, gap 12; a 16 px warn triangle at stroke 2; the
