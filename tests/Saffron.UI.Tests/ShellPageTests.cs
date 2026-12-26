@@ -82,6 +82,9 @@ public sealed class ShellPageTests : IDisposable
         Ui(_thread.Terminal.Shells.Activate);
     }
 
+    // What the clipboard holds; null when its program doesn't answer.
+    private string? _copied;
+
     public void Dispose()
     {
         KeyboardStop.Reset();
@@ -140,7 +143,7 @@ public sealed class ShellPageTests : IDisposable
         LaidOut.Attach(_view);
         foreach (ShellTerminal terminal in Terminals().Where(terminal => terminal.Session is null))
         {
-            terminal.Attach(new Surface(() => Give(terminal)));
+            terminal.Attach(new Surface(() => Give(terminal), () => _copied, () => terminal.Shell is null));
         }
 
         ManualDispatch.Pump();
@@ -148,6 +151,17 @@ public sealed class ShellPageTests : IDisposable
         ((IView)_view).Arrange(new Rect(0, 0, _width, 850));
         ManualDispatch.Pump();
     });
+
+    // Turns of the UI thread as work comes for it.
+    private async Task TurnsUntil(Func<bool> condition)
+    {
+        Turn();
+        while (!condition())
+        {
+            await ManualDispatch.Queued();
+            Turn();
+        }
+    }
 
     private async Task<ShellTabItem> OpenAsync()
     {
@@ -282,6 +296,81 @@ public sealed class ShellPageTests : IDisposable
 
         // The dialog going gives the shell nothing; that is the paste's own to do.
         _keys.ShouldBe(Pane("LeftPane").Bar);
+    }
+
+    /// <summary>The view's own paste, asked about with a key typed after it: the yes goes to the shell of the question, and to no other.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_yes_to_a_paste_goes_to_the_shell_that_was_asked_about_or_to_none(bool isStillShown)
+    {
+        ManualDispatch.Begin();
+        ShellTabItem other = await OpenAsync();
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single(terminal => terminal.Shell == tab.Id);
+        Shells.NextPasteAsks = true;
+        _copied = "ls\n";
+        Ui(() =>
+        {
+            terminal.Paste();
+            terminal.Pressed(ShellKey.Of(ShellKeyName.Enter));
+        });
+        await TurnsUntil(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Current!.Title.ShouldBe(ShellSentences.PasteTitle(tab.Label));
+        _harness.Dialogs.Current.Body.Single().Text.ShouldContain(ShellSentences.TypingDropped);
+
+        if (!isStillShown)
+        {
+            Ui(() => Tabs.Look(other));
+            Turn();
+        }
+
+        object? keysWere = _keys;
+        Ui(() => _harness.Dialogs.Choose(ShellDialogs.Yes));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+
+        Shells.Acts.OfType<FakeUserShells.TextPasted>().Where(act => act.Confirmed).Select(act => act.Shell).ShouldBe(isStillShown ? [tab.Id] : []);
+        if (!isStillShown)
+        {
+            _keys.ShouldBe(keysWere);
+        }
+    }
+
+    [Fact]
+    public async Task A_paste_the_clipboard_gave_nothing_for_says_so()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+
+        Ui(() => Terminals().Single(terminal => terminal.Shell == tab.Id).Paste());
+        await TurnsUntil(() => Tabs.HasNotice);
+
+        Tabs.Notice.ShouldBe(ShellSentences.ClipboardSilent);
+    }
+
+    /// <summary>It may well run on: it isn't said to have ended, its close still asks, and Run again puts nothing where nobody sees it.</summary>
+    [Fact]
+    public async Task A_shell_that_cannot_be_shown_any_more_says_so_and_is_still_closed_with_the_question()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        Shells.FailFrames(tab.Id);
+        Ui(() => Terminals().Single(terminal => terminal.Shell == tab.Id).Drawn());
+        await TurnsUntil(() => tab.IsLost);
+
+        (tab.State, tab.Tab.IsRunning).ShouldBe((ShellSentences.Lost, true));
+        SemanticProperties.GetDescription(Pane("LeftPane").Bar).ShouldEndWith(ShellSentences.Lost);
+        Ui(() => Tabs.RunAgain(1));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Shells.RunAgains.Single().Shown.ShouldBeNull();
+
+        Shells.SetPrograms(tab.Id, "make");
+        Ui(() => Tabs.Close(tab));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        _harness.Dialogs.Current!.Title.ShouldBe(ShellSentences.CloseTitle(tab.Label));
+        Ui(() => _harness.Dialogs.Choose(0));
+        await _harness.Ui.Run(() => Tabs.Asked);
     }
 
     /// <summary>AC-10a: a dialog Saffron opens by itself waits, and what is typed goes on to the shell.</summary>
@@ -430,11 +519,22 @@ public sealed class ShellPageTests : IDisposable
         ShellTerminal.Typing.ShouldBeNull();
     }
 
-    private sealed class Surface(Action takes) : IShellSurface
+    private sealed class Surface(Action takes, Func<string?> copied, Func<bool> isLetGo) : IShellSurface
     {
         public void Show(ShellPicture picture)
         {
         }
+
+        public void Clear()
+        {
+        }
+
+        public void WatchFailed(string type)
+        {
+        }
+
+        // Release() takes the platform's side away; here there is none that would.
+        public void NotReleased() => isLetGo().ShouldBeTrue("A shell's view was left without Release().");
 
         public void Speak(ShellSpoken spoken)
         {
@@ -446,7 +546,7 @@ public sealed class ShellPageTests : IDisposable
             return true;
         }
 
-        public Task<string?> ReadAsync(ShellClipboard clipboard, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+        public Task<string?> ReadAsync(ShellClipboard clipboard, CancellationToken cancellationToken) => copied() is { } text ? Task.FromResult<string?>(text) : Task.FromException<string?>(new TimeoutException());
 
         public void Write(ShellClipboard clipboard, string text)
         {

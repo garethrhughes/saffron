@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 
@@ -349,7 +350,30 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
     {
         lock (_gate)
         {
-            return _shells.TryGetValue(shell, out Shell? held) ? held.Frames.ReadAsync(() => held.Frame, cancellationToken) : AsyncEnumerable.Empty<ShellFrame>();
+            return _shells.TryGetValue(shell, out Shell? held) ? FramesOf(held, cancellationToken) : AsyncEnumerable.Empty<ShellFrame>();
+        }
+    }
+
+    /// <summary>The stream of its pictures ends with an error at the next one; the shell runs on.</summary>
+    public void FailFrames(ShellId shell)
+    {
+        lock (_gate)
+        {
+            _shells[shell].FramesFail = true;
+            _shells[shell].Frames.Publish(_shells[shell].Frame);
+        }
+    }
+
+    private static async IAsyncEnumerable<ShellFrame> FramesOf(Shell shell, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await foreach (ShellFrame frame in shell.Frames.ReadAsync(() => shell.Frame, cancellationToken).ConfigureAwait(false))
+        {
+            if (shell.FramesFail)
+            {
+                throw new InvalidDataException();
+            }
+
+            yield return frame;
         }
     }
 
@@ -537,6 +561,8 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         public Feed<ShellSpoken> Speech { get; } = new(gate);
 
         public IReadOnlyList<string> Programs { get; set; } = [];
+
+        public bool FramesFail { get; set; }
 
         public string? PasteAsked { get; set; }
 

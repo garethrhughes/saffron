@@ -49,7 +49,7 @@ internal sealed class SpokenText
                 if (isCaretHere && frame.Cursor!.Value.Column < column)
                 {
                     int into = frame.Cursor.Value.Column - run.Column;
-                    caret = into < 0 ? text.Length + into : text.Length + (run.Text.Length == run.Cells ? into : 0);
+                    caret = into < 0 ? text.Length + into : text.Length + (RowDrawing.IsPlain(run) ? into : 0);
                     isCaretHere = false;
                 }
 

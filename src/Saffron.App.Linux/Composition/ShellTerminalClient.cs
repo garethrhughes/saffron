@@ -58,12 +58,18 @@ internal sealed class ShellTerminalClient(ShellTerminal view) : ITerminalClient
             widget.Show(new TerminalPicture(picture.Frame, _drawnIn, picture.Thumb));
         }
 
+        public void Clear() => widget.Clear();
+
         public void Speak(ShellSpoken spoken) => widget.Speak(spoken);
 
         public bool TakeFocus() => widget.TakeFocus();
 
-        public Task<string?> ReadAsync(ShellClipboard clipboard, CancellationToken cancellationToken) => widget.ReadAsync(clipboard == ShellClipboard.Selected);
+        public Task<string?> ReadAsync(ShellClipboard clipboard, CancellationToken cancellationToken) => widget.ReadAsync(clipboard == ShellClipboard.Selected, cancellationToken);
 
         public void Write(ShellClipboard clipboard, string text) => widget.Write(clipboard == ShellClipboard.Selected, text);
+
+        public void WatchFailed(string type) => widget.WatchFailed(type);
+
+        public void NotReleased() => widget.NotReleased();
     }
 }

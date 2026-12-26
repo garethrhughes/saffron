@@ -67,6 +67,9 @@ public static class ShellSentences
     /// <summary>AC-21, once in the Changes panel.</summary>
     public const string ChangesToo = "Changes you make in your shell are shown here too.";
 
+    /// <summary>In the bar; it hasn't ended.</summary>
+    public const string Lost = "Saffron can't show this shell any more. Close the tab to end it.";
+
     /// <summary>AC-7a: all shells together keep at most 512 MiB.</summary>
     public const string ScrollbackCut = "The oldest lines were let go: your shells together hold as much as Saffron keeps.";
 

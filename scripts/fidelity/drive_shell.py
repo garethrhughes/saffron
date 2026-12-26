@@ -2,7 +2,7 @@
 """Drives a shell's view (feature 0045, stream B) on a made-up shell, which writes down each call the view makes in <out-dir>/acts.
 
 Run by check-shell.sh, never directly: focus, keys, a dead key, a compose sequence, Ctrl+letter in a layout with no Latin letters, Saffron's own keys, copy and every way of pasting, the mouse,
-the wheel, the scroll bar, the menu, a resize, and what a screen reader gets. F5 to F9 set the made-up shell (Gtk4Shell.UserShell.cs). Each step waits for what the view says came of it.
+the wheel, the scroll bar, the menu, a resize, and what a screen reader gets. F3 to F9 set the made-up shell (Gtk4Shell.UserShell.cs). Each step waits for what the view says came of it.
 Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -249,6 +249,7 @@ does("the middle button pastes the selection of the display", lambda: xinput.cli
 clip("two\nlines\n")
 does("line ends arrive as they are", key("v", CTRL_SHIFT), ["paste [two\\nlines\\n]"])
 
+xinput.key("F4")  # no blinking: the cursor's own change between two looks at the pixels is no fault
 x, y = cell(3, 1)
 does("a drag selects", lambda: xinput.drag(x - 4, y, *cell(12, 1)), ["select Character 1,3"], only=("select",))
 check("what is selected is there for the middle button", wait_for(lambda: clipped("primary") == "what was selected"), clipped("primary"))
@@ -258,6 +259,7 @@ painted_whole("by a selection")
 does("Ctrl+Shift+C reaches no program", key("c", CTRL_SHIFT), [])
 check("and copies", wait_for(lambda: clipped() == "what was selected"), clipped())
 does("two presses select a word", lambda: xinput.double_click(*cell(8, 1)), ["select Character 1,8", "select Word 1,8"], only=("select",))
+xinput.key("F4")
 
 # ---- The mouse ----
 
@@ -340,6 +342,23 @@ check("Ctrl+` leaves", wait_for(lambda: "leave" in acts() and not has_keys()), a
 check("and the shell is told", acts()[-1] == "keys False" or "focus False" in acts()[-3:], acts()[-3:])
 painted_whole("in the end")
 
+# The key left of 1, whatever it types; Portuguese's "\\" is a shell's with Ctrl.
+for name in (("us", "-variant", "intl"), ("de",), ("fr",), ("es",), ("se",)):
+    layout(*(name if len(name) > 1 else (*name, "-variant", "")))
+    xinput.click(*cell(30, 2))
+    wait_for(has_keys)
+    before = len(acts())
+    code(49, ("Control",))
+    check(f"Ctrl and the key left of 1 leaves: {' '.join(name)}", wait_for(lambda: "leave" in acts()[before:] and not has_keys()) and not any(one.startswith(("key ", "text ")) for one in acts()[before:]),
+          acts()[before:])
+layout("pt", "-variant", "")
+xinput.click(*cell(30, 2))
+wait_for(has_keys)
+does("in Portuguese it is the shell's", lambda: code(49, ("Control",)), ["key Character [\\] Control"])
+layout("us", "-variant", "")
+code(49, ("Control",))
+wait_for(lambda: not has_keys())
+
 before = len(acts())
 xinput.key("y")
 time.sleep(0.4)
@@ -379,6 +398,38 @@ check("a higher drawer has more rows", wait_for(lambda: any(one.startswith("size
 sizes = [tuple(map(int, one.split()[1].split("x"))) for one in acts() if one.startswith("size ")]
 check("three of them, and as many columns", sizes[-1][0] == sizes[0][0] and sizes[-1][1] - sizes[0][1] in (2, 3), sizes)
 xinput.capture(os.path.join(OUT, "higher.png"))
+
+# ---- Another shell, and none ----
+
+
+
+def prompt():
+    """The pixels of the first row's text."""
+    left, top, _, _ = box()
+    return [bytes(row[3 * (left + 16):3 * (left + 440)]) for row in xinput.pixels()[2][top + 10:top + 30]]
+
+
+xinput.click(*cell(30, 2))
+wait_for(has_keys)
+layout("us", "-variant", "", "-option", "compose:ralt")
+xinput.key("F3")
+code(108)
+code(32)
+before = len(acts())
+xinput.move(*cell(5, 2))
+xinput.scroll(1, True)
+check("another shell comes into the view", wait_for(lambda: "shows the second" in acts()[before:]), acts()[before:])
+does("and gets nothing of what was half typed for the one before", lambda: code(54), ["key Character [c] None"], only=("key", "text"))
+xinput.key("F3")
+shown = prompt()
+before = len(acts())
+xinput.scroll(1, True)
+check("then none does", wait_for(lambda: "shows none" in acts()[before:]), acts()[before:])
+
+
+# What is under the view shows through: the made-up thread's command.
+check("nothing of it stays on the screen", wait_for(lambda: not any(one == other for one, other in zip(prompt(), shown) if len(set(zip(*[iter(other)] * 3))) > 1)))
+check("or for a screen reader", Atspi.Text.get_character_count(find(SHELL, "terminal")) == 0)
 
 with open(os.path.join(OUT, "drive.json"), "w", encoding="utf-8") as file:
     json.dump(checks, file, indent=1, ensure_ascii=False)

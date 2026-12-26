@@ -11,9 +11,9 @@ namespace Saffron.UI.Tests.Support;
 internal sealed class ManualDispatch : IDispatcherProvider, IDispatcher
 {
     [ThreadStatic]
-    private static Queue<Action>? _queue;
+    private static Turns? _queue;
 
-    private static readonly AsyncLocal<Queue<Action>?> Flowing = new();
+    private static readonly AsyncLocal<Turns?> Flowing = new();
 
     /// <summary>
     /// Every view in this assembly's tests dispatches to a queue the test pumps. Set before the first test: MAUI makes a provider of its own when one is read
@@ -23,12 +23,12 @@ internal sealed class ManualDispatch : IDispatcherProvider, IDispatcher
     internal static void Install() => DispatcherProvider.SetCurrent(new ManualDispatch());
 
     /// <summary>From here, what the test and the tasks it starts dispatch waits in one queue, whatever thread they run on.</summary>
-    public static void Begin() => Flowing.Value = new Queue<Action>();
+    public static void Begin() => Flowing.Value = new Turns();
 
     /// <summary>Runs what has been dispatched, and what that dispatches, until nothing waits.</summary>
     public static void Pump()
     {
-        Queue<Action> queue = Current();
+        Turns queue = Current();
         while (true)
         {
             Action next;
@@ -46,16 +46,30 @@ internal sealed class ManualDispatch : IDispatcherProvider, IDispatcher
         }
     }
 
+    /// <summary>Completes when something waits to be pumped, or fails after ten seconds. After <see cref="Begin"/>: a view's background work dispatches from its own thread.</summary>
+    public static Task Queued()
+    {
+        Turns queue = Current();
+        lock (queue)
+        {
+            return queue.Count > 0
+                ? Task.CompletedTask
+                : (queue.Came ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
     public bool IsDispatchRequired => false;
 
     public IDispatcher GetForCurrentThread() => this;
 
     public bool Dispatch(Action action)
     {
-        Queue<Action> queue = Current();
+        Turns queue = Current();
         lock (queue)
         {
             queue.Enqueue(action);
+            queue.Came?.TrySetResult();
+            queue.Came = null;
         }
 
         return true;
@@ -65,5 +79,10 @@ internal sealed class ManualDispatch : IDispatcherProvider, IDispatcher
 
     public IDispatcherTimer CreateTimer() => throw new NotSupportedException("A test pumps the queue by hand.");
 
-    private static Queue<Action> Current() => Flowing.Value ?? (_queue ??= new());
+    private static Turns Current() => Flowing.Value ?? (_queue ??= new());
+
+    private sealed class Turns : Queue<Action>
+    {
+        public TaskCompletionSource? Came { get; set; }
+    }
 }

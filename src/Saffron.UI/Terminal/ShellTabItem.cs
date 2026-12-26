@@ -26,7 +26,7 @@ public sealed partial class ShellTabItem : ObservableObject
     /// <summary>"Shell 1".</summary>
     public string Label => ShellSentences.Tab(Tab.Number);
 
-    public string AccessibleName => Tab.IsRunning ? $"{Label}, {ShellSentences.YourShell}" : $"{Label}, {State}";
+    public string AccessibleName => Tab.IsRunning && !IsLost ? $"{Label}, {ShellSentences.YourShell}" : $"{Label}, {State}";
 
     public string CloseName => $"Close {Label}";
 
@@ -34,10 +34,16 @@ public sealed partial class ShellTabItem : ObservableObject
     public string State => Tab switch
     {
         { End: { } end } => ShellSentences.Ended(end, _zone),
+        _ when IsLost => ShellSentences.Lost,
         { AgentWorking: true } => ShellSentences.AgentWorking,
         { ScrollbackCut: true } => ShellSentences.ScrollbackCut,
         _ => ShellSentences.TypeHere,
     };
+
+    /// <summary>What it shows can't be followed any more. It may run on, so it hasn't ended: closing it asks about its programs as ever.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State))]
+    public partial bool IsLost { get; internal set; }
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }

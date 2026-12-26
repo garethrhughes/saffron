@@ -96,10 +96,14 @@ public sealed class ShellPane : ContentView
         }
 
         tab.PropertyChanged += OnTabChanged;
+
+        // A new view watches anew.
+        tab.IsLost = false;
         ShellTerminal terminal = Terminal = new() { Aside = _bar };
         terminal.LeaveRequested += () => LeaveRequested?.Invoke();
-        terminal.PasteAsked += asks => shells.AskPaste(tab.Id, asks, droppedTyping: false, () => Pasted(terminal, asks));
-        terminal.PasteRefused += reason => shells.PasteRefused(reason, droppedTyping: false);
+        terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, () => Pasted(terminal, question));
+        terminal.PasteRefused += failure => shells.PasteRefused(failure.Reason, failure.IsTypingDropped);
+        terminal.WatchFailed += _ => tab.IsLost = true;
         terminal.KeysChanged += () => KeysChanged?.Invoke();
         terminal.SelectionChanged += () => SelectionChanged?.Invoke();
         terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + _bar.Height));
@@ -117,11 +121,11 @@ public sealed class ShellPane : ContentView
     public bool FocusBar() => KeyboardStop.Focus(_bar);
 
     // Yes to the question: the text goes in, and what is typed next with it.
-    private void Pasted(ShellTerminal terminal, ShellPasteAsks asks)
+    private void Pasted(ShellTerminal terminal, ShellPasteQuestion question)
     {
         if (ReferenceEquals(terminal, Terminal))
         {
-            terminal.ConfirmPaste(asks.Id);
+            terminal.ConfirmPaste(question.Shell, question.Asks.Id);
             terminal.TakeKeys();
         }
     }

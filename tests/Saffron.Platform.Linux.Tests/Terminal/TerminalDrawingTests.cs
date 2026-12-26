@@ -156,6 +156,48 @@ public sealed class TerminalDrawingTests
         drawing.Lines.Select(line => line.Box.Y).ShouldBe([10, 0]);
     }
 
+    /// <summary>V-1: a keycap begins as printable ASCII does, and is two or three characters in two cells.</summary>
+    [Theory]
+    [InlineData("#\ufe0f", 2)]
+    [InlineData("*\ufe0f", 2)]
+    [InlineData("1\ufe0f", 2)]
+    [InlineData("e\u0301", 2)]
+    public void A_character_of_several_is_whole_wherever_it_is(string text, int cells)
+    {
+        ShellRow row = new([Run(0, "ab"), Run(2, text, cells: cells)]);
+
+        Glyphs plain = Draw([.. row.Runs]).Texts[1];
+        (plain.Text, plain.IsPlain).ShouldBe((text, false));
+        RowDrawing.Of(row, (0, 3), 20, Look, Metrics).Texts.Select(part => part.Text).ShouldBe(["ab", text]);
+        (RowDrawing drawing, int column, int covered) = RowDrawing.UnderCursor(row, 3, 20, Look, Metrics)!.Value;
+        (drawing.Texts.ShouldHaveSingleItem().Text, column, covered).ShouldBe((text, 2, cells));
+
+        // The caret on its second cell is before the whole of it, never inside.
+        ShellFrame frame = new(new ShellSize(10, 1), 1, 0, 0, 1, [row], new ShellCursor(3, 0, 1, ShellCursorShape.Block, false), null);
+        SpokenText.Of(frame).Caret.ShouldBe(2);
+    }
+
+    /// <summary>V-11: more marks on one letter than a script puts there are ink on ink, and only take time. The text itself stays whole, to copy and to be read.</summary>
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(63, 8)]
+    public void Of_a_letter_with_many_marks_the_first_are_drawn(int units, int drawn)
+    {
+        string text = "a" + new string('\u0301', units - 1);
+        Draw(Run(0, text, cells: 1)).Texts.ShouldHaveSingleItem().Text.ShouldBe(text[..drawn]);
+    }
+
+    [Fact]
+    public void Half_a_character_is_not_drawn()
+    {
+        string text = string.Concat("a", string.Concat(Enumerable.Repeat("\U0001f3fb", 12)));
+        Draw(Run(0, text, cells: 1)).Texts[0].Text.ShouldBe(text[..19]);
+
+        // A family of four with its joiners is whole.
+        string family = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466";
+        Draw(Run(0, family, cells: 2)).Texts[0].Text.ShouldBe(family);
+    }
+
     // ---- Lines and blocks ----
 
     /// <summary>Every line of a table or a frame reaches the edge of its cell that its neighbour's begins at.</summary>
@@ -265,6 +307,26 @@ public sealed class TerminalDrawingTests
 
             cache.End();
         }
+    }
+
+    [Fact]
+    public void A_row_that_moves_to_one_of_another_height_is_made_again()
+    {
+        List<double> made = [];
+        RowCache<double> cache = new(_ => { });
+        ShellRow row = new([Run(0, "a")]);
+
+        foreach (double tall in new double[] { 20, 21, 21 })
+        {
+            cache.Get(row, null, tall, () =>
+            {
+                made.Add(tall);
+                return tall;
+            });
+            cache.End();
+        }
+
+        made.ShouldBe([20, 21]);
     }
 
     [Fact]

@@ -67,6 +67,97 @@ public sealed class TerminalInputTests
         keys.IsOurs(36, isRepeat: true).ShouldBeFalse();
     }
 
+    /// <summary>V-13: Ctrl and the key left of 1, by what it types in each layout. X's keycode for it is 49.</summary>
+    [Theory]
+    [InlineData("us", 0x60, '`', 49, true)]
+    [InlineData("gb", 0x60, '`', 49, true)]
+    [InlineData("us(intl)", 0xfe50, 0, 49, true)]
+    [InlineData("de", 0xfe52, 0, 49, true)]
+    [InlineData("fr", 0xb2, 0xb2, 49, true)]
+    [InlineData("es", 0xba, 0xba, 49, true)]
+    [InlineData("se", 0xa7, 0xa7, 49, true)]
+    [InlineData("dk", 0xbd, 0xbd, 49, true)]
+    [InlineData("hu", 0x30, '0', 49, true)]
+    [InlineData("ru", 0x6a3, 0x451, 49, true)]
+    [InlineData("pt", 0x5c, '\\', 49, false)]
+    [InlineData("it", 0x5c, '\\', 49, false)]
+    [InlineData("no", 0x7c, '|', 49, false)]
+    [InlineData("latam", 0x7c, '|', 49, false)]
+    [InlineData("fr, the dead key by the return key", 0xfe50, 0, 35, true)]
+    [InlineData("us, another key", 0x61, 'a', 38, false)]
+    public void The_key_left_of_1_with_control_is_the_way_out_but_where_it_has_a_control_code(string layout, uint keyValue, uint character, uint keycode, bool isWayOut)
+    {
+        TerminalKeyMap.IsWayOut(keyValue, character, keycode, ShellModifiers.Control).ShouldBe(isWayOut, layout);
+
+        // Alone it types, and with more than Control it is another chord.
+        TerminalKeyMap.IsWayOut(keyValue, character, keycode, ShellModifiers.None).ShouldBeFalse();
+        TerminalKeyMap.IsWayOut(keyValue, character, keycode, ShellModifiers.Control | ShellModifiers.Shift).ShouldBeFalse();
+        TerminalKeyMap.IsWayOut(keyValue, character, keycode, ShellModifiers.Control | ShellModifiers.Alt).ShouldBeFalse();
+    }
+
+    /// <summary>V-4: the desktop's setting is about the paste, not about a program's own middle button.</summary>
+    [Theory]
+    [InlineData(ShellMouseReports.None, false, true, true)]
+    [InlineData(ShellMouseReports.None, false, false, false)]
+    [InlineData(ShellMouseReports.Presses, false, false, true)]
+    [InlineData(ShellMouseReports.Presses, true, false, false)]
+    [InlineData(ShellMouseReports.Presses, true, true, true)]
+    public void The_middle_button_is_a_programs_or_a_paste_the_desktop_allows(ShellMouseReports reports, bool shift, bool isPasteOn, bool isOurs) =>
+        TerminalKeyMap.IsMiddleOurs(reports, shift ? ShellModifiers.Shift : ShellModifiers.None, isPasteOn).ShouldBe(isOurs);
+
+    // ---- What is half typed ----
+
+    [Fact]
+    public void What_is_half_typed_ends_with_the_shell_and_what_the_method_says_for_a_farewell_is_dropped()
+    {
+        TerminalTyping typing = new();
+        typing.Enter();
+        typing.IsOurs(36, isRepeat: false);
+        typing.Compose("´");
+
+        typing.Forget(() =>
+        {
+            typing.Commit("´").ShouldBeNull();
+            typing.Compose("´");
+        });
+
+        typing.PreEdit.ShouldBeEmpty();
+        typing.IsOurs(36, isRepeat: true).ShouldBeFalse();
+        typing.HasKeys.ShouldBeTrue();
+        typing.Commit("x").ShouldBe("x");
+    }
+
+    [Fact]
+    public void A_commit_after_the_keys_have_left_is_dropped()
+    {
+        TerminalTyping typing = new();
+        typing.Enter();
+        typing.Compose("´");
+        typing.IsOurs(36, isRepeat: false);
+
+        typing.Leave(() => typing.Commit("´").ShouldBeNull());
+
+        typing.Commit("late").ShouldBeNull();
+        (typing.HasKeys, typing.PreEdit, typing.IsOurs(36, isRepeat: true)).ShouldBe((false, "", false));
+        typing.Enter();
+        typing.Commit("x").ShouldBe("x");
+    }
+
+    [Fact]
+    public void What_a_filtered_key_makes_comes_with_the_key()
+    {
+        TerminalTyping typing = new();
+        typing.Enter();
+
+        typing.Filter(() =>
+        {
+            typing.Commit("a").ShouldBeNull();
+            typing.Commit("b").ShouldBeNull();
+            return true;
+        }).ShouldBe((true, "ab"));
+        typing.Filter(() => false).ShouldBe((false, null));
+    }
+
     // ---- AC-12 ----
 
     private static ShellSpoken Screen(string text, int? caret = null) => new(text, caret ?? text.Length);

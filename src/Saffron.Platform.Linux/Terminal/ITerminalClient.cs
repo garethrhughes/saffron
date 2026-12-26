@@ -53,14 +53,24 @@ public interface ITerminalWidget
 {
     void Show(TerminalPicture picture);
 
+    /// <summary>Another shell comes, or none: nothing of the one before stays drawn, readable or half typed.</summary>
+    void Clear();
+
     void Speak(ShellSpoken spoken);
 
     bool TakeFocus();
 
     /// <param name="selected">The selection of the display (PRIMARY), not what was copied.</param>
-    Task<string?> ReadAsync(bool selected);
+    /// <returns>The text, no more than a paste can have and a little; null when there is none.</returns>
+    Task<string?> ReadAsync(bool selected, CancellationToken cancellationToken);
 
     void Write(bool selected, string text);
+
+    /// <summary>The engine's stream of the shell ended with an error, named by its type alone: for the log.</summary>
+    void WatchFailed(string type);
+
+    /// <summary>The view was taken out of the window and not let go of: for the log.</summary>
+    void NotReleased();
 }
 
 /// <summary>How <see cref="TerminalHandler{TView}"/> talks to the UI's view, given by the head.</summary>

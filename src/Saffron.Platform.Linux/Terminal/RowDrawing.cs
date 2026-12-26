@@ -67,7 +67,17 @@ internal sealed record RowDrawing(IReadOnlyList<Fill> Grounds, IReadOnlyList<Gly
         return null;
     }
 
-    private static bool IsPlain(ShellRun run) => run.Text.Length == run.Cells && run.Text[0] is >= ' ' and <= '~';
+    /// <summary>Printable ASCII, a character a cell. Anything else is one character, however many it is written with: a "#" can be the beginning of a keycap.</summary>
+    public static bool IsPlain(ShellRun run) => run.Text.Length > 0 && run.Text.Length == run.Cells && !run.Text.AsSpan().ContainsAnyExceptInRange(PlainGlyphs.First, PlainGlyphs.Last);
+
+    // A character's own text, cut where no real one goes on: a program can pile more marks on a letter than anyone can see, and laying them out takes long.
+    private static string DrawnOf(ShellRun run)
+    {
+        // An emoji of several people is up to 20; a letter with its marks is none of that.
+        const int mostOfEmoji = 20, mostOfLetter = 8;
+        int most = run.Text.AsSpan().ContainsAnyInRange('\ud800', '\udfff') ? mostOfEmoji : mostOfLetter;
+        return IsPlain(run) || run.Text.Length <= most ? run.Text : run.Text[..(char.IsHighSurrogate(run.Text[most - 1]) ? most - 1 : most)];
+    }
 
     private static IEnumerable<(ShellRun Part, bool IsSelected)> Split(ShellRun run, (int From, int To)? selected)
     {
@@ -132,7 +142,7 @@ internal sealed record RowDrawing(IReadOnlyList<Fill> Grounds, IReadOnlyList<Gly
             else if (!string.IsNullOrWhiteSpace(run.Text))
             {
                 _texts.Add(new Glyphs(
-                    run.Column * metrics.ColumnWidth, run.Cells * metrics.ColumnWidth, run.Text, ink, run.Style.Marks.HasFlag(ShellMarks.Bold), run.Style.Marks.HasFlag(ShellMarks.Italic), IsPlain(run)));
+                    run.Column * metrics.ColumnWidth, run.Cells * metrics.ColumnWidth, DrawnOf(run), ink, run.Style.Marks.HasFlag(ShellMarks.Bold), run.Style.Marks.HasFlag(ShellMarks.Italic), IsPlain(run)));
             }
 
             AddMarks(run.Style, ink, left, right);

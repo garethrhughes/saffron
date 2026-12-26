@@ -26,6 +26,11 @@ public interface IShellSurface
     /// <summary>Draws the picture at the next frame, only what differs from the last, then says <see cref="ShellTerminal.Drawn"/>. One that can't be seen is drawn, and said to be, once it can.</summary>
     void Show(ShellPicture picture);
 
+    /// <summary>
+    /// Another shell comes, or none: nothing of the one before stays drawn, readable or half typed. What the input method had is dropped, and a key still held from then is not the next shell's.
+    /// </summary>
+    void Clear();
+
     /// <summary>The screen for a screen reader, and what changed in it.</summary>
     void Speak(ShellSpoken spoken);
 
@@ -36,4 +41,11 @@ public interface IShellSurface
     Task<string?> ReadAsync(ShellClipboard clipboard, CancellationToken cancellationToken);
 
     void Write(ShellClipboard clipboard, string text);
+
+    /// <summary>The engine's stream of the shell ended with an error: for the log.</summary>
+    /// <param name="type">The error's type alone: its message could hold what is on the screen.</param>
+    void WatchFailed(string type);
+
+    /// <summary>In a debug build: the view was taken out of the window and not let go of (<see cref="ShellTerminal.Release"/>). For the log.</summary>
+    void NotReleased();
 }

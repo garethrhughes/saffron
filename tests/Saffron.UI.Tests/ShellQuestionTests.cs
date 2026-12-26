@@ -56,6 +56,14 @@ public sealed class ShellQuestionTests : IDisposable
 
     // ---- AC-5: closing the window ----
 
+    [Theory]
+    [InlineData("caf\u00e9 e\u0301 \u26a0\ufe0f \U0001f600", "caf\u00e9 e\u0301 \u26a0\ufe0f \U0001f600")]
+    [InlineData("a\u0301\u0302\u0303\u0304\u0305\u0306b", "a\u0301\u0302\u0303\u0304\\u{0305}\\u{0306}b")]
+    [InlineData("a\ufe0f\ufe0fb\ufe01\u034f", "a\ufe0f\\u{FE0F}b\\u{FE01}\\u{034F}")]
+    [InlineData("\U000e0041\u3164x", "\\u{E0041}\\u{3164}x")]
+    [InlineData("a\tb\nc\u200bd", "a\tb\nc\\u{200B}d")]
+    public void A_text_to_be_judged_shows_all_marks_and_what_draws_as_nothing(string text, string seen) => SeenText.Of(text).ShouldBe(seen);
+
     [Fact]
     public async Task With_nothing_running_in_them_the_shells_are_ended_and_the_window_closes_without_a_question()
     {

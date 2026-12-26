@@ -402,8 +402,8 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         Ask(() => RunAgainAsync(shells, new RunAgainRequest(_thread, call, InView(), Room), keysWere));
     }
 
-    /// <summary>The shell in view, in Split the one with the keys; with the commands in view, the one seen last.</summary>
-    private ShellId? InView() => (Active == DrawerPane.Right ? Right ?? Left : Left ?? Right)?.Id ?? Find(_places.LastSeen)?.Id;
+    /// <summary>The shell in view, in Split the one with the keys; with the commands in view, the one seen last. None when it can't be shown any more: nobody would see what is put there.</summary>
+    private ShellId? InView() => ((Active == DrawerPane.Right ? Right ?? Left : Left ?? Right) ?? Find(_places.LastSeen)) is { IsLost: false } seen ? seen.Id : null;
 
     private async Task RunAgainAsync(IUserShells shells, RunAgainRequest request, object? keysWere)
     {

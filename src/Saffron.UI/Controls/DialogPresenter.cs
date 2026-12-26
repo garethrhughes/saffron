@@ -169,7 +169,7 @@ public sealed record DialogText(IReadOnlyList<FileLine> Rows)
     {
         ArgumentNullException.ThrowIfNull(text);
         List<FileLine> rows = [];
-        foreach (string line in Seen(text.ReplaceLineEndings("\n")).Split('\n'))
+        foreach (string line in SeenText.Of(text.ReplaceLineEndings("\n")).Split('\n'))
         {
             int from = 0;
             while (line.Length - from > RowCharacters)
@@ -183,27 +183,6 @@ public sealed record DialogText(IReadOnlyList<FileLine> Rows)
         }
 
         return new DialogText(rows);
-    }
-
-    // What draws as nothing, or turns the text round, is drawn as its code: a text is read here to be judged.
-    private static string Seen(string text)
-    {
-        if (!text.EnumerateRunes().Any(IsUnseen))
-        {
-            return text;
-        }
-
-        System.Text.StringBuilder seen = new(text.Length);
-        foreach (System.Text.Rune rune in text.EnumerateRunes())
-        {
-            _ = IsUnseen(rune) ? seen.Append(System.Globalization.CultureInfo.InvariantCulture, $"\\u{{{rune.Value:X4}}}") : seen.Append(rune);
-        }
-
-        return seen.ToString();
-
-        static bool IsUnseen(System.Text.Rune rune) => rune.Value is not ('\n' or '\t') && System.Text.Rune.GetUnicodeCategory(rune)
-            is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
-            or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.PrivateUse;
     }
 
     /// <summary>Its name alone: a log or an exception must never hold the text.</summary>

@@ -12,13 +12,12 @@ namespace Saffron.UI.Terminal;
 public sealed class ShellSession : IDisposable
 {
     /// <summary>How long the clipboard's owner has to answer a paste.</summary>
-    internal static readonly TimeSpan ClipboardPatience = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan ClipboardPatience = TimeSpan.FromSeconds(2);
 
     /// <summary>How often the view scrolls while a selection is drawn past its edge.</summary>
     internal static readonly TimeSpan EdgeStep = TimeSpan.FromMilliseconds(50);
 
     private const int MostEdgeLines = 10;
-    private static readonly ShellKey Interrupt = ShellKey.Of("c", ShellModifiers.Control);
 
     private readonly IShellScreens _screens;
     private readonly IShellSurface _surface;
@@ -40,11 +39,22 @@ public sealed class ShellSession : IDisposable
     // The mouse: a button the program was told of, or a selection being drawn, or the scroll bar's thumb held, from the point it was taken hold of.
     private ShellMouseButton _told;
     private (int Column, int Row)? _toldCell;
-    private bool _isSelecting;
     private (double X, double Y) _pointer;
+
+    // The last the program saw of a button that is down.
+    private ShellMouse? _seen;
+
+    // A selection being drawn: where it began and in which cell of the view, null when it was there before; whether the pointer has left that cell; and whether anything was selected.
+    private bool _isSelecting;
+    private (ShellPoint At, (int, int, int) Cell)? _began;
+    private bool _hasLeftCell;
+    private bool _hasSelected;
     private ShellPoint? _extendedTo;
     private double? _thumbHeldAt;
     private ITimer? _edge;
+
+    // The desktop's own selection is the user's to fill: once they made one here, the first that isn't this one is offered to it.
+    private bool _isOfferDue;
     private long? _offered;
     private double _wheel;
 
@@ -68,10 +78,13 @@ public sealed class ShellSession : IDisposable
     public event Action? LeaveRequested;
 
     /// <summary>The paste has a line end and the program would take it as Return: the user reads it and answers, with <see cref="ConfirmPaste"/> for yes.</summary>
-    public event Action<ShellPasteAsks>? PasteAsked;
+    public event Action<ShellPasteQuestion>? PasteAsked;
 
-    /// <summary>Nothing was pasted, and why; null when the clipboard's owner didn't answer.</summary>
-    public event Action<ShellPasteRefusal?>? PasteRefused;
+    /// <summary>Nothing was pasted, and why.</summary>
+    public event Action<ShellPasteFailure>? PasteRefused;
+
+    /// <summary>The engine's stream of the shell ended with an error: its last picture stays, with no cursor, and no other will come.</summary>
+    public event Action? WatchFailed;
 
     /// <summary>There is a selection, or another, or none any more.</summary>
     public event Action? SelectionChanged;
@@ -91,6 +104,12 @@ public sealed class ShellSession : IDisposable
         _pasting?.Dispose();
         StopEdge();
         _order.GiveUp();
+        if (_seen is { } held)
+        {
+            // What the user does with it from here on is no longer told.
+            _screens.SendMouse(Shell, held with { Action = ShellMouseAction.Release });
+        }
+
         _drawing?.TrySetCanceled(CancellationToken.None);
         _ended.Dispose();
     }
@@ -112,6 +131,29 @@ public sealed class ShellSession : IDisposable
         catch (OperationCanceledException) when (ended.IsCancellationRequested)
         {
         }
+        catch (Exception error)
+        {
+            string type = error.GetType().Name;
+            _ui.Post(() => Fail(type));
+        }
+    }
+
+    // The shell may well run on: but the user can't see it, so it is shown as ended.
+    private void Fail(string type)
+    {
+        if (_ended.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _surface.WatchFailed(type);
+        if (Frame is { } last)
+        {
+            Frame = last with { Cursor = null };
+            Draw();
+        }
+
+        WatchFailed?.Invoke();
     }
 
     private void Take(ShellFrame frame, TaskCompletionSource drawn)
@@ -205,6 +247,17 @@ public sealed class ShellSession : IDisposable
         catch (OperationCanceledException) when (ended.IsCancellationRequested)
         {
         }
+        catch (Exception error)
+        {
+            string type = error.GetType().Name;
+            _ui.Post(() =>
+            {
+                if (!_ended.IsCancellationRequested)
+                {
+                    _surface.WatchFailed(type);
+                }
+            });
+        }
     }
 
     // ---- Keys ----
@@ -234,18 +287,22 @@ public sealed class ShellSession : IDisposable
             case ShellKeyUse.Saffron:
                 break;
             default:
-                if (_order.IsPasting && key == Interrupt)
+                if (_order.IsPasting && IsInterrupt(key))
                 {
                     GiveUpPaste();
                 }
 
-                _order.Do(() => _screens.SendKey(Shell, key));
+                _order.Do(ShellWaiting.Typed, () => _screens.SendKey(Shell, key));
                 break;
         }
     }
 
+    // Caps Lock makes it a capital.
+    private static bool IsInterrupt(ShellKey key) =>
+        key is { Name: ShellKeyName.Character, Modifiers: ShellModifiers.Control } && string.Equals(key.Text, "c", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What an input method or a dead key made.</summary>
-    public void Type(string text) => _order.Do(() => _screens.SendText(Shell, text));
+    public void Type(string text) => _order.Do(ShellWaiting.Typed, () => _screens.SendText(Shell, text));
 
     // ---- Copy and paste ----
 
@@ -288,17 +345,21 @@ public sealed class ShellSession : IDisposable
     // A selection is there for the middle button as soon as it is made, as in every program of the system.
     private void OfferSelection()
     {
-        if (Frame?.Selection?.Id is { } selection && selection != _offered)
+        if (_isOfferDue && Frame?.Selection?.Id is { } selection && selection != _offered)
         {
             _offered = selection;
             _ = CopyAsync(ShellClipboard.Selected);
         }
     }
 
-    public void SelectAll() => _screens.SelectAll(Shell);
+    public void SelectAll()
+    {
+        (_isOfferDue, _offered) = (true, Frame?.Selection?.Id);
+        _screens.SelectAll(Shell);
+    }
 
     /// <summary>From Ctrl+Shift+V, the menu or the middle button.</summary>
-    public void Paste(ShellClipboard from) => _order.Do(() => Begin(async token =>
+    public void Paste(ShellClipboard from) => _order.Do(ShellWaiting.Typed, () => Begin(async token =>
     {
         // Asked for on the UI thread, where the clipboard is.
         using CancellationTokenSource patience = new(ClipboardPatience, _time);
@@ -308,10 +369,10 @@ public sealed class ShellSession : IDisposable
     }));
 
     /// <summary>Text let go of over the view.</summary>
-    public void Drop(string text) => _order.Do(() => Begin(token => _screens.PasteAsync(Shell, text, token)));
+    public void Drop(string text) => _order.Do(ShellWaiting.Typed, () => Begin(token => _screens.PasteAsync(Shell, text, token)));
 
     /// <summary>The user read the text of <see cref="PasteAsked"/> and said yes.</summary>
-    public void ConfirmPaste(string question) => _order.Do(() => Begin(token => _screens.ConfirmPasteAsync(Shell, question, token)));
+    public void ConfirmPaste(string question) => _order.Do(ShellWaiting.Typed, () => Begin(token => _screens.ConfirmPasteAsync(Shell, question, token)));
 
     private void Begin(Func<CancellationToken, Task<ShellPasteResult>> paste)
     {
@@ -342,18 +403,18 @@ public sealed class ShellSession : IDisposable
         {
             giveUp.Dispose();
             bool goesOn = result is ShellPasted or ShellPasteRefused { Reason: ShellPasteRefusal.Empty };
-            if (!_order.End(named, goesOn) || goesOn)
+            if (!_order.End(named, goesOn, out bool isTypingDropped) || goesOn)
             {
                 return;
             }
 
             if (result is ShellPasteAsks asks)
             {
-                PasteAsked?.Invoke(asks);
+                PasteAsked?.Invoke(new ShellPasteQuestion(Shell, asks, isTypingDropped));
             }
             else
             {
-                PasteRefused?.Invoke((result as ShellPasteRefused)?.Reason);
+                PasteRefused?.Invoke(new ShellPasteFailure(Shell, (result as ShellPasteRefused)?.Reason, isTypingDropped));
             }
         });
     }
@@ -446,6 +507,7 @@ public sealed class ShellSession : IDisposable
                 ExtendToPointer();
                 _isSelecting = false;
                 StopEdge();
+                _isOfferDue = _hasSelected;
                 OfferSelection();
             }
         }
@@ -470,7 +532,7 @@ public sealed class ShellSession : IDisposable
         {
             _wheel -= whole;
             (int column, int row) = ShellGrid.CellAt(x, y, frame.Size);
-            _screens.SendWheel(Shell, whole, column, row, modifiers);
+            _order.Do(ShellWaiting.Pointed, () => _screens.SendWheel(Shell, whole, column, row, modifiers));
         }
     }
 
@@ -479,13 +541,21 @@ public sealed class ShellSession : IDisposable
         (int column, int row) cell = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
         _toldCell = cell;
         ShellMouse mouse = new(action, button, cell.column, cell.row, modifiers);
-        _order.Do(() => _screens.SendMouse(Shell, mouse));
+        _order.Do(action == ShellMouseAction.Release ? ShellWaiting.Ends : ShellWaiting.Pointed, () =>
+        {
+            // A press that was dropped with a paste has no release.
+            if (action != ShellMouseAction.Release || _seen?.Button == button)
+            {
+                _seen = action == ShellMouseAction.Release || button == ShellMouseButton.None ? null : mouse;
+                _screens.SendMouse(Shell, mouse);
+            }
+        });
     }
 
     private void Select(ShellFrame frame, int presses, bool extends)
     {
-        _isSelecting = true;
-        _extendedTo = null;
+        (_isSelecting, _extendedTo, _began, _hasLeftCell, _hasSelected) = (true, null, null, extends, extends);
+        (_isOfferDue, _offered) = (false, frame.Selection?.Id);
         if (extends)
         {
             ExtendToPointer();
@@ -503,7 +573,16 @@ public sealed class ShellSession : IDisposable
         // A word is the one under the pointer: its cell, not the edge nearest to it.
         ShellPoint edge = frame.PointAt(ShellGrid.EdgeAt(_pointer.X, frame.Size), row);
         _extendedTo = edge;
+        _began = (edge, CellOf(frame));
+        _hasSelected = unit != ShellSelectionUnit.Character;
         _screens.BeginSelection(Shell, unit == ShellSelectionUnit.Character ? edge : edge with { Column = column }, unit);
+    }
+
+    // The pointer's cell, and how far past the text it is.
+    private (int Column, int Row, int Past) CellOf(ShellFrame frame)
+    {
+        (int column, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
+        return (column, row, ShellGrid.RowsPast(_pointer.Y, frame.Size));
     }
 
     private void ExtendToPointer()
@@ -513,19 +592,36 @@ public sealed class ShellSession : IDisposable
             return;
         }
 
-        (_, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
-        int past = ShellGrid.RowsPast(_pointer.Y, frame.Size);
-        ShellPoint until = frame.PointAt(past < 0 ? 0 : past > 0 ? frame.Size.Columns : ShellGrid.EdgeAt(_pointer.X, frame.Size), row);
+        (_, int row, int past) = CellOf(frame);
+        int edge = ShellGrid.EdgeAt(_pointer.X, frame.Size);
+        _hasLeftCell |= _began is { } from && from.Cell != CellOf(frame);
+        ShellPoint until;
+        if (_hasLeftCell)
+        {
+            until = frame.PointAt(past < 0 ? 0 : past > 0 ? frame.Size.Columns : edge, row);
+        }
+        else if (past == 0 && _began is { } began)
+        {
+            // Still in the cell of the press: at most that one character, and on its own line, wherever output has moved it.
+            until = began.At with { Column = edge };
+        }
+        else
+        {
+            // A press above or under the text, and no more.
+            return;
+        }
+
         if (until != _extendedTo)
         {
             _extendedTo = until;
+            _hasSelected = true;
             _screens.ExtendSelection(Shell, until);
         }
     }
 
     private void ScrollAtEdge(ShellFrame frame)
     {
-        if (ShellGrid.RowsPast(_pointer.Y, frame.Size) == 0)
+        if (!_hasLeftCell || ShellGrid.RowsPast(_pointer.Y, frame.Size) == 0)
         {
             StopEdge();
         }

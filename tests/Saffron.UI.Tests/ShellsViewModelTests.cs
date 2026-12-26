@@ -830,6 +830,21 @@ public sealed class ShellsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_text_before_send_shows_every_mark_and_what_is_sent_is_as_it_was()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        await OpenAsync(thread);
+        const string text = "a\u0301\u0302\u0303\u0304\u0305 \u200bb";
+        Ui(() => thread.Terminal.SendShellSelection(() => Task.FromResult<ShellSelectionText?>(new ShellSelectionText(text))));
+        await _harness.Ui.Until(() => thread.Composer.HasAttachments);
+
+        Ui(() => thread.Composer.Attachments.Single().OpenCommand!.Execute(null));
+
+        (await QuestionAsync()).File!.Lines.Single().Text.ShouldBe("a\u0301\u0302\u0303\u0304\\u{0305} \\u{200B}b");
+        thread.Composer.AttachmentsToSend.Single().Text.ShouldBe(text);
+    }
+
+    [Fact]
     public async Task A_commands_lines_carry_no_such_line()
     {
         ThreadViewModel thread = await ShownAsync();
