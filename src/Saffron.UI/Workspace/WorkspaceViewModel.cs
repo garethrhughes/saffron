@@ -151,7 +151,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _services = services;
         _folders = folders;
         _files = files ?? folders as IFileChooser;
-        TerminalSize = new Terminal.TerminalSize(services.WindowSizes, services.Ui);
+        TerminalSize = new Terminal.TerminalSize(services.WindowSizes, services.Ui, services.Time);
         Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync, this);
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         AllThreads = new AllThreadsViewModel(workspace, services, thread => SelectAsync(new ThreadSelected(thread)), NewScratchpadThreadCommand);

@@ -11,6 +11,9 @@ public sealed partial class ComposerView : ContentView
     /// <summary>The first-run card sits 10 px over the composer; the stack's own gap is 8 (FirstRun.dc.html).</summary>
     public static readonly Thickness FirstRunCardMargin = new(0, 0, 0, Metrics.NewThreadStates.CardToComposer - Metrics.Composer.NewThreadOuterGap);
 
+    /// <summary>Each attachment chip has its gap after and under it as padding (GTK's FlexLayout counts an item's margin twice), so the last ones' is taken back.</summary>
+    public static readonly Thickness AttachedMargin = new(0, 0, -Metrics.Terminal.ChipGap, -Metrics.Terminal.ChipGap);
+
     private const uint SpinTurnMilliseconds = 800;
     private const string SpinAnimation = "spin";
     private const double FullTurn = 360;
@@ -23,6 +26,11 @@ public sealed partial class ComposerView : ContentView
     public ComposerView()
     {
         InitializeComponent();
+        BindableLayout.SetItemTemplate(Attached, new DataTemplate(() => new ContentView
+        {
+            Padding = new Thickness(0, 0, Metrics.Terminal.ChipGap, Metrics.Terminal.ChipGap),
+            Content = new Terminal.AttachmentChipView(() => _composer?.AttachmentsGuard?.AcceptsPointerPress() != false, () => Dispatcher.Dispatch(() => FocusInput())),
+        }));
     }
 
     /// <summary>

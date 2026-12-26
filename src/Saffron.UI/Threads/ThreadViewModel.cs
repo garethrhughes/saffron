@@ -152,7 +152,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
         memory ??= new ThreadMemory();
-        Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui), Attach, _filesStopped.Token);
+        Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
         Terminal.PropertyChanged += OnTerminalChanged;
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);

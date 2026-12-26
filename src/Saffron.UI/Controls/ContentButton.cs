@@ -73,6 +73,9 @@ public enum ButtonVariant
     /// <summary>A command's tool row, its line and tail: pressed, it opens the command's output under it (feature 0022, AC-3).</summary>
     CommandRow,
 
+    /// <summary>A small button in the primary fill: Send selection to thread (WsTerminal).</summary>
+    SmallPrimary,
+
     /// <summary>A working switch, its face a <c>SwitchFace</c>: the Commit panel's Push the branch (feature 0035, AC-9; WsDone).</summary>
     Switch,
 }

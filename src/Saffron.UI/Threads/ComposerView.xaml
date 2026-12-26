@@ -222,26 +222,34 @@
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Composer.Radius}" />
             </Border.StrokeShape>
             <Grid x:Name="Rows" RowDefinitions="Auto,Auto">
-                <Grid Grid.Row="0">
-                    <Grid.Triggers>
-                        <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->
-                        <DataTrigger TargetType="Grid" Binding="{Binding IsInputLocked}" Value="True">
-                            <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
-                        </DataTrigger>
-                    </Grid.Triggers>
-                    <!-- Nothing between the two: GTK keeps the caret in view only in a text view that is itself what scrolls.
-                         TextChanges: with MAUI's default the input is measured once for a width, whatever is typed (issue #83). -->
-                    <ScrollView x:Name="InputScroll" Orientation="Vertical">
-                        <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}" IsReadOnly="{Binding IsInputLocked}"
-                                Style="{StaticResource Control.ComposerEditor}" AutoSize="TextChanges"
-                                TextColor="{DynamicResource Color.TitleInk}"
-                                SemanticProperties.Description="{Binding InputLabel}" />
-                    </ScrollView>
-                    <Label x:Name="Placeholder" Text="{Binding Placeholder}" Style="{StaticResource Text.ComposerInput}"
-                           TextColor="{DynamicResource Color.TextSecondary}"
-                           InputTransparent="True" HorizontalOptions="Start" VerticalOptions="Start"
-                           IsVisible="{Binding IsPlaceholderVisible}" />
-                </Grid>
+                <!-- A stack: without attachments nothing is above the input, and no gap. -->
+                <VerticalStackLayout Grid.Row="0" Spacing="{x:Static d:Metrics+Composer.Gap}">
+                    <!-- Feature 0044, AC-14 (WsTerminal): terminal lines that go with the message; and why the last ones could not be attached. -->
+                    <Label Text="{Binding AttachmentProblem}" Style="{StaticResource Text.RefusalWrap}" TextColor="{DynamicResource Color.Danger}"
+                           IsVisible="{Binding HasAttachmentProblem}" d:DesignId.Id="span:attachment-problem" />
+                    <FlexLayout x:Name="Attached" Wrap="Wrap" Direction="Row" AlignItems="Start" IsVisible="{Binding HasAttachments}"
+                                Margin="{x:Static t:ComposerView.AttachedMargin}" BindableLayout.ItemsSource="{Binding Attachments}" />
+                    <Grid>
+                        <Grid.Triggers>
+                            <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->
+                            <DataTrigger TargetType="Grid" Binding="{Binding IsInputLocked}" Value="True">
+                                <Setter Property="Opacity" Value="{x:Static d:Metrics+NewThreadStates.DimmedOpacity}" />
+                            </DataTrigger>
+                        </Grid.Triggers>
+                        <!-- Nothing between the two: GTK keeps the caret in view only in a text view that is itself what scrolls.
+                             TextChanges: with MAUI's default the input is measured once for a width, whatever is typed (issue #83). -->
+                        <ScrollView x:Name="InputScroll" Orientation="Vertical">
+                            <Editor x:Name="Input" Text="{Binding Text, Mode=TwoWay}" IsReadOnly="{Binding IsInputLocked}"
+                                    Style="{StaticResource Control.ComposerEditor}" AutoSize="TextChanges"
+                                    TextColor="{DynamicResource Color.TitleInk}"
+                                    SemanticProperties.Description="{Binding InputLabel}" />
+                        </ScrollView>
+                        <Label x:Name="Placeholder" Text="{Binding Placeholder}" Style="{StaticResource Text.ComposerInput}"
+                               TextColor="{DynamicResource Color.TextSecondary}"
+                               InputTransparent="True" HorizontalOptions="Start" VerticalOptions="Start"
+                               IsVisible="{Binding IsPlaceholderVisible}" />
+                    </Grid>
+                </VerticalStackLayout>
 
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto"
                       ColumnSpacing="{x:Static d:Metrics+Composer.ChipGap}">

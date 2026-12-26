@@ -9,8 +9,13 @@ namespace Saffron.UI.Terminal;
 /// How high the user made the drawer (feature 0044, AC-2; DQ-9), one per window. What they chose is kept as it is; it is brought into range only as it is
 /// drawn. A read or a write that fails leaves the height in memory. UI thread only.
 /// </summary>
-public sealed partial class TerminalSize(IWindowSizes? sizes, IUiDispatcher ui) : ObservableObject
+public sealed partial class TerminalSize(IWindowSizes? sizes, IUiDispatcher ui, TimeProvider? time = null) : ObservableObject
 {
+    /// <summary>How long no key has moved the splitter before the height is kept.</summary>
+    internal static readonly TimeSpan Rest = TimeSpan.FromMilliseconds(600);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private ITimer? _resting;
     private double? _kept;
     private bool _wasChanged;
 
@@ -30,6 +35,10 @@ public sealed partial class TerminalSize(IWindowSizes? sizes, IUiDispatcher ui) 
     /// <param name="room">What the column has left for the drawer.</param>
     public static double Drawn(double? chosen, double window, double room) =>
         Math.Round(Math.Max(Metrics.Terminal.MinHeight, Math.Min(chosen ?? Metrics.Terminal.DefaultHeight, Math.Min(window * Metrics.Terminal.MostOfWindow, room))));
+
+    /// <summary>A height the user takes the splitter to: no further than the window can show.</summary>
+    public static double Reach(double height, double window) =>
+        Math.Clamp(Math.Round(height), Metrics.Terminal.MinHeight, Math.Max(Metrics.Terminal.MinHeight, window * Metrics.Terminal.MostOfWindow));
 
     /// <summary>Reads what the last launch left; a height moved meanwhile stands.</summary>
     public async Task LoadAsync(CancellationToken cancellationToken)
@@ -75,6 +84,14 @@ public sealed partial class TerminalSize(IWindowSizes? sizes, IUiDispatcher ui) 
 
         double? height = _kept = Chosen;
         Writing = WriteAsync(sizes, Writing, height);
+    }
+
+    /// <summary>One press of Up or Down on the splitter: a run of them is kept once, when it ends.</summary>
+    public void MoveByKey(double height)
+    {
+        Move(height);
+        _resting ??= _time.CreateTimer(_ => ui.Post(Keep), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _resting.Change(Rest, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>A double click on the splitter: the default again.</summary>

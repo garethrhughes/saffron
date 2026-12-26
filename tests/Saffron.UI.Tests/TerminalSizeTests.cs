@@ -15,7 +15,7 @@ public sealed class TerminalSizeTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private TerminalSize Create() => new(_harness.World.WindowSizes, _harness.Ui);
+    private TerminalSize Create() => new(_harness.World.WindowSizes, _harness.Ui, _harness.Time);
 
     [Theory]
     [InlineData(null, 900, 600, 232)]
@@ -68,6 +68,28 @@ public sealed class TerminalSizeTests : IDisposable
 
         _harness.World.WindowSizes.Written.ShouldBe([260]);
     }
+
+    [Fact]
+    public async Task A_run_of_keys_is_kept_once_when_it_rests()
+    {
+        TerminalSize size = Create();
+        size.MoveByKey(248);
+        _harness.Time.Advance(TerminalSize.Rest / 2);
+        size.MoveByKey(264);
+        _harness.Time.Advance(TerminalSize.Rest / 2);
+        _harness.Ui.Run(() => _harness.World.WindowSizes.Written.Count).ShouldBe(0);
+
+        _harness.Time.Advance(TerminalSize.Rest);
+        await _harness.Ui.Run(() => size.Writing);
+
+        _harness.World.WindowSizes.Written.ShouldBe([264]);
+    }
+
+    [Theory]
+    [InlineData(50, 140)]
+    [InlineData(300.4, 300)]
+    [InlineData(5000, 540)]
+    public void The_splitter_goes_no_further_than_the_window_can_show(double to, double height) => TerminalSize.Reach(to, 900).ShouldBe(height);
 
     [Fact]
     public async Task A_double_click_goes_back_to_the_default()

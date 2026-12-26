@@ -195,6 +195,39 @@ public sealed class VirtualList : ScrollView
 
     public bool StickToBottom => _layout.StickToBottom;
 
+    /// <summary>Raised when <see cref="StickToBottom"/> changed: the terminal's "Jump to the end" (feature 0044, AC-11).</summary>
+    public event Action? FollowingChanged;
+
+    private bool _wasFollowing = true;
+
+    /// <summary>Leaves the view where it is, though rows are added below: the user is choosing lines in it.</summary>
+    public void StopFollowing()
+    {
+        if (_layout.StickToBottom)
+        {
+            RowAnchor here = AnchorAtScroll(ScrollY);
+            _layout.StickToBottom = false;
+            _restore = here;
+            TellFollowing();
+        }
+    }
+
+    /// <summary>The row drawn at <paramref name="y"/> from the list's own top, the nearest one when no row is there; -1 without rows.</summary>
+    public int IndexAt(double y)
+    {
+        int last = _layout.Count - 1;
+        return last < 0 ? -1 : Math.Clamp(_layout.AnchorAt(Math.Max(0, ScrollY + y - TopInset)).Index, 0, last);
+    }
+
+    private void TellFollowing()
+    {
+        if (_wasFollowing != StickToBottom)
+        {
+            _wasFollowing = StickToBottom;
+            FollowingChanged?.Invoke();
+        }
+    }
+
     public int RealisedCount => _realised.Count;
 
     /// <summary>True while the row at <paramref name="index"/> has a view, shown: for the tests that a row in view is never let go.</summary>
@@ -238,6 +271,7 @@ public sealed class VirtualList : ScrollView
         double target = _layout.OffsetAfter(key, ScrollY, Viewport, FixedRowHeight > 0 ? FixedRowHeight : RowEstimate);
         _layout.UserScrolledTo(target, Viewport);
         _restore = _layout.StickToBottom ? null : AnchorAtScroll(target);
+        TellFollowing();
         PostScroll();
         return true;
     }
@@ -284,6 +318,7 @@ public sealed class VirtualList : ScrollView
 
         _layout.UserScrolledTo(target + TopInset, Viewport);
         _restore = _layout.StickToBottom ? null : _layout.AnchorAt(target);
+        TellFollowing();
         PostScroll();
     }
 
@@ -333,6 +368,7 @@ public sealed class VirtualList : ScrollView
         TakeGuesses(0, _layout.Count);
         ReleaseAll();
         _restore = null;
+        TellFollowing();
         if (!FollowsTail && (ScrollY > 0 || ScrollX > 0))
         {
             // Other rows altogether (another file's lines): they are read from their top and their start.
@@ -468,6 +504,7 @@ public sealed class VirtualList : ScrollView
     {
         _layout.StickToBottom = true;
         _restore = null;
+        TellFollowing();
         Refresh();
     }
 
@@ -477,6 +514,7 @@ public sealed class VirtualList : ScrollView
         // not the user leaving the bottom; only a move up clears the flag.
         _layout.Moved(_lastScrollY, args.ScrollY, Viewport);
         _lastScrollY = args.ScrollY;
+        TellFollowing();
 
         // Whether this was the restore landing or the user moving on, the anchor has done its work.
         _restore = null;

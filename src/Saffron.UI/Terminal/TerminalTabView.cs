@@ -1,0 +1,140 @@
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Controls.Shapes;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Path = Microsoft.Maui.Controls.Shapes.Path;
+
+namespace Saffron.UI.Terminal;
+
+/// <summary>
+/// One tab of the drawer (WsTerminal): its command's mark, the command, and the lock of a command an agent ran. While the pointer is on the tab its × is in
+/// the lock's place (PLACEHOLDER: the frame draws no ×). The strip is one keyboard stop, where Delete closes the shown tab.
+/// </summary>
+public sealed class TerminalTabView : ContentView
+{
+    private readonly ContentButton _tab = new() { Variant = ButtonVariant.Segment };
+    private readonly ContentButton _close = new() { Variant = ButtonVariant.Segment, HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.Center, Opacity = 0 };
+    private readonly Border _face;
+    private readonly StatusMark _mark = new() { VerticalOptions = LayoutOptions.Center, GlyphSize = Metrics.Terminal.TabMark };
+    private readonly Label _label = new() { VerticalOptions = LayoutOptions.Center };
+    private readonly Path _lock = Drawn(IconPaths.Lock, Metrics.Terminal.TabLock, Metrics.Terminal.TabLockStroke);
+    private TerminalTab? _shown;
+    private bool _lookQueued;
+
+    /// <param name="acceptsClose">Whether a press on the × counts: not at once after the tabs moved under the pointer (AC-19).</param>
+    public TerminalTabView(Func<bool> acceptsClose)
+    {
+        ArgumentNullException.ThrowIfNull(acceptsClose);
+        _label.SetDynamicResource(StyleProperty, TextStyles.Mono12);
+        _label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
+        _face = new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = Metrics.Terminal.TabRadius },
+            Padding = Metrics.Terminal.TabPadding,
+            Content = new HorizontalStackLayout { Spacing = Metrics.Terminal.TabGap, Children = { _mark, _label, _lock } },
+        };
+        _tab.Content = _face;
+        _close.Content = new Grid
+        {
+            WidthRequest = Metrics.Terminal.TabCloseHit,
+            HeightRequest = Metrics.Terminal.TabCloseHit,
+            Children = { Drawn(IconPaths.Cross, Metrics.Terminal.TabMark, Metrics.Terminal.TabMarkStroke, LayoutOptions.Center) },
+        };
+
+        // The × is centred on the lock.
+        _close.Margin = new Microsoft.Maui.Thickness(0, 0, Metrics.Terminal.TabPadding.Right - ((Metrics.Terminal.TabCloseHit - Metrics.Terminal.TabLock) / 2), 0);
+        _close.AcceptsPointerPress = () => _close.Opacity > 0 && acceptsClose();
+        _tab.PropertyChanged += OnPointer;
+        _close.PropertyChanged += OnPointer;
+        Content = new Grid { Children = { _tab, _close } };
+    }
+
+    protected override void OnBindingContextChanged()
+    {
+        base.OnBindingContextChanged();
+        _shown?.PropertyChanged -= OnTabChanged;
+        _shown = BindingContext as TerminalTab;
+        if (_shown is not { } tab)
+        {
+            return;
+        }
+
+        tab.PropertyChanged += OnTabChanged;
+        _tab.Command = tab.SelectCommand;
+        _close.Command = tab.CloseCommand;
+        _label.Text = tab.Label;
+        Tooltip.SetText(_tab, tab.Command);
+        SemanticProperties.SetDescription(_close, tab.CloseName);
+        DesignId.SetId(_tab, $"button:{tab.Label}");
+        DesignId.SetId(_close, $"button:Close {tab.Label}");
+        ShowRun(tab);
+        ShowSelected(tab);
+    }
+
+    private static Path Drawn(string data, double size, double stroke, LayoutOptions? place = null)
+    {
+        Path path = new() { VerticalOptions = LayoutOptions.Center, HorizontalOptions = place ?? LayoutOptions.Start, InputTransparent = true };
+        Icon.SetSize(path, size);
+        Icon.SetStrokeWidth(path, stroke);
+        Icon.SetData(path, data);
+        path.SetDynamicResource(Shape.StrokeProperty, "Color.TitleInk");
+        AutomationProperties.SetIsInAccessibleTree(path, false);
+        return path;
+    }
+
+    private void OnTabChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (sender is not TerminalTab tab || !ReferenceEquals(tab, _shown))
+        {
+            return;
+        }
+
+        if (args.PropertyName == nameof(TerminalTab.IsSelected))
+        {
+            ShowSelected(tab);
+        }
+        else if (args.PropertyName == nameof(TerminalTab.Mark))
+        {
+            ShowRun(tab);
+        }
+    }
+
+    private void ShowRun(TerminalTab tab)
+    {
+        _mark.Kind = tab.Mark;
+        SemanticProperties.SetDescription(_tab, tab.AccessibleName);
+    }
+
+    private void ShowSelected(TerminalTab tab)
+    {
+        if (tab.IsSelected)
+        {
+            _face.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
+        }
+        else
+        {
+            _face.RemoveDynamicResource(BackgroundColorProperty);
+            _face.ClearValue(BackgroundColorProperty);
+        }
+    }
+
+    // The pointer goes from the tab to its × and back: each says so in its own turn, and the look follows both.
+    private void OnPointer(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(ContentButton.PointerState) || _lookQueued)
+        {
+            return;
+        }
+
+        _lookQueued = true;
+        Dispatcher.Dispatch(() =>
+        {
+            _lookQueued = false;
+            bool on = _tab.PointerState != ButtonPointerState.Rest || _close.PointerState != ButtonPointerState.Rest;
+            _close.Opacity = on ? 1 : 0;
+            _lock.Opacity = on ? 0 : 1;
+        });
+    }
+}

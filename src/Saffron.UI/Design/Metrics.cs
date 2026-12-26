@@ -568,6 +568,12 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
+        /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
+        public const double TabCloseHit = 18;
+        public const double FadeWidth = 24;
+        public const double JumpMargin = 10;
+        public const double ProblemGap = 6;
+
         public static readonly Thickness BarPadding = new(12, 6);
         public static readonly Thickness TabPadding = new(10, 4);
         public static readonly Thickness MaximisePadding = new(9, 3);
