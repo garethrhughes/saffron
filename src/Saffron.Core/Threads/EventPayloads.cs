@@ -178,7 +178,17 @@ public static class StepOutcomes
 /// <param name="Origin">Only on a user message a Retry sent: <c>retry</c>.</param>
 /// <param name="Note">Only on a Retry's message: the user's note, empty when there was none (DQ-33). The text may hold more.</param>
 /// <param name="Model">Only on the first agent message of a reply: the model alias, for its model line (DQ-17).</param>
-public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null, string? Origin = null, string? Note = null, string? Model = null);
+public sealed record MessagePayload(string Role, string Text, bool? Interrupted = null, string? Origin = null, string? Note = null, string? Model = null)
+{
+    /// <summary>
+    /// Feature 0044, AC-16: the terminal lines the user attached, an array of <see cref="AttachmentPayload"/>; absent for none. Kept as JSON, so that
+    /// damage to one is that attachment's alone (AC-17): <see cref="Said"/> reads it.
+    /// </summary>
+    public JsonElement? Attachments { get; init; }
+
+    /// <summary>What the user said: a Retry's note, or a typed message, with what was attached.</summary>
+    internal UserWords Said() => UserWords.Read(Origin == MessageOrigins.Retry ? Note : Text, Attachments);
+}
 
 /// <summary>A <c>tool_call</c> (feature 0002, section 4.2). Flushed when it arrives (D-10).</summary>
 /// <param name="Effect">The adapter's ToolEffect in snake case: <c>reads</c>, <c>writes</c>, <c>runs</c>, <c>network</c>, <c>other</c>.</param>
@@ -640,6 +650,8 @@ public sealed record AuthSetting(string Status, long At);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, UseStringEnumConverter = true)]
 [JsonSerializable(typeof(MessagePayload))]
+[JsonSerializable(typeof(AttachmentPayload))]
+[JsonSerializable(typeof(IReadOnlyList<AttachmentPayload>))]
 [JsonSerializable(typeof(StepStartedPayload))]
 [JsonSerializable(typeof(StepFinishedPayload))]
 [JsonSerializable(typeof(HandoffPayload))]

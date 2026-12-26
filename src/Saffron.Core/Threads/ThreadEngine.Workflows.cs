@@ -12,7 +12,7 @@ using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
-/// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and its text (confidential).</summary>
+/// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and what is sent of it (confidential).</summary>
 internal sealed record RoundNote(long Seq, string Text);
 
 /// <summary>
@@ -927,7 +927,7 @@ internal sealed partial class ThreadEngine
             IReadOnlyList<StoredEvent> found = await store.ReadEventsAfterAsync(threadId, seq - 1, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
             if (found is [StoredEvent message] && message.Seq == seq && ReadPayload(message.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } payload)
             {
-                notes.Add(new RoundNote(seq, payload.Text));
+                notes.Add(new RoundNote(seq, payload.Said().ToSend()));
             }
         }
 

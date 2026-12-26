@@ -271,8 +271,7 @@ internal sealed partial class ThreadEngine(
     {
         lifecycle.EnsureReady();
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        ThreadEntry? entry = catalog.Find(thread);
-        return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => SendCoreAsync(entry, text, cancellationToken), cancellationToken);
+        return SendAsync(thread, new UserWords(text, []), cancellationToken);
     }
 
     public async Task PauseAsync(ThreadId thread, CancellationToken cancellationToken)
@@ -297,12 +296,7 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken)
-    {
-        lifecycle.EnsureReady();
-        ThreadEntry? entry = catalog.Find(thread);
-        return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => RetryCoreAsync(entry, note, cancellationToken), cancellationToken);
-    }
+    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken) => RetryAsync(thread, new UserWords(note, []), cancellationToken);
 
     public Task StopAsync(ThreadId thread, CancellationToken cancellationToken)
     {
@@ -1004,13 +998,13 @@ internal sealed partial class ThreadEngine(
     /// <remarks>In a workflow thread the step at the cursor continues (feature 0013, section 4.4); after the end, the last step's agent (AC-10).</remarks>
     /// <remarks>Feature 0016, section 4: in a thread whose loop ran out of rounds, at rest Failed or Stopped, a message runs one more round.</remarks>
     /// <remarks>Issue #81: a step that has not begun, or whose session never had what it is given, is sent that, then the words.</remarks>
-    private async Task<SendBlock> SendCoreAsync(ThreadEntry entry, string text, CancellationToken cancellationToken)
+    private async Task<SendBlock> SendCoreAsync(ThreadEntry entry, UserWords words, CancellationToken cancellationToken)
     {
         while (true)
         {
             if (RoundsRanOut(entry))
             {
-                return await ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, text, origin: null, cancellationToken).ConfigureAwait(false);
+                return await ResumeRoundsAsync(entry, RoundsAnswer.OneMoreRound, RoundsCaller.Message, requestSeq: null, words, origin: null, cancellationToken).ConfigureAwait(false);
             }
 
             int turns;
@@ -1030,15 +1024,15 @@ internal sealed partial class ThreadEngine(
                     if (OwnStepBlock(current) is var own && own != SendBlock.None)
                     {
                         // Owner, 2026-12-08: no agent would read a message at a run or report step; it is refused, and nothing is stored.
-                        return (own, string.Empty, null);
+                        return new NextTurn(own);
                     }
 
                     // A turn ended since the look above, or was running then: whether the session has the step's round is looked at again.
                     moved = HasStepSession(current) && (!look || current.TurnsBegun != turns);
-                    return moved ? (SendBlock.ThreadBusy, string.Empty, null) : (block, text, StepText(current, text, givenNeverHad));
+                    return moved ? new NextTurn(SendBlock.ThreadBusy) : new NextTurn(block, words.Words, StepText(current, words.ToSend(), givenNeverHad), words.ToSend());
                 },
                 origin: null,
-                note: null,
+                words,
                 cancellationToken).ConfigureAwait(false);
             if (!moved)
             {
@@ -1056,9 +1050,8 @@ internal sealed partial class ThreadEngine(
     /// session, the turn resumes it with the note or the fixed text; without one, a new session gets the last
     /// message the user typed (and the note after it). Either is stored as a user message with origin retry.
     /// </summary>
-    private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, string? note, CancellationToken cancellationToken)
+    private async Task<SendBlock> RetryCoreAsync(ThreadEntry entry, UserWords note, CancellationToken cancellationToken)
     {
-        bool noted = !string.IsNullOrWhiteSpace(note);
         QuestionPlace at;
         FailureCard? failure;
         lock (entry.Gate)
@@ -1070,21 +1063,23 @@ internal sealed partial class ThreadEngine(
         Waiting waiting = await WaitingAsync(entry.Id, at, entry.Workflow is not null, cancellationToken).ConfigureAwait(false);
         if (at is QuestionPlace.Gate or QuestionPlace.Rounds && waiting.Newest is null)
         {
-            return await AskAgainAsync(entry, noted ? note! : string.Empty, cancellationToken).ConfigureAwait(false);
+            return await AskAgainAsync(entry, note, cancellationToken).ConfigureAwait(false);
         }
 
         if (at is QuestionPlace.Rounds or QuestionPlace.FailingLoop)
         {
             // Feature 0016, section 4: on_exhausted fail; Retry runs one more round. Only the note is stored.
             return await ResumeRoundsAsync(
-                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, noted ? note : string.Empty, MessageOrigins.Retry, cancellationToken, waiting.Words, failure).ConfigureAwait(false);
+                entry, RoundsAnswer.OneMoreRound, RoundsCaller.Retry, requestSeq: null, note, MessageOrigins.Retry, cancellationToken, waiting.Words, failure).ConfigureAwait(false);
         }
 
         // Issue #36: while notes wait, the session has not had the message that was to take them either.
         long lastNote = entry.Workflow is { NotesWaitForMessage: true } noting ? noting.Notes[^1].Seq : 0;
-        (long typedSeq, string? typed) = at == QuestionPlace.Gate ? (waiting.Newest?.Seq ?? 0, waiting.Newest?.Text) : at == QuestionPlace.None && (entry.Session is null || lastNote > 0) ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false) : default;
+        WaitingWords? typed = at == QuestionPlace.Gate ? waiting.Newest
+            : at == QuestionPlace.None && (entry.Session is null || lastNote > 0) ? await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false)
+            : null;
         IReadOnlyList<string>? problems = entry.Session is null ? null : await LastProblemsAsync(entry.Id, cancellationToken).ConfigureAwait(false);
-        bool hasNote = !string.IsNullOrWhiteSpace(note);
+        string? own = note.IsEmpty ? null : note.ToSend();
         return await ContinueAsync(
             entry,
             (current, block) =>
@@ -1092,39 +1087,36 @@ internal sealed partial class ThreadEngine(
                 if (FailedPlace(current) != at || !ReferenceEquals(current.Failure, failure))
                 {
                     // The thread moved, or its push ended, since the look above: what was read there no longer says what to repeat.
-                    return (SendBlock.ThreadBusy, string.Empty, null);
+                    return new NextTurn(SendBlock.ThreadBusy);
                 }
 
                 // Owner, 2026-12-08 (DQ-183): a run or report step that was stopped is run again by Run it again, as a failed one is by Retry.
                 bool stoppedOwnStep = OwnStepBlock(current) == SendBlock.RunOwnStepAgain;
                 if (!stoppedOwnStep && (current.State != ThreadState.Failed || current.Failure is not { CanRetry: true }))
                 {
-                    return (SendBlock.ThreadBusy, string.Empty, null);
+                    return new NextTurn(SendBlock.ThreadBusy);
                 }
 
                 if (current.Workflow is { Current: not null, Running: null })
                 {
                     // Feature 0016: a run or report step runs again; nothing is sent to an agent, and only the note is stored.
-                    return (block, hasNote ? note! : string.Empty, null);
+                    return new NextTurn(block, note.Words);
                 }
 
                 // Issue #80: what no session has had is sent again, oldest first. The workflow's own notes go with what a step is sent.
                 bool begun = current.Session is not null;
-                List<(long Seq, string Text)> unsent = [.. waiting.Words
-                    .Where(words => current.Workflow?.Notes.Any(noted => noted.Seq == words.Seq) != true)
-                    .Select(words => (words.Seq, words.Text))];
-                string? own = hasNote ? note : null;
+                List<WaitingWords> unsent = [.. waiting.Words.Where(words => current.Workflow?.Notes.Any(noted => noted.Seq == words.Seq) != true)];
                 if (current.Workflow is { NotesWaitForMessage: true })
                 {
                     // Issue #36: what was sent after the notes, if anything was, and then this Retry's own note.
                     AddTyped(after: lastNote);
-                    return (block, own ?? string.Empty, StepText(current, Paragraphs([.. unsent.Select(words => words.Text), own])));
+                    return new NextTurn(block, note.Words, StepText(current, Paragraphs([.. unsent.Select(words => words.Said.ToSend()), own])));
                 }
 
-                if (StepText(current, Paragraphs([.. unsent.Select(words => words.Text), own]), waiting.GivenNeverHad) is string step)
+                if (StepText(current, Paragraphs([.. unsent.Select(words => words.Said.ToSend()), own]), waiting.GivenNeverHad) is string step)
                 {
                     // Feature 0013, section 4.4: a workflow step is sent what it is given again; only the note is stored.
-                    return (block, own ?? string.Empty, step);
+                    return new NextTurn(block, note.Words, step);
                 }
 
                 if (!begun)
@@ -1132,7 +1124,7 @@ internal sealed partial class ThreadEngine(
                     AddTyped(after: 0);
                     if (unsent.Count == 0)
                     {
-                        return (SendBlock.ThreadBusy, string.Empty, null);
+                        return new NextTurn(SendBlock.ThreadBusy);
                     }
                 }
 
@@ -1140,22 +1132,29 @@ internal sealed partial class ThreadEngine(
                 bool goesOn = begun && unsent.Count == 0;
                 string? fixedText = !goesOn ? null
                     : current.Failure?.Kind == RunErrorKind.OutputInvalid && problems is not null ? AskAgainText(problems) // Feature 0008, AC-4: as a new step.
-                    : hasNote ? null
+                    : note.Words.Length > 0 ? null
                     : RetryText;
-                return (block, Paragraphs([.. unsent.Select(words => words.Text), fixedText, own]), null);
+
+                // Feature 0044, AC-16: what is stored is words alone; what was attached is kept beside its own message.
+                return new NextTurn(
+                    block,
+                    Paragraphs([.. unsent.Select(words => WordsOrNull(words.Said)), fixedText, WordsOrNull(note)]),
+                    Sent: Paragraphs([.. unsent.Select(words => words.Said.ToSend()), fixedText, own]));
+
+                static string? WordsOrNull(UserWords said) => said.Words.Length == 0 ? null : said.Words;
 
                 // The newest message goes too when it is not known whether it was had: there is no session that could have it.
                 void AddTyped(long after)
                 {
-                    if (typed is not null && typedSeq > after && !unsent.Any(words => words.Seq == typedSeq))
+                    if (typed is not null && typed.Seq > after && !unsent.Any(words => words.Seq == typed.Seq))
                     {
-                        unsent.Add((typedSeq, typed));
+                        unsent.Add(typed);
                         unsent.Sort((one, other) => one.Seq.CompareTo(other.Seq));
                     }
                 }
             },
             MessageOrigins.Retry,
-            hasNote ? note : string.Empty,
+            note,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -1164,8 +1163,8 @@ internal sealed partial class ThreadEngine(
 
     private static string Paragraphs(IReadOnlyList<string?> parts) => string.Join("\n\n", parts.Where(part => part is not null));
 
-    /// <summary>The seq and the text of the newest user message that was typed, not sent by a Retry; 0 and null for none.</summary>
-    private async Task<(long Seq, string? Text)> LastTypedMessageAsync(string threadId, CancellationToken cancellationToken)
+    /// <summary>The newest user message that was typed, not sent by a Retry; null for none.</summary>
+    private async Task<WaitingWords?> LastTypedMessageAsync(string threadId, CancellationToken cancellationToken)
     {
         long before = long.MaxValue;
         while (true)
@@ -1176,13 +1175,13 @@ internal sealed partial class ThreadEngine(
                 MessagePayload? message = ReadPayload(page[index].PayloadJson, EventJson.Default.MessagePayload);
                 if (message is { Role: MessageRoles.User, Origin: null })
                 {
-                    return (page[index].Seq, message.Text);
+                    return new WaitingWords(page[index].Seq, message.Said());
                 }
             }
 
             if (page.Count < UserMessagePage)
             {
-                return default;
+                return null;
             }
 
             before = page[0].Seq;
@@ -1233,21 +1232,26 @@ internal sealed partial class ThreadEngine(
         await written.ConfigureAwait(false);
     }
 
-    /// <param name="decide">
-    /// Under the thread's lock, given the provider's block: the refusal (None to go on), the text stored as the user's message,
-    /// and what is sent when that differs (a workflow step's composed message, which is never stored; feature 0013, section 4.2).
-    /// </param>
-    /// <param name="note">For a Retry: the user's note, empty for none (DQ-33). Null otherwise.</param>
+    /// <summary>What a message or a Retry begins, or why it doesn't.</summary>
+    /// <param name="Text">What is stored as the message's text: words alone, never what was attached (feature 0044, AC-16).</param>
+    /// <param name="Step">A workflow step's composed message, which is sent and never stored (feature 0013, section 4.2); null when only words are sent.</param>
+    /// <param name="Sent">With no <paramref name="Step"/>: what is sent, when that isn't <paramref name="Text"/>.</param>
+    private readonly record struct NextTurn(SendBlock Refusal, string Text = "", string? Step = null, string? Sent = null)
+    {
+        public string ToSend => Step ?? Sent ?? Text;
+    }
+
+    /// <param name="decide">Under the thread's lock, given the provider's block.</param>
+    /// <param name="said">What the user said now: a message, or a Retry's note (DQ-33), which may be empty.</param>
     private async Task<SendBlock> ContinueAsync(
-        ThreadEntry entry, Func<ThreadEntry, SendBlock, (SendBlock Refusal, string Text, string? Sent)> decide, string? origin, string? note, CancellationToken cancellationToken)
+        ThreadEntry entry, Func<ThreadEntry, SendBlock, NextTurn> decide, string? origin, UserWords said, CancellationToken cancellationToken)
     {
         // Re-review of stream C, Minor (DQ-183): a run or report step never uses the provider, so running it again does not
         // check it, as the composer does not; the handoff to the agent step after it does (infosec I-3). The folder is still
         // checked (review of 2720aa5, Major). Whether the step is the thread's own is decided under the same lock that
         // starts it; only the provider's check, which is awaited, is made outside it, before a second look.
         (RuntimeApproval Approval, SendBlock Block)? provider = null;
-        string text;
-        string? sent;
+        NextTurn next;
         ActiveTurn turn;
         List<WriteOp> ops = [];
         string stepExecutionId;
@@ -1296,10 +1300,10 @@ internal sealed partial class ThreadEngine(
 
                 RuntimeApproval? approval = ownStep ? null : provider!.Value.Approval;
                 SendBlock block = ownStep ? WorkspaceBlock(entry) : provider!.Value.Block;
-                (SendBlock refusal, text, sent) = decide(entry, block);
-                if (refusal != SendBlock.None)
+                next = decide(entry, block);
+                if (next.Refusal != SendBlock.None)
                 {
-                    return refusal;
+                    return next.Refusal;
                 }
 
                 CommandsUndo undo = new(entry);
@@ -1316,7 +1320,10 @@ internal sealed partial class ThreadEngine(
 
                     // Feature 0013, review of 4a, item 6 and infosec I-3: a step handed off to while the thread stopped begins now.
                     bool begins = entry.Workflow is { RunningBegun: false };
-                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(entry, text, from, ops, origin, note, given: begins ? (sent ?? text).Length : null, resumed: begins && sent is not null ? null : sent is null);
+                    bool retried = origin == MessageOrigins.Retry;
+                    (stepExecutionId, runId, DateTimeOffset sentAt) = BeginTurn(
+                        entry, next.Text, from, ops, origin, note: retried ? said.Words : null, given: begins ? next.ToSend.Length : null,
+                        resumed: begins && next.Step is not null ? null : next.Step is null, attachments: said.Kept());
                     ops.Add(new UpdateThreadState(entry.Id, ThreadState.Working, ThreadStateReason.None, time.GetUtcNow()));
                     if (entry.Workflow?.Running is not null && !begins)
                     {
@@ -1324,7 +1331,7 @@ internal sealed partial class ThreadEngine(
                         MarkHeader(entry, StepOutcome.None);
                     }
 
-                    Post(entry, new ItemsAppended([origin == MessageOrigins.Retry ? new UserMessageItem(userSeq, note ?? string.Empty, IsRetry: true, sentAt) : new UserMessageItem(userSeq, text)]));
+                    Post(entry, new ItemsAppended([EventProjection.UserItem(userSeq, said, retried ? sentAt : null)]));
                     if (begins && entry.Workflow?.Header is StepHeaderItem header)
                     {
                         Post(entry, new ItemsAppended([header]));
@@ -1379,7 +1386,7 @@ internal sealed partial class ThreadEngine(
                     turn.Stop(StopReason.StorageFailed);
                 }
 
-                await RunTurnAsync(entry, turn, sent ?? text, stepExecutionId, runId).ConfigureAwait(false);
+                await RunTurnAsync(entry, turn, next.ToSend, stepExecutionId, runId).ConfigureAwait(false);
             },
             CancellationToken.None);
         return SendBlock.None;
@@ -1390,10 +1397,11 @@ internal sealed partial class ThreadEngine(
     /// <param name="given">For a workflow step that begins (feature 0013, section 4.2): the size of what it is sent.</param>
     /// <param name="resumed">For an agent step that starts again, or begins with no more than words: whether it is sent only words, in its session (ADR 0065, point 4).</param>
     /// <param name="walked">Feature 0016: the walk that led to the step, whose conditions and skips go just before it starts.</param>
+    /// <param name="attachments">What the message had attached, as its event keeps it (feature 0044, AC-16).</param>
     /// <returns>The step and run ids, and when the user's message was written.</returns>
     private (string StepExecutionId, RunId RunId, DateTimeOffset SentAt) BeginTurn(
         ThreadEntry entry, string? text, ThreadState from, List<WriteOp> ops, string? origin = null, string? note = null, int? given = null, Workflows.Walk? walked = null,
-        bool? resumed = null)
+        bool? resumed = null, JsonElement? attachments = null)
     {
         string stepExecutionId = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
@@ -1410,7 +1418,7 @@ internal sealed partial class ThreadEngine(
         DateTimeOffset sentAt = time.GetUtcNow();
         if (text is not null)
         {
-            StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note), EventJson.Default.MessagePayload), stepExecutionId: null);
+            StoredEvent sent = NewEvent(entry, EventKinds.Message, JsonSerializer.Serialize(new MessagePayload(MessageRoles.User, text, Origin: origin, Note: note) { Attachments = attachments }, EventJson.Default.MessagePayload), stepExecutionId: null);
             ops.Add(new AppendEvent(sent));
             sentAt = sent.At;
         }

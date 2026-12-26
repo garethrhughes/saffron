@@ -140,12 +140,16 @@ public static class EventProjection
 
         if (message.Origin != MessageOrigins.Retry)
         {
-            return new UserMessageItem(stored.Seq, message.Text);
+            return UserItem(stored.Seq, message.Said(), retriedAt: null);
         }
 
         string note = message.Note ?? (message.Text == ThreadEngine.RetryText ? string.Empty : message.Text);
-        return new UserMessageItem(stored.Seq, note, IsRetry: true, stored.At);
+        return UserItem(stored.Seq, UserWords.Read(note, message.Attachments), stored.At);
     }
+
+    /// <summary>What the user said, as the thread shows it; <paramref name="retriedAt"/> is a Retry's time.</summary>
+    internal static UserMessageItem UserItem(long seq, UserWords said, DateTimeOffset? retriedAt) =>
+        new(seq, said.Words, IsRetry: retriedAt is not null, retriedAt) { Attachments = said.Shown() };
 
     /// <summary>A commit's row (feature 0020, AC-7): its short id, the message's first line and the branch, as the event holds them.</summary>
     public static CommitItem CommitOf(long seq, CommitMadePayload payload, DateTimeOffset at)
@@ -624,6 +628,12 @@ public static class EventProjection
                     if (message.Origin is string origin)
                     {
                         fields.Add(new EventLogField("origin", origin));
+                    }
+
+                    // Feature 0044, AC-18: how many, never a command or a line.
+                    if (message.Said().AttachmentCount is > 0 and int attachments)
+                    {
+                        fields.Add(Number("attachments", attachments));
                     }
 
                     break;
