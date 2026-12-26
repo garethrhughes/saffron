@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""Drives the drawer's shells (feature 0045, stream C) on the fake engine, whose shells write what reaches them into <out-dir>/acts and act on what is typed after a slash.
+
+Run by check-shell-page.sh, never directly. In order: Take over; Ctrl+` out and in; a held Return and a draft; the paste question; a dialog and a card that come by themselves; a tab that goes; the
+folder's question; Run again with Return held; Split; closing the drawer; lines for the thread; closing tabs; the window's close.
+Each step waits for what is shown or written to say so. "Nothing reached the shell" is judged after a key of the drive's own arrived where it should, as that one was typed later.
+"""
+import os
+import subprocess
+import sys
+import time
+
+if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
+    sys.exit("drive_shell_page: run this through scripts/fidelity/check-shell-page.sh; it sends synthetic input")
+
+import gi  # noqa: E402
+
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi  # noqa: E402
+
+import xinput  # noqa: E402
+
+OUT = sys.argv[1]
+APP_PID = int(os.environ["APP_PID"])
+MESSAGE, TAKE_OVER, NEW, SPLIT = "Message this thread", "Take over in the terminal", "New shell", "Split"
+PASTE, RUN_AGAIN, PUT = "Paste this text into Shell 1?", "Run again in my shell", "Put on my prompt"
+ACCENT = (0x61, 0xAF, 0xEF)
+checks = []
+subprocess.run(["setxkbmap", "us"], check=True)
+xinput.KEYSYMS.update({"/": 0x2F, "grave": 0x60})
+
+
+def check(name, ok, detail=""):
+    checks.append(bool(ok))
+    print(("ok   " if ok else "FAIL ") + name + (f": {detail}" if detail != "" and not ok else ""), flush=True)
+    if not ok:
+        xinput.capture(os.path.join(OUT, f"fail-{len(checks)}.png"))
+    return ok
+
+
+def walk(node):
+    try:
+        yield node
+        for index in range(node.get_child_count()):
+            child = node.get_child_at_index(index)
+            if child is not None:
+                yield from walk(child)
+    except Exception:  # noqa: BLE001  a node can go away while the tree is read
+        return
+
+
+def shown():
+    """(node, name, focused) of everything that is showing."""
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        child = desktop.get_child_at_index(index)
+        if child is None or "affron" not in (child.get_name() or ""):
+            continue
+        for node in walk(child):
+            try:
+                states = node.get_state_set()
+                if states.contains(Atspi.StateType.SHOWING):
+                    yield node, node.get_name() or "", states.contains(Atspi.StateType.FOCUSED) and node.get_role_name() not in ("frame", "window")
+            except Exception:  # noqa: BLE001
+                continue
+
+
+def names():
+    return [name for _, name, _ in shown() if name]
+
+
+def has(name):
+    return name in names()
+
+
+def focused():
+    return next((name for _, name, focus in shown() if focus), None)
+
+
+def node_of(name):
+    """The last with that name: the window's own Maximise comes before the drawer's."""
+    last = None
+    for node, found, _ in shown():
+        if found == name:
+            last = node
+    return last
+
+
+def box_of(name):
+    extents = Atspi.Component.get_extents(node_of(name), Atspi.CoordType.WINDOW)
+    return extents.x, extents.y, extents.width, extents.height
+
+
+def wait_for(condition, seconds=15.0):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def comes(name, what):
+    return check(what, wait_for(lambda: has(name)), names()[-30:])
+
+
+def goes(name, what):
+    return check(what, wait_for(lambda: not has(name)), name)
+
+
+def settles_on(name, what):
+    return check(what, wait_for(lambda: focused() == name, 6.0), focused())
+
+
+def click(name, what, at=None):
+    """One press on `name` once it has stood there longer than a guarded button refuses one (400 ms, which nothing shows; see drive_terminal.py)."""
+    if not wait_for(lambda: has(name)):
+        return check(what, False, f"{name} is not shown: {names()[-40:]}")
+    time.sleep(0.6)
+    x, y, width, height = box_of(name)
+    xinput.click(*(at(x, y, width, height) if at else (x + width / 2, y + height / 2)))
+    return check(what, True)
+
+
+def message():
+    node = node_of(MESSAGE)
+    return Atspi.Text.get_text(node, 0, Atspi.Text.get_character_count(node)) if node else None
+
+
+# ---- what reached the shells ----
+
+def acts():
+    try:
+        with open(os.path.join(OUT, "acts"), encoding="utf-8") as file:
+            return file.read().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def arrives(act, since, what):
+    return check(what, wait_for(lambda: act in acts()[since:]), acts()[since:])
+
+
+def typed_in(since, shell):
+    """The characters that reached that shell since then."""
+    start = f"{shell} key "
+    return "".join(act[len(start):] for act in acts()[since:] if act.startswith(start) and len(act) == len(start) + 1)
+
+
+def keys_since(since):
+    return [act for act in acts()[since:] if " key " in act or " text " in act or act.endswith((" pasted", " confirmed"))]
+
+
+def type_text(text):
+    for character in text:
+        xinput.key(character, pause=0.02)
+
+
+def say(shell, command):
+    """Types `command` in the shell, with Return, and waits until the fake did it."""
+    since = len(acts())
+    type_text(command)
+    xinput.key("Return")
+    return arrives(f"{shell} did {command}", since, f"{command} is typed in Shell {shell}")
+
+
+def reaches_message(letters, since, what):
+    """Typed letters go to the message; they were typed last, so what was typed before them went where it was going."""
+    before = message()
+    type_text(letters)
+    ok = wait_for(lambda: message() == before + letters, 5.0)
+    return check(what, ok and not keys_since(since), (message(), acts()[since:]))
+
+
+def goes_nowhere(since, bar, what):
+    """Typed letters go to the shell's bar, which does nothing with them; Tab after them moves on, so all of them have been handled."""
+    check("the keys are on the shell's bar", wait_for(lambda: (focused() or "").startswith(f"Your shell, Shell {bar}"), 6.0), focused())
+    before = message()
+    type_text("nn")
+    xinput.key("Return")
+    xinput.key("Tab")
+    moved = wait_for(lambda: not (focused() or "").startswith("Your shell"), 6.0)
+    return check(what, moved and not keys_since(since) and message() == before, (focused(), acts()[since:], message()))
+
+
+def shell_view(shell):
+    return next((node for node, name, _ in shown() if name.startswith(f"Shell {shell},") and node.get_role_name() == "terminal"), None)
+
+
+def press_shell(shell):
+    since = len(acts())
+    extents = Atspi.Component.get_extents(shell_view(shell), Atspi.CoordType.WINDOW)
+    xinput.click(extents.x + extents.width / 2, extents.y + 80)
+    return arrives(f"{shell} focus", since, f"a press in Shell {shell} gives it the keys")
+
+
+def on_tab(shell):
+    """The middle of a shell's tab: its terminal has the same name, and comes after it."""
+    node = next(node for node, name, _ in shown() if name.startswith(f"Shell {shell},") and node.get_role_name() != "terminal")
+    extents = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+    return extents.x + 20, extents.y + extents.height / 2
+
+
+def tab_of(prefix):
+    return next(name for name in names() if name.startswith(prefix))
+
+
+# ---- Take over (AC-17), and the way in and out (AC-10) ----
+
+click(TAKE_OVER, "Take over is pressed on the rounds card")
+arrives("1 focus", 0, "a shell opens, and has the keys")
+check("the card waits as it did", has(TAKE_OVER) and has("One more round"), names()[-40:])
+type_text("hi")
+arrives("1 key i", 0, "what is typed reaches it")
+check("each once and in order", typed_in(0, 1) == "hi", acts())
+xinput.capture(os.path.join(OUT, "one.png"))
+
+since = len(acts())
+xinput.key("grave", ("Control",))
+settles_on(MESSAGE, "Ctrl+` goes to the message")
+reaches_message("draft", len(acts()), "and what is typed is the message's")
+xinput.key("grave", ("Control",))
+arrives("1 focus", since, "Ctrl+` goes back into the shell")
+
+# A Return held in the shell, and Ctrl+` held out of it (infosec).
+since = len(acts())
+xinput.hold("Return", True)
+check("a held Return repeats in the shell", wait_for(lambda: acts()[since:].count("1 key Enter") > 3), acts()[since:])
+xinput.key("grave", ("Control",))
+settles_on(MESSAGE, "Ctrl+` goes to the message with Return still held")
+time.sleep(1.0)  # what would send it is a repeat, which only time brings
+check("and the draft isn't sent by it", message() == "draft", message())
+xinput.hold("Return", False)
+xinput.key("grave", ("Control",))
+check("back in the shell", wait_for(lambda: acts()[-1:] == ["1 focus"]), acts()[-3:])
+
+# ---- The paste question (AC-14) ----
+
+subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"zqpasted\n", check=True)
+say(1, "/paste")
+since = len(acts())
+xinput.key("v", ("Control", "Shift"), pause=0)
+type_text("ab")
+comes(PASTE, "the paste asks, and names the shell")
+settles_on("Don't paste", "No has the keyboard")
+check("nothing of it, and nothing typed since, is in the shell", not keys_since(since), acts()[since:])
+xinput.capture(os.path.join(OUT, "paste.png"))
+type_text("cd")
+xinput.key("Escape")
+goes(PASTE, "Escape closes it")
+goes_nowhere(since, 1, "and the shell gets nothing typed after it")
+press_shell(1)
+say(1, "/paste")
+since = len(acts())
+xinput.key("v", ("Control", "Shift"))
+comes(PASTE, "it asks again")
+click("Paste", "Paste is pressed")
+arrives("1 confirmed", since, "the paste is in the shell")
+type_text("y")
+xinput.key("Return")
+arrives("1 key y", since, "and so are the keys, for the user pressed for it")
+
+# ---- What comes by itself (AC-10a) ----
+
+since = len(acts())
+type_text("/tell")
+xinput.key("Return")
+type_text("still")
+comes("Still running", "a dialog that Saffron opens shows")
+type_text("typing")
+xinput.key("Return")
+check("and every key goes on to the shell", wait_for(lambda: typed_in(since, 1) == "/tellstilltyping" and acts()[since:].count("1 key Enter") == 2), acts()[since:])
+check("the dialog waits", has("Still running"))
+since = len(acts())
+xinput.key("grave", ("Control",))
+settles_on("Close", "Ctrl+` goes to the dialog")
+xinput.key("Return")
+goes("Still running", "and Return closes it")
+goes_nowhere(since + 1, 1, "the shell has not got the keys back by that")
+
+press_shell(1)
+since = len(acts())
+type_text("/card")
+xinput.key("Return")
+type_text("yes")
+xinput.key("Return")
+comes("Allow once", "a card that asks shows")
+type_text("go")
+xinput.key("Return")
+check("every key goes on to the shell", wait_for(lambda: typed_in(since, 1) == "/cardyesgo" and acts()[since:].count("1 key Enter") == 3), acts()[since:])
+check("and the card isn't answered", has("Allow once"))
+say(1, "/uncard")
+
+# ---- A tab that goes, and the folder's question (AC-2a, AC-4) ----
+
+say(1, "/folder")
+click(NEW, "+ is pressed")
+comes("Open the shell here?", "a folder with an agent's repository asks first")
+settles_on("Cancel", "Cancel has the keyboard")
+check("no shell is opened by that", not any(act.startswith("2 ") for act in acts()))
+xinput.capture(os.path.join(OUT, "folder.png"))
+click("Open here", "Open here is pressed")
+arrives("2 focus", 0, "a second shell opens, and has the keys")
+since = len(acts())
+say(2, "/gone")
+check("its tab is gone, and the first shell is shown", wait_for(lambda: shell_view(1) is not None and shell_view(2) is None), names()[-30:])
+goes_nowhere(len(acts()), 1, "which gets nothing of what is typed on")
+
+# ---- Run again (AC-15, AC-16) ----
+
+press_shell(1)
+say(1, "/again")
+check("the draft is still in the message", message() == "draft", message())
+click(tab_of("exited with code 1, npm test"), "the command's tab is pressed")
+click(RUN_AGAIN, "Run again is pressed")
+comes("Put this on the prompt of Shell 1?", "the text is asked about first")
+settles_on("Cancel", "Cancel has the keyboard")
+xinput.capture(os.path.join(OUT, "run-again.png"))
+xinput.key("Tab")
+settles_on(PUT, "Tab goes to the button that goes on")
+since = len(acts())
+xinput.hold("Return", True)
+arrives("1 focus", since, "Return presses it, and the shell has the keys")
+time.sleep(1.2)  # a repeat, which only time brings
+check("the same Return, held, never reaches the shell", not keys_since(since), acts()[since:])
+xinput.hold("Return", False)
+time.sleep(0.2)
+check("nor does its end", not keys_since(since), acts()[since:])
+xinput.key("Return")
+arrives("1 key Enter", since, "a new press does")
+
+# ---- Split (AC-20) ----
+
+click(SPLIT, "Split is pressed")
+comes("Split, selected", "two are shown")
+comes(RUN_AGAIN, "the command beside the shell")
+
+
+def accent_over(x, width):
+    """Whether the accent's line is over that part of the drawer, 2 px high under the bar's own line."""
+    _, _, rows = xinput.pixels()
+    top = box_of("Split, selected")[1] + 25
+    return any(all(max(abs(rows[y][at * 3 + part] - ACCENT[part]) for part in range(3)) < 8 for at in range(int(x) + 20, int(x + width) - 20, 40)) for y in range(top, top + 20))
+
+
+extents = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
+right = extents.x + extents.width + 1
+press_shell(1)
+check("the accent is over the shell while it has the keys", wait_for(lambda: accent_over(extents.x, extents.width) and not accent_over(right, extents.width)))
+xinput.capture(os.path.join(OUT, "split.png"))
+click("Output of npm test -- providers", "the command's text is pressed")
+check("and over the command once that has", wait_for(lambda: accent_over(right, extents.width) and not accent_over(extents.x, extents.width)))
+click("Split, selected", "Split is pressed again")
+comes(SPLIT, "one is shown")
+
+# ---- Lines for the thread (AC-18, AC-18a), and the drawer closed from inside ----
+
+xinput.click(*on_tab(1))
+extents = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
+xinput.drag(extents.x + 20, extents.y + 50, extents.x + 200, extents.y + 90)
+comes("Send selection to thread", "lines are selected in the shell")
+click("Send selection to thread", "and sent to the thread")
+check("they are a chip that says whose they are", wait_for(lambda: any(name.startswith("Remove ") and "from your shell" in name for name in names())), names()[-40:])
+check("with where they go", any(name.startswith("This goes to ") for name in names()))
+settles_on(MESSAGE, "and the message has the keyboard")
+xinput.capture(os.path.join(OUT, "chip.png"))
+
+press_shell(1)
+xinput.key("t", ("Control", "Shift"))
+goes("Close terminal", "Ctrl+Shift+T closes the drawer from inside a shell")
+settles_on(MESSAGE, "and the message has the keyboard")
+since = len(acts())
+reaches_message("z", since, "what is typed is the message's")
+xinput.key("t", ("Control", "Shift"))
+comes("Close terminal", "it opens again")
+check("the shell is there as it was, without the keys", wait_for(lambda: shell_view(1) is not None) and "1 focus" not in acts()[since:], acts()[since:])
+
+# ---- Closing (AC-5) ----
+
+press_shell(1)
+say(1, "/vim")
+xinput.move(*on_tab(1))
+click("Close Shell 1", "the tab's x is pressed")
+comes("Close Shell 1?", "with a program running it asks")
+check("and names it", any("vim is running" in name for name in names()), names()[-20:])
+xinput.key("Escape")
+goes("Close Shell 1?", "Escape keeps it")
+check("the shell is there", shell_view(1) is not None)
+
+press_shell(1)
+say(1, "/sudo")
+click("Close", "the window's close button is pressed")
+comes("Quit Saffron?", "it asks once for all shells")
+xinput.capture(os.path.join(OUT, "quit.png"))
+xinput.key("Escape")
+goes("Quit Saffron?", "Escape keeps the window")
+click("Close", "the window's close button is pressed again")
+comes("Quit Saffron?", "it asks again")
+click("End and quit", "End and quit is pressed")
+comes("Still running", "what could not be ended is said before the window goes")
+check("by its name", any("sudo" in name for name in names()))
+xinput.key("Tab")
+xinput.key("Return")
+
+
+def ended():
+    try:
+        with open(f"/proc/{APP_PID}/stat", encoding="utf-8") as file:
+            return file.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
+
+
+check("then Saffron ends", wait_for(ended))
+failed = checks.count(False)
+print(f"all {len(checks)} checks passed" if not failed else f"{failed} of {len(checks)} checks failed")
+sys.exit(1 if failed else 0)

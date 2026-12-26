@@ -89,6 +89,7 @@ public sealed partial class Gtk4Shell
         {
             Write(shell, $"size {size.Columns}x{size.Rows}");
             base.Resize(shell, size);
+            Shells.SetSelectionText(shell, "src/core/session.ts\nsrc/providers/provider.ts");
         }
 
         public override void SetFocus(ShellId shell, bool focused) => Write(shell, focused ? "focus" : "blur");
