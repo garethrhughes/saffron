@@ -1014,11 +1014,11 @@ public sealed partial class SqliteThreadStore : IThreadStore
     /// <summary>
     /// A deleted thread's rows are zeroed in the database file by secure_delete, but older copies of its pages
     /// are still in the write-ahead log. Checkpointing and truncating the log removes them, so a delete is
-    /// complete when its write completes (section 3.5).
+    /// complete when its write completes (section 3.5). So is any write that asks for it.
     /// </summary>
     private void ScrubAfterDelete(List<Pending> batch)
     {
-        if (!batch.Exists(pending => pending.Command.Ops.Any(op => op is DeleteThread)))
+        if (!batch.Exists(pending => pending.Command.Scrub || pending.Command.Ops.Any(op => op is DeleteThread)))
         {
             return;
         }

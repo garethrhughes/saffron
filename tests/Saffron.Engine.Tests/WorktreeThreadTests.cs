@@ -435,6 +435,31 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         _fixture.Provider.Deleted.ShouldHaveSingleItem().WorkingDirectory.ShouldBe(_fixture.Paths.WorktreeDirectory(_projectId, thread.Value));
     }
 
+    /// <summary>
+    /// Found by check-terminal-engine.sh: the record of the folders still to be removed names the branch, and so words of the first message. It stayed in the
+    /// database file after it had been removed, until Saffron closed.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Once_a_thread_is_deleted_no_file_of_the_database_holds_its_branch(bool isFinishedAtTheNextStart)
+    {
+        await StartWithRepositoryAsync();
+        ThreadId thread = await RunAsync("Zanzibar", new Placement(WorkspaceKind.Worktree, "main"));
+        _fixture.Column("SELECT count(*) FROM thread_workspace WHERE branch LIKE '%zanzibar-%'").ShouldBe(["1"]);
+        _fixture.Git.Available = !isFinishedAtTheNextStart;
+
+        await Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+        if (isFinishedAtTheNextStart)
+        {
+            _fixture.Git.Available = true;
+            await _fixture.RestartAsync();
+        }
+
+        Directory.EnumerateFiles(_fixture.Paths.DataDirectory, "saffron.db*")
+            .Where(file => File.ReadAllBytes(file).AsSpan().IndexOf("zanzibar-"u8) >= 0).Select(Path.GetFileName).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Deleting_with_keep_leaves_both_and_the_sweep_leaves_them()
     {

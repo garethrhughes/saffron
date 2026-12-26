@@ -357,7 +357,11 @@ public sealed record ForgetImportOrigin(string Target) : WriteOp;
 
 /// <param name="Flush">Commit at once; the write completes after the commit (feature brief 0001, section 3.3).</param>
 /// <param name="ThreadId">The thread whose run is stopped if this cannot be written. Null when no run depends on it.</param>
-public sealed record WriteCommand(IReadOnlyList<WriteOp> Ops, bool Flush, string? ThreadId = null);
+public sealed record WriteCommand(IReadOnlyList<WriteOp> Ops, bool Flush, string? ThreadId = null)
+{
+    /// <summary>What this removes is gone from the files when the write completes, as with a <see cref="DeleteThread"/>: nothing of it is left in the store's log.</summary>
+    public bool Scrub { get; init; }
+}
 
 public enum StoreOpenOutcome { Ready, MigrationFailedAndRestored, DatabaseNewerThanApp, Unavailable }
 
