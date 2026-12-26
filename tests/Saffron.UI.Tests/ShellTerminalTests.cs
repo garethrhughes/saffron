@@ -895,6 +895,9 @@ public sealed partial class ShellTerminalTests : IDisposable
 
     private class StubScreens : IShellScreens
     {
+        /// <summary>What reached the shell or its screen, in order.</summary>
+        public List<string> Sent { get; } = [];
+
         public virtual async IAsyncEnumerable<ShellFrame> ObserveAsync(ShellId shell, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             yield return FakeUserShells.FrameOf(Size);
@@ -911,57 +914,43 @@ public sealed partial class ShellTerminalTests : IDisposable
         {
         }
 
-        public void SetFocus(ShellId shell, bool focused)
+        public void SetFocus(ShellId shell, bool focused) => Sent.Add($"focus {focused}");
+
+        public void SendKey(ShellId shell, ShellKey key) => Sent.Add("key");
+
+        public void SendText(ShellId shell, string text) => Sent.Add("text");
+
+        public void SendMouse(ShellId shell, ShellMouse mouse) => Sent.Add($"mouse {mouse.Action}");
+
+        public void SendWheel(ShellId shell, int lines, int column, int row, ShellModifiers modifiers) => Sent.Add("wheel");
+
+        public Task<ShellPasteResult> PasteAsync(ShellId shell, string text, CancellationToken cancellationToken)
         {
+            Sent.Add("paste");
+            return Task.FromResult<ShellPasteResult>(new ShellPasted());
         }
 
-        public void SendKey(ShellId shell, ShellKey key)
+        public Task<ShellPasteResult> ConfirmPasteAsync(ShellId shell, string question, CancellationToken cancellationToken)
         {
+            Sent.Add("confirm");
+            return Task.FromResult<ShellPasteResult>(new ShellPasted());
         }
 
-        public void SendText(ShellId shell, string text)
-        {
-        }
+        public void ScrollBy(ShellId shell, int lines) => Sent.Add("scroll");
 
-        public void SendMouse(ShellId shell, ShellMouse mouse)
-        {
-        }
-
-        public void SendWheel(ShellId shell, int lines, int column, int row, ShellModifiers modifiers)
-        {
-        }
-
-        public Task<ShellPasteResult> PasteAsync(ShellId shell, string text, CancellationToken cancellationToken) => Task.FromResult<ShellPasteResult>(new ShellPasted());
-
-        public Task<ShellPasteResult> ConfirmPasteAsync(ShellId shell, string question, CancellationToken cancellationToken) => Task.FromResult<ShellPasteResult>(new ShellPasted());
-
-        public void ScrollBy(ShellId shell, int lines)
-        {
-        }
-
-        public void ScrollToLine(ShellId shell, long layout, long line)
-        {
-        }
+        public void ScrollToLine(ShellId shell, long layout, long line) => Sent.Add("scroll");
 
         public void ScrollToEnd(ShellId shell)
         {
         }
 
-        public virtual void BeginSelection(ShellId shell, ShellPoint at, ShellSelectionUnit unit)
-        {
-        }
+        public virtual void BeginSelection(ShellId shell, ShellPoint at, ShellSelectionUnit unit) => Sent.Add("select");
 
-        public virtual void ExtendSelection(ShellId shell, ShellPoint until)
-        {
-        }
+        public virtual void ExtendSelection(ShellId shell, ShellPoint until) => Sent.Add("select");
 
-        public void SelectAll(ShellId shell)
-        {
-        }
+        public void SelectAll(ShellId shell) => Sent.Add("select");
 
-        public void ClearSelection(ShellId shell)
-        {
-        }
+        public void ClearSelection(ShellId shell) => Sent.Add("select");
 
         public virtual Task<ShellSelectionText?> ReadSelectionAsync(ShellId shell, long selection, ShellTextFor use, CancellationToken cancellationToken) => Task.FromResult<ShellSelectionText?>(null);
     }

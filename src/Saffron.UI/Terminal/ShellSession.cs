@@ -44,6 +44,9 @@ public sealed class ShellSession : IDisposable
     // The last the program saw of a button that is down.
     private ShellMouse? _seen;
 
+    // The stream of frames ended with an error.
+    private bool _isFailed;
+
     // A selection being drawn: where it began and in which cell of the view, null when it was there before; whether the pointer has left that cell; and whether anything was selected.
     private bool _isSelecting;
     private (ShellPoint At, (int, int, int) Cell)? _began;
@@ -104,14 +107,28 @@ public sealed class ShellSession : IDisposable
         _pasting?.Dispose();
         StopEdge();
         _order.GiveUp();
-        if (_seen is { } held)
-        {
-            // What the user does with it from here on is no longer told.
-            _screens.SendMouse(Shell, held with { Action = ShellMouseAction.Release });
-        }
-
+        LetGoOfHeld();
         _drawing?.TrySetCanceled(CancellationToken.None);
         _ended.Dispose();
+    }
+
+    // What the user does with a button from here on is no longer told.
+    private void LetGoOfHeld()
+    {
+        if (_seen is { } held)
+        {
+            _seen = null;
+            _screens.SendMouse(Shell, held with { Action = ShellMouseAction.Release });
+        }
+    }
+
+    // All input goes through here, in its order.
+    private void Send(ShellWaiting kind, Action act)
+    {
+        if (!_isFailed)
+        {
+            _order.Do(kind, act);
+        }
     }
 
     // ---- What is drawn ----
@@ -138,13 +155,25 @@ public sealed class ShellSession : IDisposable
         }
     }
 
-    // The shell may well run on: but the user can't see it, so it is shown as ended.
+    // The shell may well run on: but the user can't see it, so it is shown as ended, and nothing they do reaches it any more.
     private void Fail(string type)
     {
         if (_ended.IsCancellationRequested)
         {
             return;
         }
+
+        _isSelecting = false;
+        _thumbHeldAt = null;
+        StopEdge();
+        if (_order.IsPasting)
+        {
+            GiveUpPaste();
+        }
+
+        LetGoOfHeld();
+        SetFocus(false);
+        _isFailed = true;
 
         _surface.WatchFailed(type);
         if (Frame is { } last)
@@ -264,7 +293,7 @@ public sealed class ShellSession : IDisposable
 
     public void SetFocus(bool focused)
     {
-        if (focused != _isFocused && !_ended.IsCancellationRequested)
+        if (focused != _isFocused && !_isFailed && !_ended.IsCancellationRequested)
         {
             _isFocused = focused;
             _screens.SetFocus(Shell, focused);
@@ -292,7 +321,7 @@ public sealed class ShellSession : IDisposable
                     GiveUpPaste();
                 }
 
-                _order.Do(ShellWaiting.Typed, () => _screens.SendKey(Shell, key));
+                Send(ShellWaiting.Typed, () => _screens.SendKey(Shell, key));
                 break;
         }
     }
@@ -302,7 +331,7 @@ public sealed class ShellSession : IDisposable
         key is { Name: ShellKeyName.Character, Modifiers: ShellModifiers.Control } && string.Equals(key.Text, "c", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>What an input method or a dead key made.</summary>
-    public void Type(string text) => _order.Do(ShellWaiting.Typed, () => _screens.SendText(Shell, text));
+    public void Type(string text) => Send(ShellWaiting.Typed, () => _screens.SendText(Shell, text));
 
     // ---- Copy and paste ----
 
@@ -355,11 +384,14 @@ public sealed class ShellSession : IDisposable
     public void SelectAll()
     {
         (_isOfferDue, _offered) = (true, Frame?.Selection?.Id);
-        _screens.SelectAll(Shell);
+        if (!_isFailed)
+        {
+            _screens.SelectAll(Shell);
+        }
     }
 
     /// <summary>From Ctrl+Shift+V, the menu or the middle button.</summary>
-    public void Paste(ShellClipboard from) => _order.Do(ShellWaiting.Typed, () => Begin(async token =>
+    public void Paste(ShellClipboard from) => Send(ShellWaiting.Typed, () => Begin(async token =>
     {
         // Asked for on the UI thread, where the clipboard is.
         using CancellationTokenSource patience = new(ClipboardPatience, _time);
@@ -369,10 +401,10 @@ public sealed class ShellSession : IDisposable
     }));
 
     /// <summary>Text let go of over the view.</summary>
-    public void Drop(string text) => _order.Do(ShellWaiting.Typed, () => Begin(token => _screens.PasteAsync(Shell, text, token)));
+    public void Drop(string text) => Send(ShellWaiting.Typed, () => Begin(token => _screens.PasteAsync(Shell, text, token)));
 
     /// <summary>The user read the text of <see cref="PasteAsked"/> and said yes.</summary>
-    public void ConfirmPaste(string question) => _order.Do(ShellWaiting.Typed, () => Begin(token => _screens.ConfirmPasteAsync(Shell, question, token)));
+    public void ConfirmPaste(string question) => Send(ShellWaiting.Typed, () => Begin(token => _screens.ConfirmPasteAsync(Shell, question, token)));
 
     private void Begin(Func<CancellationToken, Task<ShellPasteResult>> paste)
     {
@@ -437,6 +469,17 @@ public sealed class ShellSession : IDisposable
         }
 
         _pointer = (x, y);
+        if (_isFailed)
+        {
+            // Its picture stands still. What is selected in it can still be copied, from the menu too.
+            if (button == ShellMouseButton.Right)
+            {
+                MenuAsked?.Invoke(new Point(x, y));
+            }
+
+            return;
+        }
+
         if (button == ShellMouseButton.Left && ShellScrollBar.IsOn(x, _width) && ShellScrollBar.Thumb(frame, _width, _height) is { } thumb)
         {
             // Beside the thumb, its middle comes under the pointer.
@@ -532,7 +575,7 @@ public sealed class ShellSession : IDisposable
         {
             _wheel -= whole;
             (int column, int row) = ShellGrid.CellAt(x, y, frame.Size);
-            _order.Do(ShellWaiting.Pointed, () => _screens.SendWheel(Shell, whole, column, row, modifiers));
+            Send(ShellWaiting.Pointed, () => _screens.SendWheel(Shell, whole, column, row, modifiers));
         }
     }
 
@@ -541,7 +584,7 @@ public sealed class ShellSession : IDisposable
         (int column, int row) cell = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
         _toldCell = cell;
         ShellMouse mouse = new(action, button, cell.column, cell.row, modifiers);
-        _order.Do(action == ShellMouseAction.Release ? ShellWaiting.Ends : ShellWaiting.Pointed, () =>
+        Send(action == ShellMouseAction.Release ? ShellWaiting.Ends : ShellWaiting.Pointed, () =>
         {
             // A press that was dropped with a paste has no release.
             if (action != ShellMouseAction.Release || _seen?.Button == button)

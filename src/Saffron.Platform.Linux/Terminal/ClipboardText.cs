@@ -60,18 +60,19 @@ internal sealed partial class ClipboardText
 
     private async Task<string?> RunAsync(Action begin, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        await using CancellationTokenRegistration registration = cancellationToken.Register(() => g_cancellable_cancel(_cancellable));
-        begin();
+        CancellationTokenRegistration registration = cancellationToken.Register(() => g_cancellable_cancel(_cancellable));
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            begin();
             string? text = await _done.Task.ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return text;
         }
         finally
         {
-            // After the last callback: nothing of GLib's is under way.
+            // After the last callback, nothing of GLib's is under way; and first of all a cancel that is, on another thread, ends, and no other can begin.
+            await registration.DisposeAsync().ConfigureAwait(false);
             g_object_unref(_cancellable);
         }
     }

@@ -38,8 +38,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     private Gdk.FrameClock? _clock;
 
     private TerminalPicture? _picture;
-    private bool _isPainted;
-    private bool _isWhole;
+    private readonly PaintedPicture _painted = new();
     private bool _hasFailed;
     private bool _isRead;
     private ILogger? _logger;
@@ -229,7 +228,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     {
         _typing.Forget(() => _method?.Reset());
         _picture = null;
-        _isPainted = false;
+        _painted.Forget();
         _painter?.Forget();
         StopBlink();
         _spoken.Update(new ShellSpoken(string.Empty, 0, string.Empty, false), edit => TerminalArea.Tell(PlatformView, edit));
@@ -243,17 +242,9 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
             return;
         }
 
-        // Whatever becomes of it: the view waits for this before it asks for the next frame.
-        (_isPainted, _isWhole) = (true, true);
-        try
-        {
-            _isWhole = painter.Draw(snapshot, picture, new TerminalOverlay(_showsCursor, _typing.HasKeys, _typing.PreEdit), PlatformView.GetWidth(), PlatformView.GetHeight());
-        }
-        catch (Exception error)
-        {
-            // GTK can't take one.
-            Failed(error.GetType().Name);
-        }
+        _painted.Draw(
+            () => painter.Draw(snapshot, picture, new TerminalOverlay(_showsCursor, _typing.HasKeys, _typing.PreEdit), PlatformView.GetWidth(), PlatformView.GetHeight()),
+            Failed);
     }
 
     // Once: what throws in one frame throws in the next.
@@ -284,18 +275,16 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
     private void OnAfterPaint(Gdk.FrameClock sender, EventArgs args)
     {
-        if (_isPainted)
+        switch (_painted.Take())
         {
-            _isPainted = false;
-            if (_isWhole)
-            {
+            case AfterPaint.Drawn:
                 _client?.Drawn();
-            }
-            else
-            {
-                // The rest of it.
+                break;
+            case AfterPaint.Again:
                 PlatformView.QueueDraw();
-            }
+                break;
+            default:
+                break;
         }
     }
 
@@ -329,7 +318,7 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
 
         _painter?.Release();
         _painter = null;
-        _isPainted = false;
+        _painted.Forget();
     }
 
     private void OnResize(Gtk.DrawingArea sender, Gtk.DrawingArea.ResizeSignalArgs args) => _client?.Sized(args.Width, args.Height);
