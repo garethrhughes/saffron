@@ -155,6 +155,23 @@ xinput.key("x")
 check("a key typed before it has them isn't its", not any(one.startswith("key ") for one in acts()), acts())
 xinput.capture(os.path.join(OUT, "without-keys.png"))
 
+
+def painted_whole(when):
+    """GTK paints only what it finds has changed: all of it painted again must look the same."""
+    left, top, wide, tall = box()
+
+    def view():
+        return [row[3 * left:3 * (left + wide)] for row in xinput.pixels()[2][top:top + tall]]
+
+    part = view()
+    xinput.expose()
+    again = view()
+    other = [(at // 3, down, part[down][at] - again[down][at]) for down in range(tall) for at in range(3 * wide) if part[down][at] != again[down][at]]
+    check(f"nothing was left unpainted {when}", not other, (len(other), other[:3], other[-3:]))
+
+
+painted_whole("at first")
+
 # ---- Focus and keys (AC-10) ----
 
 xinput.click(*cell(30, 2))
@@ -237,6 +254,7 @@ does("a drag selects", lambda: xinput.drag(x - 4, y, *cell(12, 1)), ["select Cha
 check("what is selected is there for the middle button", wait_for(lambda: clipped("primary") == "what was selected"), clipped("primary"))
 check("and isn't copied", clipped() == "two\nlines\n", clipped())
 xinput.capture(os.path.join(OUT, "selected.png"))
+painted_whole("by a selection")
 does("Ctrl+Shift+C reaches no program", key("c", CTRL_SHIFT), [])
 check("and copies", wait_for(lambda: clipped() == "what was selected"), clipped())
 does("two presses select a word", lambda: xinput.double_click(*cell(8, 1)), ["select Character 1,8", "select Word 1,8"], only=("select",))
@@ -320,13 +338,7 @@ check("and nothing else is read out again", sum(len(said) for kind, _, said in h
 xinput.key("grave", ("Control",))
 check("Ctrl+` leaves", wait_for(lambda: "leave" in acts() and not has_keys()), acts()[-5:])
 check("and the shell is told", acts()[-1] == "keys False" or "focus False" in acts()[-3:], acts()[-3:])
-# GTK paints only what it finds has changed: all of it painted again must look the same.
-width, _, rows = xinput.pixels()
-left, top, wide, tall = box()
-part = [row[3 * left:3 * (left + wide)] for row in rows[top:top + tall]]
-xinput.expose()
-_, _, rows = xinput.pixels()
-check("nothing drawn before was left behind", part == [row[3 * left:3 * (left + wide)] for row in rows[top:top + tall]])
+painted_whole("in the end")
 
 before = len(acts())
 xinput.key("y")

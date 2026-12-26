@@ -138,7 +138,7 @@ Not a correction: the GTK side of `Saffron.UI.Terminal.ShellTerminal` (feature 0
 |---|---|
 | `TerminalHandler.cs` | The MAUI handler: the frame clock, keys and input methods, the mouse, the clipboards, drops, the cursor's blinking. All of it is let go of with the view |
 | `TerminalArea.cs` | The widget: a GType of our own over `GtkDrawingArea`, with its `snapshot` and, from GTK 4.14, the role "terminal" and `GtkAccessibleText`. With an older GTK a screen reader gets only its name |
-| `TerminalPainter.cs`, `PlainGlyphs.cs`, `RowCache.cs` | A row as GTK render nodes, made once and kept while the row is on the screen; GTK paints only the nodes that are others. Printable ASCII is laid out once a font, not once a run |
+| `TerminalPainter.cs`, `PlainGlyphs.cs`, `RowCache.cs` | A row as GTK render nodes, made once and kept while the row is on the screen; GTK paints only the rows that are others, each whole. Printable ASCII is laid out once a font, not once a run |
 | `RowDrawing.cs`, `BoxDrawing.cs`, `TerminalLook.cs` | What a row is made of, with no GTK in it: grounds, text, underlines, and the lines and blocks (U+2500 to U+259F) that a font leaves gaps between |
 | `TerminalKeyMap.cs`, `SpokenText.cs` | GDK's keys as a shell's; the screen's text and what changed of it, in code points, for a screen reader |
 

@@ -28,6 +28,12 @@ internal sealed unsafe partial class TerminalPainter
     private const int PangoScale = 1024;
     private const int BytesOnStack = 512;
 
+    // Where a row's ground and its clip begin, left of its first cell, in the padding: see PushWhole.
+    private const double GroundLeft = -8;
+    private const double ClipLeft = -4;
+    private const int ClipsApart = 4096;
+    private const double ClipStep = 1.0 / 16 / ClipsApart;
+
     // Wider than its cells by less than this is the font's rounding.
     private const double WidthSlack = 0.5;
 
@@ -48,6 +54,7 @@ internal sealed unsafe partial class TerminalPainter
 
     // What the layout has.
     private nint _font;
+    private int _clips;
 
     /// <param name="context">The widget's own Pango context, as it is on its display. Kept until <see cref="Release"/>.</param>
     public TerminalPainter(TerminalMetrics metrics, nint context)
@@ -113,7 +120,7 @@ internal sealed unsafe partial class TerminalPainter
             double top = _metrics.RowTop(row), tall = _metrics.RowTop(row + 1) - top;
             ShellRow drawn = frame.Rows[row];
             (int, int)? selected = frame.SelectedCells(row);
-            nint node = _rows.Get(drawn, selected, tall, () => Node(RowDrawing.Of(drawn, selected, tall, look, _metrics)));
+            nint node = _rows.Get(drawn, selected, tall, () => Node(RowDrawing.Of(drawn, selected, tall, look, _metrics), frame.Size.Columns * _metrics.ColumnWidth, tall, look));
             if (node != 0)
             {
                 gtk_snapshot_save(snapshot);
@@ -199,17 +206,41 @@ internal sealed unsafe partial class TerminalPainter
     {
         SetText(text, _fonts[0]);
         double width = Width();
-        Fill(snapshot, new Box(left, 0, width, tall), look.Background);
-        AppendLayout(snapshot, left, look.Foreground);
-        Fill(snapshot, new Box(left, _metrics.Baseline + (2 * _metrics.Line), width, _metrics.Line), look.Foreground);
+        gtk_snapshot_save(snapshot);
+        Move(snapshot, left, 0);
+        PushWhole(snapshot, width, tall, look.Background, 0);
+        AppendLayout(snapshot, 0, look.Foreground);
+        Fill(snapshot, new Box(0, _metrics.Baseline + (2 * _metrics.Line), width, _metrics.Line), look.Foreground);
+        gtk_snapshot_pop(snapshot);
+        gtk_snapshot_restore(snapshot);
         return left + width;
     }
 
-    private nint Node(RowDrawing drawing)
+    /// <summary>
+    /// A clip with a ground of its own, no two alike, so that GTK paints all of it when what is in it changes. Of two texts it paints only their own bounds, which stop short of the
+    /// faintest part of a letter: the top of an "i" stayed unpainted. The clips differ by less than a sixteenth of a pixel at their left end, where the ground is on the same ground.
+    /// </summary>
+    private void PushWhole(nint snapshot, double width, double tall, int background, double left)
+    {
+        _clips = (_clips + 1) % ClipsApart;
+        double from = left - (_clips * ClipStep);
+        GrapheneRect clip = new(from, 0, width - from, tall);
+        gtk_snapshot_push_clip(snapshot, &clip);
+        Fill(snapshot, new Box(GroundLeft, 0, width - GroundLeft + 1, tall), background);
+    }
+
+    private nint Node(RowDrawing drawing, double width, double tall, TerminalLook look)
     {
         RowsMade++;
+        if (drawing.Grounds.Count + drawing.Texts.Count + drawing.Lines.Count + drawing.Curves.Count == 0)
+        {
+            return 0;
+        }
+
         nint snapshot = gtk_snapshot_new();
+        PushWhole(snapshot, width, tall, look.Background, ClipLeft);
         Append(snapshot, drawing);
+        gtk_snapshot_pop(snapshot);
         return gtk_snapshot_free_to_node(snapshot);
     }
 
