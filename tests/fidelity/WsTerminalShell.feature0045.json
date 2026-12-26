@@ -23,6 +23,7 @@
     },
     {
       "id": "button:Split",
+      "textSized": true,
       "anchor": "button:Close terminal"
     },
     {
