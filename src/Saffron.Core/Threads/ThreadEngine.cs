@@ -364,6 +364,8 @@ internal sealed partial class ThreadEngine(
             return kind == ToolKind.Connection ? await ReadConnectionCallAsync(entry.Id, calls[0], call, cancellationToken).ConfigureAwait(false) : null;
         }
 
+        // Feature 0044: a tab reads its output as soon as its row says the command ended, which is a moment before that is committed.
+        await store.FlushAsync(cancellationToken).ConfigureAwait(false);
         IReadOnlyList<StoredEvent> results = await store.ReadByRefAsync(entry.Id, callSeq, callSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false);
         if (results.Count == 0 || ReadPayload(results[^1].PayloadJson, EventJson.Default.ToolResultPayload) is not ToolResultPayload result)
         {
@@ -371,7 +373,16 @@ internal sealed partial class ThreadEngine(
         }
 
         string? text = result.Output ?? (results[^1].BlobRef is string hash ? await blobs.ReadAsync(entry.Id, hash, cancellationToken).ConfigureAwait(false) : null);
-        return text is null ? null : new ToolOutput(Commands.OutputText.Lines(Commands.OutputText.Clean(text, complete: true)), result.OutputTruncated);
+        if (text is null)
+        {
+            return null;
+        }
+
+        // Feature 0044, AC-10: read whole, by the reader the live lines came from, so each has the number it had live.
+        Commands.StyledOutput output = new(int.MaxValue);
+        output.Append(text);
+        IReadOnlyList<StyledLine> lines = output.Read(complete: true).Lines;
+        return new ToolOutput([.. lines.Select(line => line.Text)], result.OutputTruncated) { Styled = lines };
     }
 
     public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
@@ -386,7 +397,13 @@ internal sealed partial class ThreadEngine(
         IReadOnlyList<StoredEvent> stored = await store.ReadEventsAsync(entry.Id, beforeSeq, count + 1, EventKinds.Items, cancellationToken).ConfigureAwait(false);
         bool hasOlder = stored.Count > count;
         List<StoredEvent> page = [.. stored.Skip(hasOlder ? 1 : 0)];
-        return new ThreadPage(await ItemsAsync(entry.Id, page, beforeSeq - 1, cancellationToken).ConfigureAwait(false), hasOlder);
+        List<ThreadItem> items = await ItemsAsync(entry.Id, page, beforeSeq - 1, cancellationToken).ConfigureAwait(false);
+        lock (entry.Gate)
+        {
+            ShowOpenRuns(items, OpenRuns(entry));
+        }
+
+        return new ThreadPage(items, hasOlder);
     }
 
     public IAsyncEnumerable<EventLogBatch> ObserveEventLogAsync(ThreadId thread, int newestRows, CancellationToken cancellationToken)
@@ -623,6 +640,7 @@ internal sealed partial class ThreadEngine(
             ? await store.ReadByRefAsync(threadId, page[0].Seq, lastSeq, EventKinds.ToolResult, cancellationToken).ConfigureAwait(false)
             : [];
         List<ThreadItem> items = EventProjection.ToItems(page, results, Replies);
+        await FillCommandRunsAsync(threadId, page, items, cancellationToken).ConfigureAwait(false);
 
         // Feature 0008: a step's returned block is drawn from its step_finished, which is not a paged kind (a step with
         // nothing returned would leave a page short). Each step begins with a message, so a page holds at most one more
@@ -638,6 +656,67 @@ internal sealed partial class ThreadEngine(
         // Feature 0013, section 6: a workflow step's header, from its first step_started, with its outcome.
         returned.AddRange(await HeadersAsync(threadId, page[0].Seq, lastSeq, cancellationToken).ConfigureAwait(false));
         return returned.Count == 0 ? items : [.. items.Concat(returned).OrderBy(item => item.Seq)];
+    }
+
+    /// <summary>
+    /// Feature 0044: what the page's events alone do not say of its commands: who ran each, from the start of its step, and the whole command when it is in a
+    /// blob. A page can begin inside a step, so the last start before it is read too.
+    /// </summary>
+    private async Task FillCommandRunsAsync(string threadId, List<StoredEvent> page, List<ThreadItem> items, CancellationToken cancellationToken)
+    {
+        if (!items.Any(item => item is ToolCallItem { Run: not null }))
+        {
+            return;
+        }
+
+        List<StoredEvent> starts = await StepStartsAsync(threadId, page[0].Seq, page[^1].Seq, cancellationToken).ConfigureAwait(false);
+        starts.AddRange(await store.ReadEventsAsync(threadId, page[0].Seq, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false));
+        Dictionary<string, StepStartedPayload> byStep = new(StringComparer.Ordinal);
+        foreach (StoredEvent start in starts)
+        {
+            if (start.StepExecutionId is string id && ReadPayload(start.PayloadJson, EventJson.Default.StepStartedPayload) is StepStartedPayload started)
+            {
+                byStep[id] = started;
+            }
+        }
+
+        Dictionary<long, StoredEvent> calls = page.Where(stored => stored.Kind == EventKinds.ToolCall).ToDictionary(stored => stored.Seq);
+        for (int index = 0; index < items.Count; index++)
+        {
+            if (items[index] is not ToolCallItem { Run: CommandRun run } call || !calls.TryGetValue(call.Seq, out StoredEvent? stored))
+            {
+                continue;
+            }
+
+            if (stored.BlobRef is string hash && await blobs.ReadAsync(threadId, hash, cancellationToken).ConfigureAwait(false) is string input)
+            {
+                run = run with { Text = CommandRuns.Asked(input, call.Target, run.Actor, run.ActorName).Text };
+            }
+
+            if (stored.StepExecutionId is string step && byStep.TryGetValue(step, out StepStartedPayload? ranIn))
+            {
+                (CommandActor actor, string? name) = CommandRuns.ActorOf(ranIn);
+                run = run with { Actor = actor, ActorName = name };
+            }
+
+            items[index] = call with { Run = run };
+        }
+    }
+
+    /// <summary>Where each open command has got to, by its call's seq: the record says only that it was asked for. Under the thread's lock.</summary>
+    private static Dictionary<long, CommandRun> OpenRuns(ThreadEntry entry) =>
+        entry.OpenCalls.Values.Where(call => call.Run is not null).ToDictionary(call => call.Seq, call => call.Run!);
+
+    /// <summary>Puts <paramref name="open"/> on the rows with no result yet; one that ended since has it from the store.</summary>
+    private static void ShowOpenRuns(List<ThreadItem> items, Dictionary<long, CommandRun> open)
+    {
+        for (int index = 0; index < items.Count; index++)
+        {
+            if (items[index] is ToolCallItem { Status: ToolCallStatus.Running or ToolCallStatus.WaitingForYou } call && open.TryGetValue(call.Seq, out CommandRun? run))
+            {
+                items[index] = call with { Run = run };
+            }
+        }
     }
 
     private void OnSettingsChanged()
@@ -705,10 +784,16 @@ internal sealed partial class ThreadEngine(
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.Decision, Decision(callId, request.Seq, Deny, Permissions.PermissionBy.AppClosed, null, null, null), request.StepExecutionId, refSeq: request.RefSeq)));
         }
 
+        // Feature 0044: a command the user or a rule had let through was stopped with Saffron; any other never started.
+        IReadOnlyList<StoredEvent> decisions = tools.Open.Count == 0
+            ? []
+            : await store.ReadByRefAsync(entry.Id, tools.Open.Min(call => call.Seq), tools.Open.Max(call => call.Seq), EventKinds.Decision, cancellationToken).ConfigureAwait(false);
+        HashSet<long> allowed = [.. decisions.Where(decision => ReadPayload(decision.PayloadJson, EventJson.Default.DecisionPayload)?.Outcome == Allow).Select(decision => decision.RefSeq ?? 0)];
+
         // A call that was open when the app died is closed as interrupted, in the same transaction (section 4.2).
         foreach (StoredEvent call in tools.Open)
         {
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call, entry.CutOffConnectionCalls.ContainsKey(call.Seq) ? CutOffTail : null), call.StepExecutionId, refSeq: call.Seq)));
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, InterruptedResult(call, entry.CutOffConnectionCalls.ContainsKey(call.Seq) ? CutOffTail : null, allowed.Contains(call.Seq)), call.StepExecutionId, refSeq: call.Seq)));
         }
 
         entry.Failure = Card(kind, retryable: true, retryAfter: null, tools.Finished, entry.Agent, "app_exited");
@@ -1321,6 +1406,7 @@ internal sealed partial class ThreadEngine(
         entry.ReplyStarted = false;
         entry.CommandDirectory = null;
         entry.CommandResults.Clear();
+        entry.RunningCommands.Clear();
         DateTimeOffset sentAt = time.GetUtcNow();
         if (text is not null)
         {
@@ -1972,8 +2058,9 @@ internal sealed partial class ThreadEngine(
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-            entry.OpenCalls[call.CallId] = new OpenToolCall(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp());
-            Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, call.Name, kind, target, ToolCallStatus.Running, Tail: null)]));
+            OpenToolCall opened = new(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp(), Run: AskedRun(entry, kind, call.InputJson, target));
+            entry.OpenCalls[call.CallId] = opened;
+            Post(entry, new ItemsAppended([opened.Row(ToolCallStatus.Running)]));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true, entry.Id));
         }
 
@@ -2018,14 +2105,23 @@ internal sealed partial class ThreadEngine(
 
         // Feature 0006, section 3.4: a command the hub ran is recorded as it ran, whole, not as the model was given it.
         Commands.CommandResult? ran;
+        RunningCommand? cutOff;
+        bool stopped;
         lock (entry.Gate)
         {
             entry.CommandResults.Remove(result.CallId, out ran);
+            cutOff = ran is null && entry.RunningCommands.GetValueOrDefault(result.CallId) is { Began: true } began ? began : null;
+            stopped = entry.Turn?.Reason is StopReason.Pause or StopReason.Quit;
         }
 
         if (ran is not null)
         {
             result = result with { Text = ran.Kept, ExitCode = ran.ExitCode };
+        }
+        else if (cutOff is not null)
+        {
+            // Feature 0044: the runtime reported a result for a command that was cut off, by a stop or by itself: its record is what it had printed.
+            result = result with { Text = cutOff.Output.Kept(), ExitCode = null };
         }
 
         if (made?.Answer is ConnectionAnswer answer)
@@ -2062,8 +2158,8 @@ internal sealed partial class ThreadEngine(
             : open.Kind == ToolKind.Connection ? ConnectionTail(result, made)
             : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
-        int length = made?.Answer is not null ? made.Answer.FullLength : ran is null ? result.Text.Length : (int)Math.Min(ran.TotalCharacters, int.MaxValue);
-        bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? false) || made?.Answer?.CutNotice is not null;
+        int length = made?.Answer is not null ? made.Answer.FullLength : (int)Math.Min(ran?.TotalCharacters ?? cutOff?.Output.TotalCharacters ?? result.Text.Length, int.MaxValue);
+        bool truncated = (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? cutOff?.Output.Truncated ?? false) || made?.Answer?.CutNotice is not null;
         // Feature 0025, AC-10: the hosts the run's proxy saw, for the user's row only.
         RegistryUse? registries = Commands.Registry.RegistryShown.From(ran?.Registry);
         ToolResultPayload payload = new(
@@ -2073,14 +2169,17 @@ internal sealed partial class ThreadEngine(
             open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
         {
             Check = EventProjection.CheckName(check),
+            Ended = open.Run is null ? null : CommandRuns.NameOf(EndOf(result, ran, cutOff is not null, stopped)),
         };
         ValueTask written;
         using (entry.Enter())
         {
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
+            entry.RunningCommands.Remove(result.CallId);
             entry.FinishedCalls++;
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, EventProjection.StatusOf(outcome), tail, decision, network, registries) { CommandOrigin = open.Origin, FileCheck = check }));
+            open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {
@@ -2097,31 +2196,48 @@ internal sealed partial class ThreadEngine(
         await written.ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// How the command of a call that has its result ended (feature 0044). One Saffron did not run, and that did not succeed, never started: it was denied, or
+    /// its sandbox could not run it.
+    /// </summary>
+    private static CommandState EndOf(ToolResult result, Commands.CommandResult? ran, bool cutOff, bool stopped) =>
+        ran is not null ? CommandRuns.EndOf(ran).State
+        : cutOff ? stopped ? CommandState.Stopped : CommandState.Unknown
+        : result.ExitCode is not null || result.Outcome == ToolOutcome.Succeeded ? CommandState.Exited
+        : CommandState.NotStarted;
+
     /// <summary>Closes every call still open as interrupted (section 4.2): the writes go in the caller's transaction. Called under the thread's lock.</summary>
-    private void CloseOpenCalls(ThreadEntry entry, string stepExecutionId, List<WriteOp> ops)
+    /// <param name="commands">What each open command leaves (<see cref="KeepOpenCommands"/>), made before the lock was taken; one not there never began.</param>
+    private void CloseOpenCalls(ThreadEntry entry, string stepExecutionId, List<WriteOp> ops, Dictionary<string, KeptCommand> commands)
     {
         foreach (OpenToolCall open in entry.OpenCalls.Values.OrderBy(call => call.Seq))
         {
             ToolCallDecision decision = entry.Decisions.GetValueOrDefault(open.CallId);
             bool network = entry.Networked.Contains(open.CallId);
             ConnectionCall? made = entry.ConnectionCalls.GetValueOrDefault(open.CallId);
-            string? tail = InterruptedTail(made);
+            KeptCommand? kept = commands.GetValueOrDefault(open.CallId);
+            string? tail = kept?.Tail ?? InterruptedTail(made);
             if (made is not null)
             {
                 SettleConnectionCall(entry, made, delivered: false, ops);
             }
 
             ToolResultPayload payload = new(
-                open.CallId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail, Decision: ToolDecisions.Of(decision),
-                Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null);
-            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, refSeq: open.Seq)));
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, ToolCallStatus.Interrupted, tail, decision, network) { CommandOrigin = open.Origin }));
+                open.CallId, ToolOutcomes.Interrupted, kept?.Length ?? 0, kept is null ? string.Empty : kept.Output, kept?.Truncated ?? false, OmittedBlocks: 0, tail, kept?.ExitCode, ToolDecisions.Of(decision),
+                Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
+            {
+                Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
+            };
+            ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, kept?.BlobHash, open.Seq)));
+            Post(entry, new ItemReplaced((open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null }).Row(ToolCallStatus.Interrupted, tail, decision, network)));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
-            ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, 0, 0, openFor);
+            ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, kept?.Length ?? 0, 0, openFor);
         }
 
         entry.OpenCalls.Clear();
+        entry.RunningCommands.Clear();
+        entry.CommandResults.Clear();
         entry.ConnectionCalls.Clear();
         entry.ConnectionStarts.Clear();
         entry.Decisions.Clear();
@@ -2130,10 +2246,14 @@ internal sealed partial class ThreadEngine(
         entry.FileChecks.Clear();
     }
 
-    private static string InterruptedResult(StoredEvent call, string? tail)
+    private static string InterruptedResult(StoredEvent call, string? tail, bool allowed)
     {
-        string callId = ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload)?.CallId ?? string.Empty;
-        return JsonSerializer.Serialize(new ToolResultPayload(callId, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail), EventJson.Default.ToolResultPayload);
+        ToolCallPayload? cutOff = ReadPayload(call.PayloadJson, EventJson.Default.ToolCallPayload);
+        ToolResultPayload result = new(cutOff?.CallId ?? string.Empty, ToolOutcomes.Interrupted, OutputChars: 0, Output: string.Empty, OutputTruncated: false, OmittedBlocks: 0, tail)
+        {
+            Ended = cutOff is null || EventProjection.KindOf(cutOff) != ToolKind.Command ? null : CommandRuns.NameOf(allowed ? CommandState.Stopped : CommandState.NotStarted),
+        };
+        return JsonSerializer.Serialize(result, EventJson.Default.ToolResultPayload);
     }
 
     /// <summary>The last step's calls, which of them have no result, and how many finished. Read at start only.</summary>
@@ -2218,6 +2338,7 @@ internal sealed partial class ThreadEngine(
         ReturnedItem? returnedItem = null;
         EndUndo undo;
         OwedNotification owed;
+        Dictionary<string, KeptCommand> openCommands = KeepOpenCommands(entry);
         using (entry.Enter())
         {
             undo = new EndUndo(entry);
@@ -2252,7 +2373,7 @@ internal sealed partial class ThreadEngine(
                 }
 
                 closed = ops.Count;
-                CloseOpenCalls(entry, stepExecutionId, ops);
+                CloseOpenCalls(entry, stepExecutionId, ops, openCommands);
                 closed = ops.Count;
                 ops.AddRange(asksCard?.Ops ?? []);
                 ThreadState from = leaves ??= entry.State;
@@ -2562,6 +2683,8 @@ internal sealed partial class ThreadEngine(
         RoundsCard? rounds;
         GateCard? gate;
         HashSet<long> waiting;
+        Dictionary<long, CommandRun> openRuns;
+        List<ToolOutputChanged> output;
         AgentMessageItem? live;
         long watermark;
         bool removed;
@@ -2579,6 +2702,8 @@ internal sealed partial class ThreadEngine(
             rounds = RoundsCardOf(entry);
             gate = entry.QuestionUnsaved ? null : entry.GateCard;
             waiting = [.. entry.Pending.Select(pending => pending.CallSeq)];
+            openRuns = OpenRuns(entry);
+            output = [.. entry.RunningCommands.Values.Select(running => running.Live).OfType<ToolOutputChanged>().OrderBy(changed => changed.Seq)];
             live = entry.Live?.Snapshot();
 
             // Every seq given out so far: a tool call can follow the streaming message's reserved seq (section 4.5).
@@ -2620,7 +2745,14 @@ internal sealed partial class ThreadEngine(
                     }
                 }
 
-                yield return new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate, pullRequest))]);
+                ShowOpenRuns(items, openRuns);
+                yield return new ThreadDeltaBatch(
+                [
+                    new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate, pullRequest)),
+
+                    // Feature 0044: what each running command had printed when the thread was read; what comes after follows it.
+                    .. output,
+                ]);
                 subscription.MarkSent();
 
                 // Feature 0036, AC-11: opening a watched thread checks its pull request once.

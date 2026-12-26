@@ -4,6 +4,7 @@ using Saffron.Core.Commands;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
 
@@ -108,9 +109,12 @@ internal sealed partial class ThreadEngine
 
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Token);
         CommandResult result;
-        using (LiveOutput live = LiveOutputFor(entry, request.CallId))
+        RunningCommand running = BeginCommand(entry, turn, request.CallId);
+        using (LiveOutput live = LiveOutputFor(entry, request.CallId, running))
         {
-            result = await commands.RunAsync(policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout), live.Append, either.Token).ConfigureAwait(false);
+            result = await commands.RunWatchedAsync(
+                policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout),
+                new CommandWatch(running.Output, live.Append, () => CommandBegan(entry, request.CallId, running)), either.Token).ConfigureAwait(false);
         }
         if (result.SandboxFailure is string reason)
         {
@@ -175,7 +179,7 @@ internal sealed partial class ThreadEngine
     /// thread's observers at most every 100 ms through its batched deltas, and only while the call is still open. Never an
     /// event, never logged.
     /// </summary>
-    private LiveOutput LiveOutputFor(ThreadEntry entry, string callId)
+    private LiveOutput LiveOutputFor(ThreadEntry entry, string callId, RunningCommand running)
     {
         long seq;
         lock (entry.Gate)
@@ -183,19 +187,120 @@ internal sealed partial class ThreadEngine
             seq = entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) ? open.Seq : -1;
         }
 
-        return new LiveOutput(time, (text, appended) =>
+        return new LiveOutput(time, live =>
         {
             // Review of c90393f, m4 and infosec L-2: the tail is worked out here, once, and cut; the UI only draws it.
-            string? tail = OutputText.TailOf(text);
+            ToolOutputChanged changed = LiveChange(seq, live);
             using (entry.Enter())
             {
                 if (seq >= 0 && entry.OpenCalls.ContainsKey(callId))
                 {
-                    Post(entry, new ToolOutputChanged(seq, text, tail, appended));
+                    running.Live = changed;
+                    Post(entry, changed);
                 }
             }
         });
     }
+
+    /// <summary>A command let through, whose output is kept until its call closes. One of a turn that has ended is followed by nobody.</summary>
+    private static RunningCommand BeginCommand(ThreadEntry entry, ActiveTurn turn, string callId)
+    {
+        RunningCommand running = new();
+        lock (entry.Gate)
+        {
+            if (ReferenceEquals(entry.Turn, turn) && entry.OpenCalls.ContainsKey(callId))
+            {
+                entry.RunningCommands[callId] = running;
+            }
+        }
+
+        return running;
+    }
+
+    /// <summary>Feature 0044, AC-8: the command has had its turn, so its tab opens and says it runs.</summary>
+    private static void CommandBegan(ThreadEntry entry, string callId, RunningCommand running)
+    {
+        using (entry.Enter())
+        {
+            running.Began = true;
+            if (entry.RunningCommands.GetValueOrDefault(callId) == running && entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) && open.Run is CommandRun run)
+            {
+                open = open with { Run = run with { State = CommandState.Running } };
+                entry.OpenCalls[callId] = open;
+                Post(entry, new ItemReplaced(open.Row(ToolCallStatus.Running, decision: entry.Decisions.GetValueOrDefault(callId), network: entry.Networked.Contains(callId))));
+            }
+        }
+    }
+
+    /// <summary>Who runs a command asked for now, as <see cref="CommandRuns.ActorOf"/> reads it from the step's start. Under the thread's lock.</summary>
+    private static (CommandActor Actor, string? Name) ActorOf(ThreadEntry entry) =>
+        entry.Workflow?.Current is Workflows.RunBlock step ? (CommandActor.RunStep, step.Id)
+        : entry.Agent is null && entry.UnreadableCopy is null ? (CommandActor.Assistant, null)
+        : (CommandActor.Agent, AgentNameOf(entry));
+
+    /// <summary>For a command's call, what its tab needs before it begins; null for any other. Under the thread's lock.</summary>
+    private static CommandRun? AskedRun(ThreadEntry entry, ToolKind kind, string input, string target)
+    {
+        if (kind != ToolKind.Command)
+        {
+            return null;
+        }
+
+        (CommandActor actor, string? name) = ActorOf(entry);
+        return CommandRuns.Asked(input, target, actor, name);
+    }
+
+    /// <summary>
+    /// What the record keeps of each command still open as its turn or step ends (feature 0044; ADR 0085): a stopped command keeps what it had printed, under
+    /// the cap of any other's. Made before the end, outside the thread's lock, as a large output goes to a blob first. Nothing is waited for: a command that will not
+    /// end is read as it is. An output that cannot be written is left out and said to be cut, and the turn still ends.
+    /// </summary>
+    private Dictionary<string, KeptCommand> KeepOpenCommands(ThreadEntry entry)
+    {
+        List<(string CallId, RunningCommand? Running, CommandResult? Ran)> open;
+        bool stopped;
+        lock (entry.Gate)
+        {
+            stopped = entry.Turn?.Reason is StopReason.Pause or StopReason.Quit;
+            open = [.. entry.OpenCalls.Values.Where(call => call.Kind == ToolKind.Command)
+                .Select(call => (call.CallId, entry.RunningCommands.GetValueOrDefault(call.CallId), entry.CommandResults.GetValueOrDefault(call.CallId)))];
+        }
+
+        Dictionary<string, KeptCommand> kept = new(StringComparer.Ordinal);
+        foreach ((string callId, RunningCommand? running, CommandResult? ran) in open)
+        {
+            bool began;
+            lock (entry.Gate)
+            {
+                began = running?.Began == true;
+            }
+
+            if (ran is null && !began)
+            {
+                continue;
+            }
+
+            (CommandState state, int? exitCode) = ran is not null ? CommandRuns.EndOf(ran) : (stopped ? CommandState.Stopped : CommandState.Unknown, null);
+            string text = ran?.Kept ?? running!.Output.Kept();
+            int length = (int)Math.Min(ran?.TotalCharacters ?? running!.Output.TotalCharacters, int.MaxValue);
+            bool truncated = ran?.KeptTruncated ?? running!.Output.Truncated;
+            string? tail = OutputText.TailOf(CleanedEnd(text));
+            try
+            {
+                BlobWrite? blob = WriteBlob(entry, text);
+                kept[callId] = new KeptCommand(state, exitCode, blob is null ? text : null, blob?.Hash, length, truncated || blob?.Truncated == true, tail);
+            }
+            catch (StoreWriteException)
+            {
+                kept[callId] = new KeptCommand(state, exitCode, Output: string.Empty, BlobHash: null, length, Truncated: true, tail);
+            }
+        }
+
+        return kept;
+    }
+
+    private static ToolOutputChanged LiveChange(long seq, LiveText live) =>
+        new(seq, live.Text, OutputText.TailOf(live.Output), live.Appended) { Lines = live.Output.Lines, FirstLine = live.Output.FirstLine };
 
     /// <summary>
     /// The sandbox policy of a turn's commands: the thread's folder, its git folders read-only, the home and data folders

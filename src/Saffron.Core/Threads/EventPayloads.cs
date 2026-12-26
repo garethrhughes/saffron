@@ -216,6 +216,12 @@ public sealed record ToolResultPayload(
 {
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files, <c>loads</c> or <c>does_not_load</c>; left out for any other call, and when it gave no answer.</summary>
     public string? Check { get; init; }
+
+    /// <summary>
+    /// Feature 0044, AC-8: for a command, how it ended: <c>exited</c>, <c>stopped</c>, <c>timed_out</c>, <c>unknown</c> or <c>not_started</c>. Left out for
+    /// any other call, and on every result written before it.
+    /// </summary>
+    public string? Ended { get; init; }
 }
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>

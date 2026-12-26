@@ -1154,6 +1154,21 @@ internal sealed partial class ThreadEngine
     /// <summary>The header rows of the steps that began between <paramref name="firstSeq"/> and <paramref name="lastSeq"/>, both included.</summary>
     private async Task<List<ThreadItem>> HeadersAsync(string threadId, long firstSeq, long lastSeq, CancellationToken cancellationToken)
     {
+        List<ThreadItem> headers = [];
+        foreach (StoredEvent stored in (await StepStartsAsync(threadId, firstSeq, lastSeq, cancellationToken).ConfigureAwait(false)).OrderBy(stored => stored.Seq))
+        {
+            if (await HeaderAsync(threadId, stored, cancellationToken).ConfigureAwait(false) is StepHeaderItem header)
+            {
+                headers.Add(header);
+            }
+        }
+
+        return headers;
+    }
+
+    /// <summary>The <c>step_started</c> events between <paramref name="firstSeq"/> and <paramref name="lastSeq"/>, both included, in no order.</summary>
+    private async Task<List<StoredEvent>> StepStartsAsync(string threadId, long firstSeq, long lastSeq, CancellationToken cancellationToken)
+    {
         List<StoredEvent> started = [];
         long before = lastSeq + 1;
         while (true)
@@ -1168,16 +1183,7 @@ internal sealed partial class ThreadEngine
             before = page[0].Seq;
         }
 
-        List<ThreadItem> headers = [];
-        foreach (StoredEvent stored in started.OrderBy(stored => stored.Seq))
-        {
-            if (await HeaderAsync(threadId, stored, cancellationToken).ConfigureAwait(false) is StepHeaderItem header)
-            {
-                headers.Add(header);
-            }
-        }
-
-        return headers;
+        return started;
     }
 
     /// <summary>What follows a workflow step that completed with another after it.</summary>
@@ -1216,6 +1222,7 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         StepHeaderItem? handedOff;
         long firstSeq;
+        Dictionary<string, KeptCommand> openCommands = KeepOpenCommands(entry);
         try
         {
             using (entry.Enter())
@@ -1243,7 +1250,7 @@ internal sealed partial class ThreadEngine
                     closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
                 }
 
-                CloseOpenCalls(entry, stepExecutionId, closes);
+                CloseOpenCalls(entry, stepExecutionId, closes, openCommands);
                 List<WriteOp> ops = [.. closes];
                 undo = new HandOffUndo(workflow, entry, turn);
                 StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry), Skipped: skipped).WithDiff(turn.TakeGivenDiff()));
