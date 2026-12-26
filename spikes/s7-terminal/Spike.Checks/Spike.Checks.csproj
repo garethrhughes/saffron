@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console checks of the PTY and of the XTerm.NET engine, with no UI; publishes with Native AOT. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Spike.Terminal</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PublishAot>true</PublishAot>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="XTerm.NET" Version="3.0.7" />
+    <PackageReference Include="Porta.Pty" Version="2.2.6" />
+  </ItemGroup>
+</Project>
