@@ -439,6 +439,9 @@ public sealed class RunStepTests : IAsyncDisposable
 
         Directory.Move(project, project + "-moved");
         (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.ProjectMissing);
+
+        // Feature 0044: lines the step can't take don't hide that its folder is gone.
+        (await Threads.RetryAsync(thread, note: null, [new MessageAttachment("npm test", "FAIL")], Token)).ShouldBe(SendBlock.ProjectMissing);
         await using (ThreadView moved = _fixture.Observe(thread))
         {
             await moved.WaitForAsync(seen => seen.Composer is not null);
