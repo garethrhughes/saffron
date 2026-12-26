@@ -1,0 +1,509 @@
+using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
+using Saffron.UI.Terminal;
+using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.UI.Tests;
+
+/// <summary>Feature 0044, AC-1 to AC-9 and AC-11 to AC-13: the terminal drawer's tabs, its text and its selection, without a view.</summary>
+public sealed class TerminalViewModelTests : IDisposable
+{
+    private static readonly ThreadId Id = new("t1");
+    private static readonly ComposerState Free = new(SendBlock.None, []);
+
+    private readonly Harness _harness = new();
+    private readonly ThreadMemory _memory = new();
+
+    public void Dispose() => _harness.Dispose();
+
+    private static ThreadDeltaBatch Batch(params ThreadDelta[] deltas) => new(deltas);
+
+    private static ThreadHeader Header(ThreadState state = ThreadState.Working, ThreadLocation? location = null) =>
+        new(Id, "Notes", location ?? new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), state, ThreadStateReason.None, CanPause: true);
+
+    private static ThreadDeltaBatch Reset(params ThreadItem[] items) =>
+        Batch(new ThreadReset(new ThreadSnapshot(Header(), items, items.Length == 0 ? 0 : items[0].Seq, HasOlder: false, Free)));
+
+    private static ToolCallItem Command(long seq, CommandState state = CommandState.Running, int? code = null, string text = "npm test", CommandActor actor = CommandActor.Agent, string? name = "developer") =>
+        new(seq, "run", ToolKind.Command, text, state switch
+        {
+            CommandState.NotStarted => ToolCallStatus.WaitingForYou,
+            CommandState.Running => ToolCallStatus.Running,
+            CommandState.Exited when code == 0 => ToolCallStatus.Succeeded,
+            _ => ToolCallStatus.Failed,
+        }, null)
+        { Run = new CommandRun(text, state, code, actor, name) };
+
+    private static StyledLine Line(string text, params StyledRun[] runs) => new(text, runs);
+
+    private static ToolOutputChanged Live(long seq, long first, params string[] lines) =>
+        new(seq, string.Join('\n', lines)) { FirstLine = first, Lines = [.. lines.Select(line => Line(line))] };
+
+    private static ToolOutput Kept(params string[] lines) => new(lines, Truncated: false) { Styled = [.. lines.Select(line => Line(line))] };
+
+    private ThreadViewModel Create() => new(_harness.Services, Id, memory: _memory);
+
+    private static string[] Text(TerminalTab tab) => [.. tab.Output.Rows.Rows.Select(row => row switch
+    {
+        CommandTextRow command => command.Text,
+        OutputRow line => line.Line.Text,
+        TerminalNoteRow note => $"[{note.Text}]",
+        _ => "?",
+    })];
+
+    private static long[] Tabs(ThreadViewModel thread) => [.. thread.Terminal.Tabs.Select(tab => tab.Seq)];
+
+    [Fact]
+    public void The_key_opens_and_closes_the_drawer_while_the_thread_is_shown()
+    {
+        ThreadViewModel thread = Create();
+        thread.Activate();
+
+        _harness.Keyboard.Press(ThreadViewModel.TerminalChord).ShouldBeTrue();
+        thread.ShowsTerminal.ShouldBeTrue();
+        _harness.Keyboard.Press(ThreadViewModel.TerminalChord);
+
+        thread.ShowsTerminal.ShouldBeFalse();
+        thread.Dispose();
+        _harness.Keyboard.Press(ThreadViewModel.TerminalChord).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Terminal_is_first_in_the_menu_once_it_has_left_the_header()
+    {
+        ThreadViewModel thread = Create();
+        thread.MoreMenu[0].Text.ShouldBe("Events");
+        thread.ShowsTerminalButton.ShouldBeTrue();
+
+        thread.HeaderFit = HeaderFit.Compact;
+
+        thread.ShowsTerminalButton.ShouldBeFalse();
+        thread.MoreMenu[0].Text.ShouldBe("Terminal");
+        thread.MoreMenu[0].Command.Execute(null);
+        thread.Terminal.IsOpen.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_thread_with_no_command_has_no_tab()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(new UserMessageItem(1, "Hello")));
+
+        thread.Terminal.IsEmpty.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_command_has_a_tab_from_when_it_runs_and_not_while_it_waits()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.NotStarted)));
+        Tabs(thread).ShouldBeEmpty();
+
+        thread.Apply(Batch(new ItemReplaced(Command(1))));
+
+        Tabs(thread).ShouldBe([1]);
+        thread.Terminal.Selected!.Mark.ShouldBe(StatusMarkKind.Working);
+    }
+
+    [Fact]
+    public void A_quick_command_that_arrives_already_ended_has_a_tab()
+    {
+        ThreadViewModel thread = Create();
+
+        thread.Apply(Batch(new ItemsAppended([Command(1, CommandState.Exited, 0)])));
+
+        Tabs(thread).ShouldBe([1]);
+        thread.Terminal.Selected!.Mark.ShouldBe(StatusMarkKind.Done);
+    }
+
+    [Fact]
+    public void An_ended_commands_tab_goes_when_the_next_command_starts()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 0))));
+        thread.Apply(Batch(new ItemsAppended([Command(2, CommandState.NotStarted)])));
+        Tabs(thread).ShouldBe([1]);
+
+        thread.Apply(Batch(new ItemReplaced(Command(2))));
+
+        Tabs(thread).ShouldBe([2]);
+        thread.Terminal.Selected!.Seq.ShouldBe(2);
+    }
+
+    [Fact]
+    public void A_tab_the_user_pressed_stays_and_keeps_the_view()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 1)));
+        thread.Terminal.Selected!.SelectCommand.Execute(null);
+
+        thread.Apply(Batch(new ItemsAppended([Command(2)])));
+
+        Tabs(thread).ShouldBe([1, 2]);
+        thread.Terminal.Selected!.Seq.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Selected_lines_keep_the_view_and_their_tab_from_a_new_command()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "b")));
+        thread.Terminal.Press(1, extends: false);
+
+        thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 1)), new ItemsAppended([Command(2)])));
+
+        thread.Terminal.Selected!.Seq.ShouldBe(1);
+        thread.Terminal.SelectionText.ShouldBe("1 line selected");
+        Tabs(thread).ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public void Closing_the_shown_tab_shows_the_one_beside_it_and_it_never_comes_back_by_itself()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 1)));
+        thread.Terminal.Selected!.SelectCommand.Execute(null);
+        thread.Apply(Batch(new ItemsAppended([Command(2)])));
+
+        thread.Terminal.Selected!.CloseCommand.Execute(null);
+
+        thread.Terminal.Selected!.Seq.ShouldBe(2);
+        thread.Terminal.Selected!.CloseCommand.Execute(null);
+        thread.Apply(Batch(new ItemReplaced(Command(2, CommandState.Exited, 0))));
+        thread.Terminal.IsEmpty.ShouldBeTrue();
+        _harness.World.Threads.Sends.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Open_in_terminal_brings_back_an_old_commands_tab_from_the_record()
+    {
+        _harness.World.Threads.ToolOutputs[1] = Kept("one", "two");
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 1), Command(2, CommandState.Exited, 0)));
+        Tabs(thread).ShouldBe([2]);
+        List<TerminalFocus> focus = [];
+        thread.Terminal.FocusMoves += focus.Add;
+
+        ToolCallRow row = thread.Rows.Rows.OfType<ToolCallRow>().First();
+        row.OffersTerminal.ShouldBeTrue();
+        _harness.Ui.Run(() => { row.OpenInTerminalCommand.Execute(null); return 0; });
+        await _harness.Ui.Until(() => thread.Terminal.Selected!.Output.HasLines);
+
+        thread.ShowsTerminal.ShouldBeTrue();
+        Tabs(thread).ShouldBe([1, 2]);
+        Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "one", "two", "[exited with code 1]"]);
+        focus.ShouldBe([TerminalFocus.Text]);
+    }
+
+    [Fact]
+    public void A_command_that_never_began_and_a_file_call_offer_no_terminal()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.NotStarted), new ToolCallItem(2, "Read", ToolKind.File, "a", ToolCallStatus.Succeeded, null)));
+
+        thread.Rows.Rows.OfType<ToolCallRow>().ShouldAllBe(row => !row.OffersTerminal && row.TerminalWidth == 0);
+    }
+
+    [Theory]
+    [InlineData(CommandActor.Agent, "developer", "Run by developer")]
+    [InlineData(CommandActor.Agent, null, "Run by an agent")]
+    [InlineData(CommandActor.Assistant, null, "Run by the assistant")]
+    [InlineData(CommandActor.RunStep, "check", "Run by step check")]
+    public void A_tab_says_who_ran_its_command(CommandActor actor, string? name, string words)
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, actor: actor, name: name)));
+
+        thread.Terminal.Selected!.RunBy.ShouldBe(words);
+    }
+
+    [Theory]
+    [InlineData(CommandState.Exited, 1, "exited with code 1", StatusMarkKind.Stopped)]
+    [InlineData(CommandState.Exited, 0, "exited with code 0", StatusMarkKind.Done)]
+    [InlineData(CommandState.Stopped, null, "stopped", StatusMarkKind.Stopped)]
+    [InlineData(CommandState.TimedOut, null, "timed out", StatusMarkKind.Stopped)]
+    [InlineData(CommandState.Unknown, null, "Saffron couldn't tell how it ended", StatusMarkKind.Stopped)]
+    public void A_tab_says_how_its_command_ended(CommandState state, int? code, string words, StatusMarkKind mark)
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, state, code)));
+
+        TerminalTab tab = thread.Terminal.Selected!;
+        Text(tab)[^1].ShouldBe($"[{words}]");
+        tab.Mark.ShouldBe(mark);
+        tab.AccessibleName.ShouldBe($"npm test, {words}, Run by an agent, read only");
+    }
+
+    [Fact]
+    public void A_long_command_is_cut_to_32_characters_and_whole_in_its_name()
+    {
+        string command = "dotnet test --project tests/Saffron.UI.Tests\n--no-build";
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, text: command)));
+
+        TerminalTab tab = thread.Terminal.Selected!;
+        tab.Label.Length.ShouldBeLessThanOrEqualTo(32);
+        tab.Label.ShouldStartWith("dotnet test --project tests/Saf");
+        tab.Label.ShouldEndWith("…");
+        tab.Command.ShouldBe(command);
+        tab.AccessibleName.ShouldStartWith("dotnet test --project tests/Saffron.UI.Tests --no-build, running");
+        Text(tab)[..2].ShouldBe(["$ dotnet test --project tests/Saffron.UI.Tests", "--no-build"]);
+    }
+
+    [Fact]
+    public void Live_lines_change_only_what_changed()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        TerminalTab tab = thread.Terminal.Selected!;
+        Text(tab).ShouldBe(["$ npm test", "[No output yet.]"]);
+        thread.Apply(Batch(Live(1, 0, "a", "b", "c")));
+        TerminalRow b = tab.Output.Rows[2];
+
+        thread.Apply(Batch(Live(1, 1, "b", "c is longer", "d")));
+
+        Text(tab).ShouldBe(["$ npm test", "[Earlier output isn't shown.]", "b", "c is longer", "d"]);
+        tab.Output.Rows[2].ShouldBeSameAs(b);
+    }
+
+    [Fact]
+    public async Task When_a_command_ends_the_kept_output_joins_the_live_lines_and_a_selection_stays()
+    {
+        _harness.World.Threads.ToolOutputs[1] = Kept("a", "b", "c", "d");
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Terminal.Open();
+        thread.Apply(Batch(Live(1, 1, "b", "c")));
+        TerminalTab tab = thread.Terminal.Selected!;
+        thread.Terminal.Press(1, extends: false);
+        TerminalRow b = tab.Output.Rows[2];
+
+        _harness.Ui.Run(() => { thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 0)))); return 0; });
+        await _harness.Ui.Until(() => tab.Output.LastLine == 3);
+
+        Text(tab).ShouldBe(["$ npm test", "a", "b", "c", "d", "[exited with code 0]"]);
+        tab.Output.Rows[2].ShouldBeSameAs(b);
+        thread.Terminal.Selection.ShouldBe(new LineSelection(1, 1));
+    }
+
+    [Fact]
+    public async Task A_stopped_command_with_no_kept_output_keeps_the_lines_that_were_live()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Terminal.Open();
+        thread.Apply(Batch(Live(1, 0, "a")));
+        TerminalTab tab = thread.Terminal.Selected!;
+
+        _harness.Ui.Run(() => { thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Stopped)))); return 0; });
+        await _harness.Ui.Run(() => thread.Terminal.Read);
+
+        Text(tab).ShouldBe(["$ npm test", "a", "[stopped]"]);
+    }
+
+    [Fact]
+    public async Task Output_that_was_cut_says_so_before_how_it_ended()
+    {
+        _harness.World.Threads.ToolOutputs[1] = Kept("a") with { Truncated = true };
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 0)));
+
+        _harness.Ui.Run(() => { thread.Terminal.Open(); return 0; });
+        await _harness.Ui.Run(() => thread.Terminal.Read);
+
+        Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "a", "[Output cut at 4 MiB.]", "[exited with code 0]"]);
+    }
+
+    [Fact]
+    public async Task Output_the_engine_gives_no_colours_for_is_shown_plain()
+    {
+        _harness.World.Threads.ToolOutputs[1] = new ToolOutput(["a"], Truncated: false);
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 0)));
+
+        _harness.Ui.Run(() => { thread.Terminal.Open(); return 0; });
+        await _harness.Ui.Run(() => thread.Terminal.Read);
+
+        Text(thread.Terminal.Selected!)[1].ShouldBe("a");
+    }
+
+    [Fact]
+    public void A_drag_and_shift_with_a_press_take_whole_lines_either_way()
+    {
+        TerminalViewModel terminal = Running("a", "b", "c", "d");
+
+        terminal.Press(2, extends: false);
+        terminal.DragTo(3);
+        terminal.SelectionText.ShouldBe("2 lines selected");
+        terminal.Press(0, extends: true);
+
+        terminal.Selection.ShouldBe(new LineSelection(2, 0));
+        terminal.SelectionText.ShouldBe("3 lines selected");
+    }
+
+    [Fact]
+    public void Shift_with_the_keys_begins_at_the_line_in_view_and_moves_one_end()
+    {
+        TerminalViewModel terminal = Running("a", "b", "c", "d", "e");
+
+        terminal.Extend(ListKey.LineUp, page: 2, start: 3).ShouldBe(3);
+        terminal.Extend(ListKey.LineUp, 2, 0).ShouldBe(2);
+        terminal.Selection.ShouldBe(new LineSelection(3, 2));
+        terminal.Extend(ListKey.PageUp, 2, 0).ShouldBe(0);
+        terminal.Extend(ListKey.End, 2, 0).ShouldBe(4);
+        terminal.Selection.ShouldBe(new LineSelection(3, 4));
+        terminal.Extend(ListKey.LineDown, 2, 0).ShouldBe(4);
+        terminal.Extend(ListKey.Home, 2, 0).ShouldBe(0);
+        terminal.SelectAll().ShouldBeTrue();
+        terminal.SelectionText.ShouldBe("5 lines selected");
+    }
+
+    [Fact]
+    public void New_output_leaves_a_selection_and_one_whose_lines_are_let_go_goes()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "b", "c")));
+        thread.Terminal.Press(1, extends: false);
+        thread.Terminal.DragTo(2);
+
+        thread.Apply(Batch(Live(1, 1, "b", "c", "d")));
+        thread.Terminal.SelectionText.ShouldBe("2 lines selected");
+        thread.Apply(Batch(Live(1, 2, "c", "d", "e")));
+
+        thread.Terminal.HasSelection.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Copy_takes_the_shown_text_and_nothing_without_a_selection()
+    {
+        TerminalViewModel terminal = Running("a", "b", "c");
+        terminal.Copy().ShouldBeFalse();
+
+        terminal.Press(0, extends: false);
+        terminal.DragTo(1);
+
+        terminal.Copy().ShouldBeTrue();
+        _harness.Copied.ShouldBe(["a\nb"]);
+    }
+
+    [Fact]
+    public void Jump_to_the_end_shows_while_a_command_runs_and_its_end_is_not_followed()
+    {
+        TerminalViewModel terminal = Running("a");
+        terminal.ShowsJump.ShouldBeFalse();
+
+        terminal.FollowsEnd = false;
+
+        terminal.ShowsJump.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Left_right_home_and_end_move_through_the_tabs()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 1), Command(2, CommandState.Exited, 1), Command(3)));
+        thread.Terminal.Open(1, thread.Rows.Rows.OfType<ToolCallRow>().First().Run!);
+        thread.Terminal.SelectTab(ListKey.LineUp).ShouldBeFalse();
+        thread.Terminal.SelectTab(ListKey.End).ShouldBeTrue();
+        thread.Terminal.Selected!.Seq.ShouldBe(3);
+        thread.Terminal.SelectTab(ListKey.LineUp).ShouldBeTrue();
+        thread.Terminal.Selected!.Seq.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Maximised_the_drawer_has_the_threads_place_and_says_when_the_thread_waits()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Terminal.Open();
+        thread.ShowsThread.ShouldBeTrue();
+        thread.Terminal.ToggleMaximise();
+        thread.ShowsThread.ShouldBeFalse();
+        thread.Terminal.MaximiseText.ShouldBe("Restore");
+        thread.Terminal.ShowsWaiting.ShouldBeFalse();
+        int revealed = 0;
+        thread.Rows.EndRevealed += () => revealed++;
+
+        thread.Apply(Batch(new HeaderChanged(Header(ThreadState.NeedsYou))));
+        thread.Terminal.ShowsWaiting.ShouldBeTrue();
+        thread.Terminal.ShowWaiting();
+
+        thread.ShowsThread.ShouldBeTrue();
+        thread.Terminal.IsOpen.ShouldBeTrue();
+        revealed.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Another_thread_and_back_leaves_the_drawer_its_tabs_and_the_selection_as_they_were()
+    {
+        ToolCallItem[] items = [Command(1), Command(2)];
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(items));
+        thread.Terminal.Open(1, items[0].Run!);
+        thread.Apply(Batch(Live(1, 0, "a", "b")));
+        thread.Terminal.Press(1, extends: false);
+        thread.Dispose();
+
+        ThreadViewModel again = Create();
+        again.Apply(Batch([.. Reset(items).Deltas, Live(1, 0, "a", "b", "c")]));
+
+        again.Terminal.IsOpen.ShouldBeTrue();
+        again.Terminal.Selected!.Seq.ShouldBe(1);
+        again.Terminal.Selection.ShouldBe(new LineSelection(1, 1));
+    }
+
+    [Fact]
+    public void The_drawer_from_stages_goes_back_to_the_conversation()
+    {
+        ThreadViewModel thread = Create();
+        thread.Terminal.Open();
+        thread.ShowsTerminal.ShouldBeTrue();
+
+        thread.ToggleTerminal();
+
+        thread.ShowsTerminal.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void The_foot_names_the_place_and_the_branch()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Batch(new HeaderChanged(Header(location: new ThreadLocation(ThreadLocationKind.Project, "saffron", WorkspaceKind.Worktree, "feat/provider-interface", "main")))));
+
+        thread.Terminal.Foot.ShouldBe("worktree: feat/provider-interface");
+    }
+
+    [Fact]
+    public void Send_selection_takes_no_press_the_moment_it_appears()
+    {
+        TerminalViewModel terminal = Running("a");
+        terminal.Press(0, extends: false);
+
+        _harness.TakesPress(terminal.SendGuard.AcceptsPointerPress).New.ShouldBeFalse();
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        _harness.TakesPress(terminal.SendGuard.AcceptsPointerPress).New.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Nothing_of_a_tab_is_in_its_names_for_a_log()
+    {
+        KeptOutput.Of(Kept("secret")).ToString().ShouldBe(nameof(KeptOutput));
+        Line("secret").ToString().ShouldNotContain("secret");
+    }
+
+    private TerminalViewModel Running(params string[] lines)
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, lines)));
+        return thread.Terminal;
+    }
+}

@@ -11,6 +11,7 @@ using Saffron.UI.Commits;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
+using Saffron.UI.Terminal;
 
 namespace Saffron.UI.Threads;
 
@@ -48,6 +49,9 @@ public sealed record ThreadServices(
 
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
+
+    /// <summary>Where the drawer's height is kept (feature 0044, AC-2); null: it holds while Saffron runs.</summary>
+    public IWindowSizes? WindowSizes { get; init; }
 }
 
 /// <summary>
@@ -76,6 +80,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     public static readonly KeyChord StagesChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "G");
 
+    /// <summary>
+    /// Opens and closes the terminal drawer from anywhere in the window while a thread is shown (feature 0044, AC-1): Ctrl+Shift+T on Linux and
+    /// Windows, ⌘T on macOS.
+    /// </summary>
+    public static readonly KeyChord TerminalChord = new(KeyModifiers.Primary | KeyModifiers.ShiftWhereCtrl, "T");
+
     /// <summary>The Delete key: what the ⋯ menu's Delete thread… row shows as its key cap (frame Dialogs).</summary>
     public static readonly KeyChord DeleteChord = new(KeyModifiers.None, KeyNames.Delete);
 
@@ -92,6 +102,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private IDisposable? _changesKey;
     private IDisposable? _eventsKey;
     private IDisposable? _stagesKey;
+    private IDisposable? _terminalKey;
+    private readonly RelayCommand _terminalFromMenu;
     private IDisposable? _stagesEscape;
     private Subscription? _stagesSubscription;
     private bool _isShown;
@@ -113,7 +125,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private long? _revealedQuestion;
 
     /// <param name="changesPanel">The window's open flag for the Changes panel; a thread built with none has its own, closed.</param>
-    public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null)
+    /// <param name="memory">What the window keeps of this thread (feature 0044); one of its own when null.</param>
+    /// <param name="terminalSize">The window's height for the drawer; one of its own when null.</param>
+    public ThreadViewModel(ThreadServices services, ThreadId id, ChangesPanelState? changesPanel = null, ThreadMemory? memory = null, TerminalSize? terminalSize = null)
     {
         _services = services;
         Id = id;
@@ -137,8 +151,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
+        memory ??= new ThreadMemory();
+        Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui), Attach, _filesStopped.Token);
+        Terminal.PropertyChanged += OnTerminalChanged;
+        Terminal.WaitingAsked += RevealCard;
+        _terminalFromMenu = new RelayCommand(TerminalFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(RetryFromCardAsync), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+
+        Composer.HoldAttachments(memory.Attachments);
 
         // Feature 0031, AC-6: Remove in the permission chip's list withdraws the allowance; the engine's composer state follows.
         Composer.WithdrawAllowance = allowance => Task.Run(() => _services.Threads.WithdrawAllowanceAsync(Id, allowance, CancellationToken.None));
@@ -169,6 +190,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     public EventLogViewModel EventLog { get; }
 
+    /// <summary>The terminal drawer (feature 0044).</summary>
+    public TerminalViewModel Terminal { get; }
+
+    /// <summary>The transcript and the composer show: neither Stages nor a maximised drawer has their place (feature 0044, AC-3).</summary>
+    public bool ShowsThread => IsConversationShown && !(Terminal.IsOpen && Terminal.IsMaximised);
+
+    /// <summary>The drawer shows: it is open, and Stages hasn't the thread's place.</summary>
+    public bool ShowsTerminal => IsConversationShown && Terminal.IsOpen;
+
     /// <summary>The workflow strip under the header (feature 0018, section 2); not drawn on a thread that runs no workflow.</summary>
     public WorkflowStripViewModel Strip { get; }
 
@@ -177,7 +207,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Stages shows in place of the transcript, the composer and the right-hand panel (DQ-188).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsConversationShown))]
+    [NotifyPropertyChangedFor(nameof(IsConversationShown), nameof(ShowsThread), nameof(ShowsTerminal))]
     public partial bool IsStagesOpen { get; private set; }
 
     /// <summary>The transcript and the composer show: Stages is not open.</summary>
@@ -248,7 +278,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>How far the header has given way (DQ-80). The view sets it from the widths it measures.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsFullChip), nameof(ShowsCompactChip), nameof(ShowsActivityText), nameof(ShowsChangesText), nameof(ShowsChangesIcon))]
+    [NotifyPropertyChangedFor(nameof(ShowsFullChip), nameof(ShowsCompactChip), nameof(ShowsActivityText), nameof(ShowsChangesText), nameof(ShowsChangesIcon), nameof(ShowsTerminalButton))]
     public partial HeaderFit HeaderFit { get; set; }
 
     /// <summary>The location chip in full, or as its icon once the title is cut to 120 (DQ-80).</summary>
@@ -263,6 +293,17 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public bool ShowsChangesText => HeaderFit < HeaderFit.ChangesIcon;
 
     public bool ShowsChangesIcon => !ShowsChangesText;
+
+    /// <summary>Terminal in the row, or first in the ⋯ menu once the header has given way (DQ-80).</summary>
+    public bool ShowsTerminalButton => HeaderFit < HeaderFit.Compact;
+
+    partial void OnHeaderFitChanged(HeaderFit oldValue, HeaderFit newValue)
+    {
+        if (oldValue < HeaderFit.Compact != newValue < HeaderFit.Compact)
+        {
+            MoreMenu = BuildMoreMenu();
+        }
+    }
 
     /// <summary>The ⋯ menu is open: Escape or a click outside it closes it.</summary>
     [ObservableProperty]
@@ -385,6 +426,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             Toggle(ThreadPanelView.Events, PanelFocusReturn.WhereItWas);
             return true;
         });
+        _terminalKey = _services.Keyboard.Register(TerminalChord, () =>
+        {
+            ToggleTerminal();
+            return true;
+        });
         _stagesKey = _services.Keyboard.Register(StagesChord, () =>
         {
             if (!Strip.IsShown)
@@ -500,6 +546,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     _revealedQuestion = null;
                     _newestStep = null;
                     Rows.Reset(reset.Snapshot.Items.SelectMany(RowsFor));
+                    Terminal.Reset(reset.Snapshot.Items);
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
@@ -525,12 +572,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case ItemsAppended appended:
                     // The cards are always the last rows: items that arrive while one shows go above it.
                     InsertRows(Rows.Count - CardRows, [.. appended.Items.SelectMany(RowsFor)]);
+                    foreach (ThreadItem item in appended.Items)
+                    {
+                        Terminal.Take(item);
+                    }
+
                     break;
                 case ItemReplaced replaced:
                     Replace(replaced.Item);
+                    Terminal.Take(replaced.Item);
                     break;
                 case ToolOutputChanged output:
                     ShowLiveOutput(output);
+                    Terminal.ShowLive(output);
                     break;
                 case BlockOpened opened:
                     OpenBlock(opened);
@@ -855,7 +909,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     public Task PauseAsync() => Task.Run(() => _services.Threads.PauseAsync(Id, CancellationToken.None));
 
     /// <summary>Retry: continues the failed run with no note (feature 0002, section 5.3). What it causes arrives as a batch.</summary>
-    public Task RetryFromCardAsync() => RetryAsync(note: null);
+    public Task RetryFromCardAsync() => RetryAsync(note: null, Composer.AttachmentsToSend);
 
     /// <summary>Stop the thread: Failed to Stopped; the card goes and the error row stays. What it causes arrives as a batch.</summary>
     public Task StopThreadAsync() => Task.Run(() => _services.Threads.StopAsync(Id, CancellationToken.None));
@@ -1083,6 +1137,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     // (DQ-89). The same at every width until Terminal, a later slice's, can leave the row.
     private IReadOnlyList<PopupMenuItem> BuildMoreMenu() =>
     [
+        .. ShowsTerminalButton ? Array.Empty<PopupMenuItem>() : [new PopupMenuItem(TerminalSentences.Terminal, _terminalFromMenu, IconPaths.Terminal, Terminal.Keys)],
         new PopupMenuItem(EventsViewText, _eventsFromMenu, IconPaths.List, _eventsKeyCap),
         .. Strip.IsShown ? [new PopupMenuItem(StageSentences.Stages, _stagesFromMenu, IconPaths.Stages, _stagesKeyCap)] : Array.Empty<PopupMenuItem>(),
         new PopupMenuItem(PlaceSentences.DeleteThreadItem, _deleteFromMenu, IconPaths.Trash, _deleteKeyCap, IsDanger: true, StartsGroup: true),
@@ -1094,6 +1149,64 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         SetMoreMenu(false);
         Open(ThreadPanelView.Events, PanelFocusReturn.MoreButton);
     }
+
+    /// <summary>The header's Terminal, or its key. Asked for from Stages, it goes back to the conversation with the drawer open.</summary>
+    [RelayCommand]
+    public void ToggleTerminal()
+    {
+        if (IsStagesOpen)
+        {
+            ShowConversation();
+            Terminal.Open();
+            return;
+        }
+
+        Terminal.Toggle();
+    }
+
+    private void TerminalFromMenu()
+    {
+        SetMoreMenu(false);
+        ToggleTerminal();
+    }
+
+    // "open in terminal" on a command's row, or on one of a step's in Stages.
+    private void OpenInTerminal(long seq, CommandRun run)
+    {
+        if (IsStagesOpen)
+        {
+            ShowConversation();
+        }
+
+        Terminal.Open(seq, run);
+    }
+
+    private bool Attach(MessageAttachment attachment)
+    {
+        bool taken = Composer.Attach(attachment);
+        if (!taken)
+        {
+            Announced?.Invoke(Composer.AttachmentProblem);
+        }
+
+        return taken;
+    }
+
+    private void OnTerminalChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(TerminalViewModel.IsOpen) or nameof(TerminalViewModel.IsMaximised))
+        {
+            OnPropertyChanged(nameof(ShowsTerminal));
+            OnPropertyChanged(nameof(ShowsThread));
+
+            // The drawer came or went, so the waiting card moved: a press on its way was meant for what was there.
+            _approval?.Restart();
+            _question?.Restart();
+        }
+    }
+
+    // "Waiting for you" on a maximised drawer (AC-3): the card is the last row.
+    private void RevealCard() => Rows.RevealEnd();
 
     // Opens Stages at the step the workflow is at (DQ-188: "Stages" in ⋯ after Events).
     private void StagesFromMenu()
@@ -1169,6 +1282,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _eventsKey = null;
         _stagesKey?.Dispose();
         _stagesKey = null;
+        _terminalKey?.Dispose();
+        _terminalKey = null;
+        Terminal.PropertyChanged -= OnTerminalChanged;
+        Terminal.WaitingAsked -= RevealCard;
         _stagesEscape?.Dispose();
         _stagesEscape = null;
         _stagesSubscription?.Dispose();
@@ -1215,7 +1332,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return rounds.TryTakeAnswer(nameof(RoundsAnswer.OneMoreRound)) ? AnswerQuestionAsync(rounds, nameof(RoundsAnswer.OneMoreRound)) : Task.CompletedTask;
         }
 
-        return _card is { OffersRetry: true } ? RetryAsync(text) : SendMessageAsync(text);
+        IReadOnlyList<MessageAttachment> attachments = Composer.AttachmentsToSend;
+        return _card is { OffersRetry: true } ? RetryAsync(string.IsNullOrWhiteSpace(text) ? null : text, attachments) : SendMessageAsync(text, attachments);
     }
 
     /// <summary>A button on the approval card. A Deny carries the composer's text as its note when there is any; the others leave it.</summary>
@@ -1249,7 +1367,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             RoundsAnswer answer = RoundsCardRow.AnswerOf(word);
             string? note = answer == RoundsAnswer.OneMoreRound && !string.IsNullOrWhiteSpace(Composer.Text) ? Composer.Text : null;
-            return Answered(row, () => _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, answer, note, CancellationToken.None), note);
+            IReadOnlyList<MessageAttachment> attachments = answer == RoundsAnswer.OneMoreRound ? Composer.AttachmentsToSend : [];
+            return Answered(
+                row,
+                () => attachments.Count == 0
+                    ? _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, answer, note, CancellationToken.None)
+                    : _services.Threads.AnswerRoundsAsync(Id, rounds.Card.RequestSeq, answer, note, attachments, CancellationToken.None),
+                note,
+                attachments);
         }
 
         if (word != GateAnswers.Revise)
@@ -1269,19 +1394,20 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     private Task AnswerGateAsync(GateCardRow row, string word, string? feedback) =>
-        Answered(row, () => _services.Threads.AnswerGateAsync(Id, row.Card.RequestSeq, new GateAnswer(word, feedback), CancellationToken.None), feedback);
+        Answered(row, () => _services.Threads.AnswerGateAsync(Id, row.Card.RequestSeq, new GateAnswer(word, feedback), CancellationToken.None), feedback, []);
 
     /// <summary>
     /// Sends a card's answer off the UI thread. Taken: the feedback leaves the composer, unless the text changed meanwhile,
     /// and the card goes when the engine says so. Not taken: the buttons come back with the reason in the card (DQ-172).
     /// </summary>
-    private async Task Answered(QuestionCardRow row, Func<Task<SendBlock>> answer, string? feedback)
+    private async Task Answered(QuestionCardRow row, Func<Task<SendBlock>> answer, string? feedback, IReadOnlyList<MessageAttachment> attachments)
     {
         SendBlock block = await Task.Run(answer).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
             if (block == SendBlock.None)
             {
+                Composer.RemoveAttachments(attachments);
                 if (feedback is not null && Composer.Text == feedback)
                 {
                     Composer.Text = string.Empty;
@@ -1305,18 +1431,23 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Retries with <paramref name="note"/>, or the engine's fixed text when it is null. A refusal is said above the composer.</summary>
-    private async Task RetryAsync(string? note)
+    private async Task RetryAsync(string? note, IReadOnlyList<MessageAttachment> attachments)
     {
-        SendBlock block = await Task.Run(() => _services.Threads.RetryAsync(Id, note, CancellationToken.None)).ConfigureAwait(false);
+        SendBlock block = await Task.Run(() => attachments.Count == 0
+            ? _services.Threads.RetryAsync(Id, note, CancellationToken.None)
+            : _services.Threads.RetryAsync(Id, note, attachments, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
             if (block != SendBlock.None)
             {
                 Composer.Block = block;
+                return;
             }
-            else if (note is not null)
+
+            // Accepted: the note itself arrives as a batch.
+            Composer.RemoveAttachments(attachments);
+            if (note is not null)
             {
-                // Accepted: the note itself arrives as a batch.
                 Composer.Text = string.Empty;
             }
         });
@@ -1332,15 +1463,18 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
     }
 
-    private async Task SendMessageAsync(string text)
+    private async Task SendMessageAsync(string text, IReadOnlyList<MessageAttachment> attachments)
     {
-        SendBlock block = await Task.Run(() => _services.Threads.SendAsync(Id, text, CancellationToken.None)).ConfigureAwait(false);
+        SendBlock block = await Task.Run(() => attachments.Count == 0
+            ? _services.Threads.SendAsync(Id, text, CancellationToken.None)
+            : _services.Threads.SendAsync(Id, text, attachments, CancellationToken.None)).ConfigureAwait(false);
         _services.Ui.Post(() =>
         {
             if (block == SendBlock.None)
             {
                 // Accepted: the message itself arrives as a batch.
                 Composer.Text = string.Empty;
+                Composer.RemoveAttachments(attachments);
             }
             else
             {
@@ -1382,6 +1516,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         Title = header.Title;
         LocationLabel = header.Location.Label;
+        Terminal.Foot = TerminalSentences.Foot(header.Location);
+        Terminal.IsWaiting = header.State == ThreadState.NeedsYou;
         HeaderPath = header.Location.DisplayPath ?? string.Empty;
         Composer.ProjectPath = HeaderPath;
         LocationChipText = PlaceSentences.ChipText(header.Location);
@@ -1422,15 +1558,18 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
     }
 
+    private IReadOnlyList<SentAttachmentChip> ChipsOf(UserMessageItem message) =>
+        [.. message.Attachments.Select((attachment, index) => new SentAttachmentChip(attachment, index, (at, sent) => _files.OpenAttachment(message.Seq, at, sent.Command)))];
+
     private IEnumerable<TranscriptRow> RowsFor(ThreadItem item)
     {
         switch (item)
         {
             case UserMessageItem { IsRetry: true } retry:
-                yield return new RetriedRow(retry.Seq, retry.Text, RunSentences.ClockTime(retry.At, _services.Time.LocalTimeZone));
+                yield return new RetriedRow(retry.Seq, retry.Text, RunSentences.ClockTime(retry.At, _services.Time.LocalTimeZone)) { Attachments = ChipsOf(retry) };
                 break;
             case UserMessageItem user:
-                yield return new UserMessageRow(user.Seq, user.Text);
+                yield return new UserMessageRow(user.Seq, user.Text) { Attachments = ChipsOf(user) };
                 break;
             case ReturnedItem returned:
                 yield return new ReturnedRow(returned, MeasureAgain, _files.Open);
@@ -1460,7 +1599,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
             case ToolCallItem tool:
-                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain);
+                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain, OpenInTerminal);
                 break;
             case AgentMessageItem agent:
                 if (agent.Model is { } model)

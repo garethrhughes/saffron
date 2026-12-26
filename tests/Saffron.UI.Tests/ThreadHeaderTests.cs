@@ -106,6 +106,17 @@ public sealed class ThreadHeaderTests
         ThreadHeaderFit.Choose(Wide, 600 - 40).ShouldBe(new HeaderFitResult(HeaderFit.Compact, 560 - 280));
     }
 
+    /// <summary>Feature 0044, AC-1: Terminal takes its room in the row, and leaves it for the ⋯ menu before Changes gives way.</summary>
+    [Fact]
+    public void Terminal_leaves_the_row_when_the_chip_becomes_its_icon()
+    {
+        HeaderWidths withTerminal = Wide with { Terminal = 73.5 };
+
+        // As above, with 73.5 and its gap: 602.5.
+        ThreadHeaderFit.Choose(withTerminal, 760).ShouldBe(new HeaderFitResult(HeaderFit.TitleCut, 760 - 602.5));
+        ThreadHeaderFit.Choose(withTerminal, 700).ShouldBe(new HeaderFitResult(HeaderFit.Compact, 340));
+    }
+
     [Fact]
     public void Last_changes_becomes_the_panel_icon()
     {
@@ -145,6 +156,7 @@ public sealed class ThreadHeaderTests
 
         harness.Ui.Run(() => thread.MoreMenu.Select(item => (item.Text, item.KeyCap, item.StartsGroup)).ToList()).ShouldBe(
         [
+            .. fit >= HeaderFit.Compact ? [("Terminal", harness.Keyboard.Describe(ThreadViewModel.TerminalChord), false)] : Array.Empty<(string, string?, bool)>(),
             ("Events", harness.Keyboard.Describe(EventsChord), false),
             ("Delete thread…", harness.Keyboard.Describe(ThreadViewModel.DeleteChord), true),
         ]);
@@ -167,7 +179,7 @@ public sealed class ThreadHeaderTests
         harness.Ui.Post(() => thread.HeaderFit = HeaderFit.ChangesIcon);
         harness.Ui.Post(() => thread.ToggleMoreMenuCommand.Execute(null));
 
-        harness.Ui.Post(() => thread.MoreMenu[0].Command.Execute(null));
+        harness.Ui.Post(() => thread.MoreMenu.Single(item => item.Text == "Events").Command.Execute(null));
 
         harness.Ui.Run(() => (thread.IsMoreMenuOpen, thread.IsEventsOpen)).ShouldBe((false, true));
     }
