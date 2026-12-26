@@ -24,6 +24,7 @@ public sealed class VirtualListHiddenTests
     // MAUI tells the platform of a change after it has raised it: in OnPropertyChanged the platform's view is still hidden, and the GTK backend's
     // dispatcher runs what is posted there at once. The platform then arranges what it shows, at the size it had.
     private bool _isShownByPlatform = true;
+    private View? _hidden;
 
     public VirtualListHiddenTests()
     {
@@ -35,10 +36,14 @@ public sealed class VirtualListHiddenTests
         _list.Extent.ShouldBe(2 * High);
     }
 
-    [Fact]
-    public void A_row_that_comes_while_the_list_is_hidden_has_its_height_when_the_list_is_shown()
+    // Settings hides the whole workspace: what the list is in, and not the list.
+    public static TheoryData<int> Hidden => [0, 1, 2];
+
+    [Theory]
+    [MemberData(nameof(Hidden))]
+    public void A_row_that_comes_while_the_list_is_hidden_has_its_height_when_the_list_is_shown(int hidden)
     {
-        Hide();
+        HideIn(hidden);
         _rows.Add("three");
         Show();
 
@@ -46,22 +51,24 @@ public sealed class VirtualListHiddenTests
         _list.IsRealised(2).ShouldBeTrue();
     }
 
-    [Fact]
-    public void A_row_that_changes_while_the_list_is_hidden_has_its_height_when_the_list_is_shown()
+    [Theory]
+    [MemberData(nameof(Hidden))]
+    public void A_row_that_changes_while_the_list_is_hidden_has_its_height_when_the_list_is_shown(int hidden)
     {
-        Hide();
+        HideIn(hidden);
         _rows.Invalidate(1);
         Show();
 
         _list.Extent.ShouldBe(2 * High);
     }
 
-    [Fact]
-    public void Nothing_is_measured_while_the_list_is_hidden_nor_again_for_being_shown()
+    [Theory]
+    [MemberData(nameof(Hidden))]
+    public void Nothing_is_measured_while_the_list_is_hidden_nor_again_for_being_shown(int hidden)
     {
         int before = _list.MeasureCount;
 
-        Hide();
+        HideIn(hidden);
         _rows.Add("three");
         _list.MeasureCount.ShouldBe(before);
         Show();
@@ -69,10 +76,11 @@ public sealed class VirtualListHiddenTests
         _list.MeasureCount.ShouldBe(before + 1);
     }
 
-    [Fact]
-    public void Rows_that_come_and_go_while_the_list_is_hidden_leave_the_ones_there_are_when_it_is_shown()
+    [Theory]
+    [MemberData(nameof(Hidden))]
+    public void Rows_that_come_and_go_while_the_list_is_hidden_leave_the_ones_there_are_when_it_is_shown(int hidden)
     {
-        Hide();
+        HideIn(hidden);
         _rows.RemoveRange(0, 1);
         _rows.InsertRange(0, ["new", "newer"]);
         Show();
@@ -84,15 +92,19 @@ public sealed class VirtualListHiddenTests
 
     private void Arrange() => ((IView)_list).Arrange(new Rect(0, 0, 400, 200));
 
-    private void Hide()
+    // The list, or what it is in, that many steps up; the page is made with the list in it already.
+    private void HideIn(int hidden)
     {
-        _list.IsVisible = false;
+        Grid page = new() { Children = { new Grid { Children = { _list } } } };
+        _hidden = hidden switch { 0 => _list, 1 => (View)_list.Parent, _ => page };
+        _hidden.IsVisible = false;
         _isShownByPlatform = false;
+        Arrange();
     }
 
     private void Show()
     {
-        _list.IsVisible = true;
+        _hidden!.IsVisible = true;
         _isShownByPlatform = true;
         Arrange();
     }

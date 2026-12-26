@@ -92,7 +92,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
-- **A card that comes while the terminal covers the thread can be answered.** An approval that came while the terminal was maximised over the thread was drawn as a thin line once you were back, with no buttons to press. It is now drawn whole.
+- **You allow only what you have seen.** A long command, a call to an MCP server or a list of project commands could be allowed while part of it was off the screen. The buttons that allow now wait until all of it has been shown; Show it brings up the rest. Deny always works.
+- **An approval that comes while you're elsewhere can be answered.** One that came under the maximised terminal, or while Settings or Agents and skills was open, was drawn as a thin line once you were back, with no buttons to press. It is now drawn whole.
 - **A sent task doesn't come back as a draft.** A new task sent as soon as it was typed could be kept as a draft too: it came back in the next New task, and stayed in Saffron after its thread was deleted.
 - **A deleted thread's branch name goes with it.** The branch is named from the first message's words, and stayed in Saffron's database files until Saffron closed, also when a start failed. It now goes at once, and what a crash left behind goes when Saffron next opens.
 - **A command is over only when everything it started has ended.** What one left in the background could go on for a moment, and a repository the thread had just made then became read-only to it. A command stopped just as it started could run on by itself. Saffron now waits, 5 seconds at most.

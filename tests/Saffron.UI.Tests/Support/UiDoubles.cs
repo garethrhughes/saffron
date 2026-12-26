@@ -199,25 +199,43 @@ public sealed class TestKeyboard : IKeyboardService
 
     private readonly List<Action> _unpainted = [];
 
-    /// <summary>The window paints nothing until <see cref="Paint"/>; otherwise every frame is painted at once.</summary>
+    /// <summary>The window paints nothing until <see cref="Paint"/>; otherwise a frame is painted at once.</summary>
     public bool HoldsFrames { get; set; }
 
     public void AfterPaint(Action painted)
     {
-        if (HoldsFrames)
+        // One asked for by what a frame began is of the next frame, which only a test that paints has.
+        if (HoldsFrames || _paints)
         {
             _unpainted.Add(painted);
             return;
         }
 
-        painted();
+        _paints = true;
+        try
+        {
+            painted();
+        }
+        finally
+        {
+            _paints = false;
+        }
     }
+
+    private bool _paints;
+
+    /// <summary>The time from one frame to the next.</summary>
+    public static readonly TimeSpan FrameLength = TimeSpan.FromMilliseconds(16);
+
+    /// <summary>A frame's time goes by before the next is painted: the harness moves its clock.</summary>
+    public Action? FramePassed { get; set; }
 
     public bool WaitsForPaint => _unpainted.Count > 0;
 
     /// <summary>A frame that holds everything there is now was painted.</summary>
     public void Paint()
     {
+        FramePassed?.Invoke();
         Action[] painted = [.. _unpainted];
         _unpainted.Clear();
         foreach (Action one in painted)

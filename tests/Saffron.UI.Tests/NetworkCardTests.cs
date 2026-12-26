@@ -31,7 +31,7 @@ public sealed class NetworkCardTests
     {
         View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
         view.BindingContext = row;
-        return view;
+        return row is ApprovalCardRow ? SeenCard.Show(view) : view;
     }
 
     private static IEnumerable<Element> Tree(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();

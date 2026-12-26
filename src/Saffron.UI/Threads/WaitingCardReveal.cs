@@ -40,11 +40,16 @@ public sealed class WaitingCardReveal
         ArgumentNullException.ThrowIfNull(needs);
         ArgumentNullException.ThrowIfNull(shown);
         (_height, _settled) = (0, 0);
+        _list.IsBringing = true;
         Look(++_turn, 1, frames, needs, shown);
     }
 
     /// <summary>The card went, another thread is shown, or the user scrolls: nothing more is asked for or told.</summary>
-    public void Cancel() => _turn++;
+    public void Cancel()
+    {
+        _turn++;
+        _list.IsBringing = false;
+    }
 
     private void Look(int turn, int frame, IPressTiming frames, Action<double> needs, Action<Border> shown) => frames.AfterPaint(() =>
     {
@@ -56,6 +61,7 @@ public sealed class WaitingCardReveal
         bool isTooHigh = IsTooHigh(needs);
         if (isTooHigh ? _list.ShowsLastRowsTop : _list.ShowsLastRowWhole)
         {
+            _list.IsBringing = false;
             if (_list.LastRow is { } last && CardIn(last.View) is { } card)
             {
                 shown(card);
@@ -76,6 +82,10 @@ public sealed class WaitingCardReveal
             }
 
             Look(turn, frame + 1, frames, needs, shown);
+        }
+        else
+        {
+            _list.IsBringing = false;
         }
     });
 

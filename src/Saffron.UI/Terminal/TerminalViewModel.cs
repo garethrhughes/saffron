@@ -605,7 +605,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
     /// <summary>The thread's view closes: what is selected is kept with what it says, as the same lines can say something else when the user is back.</summary>
     public void Leave()
     {
-        _memory.LeftSelected = Selected is { HoldsSelection: true } shown ? shown.Seq : null;
+        _memory.LeftShown = Selected?.Seq;
         foreach (TerminalTab tab in Tabs.Where(tab => tab.Selection is not null && _memory.Kept.ContainsKey(tab.Seq)))
         {
             _memory.Kept[tab.Seq] = _memory.Kept[tab.Seq] with { SelectedText = tab.SelectedText };
@@ -680,7 +680,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
         }
 
         TerminalTab? shown = Selected is { } selected && Tabs.Contains(selected) ? selected
-            : Selected is null && _memory.LeftSelected is { } left ? Find(left)
+            : Selected is null && _memory.LeftShown is { } left ? Find(left)
             : null;
         TerminalTab? chosen = _memory.Chosen is { } choice ? Find(choice) : null;
         Show(chosen
@@ -780,6 +780,13 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
             kept = KeptOutput.Of(null);
         }
 
-        _services.Ui.Post(() => tab.ShowKept(kept));
+        _services.Ui.Post(() =>
+        {
+            // The view can have closed since: what it left of the tab is the next one's.
+            if (!_stopped.IsCancellationRequested)
+            {
+                tab.ShowKept(kept);
+            }
+        });
     }
 }

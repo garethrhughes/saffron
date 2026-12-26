@@ -812,6 +812,87 @@ public sealed class TerminalViewModelTests : IDisposable
         again.Terminal.Selection.ShouldBe(new LineSelection(1, 1));
     }
 
+    /// <summary>Two tabs with lines selected, and the older one shown: it is that one, also when the user leaves again before its kept output is read.</summary>
+    [Fact]
+    public async Task Another_thread_and_back_twice_shows_the_older_of_two_tabs_with_lines_selected()
+    {
+        _harness.World.Threads.ToolOutputs[1] = Kept("a", "b");
+        _harness.World.Threads.ToolOutputs[2] = Kept("c", "d");
+        ToolCallItem[] items = [Command(1, CommandState.Exited, 1), Command(2, CommandState.Exited, 0), Command(3)];
+        ThreadViewModel thread = _harness.Ui.Run(Create);
+        _harness.Ui.Post(() =>
+        {
+            thread.Apply(Reset(Command(1), Command(2)));
+            thread.Terminal.Open();
+            thread.Apply(Batch(Live(1, 0, "a", "b"), Live(2, 0, "c", "d")));
+            thread.Terminal.Press(1, extends: false);
+            thread.Terminal.Selected!.Seq.ShouldBe(2);
+            thread.Terminal.Select(thread.Terminal.Tabs[0]);
+            thread.Terminal.Press(1, extends: false);
+
+            // Shown because lines are selected in it, and no longer because it was pressed.
+            _memory.Chosen = null;
+            thread.Apply(Batch(new ItemReplaced(items[0]), new ItemReplaced(items[1]), new ItemsAppended([items[2]])));
+            thread.Terminal.Selected!.Seq.ShouldBe(1);
+        });
+        await _harness.Ui.Run(() => thread.Terminal.Read);
+        _harness.Ui.Post(thread.Dispose);
+
+        // Its output is read, and on its way to a thread that is no longer shown by the time it comes: that changes nothing of what is kept.
+        // Made while posts wait: it reads as soon as it is there.
+        using (_harness.Ui.Hold())
+        {
+            ThreadViewModel between = Create();
+            between.Apply(Reset(items));
+            between.Terminal.Selected!.Seq.ShouldBe(1);
+            between.Terminal.HasSelection.ShouldBeFalse("its output isn't here yet");
+            await between.Terminal.Read;
+            between.Dispose();
+        }
+
+        ThreadViewModel again = _harness.Ui.Run(Create);
+        _harness.Ui.Post(() => again.Apply(Reset(items)));
+        await _harness.Ui.Until(() => again.Terminal.HasSelection);
+        _harness.Ui.Run(() => (again.Terminal.Selected!.Seq, again.Terminal.Selection)).ShouldBe((1, new LineSelection(1, 1)));
+    }
+
+    /// <summary>No lines are selected and nothing newer has a tab: the user is back at the one they left.</summary>
+    [Fact]
+    public void Another_thread_and_back_shows_the_tab_that_was_shown_when_the_newest_was_closed()
+    {
+        ToolCallItem[] items = [Command(1), Command(2), Command(3)];
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(items[0]));
+        thread.Terminal.Open();
+        thread.Apply(Batch(Live(1, 0, "a")));
+        thread.Terminal.Press(0, extends: false);
+        thread.Apply(Batch(new ItemsAppended([items[1]]), new ItemsAppended([items[2]])));
+        thread.Terminal.CloseTab(thread.Terminal.Tabs[2]);
+        thread.Apply(Batch(Live(1, 0, "other")));
+        (thread.Terminal.Selected!.Seq, thread.Terminal.HasSelection).ShouldBe((1, false));
+        thread.Dispose();
+
+        ThreadViewModel again = Create();
+        again.Apply(Reset(items));
+
+        again.Terminal.Selected!.Seq.ShouldBe(1);
+    }
+
+    /// <summary>What was selected holds the view only while it can still come back: not once the output was read, nor without what the lines said.</summary>
+    [Fact]
+    public void A_tab_made_again_holds_its_selection_until_its_output_is_read()
+    {
+        CommandRun run = Command(1, CommandState.Exited, 0).Run!;
+        LineSelection lines = new(0, 0);
+
+        TerminalTab tab = new(1, run, _ => { }, _ => { }) { Restored = new KeptTab(run, lines, "a") };
+        tab.HoldsSelection.ShouldBeTrue();
+        tab.ShowKept(KeptOutput.Of(new ToolOutput([], Truncated: true)));
+        tab.HoldsSelection.ShouldBeFalse("nothing was kept of it");
+
+        new TerminalTab(1, run, _ => { }, _ => { }) { Restored = new KeptTab(run, lines) }.HoldsSelection.ShouldBeFalse("what they said isn't known");
+    }
+
     /// <summary>The tab was never pressed: its lines selected keep it in view (AC-5), and are known only once its kept output was read.</summary>
     [Fact]
     public async Task Another_thread_and_back_shows_the_tab_with_lines_selected_and_not_a_newer_commands()

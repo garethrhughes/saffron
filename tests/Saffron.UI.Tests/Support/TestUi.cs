@@ -147,6 +147,7 @@ public sealed class Harness : IDisposable
         World = world ?? new FakeWorld(Time);
         Providers = new ProviderDirectory(World.Providers, Ui);
         Providers.Apply(World.Providers.Cards);
+        Keyboard.FramePassed = () => Time.Advance(TestKeyboard.FrameLength);
         Dialogs = new DialogPresenter(Keyboard, Time);
         Services = new ThreadServices(World.Threads, Ui, Keyboard, Providers, Time, () => ProvidersOpened++, World.Changes, Dialogs, World.Stages, World.Files)
         {

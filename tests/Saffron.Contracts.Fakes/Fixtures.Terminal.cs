@@ -24,10 +24,14 @@ public static partial class Fixtures
     /// <summary>As <see cref="TerminalWaitingLong"/>, with a command of so many lines that the card is 435 px high in the smallest window: higher than the thread can be there.</summary>
     public const string TerminalWaitingTall = "terminal-waiting-tall";
 
+    /// <summary>As <see cref="TerminalWaitingLong"/>, with a command higher than the thread can be in any window: nothing allows it before all of it was in view (infosec M-4).</summary>
+    public const string TerminalWaitingUnseen = "terminal-waiting-unseen";
+
     /// <summary>How many rows <see cref="TerminalWaitingLong"/> has more, of different heights.</summary>
     public const int TerminalLongRows = 300;
 
-    private static readonly string TerminalTallCommand = string.Join('\n', Enumerable.Range(1, 14).Select(line => FormattableString.Invariant($"echo step {line}")));
+    private static readonly string TerminalTallCommand = Steps(14);
+    private static readonly string TerminalUnseenCommand = Steps(90);
 
     /// <summary>A command that begins, prints and ends when the drive asks (<see cref="TerminalStartWord"/>, <see cref="TerminalEndWord"/>).</summary>
     public const string TerminalLive = "terminal-live";
@@ -124,6 +128,8 @@ public static partial class Fixtures
         world.Threads.Publish(MainThread, new RoundsCardChanged(new RoundsCard(9, 3, "reviewer")));
         return world;
     }
+
+    private static string Steps(int count) => string.Join('\n', Enumerable.Range(1, count).Select(line => FormattableString.Invariant($"echo step {line}")));
 
     private static FakeWorld WithTerminalWaiting(TimeProvider? time, int more = 0, string command = "npm install --save-dev msw")
     {

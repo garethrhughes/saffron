@@ -46,6 +46,7 @@ public sealed partial class ThreadView : ContentView
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged -= OnComposerChanged;
+            _thread.Dialogs.PropertyChanged -= OnDialogChanged;
             _thread.PropertyChanged -= OnThreadChanged;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
@@ -65,6 +66,7 @@ public sealed partial class ThreadView : ContentView
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
+            _thread.Dialogs.PropertyChanged += OnDialogChanged;
             _thread.PropertyChanged += OnThreadChanged;
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
@@ -91,8 +93,13 @@ public sealed partial class ThreadView : ContentView
     // Feature 0031, AC-6: the allowance list opens upward from the permission chip.
     private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(ComposerViewModel.IsAllowanceListOpen) && _thread?.Composer.IsAllowanceListOpen == true
-            && Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions) is { } chip)
+        if (args.PropertyName != nameof(ComposerViewModel.IsAllowanceListOpen))
+        {
+            return;
+        }
+
+        ShowCover();
+        if (_thread?.Composer.IsAllowanceListOpen == true && Composer.ChipButton(Saffron.Contracts.Threads.ComposerChipIds.Permissions) is { } chip)
         {
             AllowancePopover.Anchor = chip;
         }
@@ -293,7 +300,21 @@ public sealed partial class ThreadView : ContentView
         ChangesPanel.IsVisible = changes;
         EventsPanel.IsVisible = events;
         CommitPanel.IsVisible = commit;
+        ShowCover();
     }
+
+    private void OnDialogChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(Controls.DialogPresenter.Current))
+        {
+            ShowCover();
+        }
+    }
+
+    // What a dialog, the ⋯ menu, the permission chip's list or a panel over the thread hides of a card hasn't been seen (infosec M-4, L-5): whatever else comes to open
+    // over the transcript belongs here too. Stages and the maximised drawer take the thread's place instead.
+    private void ShowCover() => Transcript.IsCovered = _thread is { } thread
+        && (thread.Dialogs.Current is not null || thread.IsMoreMenuOpen || thread.Composer.IsAllowanceListOpen || OverlayShadowLayer.IsVisible);
 
     // Over the thread (DQ-91): no scrim, so the thread stays live and a click on it leaves the panel open; a shadow on
     // the left edge only, beside the 1 px border (OverlayShadowLayer). Widening the window past 1180 docks it again at its width.
@@ -517,6 +538,8 @@ public sealed partial class ThreadView : ContentView
         }
         else if (args.PropertyName == nameof(ThreadViewModel.IsMoreMenuOpen) && _thread is not null)
         {
+            ShowCover();
+
             // Focus goes into the menu when it opens, and back to the ⋯ button when it closes.
             Dispatcher.Dispatch(() =>
             {
