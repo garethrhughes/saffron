@@ -98,8 +98,9 @@ numbers are those of `slice-2a-tools` after the review fixes.
   must receive the conversation to run the agent.
 - **What less would do:** logs carry ids, sizes and durations and no content. Terminal scrollback
   is memory-only. **Slice 7b:** what the user types and sees in their own shell stays in memory until its tab closes; it can
-  show passwords and other people's details. Nothing of it reaches an agent or the provider but the lines the user attaches
-  and sends; Saffron reminds them to check, and doesn't look for secrets. What they copy is on the system clipboard. Accepted
+  show passwords and other people's details. Saffron gives nothing of it to an agent or the provider but the lines the user attaches
+  and sends; a connection's local server, which runs as the user, could read it (R-099); Saffron reminds them to check, and doesn't look for secrets. What they copy is on the system clipboard. So that a command can be run again
+  in its own folder, its result now keeps that folder, relative to the thread's; it goes with the thread. Accepted
   with R-099 (Gareth Hughes, 2026-12-26: "yes to all"). Email content is kept only inside the thread that handled it. Text deltas are
   not stored as rows, only the finished message. Saffron itself has no telemetry and no crash
   reporting. The CLI it drives has both; they are switched off in the spawn contract (see
