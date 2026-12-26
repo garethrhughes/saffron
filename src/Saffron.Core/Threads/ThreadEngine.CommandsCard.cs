@@ -252,7 +252,7 @@ internal sealed partial class ThreadEngine
         (RuntimeApproval? approval, SendBlock block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).ConfigureAwait(false);
 
         // An agent thread's first turn is sent the message it was started with, which the start stored.
-        string? typed = agentThread ? (await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false)).Text : null;
+        string? typed = agentThread ? (await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false))?.Said.ToSend() : null;
         HeldStep begun;
         ValueTask written;
         long firstSeq;

@@ -97,7 +97,14 @@ public abstract record ThreadItem(long Seq);
 /// <param name="Text">The message; for a Retry, the user's note alone, or empty when there was none (DQ-33).</param>
 /// <param name="IsRetry">True for the message a Retry sent (feature 0002, section 5.3): drawn as a "Retried" divider, not a bubble.</param>
 /// <param name="At">When a Retry was sent, for the divider's time (DQ-33). Null for a typed message.</param>
-public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false, DateTimeOffset? At = null) : ThreadItem(Seq);
+public sealed record UserMessageItem(long Seq, string Text, bool IsRetry = false, DateTimeOffset? At = null) : ThreadItem(Seq)
+{
+    /// <summary>
+    /// The terminal lines sent with it, as chips (feature 0044, AC-16); an attachment's place here is its index in
+    /// <see cref="IThreadService.ReadAttachmentAsync"/>. With any, <see cref="Text"/> may be empty for a typed message too.
+    /// </summary>
+    public IReadOnlyList<SentAttachment> Attachments { get; init; } = [];
+}
 
 /// <param name="Model">The model alias on the first message of a reply, for the line above it (DQ-17); null on the reply's later messages.</param>
 public sealed record AgentMessageItem(long Seq, IReadOnlyList<TextBlock> Blocks, bool IsStreaming, bool WasInterrupted, string? Model = null) : ThreadItem(Seq);
@@ -284,6 +291,12 @@ public sealed record ToolCallItem(
     /// or the sandbox refused. The engine holds it again (<see cref="Shells.IUserShells.RunAgainAsync"/>).
     /// </summary>
     public bool CanRunAgain { get; init; }
+
+    /// <summary>
+    /// Feature 0044: for a <see cref="ToolKind.Command"/> call, an agent's or a workflow's <c>run</c> step's, what its tab needs; null for any
+    /// other. Its changes arrive as the row's do, with <see cref="ItemReplaced"/>.
+    /// </summary>
+    public CommandRun? Run { get; init; }
 }
 
 /// <summary>What Saffron answered about one of its own files (feature 0038, AC-10): the row says it in place of "done".</summary>
@@ -296,11 +309,20 @@ public enum FileCheckResult { None, Loads, DoesNotLoad }
 public sealed record RegistryUse(IReadOnlyList<string> Reached, int ReachedMore, IReadOnlyList<string> Refused, int RefusedMore);
 
 /// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
-/// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>
+/// <param name="Truncated">More was written than the record keeps (4 MiB), or than is opened (100,000 lines): the opened output says it was cut.</param>
 public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated)
 {
     /// <summary>Feature 0039, AC-19: for a call of a connection's tool, what the agent gave it, as <see cref="Lines"/> are; null for a command.</summary>
     public IReadOnlyList<string>? Input { get; init; }
+
+    /// <summary>
+    /// Feature 0044: for a command, the same lines as <see cref="Lines"/> with their colours; null for any other call. The first is line 0 of the
+    /// output, so a line has the number it had live (<see cref="ToolOutputChanged.FirstLine"/>). When <see cref="Truncated"/>, the end is what is missing.
+    /// </summary>
+    public IReadOnlyList<StyledLine>? Styled { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
+    public override string ToString() => nameof(ToolOutput);
 }
 
 /// <summary>What the WsFailed card shows while a thread is Failed. A projection of the last error, not an item (D-11).</summary>

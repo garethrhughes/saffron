@@ -12,8 +12,12 @@ using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
 
-/// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and its text (confidential).</summary>
-internal sealed record RoundNote(long Seq, string Text);
+/// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and what is sent of it (confidential).</summary>
+internal sealed record RoundNote(long Seq, string Text)
+{
+    /// <summary>Its name alone: a log or an exception must never hold the text.</summary>
+    public override string ToString() => nameof(RoundNote);
+}
 
 /// <summary>
 /// A workflow thread as it runs (feature 0013, section 4.1; feature 0016, section 2): parsed from the thread's copy, never
@@ -927,7 +931,7 @@ internal sealed partial class ThreadEngine
             IReadOnlyList<StoredEvent> found = await store.ReadEventsAfterAsync(threadId, seq - 1, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
             if (found is [StoredEvent message] && message.Seq == seq && ReadPayload(message.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } payload)
             {
-                notes.Add(new RoundNote(seq, payload.Text));
+                notes.Add(new RoundNote(seq, payload.Said().ToSend()));
             }
         }
 
@@ -1154,6 +1158,21 @@ internal sealed partial class ThreadEngine
     /// <summary>The header rows of the steps that began between <paramref name="firstSeq"/> and <paramref name="lastSeq"/>, both included.</summary>
     private async Task<List<ThreadItem>> HeadersAsync(string threadId, long firstSeq, long lastSeq, CancellationToken cancellationToken)
     {
+        List<ThreadItem> headers = [];
+        foreach (StoredEvent stored in (await StepStartsAsync(threadId, firstSeq, lastSeq, cancellationToken).ConfigureAwait(false)).OrderBy(stored => stored.Seq))
+        {
+            if (await HeaderAsync(threadId, stored, cancellationToken).ConfigureAwait(false) is StepHeaderItem header)
+            {
+                headers.Add(header);
+            }
+        }
+
+        return headers;
+    }
+
+    /// <summary>The <c>step_started</c> events between <paramref name="firstSeq"/> and <paramref name="lastSeq"/>, both included, in no order.</summary>
+    private async Task<List<StoredEvent>> StepStartsAsync(string threadId, long firstSeq, long lastSeq, CancellationToken cancellationToken)
+    {
         List<StoredEvent> started = [];
         long before = lastSeq + 1;
         while (true)
@@ -1168,16 +1187,7 @@ internal sealed partial class ThreadEngine
             before = page[0].Seq;
         }
 
-        List<ThreadItem> headers = [];
-        foreach (StoredEvent stored in started.OrderBy(stored => stored.Seq))
-        {
-            if (await HeaderAsync(threadId, stored, cancellationToken).ConfigureAwait(false) is StepHeaderItem header)
-            {
-                headers.Add(header);
-            }
-        }
-
-        return headers;
+        return started;
     }
 
     /// <summary>What follows a workflow step that completed with another after it.</summary>
@@ -1216,6 +1226,7 @@ internal sealed partial class ThreadEngine
         List<ThreadItem> shown = [];
         StepHeaderItem? handedOff;
         long firstSeq;
+        Dictionary<string, KeptCommand> openCommands = KeepOpenCommands(entry);
         try
         {
             using (entry.Enter())
@@ -1243,7 +1254,7 @@ internal sealed partial class ThreadEngine
                     closes.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
                 }
 
-                CloseOpenCalls(entry, stepExecutionId, closes);
+                CloseOpenCalls(entry, stepExecutionId, closes, openCommands);
                 List<WriteOp> ops = [.. closes];
                 undo = new HandOffUndo(workflow, entry, turn);
                 StepFinishedPayload finished = WithStep(entry, new StepFinishedPayload(StepOutcomes.Completed, returned, ReturnedTypes(entry), Skipped: skipped).WithDiff(turn.TakeGivenDiff()));

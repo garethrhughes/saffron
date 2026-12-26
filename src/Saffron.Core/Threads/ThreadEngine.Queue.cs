@@ -378,7 +378,7 @@ internal sealed partial class ThreadEngine
         try
         {
             (approval, block) = ownStep ? (null, SendBlock.None) : await TurnBlockAsync(entry, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
-            typed = agentThread ? (await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false)).Text : null;
+            typed = agentThread ? (await LastTypedMessageAsync(entry.Id, cancellationToken).ConfigureAwait(false))?.Said.ToSend() : null;
         }
         catch (OperationCanceledException) when (byUser && !lifecycle.IsReady)
         {
