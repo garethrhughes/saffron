@@ -297,20 +297,28 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         shell.Speech.Complete();
     }
 
-    public Task<ShellsRunning> ReadRunningAsync(ThreadId? thread, CancellationToken cancellationToken)
+    /// <summary>What a look at what runs waits for.</summary>
+    public Task? LookTakes { get; set; }
+
+    /// <summary>What the end of them all waits for.</summary>
+    public Task? CloseAllTakes { get; set; }
+
+    public async Task<ShellsRunning> ReadRunningAsync(ThreadId? thread, CancellationToken cancellationToken)
     {
+        await (LookTakes ?? Task.CompletedTask).ConfigureAwait(false);
         lock (_gate)
         {
             List<Shell> running = [.. _shells.Values.Where(shell => shell.Tab.IsRunning && (thread is null || shell.Thread == thread))];
-            return Task.FromResult(new ShellsRunning(running.Count, Named([.. running.SelectMany(shell => shell.Programs)])));
+            return new ShellsRunning(running.Count, Named([.. running.SelectMany(shell => shell.Programs)]));
         }
     }
 
     /// <summary>How often Saffron ended them all, as it quit.</summary>
     public int ClosedAll { get; private set; }
 
-    public Task<ShellPrograms> CloseAllAsync(CancellationToken cancellationToken)
+    public async Task<ShellPrograms> CloseAllAsync(CancellationToken cancellationToken)
     {
+        await (CloseAllTakes ?? Task.CompletedTask).ConfigureAwait(false);
         lock (_gate)
         {
             ClosedAll++;
@@ -322,7 +330,7 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
 
             ShellPrograms left = NextStillRunning;
             NextStillRunning = ShellPrograms.None;
-            return Task.FromResult(left);
+            return left;
         }
     }
 

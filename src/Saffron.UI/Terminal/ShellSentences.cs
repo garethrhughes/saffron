@@ -105,6 +105,11 @@ public static class ShellSentences
     public const string QuitTitle = "Quit Saffron?";
     public const string QuitAnyway = "End and quit";
 
+    // While it takes longer than a moment.
+    public const string EndingTitle = "Quitting Saffron";
+    public const string EndingText = "Ending what runs in your shells\u2026";
+    public const string EndingHide = "Hide";
+
     /// <summary>AC-18a, under a chip of the user's shell.</summary>
     public static string GoesTo(string provider) => $"This goes to {provider} when you send. Check it for passwords and keys.";
 

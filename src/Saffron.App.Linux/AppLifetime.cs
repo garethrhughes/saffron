@@ -131,7 +131,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
         };
         if (threads.Shells is { } shells && services.GetService<Saffron.Platform.Linux.Windowing.Gtk4WindowChrome>() is { } chrome)
         {
-            chrome.MayClose = new QuitQuestion(shells, dialogs, ui, chrome.Close).MayClose;
+            chrome.MayClose = new QuitQuestion(shells, services.GetService<IDesktopSession>(), dialogs, ui, TimeProvider.System, chrome.Close).MayClose;
         }
 
         return new SessionViewModels(

@@ -65,6 +65,8 @@ public static class EngineServices
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile, Environment.SpecialFolderOption.DoNotVerify);
 
         services.AddSingleton<ISecretStore>(_ => new LibsecretSecretStore(sessionBus));
+        services.AddSingleton<Saffron.Contracts.Windowing.IDesktopSession>(provider => new Saffron.Platform.Linux.Windowing.PlasmaSession(
+            sessionBus, provider.GetRequiredService<ILoggerFactory>().CreateLogger<Saffron.Platform.Linux.Windowing.PlasmaSession>()));
         services.AddSingleton<IFileIdentityReader, StatxFileIdentityReader>();
         services.AddSaffronBridge(paths);
 

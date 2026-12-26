@@ -1,4 +1,5 @@
 using Saffron.Contracts.Shells;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Terminal;
@@ -7,11 +8,22 @@ namespace Saffron.UI.Shell;
 
 /// <summary>
 /// Before the user closes Saffron's window (feature 0045, AC-5): one question for all their shells when something runs in them, then the shells are ended, and what Saffron may not end is
-/// said while there is still a window to say it in. A signal or the end of the desktop's session doesn't come through here: those end the shells without asking. UI thread only.
+/// said while there is still a window to say it in. A signal or the end of the desktop's session ends the shells without asking: the desktop may close the window for the latter, and says so when it
+/// is asked. Whatever doesn't answer, the window closes in the end. UI thread only.
 /// </summary>
+/// <param name="session">Null where the desktop doesn't close windows for a logout.</param>
 /// <param name="close">Closes the window, asking <see cref="MayClose"/> again.</param>
-public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IUiDispatcher ui, Action close)
+public sealed class QuitQuestion(IUserShells shells, IDesktopSession? session, DialogPresenter dialogs, IUiDispatcher ui, TimeProvider time, Action close)
 {
+    /// <summary>How long the look at what runs may take. What isn't known by then isn't asked about.</summary>
+    internal static readonly TimeSpan LookPatience = TimeSpan.FromSeconds(3);
+
+    /// <summary>How long the shells have to end while there is a window. The engine's stop goes on from there, with a limit of its own.</summary>
+    internal static readonly TimeSpan EndPatience = TimeSpan.FromSeconds(10);
+
+    /// <summary>An end that takes longer than this is said.</summary>
+    internal static readonly TimeSpan SaysAfter = TimeSpan.FromMilliseconds(400);
+
     private bool _isDone;
     private bool _isUnderWay;
 
@@ -31,8 +43,30 @@ public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IU
             _isUnderWay = true;
             Asked = Task.Run(AskAsync);
         }
+        else
+        {
+            // The question is open, and the user can log out all the same.
+            _ = Task.Run(async () =>
+            {
+                if (await IsSessionEndingAsync().ConfigureAwait(false))
+                {
+                    ui.Post(CloseNow);
+                }
+            });
+        }
 
         return false;
+    }
+
+    private Task<bool> IsSessionEndingAsync() => session?.IsEndingAsync() ?? Task.FromResult(false);
+
+    private void CloseNow()
+    {
+        if (!_isDone)
+        {
+            _isDone = true;
+            close();
+        }
     }
 
     private async Task AskAsync()
@@ -40,9 +74,9 @@ public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IU
         bool closes = true;
         try
         {
-            closes = await EndShellsAsync().ConfigureAwait(false);
+            closes = await IsSessionEndingAsync().ConfigureAwait(false) || await EndShellsAsync().ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // A question that failed must not keep the user from closing the window: the engine's stop ends the shells all the same.
+#pragma warning disable CA1031 // A question that failed, or a look or an end that didn't come back, must not keep the user from closing the window: the engine's stop ends the shells all the same.
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -51,17 +85,16 @@ public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IU
         ui.Post(() =>
         {
             _isUnderWay = false;
-            _isDone = closes;
             if (closes)
             {
-                close();
+                CloseNow();
             }
         });
     }
 
     private async Task<bool> EndShellsAsync()
     {
-        ShellsRunning running = await shells.ReadRunningAsync(thread: null, CancellationToken.None).ConfigureAwait(false);
+        ShellsRunning running = await shells.ReadRunningAsync(thread: null, CancellationToken.None).WaitAsync(LookPatience, time).ConfigureAwait(false);
         if (running.Programs.Any)
         {
             // Another question may be open: the user wants to leave, so it is answered with its Cancel.
@@ -72,7 +105,7 @@ public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IU
             }
         }
 
-        ShellPrograms left = await shells.CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
+        ShellPrograms left = await EndAllAsync().ConfigureAwait(false);
         if (left.Any)
         {
             TaskCompletionSource told = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,5 +118,35 @@ public sealed class QuitQuestion(IUserShells shells, DialogPresenter dialogs, IU
         }
 
         return true;
+    }
+
+    private async Task<ShellPrograms> EndAllAsync()
+    {
+        Task<ShellPrograms> ending = shells.CloseAllAsync(CancellationToken.None);
+        try
+        {
+            return await ending.WaitAsync(SaysAfter, time).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!ending.IsFaulted)
+        {
+            // It is said, and waited for.
+        }
+
+        DialogRequest says = ShellDialogs.Ending();
+        _ = dialogs.ShowFromAnyThreadAsync(ui, says);
+        try
+        {
+            return await ending.WaitAsync(EndPatience, time).ConfigureAwait(false);
+        }
+        finally
+        {
+            ui.Post(() =>
+            {
+                if (ReferenceEquals(dialogs.Current, says))
+                {
+                    dialogs.Cancel();
+                }
+            });
+        }
     }
 }

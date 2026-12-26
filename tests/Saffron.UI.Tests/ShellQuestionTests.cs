@@ -2,6 +2,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Shell;
 using Saffron.UI.Terminal;
@@ -29,10 +30,10 @@ public sealed class ShellQuestionTests : IDisposable
 
     private void Ui(Action act) => _harness.Ui.Run(() => { act(); return 0; });
 
-    private QuitQuestion Quit()
+    private QuitQuestion Quit(IDesktopSession? session = null)
     {
         QuitQuestion? quit = null;
-        return quit = new QuitQuestion(Shells, Dialogs, _harness.Ui, () =>
+        return quit = new QuitQuestion(Shells, session, Dialogs, _harness.Ui, _harness.Time, () =>
         {
             _closes++;
 
@@ -148,6 +149,114 @@ public sealed class ShellQuestionTests : IDisposable
         await QuestionAsync(ShellSentences.QuitTitle);
 
         (await other).ShouldBe(0);
+    }
+
+    /// <summary>The code review's Major 2: a logout has the window closed as the user does. It isn't held up, not even by a question that was open.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_logout_asks_nothing(bool isQuestionOpen)
+    {
+        await OpenAsync("vim");
+        Session session = new();
+        QuitQuestion quit = Quit(session);
+        if (isQuestionOpen)
+        {
+            _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+            await QuestionAsync(ShellSentences.QuitTitle);
+            _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        }
+
+        session.IsEnding = true;
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        await _harness.Ui.Until(() => _closes == 1);
+
+        (Dialogs.Current is null).ShouldBe(!isQuestionOpen);
+        Shells.ClosedAll.ShouldBe(0, "the engine's stop ends them");
+        if (isQuestionOpen)
+        {
+            Ui(() => Dialogs.Choose(0));
+            await quit.Asked;
+            _harness.Ui.Run(quit.MayClose).ShouldBeTrue();
+        }
+
+        _closes.ShouldBe(1);
+    }
+
+    private sealed class Session : IDesktopSession
+    {
+        public volatile bool IsEnding;
+
+        public Task<bool> IsEndingAsync() => Task.FromResult(IsEnding);
+    }
+
+    /// <summary>The code review's Major 3: a shell that hangs as it starts, or a look that fails or never comes back, keeps no window open.</summary>
+    [Theory]
+    [InlineData("the look hangs")]
+    [InlineData("the look fails")]
+    [InlineData("the end hangs")]
+    public async Task Whatever_does_not_answer_the_window_closes(string what)
+    {
+        await OpenAsync("vim");
+        TaskCompletionSource never = new();
+        switch (what)
+        {
+            case "the look hangs":
+                Shells.LookTakes = never.Task;
+                break;
+            case "the look fails":
+                Shells.LookTakes = Task.FromException(new IOException("planted"));
+                break;
+            default:
+                Shells.SetPrograms((await Shells.ObserveAsync(Id, TestContext.Current.CancellationToken).FirstAsync(TestContext.Current.CancellationToken)).Shells[0].Id);
+                Shells.CloseAllTakes = never.Task;
+                break;
+        }
+
+        QuitQuestion quit = Quit();
+        _harness.Ui.Run(quit.MayClose).ShouldBeFalse();
+        if (what == "the look hangs")
+        {
+            await _harness.Time.ArmedAsync(QuitQuestion.LookPatience);
+            _closes.ShouldBe(0);
+            _harness.Time.Advance(QuitQuestion.LookPatience);
+        }
+        else if (what == "the end hangs")
+        {
+            await _harness.Time.ArmedAsync(QuitQuestion.SaysAfter);
+            _harness.Time.Advance(QuitQuestion.SaysAfter);
+            await QuestionAsync(ShellSentences.EndingTitle);
+            await _harness.Time.ArmedAsync(QuitQuestion.EndPatience);
+            _harness.Time.Advance(QuitQuestion.EndPatience);
+        }
+
+        await _harness.Ui.Until(() => _closes == 1);
+        await _harness.Ui.Until(() => Dialogs.Current is null);
+    }
+
+    /// <summary>The code review's 5: up to ten seconds in which nothing seemed to happen.</summary>
+    [Fact]
+    public async Task An_end_that_takes_a_while_is_said_until_it_is_over()
+    {
+        await OpenAsync("vim");
+        TaskCompletionSource ends = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Shells.CloseAllTakes = ends.Task;
+        QuitQuestion quit = Quit();
+        _harness.Ui.Run(quit.MayClose);
+        await QuestionAsync(ShellSentences.QuitTitle);
+        Ui(() => Dialogs.Choose(ShellDialogs.Yes));
+        await _harness.Time.ArmedAsync(QuitQuestion.SaysAfter);
+        Dialogs.Current.ShouldBeNull();
+
+        _harness.Time.Advance(QuitQuestion.SaysAfter);
+        DialogRequest says = await QuestionAsync(ShellSentences.EndingTitle);
+        says.Body.Single().Text.ShouldBe(ShellSentences.EndingText);
+        _closes.ShouldBe(0);
+
+        ends.SetResult();
+        await quit.Asked;
+        await _harness.Ui.Until(() => _closes == 1);
+        Dialogs.Current.ShouldBeNull();
     }
 
     [Fact]
