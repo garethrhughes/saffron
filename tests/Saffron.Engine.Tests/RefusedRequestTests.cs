@@ -102,6 +102,13 @@ public sealed class RefusedRequestTests : IAsyncDisposable
         (await answered.ShouldNotBeNull().WaitAsync(Patience.Limit, Token)).ShouldBe(AnswerResult.NotPending);
         await view.WaitForAsync(seen => seen.Approval is null && seen.Header?.State == ThreadState.Working && seen.ToolCalls.Any(call => call.Status == ToolCallStatus.Denied));
         NothingStoredFor(thread);
+
+        // The call is still open: whoever opens the thread now sees why it did not run too.
+        await using ThreadView later = _fixture.Observe(thread);
+        await later.WaitForAsync(seen => seen.Header is not null);
+        ToolCallItem row = later.ToolCalls.ShouldHaveSingleItem();
+        (row.Status, row.Tail).ShouldBe((ToolCallStatus.Denied, Tail));
+        row.ShouldBe(view.ToolCalls.Single());
     }
 
     [Theory]
