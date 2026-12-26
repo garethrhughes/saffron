@@ -18,6 +18,7 @@ using Saffron.UI.Design;
 using Saffron.UI.Design.Generated;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Shell;
+using Saffron.UI.Terminal;
 
 namespace Saffron.App.Linux;
 
@@ -89,6 +90,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             chrome.FocusGained = () => _ = engine.LookAgainForQueueAsync();
         }
 
+        keyboard.IsWindowsInTerminal = static chord => ShellKeys.IsSaffrons(chord);
         keyboard.Attach(window);
         folders.Attach(window, page.Dispatcher);
 

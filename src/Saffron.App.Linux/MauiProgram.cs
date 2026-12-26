@@ -14,6 +14,7 @@ using Saffron.Platform.Linux.Corrections;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Input;
 using Saffron.Platform.Linux.Links;
+using Saffron.Platform.Linux.Terminal;
 using Saffron.Platform.Linux.Windowing;
 using Saffron.Platform.Logging;
 using Saffron.Platform.Startup;
@@ -21,6 +22,7 @@ using Saffron.UI.Controls;
 using Saffron.UI.Design;
 using Saffron.UI.Settings;
 using Saffron.UI.Shell;
+using Saffron.UI.Terminal;
 using Saffron.UI.Threads;
 
 namespace Saffron.App.Linux;
@@ -50,6 +52,7 @@ public static partial class MauiProgram
             {
                 handlers.AddHandler<SelectableLabel, SelectableLabelHandler>();
                 handlers.AddHandler<ContentButton>(_ => new ContentButtonHandler<ContentButton>(ContentButtons));
+                handlers.AddHandler<ShellTerminal>(_ => new TerminalHandler<ShellTerminal>(ShellTerminalClient.Adapter));
             });
 
         AppPaths paths = DataPaths(options);

@@ -129,6 +129,22 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 | `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
 | `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context; a click activates `app.open-thread` (`Notifications/OpenThreadAction.cs`), which any program on the session bus can also do: it presents the window and passes on only the shape of a thread's id |
 
+## The user's shell (slice 7b)
+
+Not a correction: the GTK side of `Saffron.UI.Terminal.ShellTerminal` (feature 0045, stream B). The head joins the two in `Composition/ShellTerminalClient.cs`, and gives
+`Gtk4KeyboardService.IsWindowsInTerminal` the chords that stay the window's while a shell has the keys. GirCore 0.8.1 can't override a virtual function or implement an interface, so some of it is plain calls.
+
+| File in `Terminal/` | What it is |
+|---|---|
+| `TerminalHandler.cs` | The MAUI handler: the frame clock, keys and input methods, the mouse, the clipboards, drops, the cursor's blinking. All of it is let go of with the view |
+| `TerminalArea.cs` | The widget: a GType of our own over `GtkDrawingArea`, with its `snapshot` and, from GTK 4.14, the role "terminal" and `GtkAccessibleText`. With an older GTK a screen reader gets only its name |
+| `TerminalPainter.cs`, `PlainGlyphs.cs`, `RowCache.cs` | A row as GTK render nodes, made once and kept while the row is on the screen; GTK paints only the nodes that are others. Printable ASCII is laid out once a font, not once a run |
+| `RowDrawing.cs`, `BoxDrawing.cs`, `TerminalLook.cs` | What a row is made of, with no GTK in it: grounds, text, underlines, and the lines and blocks (U+2500 to U+259F) that a font leaves gaps between |
+| `TerminalKeyMap.cs`, `SpokenText.cs` | GDK's keys as a shell's; the screen's text and what changed of it, in code points, for a screen reader |
+
+A row's top is a whole pixel (rows are 20 and 21 high in turn): GTK 4.22 repaints too little of a node that moves by parts of one (gap 31). `scripts/fidelity/check-shell.sh` drives it and
+`bench-shell.sh` times its frames.
+
 ## No core files (slice 2d)
 
 `Processes/CoreFileLimit.cs` sets the core-file limit of the process to one byte, soft and hard
