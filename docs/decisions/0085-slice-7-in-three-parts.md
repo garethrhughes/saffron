@@ -32,7 +32,7 @@ server running in the background, which Saffron refuses today (`fixed:background
 6. **What is attached is the user's to send.** Selected lines become a chip on the composer; nothing goes before Send. They are stored with the
    message and given to the agent as fenced data, before the user's own words.
 7. **Nothing of a tab is logged,** and closing the drawer or changing thread loses nothing: a finished command's text is read from the thread's record.
-   So a stopped command's output is kept as every other's is; until now it was dropped. A view opened while a command runs gets its live output at once.
+   So a stopped command's output is kept as every other's is; until now it was dropped. That changes how long data is kept, so it is the owner's to confirm before 7a is on `main`. A view opened while a command runs gets its live output at once.
    Both amend ADR 0066, point 3.
 8. **For the owner, before 7b:** the shell is the user's own terminal, outside the sandbox, in a folder agents write to. What the shell itself reads
    there (a prompt's git status, a `direnv` file) can have been written by an agent. Lines sent from a shell go to the model's provider.
@@ -46,6 +46,7 @@ drawn in this frame; holding the drawer for it would gain nothing.
 
 ## Consequences
 
-- **Positive:** the drawer comes first, with nothing new leaving the machine: an agent's own output has already been to the provider.
+- **Positive:** the drawer comes first, with little new leaving the machine: an agent's own output has already been to the provider. A workflow `run` step's may not have been, and goes when the
+  user attaches lines of it and presses Send.
 - **Negative:** until 7b the drawer has no shell, no "+" and no Split; they are left out, not drawn inert.
 - **Risks:** R-098, text a command printed is attached to a message and steers the agent.

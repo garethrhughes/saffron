@@ -41,7 +41,7 @@ under a command's row; attachments from anywhere else.
   A thread opened after a restart does the same from its record. Workflow `run` steps' commands have tabs too.
 - **AC-8** The tab's body: "Run by <agent>" and "read only"; `$` and the command; the output; and its end in words: "exited with code 1", "stopped", "timed out", "Saffron
   couldn't tell how it ended", which is also what an older thread says when its record doesn't tell. A command that was stopped keeps what it had printed,
-  under the same 4 MiB and deleted with the thread; what it printed is lost only if Saffron itself is killed. The foot has the place and the branch.
+  under the same 4 MiB and deleted with the thread (a change in what is kept: waits for the owner); what it printed is lost only if Saffron itself is killed. The foot has the place and the branch.
 
 **The text**
 
@@ -88,7 +88,7 @@ DQ-391 which tabs stay (AC-5) · DQ-392 the empty drawer · DQ-393 "Waiting for 
 |---|---|---|---|
 | 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | An attachment is a copy of lines the thread already holds, in the same database; nothing of it is logged |
 | 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | The user can now send a workflow `run` step's output to the thread's agent, and so to the model's provider, by choosing lines and pressing Send. They could copy and paste it before; an agent's own output has already been there |
-| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Attachments are kept and deleted with the thread. A stopped command's output is now kept too, as every other command's is, and deleted with it |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | Yes | A stopped command's output was dropped; now it is kept, up to 4 MiB, until the thread is deleted, as every other command's is. Attachments are kept and deleted with the thread |
 | 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The provider and the call are the ones a message already uses |
 | 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Colours and lines are read, nothing else |
 
