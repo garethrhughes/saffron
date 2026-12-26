@@ -33,6 +33,12 @@ public sealed class DialogHost : ContentView
     private Func<bool>? _restoreFocus;
     private KeyboardPlace? _focusPlace;
 
+    // A dialog that Saffron opened by itself while the user typed in a shell: the shell keeps the keys until the user comes for them (feature 0045, AC-10a).
+    private Terminal.ShellTerminal? _typing;
+
+    // The text to read, and what it stands in.
+    private VirtualList? _text;
+
     public DialogHost()
     {
         IsVisible = false;
@@ -63,6 +69,7 @@ public sealed class DialogHost : ContentView
         {
             FitFileText();
             FitAddress();
+            FitText();
         };
     }
 
@@ -105,12 +112,14 @@ public sealed class DialogHost : ContentView
         {
             before.PropertyChanged -= OnPresenterChanged;
             before.ScrollRequested -= ScrollFile;
+            before.KeysAsked -= TakeKeys;
         }
 
         if (after is not null)
         {
             after.PropertyChanged += OnPresenterChanged;
             after.ScrollRequested += ScrollFile;
+            after.KeysAsked += TakeKeys;
         }
 
         Show(after?.Current);
@@ -150,6 +159,7 @@ public sealed class DialogHost : ContentView
                 _check = null;
                 DropField();
                 _fileList = null;
+                _text = null;
                 DropAddress();
                 GiveFocusBack();
             }
@@ -157,13 +167,20 @@ public sealed class DialogHost : ContentView
             return;
         }
 
-        _restoreFocus = CaptureFocus?.Invoke();
-        _focusPlace = KeyboardPlace.Around(this);
+        // At once, before another key can come: what the user types from here on isn't for the shell. Where they go now is where they go back to: never into the shell.
+        _typing = request.IsAskedFor ? null : Terminal.ShellTerminal.Typing;
+        if (_typing is null)
+        {
+            Terminal.ShellTerminal.Typing?.GiveKeysAway();
+            Remember();
+        }
+
         Build(request);
         IsVisible = true;
 
         // GTK measures nothing in what is hidden.
         FitAddress();
+        FitText();
         SemanticProperties.SetDescription(_box, request.Title);
         ScreenReader.Announce(request.Title);
 
@@ -173,8 +190,39 @@ public sealed class DialogHost : ContentView
         Microsoft.Maui.Dispatching.Dispatcher.GetForCurrentThread()?.Dispatch(FocusButton);
     }
 
+    private void Remember()
+    {
+        _restoreFocus = CaptureFocus?.Invoke();
+        _focusPlace = KeyboardPlace.Around(this);
+    }
+
+    // The user came for a dialog that opened without the keys.
+    private void TakeKeys()
+    {
+        if (_typing is { } typing)
+        {
+            _typing = null;
+            typing.GiveKeysAway();
+            Remember();
+        }
+
+        FocusButton();
+    }
+
     private void GiveFocusBack()
     {
+        if (_typing is { } typing)
+        {
+            _typing = null;
+            if (!typing.HasKeys && typing.Aside is { } aside)
+            {
+                // Its button was pressed, which took them.
+                KeyboardStop.Focus(aside);
+            }
+
+            return;
+        }
+
         (Func<bool>? restore, KeyboardPlace? place) = (_restoreFocus, _focusPlace);
         (_restoreFocus, _focusPlace) = (null, null);
         if (restore is null || (place is not { IsStill: false } && restore()) || place?.Again()?.Focus() == true)
@@ -197,6 +245,7 @@ public sealed class DialogHost : ContentView
         _check = null;
         DropField();
         _fileList = null;
+        _text = null;
         DropAddress();
         _box.WidthRequest = request.Width switch
         {
@@ -234,6 +283,11 @@ public sealed class DialogHost : ContentView
         if (request.Details is { } details)
         {
             AddDetails(details);
+        }
+
+        if (request.Text is { } text)
+        {
+            AddText(text);
         }
 
         if (request.Field is { } field)
@@ -438,6 +492,47 @@ public sealed class DialogHost : ContentView
         static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
     }
 
+    /// <summary>The design id of the area a text to read stands in.</summary>
+    public const string TextId = "div:dialog text";
+
+    // One row per line in a list, as a file's: a paste can be a million characters long.
+    private void AddText(DialogText text)
+    {
+        VirtualRows<FileLine> rows = new();
+        rows.Reset(text.Rows);
+        _text = new VirtualList
+        {
+            RowTemplate = FileLineRowTemplate.Instance,
+            RowEstimate = Metrics.FileView.LineEstimate,
+            TopInset = Metrics.TextDialog.TextInset,
+            BottomInset = Metrics.TextDialog.TextInset,
+            FollowsTail = false,
+            Source = rows,
+        };
+        _text.RowMeasured += _ => FitText();
+        Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = _text };
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
+        area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+        DesignId.SetId(area, TextId);
+        _parts.Add(area);
+        FitText();
+    }
+
+    // The text gets what its lines need, within the room the rest leaves.
+    private void FitText()
+    {
+        if (_text is not { } text || Height <= 0)
+        {
+            return;
+        }
+
+        double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
+        double rest = _parts.Children.Where(part => !ReferenceEquals(part, text.Parent)).Sum(part => Math.Ceiling(part.Measure(inner, double.PositiveInfinity).Height))
+            + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border) + (2 * Metrics.LinkDialog.AddressBorder);
+        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, Metrics.TextDialog.TextMost);
+        text.HeightRequest = Math.Min(text.Extent, room);
+    }
+
     private void DropAddress()
     {
         _address = null;
@@ -541,6 +636,7 @@ public sealed class DialogHost : ContentView
     private void ScrollFile(ListKey move)
     {
         _ = _fileList?.HandleKey(move);
+        _ = _text?.HandleKey(move);
         if (AddressArea is { } area)
         {
             double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
@@ -626,7 +722,7 @@ public sealed class DialogHost : ContentView
 
     private void FocusButton()
     {
-        if (Presenter is not { Current: not null } presenter)
+        if (Presenter is not { Current: not null } presenter || _typing is { HasKeys: true })
         {
             return;
         }

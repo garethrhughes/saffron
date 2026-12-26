@@ -155,6 +155,61 @@ public sealed record DialogDetails(IReadOnlyList<DialogDetail> Lines, string Mor
     public override string ToString() => nameof(DialogDetails);
 }
 
+/// <summary>
+/// A text to read before it is let go somewhere (feature 0045, AC-14 and AC-16): whole and as it is, wrapped, in Geist Mono, in an area that scrolls. Plain text always: nothing in it is
+/// drawn as Markdown or as a link.
+/// </summary>
+/// <param name="Rows">Its lines. A very long one goes on in rows of its own, as a list draws only the rows in view.</param>
+public sealed record DialogText(IReadOnlyList<FileLine> Rows)
+{
+    private const int RowCharacters = 1_000;
+
+    /// <summary>A text cut into rows, never inside a character.</summary>
+    public static DialogText Of(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        List<FileLine> rows = [];
+        foreach (string line in Seen(text.ReplaceLineEndings("\n")).Split('\n'))
+        {
+            int from = 0;
+            while (line.Length - from > RowCharacters)
+            {
+                int length = char.IsHighSurrogate(line[from + RowCharacters - 1]) ? RowCharacters - 1 : RowCharacters;
+                rows.Add(new FileLine(line.Substring(from, length)));
+                from += length;
+            }
+
+            rows.Add(new FileLine(line[from..]));
+        }
+
+        return new DialogText(rows);
+    }
+
+    // What draws as nothing, or turns the text round, is drawn as its code: a text is read here to be judged.
+    private static string Seen(string text)
+    {
+        if (!text.EnumerateRunes().Any(IsUnseen))
+        {
+            return text;
+        }
+
+        System.Text.StringBuilder seen = new(text.Length);
+        foreach (System.Text.Rune rune in text.EnumerateRunes())
+        {
+            _ = IsUnseen(rune) ? seen.Append(System.Globalization.CultureInfo.InvariantCulture, $"\\u{{{rune.Value:X4}}}") : seen.Append(rune);
+        }
+
+        return seen.ToString();
+
+        static bool IsUnseen(System.Text.Rune rune) => rune.Value is not ('\n' or '\t') && System.Text.Rune.GetUnicodeCategory(rune)
+            is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator
+            or System.Globalization.UnicodeCategory.ParagraphSeparator or System.Globalization.UnicodeCategory.PrivateUse;
+    }
+
+    /// <summary>Its name alone: a log or an exception must never hold the text.</summary>
+    public override string ToString() => nameof(DialogText);
+}
+
 /// <summary>The button chosen, and whether the dialog's checkbox was on when it was (false when there is none).</summary>
 /// <param name="Field">What the dialog's field held when a button other than its cancel button was chosen; null otherwise.</param>
 public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Contracts.Common.SecretText? Field = null);
@@ -172,6 +227,7 @@ public readonly record struct DialogAnswer(int Button, bool Checked, Saffron.Con
 /// <param name="TitleMark">Words after the title in the secondary ink, as the file view's "Read-only" (DQ-193).</param>
 /// <param name="Link">A reply's link, drawn between the title and the body.</param>
 /// <param name="Details">Drawn between the warnings and the buttons.</param>
+/// <param name="Text">A text to read, drawn between the warnings and the buttons.</param>
 public sealed record DialogRequest(
     string Title,
     IReadOnlyList<DialogRun> Body,
@@ -187,8 +243,15 @@ public sealed record DialogRequest(
     string? TitleMark = null,
     DialogField? Field = null,
     DialogLink? Link = null,
-    DialogDetails? Details = null)
+    DialogDetails? Details = null,
+    DialogText? Text = null)
 {
+    /// <summary>
+    /// The user's own press or key asked for it at this moment, so it takes the keys even from a shell. Any other dialog that opens while they are in a shell shows and waits without
+    /// them (feature 0045, AC-10a): what is typed goes on to the shell, and answers nothing.
+    /// </summary>
+    public bool IsAskedFor { get; init; }
+
     public IReadOnlyList<DialogFinding> FindingRows => Findings ?? [];
 }
 
@@ -234,6 +297,9 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
     /// are the diff's: Page Up, Page Down, Home, End and the arrows.
     /// </summary>
     public event Action<ListKey>? ScrollRequested;
+
+    /// <summary>The dialog is to have the keys (<see cref="TakeKeys"/>).</summary>
+    public event Action? KeysAsked;
 
     /// <summary>The dialog on screen, or null.</summary>
     [ObservableProperty]
@@ -376,6 +442,12 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _keys.Add(keyboard.Register(Escape, () => Take(() => Choose(request.CancelButton))));
         _keys.Add(keyboard.Register(Enter, () => Take(() =>
         {
+            if (keyboard.IsRepeat)
+            {
+                // Held since it was pressed for something else: it answers nothing, not even No (feature 0045).
+                return;
+            }
+
             if (FieldFocused && request.Field is { } field)
             {
                 PressByKey(field.SubmitButton);
@@ -398,8 +470,13 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
             // Space turns the checkbox while it has focus; elsewhere it is left to the focused button.
             _keys.Add(keyboard.Register(Space, () => CheckFocused && Take(ToggleCheck)));
         }
+        else
+        {
+            // Held since it was typed somewhere else: the button that got the keyboard isn't pressed by it.
+            _keys.Add(keyboard.Register(Space, () => Current is not null && keyboard.IsRepeat));
+        }
 
-        if (request.File is not null || request.Link is not null || request.Details is not null)
+        if (request.File is not null || request.Link is not null || request.Details is not null || request.Text is not null)
         {
             foreach ((string key, ListKey move) in ScrollKeys)
             {
@@ -410,6 +487,40 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
         _keys.Add(keyboard.Register(Tab, () => Take(() => MoveFocus(1))));
         _keys.Add(keyboard.Register(ShiftTab, () => Take(() => MoveFocus(-1))));
         return _answer.Task;
+    }
+
+    /// <summary>Shows <paramref name="request"/>, which only tells, once no other dialog is in its way: it is never dropped. On the UI thread.</summary>
+    public async Task TellAsync(DialogRequest request)
+    {
+        while (Current is not null)
+        {
+            TaskCompletionSource free = new();
+            void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+            {
+                if (args.PropertyName == nameof(Current) && Current is null)
+                {
+                    free.TrySetResult();
+                }
+            }
+
+            PropertyChanged += OnChanged;
+            await free.Task.ConfigureAwait(true);
+            PropertyChanged -= OnChanged;
+        }
+
+        await AskAsync(request).ConfigureAwait(false);
+    }
+
+    /// <summary>The user asked for the dialog's keys, which it opened without (<see cref="DialogRequest.IsAskedFor"/>). False when no dialog shows.</summary>
+    public bool TakeKeys()
+    {
+        if (Current is null)
+        {
+            return false;
+        }
+
+        KeysAsked?.Invoke();
+        return true;
     }
 
     /// <summary>
@@ -430,6 +541,15 @@ public sealed partial class DialogPresenter(IKeyboardService keyboard, TimeProvi
 
     private async Task RelayAsync(DialogRequest request, TaskCompletionSource<DialogAnswer> answer) =>
         answer.TrySetResult(await AskAsync(request).ConfigureAwait(false));
+
+    /// <summary>Answers the dialog that shows with its Cancel; nothing without one. On the UI thread.</summary>
+    public void Cancel()
+    {
+        if (Current is { } request)
+        {
+            Choose(request.CancelButton);
+        }
+    }
 
     /// <summary>A button was clicked, or Enter or Escape chose one: the dialog closes with that answer.</summary>
     public void Choose(int index)
