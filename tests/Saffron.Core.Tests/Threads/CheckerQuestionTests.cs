@@ -179,6 +179,15 @@ public sealed partial class CheckerQuestionTests
         Ask(messages[..12]).MessageCut.ShouldBeFalse();
     }
 
+    [Fact]
+    public void All_messages_together_may_be_12_000_characters_and_no_more()
+    {
+        MessagePayload whole = User(new string('a', CheckerQuestion.MostOfOneMessage));
+
+        Ask([whole, whole, whole]).MessageCut.ShouldBeFalse();
+        Ask([whole, User("b"), whole, whole]).MessageCut.ShouldBeTrue();
+    }
+
     /// <summary>Whoever writes a part can't write a line that reads as Saffron's: the id is of the whole question, and a guessed one is replaced.</summary>
     [Fact]
     public void No_part_can_hold_the_id_of_its_question()
