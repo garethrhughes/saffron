@@ -1,5 +1,6 @@
 using Saffron.Contracts.Shells;
 using Saffron.Core.Shells;
+using Saffron.Engine.Testing;
 using Shouldly;
 using Xunit;
 
@@ -38,6 +39,28 @@ public sealed class PromptTests
             shell.HasRun.ShouldBeFalse(ShellText.Draw(text));
             (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
         }
+    }
+
+    /// <summary>AC-16: a text longer than this is asked about, also in a shell that has only just started, and whose prompt takes its time.</summary>
+    [Theory]
+    [InlineData("bash", false)]
+    [InlineData("bash", true)]
+    [InlineData("fish", false)]
+    [InlineData("fish", true)]
+    public async Task The_room_is_what_the_prompt_leaves(string which, bool waits)
+    {
+        await using RealShell shell = new(which, waits);
+        Task<ShellPlaced> measuring = shell.Measure(Token);
+        if (waits)
+        {
+            // Opening it for writing ends once the prompt's program has opened it to read.
+            await using FileStream gate = await Task.Run(() => File.OpenWrite(shell.Gate), Token).WaitAsync(Patience.Limit, Token);
+            await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+            await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+            measuring.IsCompleted.ShouldBeFalse();
+        }
+
+        (await measuring).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 80 - RealShell.Prompt.Length));
     }
 
     /// <summary>fish clears its line at a Ctrl+C and never says that it left its prompt, so Run again doesn't take it for empty until the next Return: it opens a new shell instead.</summary>

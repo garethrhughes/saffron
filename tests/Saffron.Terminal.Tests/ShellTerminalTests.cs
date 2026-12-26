@@ -596,6 +596,30 @@ public sealed class ShellTerminalTests
         process.Written.ShouldBe($"{E}[200~touch ran{E}[201~");
     }
 
+    /// <summary>AC-16: bash says bracketed paste before it draws its prompt, and the room in the row is what the prompt leaves.</summary>
+    [Fact]
+    public async Task The_room_is_measured_once_the_prompt_is_drawn()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, true, false, Here) { IsBusy = true } };
+        await using TerminalHarness shell = new(process, new ManualTimeProvider());
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing(null, Here, TimeSpan.FromSeconds(10)), Token);
+        await shell.Settled(Token);
+        placed.IsCompleted.ShouldBeFalse();
+
+        // Drawn between the last read and the look at the shell, which then sleeps.
+        process.Asked = () =>
+        {
+            process.Asked = null;
+            process.Prompt = process.Prompt with { IsBusy = false };
+            process.Print("$ ");
+        };
+        process.Wake();
+        (await placed).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 78));
+    }
+
     [Theory]
     [InlineData(true, ShellPlaceOutcome.NoBracketedPaste)]
     [InlineData(false, ShellPlaceOutcome.NotAtPrompt)]

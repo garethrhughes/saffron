@@ -2,6 +2,7 @@ using System.Text;
 using Saffron.Contracts.Shells;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Shells;
+using Saffron.Engine.Testing;
 using Saffron.Platform.Linux.Files;
 using Saffron.Platform.Linux.Shells;
 using Saffron.Testing;
@@ -17,15 +18,26 @@ internal sealed class RealShell : IAsyncDisposable
     private readonly IShellProcess _process;
     private readonly TerminalHarness _harness;
 
-    public RealShell(string shell)
+    /// <param name="shell">Which.</param>
+    /// <param name="waits">The prompt is drawn only once <see cref="Gate"/> was written to: a program the prompt runs reads it.</param>
+    public RealShell(string shell, bool waits = false)
     {
+        string before = string.Empty;
+        if (waits)
+        {
+            NamedPipe.Make(Gate);
+            before = shell == "fish" ? $"test -p {Gate}; and cat {Gate}; and rm -f {Gate}; " : $"$(test -p {Gate} && cat {Gate} && rm -f {Gate})";
+        }
+
         ShellEnvironment environment = ShellEnvironment.From(Encoding.UTF8.GetBytes(
-            $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
-        string[] arguments = shell == "fish" ? ["--no-config", "-C", $"function fish_prompt; echo -n '{Prompt}'; end"] : ["--norc", "--noprofile"];
+            $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={before}{Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
+        string[] arguments = shell == "fish" ? ["--no-config", "-C", $"function fish_prompt; {before}echo -n '{Prompt}'; end"] : ["--norc", "--noprofile"];
         ShellStartResult started = new LinuxShellHost(environment, TimeProvider.System).Start(new ShellStart("/usr/bin/" + shell, Folder, Id(Folder), new ShellSize(80, 24)), arguments);
         _process = started.Process ?? throw new InvalidOperationException($"No shell: {started.Refusal}");
         _harness = new TerminalHarness(_process);
     }
+
+    public string Gate => _home.File("gate");
 
     public string Folder => _home.Path;
 
@@ -61,6 +73,9 @@ internal sealed class RealShell : IAsyncDisposable
     /// <summary>A shell that was just started, or one that comes back from a command.</summary>
     public async Task<ShellPlaceOutcome> Place(string? text, CancellationToken token) =>
         (await Terminal.PlaceAsync(new ShellPlacing(text, Id(Folder), TimeSpan.FromSeconds(60)), token)).Outcome;
+
+    /// <summary>The cells its prompt leaves in the row, as a new shell is asked.</summary>
+    public async Task<ShellPlaced> Measure(CancellationToken token) => await Terminal.PlaceAsync(new ShellPlacing(null, Id(Folder), TimeSpan.FromSeconds(60)), token);
 
     /// <summary>Now or not at all.</summary>
     public async Task<ShellPlaceOutcome> PlaceNow(string? text, CancellationToken token) =>

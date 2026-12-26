@@ -551,12 +551,16 @@ internal sealed class ShellTerminal : IShellTerminal
 
         Flush();
         ShellPromptFacts facts = _process.ReadPrompt();
+
+        // The shell says bracketed paste before it draws its prompt. One that slept has drawn all of it, and it is all read here, so the room in the row is what the prompt leaves.
+        ReadAll();
         bool isAtPrompt = _out.IsEmpty
             && facts is { ShellHasTerminal: true, IsStartedProgram: true, IsLineEditor: true, HasUnreadInput: false }
             && facts.Folder == placing.Asked.Folder
             && _prompt.IsEmptyLine
             && !_screen.IsAlternate;
-        if (isAtPrompt && _screen.TakesBracketedPaste)
+        bool isMeasuring = placing.Asked.Text is null;
+        if (isAtPrompt && _screen.TakesBracketedPaste && !(isMeasuring && facts.IsBusy))
         {
             int room = _screen.Size.Columns - _screen.Cursor.Column;
             if (placing.Claim())
@@ -576,7 +580,7 @@ internal sealed class ShellTerminal : IShellTerminal
 
         // Waited for only when waiting can change it: a shell that starts, not a line the user has begun.
         bool isWaitedFor = placing.Asked.WaitsUpTo is not null && !_prompt.IsTyped && _time.GetTimestamp() < placing.Until;
-        return !isWaitedFor && placing.Answer(new ShellPlaced(isAtPrompt ? ShellPlaceOutcome.NoBracketedPaste : ShellPlaceOutcome.NotAtPrompt, 0));
+        return !isWaitedFor && placing.Answer(new ShellPlaced(isAtPrompt && !_screen.TakesBracketedPaste ? ShellPlaceOutcome.NoBracketedPaste : ShellPlaceOutcome.NotAtPrompt, 0));
     }
 
     private void AnswerAsks()

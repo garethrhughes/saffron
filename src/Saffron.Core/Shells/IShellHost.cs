@@ -71,7 +71,11 @@ public enum ShellSignals
 /// <param name="IsLineEditor">(c) The terminal neither buffers lines nor echoes, as a line editor sets it.</param>
 /// <param name="HasUnreadInput">Something written to it hasn't been read yet.</param>
 /// <param name="Folder">(e) Its folder; null when it can't be read.</param>
-public readonly record struct ShellPromptFacts(bool ShellHasTerminal, bool IsStartedProgram, bool IsLineEditor, bool HasUnreadInput, FolderId? Folder);
+public readonly record struct ShellPromptFacts(bool ShellHasTerminal, bool IsStartedProgram, bool IsLineEditor, bool HasUnreadInput, FolderId? Folder)
+{
+    /// <summary>The shell itself is at work just now, so that its prompt may not be drawn whole yet. One that waits for a key sleeps.</summary>
+    public bool IsBusy { get; init; }
+}
 
 /// <param name="Kind"><see cref="ShellEndKind.Exited"/>, <see cref="ShellEndKind.Signalled"/> or <see cref="ShellEndKind.Unknown"/>.</param>
 public readonly record struct ShellExit(ShellEndKind Kind, int? Code);

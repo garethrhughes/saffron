@@ -125,7 +125,14 @@ internal sealed class ScriptedProcess : IShellProcess
 
     public void Resize(ShellSize size) => Sizes.Add(size);
 
-    public ShellPromptFacts ReadPrompt() => Prompt;
+    /// <summary>Called as the prompt is asked about, before the answer is given.</summary>
+    public Action? Asked { get; set; }
+
+    public ShellPromptFacts ReadPrompt()
+    {
+        Asked?.Invoke();
+        return Prompt;
+    }
 
     public ShellExit? ReadExit()
     {

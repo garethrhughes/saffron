@@ -74,12 +74,15 @@ internal sealed class LinuxShellProcess(int master, int pid, int process, int wa
 
     public void Resize(ShellSize size) => ShellNative.Resize(master, size.Columns, size.Rows);
 
-    public ShellPromptFacts ReadPrompt() => new(
+    public ShellPromptFacts ReadPrompt() => new ShellPromptFacts(
         ShellHasTerminal: ForegroundGroup == pid,
         IsStartedProgram: RunsStartedProgram(),
         IsLineEditor: ShellNative.IsLineEditor(master),
         HasUnreadInput: ShellNative.HasUnreadInput(master),
-        Folder: ShellNative.FolderAt(Path("cwd")));
+        Folder: ShellNative.FolderAt(Path("cwd"))) with
+    {
+        IsBusy = !ProcFsProcessInspector.IsAsleep(pid),
+    };
 
     public ShellExit? ReadExit() => ShellNative.ReadEnd(pid) switch
     {

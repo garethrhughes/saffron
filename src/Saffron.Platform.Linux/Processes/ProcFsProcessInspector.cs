@@ -15,6 +15,7 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
     private const string Proc = "/proc";
     private const int SigKill = 9;
     private const char Zombie = 'Z';
+    private const char Asleep = 'S';
 
     // Fields of /proc/<pid>/stat, counted from 1 as proc(5) does: 3 is the state, after the parenthesised name.
     private const int StateField = 3;
@@ -227,6 +228,9 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
             return false;
         }
     }
+
+    /// <summary>Whether <paramref name="pid"/> waits for something, as a program that asked for a key does. False when it can't be read.</summary>
+    internal static bool IsAsleep(int pid) => ReadWithState(pid)?.State == Asleep;
 
     private static IEnumerable<(ProcessFacts Facts, char State)> All()
     {
