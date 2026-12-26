@@ -1,13 +1,14 @@
 # 0047 — The design answers of 2026-12-27
 
 **Date:** 2026-12-27
-**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself.
+**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers").
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "Design answers are being dropped into the codebase, can you handle them as they come in"
 **Specification:** each round's delta in `docs/design/`, and its frames. Where the two disagree, the frame wins, except where the delta says otherwise.
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
 
 ## For every round
 
@@ -27,6 +28,15 @@
 - **A-4.** 7a's rule holds on the approval card: Allow counts only once everything that has to be read has been in view for 250 ms, inside the boxes of at most 320 too. Copy never counts as reading.
 - **A-5.** **Open it** and **Why** lead to the connection, or to the project's file, with that part in view. They change nothing by themselves.
 - **A-6.** Left over deletes nothing without the press it needs today. Its count is what is still kept, not what was.
+
+## Round B: committing, pushing and pull requests
+
+- **B-1.** First the workflow strip at 46 and `WsDone` as corrected, since its reference has changed; then the other changes of the delta.
+- **B-2.** The words under "Words that need a second look" wait for infosec (AC-5).
+- **B-3.** Commit without hooks and Push without hooks (item 2, issue #72) amend the one answer on hooks per project (ADR 0075), so they wait for the owner. Nothing else depends on them.
+- **B-4.** Nothing here changes when Commit, Push or a pull request is offered, what a review has to cover, or what is refused.
+- **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
+- **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
 
 ## Privacy screening
 

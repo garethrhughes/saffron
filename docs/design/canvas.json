@@ -431,6 +431,24 @@
       "w": 1440,
       "x": 3040,
       "y": 0
+    },
+    "CommitPanel.dc.html": {
+      "h": 1710,
+      "page": "answers7",
+      "title": "The Commit panel, state by state",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "CommitMessages.dc.html": {
+      "h": 2260,
+      "page": "answers7",
+      "title": "Committing: refusals, questions and the review rule",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -493,7 +511,9 @@
     "answers5-heading",
     "a5-0",
     "answers6-heading",
-    "a6-0"
+    "a6-0",
+    "answers7-heading",
+    "a7-0"
   ],
   "notes": {
     "a-0": {
@@ -908,6 +928,23 @@
       "w": 440,
       "x": 4560,
       "y": 0
+    },
+    "answers7-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers7",
+      "text": "Commit and pull requests: DQ-200 to DQ-288",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a7-0": {
+      "fill": "blue",
+      "page": "answers7",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-commit-answers.md by question number. Both are answer sheets. WsDone, on the Workspace page, is corrected and its geometry is a spec. The delta lists the words infosec should confirm before they are built.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
     }
   },
   "order": [
@@ -961,7 +998,9 @@
     "ConnectionsServers.dc.html",
     "ConnectionsAdd.dc.html",
     "ConnectionsTrust.dc.html",
-    "ConnectionsUse.dc.html"
+    "ConnectionsUse.dc.html",
+    "CommitPanel.dc.html",
+    "CommitMessages.dc.html"
   ],
   "pages": [
     {
@@ -1003,6 +1042,10 @@
     {
       "id": "answers6",
       "name": "Answers 2026-12-27: connections"
+    },
+    {
+      "id": "answers7",
+      "name": "Answers 2026-12-27: commit and pull requests"
     }
   ],
   "title": "Saffron: agent workbench"

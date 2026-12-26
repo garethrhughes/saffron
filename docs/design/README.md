@@ -2,9 +2,13 @@
 
 Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08, 2026-12-14 and 2026-12-27. Read this file first, then open the frame you are building.
 
+## Answered on 2026-12-27: commit and pull requests
+
+DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285 and DQ-288 are answered in `DELTA-2026-12-27-commit-answers.md`. New answer sheets: `CommitPanel` and `CommitMessages`. `WsDone` is corrected: the workflow strip is 46 high, the switches are 36 by 20, and Open a pull request is off.
+
 ## Answered on 2026-12-27: connections
 
-DQ-289 to DQ-342, DQ-345 to DQ-353 and DQ-372 to DQ-390 are answered in `DELTA-2026-12-27-connections-answers.md`. New frames: `ConnectionsServers` (a screen) and the answer sheets `ConnectionsAdd`, `ConnectionsTrust` and `ConnectionsUse`. The other questions open on that date (DQ-200 to DQ-288, DQ-343, DQ-344, DQ-360 to DQ-371, DQ-391 to DQ-411) follow in later rounds.
+DQ-289 to DQ-342, DQ-345 to DQ-353 and DQ-372 to DQ-390 are answered in `DELTA-2026-12-27-connections-answers.md`. New frames: `ConnectionsServers` (a screen) and the answer sheets `ConnectionsAdd`, `ConnectionsTrust` and `ConnectionsUse`. The other questions open on that date follow in later rounds.
 
 ## Answered on 2026-12-14
 
@@ -51,7 +55,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Forty-four frames are exported: the eighteen screens and the twenty-six answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Forty-six frames are exported: the eighteen screens and the twenty-eight answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 
@@ -142,7 +146,7 @@ These come from the designer, not from the product owner. Check before building 
 
 **E Finished: commit and pull request** (`WsDone.dc.html`)
 - Finishing a workflow never commits. The right panel switches from Diff to Commit, and its file list is every change the thread made.
-- The app runs git itself, with your own git identity and credentials, never the agent. The message is drafted by one small model call over the diff. Opening a pull request needs the GitHub connection; without it the switch is off and says why.
+- The app runs git itself, with your own git identity and credentials, never the agent. The message is drafted by one small model call over the diff. Opening a pull request uses your git credentials for GitHub, or a token you paste in; where it can't be done, the reason stands in the switch's place.
 - "Run another workflow" keeps the thread and its worktree, and starts a fresh copy of the chosen workflow at step 1 with the history as context.
 
 **F All threads** (`WsAll.dc.html`)
