@@ -194,6 +194,45 @@ public sealed class StyledOutputTests
         output.Read(complete: false).FirstLine.ShouldBe(first);
     }
 
+    [Theory]
+    [InlineData("a\nb\n", 2, false)]
+    [InlineData("a\nb", 2, false)]
+    [InlineData("a\nb\nc", 2, true)]
+    [InlineData("a\nb\n\n", 2, true)]
+    public void No_more_lines_than_there_is_room_for_are_read_and_it_says_so(string raw, int lines, bool cut)
+    {
+        StyledOutput output = new(int.MaxValue, mostLines: 2);
+        output.Append(raw);
+        OutputSnapshot read = output.Read(complete: true);
+
+        (read.Lines.Count, read.FirstLine, output.IsCut).ShouldBe((lines, 0, cut));
+        read.Lines.Select(line => line.Text).ShouldBe(["a", "b"]);
+        new LineTexts(read.Lines).ShouldBe(["a", "b"]);
+        new LineTexts(read.Lines)[1].ShouldBeSameAs(read.Lines[1].Text);
+    }
+
+    /// <summary>ToolOutputChanged's comment: the newest line isn't always there the next time.</summary>
+    [Fact]
+    public void The_newest_line_goes_away_when_it_is_written_over_with_nothing()
+    {
+        StyledOutput output = new(int.MaxValue);
+        output.Append("a\n50%");
+        output.Read(complete: false).Lines.Count.ShouldBe(2);
+        output.Append($"\r{Esc}[K");
+
+        output.Read(complete: false).Lines.Select(line => line.Text).ShouldBe(["a"]);
+    }
+
+    /// <summary>What is drawn is drawn the same again, so the engine can tell lines Saffron drew from any other (infosec, L-4).</summary>
+    [Fact]
+    public void Drawn_lines_are_drawn_the_same_again()
+    {
+        string raw = "a\tb \u200b\u0301c\n\u0301start\n\ud800 e\u0301 \U0001F600\ufe0f\n" + new string('\u202e', 3000) + $"\n{Esc}[31mred{Esc}[0m\r\n{Esc}]unfinished";
+        string drawn = string.Join('\n', Read(raw).Lines.Select(line => line.Text));
+
+        Saffron.Core.Permissions.CommandRules.ForDisplay(drawn).ShouldBe(drawn);
+    }
+
     [Fact]
     public void A_finished_line_is_not_made_again_for_each_reading()
     {

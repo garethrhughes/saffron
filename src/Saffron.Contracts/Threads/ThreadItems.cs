@@ -303,7 +303,7 @@ public enum FileCheckResult { None, Loads, DoesNotLoad }
 public sealed record RegistryUse(IReadOnlyList<string> Reached, int ReachedMore, IReadOnlyList<string> Refused, int RefusedMore);
 
 /// <summary>A finished command's kept output, as its opened row draws it (feature 0022, AC-3): cleaned, one string per line.</summary>
-/// <param name="Truncated">More was written than the record keeps (4 MiB): the opened output says it was cut.</param>
+/// <param name="Truncated">More was written than the record keeps (4 MiB), or than is opened (100,000 lines): the opened output says it was cut.</param>
 public sealed record ToolOutput(IReadOnlyList<string> Lines, bool Truncated)
 {
     /// <summary>Feature 0039, AC-19: for a call of a connection's tool, what the agent gave it, as <see cref="Lines"/> are; null for a command.</summary>

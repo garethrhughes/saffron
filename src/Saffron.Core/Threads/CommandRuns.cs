@@ -24,7 +24,37 @@ internal static class CommandRuns
     /// <param name="input">The call's input, whole; null when it isn't to hand.</param>
     /// <param name="target">What the row shows, for an input that holds no command that can be read.</param>
     public static CommandRun Asked(string? input, string target, CommandActor actor, string? actorName) =>
-        new(CommandRules.ForDisplay(CommandIn(input) ?? target), CommandState.NotStarted, ExitCode: null, actor, actorName);
+        new(Shown(CommandIn(input) ?? target), CommandState.NotStarted, ExitCode: null, actor, actorName);
+
+    /// <summary>The most of a command its tab is given, as many characters as are shown of a running command's output.</summary>
+    internal const int MostShownCharacters = LiveOutput.Characters;
+
+    /// <summary>The command as it is drawn; a longer one is cut, never inside a character's code, and says how much was left as a cut line does.</summary>
+    private static string Shown(string command)
+    {
+        // What is drawn is never shorter than what it is drawn from, so nothing past this can be in it.
+        string start = command.Length <= MostShownCharacters ? command : command[..(MostShownCharacters + 1)];
+        int[] shownAt = new int[start.Length + 1];
+        string shown = CommandRules.ForDisplay(start, shownAt);
+        if (start.Length == command.Length && shown.Length <= MostShownCharacters)
+        {
+            return shown;
+        }
+
+        int kept = start.Length;
+        while (shownAt[kept] > MostShownCharacters)
+        {
+            kept--;
+        }
+
+        if (kept > 0 && shownAt[kept] == shownAt[kept - 1])
+        {
+            // Between the halves of a surrogate pair.
+            kept--;
+        }
+
+        return shown[..shownAt[kept]] + OutputText.CutMarker(command.Length - kept);
+    }
 
     /// <summary>Who runs a step's commands, from its <c>step_started</c>: a <c>run</c> step names no agent, and only the assistant has no agent file.</summary>
     public static (CommandActor Actor, string? Name) ActorOf(StepStartedPayload started) =>
@@ -39,16 +69,33 @@ internal static class CommandRuns
         : result.ExitCode is int code ? (CommandState.Exited, code)
         : (CommandState.Unknown, null);
 
+    /// <summary>How a command that Saffron cut off, or lost, before it had an end is recorded.</summary>
+    public static CommandState CutOff(bool stopped) => stopped ? CommandState.Stopped : CommandState.Unknown;
+
+    /// <summary>
+    /// What the record keeps of a command as its call closes, looked at again under the thread's lock: <paramref name="kept"/>, or, for one that began or ended since
+    /// that was made, how it stands now, its output left out and marked cut. Null for one that never began.
+    /// </summary>
+    public static KeptCommand? AtClose(KeptCommand? kept, RunningCommand? running, CommandResult? ran, bool stopped)
+    {
+        return kept ?? (ran is not null ? WithoutOutput(EndOf(ran), ran.TotalCharacters)
+            : running is { Began: true } ? WithoutOutput((CutOff(stopped), null), running.Output.TotalCharacters)
+            : null);
+
+        static KeptCommand WithoutOutput((CommandState State, int? ExitCode) end, long length) =>
+            new(end.State, end.ExitCode, Output: string.Empty, BlobHash: null, (int)Math.Min(length, int.MaxValue), Truncated: length > 0, Tail: null);
+    }
+
     /// <summary>The run as its <c>tool_result</c> leaves it.</summary>
     /// <remarks>
     /// A result written before feature 0044 doesn't name an end. Its exit code does, and success is 0. A call that was cut off without a decision was never
-    /// let through; past that nothing says whether it ran, so Saffron says it couldn't tell.
+    /// let through; past that nothing says whether it ran, so Saffron says it couldn't tell. One that names <c>exited</c> without its code is damaged.
     /// </remarks>
     public static CommandRun Ended(CommandRun run, ToolResultPayload result)
     {
         CommandState state = result.Ended switch
         {
-            ExitedName => CommandState.Exited,
+            ExitedName => result.ExitCode is null ? CommandState.Unknown : CommandState.Exited,
             StoppedName => CommandState.Stopped,
             TimedOutName => CommandState.TimedOut,
             NotStartedName => CommandState.NotStarted,

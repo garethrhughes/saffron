@@ -79,6 +79,7 @@ public sealed class ToolProjectionTests
     [InlineData("failed", "\"ended\":\"not_started\"", CommandState.NotStarted, null)]
     [InlineData("interrupted", "\"ended\":\"stopped\"", CommandState.Stopped, null)]
     [InlineData("interrupted", "\"ended\":\"exited\",\"exit_code\":1", CommandState.Exited, 1)]
+    [InlineData("succeeded", "\"ended\":\"exited\"", CommandState.Unknown, null)]
     [InlineData("succeeded", "\"ended\":\"a_later_name\"", CommandState.Unknown, null)]
     public void A_commands_result_says_how_it_ended_and_an_older_one_only_what_it_can(string outcome, string? more, CommandState state, int? exitCode)
     {

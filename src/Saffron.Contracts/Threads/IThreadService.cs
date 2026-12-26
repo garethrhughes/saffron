@@ -149,7 +149,8 @@ public interface IThreadService
     /// <summary>
     /// As <see cref="SendAsync(ThreadId, string, CancellationToken)"/>, with the terminal lines the user attached (feature 0044, AC-16): the agent is
     /// given them as data before the words, and they are kept with the message. With any, <paramref name="text"/> may be empty. Throws
-    /// <see cref="ArgumentException"/> for what <see cref="MessageAttachments.Check"/> refuses, which the caller asks first.
+    /// <see cref="ArgumentException"/> for what <see cref="MessageAttachments.Check"/> refuses, which the caller asks first, and for text that isn't as Saffron draws
+    /// it (<see cref="CommandRun.Text"/>, <see cref="StyledLine.Text"/>).
     /// </summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken);
 
@@ -167,7 +168,8 @@ public interface IThreadService
 
     /// <summary>
     /// As <see cref="RetryAsync(ThreadId, string, CancellationToken)"/>, with new attachments beside the note, or with no note. What the repeated
-    /// message had attached goes again by itself and is never passed here.
+    /// message had attached goes again by itself and is never passed here. At a step Saffron runs itself (a run, report or publish step) no agent would read
+    /// them, so they are refused: <see cref="ArgumentException"/>, and nothing changed.
     /// </summary>
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken);
 

@@ -13,7 +13,11 @@ using Saffron.Core.Workflows;
 namespace Saffron.Core.Threads;
 
 /// <summary>Issue #36: one of the user's messages a workflow's next agent step is sent: its event's seq, and what is sent of it (confidential).</summary>
-internal sealed record RoundNote(long Seq, string Text);
+internal sealed record RoundNote(long Seq, string Text)
+{
+    /// <summary>Its name alone: a log or an exception must never hold the text.</summary>
+    public override string ToString() => nameof(RoundNote);
+}
 
 /// <summary>
 /// A workflow thread as it runs (feature 0013, section 4.1; feature 0016, section 2): parsed from the thread's copy, never
