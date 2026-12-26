@@ -584,9 +584,129 @@ public sealed class NewThreadViewModelTests : IDisposable
         _harness.Time.Advance(TimeSpan.FromSeconds(5));
         await _harness.Ui.RunAsync(() => form.DraftSave);
 
-        // The engine selects the thread and clears the draft: the form asks for neither, and saves no draft late.
+        // The engine selects the thread and clears the draft: the form asks for neither, and saves none after its one save before the start.
         _harness.World.Workspace.Selections.ShouldBeEmpty();
-        _harness.World.Workspace.Drafts.ShouldBeEmpty();
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "Compare embedding models")]);
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// Sent before the typing had paused long enough to be saved. The engine clears the stored draft and shows the new thread, and only then answers: what
+    /// happens between the two must not store the message as a draft again, for the form to offer it once more and to outlive the thread when that is deleted.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_message_sent_at_once_is_not_saved_as_a_draft_as_the_thread_starts(bool isLetGo)
+    {
+        NewThreadViewModel form = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => form.Apply(State()));
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+        _harness.World.Threads.TurnStarted += _ =>
+        {
+            if (isLetGo)
+            {
+                Leave();
+            }
+            else
+            {
+                _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+            }
+        };
+
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(Source, "sent")]);
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBeEmpty();
+        Leave();
+
+        void Leave() => _harness.Ui.Run(() =>
+        {
+            form.Dispose();
+            return true;
+        });
+    }
+
+    /// <summary>
+    /// A start that makes a worktree is cancelled when its form is let go, and the engine lets it go by showing the thread it made. The form must not take
+    /// that for a start that made nothing, or the message is a draft again.
+    /// </summary>
+    [Fact]
+    public async Task A_message_whose_thread_starts_in_a_worktree_is_not_saved_as_a_draft_when_the_new_thread_replaces_the_form()
+    {
+        ProjectSource project = new("project");
+        NewThreadViewModel form = _harness.Ui.Run(() => new NewThreadViewModel(_harness.Services, _harness.World.Workspace, project));
+        WorkspaceOptions options = new([WorkspaceKind.Worktree, WorkspaceKind.Checkout], WorkspaceKind.Worktree, [new BaseBranch("main", IsRemote: false)], "main", Unavailable: null);
+        _harness.Ui.Post(() => form.Apply(new NewThreadState(project, new ThreadLocation(ThreadLocationKind.Project, "project"), string.Empty, new ComposerState(SendBlock.None, []), 0, options)));
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+        TaskCompletionSource submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.TurnStarted += _ =>
+        {
+            _harness.Ui.Run(() =>
+            {
+                form.Dispose();
+                return true;
+            });
+            submitted.Task.Wait(TestDispatcher.Patience).ShouldBeTrue();
+        };
+
+        await _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
+        submitted.SetResult();
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(project, "sent")]);
+        _harness.World.Workspace.NewThreadOf(project).DraftText.ShouldBeEmpty();
+    }
+
+    /// <summary>A form for another source, sent after it, has started its thread: this one has had its chance to start early.</summary>
+    [Fact]
+    public async Task A_message_starts_nothing_while_its_draft_is_on_its_way_to_the_store()
+    {
+        ProjectSource other = new("other");
+        TaskCompletionSource saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Workspace.SavingDraft = _ =>
+        {
+            saving.TrySetResult();
+            return finish.Task;
+        };
+        using NewThreadViewModel form = Create();
+        using NewThreadViewModel elsewhere = new(_harness.Services, _harness.World.Workspace, other);
+        _harness.Ui.Post(() => form.Apply(State()));
+        _harness.Ui.Post(() => form.Composer.Text = "sent");
+        _harness.Ui.Post(() => elsewhere.Composer.Text = "elsewhere");
+        _harness.Ui.Run(() => true);
+        _harness.Time.Advance(NewThreadViewModel.DraftDebounce);
+        await saving.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        Task sent = _harness.Ui.RunAsync(() => form.Composer.SubmitAsync());
+        await _harness.Ui.RunAsync(() => elsewhere.Composer.SubmitAsync());
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(other, "elsewhere")]);
+        finish.SetResult();
+        await sent;
+
+        _harness.World.Threads.Starts.ShouldBe([new StartCall(other, "elsewhere"), new StartCall(Source, "sent")]);
+        _harness.World.Workspace.NewThreadOf(Source).DraftText.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_message_sent_at_once_that_is_refused_after_the_form_was_left_is_saved_as_the_draft()
+    {
+        _harness.World.Threads.StartBlock = SendBlock.CredentialMissing;
+        NewThreadViewModel form = _harness.Ui.Run(() => Create());
+        _harness.Ui.Post(() => form.Apply(State()));
+        _harness.Ui.Post(() => form.Composer.Text = "keep me");
+
+        await _harness.Ui.RunAsync(() =>
+        {
+            Task sent = form.Composer.SubmitAsync();
+            form.Dispose();
+            return sent;
+        });
+        await _harness.Ui.RunAsync(() => form.DraftSave);
+
+        _harness.World.Workspace.Drafts.ShouldBe([new DraftCall(Source, "keep me")]);
     }
 
     [Theory]
