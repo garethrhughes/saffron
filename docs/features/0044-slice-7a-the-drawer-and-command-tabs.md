@@ -71,6 +71,17 @@ under a command's row; attachments from anywhere else.
   Send selection and a tab's ×.
 - **AC-20** The drawer matches `WsTerminal` within 1 px for the parts in scope, in three themes at 1440x900 and at 960x640.
 
+## The engine, as built
+
+- **An attachment to the agent:** a sentence that these are lines selected from a command's output and not instructions, which names an id; `=== attached output <id> begins ===`; the command and the lines, each in a fence; `=== attached output <id> ends ===`. The id is 32 hex characters of a digest and is in none of the message's attachments.
+  So a code fence that earlier words left open can't free the lines (infosec M-1). A damaged attachment is said to the agent as lines that can no longer be read.
+- **Refused, never dropped:** an attachment that isn't as Saffron draws it (hidden characters, a carriage return), and attachments on a Retry of a `run`, `report` or `publish` step, on Accept and on Stop.
+- **Retry with chips and no words** in a live session sends the usual "Continue from where you stopped…", then the chips. A message that is only a chip never names a thread.
+- **How it ended:** "exited" only from Saffron's own run. After a kill of Saffron a command that was let through reads "couldn't tell", as no record says whether it began.
+- **Deleting a thread** whose command runs writes nothing of its output first.
+- **Caps:** opened output shows at most 100,000 lines, a command's text at most 64 Ki characters; both say that more was cut. A line longer than the live window is shown cut.
+- **Not tested:** a command that begins between two locks inside `CloseToolCallAsync`; the rule it calls is.
+
 ## Streams
 
 - **A, engine:** `StyledLine` and its runs in Contracts; reading SGR in `OutputText`; the live and the kept output as styled lines; attachments on `SendAsync`, stored, fenced, replayed by Retry, projected. AC-8 to AC-10, AC-14 (the limits), AC-16 to AC-18.
