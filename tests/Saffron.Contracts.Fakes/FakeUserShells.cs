@@ -66,6 +66,11 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
 
     public IReadOnlyList<RunAgainRequest> RunAgains => Copy(_runAgains);
 
+    /// <summary>What each <see cref="OpenAsync"/> and <see cref="RunAgainAsync"/> can be ended by.</summary>
+    public IReadOnlyList<CancellationToken> Tokens => Copy(_tokens);
+
+    private readonly List<CancellationToken> _tokens = [];
+
     private List<T> Copy<T>(List<T> list)
     {
         lock (_gate)
@@ -207,6 +212,7 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         lock (_gate)
         {
             _opens.Add(request);
+            _tokens.Add(cancellationToken);
             if (NextOpen is { } set)
             {
                 NextOpen = null;
@@ -318,6 +324,7 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         lock (_gate)
         {
             _runAgains.Add(request);
+            _tokens.Add(cancellationToken);
             if (NextRunAgain is { } set)
             {
                 NextRunAgain = null;

@@ -638,6 +638,26 @@ public sealed class ShellsViewModelTests : IDisposable
         second.IsSelected.ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task With_two_shells_side_by_side_run_again_names_the_one_with_the_keys()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellsViewModel shells = thread.Terminal.Shells;
+        await OpenAsync(thread);
+        await OpenAsync(thread);
+        Ui(shells.Split);
+
+        foreach (DrawerPane pane in (DrawerPane[])[DrawerPane.Right, DrawerPane.Left])
+        {
+            Ui(() => shells.Activate(pane));
+            Ui(() => shells.RunAgain(1));
+            await DoneAsync(shells);
+        }
+
+        shells.Right.ShouldNotBeNull();
+        Shells.RunAgains.Select(run => run.Shown).ShouldBe([shells.Right.Id, shells.Left!.Id]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -720,6 +740,25 @@ public sealed class ShellsViewModelTests : IDisposable
         Shells.RunAgains.ShouldBeEmpty();
     }
 
+    /// <summary>The folder's answer is for the folder's question: it isn't sent again with the text's.</summary>
+    [Fact]
+    public async Task Asked_about_the_folder_and_then_the_text_each_answer_is_sent_once()
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellTabItem tab = await OpenAsync(thread);
+        Shells.NextRunAgain = new RunAgainAsksFolder(new ShellFolderQuestion("q1", ShellFolderFinding.Repository, "~/project", OffersHome: false));
+        Ui(() => thread.Terminal.Shells.RunAgain(1));
+        await QuestionAsync();
+        Shells.NextRunAgain = new RunAgainAsksText("text-1", "a\nb", RunAgainReasons.SeveralLines, tab.Id);
+
+        Answer(ShellSentences.OpenHere);
+        await _harness.Ui.Until(() => Dialogs.Current?.Title == ShellSentences.RunAgainTitle("Shell 1"));
+        Answer(ShellSentences.RunAgainPut);
+        await DoneAsync(thread.Terminal.Shells);
+
+        Shells.RunAgains.Select(run => (run.Folder?.Question, run.Text)).ShouldBe([(null, null), ("q1", null), (null, "text-1")]);
+    }
+
     /// <summary>The page went while a question was open: it can still be closed, and nothing comes of a yes.</summary>
     [Fact]
     public async Task A_question_outlives_the_page_only_to_be_closed()
@@ -730,9 +769,14 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => thread.Terminal.Shells.RunAgain(1));
         await QuestionAsync();
         _moves.Clear();
+        Shells.Tokens.Count.ShouldBe(2);
+        Shells.Tokens.ShouldAllBe(token => token.CanBeCanceled && !token.IsCancellationRequested);
         ShellsViewModel shells = thread.Terminal.Shells;
         Ui(thread.Dispose);
         _threads.Clear();
+
+        // Whatever still waits in the engine for this page ends with it.
+        Shells.Tokens.ShouldAllBe(token => token.IsCancellationRequested);
 
         Answer("Cancel");
         await shells.Asked;
