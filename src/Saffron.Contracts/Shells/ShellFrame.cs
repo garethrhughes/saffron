@@ -6,7 +6,7 @@ namespace Saffron.Contracts.Shells;
 /// A shell's screen at one moment, whole and never changed afterwards (feature 0045, AC-7): safe to draw from any thread with no lock. It has the rows in view and no more; the scrollback stays
 /// in the engine. A line is named by its number, which stays the same as lines are added and let go, for as long as <see cref="Layout"/> is the same.
 /// </summary>
-/// <param name="Layout">Goes up when lines are numbered anew: a resize, a full-screen program's screen shown or left, the scrollback cleared.</param>
+/// <param name="Layout">Goes up when lines are numbered anew: a resize, a full-screen program's screen shown or left, the terminal reset. Not when the scrollback alone is cleared: the lines that stay keep their numbers.</param>
 /// <param name="FirstLine">The oldest line kept.</param>
 /// <param name="TopLine">The line in the first row.</param>
 /// <param name="EndLine">One past the newest line. With <see cref="FirstLine"/> and <see cref="TopLine"/> it is all a scroll bar needs.</param>

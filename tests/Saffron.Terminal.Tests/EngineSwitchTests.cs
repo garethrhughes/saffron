@@ -27,7 +27,7 @@ public sealed class EngineSwitchTests
     private static readonly string[] OfNoConcern =
     [
         "AllowTransparency", "BellVolume", "CellHeightPixels", "CellWidthPixels", "ColorReportFormat", "CursorBlink", "CursorBlinkRate", "CursorStyle", "CustomKeyEventHandler",
-        "DisplayScale", "DrawBoldTextInBrightColors", "FastScrollModifier", "FontFamily", "FontSize", "FontWeight", "FontWeightBold", "LegacyGraphemeWidth", "LetterSpacing", "LineHeight", "MacOptionIsMeta",
+        "DisplayScale", "DrawBoldTextInBrightColors", "FastScrollModifier", "FontFamily", "FontSize", "FontWeight", "FontWeightBold", "LetterSpacing", "LineHeight", "MacOptionIsMeta",
         "MinimumContrastRatio", "RendererType", "RightClickSelectsWord", "ScrollSensitivity", "TabStopWidth", "WordSeparators",
     ];
 
@@ -49,10 +49,13 @@ public sealed class EngineSwitchTests
     public void Every_event_of_the_engine_is_known() =>
         typeof(Emulator).GetEvents().Select(happening => happening.Name).Order(StringComparer.Ordinal).ShouldBe(Events.Order(StringComparer.Ordinal));
 
-    /// <summary>Package 3.0.7 calls itself 3.0.3 inside, so it is known by the commit it was built from: the one whose source was read.</summary>
+    /// <summary>
+    /// The engine says it was built from the commit whose source was read. That is its own word and proves nothing about the binary: what holds the package to the one that was tested is its hash in the
+    /// lockfile. This only tells whoever takes another version that the notes on this one's source no longer hold.
+    /// </summary>
     [Fact]
-    public void The_engine_is_the_source_that_was_read() =>
-        typeof(Emulator).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.ShouldEndWith("+7d1e36347bd93eae7309b88d4b68b4a883e9f52d");
+    public void The_engine_names_the_commit_whose_source_was_read() =>
+        typeof(Emulator).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.ShouldEndWith("+7dd51ba34c6c766c5b62096d746074cf627d2ef1");
 
     [Theory]
     [InlineData("ClipboardWriteEnabled")]

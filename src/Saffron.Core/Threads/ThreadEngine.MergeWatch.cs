@@ -146,6 +146,10 @@ internal sealed partial class ThreadEngine
                 }
 
                 checkedThreads++;
+                if (Signals.AfterMergeLooked is { } looked)
+                {
+                    await looked().ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -281,6 +285,13 @@ internal sealed partial class ThreadEngine
             using IDisposable? noShell = held;
             if (noShell is null)
             {
+                return;
+            }
+
+            // Nor under anything else that works there, such as a program that left its shell's session. The next round looks again.
+            if (ShellHost.IsUsed(workTree))
+            {
+                SetWaitsForShell(entry, waits: true);
                 return;
             }
 

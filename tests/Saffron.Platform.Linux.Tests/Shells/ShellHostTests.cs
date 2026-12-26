@@ -58,18 +58,22 @@ public sealed partial class ShellHostTests : IDisposable
         (await shell.Until("done.")).ShouldStartWith(" ff fe");
     }
 
-    /// <summary>What is set in Saffron's process once it runs, through .NET or by a library, reaches no shell; nor does what the runtime itself put there.</summary>
+    /// <summary>
+    /// What is set in Saffron's process once it runs, through .NET or by a library, reaches no shell; nor does what the runtime itself put there. The block is this process's real one, so it is looked at
+    /// here, given to no program and never printed.
+    /// </summary>
     [Fact]
-    public async Task What_is_set_after_the_start_reaches_no_shell()
+    public void What_is_set_after_the_start_reaches_no_shell()
     {
         Environment.SetEnvironmentVariable("PLANTED_THROUGH_DOTNET", "x");
         _ = setenv("PLANTED_NATIVELY", "x", 1);
         try
         {
-            ShellReader shell = Start(
-                StandIn("echo \"[${PLANTED_THROUGH_DOTNET+leaked}${PLANTED_NATIVELY+leaked}]${PATH:+has a path}\"; echo done."), ShellEnvironment.ReadOwn().ShouldNotBeNull());
+            IReadOnlyList<byte[]> given = ShellEnvironment.ReadOwn().ShouldNotBeNull().For("/bin/sh");
 
-            (await shell.Until("done.")).ShouldStartWith("[]has a path");
+            (Has("PLANTED_"), Has("PATH=")).ShouldBe((false, true));
+
+            bool Has(string start) => given.Any(pair => pair.AsSpan().StartsWith(Encoding.UTF8.GetBytes(start)));
         }
         finally
         {
@@ -282,16 +286,20 @@ public sealed partial class ShellHostTests : IDisposable
     {
         string polite = Script("polite", $"#!/bin/bash\ntrap 'echo bye > {_folder.File("bye")}; exit' HUP\necho polite up\nwhile :; do sleep 1000 & wait; done\n");
         string stubborn = Script("stubborn", "#!/bin/bash\ntrap '' HUP TERM INT\necho stubborn up\nwhile :; do sleep 1000; done\n");
-        ShellReader shell = StartBash();
+        TestClock time = new();
+        ShellReader shell = Keep(new ShellReader(new LinuxShellHost(ShellReader.Environment(_folder.Path), time).Start(StartOf("/bin/bash"), ["--norc", "--noprofile"])));
         shell.Type($"{polite} &\r");
         await shell.Until("polite up");
+        int listens = shell.SessionPids().Single(pid => File.ReadAllText($"/proc/{pid}/comm") == "polite\n");
         shell.Type($"{stubborn} &\r");
         await shell.Until("stubborn up");
         IReadOnlyList<int> all = shell.SessionPids();
         all.Count.ShouldBeGreaterThanOrEqualTo(3);
         List<ProcessExitHandle> watched = [.. all.Select(ProcessExit.Watch).OfType<ProcessExitHandle>()];
 
-        IReadOnlyList<string> left = await shell.Process.EndAsync(TimeSpan.FromSeconds(3));
+        // The grace is over once the one that listens has gone, however long that takes.
+        time.Now = () => shell.SessionPids().Contains(listens) ? TimeSpan.Zero : Guard;
+        IReadOnlyList<string> left = await shell.Process.EndAsync(Guard);
 
         left.ShouldBeEmpty();
         shell.SessionPids().ShouldBeEmpty();
@@ -326,7 +334,7 @@ public sealed partial class ShellHostTests : IDisposable
         ShellSession.Seams system = ShellSession.Seams.System;
 
         IReadOnlyList<ProcessFacts> left = ShellSession.End(
-            shell.Pid, TimeSpan.Zero, TimeProvider.System, system with { Send = (process, handle, signal) => process.Pid == others ? notPermitted : system.Send(process, handle, signal) });
+            shell.Process.Leader, TimeSpan.Zero, TimeProvider.System, system with { Send = (process, handle, signal) => process.Pid == others ? notPermitted : system.Send(process, handle, signal) });
 
         left.Select(process => process.Pid).ShouldBe([others]);
         await shell.Ended;
@@ -350,9 +358,47 @@ public sealed partial class ShellHostTests : IDisposable
                 return 0;
             });
 
-        ShellSession.End(shell.Pid, TimeSpan.Zero, TimeProvider.System, seams).Select(process => process.Pid).ShouldBe([shell.Pid]);
+        ShellLeader looked = shell.Process.Leader with { StartTicks = shell.Process.Leader.StartTicks + (ulong)laterStart };
+        ShellSession.End(looked, TimeSpan.Zero, TimeProvider.System, seams).Select(process => process.Pid).ShouldBe([shell.Pid]);
 
         sent.ShouldBeEmpty();
+    }
+
+    /// <summary>E-6: the shell's own number is another process's now. Its session is not the shell's, and nobody in it is touched or named.</summary>
+    [Fact]
+    public async Task A_shells_number_that_is_another_process_now_ends_nothing()
+    {
+        ShellReader shell = StartBash();
+        shell.Type($"tail -f {Text("tail is up")} &\r");
+        await shell.Until("tail is up");
+        ShellLeader earlier = shell.Process.Leader with { StartTicks = shell.Process.Leader.StartTicks - 1 };
+
+        ShellSession.End(earlier, TimeSpan.Zero, TimeProvider.System).ShouldBeEmpty();
+
+        ShellSession.Living(earlier, ShellSession.Seams.System.Look).ShouldBeEmpty();
+        shell.SessionPids().Count.ShouldBe(2);
+    }
+
+    /// <summary>E-6: it changes between two looks, as the first signal is on its way.</summary>
+    [Fact]
+    public async Task A_shells_number_is_looked_at_before_each_signal()
+    {
+        ShellReader shell = StartBash();
+        shell.Type($"tail -f {Text("tail is up")} &\r");
+        await shell.Until("tail is up");
+        List<int> sent = [];
+        ShellSession.Seams system = ShellSession.Seams.System;
+        ShellSession.Seams seams = new(
+            pid => system.Look(pid) is ProcessFacts now ? now with { StartTicks = now.StartTicks + (pid == shell.Pid && sent.Count > 0 ? 1UL : 0) } : null,
+            (process, _, signal) =>
+            {
+                sent.Add(signal);
+                return 0;
+            });
+
+        ShellSession.End(shell.Process.Leader, TimeSpan.Zero, TimeProvider.System, seams).ShouldBeEmpty();
+
+        sent.Count.ShouldBe(1);
     }
 
     /// <summary>The shell's number stays its own until its session is empty: ended, but not let go, while a job runs on.</summary>
@@ -388,15 +434,66 @@ public sealed partial class ShellHostTests : IDisposable
         int job = shell.SessionPids().Single();
         using ProcessExitHandle watched = ProcessExit.Watch(job).ShouldNotBeNull();
 
-        shell.Dispose();
-        File.Exists($"/proc/{shell.Pid}/stat").ShouldBeTrue();
-        Keep(new ShellReader(host.Start(StartOf(StandIn("exit")))));
-        File.Exists($"/proc/{shell.Pid}/stat").ShouldBeTrue();
+        try
+        {
+            shell.Dispose();
+            File.Exists($"/proc/{shell.Pid}/stat").ShouldBeTrue();
+            Keep(new ShellReader(host.Start(StartOf(StandIn("exit")))));
+            File.Exists($"/proc/{shell.Pid}/stat").ShouldBeTrue();
+            (shell.Process.ReadExit()?.Kind, shell.Process.ReadPrograms().Single()).ShouldBe((ShellEndKind.Exited, "tail"), "it can still be asked");
+        }
+        finally
+        {
+            // The hang-up passes it by, and a shell that was disposed is ended by nobody else.
+            watched.Kill();
+        }
 
-        watched.Kill();
         await watched.EndedAsync(Guard);
+        shell.Process.ReadPrograms().ShouldBeEmpty();
         Keep(new ShellReader(host.Start(StartOf(StandIn("exit")))));
         File.Exists($"/proc/{shell.Pid}/stat").ShouldBeFalse();
+        (shell.Process.ReadExit(), shell.Process.ReadPrograms().Count, (await shell.Process.EndAsync(TimeSpan.Zero)).Count).ShouldBe((new ShellExit(ShellEndKind.Unknown, null), 0, 0));
+    }
+
+    /// <summary>What a tab left can be ended after its terminal was closed (E-1).</summary>
+    [Fact]
+    public async Task What_a_closed_terminal_left_can_still_be_ended()
+    {
+        ShellReader shell = StartBash();
+        shell.Type($"(trap '' HUP; exec tail -f {Text("tail is up")}) &\r");
+        await shell.Until("tail is up");
+        shell.Type("disown -a; exit\r");
+        await shell.Ended;
+        using ProcessExitHandle watched = ProcessExit.Watch(shell.SessionPids().Single()).ShouldNotBeNull();
+        try
+        {
+            shell.Dispose();
+
+            (await shell.Process.EndAsync(TimeSpan.Zero)).ShouldBeEmpty();
+
+            await watched.EndedAsync(Guard);
+        }
+        finally
+        {
+            watched.Kill();
+        }
+    }
+
+    /// <summary>(d) of AC-15 at the system: what was typed and nobody has read yet.</summary>
+    [Fact]
+    public async Task Input_that_waits_to_be_read_is_seen()
+    {
+        ShellReader shell = Start(StandIn("mkfifo gate end; stty raw -echo; echo ready; read line < gate; head -c 1 > /dev/null; echo taken; read line < end"));
+        await shell.Until("ready");
+        shell.Process.ReadPrompt().HasUnreadInput.ShouldBeFalse();
+
+        shell.Type("x");
+        shell.Process.ReadPrompt().HasUnreadInput.ShouldBeTrue();
+
+        // Done once the stand-in has opened it to read.
+        await Task.Run(() => File.WriteAllText(_folder.File("gate"), "\n"), TestContext.Current.CancellationToken).WaitAsync(Guard, TestContext.Current.CancellationToken);
+        await shell.Until("taken");
+        shell.Process.ReadPrompt().HasUnreadInput.ShouldBeFalse();
     }
 
     [Fact]
@@ -405,10 +502,21 @@ public sealed partial class ShellHostTests : IDisposable
         ShellReader shell = Start(StandIn("trap 'stty size' WINCH; echo ready; while read line; do echo \"got $line\"; done"));
         await shell.Until("ready");
 
-        shell.Type("h\u00e9llo\u007fo\r");
-        await shell.Until("got h\u00e9llo");
+        // The delete takes the character before it, which is two bytes.
+        shell.Type("h\u00e9\u007fello\r");
+        await shell.Until("got hello");
         shell.Process.Resize(new ShellSize(101, 41));
         await shell.Until("41 101");
+    }
+
+    /// <summary>A clock that stands, and goes on by what the test says.</summary>
+    private sealed class TestClock : TimeProvider
+    {
+        public Func<TimeSpan> Now { get; set; } = () => TimeSpan.Zero;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Now().Ticks;
     }
 
     private string Block(string[] more) => string.Concat(((string[])["HOME=" + _folder.Path, "PATH=/usr/bin:/bin", .. more]).Select(pair => pair + "\0"));

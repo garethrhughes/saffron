@@ -31,7 +31,7 @@ public static class ShellDialogs
         ArgumentNullException.ThrowIfNull(asks);
         return Asked(
             ShellSentences.RunAgainTitle(shell),
-            string.Join(' ', [.. ShellSentences.Reasons(asks.Reasons), ShellSentences.RunAgainText]),
+            string.Join(' ', [.. ShellSentences.Reasons(asks.Reasons, asks.Drawn), ShellSentences.RunAgainText]),
             [new DialogButton(Cancel, DialogButtonKind.Ghost), new DialogButton(ShellSentences.RunAgainPut, DialogButtonKind.Raised)],
             DialogText.Of(asks.Drawn));
     }

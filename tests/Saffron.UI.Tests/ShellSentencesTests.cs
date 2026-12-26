@@ -65,9 +65,10 @@ public sealed class ShellSentencesTests
     [Fact]
     public void Each_reason_to_show_a_command_first_is_said()
     {
-        ShellSentences.Reasons(RunAgainReasons.None).ShouldBeEmpty();
-        ShellSentences.Reasons(RunAgainReasons.SeveralLines | RunAgainReasons.HistoryExpansion).ShouldBe(["It has several lines.", "Your shell may replace ! with a command from its history."]);
+        ShellSentences.Reasons(RunAgainReasons.None, "ls").ShouldBeEmpty();
+        ShellSentences.Reasons(RunAgainReasons.SeveralLines | RunAgainReasons.HistoryExpansion, "echo hi!\nls").ShouldBe(["It has several lines.", "Your shell may replace ! with a command from its history."]);
+        ShellSentences.Reasons(RunAgainReasons.HistoryExpansion, "^a^b").ShouldBe([ShellSentences.CaretHistory]);
         RunAgainReasons all = Enum.GetValues<RunAgainReasons>().Aggregate((one, other) => one | other);
-        ShellSentences.Reasons(all).Count.ShouldBe(Enum.GetValues<RunAgainReasons>().Length - 1);
+        ShellSentences.Reasons(all, "ls").Count.ShouldBe(Enum.GetValues<RunAgainReasons>().Length - 1);
     }
 }

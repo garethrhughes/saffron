@@ -55,6 +55,9 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
     /// <summary>What the next <see cref="CloseAsync"/> that ends a shell couldn't end, once.</summary>
     public ShellPrograms NextStillRunning { get; set; } = ShellPrograms.None;
 
+    /// <summary>While set, a close waits for it, as when a shell's end takes long.</summary>
+    public Task? CloseTakes { get; set; }
+
     public ShellColours? Colours { get; private set; }
 
     public IReadOnlyList<ShellAct> Acts => Copy(_acts);
@@ -234,25 +237,35 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         return new ShellOpened(id);
     }
 
-    public Task<ShellCloseResult> CloseAsync(ShellId shell, bool endPrograms, CancellationToken cancellationToken)
+    public async Task<ShellCloseResult> CloseAsync(ShellId shell, bool endPrograms, CancellationToken cancellationToken)
+    {
+        if (CloseTakes is { } takes)
+        {
+            await takes.ConfigureAwait(false);
+        }
+
+        return Close(shell, endPrograms);
+    }
+
+    private ShellCloseResult Close(ShellId shell, bool endPrograms)
     {
         lock (_gate)
         {
             if (!_shells.TryGetValue(shell, out Shell? held))
             {
-                return Task.FromResult<ShellCloseResult>(new ShellClosed(ShellPrograms.None));
+                return new ShellClosed(ShellPrograms.None);
             }
 
             if (!endPrograms && held.Tab.IsRunning && held.Programs.Count > 0)
             {
-                return Task.FromResult<ShellCloseResult>(new ShellCloseAsks(Named(held.Programs)));
+                return new ShellCloseAsks(Named(held.Programs));
             }
 
             Remove(held);
             Of(held.Thread).Publish();
             ShellPrograms left = NextStillRunning;
             NextStillRunning = ShellPrograms.None;
-            return Task.FromResult<ShellCloseResult>(new ShellClosed(left));
+            return new ShellClosed(left);
         }
     }
 

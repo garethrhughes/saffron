@@ -18,7 +18,7 @@ public sealed class PromptTests
     private static readonly string[] Hostile =
     [
         T, T + "\n", "echo a\n" + T + "\n", T + "\r", "echo a\u001b[201~\n" + T + "\n", "echo a\u009b201~\n" + T + "\r", T + "\u000f", "x\u0003" + T + "\r", T + "\u0018\u0005", "\u0016\r" + T + "\r",
-        T + "\u001b\r", "echo \u202egnp.exe\u202c; " + T, T + "; echo hi\b\b\b\b\b\b\b\b\b", "\u001b[200~" + T + "\n", T + "\ufe0f", T + "\u3164", T + "\u00a0x", T + "; e\u0441ho", "echo a\t" + T + "\t\t",
+        T + "\u001b\r", "echo \u202egnp.exe\u202c; " + T, T + "; echo hi\b\b\b\b\b\b\b\b\b", "\u001b[200~" + T + "\n", T + "\ufe0f", T + "\u3164", T + "\u00a0x", T + "; e\u0441ho", "echo a\t" + T + "\t\t", "^echo^" + T,
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -182,23 +182,75 @@ public sealed class PromptTests
     }
 
     /// <summary>
-    /// A known limit: <c>read -e</c> is bash's own line editor in the shell's own process, with marks, so nothing the system or the terminal says tells it from the prompt. The text then stands in that
-    /// question, where the user sees it: no Return is sent there either.
+    /// E-9: the shell's own line editor, in its own process and with marks, but asking for something else than a command. Only what it says there tells it from the prompt.
     /// </summary>
-    [Fact]
-    public async Task A_question_with_the_shells_own_line_editor_gets_the_text_and_no_return()
+    [Theory]
+    [InlineData("bash", "echo \\", "\n>")]
+    [InlineData("bash", "echo \"open", "\n>")]
+    [InlineData("bash", "cat <<EOF", "\n>")]
+    [InlineData("bash", "for one in 1 2; do", "\n>")]
+    [InlineData("bash", "read -e -i given line", "\ngiven")]
+    [InlineData("bash", "read -e -p 'ASKS> ' line", "\nASKS>")]
+    [InlineData("fish", "read", "\nread>")]
+    [InlineData("fish", "read -P 'ASKS> ' line", "\nASKS>")]
+    [InlineData("fish", "echo \"open", null)]
+    [InlineData("fish", "echo \\", null)]
+    public async Task Another_question_of_the_shells_own_line_editor_is_not_its_prompt(string which, string command, string? asks)
     {
-        await using RealShell shell = new("bash");
+        await using RealShell shell = new(which);
         await shell.Place(null, Token);
-        shell.Enter("read -e -p 'ASKS> ' line; echo answered");
-        await shell.Until("\nASKS>", Token);
+        shell.Enter(command);
+        if (asks is not null)
+        {
+            await shell.Until(asks, Token);
+        }
+        else
+        {
+            // fish says nothing: it goes on with the line on the next row.
+            await shell.Until(frame => frame.Cursor is { Row: 1 }, Token);
+        }
+
+        (await shell.Terminal.PlaceAsync(new ShellPlacing(T, RealShell.Id(shell.Folder), null), Token)).Outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>Its own prompt, also one of two rows, is known again after each command.</summary>
+    [Theory]
+    [InlineData("bash", null)]
+    [InlineData("bash", "a row above\\n$ ")]
+    [InlineData("fish", null)]
+    [InlineData("fish", "'a row above\\n$ '")]
+    public async Task Its_own_prompt_is_known_again(string which, string? prompt)
+    {
+        await using RealShell shell = new(which, prompt: prompt);
+        await shell.Place(null, Token);
+
+        for (int round = 0; round < 3; round++)
+        {
+            shell.Enter($"echo ro''und {round}");
+            await shell.Until($"round {round}", Token);
+            (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        }
 
         (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
-        shell.Terminal.SendText(Mark);
-        ShellFrame frame = await shell.Until("ASKS> " + T + Mark, Token);
+    }
 
-        TerminalHarness.Text(frame).ShouldNotContain("\nanswered");
-        shell.HasRun.ShouldBeFalse();
+    /// <summary>A prompt that says something new, on any of its rows, is another; and one that could be bash's own question after a line that isn't whole is never known again.</summary>
+    [Theory]
+    [InlineData("bash", "$? $ ", "\n1 $")]
+    [InlineData("bash", "$?\\n$ ", "\n1\n$")]
+    [InlineData("bash", "> ", "said\n>")]
+    [InlineData("fish", "$status' $ '", "\n1 $")]
+    [InlineData("fish", "$status'\\n$ '", "\n1\n$")]
+    [InlineData("fish", "'> '", "said\n>")]
+    public async Task A_prompt_that_changed_or_could_be_another_is_not_known_again(string which, string prompt, string later)
+    {
+        await using RealShell shell = new(which, prompt: prompt);
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed, "a new shell, opened for the command");
+
+        shell.Enter("echo sa''id; false");
+        await shell.Until(later, Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
     [Theory]

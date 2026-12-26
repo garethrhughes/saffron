@@ -53,7 +53,7 @@ public static class ShellText
         reasons |= cleaned != command ? RunAgainReasons.Cleaned : 0;
         reasons |= cleaned.Contains('\n', StringComparison.Ordinal) ? RunAgainReasons.SeveralLines : 0;
         reasons |= cleaned.Any(character => character is (< ' ' or > '~') and not '\n') ? RunAgainReasons.NotAscii : 0;
-        reasons |= cleaned.Contains('!', StringComparison.Ordinal) && shell != ShellKind.Fish ? RunAgainReasons.HistoryExpansion : 0;
+        reasons |= shell != ShellKind.Fish && NamesHistory(cleaned) ? RunAgainReasons.HistoryExpansion : 0;
         reasons |= cleaned.Length > roomInRow ? RunAgainReasons.LongerThanRow : 0;
         return reasons;
     }
@@ -88,6 +88,9 @@ public static class ShellText
 
         return shown.Length == 0 ? HiddenCharacters.Replacement.ToString() : shown[..length];
     }
+
+    /// <summary><c>!</c> anywhere, and <c>^old^new</c>: a line that starts with <c>^</c> is the last command with one word changed.</summary>
+    private static bool NamesHistory(string cleaned) => cleaned.Contains('!', StringComparison.Ordinal) || cleaned.StartsWith('^') || cleaned.Contains("\n^", StringComparison.Ordinal);
 
     private static string WithLineFeeds(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 

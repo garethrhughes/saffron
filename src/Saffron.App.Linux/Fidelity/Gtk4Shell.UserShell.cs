@@ -391,7 +391,7 @@ public sealed partial class Gtk4Shell
             string[] lines = [.. next.Rows.Select(TextOf)];
             lines[row] += _typed.Length == 0 ? " " : string.Empty;
             string text = string.Join('\n', lines);
-            Shells.Speak(shell, new ShellSpoken(text, lines.Take(row + 1).Sum(one => one.Length + 1) - 1, string.Empty, false));
+            Shells.Speak(shell, new ShellSpoken(text, lines.Take(row + 1).Sum(one => one.Length + 1) - 1));
         }
 
         private static string TextOf(ShellRow row)

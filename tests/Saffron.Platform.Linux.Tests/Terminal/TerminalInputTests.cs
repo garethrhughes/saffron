@@ -69,7 +69,7 @@ public sealed class TerminalInputTests
 
     // ---- AC-12 ----
 
-    private static ShellSpoken Screen(string text, int? caret = null) => new(text, caret ?? text.Length, string.Empty, false);
+    private static ShellSpoken Screen(string text, int? caret = null) => new(text, caret ?? text.Length);
 
     private readonly SpokenText _text = new();
 

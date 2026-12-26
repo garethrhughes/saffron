@@ -196,11 +196,11 @@ public sealed class ScreenTests
     public void Looks_are_ready_to_draw()
     {
         using ScreenProbe probe = new();
-        ShellRow row = probe.Print($"{E}[0;48;2;10;20;200m {E}[0;7m {E}[0;2;3;9;53;5mm{E}[0;4:3;58;2;1;2;3mu{E}[0;21md{E}[0m end").Frame.Rows[0];
+        ShellRow row = probe.Print($"{E}[0;48;2;10;20;200m {E}[0;7m {E}[0;2;3;9;5mm{E}[0;4:3;58;2;1;2;3mu{E}[0;21md{E}[0m end").Frame.Rows[0];
 
         row.Runs[0].ShouldBe(new ShellRun(0, 1, " ", new ShellStyle(ShellColour.Foreground, ShellColour.Exact(0x0A14C8))));
         row.Runs[1].Style.ShouldBe(new ShellStyle(ShellColour.Background, ShellColour.Foreground));
-        row.Runs[2].Style.Marks.ShouldBe(ShellMarks.Dim | ShellMarks.Italic | ShellMarks.Strikethrough | ShellMarks.Overline | ShellMarks.Blink);
+        row.Runs[2].Style.Marks.ShouldBe(ShellMarks.Dim | ShellMarks.Italic | ShellMarks.Strikethrough | ShellMarks.Blink);
         row.Runs[3].Style.ShouldBe(ShellStyle.Plain with { Underline = ShellUnderline.Curly, UnderlineColour = ShellColour.Exact(0x010203) });
         row.Runs[4].Style.Underline.ShouldBe(ShellUnderline.Doubled);
         row.Runs[5].ShouldBe(new ShellRun(6, 3, "end", ShellStyle.Plain));

@@ -63,7 +63,7 @@ internal sealed class SpokenText
             }
         }
 
-        return new ShellSpoken(text.ToString(), caret, string.Empty, false);
+        return new ShellSpoken(text.ToString(), caret);
     }
 
     /// <summary>

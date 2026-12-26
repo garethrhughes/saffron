@@ -60,6 +60,7 @@ public sealed class FakeShellHost : IShellHost
 public sealed class FakeShellProcess(ShellStart start, ShellKind kind) : IShellProcess
 {
     private readonly TaskCompletionSource _ending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly System.Collections.Concurrent.ConcurrentQueue<TimeSpan> _graces = new();
 
     public ShellStart Start { get; } = start;
 
@@ -72,6 +73,12 @@ public sealed class FakeShellProcess(ShellStart start, ShellKind kind) : IShellP
     public IReadOnlyList<string> CantEnd { get; set; } = [];
 
     public bool EndThrows { get; set; }
+
+    /// <summary>The time it was given at each end that was asked for.</summary>
+    public IReadOnlyList<TimeSpan> Graces => [.. _graces];
+
+    /// <summary>How the shell itself ended; null while it runs.</summary>
+    public ShellExit? Exit { get; set; }
 
     /// <summary>What its end waits for; without it, nothing.</summary>
     public Task MayEnd { get; set; } = Task.CompletedTask;
@@ -87,10 +94,22 @@ public sealed class FakeShellProcess(ShellStart start, ShellKind kind) : IShellP
 
     public async Task<IReadOnlyList<string>> EndAsync(TimeSpan grace)
     {
+        _graces.Enqueue(grace);
         _ending.TrySetResult();
         await MayEnd;
         HasEnded = true;
-        return EndThrows ? throw new IOException("planted") : CantEnd;
+        if (EndThrows)
+        {
+            throw new IOException("planted");
+        }
+
+        if (CantEnd.Count == 0)
+        {
+            Programs = [];
+            Exit ??= new ShellExit(ShellEndKind.Signalled, 1);
+        }
+
+        return CantEnd;
     }
 
     public ShellSignals Wait(bool wantsRoom, bool watches, TimeSpan? limit) => throw new NotSupportedException();
@@ -109,7 +128,7 @@ public sealed class FakeShellProcess(ShellStart start, ShellKind kind) : IShellP
 
     public ShellPromptFacts ReadPrompt() => default;
 
-    public ShellExit? ReadExit() => null;
+    public ShellExit? ReadExit() => Exit;
 
     public void Dispose()
     {
@@ -213,7 +232,17 @@ public sealed class FakeShellTerminal(FakeShellProcess process, ShellTerminalSta
         start.Changed();
     }
 
-    public void LimitScrollback(int lines) => ScrollbackLines = lines;
+    /// <summary>Called before a new limit is taken.</summary>
+    public Action? Limiting { get; set; }
+
+    /// <summary>Its close fails, as when its own thread never comes back.</summary>
+    public bool CloseThrows { get; set; }
+
+    public void LimitScrollback(int lines)
+    {
+        Limiting?.Invoke();
+        ScrollbackLines = lines;
+    }
 
     public async IAsyncEnumerable<ShellFrame> ObserveAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -282,7 +311,7 @@ public sealed class FakeShellTerminal(FakeShellProcess process, ShellTerminalSta
     {
         IsDisposed = true;
         EndedFirst = Process.HasEnded;
-        return ValueTask.CompletedTask;
+        return CloseThrows ? ValueTask.FromException(new TimeoutException()) : ValueTask.CompletedTask;
     }
 
     private Task<ShellPasteResult> Pasted(string what)

@@ -333,6 +333,26 @@ public sealed class ShellsViewModelTests : IDisposable
         await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count == left);
     }
 
+    /// <summary>A shell's end can take ten seconds: the rest of the page goes on meanwhile, and the × asks for no second one.</summary>
+    [Fact]
+    public async Task A_close_that_takes_long_holds_nothing_else_up()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellTabItem slow = await OpenAsync(thread);
+        TaskCompletionSource ends = new();
+        Shells.CloseTakes = ends.Task;
+        Ui(() => thread.Terminal.Shells.Close(slow));
+        slow.IsClosing.ShouldBeTrue();
+
+        ShellTabItem other = await OpenAsync(thread);
+        thread.Terminal.Shells.Left.ShouldBe(other);
+        thread.Terminal.Shells.Tabs.Count.ShouldBe(2);
+
+        ends.SetResult();
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count == 1);
+        thread.Terminal.Shells.Tabs.Single().ShouldBe(other);
+    }
+
     [Fact]
     public async Task What_could_not_be_ended_is_said_after_the_close()
     {

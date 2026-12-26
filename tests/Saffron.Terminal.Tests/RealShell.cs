@@ -19,8 +19,9 @@ internal sealed class RealShell : IAsyncDisposable
     private readonly TerminalHarness _harness;
 
     /// <param name="shell">Which.</param>
+    /// <param name="prompt">Its prompt, as the shell's own language has it between single quotes (bash) or as arguments (fish); <see cref="Prompt"/> without one.</param>
     /// <param name="waits">The prompt is drawn only once <see cref="Gate"/> was written to: a program the prompt runs reads it.</param>
-    public RealShell(string shell, bool waits = false)
+    public RealShell(string shell, bool waits = false, string? prompt = null)
     {
         string before = string.Empty;
         if (waits)
@@ -30,8 +31,8 @@ internal sealed class RealShell : IAsyncDisposable
         }
 
         ShellEnvironment environment = ShellEnvironment.From(Encoding.UTF8.GetBytes(
-            $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={before}{Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
-        string[] arguments = shell == "fish" ? ["--no-config", "-C", $"function fish_prompt; {before}echo -n '{Prompt}'; end"] : ["--norc", "--noprofile"];
+            $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={before}{prompt ?? Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
+        string[] arguments = shell == "fish" ? ["--no-config", "-C", $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end"] : ["--norc", "--noprofile"];
         ShellStartResult started = new LinuxShellHost(environment, TimeProvider.System).Start(new ShellStart("/usr/bin/" + shell, Folder, Id(Folder), new ShellSize(80, 24)), arguments);
         _process = started.Process ?? throw new InvalidOperationException($"No shell: {started.Refusal}");
         _harness = new TerminalHarness(_process);
@@ -58,6 +59,8 @@ internal sealed class RealShell : IAsyncDisposable
     }
 
     public Task<ShellFrame> Until(string text, CancellationToken token) => _harness.ScreenUntil(text, token);
+
+    public Task<ShellFrame> Until(Predicate<ShellFrame> isMet, CancellationToken token) => _harness.FrameUntil(isMet, token);
 
     /// <summary>Types it, and the Return.</summary>
     public void Enter(string line)

@@ -3,6 +3,9 @@ using Saffron.Platform.Linux.Processes;
 
 namespace Saffron.Platform.Linux.Shells;
 
+/// <summary>A shell by its number and its start: a number alone comes to mean another process once the system gives it out again.</summary>
+internal readonly record struct ShellLeader(int Pid, ulong StartTicks);
+
 /// <summary>
 /// Ends what runs in a shell's session (feature 0045, AC-5 and AC-5b). A process is found by its session, held by a handle that can't come to mean another, and looked at again through the handle's
 /// lifetime before each signal: the same start time, and still in this session. The session's number is the shell's, which isn't let go meanwhile.
@@ -23,12 +26,21 @@ internal static class ShellSession
         public static Seams System { get; } = new(new ProcFsProcessInspector().Read, (_, handle, signal) => ShellNative.Signal(handle, signal));
     }
 
+    /// <summary>
+    /// What lives in the shell's session; nothing when the shell's number is another process's. The system gives a number out again only once nobody is in its session, so nothing of the shell's is left then.
+    /// </summary>
+    public static List<ProcessFacts> Living(ShellLeader shell, Func<int, ProcessFacts?> look) =>
+        IsAnother(shell, look) ? [] : ProcFsProcessInspector.LivingInSession(shell.Pid);
+
+    private static bool IsAnother(ShellLeader shell, Func<int, ProcessFacts?> look) => look(shell.Pid) is ProcessFacts now && now.StartTicks != shell.StartTicks;
+
     /// <summary>Returns what still runs.</summary>
-    public static IReadOnlyList<ProcessFacts> End(int session, TimeSpan grace, TimeProvider time, Seams? seams = null)
+    public static IReadOnlyList<ProcessFacts> End(ShellLeader session, TimeSpan grace, TimeProvider time, Seams? seams = null)
     {
-        using Handles handles = new(session, seams ?? Seams.System);
+        Seams used = seams ?? Seams.System;
+        using Handles handles = new(session, used);
         long begun = time.GetTimestamp();
-        while (ProcFsProcessInspector.LivingInSession(session) is { Count: > 0 } living)
+        while (Living(session, used.Look) is { Count: > 0 } living)
         {
             // Each once. The second signal is for a stopped one, which would never see the first.
             foreach (ProcessFacts process in living.Where(handles.Hold))
@@ -40,7 +52,7 @@ internal static class ShellSession
             TimeSpan left = grace - time.GetElapsedTime(begun);
             if (left <= TimeSpan.Zero)
             {
-                return Kill(session, handles, time);
+                return Kill(session, used, handles, time);
             }
 
             handles.WaitForAnEnd(left);
@@ -49,12 +61,12 @@ internal static class ShellSession
         return [];
     }
 
-    private static List<ProcessFacts> Kill(int session, Handles handles, TimeProvider time)
+    private static List<ProcessFacts> Kill(ShellLeader session, Seams seams, Handles handles, TimeProvider time)
     {
         long begun = time.GetTimestamp();
         while (true)
         {
-            List<ProcessFacts> living = ProcFsProcessInspector.LivingInSession(session);
+            List<ProcessFacts> living = Living(session, seams.Look);
             bool isAnyKilled = false;
             foreach (ProcessFacts process in living)
             {
@@ -71,7 +83,7 @@ internal static class ShellSession
         }
     }
 
-    private sealed class Handles(int session, Seams seams) : IDisposable
+    private sealed class Handles(ShellLeader session, Seams seams) : IDisposable
     {
         private readonly Dictionary<(int Pid, ulong Start), int> _held = [];
 
@@ -99,7 +111,7 @@ internal static class ShellSession
         public bool Signal(ProcessFacts process, int signal) =>
             _held.TryGetValue((process.Pid, process.StartTicks), out int handle)
             && seams.Look(process.Pid) is ProcessFacts now
-            && now.StartTicks == process.StartTicks && now.SessionId == session
+            && now.StartTicks == process.StartTicks && now.SessionId == session.Pid && !IsAnother(session, seams.Look)
             && seams.Send(process, handle, signal) == 0;
 
         public void WaitForAnEnd(TimeSpan limit)

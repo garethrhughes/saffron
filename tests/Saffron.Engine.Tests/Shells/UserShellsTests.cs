@@ -254,6 +254,7 @@ public sealed class UserShellsTests : IDisposable
 
         (await _world.CloseAsync(shell, endPrograms: true)).ShouldBeOfType<ShellClosed>().StillRunning.Any.ShouldBeFalse();
         _world.Terminals.Made[0].EndedFirst.ShouldBeTrue();
+        _world.Host.Started[0].Graces.ShouldBe([UserShells.Grace]);
         ShellTabs left = await _world.TabsAsync(ShellWorld.One);
         left.Shells.ShouldBeEmpty();
         left.EverOpened.ShouldBeTrue();
@@ -381,6 +382,124 @@ public sealed class UserShellsTests : IDisposable
         await Should.ThrowAsync<OperationCanceledException>(_world.Shells.OpenAsync(new ShellOpenRequest(ShellWorld.One, ShellWorld.Size), cancelled.Token));
         _world.Host.Started.ShouldHaveSingleItem().HasEnded.ShouldBeTrue();
         (await _world.TabsAsync(ShellWorld.One)).Shells.ShouldBeEmpty();
+    }
+
+    /// <summary>E-1: a tab that closed doesn't take with it what is known to run on. The thread's end tries again, and says what stays.</summary>
+    [Theory]
+    [InlineData("a program that stays")]
+    [InlineData("an end that failed")]
+    [InlineData("the shell itself")]
+    public async Task What_a_closed_tab_left_is_ended_again_with_the_thread(string which)
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        FakeShellProcess process = _world.Host.Started[0];
+        process.CantEnd = process.Programs = which == "a program that stays" ? ["sudo"] : which == "the shell itself" ? ["bash"] : [];
+        process.EndThrows = which == "an end that failed";
+        (await _world.CloseAsync(shell, endPrograms: true)).ShouldBeOfType<ShellClosed>().StillRunning.Any.ShouldBeTrue();
+
+        (await _world.Shells.EndThreadAsync(ShellWorld.One)).Any.ShouldBeTrue();
+        _world.Shells.AllowAgain(ShellWorld.One);
+        (process.CantEnd, process.EndThrows) = ([], false);
+        (await _world.Shells.EndThreadAsync(ShellWorld.One)).Any.ShouldBeFalse();
+        int ends = process.Graces.Count;
+        await _world.Shells.EndThreadAsync(ShellWorld.One);
+
+        (ends, process.Graces.Count).ShouldBe((3, 3), "once nothing is left it is forgotten");
+    }
+
+    /// <summary>E-1, for the removal nobody pressed for: it only looks, and ends nothing.</summary>
+    [Fact]
+    public async Task A_removal_nobody_pressed_for_waits_for_what_a_closed_tab_left()
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        FakeShellProcess process = _world.Host.Started[0];
+        process.CantEnd = process.Programs = ["sudo"];
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+        await _world.CloseAsync(shell, endPrograms: true);
+
+        _world.Shells.HoldForRemoval(ShellWorld.One).ShouldBeNull();
+        (await _world.TryOpenAsync(ShellWorld.One)).ShouldBeOfType<ShellOpened>("a refused hold holds nothing");
+        await _world.CloseAsync(new ShellId(2), endPrograms: true);
+        process.Programs = [];
+        process.Exit = null;
+        _world.Shells.HoldForRemoval(ShellWorld.One).ShouldBeNull("the shell itself runs on");
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+
+        _world.Shells.HoldForRemoval(ShellWorld.One).ShouldNotBeNull().Dispose();
+        process.Graces.Count.ShouldBe(1);
+    }
+
+    /// <summary>The review's 5: an end that throws doesn't leave the terminal, its thread and its descriptors.</summary>
+    [Fact]
+    public async Task Its_terminal_is_closed_whatever_became_of_its_session()
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        _world.Host.Started[0].EndThrows = true;
+
+        ShellPrograms left = (await _world.CloseAsync(shell)).ShouldBeOfType<ShellClosed>().StillRunning;
+
+        (left.Any, _world.Terminals.Made[0].IsDisposed).ShouldBe((true, true));
+    }
+
+    /// <summary>E-4: a terminal that can't be closed counts as something that still runs.</summary>
+    [Fact]
+    public async Task A_terminal_that_does_not_close_is_told()
+    {
+        ShellId shell = await _world.OpenAsync(ShellWorld.One);
+        _world.Terminals.Made[0].CloseThrows = true;
+
+        (await _world.CloseAsync(shell)).ShouldBeOfType<ShellClosed>().StillRunning.Any.ShouldBeTrue();
+
+        (await _world.TabsAsync(ShellWorld.One)).Shells.ShouldBeEmpty();
+        (await _world.Shells.EndThreadAsync(ShellWorld.One)).Any.ShouldBeFalse("its session is empty");
+    }
+
+    /// <summary>The review's 4: a removal that waited for a shell that was starting is told when none came of it, and only when no other is there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_start_that_comes_to_nothing_is_the_last_shells_end_too(bool isAnotherOpen)
+    {
+        if (isAnotherOpen)
+        {
+            await _world.OpenAsync(ShellWorld.One);
+        }
+
+        _world.Host.Refuses = ShellRefusal.StartFailed;
+        _world.Host.Starting = () => _world.Shells.HoldForRemoval(ShellWorld.One).ShouldBeNull();
+
+        await _world.RefusedAsync(ShellWorld.One);
+
+        _world.Closed.ShouldBe(isAnotherOpen ? [] : [ShellWorld.One]);
+    }
+
+    /// <summary>The review's 8: two changes at the same time, of which the one that knew fewer shells is done last.</summary>
+    [Fact]
+    public async Task The_scrollbacks_shares_are_those_of_the_shells_there_are()
+    {
+        ShellId first = await _world.OpenAsync(ShellWorld.One);
+        ShellId second = await _world.OpenAsync(ShellWorld.One);
+        _world.Shells.Resize(first, new ShellSize(ShellLimits.MostColumns, 24));
+        _world.Shells.Resize(second, new ShellSize(ShellLimits.MostColumns, 24));
+        FakeShellTerminal terminal = _world.Terminals.Made[0];
+        Task<ShellId>? opening = null;
+        terminal.Limiting = () =>
+        {
+            terminal.Limiting = null;
+
+            // The one that closes has read that one shell is left, and before it says so two more open.
+            opening = Task.Run(async () =>
+            {
+                await _world.OpenAsync(ShellWorld.Two);
+                return await _world.OpenAsync(ShellWorld.Two);
+            });
+            opening.Wait(Stop);
+        };
+
+        await _world.CloseAsync(second);
+
+        await opening.ShouldNotBeNull();
+        terminal.ScrollbackLines.ShouldBe(UserShells.LinesFor(3, ShellLimits.MostColumns));
     }
 
     [Fact]

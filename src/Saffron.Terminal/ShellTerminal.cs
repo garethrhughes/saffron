@@ -29,6 +29,9 @@ internal sealed class ShellTerminal : IShellTerminal
 
     private static readonly TimeSpan LookAgainHungUp = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>How long a close waits for this shell's own thread, which one endless loop in the engine would hold for ever.</summary>
+    internal static readonly TimeSpan LongestClose = TimeSpan.FromSeconds(10);
+
     private readonly IShellProcess _process;
     private readonly TimeProvider _time;
     private readonly Action _changed;
@@ -48,6 +51,12 @@ internal sealed class ShellTerminal : IShellTerminal
     private long _lastFrameOf = -1;
     private long? _drawingSince;
     private PasteQuestion? _question;
+
+    /// <summary>Something was typed, pasted or put on the prompt, now or before.</summary>
+    private bool _isUsed;
+
+    /// <summary>What the shell's prompt said before anything was given to it; null when it wasn't at its prompt then. Never logged, and it leaves this thread by no way.</summary>
+    private string? _firstPrompt;
 
     /// <summary>The group that had the terminal as bracketed paste was turned on; 0 when it is off or nobody had it.</summary>
     private int _marksAreOf;
@@ -179,7 +188,7 @@ internal sealed class ShellTerminal : IShellTerminal
     public async IAsyncEnumerable<ShellFrame> ObserveAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         long seen = -1;
-        while (await NextFrameAsync(seen, isSpoken: false, null, cancellationToken).ConfigureAwait(false) is { } next)
+        while (await NextFrameAsync(seen, isSpoken: false, cancellationToken).ConfigureAwait(false) is { } next)
         {
             seen = next.Of;
             yield return next.Frame!;
@@ -189,16 +198,15 @@ internal sealed class ShellTerminal : IShellTerminal
     public async IAsyncEnumerable<ShellSpoken> ObserveSpokenAsync([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         long seen = -1;
-        SpokenPlace? place = null;
-        while (await NextFrameAsync(seen, isSpoken: true, place, cancellationToken).ConfigureAwait(false) is { } next)
+        while (await NextFrameAsync(seen, isSpoken: true, cancellationToken).ConfigureAwait(false) is { } next)
         {
             seen = next.Of;
-            place = next.Place;
             yield return next.Spoken!;
             await Task.Delay(ShellSpoken.LeastInterval, _time, cancellationToken).ConfigureAwait(false);
         }
     }
 
+    /// <exception cref="TimeoutException">Its thread didn't come back in <see cref="LongestClose"/>. It lets everything go if it ever does; closing again waits for it again.</exception>
     public async ValueTask DisposeAsync()
     {
         lock (_gate)
@@ -207,12 +215,12 @@ internal sealed class ShellTerminal : IShellTerminal
         }
 
         _process.Wake();
-        await _running.ConfigureAwait(false);
+        await _running.WaitAsync(LongestClose, _time).ConfigureAwait(false);
     }
 
-    private async Task<Shown?> NextFrameAsync(long seen, bool isSpoken, SpokenPlace? place, CancellationToken cancellationToken)
+    private async Task<Shown?> NextFrameAsync(long seen, bool isSpoken, CancellationToken cancellationToken)
     {
-        FrameAsk ask = new(seen, isSpoken, place);
+        FrameAsk ask = new(seen, isSpoken);
         using CancellationTokenRegistration stop = cancellationToken.Register(() => ask.Answer.TrySetCanceled(cancellationToken));
         return !Do(() => _asks.Add(ask)) ? null : await ask.Answer.Task.ConfigureAwait(false);
     }
@@ -246,14 +254,21 @@ internal sealed class ShellTerminal : IShellTerminal
         TaskCompletionSource<T> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool isAsked = Do(() =>
         {
-            if (!cancellationToken.IsCancellationRequested)
-            {
-                T value = _hasFailed ? ifOver : read();
-                answer.TrySetResult(value);
-            }
-            else
+            if (cancellationToken.IsCancellationRequested)
             {
                 answer.TrySetCanceled(cancellationToken);
+                return;
+            }
+
+            T value = ifOver;
+            try
+            {
+                value = _hasFailed ? ifOver : read();
+            }
+            finally
+            {
+                // Also when that broke, which then ends the shell.
+                answer.TrySetResult(value);
             }
         });
         if (!isAsked)
@@ -420,7 +435,8 @@ internal sealed class ShellTerminal : IShellTerminal
             : _isHungUp ? LookAgainHungUp
             : null;
 
-        if (_drawingSince is long since && _asks.Count > 0)
+        // Only for someone who waits for what is drawn already. Whoever has seen all there is waits for the next change, however long the program says that it draws.
+        if (_drawingSince is long since && _asks.Exists(ask => ask.Seen != _screen.Changes))
         {
             TimeSpan left = LongestDrawing - _time.GetElapsedTime(since);
             limit = left < (limit ?? TimeSpan.MaxValue) ? TimeSpan.FromTicks(Math.Max(left.Ticks, 0)) : limit;
@@ -439,6 +455,7 @@ internal sealed class ShellTerminal : IShellTerminal
                 _question = null;
             }
 
+            NoteFirstPrompt();
             _prompt.Given(bytes, _screen.TakesBracketedPaste);
             _out.Give(bytes);
         }
@@ -520,24 +537,57 @@ internal sealed class ShellTerminal : IShellTerminal
         // What waits goes to no other program than this one. Only lines agreed to at the shell's own prompt go on: each command they start has the terminal for a while.
         int group = _process.ForegroundGroup;
         int? onlyFor = group > 0 && (hasMarks || !_process.ReadPrompt().ShellHasTerminal) ? group : null;
+        NoteFirstPrompt();
         _prompt.Typed();
         _out.Give(hasMarks ? PasteStart + sent + PasteEnd : sent, pasteCharacters, onlyFor);
     }
 
     private static ShellPasteRefused Refused(ShellPasteRefusal reason) => new ShellPasteRefused(reason);
 
+    /// <summary>Before the first of anything is given to the shell: what its prompt says, to know it again by (AC-15). A shell that isn't at its prompt yet is never used again.</summary>
+    private void NoteFirstPrompt()
+    {
+        if (_isUsed)
+        {
+            return;
+        }
+
+        _isUsed = true;
+        if (_process.Kind == ShellKind.Other)
+        {
+            return;
+        }
+
+        ShellPromptFacts facts = _process.ReadPrompt();
+        ReadAll();
+        if (IsAtLineEditor(facts) && !facts.IsBusy && TakesMarks)
+        {
+            _firstPrompt = _screen.ReadPrompt();
+        }
+    }
+
+    private bool IsAtLineEditor(ShellPromptFacts facts) =>
+        facts is { ShellHasTerminal: true, IsStartedProgram: true, IsLineEditor: true, HasUnreadInput: false } && !_screen.IsAlternate;
+
+    /// <summary>
+    /// The prompt is the one the shell first showed, on all its rows: bash asks for the rest of a line, and <c>read -e</c> for anything, with the same editor, in the same process and with the same
+    /// marks. A first prompt that is empty or ends in a row of only <c>&gt;</c> reads as bash's question for more, so it is never known again. Nothing was given to a new shell, so it asks nothing yet.
+    /// </summary>
+    private bool IsFirstPrompt() =>
+        !_isUsed || (_firstPrompt is string first && first[(first.LastIndexOf('\n') + 1)..].Trim() is not ("" or ">") && _screen.ReadPrompt() == first);
+
     private void Place(Placing placing)
     {
+        // Among the rest first: if this breaks, it is answered with them.
+        _placings.Add(placing);
+
         // Everything printed so far comes first: it may say that the prompt was left.
         if (IsRunning)
         {
             ReadAll();
         }
 
-        if (!TryPlace(placing))
-        {
-            _placings.Add(placing);
-        }
+        TryPlacings();
     }
 
     private void TryPlacings()
@@ -558,7 +608,7 @@ internal sealed class ShellTerminal : IShellTerminal
         _placings.Clear();
     }
 
-    /// <summary>AC-15's five conditions, together. True when it is decided: the text written, or refused.</summary>
+    /// <summary>AC-15's six conditions, together. True when it is decided: the text written, or refused.</summary>
     private bool TryPlace(Placing placing)
     {
         if (placing.IsOver)
@@ -582,25 +632,33 @@ internal sealed class ShellTerminal : IShellTerminal
         // The shell says bracketed paste before it draws its prompt. One that slept has drawn all of it, and it is all read here, so the room in the row is what the prompt leaves.
         ReadAll();
         bool isAtPrompt = _out.IsEmpty
-            && facts is { ShellHasTerminal: true, IsStartedProgram: true, IsLineEditor: true, HasUnreadInput: false }
+            && IsAtLineEditor(facts)
             && facts.Folder == placing.Asked.Folder
-            && _prompt.IsEmptyLine
-            && !_screen.IsAlternate;
+            && _prompt.IsEmptyLine;
         bool isMeasuring = placing.Asked.Text is null;
         bool takesMarks = TakesMarks;
-        if (isAtPrompt && takesMarks && !(isMeasuring && facts.IsBusy))
+        if (isAtPrompt && takesMarks && !(isMeasuring && facts.IsBusy) && IsFirstPrompt())
         {
             int room = _screen.Size.Columns - _screen.Cursor.Column;
             if (placing.Claim())
             {
-                if (placing.Asked.Text is string text)
+                ShellPlaced answer = new(ShellPlaceOutcome.NotAtPrompt, 0);
+                try
                 {
-                    _screen.ScrollToEnd();
-                    GiveMarked(text, pasteCharacters: 0);
-                    Flush();
-                }
+                    if (placing.Asked.Text is string text)
+                    {
+                        _screen.ScrollToEnd();
+                        GiveMarked(text, pasteCharacters: 0);
+                        Flush();
+                    }
 
-                placing.Set(new ShellPlaced(ShellPlaceOutcome.Passed, room));
+                    answer = new ShellPlaced(ShellPlaceOutcome.Passed, room);
+                }
+                finally
+                {
+                    // Nobody else can answer it now.
+                    placing.Set(answer);
+                }
             }
 
             return true;
@@ -648,13 +706,13 @@ internal sealed class ShellTerminal : IShellTerminal
         if (_hasFailed)
         {
             ShellFrame last = _lastFrame ?? Empty(_screen.Size);
-            return ask.Answer.TrySetResult(ask.IsSpoken ? new Shown(now, null, new ShellSpoken(string.Empty, 0, string.Empty, false), null) : new Shown(now, last with { Selection = null }, null, null));
+            return ask.Answer.TrySetResult(ask.IsSpoken ? new Shown(now, null, new ShellSpoken(string.Empty, 0)) : new Shown(now, last with { Selection = null }, null));
         }
 
         if (ask.IsSpoken)
         {
-            (ShellSpoken spoken, SpokenPlace place) = Spoken.Read(_screen, ask.Place);
-            return ask.Answer.TrySetResult(new Shown(now, null, spoken, place));
+            (string text, int caret) = _screen.ReadScreen();
+            return ask.Answer.TrySetResult(new Shown(now, null, new ShellSpoken(text, caret)));
         }
 
         if (_lastFrame is null || _lastFrameOf != now)
@@ -663,7 +721,7 @@ internal sealed class ShellTerminal : IShellTerminal
             _lastFrameOf = now;
         }
 
-        return ask.Answer.TrySetResult(new Shown(now, _lastFrame, null, null));
+        return ask.Answer.TrySetResult(new Shown(now, _lastFrame, null));
     }
 
     private static ShellFrame Empty(ShellSize size) => new(size, 0, 0, 0, size.Rows, [.. Enumerable.Repeat(ShellRow.Blank, size.Rows)], null, null);
@@ -674,9 +732,9 @@ internal sealed class ShellTerminal : IShellTerminal
     private readonly record struct Act(Action Do, Merge Merge);
 
     /// <param name="Of">The <see cref="ShellScreen.Changes"/> it shows.</param>
-    private sealed record Shown(long Of, ShellFrame? Frame, ShellSpoken? Spoken, SpokenPlace? Place);
+    private sealed record Shown(long Of, ShellFrame? Frame, ShellSpoken? Spoken);
 
-    private sealed record FrameAsk(long Seen, bool IsSpoken, SpokenPlace? Place)
+    private sealed record FrameAsk(long Seen, bool IsSpoken)
     {
         public TaskCompletionSource<Shown?> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

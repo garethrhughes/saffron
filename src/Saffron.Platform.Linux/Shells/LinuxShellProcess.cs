@@ -7,10 +7,12 @@ using Saffron.Platform.Linux.Processes;
 namespace Saffron.Platform.Linux.Shells;
 
 /// <summary>One shell on Linux: its terminal's master side, a handle on it, and its session.</summary>
+/// <param name="shell">Its number, and when it started as the system has it.</param>
 /// <param name="process">A handle on the shell, which can be waited on and never comes to mean another.</param>
 /// <param name="program">The file it was started from.</param>
-/// <param name="leaveUnreaped">Takes the shell's number when its session isn't empty yet as this is let go.</param>
-internal sealed class LinuxShellProcess(int master, int pid, int process, int waker, ShellKind kind, FolderId program, TimeProvider time, Action<int> leaveUnreaped) : IShellProcess
+/// <param name="leaveUnreaped">Takes this shell when its session isn't empty yet as it is let go, to try <see cref="TryReap"/> later.</param>
+internal sealed class LinuxShellProcess(
+    int master, ShellLeader shell, int process, int waker, ShellKind kind, FolderId program, TimeProvider time, Action<LinuxShellProcess> leaveUnreaped) : IShellProcess
 {
     private readonly Lock _gate = new();
     private bool _isHungUp;
@@ -20,7 +22,10 @@ internal sealed class LinuxShellProcess(int master, int pid, int process, int wa
     public ShellKind Kind => kind;
 
     /// <summary>For tests, which watch what they started.</summary>
-    internal int Pid => pid;
+    internal int Pid => shell.Pid;
+
+    /// <summary>For tests, as <see cref="Pid"/>.</summary>
+    internal ShellLeader Leader => shell;
 
     public int ForegroundGroup => ShellNative.ForegroundGroup(master);
 
@@ -75,28 +80,35 @@ internal sealed class LinuxShellProcess(int master, int pid, int process, int wa
     public void Resize(ShellSize size) => ShellNative.Resize(master, size.Columns, size.Rows);
 
     public ShellPromptFacts ReadPrompt() => new ShellPromptFacts(
-        ShellHasTerminal: ForegroundGroup == pid,
+        ShellHasTerminal: ForegroundGroup == shell.Pid,
         IsStartedProgram: RunsStartedProgram(),
         IsLineEditor: ShellNative.IsLineEditor(master),
         HasUnreadInput: ShellNative.HasUnreadInput(master),
         Folder: ShellNative.FolderAt(Path("cwd"))) with
     {
-        IsBusy = !ProcFsProcessInspector.IsAsleep(pid),
+        IsBusy = !ProcFsProcessInspector.IsAsleep(shell.Pid),
     };
 
-    public ShellExit? ReadExit() => ShellNative.ReadEnd(pid) switch
+    public ShellExit? ReadExit()
     {
-        null => null,
-        (null, _) => new ShellExit(ShellEndKind.Unknown, null),
-        (int code, bool isSignal) => new ShellExit(isSignal ? ShellEndKind.Signalled : ShellEndKind.Exited, code),
-    };
+        lock (_gate)
+        {
+            // Once its number was let go, only that it ended is known.
+            return _isReaped ? new ShellExit(ShellEndKind.Unknown, null) : ShellNative.ReadEnd(shell.Pid) switch
+            {
+                null => null,
+                (null, _) => new ShellExit(ShellEndKind.Unknown, null),
+                (int code, bool isSignal) => new ShellExit(isSignal ? ShellEndKind.Signalled : ShellEndKind.Exited, code),
+            };
+        }
+    }
 
     public IReadOnlyList<string> ReadPrograms()
     {
         lock (_gate)
         {
             // Without the shell, unless it has become another program. One that ended isn't in the session's living.
-            return _isReaped ? [] : [.. ProcFsProcessInspector.LivingInSession(pid).Where(found => found.Pid != pid || !RunsStartedProgram()).Select(NameOf).OfType<string>()];
+            return _isReaped ? [] : [.. ShellSession.Living(shell, ShellSession.Seams.System.Look).Where(found => found.Pid != shell.Pid || !RunsStartedProgram()).Select(NameOf).OfType<string>()];
         }
     }
 
@@ -111,7 +123,7 @@ internal sealed class LinuxShellProcess(int master, int pid, int process, int wa
         }
 
         IReadOnlyList<ProcessFacts> left = await Task.Factory
-            .StartNew(() => ShellSession.End(pid, grace, time), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
+            .StartNew(() => ShellSession.End(shell, grace, time), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
         return [.. left.Select(found => NameOf(found) ?? string.Empty)];
     }
 
@@ -129,30 +141,32 @@ internal sealed class LinuxShellProcess(int master, int pid, int process, int wa
             ShellNative.Close(master);
             ShellNative.Close(process);
             ShellNative.Close(waker);
-            _isReaped = TryReap(pid);
         }
 
-        if (!_isReaped)
+        if (!TryReap())
         {
-            leaveUnreaped(pid);
+            leaveUnreaped(this);
         }
     }
 
     /// <summary>True when the shell has ended, its session is empty and its number was let go.</summary>
-    internal static bool TryReap(int pid)
+    internal bool TryReap()
     {
-        if (ShellNative.ReadEnd(pid) is null || ProcFsProcessInspector.LivingInSession(pid).Count > 0)
+        lock (_gate)
         {
-            return false;
-        }
+            if (!_isReaped && ShellNative.ReadEnd(shell.Pid) is not null && ShellSession.Living(shell, ShellSession.Seams.System.Look).Count == 0)
+            {
+                ShellNative.Reap(shell.Pid);
+                _isReaped = true;
+            }
 
-        ShellNative.Reap(pid);
-        return true;
+            return _isReaped;
+        }
     }
 
     private bool RunsStartedProgram() => ShellNative.FileAt(Path("exe")) == program;
 
-    private string Path(string part) => string.Create(CultureInfo.InvariantCulture, $"/proc/{pid}/{part}");
+    private string Path(string part) => string.Create(CultureInfo.InvariantCulture, $"/proc/{shell.Pid}/{part}");
 
     /// <summary>As the system has it: at most 15 bytes, the program's to choose. Null when it has gone.</summary>
     private static string? NameOf(ProcessFacts found)

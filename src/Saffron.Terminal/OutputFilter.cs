@@ -93,6 +93,12 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
     /// <summary>A program turned bracketed paste on or off, in the order it did.</summary>
     public event Action<bool>? BracketedPasteSet;
 
+    /// <summary>A program reset the terminal: every line is blanked where it is.</summary>
+    public event Action? Reset;
+
+    /// <summary>How much of what <see cref="Pass"/> gives next is there already.</summary>
+    public int Passed => _passed.WrittenCount;
+
     /// <summary>An answer to a program that the engine isn't asked for: only ever that a mode isn't known.</summary>
     public event Action<string>? Answered;
 
@@ -236,6 +242,7 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
             if (name == "c")
             {
                 BracketedPasteSet?.Invoke(false);
+                Reset?.Invoke();
             }
         }
 

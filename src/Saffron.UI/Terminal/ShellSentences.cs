@@ -88,6 +88,9 @@ public static class ShellSentences
     /// <summary>It is put there, and not run.</summary>
     public const string RunAgainText = "It runs only when you press Return there.";
 
+    /// <summary>Bash's other way into its history.</summary>
+    public const string CaretHistory = "Your shell may read a line that starts with ^ as a change to your last command.";
+
     public static string RunAgainTitle(string shell) => $"Put this on the prompt of {shell}?";
 
     // AC-5: before programs are ended.
@@ -166,13 +169,13 @@ public static class ShellSentences
     }
 
     /// <summary>Why the text is shown first: a sentence for each reason.</summary>
-    public static IReadOnlyList<string> Reasons(RunAgainReasons reasons)
+    public static IReadOnlyList<string> Reasons(RunAgainReasons reasons, string drawn)
     {
         List<string> sentences = [];
         Add(RunAgainReasons.Cleaned, "Saffron took out characters that can't be seen or that a prompt would act on, so this isn't exactly what the agent ran.");
         Add(RunAgainReasons.SeveralLines, "It has several lines.");
         Add(RunAgainReasons.NotAscii, "It has characters that can look like others. Each is shown with its code.");
-        Add(RunAgainReasons.HistoryExpansion, "Your shell may replace ! with a command from its history.");
+        Add(RunAgainReasons.HistoryExpansion, drawn.Contains('!', StringComparison.Ordinal) ? "Your shell may replace ! with a command from its history." : CaretHistory);
         Add(RunAgainReasons.LongerThanRow, "It is longer than one row of your prompt.");
         return sentences;
 

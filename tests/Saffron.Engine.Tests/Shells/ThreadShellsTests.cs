@@ -169,6 +169,25 @@ public sealed class ThreadShellsTests : IAsyncDisposable
         EngineFixture.FilesContaining(_fixture.LogDirectory, "sudo").ShouldBeEmpty();
     }
 
+    /// <summary>E-1: the tab was closed first, and what couldn't be ended with it still works in the folder.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_a_closed_tab_left_keeps_the_folder_of_a_deleted_thread(bool stillRuns)
+    {
+        ThreadId thread = await InProjectAsync(WorkspaceKind.Worktree);
+        string folder = WorktreeOf(thread);
+        FakeShellProcess shell = await OpenAsync(thread);
+        shell.CantEnd = shell.Programs = ["sudo"];
+        ShellId id = (await Shells.ObserveAsync(thread, Token).FirstAsync(Token)).Shells.Single().Id;
+        (await Shells.CloseAsync(id, endPrograms: true, Token)).ShouldBeOfType<ShellClosed>().StillRunning.Names.ShouldBe(["sudo"]);
+        shell.CantEnd = stillRuns ? ["sudo"] : [];
+
+        DeletionResult deleted = await _fixture.Engine.Threads.DeleteAsync(thread, WorkspaceRemoval.Remove, Token);
+
+        (deleted.StillRunning.Any, Directory.Exists(folder)).ShouldBe((stillRuns, stillRuns));
+    }
+
     [Fact]
     public async Task A_deletion_that_couldnt_be_written_lets_shells_start_again()
     {
@@ -184,7 +203,20 @@ public sealed class ThreadShellsTests : IAsyncDisposable
     {
         ThreadId thread = await InScratchpadAsync();
         FakeShellProcess shell = await OpenAsync(thread);
-        await _fixture.Engine.StopAsync(Token);
+        TaskCompletionSource mayEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.MayEnd = mayEnd.Task;
+
+        Task stopping = _fixture.Engine.StopAsync(Token);
+        await shell.Ending.WaitAsync(Token);
+        for (int read = 0; read < 200; read++)
+        {
+            // More work than all the rest of the quit has. A quit that doesn't wait is over by then; one that does passes however long this takes.
+            _fixture.Column("SELECT count(*) FROM thread");
+        }
+
+        stopping.IsCompleted.ShouldBeFalse();
+        mayEnd.SetResult();
+        await stopping;
         shell.HasEnded.ShouldBeTrue();
         (await RefusedAsync(thread)).ShouldBe(ShellRefusal.SaffronClosing);
     }

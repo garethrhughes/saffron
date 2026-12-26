@@ -28,6 +28,13 @@ internal sealed class ShellScreen : IDisposable
     /// <summary>The first line in view; null follows the end.</summary>
     private long? _top;
 
+    /// <summary>In what is being printed: where bracketed paste was last turned on, and whether the terminal was reset.</summary>
+    private int? _marksAt;
+    private bool _wasReset;
+
+    /// <summary>The line the cursor was on as bracketed paste was turned on, which a shell does as it begins to draw its prompt; null when that line is no longer known.</summary>
+    private long? _promptStart;
+
     public ShellScreen(ShellSize size, int scrollbackLines, ShellColours? colours = null, OutputFilter? filter = null)
     {
         Size = Fit(size);
@@ -36,7 +43,12 @@ internal sealed class ShellScreen : IDisposable
         _engine.DataReceived += (_, answer) => Replied?.Invoke(answer.Data);
         _filter = filter ?? new OutputFilter();
         _filter.Answered += answer => Replied?.Invoke(answer);
-        _filter.BracketedPasteSet += isOn => BracketedPasteSet?.Invoke(isOn);
+        _filter.BracketedPasteSet += isOn =>
+        {
+            _marksAt = isOn ? _filter.Passed : null;
+            BracketedPasteSet?.Invoke(isOn);
+        };
+        _filter.Reset += () => _wasReset = true;
         _buffer = _engine.Buffer;
         _resizes = _buffer.ResizeCount;
         _trimmed = _buffer.TrimmedLines;
@@ -97,7 +109,17 @@ internal sealed class ShellScreen : IDisposable
     /// <summary>What a program printed, in the pieces it was read in.</summary>
     public void Print(ReadOnlySpan<byte> output)
     {
-        _engine.Write(_filter.Pass(output));
+        _marksAt = null;
+        ReadOnlySpan<byte> passed = _filter.Pass(output);
+        if (_marksAt is int marks)
+        {
+            _engine.Write(passed[..marks]);
+            AfterChange();
+            _promptStart = Cursor.Line;
+            passed = passed[marks..];
+        }
+
+        _engine.Write(passed);
         if (_engine.Cols != Size.Columns || _engine.Rows != Size.Rows)
         {
             // No sequence that is let through can do it. The view's size is the terminal's all the same.
@@ -115,9 +137,13 @@ internal sealed class ShellScreen : IDisposable
             return;
         }
 
+        long? rowsAbove = Cursor.Line - _promptStart;
         Size = fitted;
         _engine.Resize(fitted.Columns, fitted.Rows);
         AfterChange();
+
+        // The lines have other numbers now, and the prompt is as far above the cursor as it was.
+        _promptStart = Cursor.Line - rowsAbove;
     }
 
     /// <summary>How many lines are kept above the screen; fewer than there are lets the oldest go.</summary>
@@ -371,13 +397,45 @@ internal sealed class ShellScreen : IDisposable
         return (text.ToString(), caret);
     }
 
+    /// <summary>What the prompt says: its rows from where bracketed paste was turned on, the last one up to the cursor. Null when they aren't there.</summary>
+    public string? ReadPrompt()
+    {
+        (long line, int column) = Cursor;
+        if (_promptStart is not long start || start < FirstLine || start > line)
+        {
+            return null;
+        }
+
+        StringBuilder text = new();
+        for (long row = start; row <= line; row++)
+        {
+            if (LineAt(row) is BufferLine cells)
+            {
+                Rows.Append(text, cells, 0, row == line ? column : Size.Columns);
+            }
+
+            if (row < line)
+            {
+                // The cells a row ends with say how wide the screen was.
+                while (text.Length > 0 && text[^1] == ' ')
+                {
+                    text.Length--;
+                }
+
+                text.Append('\n');
+            }
+        }
+
+        return text.ToString();
+    }
+
     public void Dispose() => _engine.Dispose();
 
     private void AfterChange()
     {
         Changes++;
         TerminalBuffer buffer = _engine.Buffer;
-        if (!ReferenceEquals(buffer, _buffer) || buffer.ResizeCount != _resizes || buffer.TrimmedLines < _trimmed)
+        if (_wasReset || !ReferenceEquals(buffer, _buffer) || buffer.ResizeCount != _resizes || buffer.TrimmedLines < _trimmed)
         {
             // Lines are numbered anew: the view keeps its distance from the end, as the same text has another number now.
             long fromEnd = LastTop - TopLine;
@@ -385,7 +443,9 @@ internal sealed class ShellScreen : IDisposable
             _buffer = buffer;
             _resizes = buffer.ResizeCount;
             Layout++;
-            _top = _top is not null && isSameBuffer && fromEnd > 0 ? Math.Max(FirstLine, LastTop - fromEnd) : null;
+            _top = _top is not null && isSameBuffer && !_wasReset && fromEnd > 0 ? Math.Max(FirstLine, LastTop - fromEnd) : null;
+            _wasReset = false;
+            _promptStart = null;
             _selections.Clear();
         }
 

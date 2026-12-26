@@ -261,7 +261,7 @@ public sealed class ShellTerminalTests : IDisposable
         await ShownAsync();
         await ShowAsync(frame => frame with { Cursor = new ShellCursor(1, 0, 1, ShellCursorShape.Block, false) });
         _shells.End(_shell);
-        _shells.Speak(_shell, new ShellSpoken("$", 1, "$", false));
+        _shells.Speak(_shell, new ShellSpoken("$", 1));
         _surface.FocusTaken.ShouldBe(0);
 
         Do(() => _view.PressedAt(X(1), Y(0), ShellMouseButton.Left, 1, ShellModifiers.None));
@@ -700,7 +700,7 @@ public sealed class ShellTerminalTests : IDisposable
     public async Task What_is_spoken_is_asked_for_only_once_a_screen_reader_reads()
     {
         await ShownAsync();
-        _shells.Speak(_shell, new ShellSpoken("$ ", 2, "$ ", false));
+        _shells.Speak(_shell, new ShellSpoken("$ ", 2));
         _surface.Spoken.ShouldBeEmpty();
 
         Do(_view.Read);
@@ -710,7 +710,7 @@ public sealed class ShellTerminalTests : IDisposable
 
         // Another shell in the view is read too, with no asking.
         ShellId second = Open();
-        _shells.Speak(second, new ShellSpoken("second", 6, "", false));
+        _shells.Speak(second, new ShellSpoken("second", 6));
         Do(() => _view.Shell = second);
         await _ui.Until(() => _surface.Spoken[^1].Text == "second");
     }

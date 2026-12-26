@@ -7,6 +7,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 using Saffron.Core.PullRequests;
 using Saffron.Core.Secrets;
+using Saffron.Core.Shells;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -604,6 +605,75 @@ public sealed class PullRequestTests : IAsyncDisposable
         await ended.Task.WaitAsync(Patience.Limit, Token);
 
         Directory.Exists(_world.WorkingDirectory(thread)).ShouldBeFalse();
+    }
+
+    /// <summary>E-1: the last tab is closed, and what couldn't be ended with it, or anything else, still works in the worktree. Each round looks again, and says nothing new meanwhile.</summary>
+    [Theory]
+    [InlineData("a closed tab's program")]
+    [InlineData("any program")]
+    public async Task A_merged_worktree_waits_for_what_still_works_in_it(string which)
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        ShellId shell = await OpenShellAsync(thread);
+        FakeShellProcess process = Fixture.ShellHost.Started[0];
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+        if (which == "any program")
+        {
+            Fixture.ShellHost.Used.Add(folder);
+        }
+        else
+        {
+            process.CantEnd = process.Programs = ["sudo"];
+        }
+
+        await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await rounds.WaitAsync(Token);
+        Directory.Exists(folder).ShouldBeTrue();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+
+        process.Programs = [];
+        Fixture.ShellHost.Used.Clear();
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        Directory.Exists(folder).ShouldBeFalse();
+    }
+
+    /// <summary>The last shell closes during a round that has passed its thread by: it is looked at again once that round is over.</summary>
+    [Fact]
+    public async Task A_shell_that_closes_during_a_round_that_passed_its_thread_is_not_forgotten()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.AfterMergeLooked = async () =>
+        {
+            Fixture.Signals.AfterMergeLooked = null;
+            await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+            for (int read = 0; read < 100; read++)
+            {
+                // Work enough for a look that doesn't wait for this round to have given up.
+                Fixture.Column("SELECT count(*) FROM thread");
+            }
+
+            Fixture.Signals.MergeRoundEnded = () =>
+            {
+                if (!Directory.Exists(_world.WorkingDirectory(thread)))
+                {
+                    closed.TrySetResult();
+                }
+            };
+        };
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+
+        // Nothing else has a round begin: no view is opened, and the next is ten minutes away on a clock that stands.
+        await closed.Task.WaitAsync(Patience.Limit, Token);
     }
 
     [Fact]
