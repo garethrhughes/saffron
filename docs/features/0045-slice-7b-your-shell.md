@@ -102,7 +102,10 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 
 ## Known limits
 
-- **`read -e` in bash (AC-15) can't be told from the prompt:** a command put there by Run again lands in that question, without a Return. So can one for a second program in the same process group, or after a program was killed before Saffron read that it turned the marks on.
+- **`read -e` in bash (AC-15) can't be told from the prompt:** a command put there by Run again lands in that question, without a Return. The same holds for fish's own `read`, for bash's continuation prompt (after `rm -rf \` and Return, what Run again puts there joins that line: the next Return runs both), for a second program in the same process group, and after a program was killed before Saffron read that it turned the marks on.
+- **Everything behind `ssh`, `tmux` or a container's shell is one process group:** if something there turned the marks on and the remote shell knows none, a paste of several lines runs line by line, unasked. Run again isn't offered to such a shell.
+- An agent can make a repository after the shell was opened; a prompt that shows git's state then follows it unasked (R-099).
+- The engine's table of combined characters is shared by all shells and holds 100,000: after that a new combination shows and copies as its base character until Saffron restarts.
 - A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
 - Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 
