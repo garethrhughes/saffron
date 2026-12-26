@@ -83,6 +83,16 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **AC-21** While an agent's command runs in the folder, the terminal's bar says "An agent is working in this folder". The Changes panel says once, when a shell was opened in the thread: "Changes you make in your shell are shown here too." Tests: a file changed in a shell after a passing review makes the review not count; a commit
   made by hand in a shell is met by the Commit panel with a sentence, not an error; a repository made while a command runs behaves as ADR 0081 says.
 
+## Decided while building (on record, ADR 0042)
+
+- **A folder kept because a program couldn't be ended (AC-5a)** is removed at the next start, as any deletion that couldn't finish is: the user asked for it. Saffron looks again first, and keeps it longer while a process it can see still works in it. The sentence says so.
+- **AC-15's wait.** Saffron waits for signals from a new shell, never for a time to pass before it writes. After a limit it gives up, says why and offers Copy, and nothing is written later.
+- **AC-7a's queues.** Keys are never dropped and pastes are capped at 1 Mi characters each and 4 Mi waiting; past that a paste is refused in words. A program that reads nothing also gets no Ctrl+C written behind a paste that waits: closing the tab ends it.
+- **Run again never offers the home folder,** as the command belongs in its own. In zsh and other shells it offers Copy only, until S7's hostile texts pass there.
+- **The kitty keyboard protocol is off.** Bells and links aren't in the contracts.
+- **The PTY, sessions and pidfds** are in `Saffron.Platform.Linux`, behind an interface in Core; `Saffron.Terminal` holds the engine's adapter and the queues.
+- **"An agent is working in this folder"** is a fact on the shell's tab, from Core.
+
 ## Known limits
 
 - Bash's `!` can't be made safe by cleaning. A shell can leave its prompt between AC-15's test and the write: the text then lands in another program, without a Return.
