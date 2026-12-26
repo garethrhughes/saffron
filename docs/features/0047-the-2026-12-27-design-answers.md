@@ -22,7 +22,7 @@
 ## Round A: connections
 
 - **A-1.** The nine changes of the delta, in its order.
-- **A-2.** The words under "Words that need a second look" wait for infosec (AC-5).
+- **A-2.** The words are those of [infosec's review](../reviews/0003-infosec-the-words-of-0047-round-a.md) of 2026-12-27: REQUIRES CHANGES to the frames' words, 19 of its 38 rows. Its four answers (Copy, filled buttons, boxes that scroll, warn rows) are criteria too.
 - **A-3.** `ConnectionsServers` replaces `Connections` as the target for the list and an MCP server's page. `Connections` stays the target for slice 10.
 - **A-4.** 7a's rule holds on the approval card: Allow counts only once everything that has to be read has been in view for 250 ms, inside the boxes of at most 320 too. Copy never counts as reading.
 - **A-5.** **Open it** and **Why** lead to the connection, or to the project's file, with that part in view. They change nothing by themselves.
