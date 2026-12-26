@@ -253,7 +253,7 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// What the record keeps of each command still open as its turn or step ends (feature 0044; ADR 0085): a stopped command keeps what it had printed, under
     /// the cap of any other's. Made before the end, outside the thread's lock, as a large output goes to a blob first. Nothing is waited for: a command that will not
-    /// end is read as it is. An output that cannot be kept, whatever was thrown, is left out and said to be cut, and the turn still ends. A thread being deleted
+    /// end is read as it is. An output that cannot be kept, whatever was thrown, is left out and said to be cut, and the turn still ends. A thread being deleted, whatever stopped its turn,
     /// keeps nothing: its output must not be written on the way out.
     /// </summary>
     private Dictionary<string, KeptCommand> KeepOpenCommands(ThreadEntry entry)
@@ -262,7 +262,7 @@ internal sealed partial class ThreadEngine
         bool stopped;
         lock (entry.Gate)
         {
-            if (entry.Turn?.Reason == StopReason.Delete)
+            if (entry.Deleted)
             {
                 return [];
             }

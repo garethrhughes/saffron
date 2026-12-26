@@ -2133,8 +2133,8 @@ internal sealed partial class ThreadEngine(
             cutOff = ran is null && entry.RunningCommands.GetValueOrDefault(result.CallId) is { Began: true } began ? began : null;
             stopped = WasStopped(entry);
 
-            // Its thread is being deleted: what the command had printed isn't written on the way out (infosec over feature 0044, L-1).
-            dropped = (ran is not null || cutOff is not null) && entry.Turn?.Reason == StopReason.Delete;
+            // Its thread is being deleted, whatever stopped the turn first: what the command had printed isn't written on the way out (infosec over feature 0044, L-1).
+            dropped = (ran is not null || cutOff is not null) && entry.Deleted;
         }
 
         if (ran is not null)
@@ -2202,15 +2202,16 @@ internal sealed partial class ThreadEngine(
         ValueTask written;
         using (entry.Enter())
         {
-            if (ran is null && cutOff is null && CommandRuns.AtClose(kept: null, entry.RunningCommands.GetValueOrDefault(result.CallId), ran: null, stopped) is KeptCommand late)
+            if (ran is null && cutOff is null && CommandRuns.AtClose(kept: null, entry.RunningCommands.GetValueOrDefault(result.CallId), entry.CommandResults.GetValueOrDefault(result.CallId), stopped) is KeptCommand late)
             {
-                // It began while its result was on its way here.
-                payload = payload with { Ended = CommandRuns.NameOf(late.State), OutputTruncated = payload.OutputTruncated || late.Truncated };
+                // It began, or ended too, while its result was on its way here.
+                payload = payload with { Ended = CommandRuns.NameOf(late.State), ExitCode = late.ExitCode, OutputTruncated = payload.OutputTruncated || late.Truncated };
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
             entry.OpenCalls.Remove(result.CallId);
             entry.RunningCommands.Remove(result.CallId);
+            entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
             Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check }));
