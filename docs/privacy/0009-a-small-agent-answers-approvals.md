@@ -1,0 +1,66 @@
+# 0009 — Privacy impact assessment: A small agent answers approvals
+
+**Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Proposal:** none
+**Date:** 2026-12-27
+**Author:** Claude, for Gareth Hughes
+**Screening answers that triggered it:** 1, 4
+
+## What changes
+
+In a thread where the user switches it on, each command that would have asked them is sent, with their own messages in the thread, to the
+provider's small model, which allows it, refuses it or passes it to them. Nothing is built yet: `unverified` until it is.
+
+## Data
+
+| Field / record | Class | Source | Purpose | Who can read it | Where stored (service, region) | Retention and how it is deleted | Protection |
+|---|---|---|---|---|---|---|---|
+| The user's messages in the thread (cut), the command, its start folder, the agent's reason | confidential (may hold personal data) | the thread | to judge the command | the provider (processor), under the user's own credential | Anthropic, `unverified` region | Saffron keeps no copy of the call: its folder and CLI state are removed when it ends, and no session is kept | TLS by the CLI; no tools; fenced as data |
+| The checker's outcome and reason | confidential (derived from the above) | the provider's answer | to show who decided and why | the user; the agent is told the reason of a refusal, and so the provider | `saffron.db`, in the thread's events | until the thread is deleted, with the thread | at most 200 characters; never logged |
+| Whether the switch is on | internal | the user | to know whom to ask | the user | `saffron.db`, with the thread | until the thread is deleted | none needed |
+
+## Necessity and proportionality
+
+- **Why this data:** a command can only be judged against what the user asked for.
+- **What less would do:** the command alone; it couldn't tell a wanted command from an unwanted one. Agents' replies, output and file contents aren't sent.
+- **Alternatives considered and rejected:** a mode that never asks (sends nothing, looks at nothing); a model on the user's machine (not part of the stack).
+
+## Transparency
+
+- In the UI: the switch says that commands and the user's messages go to the provider's small model; each row says who decided.
+- Changelog: an entry when it is built.
+
+## User rights
+
+- **See it:** on the command's row. **Delete it:** with the thread. **Export it:** no export exists yet (R-013). **Correct it:** the user can turn the switch off and answer themselves.
+
+## Harms to individuals
+
+| Harm | Likelihood | Severity | Mitigation |
+|---|---|---|---|
+| A wrongly allowed command with the open network sends the project's files, which can hold personal data, somewhere else | Low | High | The stricter question; anything it can't see through goes to the user; off by default (R-100) |
+| A leak of this data | Low | Medium | Nothing new leaves the machine but a second copy to the provider that already has it |
+| Re-identification, inference, profiling | n/a | n/a | It judges commands |
+
+## Confidentiality checks
+
+- Neither the command, the user's messages nor the reason reaches a log (AC-19; a test is owed).
+- The call's folders and the CLI's state for it are removed when it ends, by delete and by quit (a test is owed).
+
+## Processors and transfers
+
+Anthropic, which already receives the thread. No new processor, region or transfer. Region and retention `unverified` (R-013).
+
+## Applicable regimes and lawful basis
+
+legal review needed
+
+## Residual risk and decision
+
+- **Residual risk:** R-100.
+- **Decision:** stop
+- **Conditions:** nothing reaches a user until Gareth Hughes has decided, with R-100, after infosec's review and the live run (AC-20)
+- **Decided by:** pending, Gareth Hughes
+
+## Review
+
+**Review by:** when the feature is built, or 2027-12-27, whichever is sooner.

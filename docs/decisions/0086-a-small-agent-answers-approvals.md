@@ -1,0 +1,65 @@
+# 0086. A small agent can answer approvals for the user
+
+**Status:** Proposed (2026-12-27). The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
+"instead of it being fully auto, could it use a small agent to answer questions on behalf of me? That way something external is
+still answering the ask?"), and answered three questions the same day: commands only; a refusal is told to the agent, and the user is
+asked after three in a row; the checker, not the user, answers for the open network. It is a security exception: its residual risk goes to the owner after infosec has reviewed the design.
+**Amends, once accepted:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
+R-067 (a workflow's `run` asks every round).
+**Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Risk:** R-100 · **PIA:** [0009](../privacy/0009-a-small-agent-answers-approvals.md)
+**Builds on:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (the sandbox), [0070](0070-a-small-model-names-each-thread.md) (a small
+model call with no tools), [0072](0072-allow-reading-and-builds-for-a-thread.md) (allowances).
+
+## Context
+
+A thread stops at each command that no rule or allowance covers, so a long workflow can't be left alone. A mode that never asks
+would remove the only look at what an agent means to do. The owner wants that look kept, and made by something other than the
+agent that does the work.
+
+Called *the checker* here. The name the user sees is for the designer.
+
+## Decision
+
+1. **A thread has a switch, off when it starts:** approvals go to the user (as today) or to the checker first. Only the user turns
+   it on or off, at any time. No workflow, agent, project file or repository can.
+2. **It comes last.** Saffron's fixed rules decide first, then the thread's rules and allowances. The checker gets only what would
+   have been a card, and it can't loosen a fixed rule: the git guard, the folder check and the sandbox stay as they are.
+3. **It answers one of three things:** allow this once, deny with a short reason, or ask the user. It never gives Always allow or
+   an allowance. No answer in time, an answer that can't be read, a provider that fails: the user is asked, with today's card.
+4. **It is a separate call to the provider's smallest model,** as 0070's is: no tools, no bridge, no project files, no session, and
+   no memory of its earlier answers. The agent that does the work never sees it or speaks to it, except through what it asks to run.
+5. **What it is given:** the user's own messages in the thread, the command or input whole, the start folder and what the sandbox
+   allows. The agent's stated reason is given as marked, untrusted text. It is not given the agent's replies, command output or file
+   contents: text from those is what an attacker could write.
+6. **What it never answers.** These always come to the user: commit, push and pull requests; a connection's tool on Ask me; a skill
+   that asks before its scripts run; a command a repository chose, until the user has accepted that exact text (R-067); accepting a
+   project's files; and a workflow's own questions, its rounds and sign-offs (owner: "Commands only").
+7. **The open network is its to answer** (owner: "The small agent"; the recommendation was the user). It is asked a stricter question:
+   allow only when the user's own words call for it and the command itself shows where it goes. Anything it can't see
+   through, such as a script or the project's own code, is one for the user.
+8. **Denied.** The agent is told the reason and may try another way. After three refusals in a row the next request comes to the
+   user, with what was refused (owner: "Tell the agent, then me").
+9. **It is seen.** The row says that the checker allowed or denied the command, with its reason, and the thread shows that the switch
+   is on. The thread's log has who decided and the outcome, never the command or the reason.
+10. **Limits.** A thread that keeps asking is stopped for the user after a set number of answers (the brief gives the number, from
+   the owner's own threads).
+
+## What it does not protect against
+
+- A small model can be fooled by a command that is written to look harmless, and it can't see what a script it names will do. The
+  sandbox is still the wall; the checker is a look at intent, as the user's own was.
+- With the open network a wrong yes costs more: a command can send the project's files away, and reach what the user's own programs
+  reach on this computer and its networks (R-078). Nothing can take that back.
+- Both agents come from the same provider and can share a blind spot.
+- Files in the project that git ignores aren't in the snapshots, so a command it allows can lose them.
+
+## Alternatives
+
+- **Never ask.** Simpler and faster; nothing looks at what the agent means to do.
+- **Longer allowlists (0072).** Safe and exact, but every new form of a command needs a release, and most of what still asks is new.
+- **The thread's own agent judges itself.** One call fewer, and no second look at all.
+
+## Open, before building
+
+Measured in the brief: the time one answer adds, its cost in tokens, and how often it is right on a set of real and hostile commands.
+Privacy: a new call carries the user's messages and commands to the provider that already gets them; it needs a PIA.
