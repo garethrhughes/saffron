@@ -284,13 +284,13 @@ public sealed class TerminalViewModelTests : IDisposable
         Text(tab).ShouldBe(["$ npm test", "[No output kept.]", "[stopped]"]);
     }
 
-    /// <summary>Wide characters take two columns, so a line of them can still be scrolled to its end.</summary>
+    /// <summary>Wide characters take more than one column, so a line of them can still be scrolled to its end. An emoji is drawn a little over two.</summary>
     [Theory]
     [InlineData("abc", 3)]
     [InlineData("日本", 4)]
-    [InlineData("😀", 2)]
+    [InlineData("😀", 3)]
     [InlineData("─│", 2)]
-    public void A_lines_width_counts_wide_characters_twice(string text, int columns) => DrawnText.Columns(text).ShouldBe(columns);
+    public void A_lines_width_counts_wide_characters_as_wide(string text, int columns) => DrawnText.Columns(text).ShouldBe(columns);
 
     [Fact]
     public void Live_lines_change_only_what_changed()
