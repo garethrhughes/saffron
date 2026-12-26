@@ -152,6 +152,57 @@ public sealed class ThreadViewWaitingTests : IDisposable
         Drawer(view).ShouldBe(first);
     }
 
+    /// <summary>Infosec M-4: what a dialog or the menu lies over hasn't been seen, and once it can be the buttons wait as for a card that has just come.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_card_under_a_dialog_or_the_menu_has_not_been_seen(bool dialog)
+    {
+        ThreadView view = Opened();
+        ApprovalCardRow card = _harness.Ui.Run(() =>
+        {
+            if (dialog)
+            {
+                _ = _harness.Services.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0));
+            }
+            else
+            {
+                _thread.ToggleMoreMenuCommand.Execute(null);
+            }
+
+            _thread.Terminal.ShowWaiting(byKey: false);
+            return _thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
+        });
+        See();
+        (card.AllowsPointerPress(), card.AllowsKeyPress(), card.Sight.IsHeld).ShouldBe((false, false, false));
+
+        _harness.Ui.Run(() =>
+        {
+            if (dialog)
+            {
+                _harness.Services.Dialogs.Choose(0);
+            }
+            else
+            {
+                _thread.CloseMoreMenuCommand.Execute(null);
+            }
+
+            return 0;
+        });
+        card.AcceptsPointerPress().ShouldBeFalse();
+        See();
+        (card.AllowsPointerPress(), card.AllowsKeyPress()).ShouldBe((true, true));
+
+        void See()
+        {
+            for (int frame = 0; frame < 10; frame++)
+            {
+                Frame(view);
+                _harness.Time.Advance(CardPointerGuard.Length);
+            }
+        }
+    }
+
     private double Drawer(ThreadView view) => _harness.Ui.Run(() => ((RowDefinition)view.FindByName("TerminalRow")).Height.Value);
 
     private void Frame(ThreadView view) => _harness.Ui.Run(() =>

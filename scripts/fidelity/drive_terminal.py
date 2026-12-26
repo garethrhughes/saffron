@@ -7,7 +7,8 @@ Run by check-terminal.sh, never directly. Scenarios:
            a tab's x closes it; the row's "open in terminal" brings it back
   keys     the same with no pointer at all: Ctrl+Shift+T, the text, Shift with keys, Ctrl+A, Ctrl+C, the tabs, the splitter, Escape
   waiting  (terminal-waiting-long) Return on "Waiting for you", pressed again and again, brings the keyboard to the card and answers nothing; a press on a button does
-  tall     (terminal-waiting-tall) the same with a card higher than the thread can be at 960x640: its top is shown, and Tab brings a button into view before it answers
+  tall     (terminal-waiting-tall) the same with a card higher than the thread can be at 960x640: its top is shown, and nothing allows before all of it was
+  unseen   (terminal-waiting-unseen) a command higher than any window: nothing allows it by pointer, key or assistive technology before "Show it" has shown it all; then a new press does
   leaving  (terminal-waiting-long) pressed with the pointer, the keyboard stays in the drawer; and a wheel turned as the card comes is not fought
 Each step waits for what is shown to say so. Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
@@ -35,6 +36,7 @@ ROW = "npm test -- providers, open in terminal"
 SPLITTER, JUMP, EMPTY = "Terminal height", "Jump to the end", "Commands that agents run in this thread show here."
 LAST = "Output: PASS  test/case-119.test.ts"  # the last line but one: every tenth is a long one
 HEIGHT = 232
+UNSEEN, SHOW = "Part of this command is out of view.", "Show it"
 checks = []
 
 
@@ -451,17 +453,92 @@ def scenario_tall():
         check("and its buttons are out of view", not in_thread("Allow once"), f"{box_of('Allow once')} in {thread}")
     xinput.key("Tab")
     wait_for(lambda: focused() != CARD, 3)
-    # From the command Tab goes to Allow once and brings it into view: a Return typed on was not for what nobody has seen.
+    # From the command Tab goes to what shows the rest of it, never to a button that allows what was never in view (infosec M-4).
     xinput.key("Tab")
     if xinput.height() < 900:
-        xinput.key("Return")
-    settles_on("Allow once", "Tab goes from the command to Allow once")
+        # Show it comes into view with the keyboard on it, and that can be all there was to show: the line goes, and the keyboard to the card.
+        check("Tab goes from the command to Show it, not to Allow once", wait_for(lambda: focused() in (SHOW, CARD), 6), focused())
+        show_all()
+        settles_on(CARD, "once all was shown the keyboard goes to the card")
+        tab_to("Allow once", "and Tab reaches Allow once")
+    settles_on("Allow once", "Allow once has the keyboard")
     time.sleep(1.0)  # What must not come has no signal.
-    check("which is brought into view", in_thread("Allow once"), f"{box_of('Allow once')} in {thread_box()}")
-    if xinput.height() < 900:
-        check("and a Return typed on answers nothing", has("Allow once"))
+    check("and is in view", in_thread("Allow once"), f"{box_of('Allow once')} in {thread_box()}")
     xinput.key("Return")
     goes("Allow once", "Return on it, seen, answers")
+
+
+def node_of(name):
+    return next((node for node, found, _ in shown() if found == name), None)
+
+
+def allows(name):
+    """Whether the button can be pressed, as an assistive technology is told, and what it is told after its name."""
+    node = next((node for node, found, _ in shown() if found == name and node.get_role_name() in ("button", "push button")), None)
+    return bool(node and node.get_state_set().contains(Atspi.StateType.SENSITIVE)), (node.get_help_text() or "") if node else None
+
+
+def show_all():
+    """Return on Show it, again and again, until all was shown; how often it took."""
+    presses = 0
+    while has(UNSEEN) and presses < 40:
+        check("the keyboard stays on Show it", focused() == SHOW, focused())
+        before = largest(CARD)
+        xinput.key("Return")
+        presses += 1
+        wait_for(lambda: not has(UNSEEN) or largest(CARD) != before, 3)
+        time.sleep(0.3)  # The frames in which what came into view is painted: no part is counted before.
+    return presses
+
+
+def scenario_unseen():
+    comes("Waiting for you", "the maximised drawer says that the agent waits")
+    tab_to("Waiting for you", "Tab reaches Waiting for you on the maximised drawer")
+    xinput.key("Return")
+    settles_on(CARD, "Return brings the keyboard to the card itself")
+    comes(UNSEEN, "the card says that a part of the command is out of view")
+    xinput.key("End")
+    check("End shows its buttons", wait_for(lambda: in_thread("Allow once"), 5), f"{box_of('Allow once')} in {thread_box()}")
+    picture("held")
+    for name in ("Allow once", "Always allow this exact command"):
+        ready, why = allows(name)
+        check(f"{name} is held back and says why", not ready and UNSEEN in why, (ready, why))
+        click(name, f"{name} is pressed with the pointer")
+        try:
+            Atspi.Action.do_action(node_of(name), 0)
+        except Exception as refused:  # noqa: BLE001  a button that is held back may offer no action
+            print(f"     no action: {refused}")
+    ready, _ = allows("Deny")
+    check("Deny is not", ready)
+    time.sleep(1.0)  # What must not come has no signal.
+    check("neither answers", has("Allow once") and has(UNSEEN))
+    order = []
+    for _ in range(12):
+        xinput.key("Tab")
+        time.sleep(0.2)
+        order.append(focused())
+        if order[-1] == SHOW:
+            break
+    check("by key Show it comes before any button that allows", order[-1] == SHOW and not any("llow" in (name or "") for name in order), order)
+    picture("show")
+    shown_first = show_all()
+    check("Show it goes through the command a view at a time", (1 if xinput.height() >= 900 else 2) <= shown_first < 40, shown_first)
+    goes(UNSEEN, "and the line goes once all was shown")
+    settles_on(CARD, "the keyboard goes to the card, not to a button that allows")
+    xinput.key("Return")
+    time.sleep(1.0)
+    check("Return typed on answers nothing", has("Allow once"))
+    picture("shown")
+    check("Allow once can be pressed", allows("Allow once")[0] and UNSEEN not in allows("Allow once")[1], allows("Allow once"))
+    if xinput.height() < 900:
+        tab_to("Allow once", "Tab reaches Allow once")
+        time.sleep(1.0)
+        xinput.key("Return")
+    else:
+        xinput.key("End")
+        check("End shows the buttons again", wait_for(lambda: in_thread("Allow once"), 5), f"{box_of('Allow once')} in {thread_box()}")
+        click("Allow once", "Allow once is pressed with the pointer")
+    goes("Allow once", "a new press answers")
 
 
 def scenario_leaving():
@@ -487,7 +564,7 @@ def scenario_leaving():
 Atspi.init()
 tree = []
 try:
-    {"pointer": scenario_pointer, "keys": scenario_keys, "waiting": scenario_waiting, "tall": scenario_tall, "leaving": scenario_leaving}[SCENARIO]()
+    {"pointer": scenario_pointer, "keys": scenario_keys, "waiting": scenario_waiting, "tall": scenario_tall, "unseen": scenario_unseen, "leaving": scenario_leaving}[SCENARIO]()
 finally:
     picture("end")
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

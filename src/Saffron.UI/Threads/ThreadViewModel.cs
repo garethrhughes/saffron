@@ -93,6 +93,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     private readonly ThreadServices _services;
     private readonly FileViewer _files;
+    private readonly ThreadMemory _memory;
 
     // What a press on a link of a reply does; null where no link can be opened.
     private readonly Action<TextLink, string>? _openLink;
@@ -151,7 +152,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);
         _deleteFromMenu = new RelayCommand(DeleteFromMenu);
-        memory ??= new ThreadMemory();
+        _memory = memory ??= new ThreadMemory();
         Terminal = new TerminalViewModel(services, id, memory, terminalSize ?? new TerminalSize(services.WindowSizes, services.Ui, services.Time), Attach, _filesStopped.Token);
         Terminal.PropertyChanged += OnTerminalChanged;
         Terminal.WaitingAsked += RevealCard;
@@ -550,8 +551,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                     Regroup(0, Rows.Count);
                     ShowCard(reset.Snapshot.Failure);
                     ShowApproval(reset.Snapshot.Approval);
-                    ShowQuestion(reset.Snapshot.Gate is { } gate ? new GateCardRow(gate, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time)
-                        : reset.Snapshot.Rounds is { } rounds ? new RoundsCardRow(rounds, AnswerQuestionAsync, _services.Keyboard, _services.Time) : null);
+                    ShowQuestion(reset.Snapshot.Gate is { } gate ? GateRow(gate)
+                        : reset.Snapshot.Rounds is { } rounds ? RoundsRow(rounds) : null);
                     _oldestLoadedSeq = reset.Snapshot.OldestLoadedSeq;
                     HasOlder = reset.Snapshot.HasOlder;
                     ChangesNotRecorded = reset.Snapshot.ChangesNotRecorded;
@@ -646,14 +647,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 case RoundsCardChanged changed:
                     if (changed.Card is not null || _question is RoundsCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new RoundsCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _services.Time));
+                        ShowQuestion(changed.Card is null ? null : RoundsRow(changed.Card));
                     }
 
                     break;
                 case GateCardChanged changed:
                     if (changed.Card is not null || _question is GateCardRow)
                     {
-                        ShowQuestion(changed.Card is null ? null : new GateCardRow(changed.Card, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time));
+                        ShowQuestion(changed.Card is null ? null : GateRow(changed.Card));
                     }
 
                     break;
@@ -1209,6 +1210,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>When the window has painted: for bringing the waiting card into view.</summary>
     internal IPressTiming Frames => _services.Keyboard;
+
+    /// <summary>The window's dialog: what it lies over is not seen.</summary>
+    internal DialogPresenter Dialogs => _services.Dialogs;
 
     /// <summary>The waiting card has been painted in view, or is about to get the keyboard: a press made before that was meant for something else.</summary>
     internal void CardCameIntoView()
@@ -1939,6 +1943,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
+        row.HeightChanged = () => MeasureAgain(row);
         Rows.Add(row);
         if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
         {
@@ -1973,6 +1978,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         return true;
     }
 
+    private GateCardRow GateRow(GateCard card) => new(card, AnswerQuestionAsync, _services.Keyboard, _files.Open, _services.Time)
+    {
+        Sight = _memory.SightOf<GateCardRow>(card.RequestSeq, QuestionCardRow.ContentOf(card)),
+    };
+
+    private RoundsCardRow RoundsRow(RoundsCard card) => new(card, AnswerQuestionAsync, _services.Keyboard, _services.Time)
+    {
+        Sight = _memory.SightOf<RoundsCardRow>(card.RequestSeq, string.Empty),
+    };
+
     private void RemoveCardRow(TranscriptRow card)
     {
         int index = Rows.LastIndexOf(row => ReferenceEquals(row, card));
@@ -2001,7 +2016,11 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _approval = new ApprovalCardRow(card, AnswerFromCardAsync, _services.Keyboard, _services.Time);
+        ApprovalCardRow row = _approval = new(card, AnswerFromCardAsync, _services.Keyboard, _services.Time)
+        {
+            Sight = _memory.SightOf<ApprovalCardRow>(card.RequestSeq, ApprovalCardRow.ContentOf(card)),
+        };
+        row.HeightChanged = () => MeasureAgain(row);
         if (previous is not null)
         {
             _approval.KeepGuardOf(previous);

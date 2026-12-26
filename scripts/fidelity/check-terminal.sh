@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The terminal drawer end to end, by pointer and then by keys alone (feature 0044): the terminal-live fixture, whose command begins and ends when
-# drive_terminal.py types a word; and once with a card that waits under the maximised drawer, at the end of a thread of 300 rows more, and once with one higher than the thread can be in the smallest window. In the isolated session run-headless.sh starts, with a home and a data folder of the run's own.
+# drive_terminal.py types a word; and once with a card that waits under the maximised drawer, at the end of a thread of 300 rows more, and once with one higher than the thread can be in the smallest window, and once with one higher than any window. In the isolated session run-headless.sh starts, with a home and a data folder of the run's own.
 #
 #   scripts/fidelity/check-terminal.sh <empty out-dir> [Debug]
 #
@@ -22,11 +22,12 @@ export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffr
 STATUS=0
 
 for SIZE in ${SIZES:-1440x900 960x640}; do
-  for SCENARIO in ${SCENARIOS:-pointer keys waiting tall leaving}; do
+  for SCENARIO in ${SCENARIOS:-pointer keys waiting tall unseen leaving}; do
     FIXTURE=terminal-live
     [ "$SCENARIO" = waiting ] && FIXTURE=terminal-waiting-long
     [ "$SCENARIO" = leaving ] && FIXTURE=terminal-waiting-long
     [ "$SCENARIO" = tall ] && FIXTURE=terminal-waiting-tall
+    [ "$SCENARIO" = unseen ] && FIXTURE=terminal-waiting-unseen
     AT="$OUT/$SIZE/$SCENARIO"
     mkdir -p "$OUT/$SIZE"
     if PRIVATE_HOME=1 GTK_A11Y=atspi WM=kwin_x11 SCREEN_W="${SIZE%x*}" SCREEN_H="${SIZE#*x}" \

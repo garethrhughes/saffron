@@ -1,0 +1,199 @@
+using System.ComponentModel;
+using Microsoft.Maui.Controls;
+using Saffron.Contracts.Input;
+using Saffron.UI.Controls;
+
+namespace Saffron.UI.Threads;
+
+/// <summary>
+/// What of a card's view is on screen (feature 0044): it starts the card's wait again when a button comes into view or is moved by something other than the user's scroll
+/// (AC-3, infosec L-4), and tells the card's <see cref="CardSight"/> which parts of what it asks about have been painted in view (M-4). UI thread only.
+/// </summary>
+/// <param name="row">The card's row view.</param>
+/// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't.</param>
+/// <param name="buttonRow">What the buttons are laid out in: it moves when anything above them in the card changes its height.</param>
+internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout buttonRow)
+{
+    /// <summary>A view that has stood so many frames is where it stays: a card that is only being laid out says nothing of parts out of view.</summary>
+    private const int StillFrames = 3;
+
+    // Less than this is rounding.
+    private const double Moved = 1;
+
+    private CardSight? _sight;
+    private IPressTiming? _frames;
+    private Action? _restart;
+    private bool _holds;
+
+    // What is shown of the row, from its own top; empty when nothing is.
+    private (double Top, double Bottom) _view;
+
+    // What has stayed in view since the frame that is waited for was asked for, for how many frames, and what the view last came to rest at.
+    private Sighting? _staying;
+    private Sighting? _rested;
+    private int _still;
+    private int _turn;
+    private bool _placesAsked;
+
+    /// <param name="holds">Whether the card's buttons wait for all of it to be seen.</param>
+    /// <param name="restart">Starts the card's wait again.</param>
+    public void Bind(CardSight sight, bool holds, IPressTiming frames, Action restart)
+    {
+        Unbind();
+        (_sight, _holds, _frames, _restart) = (sight, holds, frames, restart);
+        buttonRow.PropertyChanged += OnButtonRowChanged;
+    }
+
+    public void Unbind()
+    {
+        buttonRow.PropertyChanged -= OnButtonRowChanged;
+        Rest();
+        (_sight, _frames, _restart, _rested) = (null, null, null, null);
+        _view = default;
+    }
+
+    /// <summary>What is shown of the row, after a scroll or a layout.</summary>
+    public void InView((double Top, double Bottom) view, bool scrolled)
+    {
+        _view = view;
+        LookAtPlaces(scrolled);
+        Look();
+    }
+
+    /// <summary>Where the list has to begin, from the row's top, to show the first part not seen yet.</summary>
+    public double? NextUnseen()
+    {
+        if (_sight is not { } sight || Now() is not { } now)
+        {
+            return null;
+        }
+
+        // From its beginning the whole card is shown, with its title.
+        double unseen = sight.FirstUnseen;
+        return unseen <= 0 ? 0 : _view.Top - now.Top + unseen - CardSight.Edge(_view.Bottom - _view.Top);
+    }
+
+    private bool IsShown => _view.Bottom > _view.Top;
+
+    private void OnButtonRowChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        // Something in the card changed its height: where that leaves the buttons is known once it is all laid out.
+        if (!_placesAsked && args.PropertyName is nameof(VisualElement.Y) or nameof(VisualElement.Height) && _frames is { } frames)
+        {
+            _placesAsked = true;
+            frames.AfterPaint(() =>
+            {
+                _placesAsked = false;
+                LookAtPlaces(scrolled: false);
+                Look();
+            });
+        }
+    }
+
+    private void LookAtPlaces(bool scrolled)
+    {
+        ContentButton[] buttons = [.. buttonRow.Children.OfType<ContentButton>().Where(button => button.IsVisible)];
+        if (_sight is not { } sight || buttons.Any(button => button.Height <= 0))
+        {
+            // Not laid out yet.
+            return;
+        }
+
+        (double X, double Y, double Seen)[] now = [.. buttons.Select(Place)];
+        (double X, double Y, double Seen)[]? before = sight.Places;
+        sight.Places = now;
+        if (now.Where((place, index) => IsNew(before is { } was && was.Length == now.Length ? was[index] : default, place)).Any())
+        {
+            _restart?.Invoke();
+        }
+
+        // More of it than was seen, as a button cut by the view's edge has not been seen whole; or it is somewhere else, and the user didn't scroll there.
+        bool IsNew((double X, double Y, double Seen) was, (double X, double Y, double Seen) place) =>
+            place.Seen > was.Seen || (!scrolled && place.Seen > 0 && (Math.Abs(place.Y - was.Y) > Moved || Math.Abs(place.X - was.X) > Moved));
+    }
+
+    private (double X, double Y, double Seen) Place(ContentButton button)
+    {
+        (double x, double y) = At(button);
+        double seen = IsShown ? Math.Max(0, Math.Min(y + button.Height, _view.Bottom) - Math.Max(y, _view.Top)) : 0;
+        return (x, y - _view.Top, seen);
+    }
+
+    private (double X, double Y) At(View part)
+    {
+        (double x, double y) = (0, 0);
+        for (Element? at = part; at is VisualElement element && !ReferenceEquals(element, row); at = at.Parent)
+        {
+            (x, y) = (x + element.X, y + element.Y);
+        }
+
+        return (x, y);
+    }
+
+    private Sighting? Now()
+    {
+        View[] shown = [.. asked.Where(part => part.IsVisible)];
+        if (!IsShown || shown.Length == 0 || shown.Any(part => part.Height <= 0))
+        {
+            return null;
+        }
+
+        double top = At(shown[0]).Y;
+        return new Sighting(shown[0].Width, At(shown[^1]).Y + shown[^1].Height - top, _view.Top - top, _view.Bottom - top);
+    }
+
+    private void Look()
+    {
+        if (!_holds || _sight is not { IsWhole: false } || Now() is not { } now)
+        {
+            Rest();
+        }
+        else if (_staying is { } staying)
+        {
+            _staying = staying.And(now);
+        }
+        else if (_rested != now)
+        {
+            _still = 0;
+            Wait(now);
+        }
+    }
+
+    private void Rest()
+    {
+        _turn++;
+        _staying = null;
+    }
+
+    private void Wait(Sighting now)
+    {
+        _staying = now;
+        int turn = ++_turn;
+        _frames?.AfterPaint(() =>
+        {
+            if (turn != _turn || _staying is not { } stayed || _sight is not { } sight)
+            {
+                return;
+            }
+
+            // As it was painted.
+            sight.Add(stayed);
+            if (sight.IsWhole || Now() is not { } next)
+            {
+                Rest();
+                return;
+            }
+
+            _still = next == stayed ? _still + 1 : 0;
+            if (_still < StillFrames)
+            {
+                Wait(next);
+                return;
+            }
+
+            _rested = next;
+            Rest();
+            sight.Hold();
+        });
+    }
+}

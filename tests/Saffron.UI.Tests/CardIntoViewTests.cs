@@ -478,7 +478,7 @@ public sealed class CardIntoViewTests : IDisposable
         // Round 3, reviewer Minor and infosec I-1: the card did not move, so a press is not held back again.
         Opened();
         Apply(new ApprovalChanged(Approval(requestSeq: 50)));
-        View card = _harness.Ui.Run(() => Bound(_thread.Rows.Rows.OfType<ApprovalCardRow>().Single()));
+        View card = _harness.Ui.Run(() => SeenCard.Show(Bound(_thread.Rows.Rows.OfType<ApprovalCardRow>().Single())));
         _harness.Time.Advance(CardPointerGuard.Length);
 
         Apply(new ApprovalChanged(Approval(requestSeq: 50, moreWaiting: 1)));

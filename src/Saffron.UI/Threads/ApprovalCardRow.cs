@@ -32,7 +32,23 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         AllowWithNetworkCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowWithNetwork), () => IsPending && OffersNetwork);
         AllowForThreadCommand = new AsyncRelayCommand(() => PressAsync(ApprovalAnswer.AllowForThread), () => IsPending && (OffersAllowance || OffersToolInThread));
         IsPending = true;
+        Presses = presses;
     }
+
+    /// <summary>What the user has had in view of the card (infosec M-4 over feature 0044): the thread's own for the request, so that it outlives this row.</summary>
+    public CardSight Sight { get; init; } = new();
+
+    /// <summary>What <see cref="Sight"/> is of: everything the card asks about that isn't Saffron's own.</summary>
+    internal static string ContentOf(ApprovalCard card) => string.Join(
+        '\0', card.Input, card.Reason, card.StartFolder, card.Offer, card.Allowance, card.Source, card.Connection?.Connection, card.Connection?.Tool, card.Connection?.Description, card.Connection?.Takes);
+
+    /// <summary>Said while a part of it was never in view.</summary>
+    public string OutOfView => Card.Connection is null && Card.Kind == ToolKind.Command ? RunSentences.CommandOutOfView : RunSentences.CallOutOfView;
+
+    internal IPressTiming Presses { get; }
+
+    /// <summary>The view changed its height by itself; the thread has it measured again.</summary>
+    internal Action? HeightChanged { get; set; }
 
     public ApprovalCard Card { get; }
 
@@ -191,6 +207,12 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
     public bool AcceptsKeyPress() => _guard.AcceptsKeyPress();
+
+    /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
+    public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();
+
+    /// <summary>As <see cref="AcceptsKeyPress"/>, for a button that allows.</summary>
+    public bool AllowsKeyPress() => Sight.IsWhole && AcceptsKeyPress();
 
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)

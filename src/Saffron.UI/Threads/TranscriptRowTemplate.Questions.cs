@@ -39,6 +39,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly WrapRow _buttons;
         private readonly Label _filler = new() { HorizontalTextAlignment = TextAlignment.End, VerticalOptions = LayoutOptions.Center };
         private readonly List<(QuestionButton Button, View View, ActivityIndicator Spinner)> _drawn = [];
+        private readonly CardWatch _watch;
+        private readonly HeldLine _held;
         private QuestionCardRow? _row;
 
         public QuestionCardView()
@@ -87,13 +89,13 @@ public sealed partial class TranscriptRowTemplate
             _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _buttons = new WrapRow { Spacing = Metrics.ApprovalCard.ButtonGap };
 
-            _card = new Border
-            {
-                StrokeThickness = Metrics.ApprovalCard.Border,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius },
-                Padding = Metrics.ApprovalCard.Padding,
-                Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _body, _fieldsBox, _hint, _problem, _buttons } },
-            };
+            _watch = new CardWatch(this, [_body, _fieldsBox, _hint], _buttons);
+            _card = new Border();
+            _held = new HeldLine(this, _watch, _card);
+            _card.StrokeThickness = Metrics.ApprovalCard.Border;
+            _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
+            _card.Padding = Metrics.ApprovalCard.Padding;
+            _card.Content = new VerticalStackLayout { Spacing = Metrics.ApprovalCard.Gap, Children = { heading, _body, _fieldsBox, _hint, _problem, _held, _buttons } };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
             AutomationProperties.SetIsInAccessibleTree(_card, true);
@@ -102,13 +104,7 @@ public sealed partial class TranscriptRowTemplate
             Content = _card;
         }
 
-        public void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now)
-        {
-            if (ButtonsSeen.AnyComesIntoView(this, _buttons.Children.OfType<ContentButton>(), before, now))
-            {
-                _row?.Restart();
-            }
-        }
+        public void InView((double Top, double Bottom) view, bool scrolled) => _watch.InView(view, scrolled);
 
         protected override void OnBindingContextChanged()
         {
@@ -116,6 +112,8 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null)
             {
                 _row.PropertyChanged -= OnRowChanged;
+                _row.Sight.Changed -= OnSightChanged;
+                _watch.Unbind();
             }
 
             QuestionCardRow? row = _row = BindingContext as QuestionCardRow;
@@ -131,6 +129,8 @@ public sealed partial class TranscriptRowTemplate
 
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
+            row.Sight.Changed += OnSightChanged;
+            _watch.Bind(row.Sight, holds: row.OutOfView is not null, row.Presses, row.Restart);
             _title.Text = row.Title;
             SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
@@ -154,8 +154,8 @@ public sealed partial class TranscriptRowTemplate
             foreach (QuestionButton button in row.Buttons)
             {
                 (View view, ActivityIndicator spinner) = Draw(button);
-                ((ContentButton)view).AcceptsPointerPress = row.AcceptsPointerPress;
-                ((ContentButton)view).AcceptsKeyPress = row.AcceptsKeyPress;
+                ((ContentButton)view).AcceptsPointerPress = row.Allows(button) ? row.AllowsPointerPress : row.AcceptsPointerPress;
+                ((ContentButton)view).AcceptsKeyPress = row.Allows(button) ? row.AllowsKeyPress : row.AcceptsKeyPress;
                 ((ContentButton)view).FocusGiven = row.Restart;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
@@ -173,6 +173,35 @@ public sealed partial class TranscriptRowTemplate
             }
 
             ShowPending(row);
+            ShowHeld(row);
+        }
+
+        // As the approval card does.
+        private void ShowHeld(QuestionCardRow row)
+        {
+            string? outOfView = row.Sight.IsHeld ? row.OutOfView : null;
+            _held.Show(outOfView, row.IsPending);
+            foreach ((QuestionButton button, View view, _) in _drawn)
+            {
+                SayHeld((ContentButton)view, row.Allows(button) ? outOfView : null);
+            }
+        }
+
+        private void OnSightChanged()
+        {
+            if (_row is not { } row)
+            {
+                return;
+            }
+
+            if (!row.Sight.IsHeld)
+            {
+                row.Restart();
+            }
+
+            ShowPending(row);
+            ShowHeld(row);
+            row.HeightChanged?.Invoke();
         }
 
         private static (View View, ActivityIndicator Spinner) Draw(QuestionButton button)
@@ -223,7 +252,7 @@ public sealed partial class TranscriptRowTemplate
         {
             foreach ((QuestionButton button, View view, ActivityIndicator spinner) in _drawn)
             {
-                view.IsEnabled = row.IsPending;
+                view.IsEnabled = row.IsPending && !(row.Sight.IsHeld && row.Allows(button));
                 bool pressed = row.Pressed == button.Word;
                 spinner.IsVisible = pressed;
                 spinner.IsRunning = pressed;
@@ -238,6 +267,7 @@ public sealed partial class TranscriptRowTemplate
             if (_row is not null && args.PropertyName is nameof(QuestionCardRow.IsPending) or nameof(QuestionCardRow.Pressed) or nameof(QuestionCardRow.Problem))
             {
                 ShowPending(_row);
+                ShowHeld(_row);
             }
         }
     }

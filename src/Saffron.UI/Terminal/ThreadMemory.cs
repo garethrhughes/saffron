@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Terminal;
 
@@ -33,6 +34,21 @@ public sealed class ThreadMemory
 
     /// <summary>The tab that was shown when the thread was left because lines are selected in it: it is shown again, chosen or not.</summary>
     public long? LeftSelected { get; set; }
+
+    // One for each kind of card: a request's goes with the next.
+    private readonly Dictionary<Type, (long Request, string Content, CardSight Sight)> _sights = [];
+
+    /// <summary>What the user has had in view of the card that asks <paramref name="request"/> with <paramref name="content"/> (infosec M-4): another request, or another text, begins anew.</summary>
+    public CardSight SightOf<TCard>(long request, string content)
+        where TCard : TranscriptRow
+    {
+        if (!_sights.TryGetValue(typeof(TCard), out (long Request, string Content, CardSight Sight) kept) || kept.Request != request || kept.Content != content)
+        {
+            _sights[typeof(TCard)] = kept = (request, content, new CardSight());
+        }
+
+        return kept.Sight;
+    }
 
     /// <summary>
     /// What is attached to the unsent message. It says when it changes: a message can be taken after the user left its thread and came back, and the
