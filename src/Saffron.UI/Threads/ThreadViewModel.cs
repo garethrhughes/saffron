@@ -460,8 +460,6 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
         Stages.Apply(view);
         Strip.Apply(view);
-        Composer.IsAtOwnStep = view.CurrentKey is { } at
-            && view.Sections.SelectMany(section => section.Rows).Any(row => row.Key == at && row.Kind is StageKind.Run or StageKind.Report or StageKind.Publish);
         // The view carries the report's path in Saffron's store, for the file view; saving names only the file (infosec, M-1).
         Commit.ReportName = view.ReportPath is { } report ? System.IO.Path.GetFileName(report) : null;
         if (changed)

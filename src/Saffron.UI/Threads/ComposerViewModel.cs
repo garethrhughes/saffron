@@ -235,16 +235,16 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// AC-15: a Deny's note and Request changes are words alone, and a Retry of a workflow's own step reaches no agent, so attachments wait while one
     /// of them is what an answer does.
     /// </summary>
-    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote && !IsAtOwnStep && Block is not (SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
+    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote && !RetriesOwnStep && Block is not (SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
 
     /// <summary>
-    /// The workflow is at a step Saffron runs itself: a Retry there takes no lines, also while <see cref="Block"/> says something else, such as that the
-    /// project's folder is gone. Set by the thread.
+    /// A Retry runs a step of Saffron's own again (<see cref="ComposerState.RetriesOwnStep"/>), and takes no lines, also while <see cref="Block"/> says something else, such as
+    /// that the project's folder is gone. The engine's to say: the step a workflow is at is also the one its rounds ran out at, where the lines go to an agent.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
     [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
-    public partial bool IsAtOwnStep { get; set; }
+    public partial bool RetriesOwnStep { get; private set; }
 
     /// <summary>What goes with the message now: none while they wait.</summary>
     public IReadOnlyList<MessageAttachment> AttachmentsToSend => TakesAttachments ? [.. _attachments] : [];
@@ -390,6 +390,7 @@ public sealed partial class ComposerViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(state);
         Block = state.Block;
         QueueBlock = state.QueueBlock;
+        RetriesOwnStep = state.RetriesOwnStep;
         _chips = state.Chips;
         Allowances = state.Allowances;
         AllowancesNotSaved = state.AllowancesNotSaved;
