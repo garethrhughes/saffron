@@ -1,0 +1,83 @@
+using Saffron.Contracts.Input;
+using Saffron.Contracts.Shells;
+using Saffron.UI.Threads;
+
+namespace Saffron.UI.Terminal;
+
+/// <summary>
+/// A command that Saffron has put on a shell's prompt runs only by a Return made once the user could read it there (feature 0045, AC-15; infosec over stream C, P-1): the second
+/// Return of a double press, or one meant for whatever had the keyboard before, is dropped. It waits from when the command is painted while the user has the keys, as
+/// <see cref="CardPointerGuard"/> does, and until a new press: one that was dropped doesn't count by being held on.
+/// </summary>
+public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
+{
+    // A program in the background can print without end: from here on its pictures no longer put off the Return.
+    private static readonly TimeSpan MostPutOff = TimeSpan.FromSeconds(2);
+
+    private readonly CardPointerGuard _guard = new(time, keyboard);
+    private bool _isArmed;
+    private bool _isPainted;
+    private bool _awaitsPicture;
+    private long _since;
+    private long _count;
+
+    /// <summary>A text was put on the prompt.</summary>
+    public void Arm()
+    {
+        _isArmed = true;
+        _guard.Arm(++_count);
+        Begin();
+    }
+
+    /// <summary>The user has the keys in the shell.</summary>
+    public void KeysCame()
+    {
+        if (_isArmed)
+        {
+            _guard.Restart();
+            Begin();
+        }
+    }
+
+    /// <summary>The shell is in a new view, which has shown nothing yet.</summary>
+    public void ViewMade() => _isPainted = false;
+
+    /// <summary>A new picture of the shell is on the screen. The first after the text was put there can be the one that shows it.</summary>
+    public void Painted()
+    {
+        _isPainted = true;
+        if (_isArmed && (_awaitsPicture || (!_guard.AcceptsPointerPress() && time.GetElapsedTime(_since) < MostPutOff)))
+        {
+            _awaitsPicture = false;
+            _guard.Restart();
+        }
+    }
+
+    /// <summary>Whether the shell gets the key: every one but a Return that comes too early.</summary>
+    public bool Takes(ShellKey key)
+    {
+        if (!_isArmed)
+        {
+            return true;
+        }
+
+        bool isRead = _isPainted && _guard.AcceptsKeyPress();
+        if (!IsReturn(key))
+        {
+            // The user edits what they have read: what that prints is no new command.
+            _awaitsPicture &= !isRead;
+            return true;
+        }
+
+        _isArmed = !isRead;
+        return isRead;
+    }
+
+    // Ctrl+J and Ctrl+M are Return to a terminal, and an input method can give the character itself.
+    private static bool IsReturn(ShellKey key) =>
+        key.Name is ShellKeyName.Enter or ShellKeyName.KeypadEnter
+        || (key.Name == ShellKeyName.Character
+            && (key.Text.AsSpan().ContainsAny('\r', '\n') || (key.Modifiers.HasFlag(ShellModifiers.Control) && key.Text is ("j" or "J" or "m" or "M"))));
+
+    private void Begin() => (_awaitsPicture, _since) = (true, time.GetTimestamp());
+}

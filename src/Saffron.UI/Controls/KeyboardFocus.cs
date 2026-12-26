@@ -12,6 +12,12 @@ public static class KeyboardFocus
     /// </summary>
     public static Func<VisualElement, bool>? IsInPlatform { get; set; }
 
+    /// <summary>
+    /// What has the keyboard, whatever it is: equal to what this gave before only while it is still there; null when nothing has it. Set once by a head; without it only a stop, a
+    /// <see cref="ContentButton"/> and what a page asks about itself are known.
+    /// </summary>
+    public static Func<object?>? HolderInPlatform { get; set; }
+
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
 

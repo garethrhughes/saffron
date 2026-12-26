@@ -40,13 +40,14 @@ public static class SeenText
 
     private static bool IsUnseen(Rune rune, int marks) => rune.Value switch
     {
-        '\n' or '\t' => false,
+        '\n' or '\t' or ' ' => false,
 
         // Says that the sign before it is an emoji, or is none; anywhere else it is hidden.
         0xFE0E or 0xFE0F => marks != 1,
 
-        // Marks and letters that draw nothing: the joiner of graphemes, the fillers of Hangul, and what chooses a variant.
-        0x034F or 0x115F or 0x1160 or 0x3164 or 0xFFA0 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0D) or (>= 0xE0000 and <= 0xE0FFF) => true,
-        _ => Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse,
+        // Marks and letters that draw nothing: the joiner of graphemes, the fillers of Hangul, the empty Braille pattern, and what chooses a variant.
+        0x034F or 0x2800 or 0x115F or 0x1160 or 0x3164 or 0xFFA0 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or (>= 0xFE00 and <= 0xFE0D) or (>= 0xE0000 and <= 0xE0FFF) => true,
+        // Spaces that a shell doesn't split at, and what no font has.
+        _ => Rune.GetUnicodeCategory(rune) is UnicodeCategory.SpaceSeparator or UnicodeCategory.OtherNotAssigned or UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse,
     };
 }

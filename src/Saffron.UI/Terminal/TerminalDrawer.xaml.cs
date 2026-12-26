@@ -100,6 +100,9 @@ public sealed partial class TerminalDrawer : ContentView
     /// <summary>The shell in view, in Split the active one: only for what the user pressed for it (feature 0045, AC-10a).</summary>
     public bool FocusShell() => ActivePane?.TakeKeys() == true;
 
+    /// <summary>The keys wait on the bar over that shell, where nothing typed does anything, until its terminal can have them. True too when they are in the terminal already.</summary>
+    public bool FocusShellAside() => ActivePane is { } pane && (pane.HasKeys || pane.FocusBar());
+
     public bool FocusOpenShell() => CommandPane.IsVisible && OpenShellButton.IsVisible && OpenShellButton.Focus();
 
     /// <summary>The keyboard waits here, where Return and Space do nothing, until what it goes to is shown.</summary>

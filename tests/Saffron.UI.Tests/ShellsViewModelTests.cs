@@ -498,12 +498,47 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(thread.Terminal.Shells.Open);
         await QuestionAsync();
 
-        typesIn = "the message";
+        TaskCompletionSource comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Shells.StartTakes = comes.Task;
         Answer(ShellSentences.OpenHere);
+        typesIn = "the message";
+        comes.SetResult();
         await DoneAsync(thread.Terminal.Shells);
         await _harness.Ui.Until(() => thread.Terminal.Shells.Left is not null);
 
         _moves.ShouldBeEmpty();
+    }
+
+    /// <summary>It may have been lost while the user read: nobody would see what is put there.</summary>
+    [Fact]
+    public async Task A_yes_puts_nothing_in_a_shell_that_was_lost_meanwhile()
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellTabItem tab = await OpenAsync(thread);
+        Shells.NextRunAgain = new RunAgainAsksText("text-1", "a\nb", RunAgainReasons.SeveralLines, tab.Id);
+        Ui(() => thread.Terminal.Shells.RunAgain(1));
+        await QuestionAsync();
+        Ui(() => tab.IsLost = true);
+
+        Answer(ShellSentences.RunAgainPut);
+        await DoneAsync(thread.Terminal.Shells);
+
+        Shells.RunAgains.Count.ShouldBe(1);
+        thread.Terminal.Shells.Notice.ShouldBe(ShellSentences.Lost);
+    }
+
+    [Fact]
+    public async Task Take_over_goes_to_no_shell_that_is_lost()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellTabItem first = await OpenAsync(thread);
+        ShellTabItem second = await OpenAsync(thread);
+        Ui(() => second.IsLost = true);
+
+        Ui(thread.Terminal.TakeOver);
+
+        thread.Terminal.Shells.Left.ShouldBe(first);
+        Shells.Opens.Count.ShouldBe(2);
     }
 
     // ---- AC-20: Split ----
@@ -894,7 +929,7 @@ public sealed class ShellsViewModelTests : IDisposable
 
         Ui(() =>
         {
-            thread.Terminal.Shells.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), dropped, () => pasted++);
+            thread.Terminal.Shells.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), dropped, _ => pasted++);
             Dialogs.Current.ShouldNotBeNull();
         });
         DialogRequest question = Dialogs.Current!;
@@ -921,7 +956,7 @@ public sealed class ShellsViewModelTests : IDisposable
         ShellTabItem tab = await OpenAsync(thread);
         _ = Ui(() => Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo")));
 
-        Ui(() => thread.Terminal.Shells.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), droppedTyping: false, () => throw new InvalidOperationException("Pasted.")));
+        Ui(() => thread.Terminal.Shells.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), droppedTyping: false, _ => throw new InvalidOperationException("Pasted.")));
 
         thread.Terminal.Shells.Notice.ShouldBe(ShellSentences.PasteOverQuestion);
     }
@@ -994,6 +1029,6 @@ public sealed class ShellsViewModelTests : IDisposable
     {
         DialogText.Of("s3cret").ToString().ShouldBe(nameof(DialogText));
         ShellDialogs.Paste("Shell 1", new ShellPasteAsks("p1", "s3cret\n"), droppedTyping: false).ToString().ShouldNotContain("s3cret");
-        new ShellTabItem(new ShellTab(default, 1, "~/s3cret"), TimeZoneInfo.Utc, _ => { }, _ => { }).ToString()!.ShouldNotContain("s3cret");
+        new ShellTabItem(new ShellTab(default, 1, "~/s3cret"), TimeZoneInfo.Utc, _ => { }, _ => { }, new PlacedReturn(_harness.Time, _harness.Keyboard)).ToString()!.ShouldNotContain("s3cret");
     }
 }

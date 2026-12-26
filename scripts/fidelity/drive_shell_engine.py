@@ -169,12 +169,7 @@ def shell_at_work(thread):
     check("Return gives a new prompt", wait_for(lambda: text_of(1).count(PROMPT.rstrip()) == before + 1), text_of(1))
 
 
-def run_again(thread):
-    click(next(name for name in names() if name.endswith("Run by an agent, read only") and COMMAND in name), "the command's tab is pressed")
-    click(SPLIT, "Split is pressed")
-    comes("Split, selected", "both are shown")
-    check("the shell beside the command", shell_view(1) is not None and has(RUN_AGAIN))
-    picture("split")
+def go_to_run_again():
     click(f"Output of {COMMAND}", "the command's lines are pressed")
     for _ in range(40):
         if focused() == RUN_AGAIN:
@@ -183,20 +178,42 @@ def run_again(thread):
         xinput.key("Tab", ("Shift",))
         wait_for(lambda: focused() != was, 2.0)
     settles_on(RUN_AGAIN, "Shift+Tab goes to Run again in my shell")
+
+
+def run_again(thread):
+    click(next(name for name in names() if name.endswith("Run by an agent, read only") and COMMAND in name), "the command's tab is pressed")
+    click(SPLIT, "Split is pressed")
+    comes("Split, selected", "both are shown")
+    check("the shell beside the command", shell_view(1) is not None and has(RUN_AGAIN))
+    picture("split")
+    go_to_run_again()
     check("the command ran once so far, for the agent", times_run(thread) == 1, times_run(thread))
+    xinput.key("Return", pause=0.15)
+    xinput.key("Return")
+    check("a double Return puts the command on the shell's prompt", wait_for(lambda: last_line(1).rstrip().startswith(PROMPT + COMMAND)), text_of(1))
+    check("which has the keys", wait_for(lambda: (focused() or "").startswith("Shell 1,")), focused())
+    type_text("x")
+    check("and doesn't run it: a letter typed after it is on the same line", wait_for(lambda: last_line(1).rstrip() == PROMPT + COMMAND + "x") and times_run(thread) == 1, text_of(1))
+    xinput.key("BackSpace")
+    time.sleep(0.5)  # a Return counts 0.4 s after the command could be read
+    xinput.key("Return")
+    check("a Return made after it could be read runs it", wait_for(lambda: times_run(thread) == 2), (times_run(thread), text_of(1)))
+    at_prompt(1, "then the prompt")
+
+    go_to_run_again()
     xinput.hold("Return", True)
     check("Return puts the command on the shell's prompt", wait_for(lambda: last_line(1).rstrip() == PROMPT + COMMAND), text_of(1))
     check("which has the keys", wait_for(lambda: (focused() or "").startswith("Shell 1,")), focused())
     time.sleep(1.5)  # a repeat of the held key, which only time brings
-    check("the same Return, held, doesn't run it", times_run(thread) == 1 and last_line(1).rstrip() == PROMPT + COMMAND, (times_run(thread), text_of(1)))
+    check("the same Return, held, doesn't run it", times_run(thread) == 2 and last_line(1).rstrip() == PROMPT + COMMAND, (times_run(thread), text_of(1)))
     picture("run-again")
     xinput.hold("Return", False)
     type_text("x")
-    check("nor does its end: a letter typed after it is on the same line", wait_for(lambda: last_line(1).rstrip() == PROMPT + COMMAND + "x") and times_run(thread) == 1, text_of(1))
+    check("nor does its end: a letter typed after it is on the same line", wait_for(lambda: last_line(1).rstrip() == PROMPT + COMMAND + "x") and times_run(thread) == 2, text_of(1))
     xinput.key("BackSpace")
     xinput.key("Return")
-    check("a new press runs it", wait_for(lambda: times_run(thread) == 2), times_run(thread))
-    check("and what it prints is in the shell", wait_for(lambda: text_of(1).count(f"FAIL {CANARY} two") == 1), text_of(1))
+    check("a new press runs it", wait_for(lambda: times_run(thread) == 3), times_run(thread))
+    check("and what it prints is in the shell", wait_for(lambda: text_of(1).count(f"FAIL {CANARY} two") == 2), text_of(1))
     at_prompt(1, "then the prompt")
 
 

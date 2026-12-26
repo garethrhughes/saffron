@@ -155,7 +155,7 @@ public sealed class ShellSession : IDisposable
         }
     }
 
-    // The shell may well run on: but the user can't see it, so it is shown as ended, and nothing they do reaches it any more.
+    // The shell may well run on, but the user can't see it: the page says so, and nothing they do reaches it any more.
     private void Fail(string type)
     {
         if (_ended.IsCancellationRequested)
@@ -219,8 +219,8 @@ public sealed class ShellSession : IDisposable
         }
     }
 
-    /// <summary>What was last given to the surface is on the screen: the next frame is asked for.</summary>
-    public void Drawn() => Interlocked.Exchange(ref _drawing, null)?.TrySetResult();
+    /// <summary>What was last given to the surface is on the screen: the next frame is asked for. False when it was there before.</summary>
+    public bool Drawn() => Interlocked.Exchange(ref _drawing, null)?.TrySetResult() == true;
 
     /// <summary>The theme changed.</summary>
     public void UseLook(ShellLook look)

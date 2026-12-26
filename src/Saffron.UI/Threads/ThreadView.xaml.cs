@@ -71,7 +71,7 @@ public sealed partial class ThreadView : ContentView
             _thread.StagesFocusMoves += MoveStagesFocus;
             _thread.HeaderTextChanged += QueueFit;
             _thread.Terminal.FocusMoves += MoveTerminalFocus;
-            _thread.Terminal.Shells.KeysAreIn = () => Drawer.ShellWithKeys?.Id ?? (Composer.HasInputFocus ? Composer : (object?)null);
+            _thread.Terminal.Shells.KeysAreIn = KeysAreIn;
             _thread.Terminal.WaitingAsked += BringWaitingCard;
             _thread.Terminal.PropertyChanged += OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged += OnTerminalSize;
@@ -187,12 +187,47 @@ public sealed partial class ThreadView : ContentView
         Drawer.IsVisible = open;
     }
 
-    private void MoveTerminalFocus(Terminal.TerminalFocus target) => Dispatcher.Dispatch(() =>
+    // A shell by its id: its view can be another by the time that is asked again. Else whatever stop, button or field has the keyboard.
+    private object? KeysAreIn() => Drawer.ShellWithKeys?.Id
+        ?? (Controls.KeyboardFocus.HolderInPlatform is { } holder ? holder() : Controls.KeyboardStop.Focused ?? Controls.ContentButton.KeyboardFocused ?? (Composer.HasInputFocus ? Composer : (object?)null));
+
+    private void MoveTerminalFocus(Terminal.TerminalFocus target)
+    {
+        if (target == Terminal.TerminalFocus.Shell)
+        {
+            MoveIntoShell();
+        }
+        else
+        {
+            Dispatcher.Dispatch(() => MoveTo(target));
+        }
+    }
+
+    // Its view is made in a later turn. Until then the keys wait on its bar; if they are no longer there, or a dialog has come, the user went elsewhere, and what they type next
+    // is for that: the shell is only shown (feature 0045, AC-10a; infosec over stream C, P-1).
+    private void MoveIntoShell()
+    {
+        if (_thread is not { } thread || !thread.Terminal.Shells.MayHaveKeys)
+        {
+            return;
+        }
+
+        Drawer.FocusShellAside();
+        object? waits = KeysAreIn();
+        Dispatcher.Dispatch(() =>
+        {
+            if (ReferenceEquals(thread, _thread) && thread.Terminal.Shells.MayHaveKeys && Equals(waits, KeysAreIn()))
+            {
+                Drawer.FocusShell();
+            }
+        });
+    }
+
+    private void MoveTo(Terminal.TerminalFocus target)
     {
         bool moved = target switch
         {
             Terminal.TerminalFocus.Text => Drawer.FocusText(),
-            Terminal.TerminalFocus.Shell => Drawer.FocusShell(),
             Terminal.TerminalFocus.OpenShell => Drawer.FocusOpenShell(),
             _ => false,
         };
@@ -200,7 +235,7 @@ public sealed partial class ThreadView : ContentView
         {
             Composer.FocusInput();
         }
-    });
+    }
 
     // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
     // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,

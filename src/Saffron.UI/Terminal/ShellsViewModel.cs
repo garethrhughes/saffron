@@ -54,8 +54,14 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     private readonly CancellationToken _stopped;
     private Subscription? _tabs;
 
-    // A shell the user asked for whose tab hasn't come yet, and where the keys were as they pressed.
-    private (ShellId Shell, object? KeysWere)? _due;
+    // A shell the user asked for whose tab hasn't come yet.
+    private ShellId? _due;
+
+    // Where the keys were as the user pressed for it, or where the closing of its question put them back: only from there does the shell get them.
+    private object? _keysWere;
+
+    // The shell with a command on its prompt, until its tab is there to hold back a Return.
+    private ShellId? _placed;
 
     // One question or start at a time: a second press while the first is under way is no second shell.
     private bool _isAsking;
@@ -247,8 +253,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         if (_shells is { } shells)
         {
-            object? keysWere = KeysAreIn?.Invoke();
-            Ask(() => OpenAsync(shells, keysWere));
+            Ask(() => OpenAsync(shells));
         }
     }
 
@@ -398,27 +403,37 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             return;
         }
 
-        object? keysWere = KeysAreIn?.Invoke();
-        Ask(() => RunAgainAsync(shells, new RunAgainRequest(_thread, call, InView(), Room), keysWere));
+        Ask(() => RunAgainAsync(shells, new RunAgainRequest(_thread, call, InView(), Room)));
     }
 
     /// <summary>The shell in view, in Split the one with the keys; with the commands in view, the one seen last. None when it can't be shown any more: nobody would see what is put there.</summary>
     private ShellId? InView() => ((Active == DrawerPane.Right ? Right ?? Left : Left ?? Right) ?? Find(_places.LastSeen)) is { IsLost: false } seen ? seen.Id : null;
 
-    private async Task RunAgainAsync(IUserShells shells, RunAgainRequest request, object? keysWere)
+    private async Task RunAgainAsync(IUserShells shells, RunAgainRequest request)
     {
         while (true)
         {
             switch (await shells.RunAgainAsync(request, _stopped).ConfigureAwait(false))
             {
                 case RunAgainPlaced placed:
-                    Post(() => ShowAsked(placed.Shell, keysWere));
+                    Post(() =>
+                    {
+                        _placed = placed.Shell;
+                        ShowAsked(placed.Shell);
+                    });
                     return;
 
                 case RunAgainAsksText asks:
                     string name = await OnUiAsync(() => NameOf(asks.Shell)).ConfigureAwait(false);
-                    if (await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.RunAgain(name, asks)).ConfigureAwait(false) != ShellDialogs.Yes)
+                    if (await QuestionAsync(ShellDialogs.RunAgain(name, asks)).ConfigureAwait(false) != ShellDialogs.Yes)
                     {
+                        return;
+                    }
+
+                    if (await OnUiAsync(() => Find(asks.Shell) is { IsLost: true }).ConfigureAwait(false))
+                    {
+                        // Lost while the user read: nobody would see what is put there.
+                        Post(() => Say(ShellSentences.Lost));
                         return;
                     }
 
@@ -441,7 +456,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                         Say(ShellSentences.Refused(refused), refused.Copy);
                         if (refused.Opened is { } opened)
                         {
-                            ShowAsked(opened, keysWere, givesKeys: false);
+                            ShowAsked(opened, givesKeys: false);
                         }
                     });
                     return;
@@ -463,8 +478,8 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void DismissNotice() => Say(string.Empty);
 
-    /// <summary>A paste a program would run (AC-14): the text is shown and the shell named. <paramref name="yes"/> runs on the UI thread, once, for the user's yes alone.</summary>
-    public void AskPaste(ShellId shell, ShellPasteAsks asks, bool droppedTyping, Action yes)
+    /// <summary>A paste a program would run (AC-14): the text is shown and the shell named. <paramref name="yes"/> runs on the UI thread, once, for the user's yes alone; it is told whether the shell may have the keys.</summary>
+    public void AskPaste(ShellId shell, ShellPasteAsks asks, bool droppedTyping, Action<bool> yes)
     {
         ArgumentNullException.ThrowIfNull(asks);
         ArgumentNullException.ThrowIfNull(yes);
@@ -475,14 +490,15 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
 
         // Shown before this returns: the next key the user presses is the question's.
-        Task<int> answer = _services.Dialogs.ShowAsync(ShellDialogs.Paste(NameOf(shell), asks, droppedTyping));
+        object? left = null;
+        Task<int> answer = ShowQuestion(ShellDialogs.Paste(NameOf(shell), asks, droppedTyping), keys => left = keys);
         Asked = WaitAsync();
 
         async Task WaitAsync()
         {
             if (await answer.ConfigureAwait(false) == ShellDialogs.Yes)
             {
-                Post(yes);
+                Post(() => yes(MayHaveKeys && Equals(KeysAreIn?.Invoke(), left)));
             }
         }
     }
@@ -497,7 +513,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>The selection was no longer what the user saw.</summary>
     internal void SelectionGone() => Say(ShellSentences.SelectionGone);
 
-    private async Task OpenAsync(IUserShells shells, object? keysWere)
+    private async Task OpenAsync(IUserShells shells)
     {
         ShellFolderAnswer? answer = null;
         while (true)
@@ -505,7 +521,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             switch (await shells.OpenAsync(new ShellOpenRequest(_thread, Room, answer), _stopped).ConfigureAwait(false))
             {
                 case ShellOpened opened:
-                    Post(() => ShowAsked(opened.Shell, keysWere));
+                    Post(() => ShowAsked(opened.Shell));
                     return;
 
                 case ShellFolderAsks asks:
@@ -527,8 +543,40 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     // Asked again whenever the engine asks again: an answer is for one question, and isn't kept.
     private async Task<ShellFolderAnswer?> AskFolderAsync(ShellFolderQuestion question)
     {
-        int button = await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.Folder(question)).ConfigureAwait(false);
+        int button = await QuestionAsync(ShellDialogs.Folder(question)).ConfigureAwait(false);
         return ShellDialogs.FolderChoice(question, button) is { } choice ? new ShellFolderAnswer(question.Id, choice) : null;
+    }
+
+    // The answer, once the closing has put the keys back: that place is noted in the same turn, before the user can go anywhere else.
+    private Task<int> QuestionAsync(DialogRequest request)
+    {
+        TaskCompletionSource<int> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _services.Ui.Post(() => _ = RelayAsync());
+        return answer.Task;
+
+        async Task RelayAsync() => answer.TrySetResult(await ShowQuestion(request, keys => _keysWere = keys).ConfigureAwait(false));
+    }
+
+    /// <param name="closed">Told where the keys are once it is closed.</param>
+    private Task<int> ShowQuestion(DialogRequest request, Action<object?> closed)
+    {
+        // The window's dialog has heard of each change before this does: it was there first.
+        Task<int> answer = _services.Dialogs.ShowAsync(request);
+        if (ReferenceEquals(_services.Dialogs.Current, request))
+        {
+            _services.Dialogs.PropertyChanged += OnClosed;
+        }
+
+        return answer;
+
+        void OnClosed(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(DialogPresenter.Current))
+            {
+                _services.Dialogs.PropertyChanged -= OnClosed;
+                closed(KeysAreIn?.Invoke());
+            }
+        }
     }
 
     private void Ask(Func<Task> ask)
@@ -539,6 +587,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
 
         _isAsking = true;
+        _keysWere = KeysAreIn?.Invoke();
         Say(string.Empty);
         Run(async () =>
         {
@@ -610,25 +659,34 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     private ShellTabItem? Find(ShellId? shell) => shell is { } id ? Tabs.FirstOrDefault(tab => tab.Id == id) : null;
 
     private ShellTabItem? LastRunning() =>
-        Find(InView()) is { Tab.IsRunning: true } seen ? seen : Tabs.LastOrDefault(tab => tab.Tab.IsRunning);
+        Find(InView()) is { Tab.IsRunning: true } seen ? seen : Tabs.LastOrDefault(tab => tab is { Tab.IsRunning: true, IsLost: false });
 
-    // What the user pressed for has come. It is shown whatever they looked at meanwhile; it gets the keys unless they went on typing somewhere else.
-    private void ShowAsked(ShellId shell, object? keysWere, bool givesKeys = true)
+    // What the user pressed for has come. It is shown whatever they looked at meanwhile, and gets the keys only if they are where the press or its question left them.
+    private void ShowAsked(ShellId shell, bool givesKeys = true)
     {
         if (Find(shell) is null)
         {
-            _due = givesKeys ? (shell, keysWere) : null;
+            _due = givesKeys ? shell : null;
             return;
         }
 
         _due = null;
-        object? now = KeysAreIn?.Invoke();
+        if (_placed == shell)
+        {
+            _placed = null;
+            Find(shell)!.Placed.Arm();
+        }
+
+        bool stayed = MayHaveKeys && KeysAreIn?.Invoke() is var now && (Equals(now, _keysWere) || Equals(now, shell));
         Show(shell);
-        if (givesKeys && (now is null || Equals(now, keysWere) || Equals(now, shell)))
+        if (givesKeys && stayed)
         {
             KeysAsked?.Invoke();
         }
     }
+
+    /// <summary>No shell gets the keys while a dialog is open, whoever opened it: what is typed is the dialog's.</summary>
+    public bool MayHaveKeys => _services.Dialogs.Current is null;
 
     private void Show(ShellId shell)
     {
@@ -670,7 +728,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             }
             else
             {
-                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close));
+                Tabs.Add(new ShellTabItem(tab, _services.Time.LocalTimeZone, Select, Close, new PlacedReturn(_services.Time, _services.Keyboard)));
                 moved = true;
             }
         }
@@ -684,7 +742,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
         if (_due is { } due)
         {
-            ShowAsked(due.Shell, due.KeysWere);
+            ShowAsked(due);
         }
     }
 

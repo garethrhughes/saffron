@@ -99,12 +99,22 @@ public sealed class ShellPane : ContentView
 
         // A new view watches anew.
         tab.IsLost = false;
-        ShellTerminal terminal = Terminal = new() { Aside = _bar };
+        ShellTerminal terminal = Terminal = new() { Aside = _bar, Takes = tab.Placed.Takes };
+        tab.Placed.ViewMade();
+        terminal.Painted += tab.Placed.Painted;
         terminal.LeaveRequested += () => LeaveRequested?.Invoke();
-        terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, () => Pasted(terminal, question));
+        terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, mayTakeKeys => Pasted(terminal, question, mayTakeKeys));
         terminal.PasteRefused += failure => shells.PasteRefused(failure.Reason, failure.IsTypingDropped);
         terminal.WatchFailed += _ => tab.IsLost = true;
-        terminal.KeysChanged += () => KeysChanged?.Invoke();
+        terminal.KeysChanged += () =>
+        {
+            if (terminal.HasKeys)
+            {
+                tab.Placed.KeysCame();
+            }
+
+            KeysChanged?.Invoke();
+        };
         terminal.SelectionChanged += () => SelectionChanged?.Invoke();
         terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + _bar.Height));
         SemanticProperties.SetDescription(terminal, tab.AccessibleName);
@@ -120,13 +130,17 @@ public sealed class ShellPane : ContentView
 
     public bool FocusBar() => KeyboardStop.Focus(_bar);
 
-    // Yes to the question: the text goes in, and what is typed next with it.
-    private void Pasted(ShellTerminal terminal, ShellPasteQuestion question)
+    // Yes to the question: the text goes in, and what is typed next with it, if the user is still where the question left them.
+    private void Pasted(ShellTerminal terminal, ShellPasteQuestion question, bool mayTakeKeys)
     {
         if (ReferenceEquals(terminal, Terminal))
         {
             terminal.ConfirmPaste(question.Shell, question.Asks.Id);
-            terminal.TakeKeys();
+            Tab?.Placed.Arm();
+            if (mayTakeKeys)
+            {
+                terminal.TakeKeys();
+            }
         }
     }
 

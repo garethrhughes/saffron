@@ -59,6 +59,9 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
     /// <summary>While set, a close waits for it, as when a shell's end takes long.</summary>
     public Task? CloseTakes { get; set; }
 
+    /// <summary>While set, an opened shell and a command put on a prompt come only after it.</summary>
+    public Task? StartTakes { get; set; }
+
     public ShellColours? Colours { get; private set; }
 
     public IReadOnlyList<ShellAct> Acts => Copy(_acts);
@@ -207,7 +210,17 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         }
     }
 
-    public Task<ShellOpenResult> OpenAsync(ShellOpenRequest request, CancellationToken cancellationToken)
+    public async Task<ShellOpenResult> OpenAsync(ShellOpenRequest request, CancellationToken cancellationToken)
+    {
+        if (StartTakes is { } takes)
+        {
+            await takes.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await OpenNowAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<ShellOpenResult> OpenNowAsync(ShellOpenRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         lock (_gate)
@@ -319,7 +332,17 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         return new ShellPrograms(distinct, names.Count(name => !distinct.Contains(name)));
     }
 
-    public Task<RunAgainResult> RunAgainAsync(RunAgainRequest request, CancellationToken cancellationToken)
+    public async Task<RunAgainResult> RunAgainAsync(RunAgainRequest request, CancellationToken cancellationToken)
+    {
+        if (StartTakes is { } takes)
+        {
+            await takes.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return await RunAgainNowAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<RunAgainResult> RunAgainNowAsync(RunAgainRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         lock (_gate)

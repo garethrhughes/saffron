@@ -9,15 +9,19 @@ public sealed partial class ShellTabItem : ObservableObject
 {
     private readonly TimeZoneInfo _zone;
 
-    public ShellTabItem(ShellTab tab, TimeZoneInfo zone, Action<ShellTabItem> select, Action<ShellTabItem> close)
+    public ShellTabItem(ShellTab tab, TimeZoneInfo zone, Action<ShellTabItem> select, Action<ShellTabItem> close, PlacedReturn placed)
     {
         Tab = tab;
         _zone = zone;
+        Placed = placed;
         SelectCommand = new RelayCommand(() => select(this));
         CloseCommand = new RelayCommand(() => close(this));
     }
 
     public ShellId Id => Tab.Id;
+
+    /// <summary>Holds back a Return that comes before the user could read what Saffron put on the prompt.</summary>
+    public PlacedReturn Placed { get; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibleName), nameof(State))]

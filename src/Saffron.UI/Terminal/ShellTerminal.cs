@@ -104,11 +104,17 @@ public sealed class ShellTerminal : View
     /// <summary>There is a selection, or another, or none any more; also when another shell is shown.</summary>
     public event Action? SelectionChanged;
 
-    /// <summary>The engine's stream of the shell ended with an error. The page shows the shell as ended: its last picture stays and doesn't change again.</summary>
+    /// <summary>The engine's stream of the shell ended with an error. The page says that it can't be shown any more, not that it ended: its last picture stays and doesn't change again.</summary>
     public event Action<ShellId>? WatchFailed;
 
     /// <summary>The menu was asked for at this point of the view: Copy (with <see cref="HasSelection"/>), Paste and Select all.</summary>
     public event Action<Point>? MenuAsked;
+
+    /// <summary>A new picture of the shell is on the screen.</summary>
+    public event Action? Painted;
+
+    /// <summary>Whether the shell gets a key, or a text an input method made; without it, every one.</summary>
+    public Func<ShellKey, bool>? Takes { get; init; }
 
     /// <summary>The keys came to the view or left it.</summary>
     public event Action? KeysChanged;
@@ -158,7 +164,13 @@ public sealed class ShellTerminal : View
         ShowShell();
     }
 
-    public void Drawn() => Session?.Drawn();
+    public void Drawn()
+    {
+        if (Session?.Drawn() == true)
+        {
+            Painted?.Invoke();
+        }
+    }
 
     public void Sized(double width, double height)
     {
@@ -182,9 +194,21 @@ public sealed class ShellTerminal : View
         Typing = here ? this : ReferenceEquals(Typing, this) ? null : Typing;
     }
 
-    public void Pressed(ShellKey key) => Session?.Press(key);
+    public void Pressed(ShellKey key)
+    {
+        if (Takes?.Invoke(key) != false)
+        {
+            Session?.Press(key);
+        }
+    }
 
-    public void Typed(string text) => Session?.Type(text);
+    public void Typed(string text)
+    {
+        if (Takes?.Invoke(ShellKey.Of(text)) != false)
+        {
+            Session?.Type(text);
+        }
+    }
 
     public void PressedAt(double x, double y, ShellMouseButton button, int presses, ShellModifiers modifiers) => Session?.PressAt(x, y, button, presses, modifiers);
 

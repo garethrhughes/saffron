@@ -51,6 +51,7 @@ public sealed class ShellPageTests : IDisposable
             Give(view);
             return true;
         };
+        KeyboardFocus.HolderInPlatform = () => _keys;
         DialogHost.CaptureFocus = () =>
         {
             object? had = _keys;
@@ -89,6 +90,7 @@ public sealed class ShellPageTests : IDisposable
     {
         KeyboardStop.Reset();
         DialogHost.CaptureFocus = null;
+        KeyboardFocus.HolderInPlatform = null;
         Ui(() =>
         {
             foreach (ShellTerminal terminal in Terminals())
@@ -253,6 +255,291 @@ public sealed class ShellPageTests : IDisposable
         Turn();
     }
 
+    // ---- What comes later than the press (infosec over stream C, P-1) ----
+
+    /// <summary>A shell can be ten seconds in coming. Whatever the user went to meanwhile keeps the keys: their next Return is for that.</summary>
+    [Theory]
+    [InlineData("run again", "a card's button", false)]
+    [InlineData("run again", "a card's button", true)]
+    [InlineData("run again", "a dialog", false)]
+    [InlineData("run again", "a dialog", true)]
+    [InlineData("run again", "nothing", false)]
+    [InlineData("plus", "a card's button", false)]
+    [InlineData("plus", "a card's button", true)]
+    [InlineData("plus", "a dialog", false)]
+    [InlineData("plus", "a dialog", true)]
+    [InlineData("take over", "a card's button", false)]
+    [InlineData("take over", "a dialog", true)]
+    public async Task A_shell_that_comes_late_is_shown_and_takes_the_keys_from_nothing(string press, string went, bool atTheLastMoment)
+    {
+        if (press == "run again")
+        {
+            await OpenAsync();
+        }
+
+        Ui(() => Give("the button pressed"));
+        TaskCompletionSource comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Shells.StartTakes = comes.Task;
+        Ui(() =>
+        {
+            switch (press)
+            {
+                case "run again":
+                    Tabs.RunAgain(1);
+                    break;
+                case "plus":
+                    Tabs.Open();
+                    break;
+                default:
+                    _thread.Terminal.TakeOver();
+                    break;
+            }
+        });
+        if (!atTheLastMoment)
+        {
+            Go();
+        }
+
+        comes.SetResult();
+        await _harness.Ui.Run(() => Tabs.Asked);
+        await _harness.Ui.Until(() => Tabs.Left is not null);
+        if (atTheLastMoment)
+        {
+            Go();
+        }
+
+        Turn();
+        Turn();
+
+        Terminals().ShouldHaveSingleItem();
+        ShellTerminal.Typing.ShouldBeNull();
+        if (went == "a card's button")
+        {
+            _keys.ShouldBe(went);
+        }
+
+        // Nor when the dialog goes.
+        Ui(() => _harness.Dialogs.Cancel());
+        Turn();
+        ShellTerminal.Typing.ShouldBeNull();
+
+        void Go() => Ui(() =>
+        {
+            if (went == "a dialog")
+            {
+                _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo") with { IsAskedFor = true });
+            }
+            else
+            {
+                Give(went);
+            }
+        });
+    }
+
+    /// <summary>The question had the keys: when it closes, they are where it put them back, and the shell gets them from there.</summary>
+    [Fact]
+    public async Task After_a_question_the_shell_gets_the_keys_from_where_its_closing_put_them()
+    {
+        ShellTabItem tab = await OpenAsync();
+        Shells.NextRunAgain = new RunAgainAsksText("text-1", "a\nb", RunAgainReasons.SeveralLines, tab.Id);
+        Ui(() => Give("the button pressed"));
+        Ui(() => Tabs.RunAgain(1));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        Turn();
+        Ui(() => _harness.Dialogs.Choose(ShellDialogs.Yes));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+
+        Typing.ShouldBe(tab.Id);
+    }
+
+    /// <summary>Pressed from the shell itself, whose bar has the keys once the question closes; and a dialog that comes and goes before the shell is no reason to give it any.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_the_question_left_is_where_the_keys_must_still_be(bool dialogIsOpen)
+    {
+        ShellTabItem tab = await OpenAsync();
+        Shells.NextRunAgain = new RunAgainAsksText("text-1", "a\nb", RunAgainReasons.SeveralLines, tab.Id);
+        Ui(() => Tabs.RunAgain(1));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        Turn();
+        _keys.ShouldBe(Pane("LeftPane").Bar);
+        TaskCompletionSource comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Shells.StartTakes = comes.Task;
+        Ui(() => _harness.Dialogs.Choose(ShellDialogs.Yes));
+        if (dialogIsOpen)
+        {
+            Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo")));
+        }
+
+        List<bool> asked = [];
+        Ui(() => Tabs.KeysAsked += () => asked.Add(true));
+        comes.SetResult();
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+
+        asked.Count.ShouldBe(dialogIsOpen ? 0 : 1);
+        Typing.ShouldBe(dialogIsOpen ? null : tab.Id);
+    }
+
+    /// <summary>The same for the yes to a paste: it goes in, and the keys stay where the user went.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_yes_to_a_paste_takes_the_keys_from_nothing_either(bool went)
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        Shells.NextPasteAsks = true;
+        _copied = "ls\n";
+        Ui(() => Terminals().Single().Paste());
+        await TurnsUntil(() => _harness.Dialogs.Current is not null);
+        using (_harness.Ui.Hold())
+        {
+            Task queued = _harness.Ui.QueuedAsync();
+            _harness.Dialogs.Choose(ShellDialogs.Yes);
+            await queued;
+            if (went)
+            {
+                Give("a card's button");
+            }
+        }
+
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+
+        Shells.Acts.OfType<FakeUserShells.TextPasted>().Count(act => act.Confirmed).ShouldBe(1);
+        Typing.ShouldBe(went ? null : tab.Id);
+    }
+
+    public static TheoryData<ShellKeyName, string, ShellModifiers> Returns { get; } = new()
+    {
+        { ShellKeyName.Enter, "", ShellModifiers.None },
+        { ShellKeyName.KeypadEnter, "", ShellModifiers.None },
+        { ShellKeyName.Character, "j", ShellModifiers.Control },
+        { ShellKeyName.Character, "M", ShellModifiers.Control },
+    };
+
+    /// <summary>A double press: the second Return is a new one, and it isn't for the command that has just come. It is dropped, and one made after the user could read it runs it.</summary>
+    [Theory]
+    [MemberData(nameof(Returns))]
+    public async Task A_return_runs_the_command_only_once_it_could_be_read(ShellKeyName name, string text, ShellModifiers modifiers)
+    {
+        ManualDispatch.Begin();
+        ShellKey again = new(name, text, modifiers);
+        ShellTerminal terminal = await PlacedAsync(isPainted: false);
+        Press(again);
+
+        // Not painted yet, however long that takes.
+        _harness.Time.Advance(TimeSpan.FromSeconds(3));
+        Press(again);
+        Ui(_harness.Keyboard.Paint);
+        Press(again);
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(399));
+        Press(again);
+
+        // It reached the window late: made before.
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
+        _harness.Keyboard.PressAge = TimeSpan.FromMilliseconds(100);
+        Press(again);
+        _harness.Keyboard.PressAge = TimeSpan.Zero;
+
+        // And one of these, held on.
+        _harness.Keyboard.IsRepeat = true;
+        Press(again);
+        _harness.Keyboard.IsRepeat = false;
+        Sent().ShouldBeEmpty();
+
+        Press(ShellKey.Of("x"));
+        Press(again);
+        Press(again);
+        Sent().ShouldBe([ShellKey.Of("x"), again, again]);
+
+        void Press(ShellKey key) => Ui(() => terminal.Pressed(key));
+        ShellKey[] Sent() => [.. Shells.Acts.OfType<FakeUserShells.KeySent>().Select(act => act.Key)];
+    }
+
+    /// <summary>A Return an input method makes is held back too; and in a view that has shown nothing yet nobody has read a thing.</summary>
+    [Fact]
+    public async Task No_return_counts_in_a_view_that_has_shown_nothing()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Ui(() => Give("the button pressed"));
+        Ui(() => Tabs.RunAgain(1));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+        Typing.ShouldBe(tab.Id);
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        Ui(terminal.Drawn);
+        Ui(() => terminal.Typed("\r"));
+        Shells.Acts.Where(act => act is FakeUserShells.KeySent or FakeUserShells.TextSent).ShouldBeEmpty();
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Typed("\r"));
+        Shells.Acts.OfType<FakeUserShells.TextSent>().ShouldHaveSingleItem();
+    }
+
+    /// <summary>The first picture after it can be the one that shows the command: the wait begins again with it.</summary>
+    [Fact]
+    public async Task The_wait_begins_when_the_command_is_seen()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        Shells.Show(terminal.Shell!.Value, "$ npm test");
+        await TurnsUntil(() => terminal.Session!.Frame!.Rows[0].Runs.Length > 0);
+        Ui(terminal.Drawn);
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldHaveSingleItem();
+    }
+
+    /// <summary>With the shell in view and "Run again" pressed: its command is on the prompt and the user has the keys there.</summary>
+    private async Task<ShellTerminal> PlacedAsync(bool isPainted = true)
+    {
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Ui(terminal.Drawn);
+        Ui(() => Give("the button pressed"));
+        _harness.Keyboard.HoldsFrames = !isPainted;
+        Ui(() => Tabs.RunAgain(1));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+        Typing.ShouldBe(tab.Id);
+        return terminal;
+    }
+
+    /// <summary>AC-8, through the page: nothing in the window holds what a closed tab showed.</summary>
+    [Fact]
+    public async Task A_closed_tabs_text_is_let_go()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        Shells.Show(tab.Id, "s3cret");
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+
+        Ui(() => Tabs.Close(tab));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        await _harness.Ui.Until(() => Tabs.Tabs.Count == 0);
+        Turn();
+
+        (terminal.Session, terminal.HasSelection, terminal.Parent).ShouldBe((null, false, null));
+        Terminals().ShouldBeEmpty();
+        (Pane("LeftPane").Terminal, Pane("LeftPane").Tab).ShouldBe((null, null));
+    }
+
     /// <summary>A question the user asked for: the very next key is its own, and No is what a Return gives.</summary>
     [Theory]
     [InlineData(true)]
@@ -264,7 +551,7 @@ public sealed class ShellPageTests : IDisposable
 
         Ui(() =>
         {
-            Tabs.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), droppedTyping: false, () => pasted++);
+            Tabs.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), droppedTyping: false, _ => pasted++);
 
             // Not on a later turn: no key can come between.
             Typing.ShouldBeNull();
@@ -353,6 +640,7 @@ public sealed class ShellPageTests : IDisposable
         ManualDispatch.Begin();
         await OpenAsync();
         ShellTabItem tab = await OpenAsync();
+        await TurnsUntil(() => Terminals().Single(terminal => terminal.Shell == tab.Id).Session?.Frame is not null);
         Shells.FailFrames(tab.Id);
         Ui(() => Terminals().Single(terminal => terminal.Shell == tab.Id).Drawn());
         await TurnsUntil(() => tab.IsLost);

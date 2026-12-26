@@ -61,6 +61,8 @@ public sealed class ShellQuestionTests : IDisposable
     [InlineData("a\u0301\u0302\u0303\u0304\u0305\u0306b", "a\u0301\u0302\u0303\u0304\\u{0305}\\u{0306}b")]
     [InlineData("a\ufe0f\ufe0fb\ufe01\u034f", "a\ufe0f\\u{FE0F}b\\u{FE01}\\u{034F}")]
     [InlineData("\U000e0041\u3164x", "\\u{E0041}\\u{3164}x")]
+    [InlineData("a\u2800b\u00a0c\u2003d\u3000e f", "a\\u{2800}b\\u{00A0}c\\u{2003}d\\u{3000}e f")]
+    [InlineData("a\u0378b\ufdd0", "a\\u{0378}b\\u{FDD0}")]
     [InlineData("a\tb\nc\u200bd", "a\tb\nc\\u{200B}d")]
     public void A_text_to_be_judged_shows_all_marks_and_what_draws_as_nothing(string text, string seen) => SeenText.Of(text).ShouldBe(seen);
 
