@@ -10,6 +10,7 @@ internal sealed partial class NodeTree : IDisposable
     private const int PangoScale = 1024;
 
     private readonly nint _root;
+    private readonly List<int> _filled = [];
     private int _clips;
 
     public NodeTree(nint snapshot)
@@ -26,6 +27,9 @@ internal sealed partial class NodeTree : IDisposable
 
     /// <summary>The colours that are in no clip.</summary>
     public List<int> Outside { get; } = [];
+
+    /// <summary>How many boxes, filled or as a ring, are of that colour.</summary>
+    public int Colours(int rgb) => _filled.Count(filled => filled == rgb);
 
     /// <summary>GTK without a display makes nodes from 4.22 on (seen here); before, only once it was started with one.</summary>
     public static bool CanMakeNodes { get; } = GtkLibrary.HasDisplay || Gtk.Functions.GetMinorVersion() >= 22;
@@ -65,8 +69,18 @@ internal sealed partial class NodeTree : IDisposable
             case Gsk.RenderNodeType.RoundedClipNode:
                 Walk(gsk_rounded_clip_node_get_child(node), clips + 1);
                 break;
-            case Gsk.RenderNodeType.ColorNode when clips == 0:
-                Outside.Add(Rgb(gsk_color_node_get_color(node)));
+            case Gsk.RenderNodeType.ColorNode:
+                int colour = Rgb(gsk_color_node_get_color(node));
+                _filled.Add(colour);
+                if (clips == 0)
+                {
+                    Outside.Add(colour);
+                }
+
+                break;
+            case Gsk.RenderNodeType.BorderNode:
+                // The first of its four sides.
+                _filled.Add(Rgb(gsk_border_node_get_colors(node)));
                 break;
             case Gsk.RenderNodeType.TextNode:
                 nint font = pango_font_describe_with_absolute_size(gsk_text_node_get_font(node));
@@ -126,6 +140,9 @@ internal sealed partial class NodeTree : IDisposable
 
     [LibraryImport(Gtk4)]
     private static partial nint gsk_color_node_get_color(nint node);
+
+    [LibraryImport(Gtk4)]
+    private static partial nint gsk_border_node_get_colors(nint node);
 
     [LibraryImport(Gtk4)]
     private static partial nint gsk_text_node_get_color(nint node);

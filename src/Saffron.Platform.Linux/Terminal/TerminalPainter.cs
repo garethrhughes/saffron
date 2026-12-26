@@ -143,7 +143,7 @@ internal sealed unsafe partial class TerminalPainter
         }
 
         _look = look;
-        bool isWhole = true;
+        bool isWhole = true, hasCursorsRow = true;
         GrapheneRect all = new(0, 0, width, height);
         gtk_snapshot_push_clip(snapshot, &all);
         Fill(snapshot, new Box(0, 0, width, height), look.Background);
@@ -164,6 +164,7 @@ internal sealed unsafe partial class TerminalPainter
             if (RowsMade > made && !_rows.Has(drawn, selected, tall) && _time.GetElapsedTime(began) > MostTime)
             {
                 isWhole = false;
+                hasCursorsRow &= frame.Cursor?.Row != row;
             }
             else
             {
@@ -188,7 +189,8 @@ internal sealed unsafe partial class TerminalPainter
         }
 
         _rows.End();
-        if (frame.Cursor is { } cursor && cursor.Row >= 0 && cursor.Row < frame.Rows.Length)
+        // Over the row that was there it would show a character of the one that comes.
+        if (hasCursorsRow && frame.Cursor is { } cursor && cursor.Row >= 0 && cursor.Row < frame.Rows.Length)
         {
             try
             {

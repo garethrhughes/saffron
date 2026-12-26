@@ -55,6 +55,7 @@ public sealed partial class ClipboardTextTests : IDisposable
     {
         using CancellationTokenSource given = new();
         nint stream = StreamOf(new byte[1_000_000]);
+        g_object_ref(stream);
         Task<string?> reading = ClipboardText.ReadStreamAsync(stream, ClipboardText.MostBytes, given.Token);
         given.Cancel();
         while (!reading.IsCompleted)
@@ -63,6 +64,11 @@ public sealed partial class ClipboardTextTests : IDisposable
         }
 
         reading.IsCanceled.ShouldBeTrue();
+
+        // Not only is the text thrown away: no more of it was asked for than the piece that was under way.
+        long read = g_seekable_tell(stream);
+        g_object_unref(stream);
+        read.ShouldBeLessThan(100_000);
     }
 
     private static nint StreamOf(byte[] bytes)
@@ -99,6 +105,15 @@ public sealed partial class ClipboardTextTests : IDisposable
 
     [LibraryImport("libglib-2.0.so.0")]
     private static partial void g_bytes_unref(nint bytes);
+
+    [LibraryImport("libgobject-2.0.so.0")]
+    private static partial nint g_object_ref(nint instance);
+
+    [LibraryImport("libgobject-2.0.so.0")]
+    private static partial void g_object_unref(nint instance);
+
+    [LibraryImport("libgio-2.0.so.0")]
+    private static partial long g_seekable_tell(nint seekable);
 
     [LibraryImport("libgio-2.0.so.0")]
     private static partial nint g_memory_input_stream_new_from_bytes(nint bytes);
