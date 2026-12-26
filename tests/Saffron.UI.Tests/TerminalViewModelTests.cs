@@ -415,6 +415,56 @@ public sealed class TerminalViewModelTests : IDisposable
     }
 
     [Fact]
+    public void A_newest_line_that_goes_away_leaves_the_selection_the_lines_that_are_left()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "b", "50%")));
+        TerminalViewModel terminal = thread.Terminal;
+        terminal.Press(1, extends: false);
+        terminal.DragTo(2);
+
+        thread.Apply(Batch(Live(1, 0, "a", "b")));
+
+        terminal.SelectionText.ShouldBe("1 line selected");
+        terminal.Copy().ShouldBeTrue();
+        _harness.Copied.ShouldBe(["b"]);
+        terminal.Extend(ListKey.LineDown, 2, 9).ShouldBe(1);
+        thread.Apply(Batch(Live(1, 0, "a", "b", "c")));
+        terminal.SelectionText.ShouldBe("1 line selected");
+    }
+
+    [Fact]
+    public void A_selection_of_only_the_line_that_went_away_goes()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "50%")));
+        thread.Terminal.Press(1, extends: false);
+
+        thread.Apply(Batch(Live(1, 0, "a")));
+
+        thread.Terminal.HasSelection.ShouldBeFalse();
+        thread.Terminal.Copy().ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Output_that_is_all_gone_leaves_nothing_to_select()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "50%")));
+        thread.Terminal.Press(0, extends: false);
+
+        thread.Apply(Batch(Live(1, 0)));
+        thread.Terminal.DragTo(0);
+
+        thread.Terminal.HasSelection.ShouldBeFalse();
+        thread.Terminal.SelectAll().ShouldBeFalse();
+        thread.Terminal.Extend(ListKey.LineUp, 2, 0).ShouldBeNull();
+    }
+
+    [Fact]
     public void Copy_takes_the_shown_text_and_nothing_without_a_selection()
     {
         TerminalViewModel terminal = Running("a", "b", "c");

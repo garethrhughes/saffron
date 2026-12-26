@@ -102,12 +102,14 @@ public sealed partial class TerminalTab : ObservableObject
         }
     }
 
-    // AC-12: a selection goes only when one of its lines is gone.
+    // AC-12: a selection goes only when one of its lines is gone or changed; the newest line can go away while a command prints (a progress bar it
+    // wiped), and then the lines before it stay selected.
     private void Keep(long? changedFrom)
     {
-        if (Selection is { } lines && (!Output.Has(lines.From, lines.To) || lines.To >= changedFrom))
+        if (Selection is { } lines)
         {
-            Selection = null;
+            LineSelection left = new(Math.Min(lines.Anchor, Output.LastLine), Math.Min(lines.Head, Output.LastLine));
+            Selection = lines.From <= Output.LastLine && Output.Has(left.From, left.To) && !(left.To >= changedFrom) ? left : null;
         }
 
         if (!_restored && Output.HasLines)
