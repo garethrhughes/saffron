@@ -31,7 +31,23 @@ public sealed partial class ComposerView : ContentView
             Padding = new Thickness(0, 0, Metrics.Terminal.ChipGap, Metrics.Terminal.ChipGap),
             Content = new Terminal.AttachmentChipView(() => _composer?.AttachmentsGuard?.AcceptsPointerPress() != false, () => Dispatcher.Dispatch(() => FocusInput())),
         }));
+        Attached.SizeChanged += (_, _) => FitAttached();
     }
+
+    // A scroll view on GTK asks for more height than its content, and never stops at a most: both are said here, from the chips as they are drawn.
+    private void FitAttached()
+    {
+        double row = Attached.Children.OfType<View>().Select(chip => chip.Height).DefaultIfEmpty(0).Max();
+        double height = AttachedHeight(Attached.Height, row);
+        if (height > 0 && Math.Abs(AttachedScroll.HeightRequest - height) > 0.5)
+        {
+            AttachedScroll.HeightRequest = height;
+        }
+    }
+
+    /// <summary>How high the chips are drawn: all of them, up to two lines.</summary>
+    /// <param name="line">The height of a line of them, its gap included.</param>
+    public static double AttachedHeight(double all, double line) => Math.Min(all, line * Metrics.Terminal.ChipLines);
 
     /// <summary>
     /// A key pressed in a composer's input, offered by the platform before the input types it. Returns true

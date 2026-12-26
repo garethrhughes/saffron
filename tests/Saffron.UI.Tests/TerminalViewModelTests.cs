@@ -1,3 +1,4 @@
+using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
@@ -237,7 +238,7 @@ public sealed class TerminalViewModelTests : IDisposable
         TerminalTab tab = thread.Terminal.Selected!;
         Text(tab)[^1].ShouldBe($"[{words}]");
         tab.Mark.ShouldBe(mark);
-        tab.AccessibleName.ShouldBe($"npm test, {words}, Run by an agent, read only");
+        tab.AccessibleName.ShouldBe($"{words}, npm test, Run by an agent, read only");
     }
 
     [Fact]
@@ -252,7 +253,7 @@ public sealed class TerminalViewModelTests : IDisposable
         tab.Label.ShouldStartWith("dotnet test --project tests/Saf");
         tab.Label.ShouldEndWith("…");
         tab.Command.ShouldBe(command);
-        tab.AccessibleName.ShouldStartWith("dotnet test --project tests/Saffron.UI.Tests --no-build, running");
+        tab.AccessibleName.ShouldStartWith("running, dotnet test --project tests/Saffron.UI.Tests --no-build, ");
     }
 
     /// <summary>A command of several lines never shows as its first alone: not on its tab, nor on a chip, composed or sent.</summary>
@@ -268,7 +269,8 @@ public sealed class TerminalViewModelTests : IDisposable
 
         new[] { tab.Label, chip.Command, sent.Command }.ShouldAllBe(shown => shown == label && shown.Length <= 32);
         new[] { tab.Command, chip.Tooltip, sent.Tooltip }.ShouldAllBe(whole => whole == command);
-        new[] { tab.AccessibleName, chip.AccessibleName, sent.AccessibleName }.ShouldAllBe(name => name.StartsWith(TerminalSentences.OneLine(command)));
+        tab.AccessibleName.ShouldStartWith($"running, {TerminalSentences.OneLine(command)}, ");
+        new[] { chip.AccessibleName, sent.AccessibleName }.ShouldAllBe(name => name.StartsWith(TerminalSentences.OneLine(command)));
         Text(tab)[0].ShouldStartWith("$ ");
     }
 
@@ -288,7 +290,7 @@ public sealed class TerminalViewModelTests : IDisposable
     [InlineData("日本", 4)]
     [InlineData("😀", 2)]
     [InlineData("─│", 2)]
-    public void A_lines_width_counts_wide_characters_twice(string text, int columns) => CommandOutput.Columns(text).ShouldBe(columns);
+    public void A_lines_width_counts_wide_characters_twice(string text, int columns) => DrawnText.Columns(text).ShouldBe(columns);
 
     [Fact]
     public void Live_lines_change_only_what_changed()
@@ -464,6 +466,201 @@ public sealed class TerminalViewModelTests : IDisposable
         thread.Terminal.Extend(ListKey.LineUp, 2, 0).ShouldBeNull();
     }
 
+    /// <summary>A newest line that is written over is other text: what was selected isn't there any more (AC-12).</summary>
+    [Theory]
+    [InlineData("curl evil", false)]
+    [InlineData("50% ok, 51%", true)]
+    public void A_newest_line_that_is_written_over_takes_its_selection_with_it_and_one_that_grows_keeps_it(string now, bool stays)
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "50% ok")));
+        thread.Terminal.Press(0, extends: false);
+        thread.Terminal.DragTo(1);
+
+        thread.Apply(Batch(Live(1, 0, "a", now)));
+
+        thread.Terminal.HasSelection.ShouldBe(stays);
+    }
+
+    [Fact]
+    public void A_line_that_changed_inside_a_selection_takes_the_selection_with_it()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "b", "c", "d")));
+        thread.Terminal.Press(0, extends: false);
+        thread.Terminal.DragTo(2);
+
+        thread.Apply(Batch(Live(1, 0, "a", "other", "c", "d")));
+
+        thread.Terminal.HasSelection.ShouldBeFalse();
+    }
+
+    /// <summary>Away and back: the same line numbers can hold other text by then, and only what was selected comes back selected.</summary>
+    [Theory]
+    [InlineData("curl evil", false)]
+    [InlineData("50% ok", true)]
+    [InlineData("50% ok, 51%", true)]
+    public void A_selection_comes_back_only_over_the_text_that_was_selected(string now, bool comesBack)
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "50% ok")));
+        thread.Terminal.Press(1, extends: false);
+        thread.Dispose();
+
+        ThreadViewModel again = Create();
+        again.Apply(Batch([.. Reset(Command(1)).Deltas, Live(1, 0, "a", now)]));
+
+        again.Terminal.HasSelection.ShouldBe(comesBack);
+    }
+
+    [Fact]
+    public void A_running_commands_tab_that_is_closed_and_opened_again_has_what_was_printed()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(Live(1, 0, "a", "b")));
+        thread.Terminal.CloseTab(thread.Terminal.Selected!);
+        thread.Apply(Batch(Live(1, 0, "a", "b", "c")));
+
+        thread.Terminal.Open(1, Command(1).Run!);
+
+        Text(thread.Terminal.Selected!).ShouldBe(["$ npm test", "a", "b", "c"]);
+    }
+
+    /// <summary>A command that waited, was let through and ended before anything of it arrived, while a later one runs.</summary>
+    [Fact]
+    public void A_command_that_waited_and_arrives_already_ended_has_a_tab()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.NotStarted), Command(2)));
+        Tabs(thread).ShouldBe([2]);
+
+        thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 0))));
+
+        Tabs(thread).ShouldBe([1, 2]);
+    }
+
+    [Fact]
+    public void An_old_command_that_never_waited_here_and_is_told_of_again_gets_no_tab()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1, CommandState.Exited, 0), Command(2)));
+
+        thread.Apply(Batch(new ItemReplaced(Command(1, CommandState.Exited, 0))));
+
+        Tabs(thread).ShouldBe([2]);
+    }
+
+    /// <summary>Drawn text can be wider than its characters: what is counted is never less than what is drawn, or its end is out of reach unsaid.</summary>
+    [Theory]
+    [InlineData(0, "x", 1)]
+    [InlineData(60, "x", 481)]
+    [InlineData(1, "ab\tc", 17)]
+    [InlineData(0, "ab\tc", 9)]
+    [InlineData(0, "\uFDFD", 11)]
+    [InlineData(0, "\u12DE", 3)]
+    [InlineData(0, "\U0001242B", 8)]
+    public void A_lines_width_is_never_less_than_it_is_drawn(int tabs, string text, int least)
+    {
+        string line = new string('\t', tabs) + text;
+
+        DrawnText.Columns(line).ShouldBeGreaterThanOrEqualTo(least);
+
+        CommandOutput output = new("a");
+        output.ShowLive(Live(1, 0, line));
+        output.ContentWidth.ShouldBeGreaterThanOrEqualTo(least * CommandOutput.ColumnWidth);
+    }
+
+    [Fact]
+    public void Tabs_and_plain_text_are_counted_as_they_are_drawn()
+    {
+        DrawnText.Columns("ab\tc").ShouldBe(9);
+        DrawnText.Columns("│ é ─ → Ж …").ShouldBe(11);
+    }
+
+    [Fact]
+    public void Closing_the_chosen_tab_lets_the_next_command_be_shown()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1), Command(2)));
+        thread.Terminal.Select(thread.Terminal.Tabs[0]);
+        thread.Terminal.CloseTab(thread.Terminal.Tabs[0]);
+
+        _memory.Chosen.ShouldBeNull();
+        thread.Apply(Batch(new ItemsAppended([Command(3)])));
+
+        thread.Terminal.Selected!.Seq.ShouldBe(3);
+    }
+
+    [Fact]
+    public void Send_selection_from_a_maximised_drawer_shows_the_message_it_went_to()
+    {
+        TerminalViewModel terminal = Running("a", "b");
+        terminal.Open();
+        terminal.ToggleMaximise();
+        terminal.Press(0, extends: false);
+
+        terminal.SendSelection();
+
+        terminal.IsMaximised.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_tabs_cross_takes_no_press_at_once_after_the_tabs_changed()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        _harness.Time.Advance(CardPointerGuard.Length);
+        thread.Terminal.TabsGuard.AcceptsPointerPress().ShouldBeTrue();
+
+        thread.Apply(Batch(new ItemsAppended([Command(2)])));
+
+        thread.Terminal.TabsGuard.AcceptsPointerPress().ShouldBeFalse();
+    }
+
+    /// <summary>The drawer opens, is maximised or closes: the waiting card is at another place, and a press on its way isn't for it.</summary>
+    [Fact]
+    public void A_waiting_card_takes_no_press_at_once_after_the_drawer_moved_it()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Apply(Batch(
+            new ApprovalChanged(new ApprovalCard(9, 8, "run", ToolKind.Command, "npm ci", Reason: null, "Every command asks.", ApprovalOfferKind.None, null, 0)),
+            new HeaderChanged(Header(ThreadState.NeedsYou))));
+        ApprovalCardRow card = thread.Rows.Rows.OfType<ApprovalCardRow>().Single();
+        card.Arm();
+        foreach (Action move in new Action[] { thread.Terminal.Open, thread.Terminal.ToggleMaximise, thread.Terminal.Close })
+        {
+            _harness.Time.Advance(CardPointerGuard.Length);
+            card.AcceptsPointerPress().ShouldBeTrue();
+
+            move();
+
+            card.AcceptsPointerPress().ShouldBeFalse();
+        }
+    }
+
+    [Fact]
+    public void A_running_tab_older_than_what_is_loaded_says_that_how_it_ended_is_unknown()
+    {
+        ThreadViewModel thread = Create();
+        thread.Apply(Reset(Command(1)));
+        thread.Terminal.Open(1, Command(1).Run!);
+        thread.Dispose();
+
+        ThreadViewModel again = Create();
+        again.Apply(Reset(Command(5, CommandState.Exited, 0)));
+
+        again.Terminal.Tabs.Single(tab => tab.Seq == 1).Run.State.ShouldBe(CommandState.Unknown);
+    }
+
+    [Fact]
+    public void A_tabs_name_says_its_state_before_its_command() =>
+        TerminalSentences.TabName(Command(1, CommandState.Exited, 1, "echo a, exited with code 0").Run!).ShouldStartWith("exited with code 1, ");
+
     [Fact]
     public void Copy_takes_the_shown_text_and_nothing_without_a_selection()
     {
@@ -543,16 +740,44 @@ public sealed class TerminalViewModelTests : IDisposable
         again.Terminal.Selection.ShouldBe(new LineSelection(1, 1));
     }
 
-    [Fact]
-    public void The_drawer_from_stages_goes_back_to_the_conversation()
+    private ThreadViewModel InStages()
     {
         ThreadViewModel thread = Create();
-        thread.Terminal.Open();
-        thread.ShowsTerminal.ShouldBeTrue();
+        thread.Apply(Reset(Command(1)));
+        thread.ApplyStages(Fixtures.RunViewStages);
+        thread.OpenStages(null);
+        thread.IsStagesOpen.ShouldBeTrue();
+        return thread;
+    }
 
-        thread.ToggleTerminal();
+    /// <summary>Whether the drawer was open under Stages or not, Terminal shows the conversation with it open.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Terminal_pressed_from_stages_goes_back_to_the_conversation_with_the_drawer_open(bool wasOpen)
+    {
+        ThreadViewModel thread = InStages();
+        if (wasOpen)
+        {
+            thread.Terminal.Open();
+        }
 
         thread.ShowsTerminal.ShouldBeFalse();
+        thread.ToggleTerminal();
+
+        thread.IsStagesOpen.ShouldBeFalse();
+        thread.ShowsTerminal.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Open_in_terminal_goes_back_to_the_conversation_from_stages()
+    {
+        ThreadViewModel thread = InStages();
+
+        thread.Rows.Rows.OfType<ToolCallRow>().First().OpenInTerminalCommand.Execute(null);
+
+        thread.IsStagesOpen.ShouldBeFalse();
+        thread.ShowsTerminal.ShouldBeTrue();
     }
 
     [Fact]

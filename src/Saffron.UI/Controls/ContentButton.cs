@@ -122,7 +122,20 @@ public sealed class ContentButton : ContentView
     public event EventHandler? KeyboardPressBegan;
 
     /// <summary>Called by the platform's native button, before <see cref="ActivateFromKeyboard"/>.</summary>
-    public void BeginKeyboardPress() => KeyboardPressBegan?.Invoke(this, EventArgs.Empty);
+    public void BeginKeyboardPress()
+    {
+        _keyCounts = AcceptsKeyPress?.Invoke();
+        KeyboardPressBegan?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Asked as Space or Enter goes down on the button; false ignores the press (feature 0044: a key held since it was pressed on what sent the focus here).
+    /// Null accepts every one.
+    /// </summary>
+    public Func<bool>? AcceptsKeyPress { get; set; }
+
+    // What was settled as the key went down; null when that wasn't told, or the press has ended.
+    private bool? _keyCounts;
 
     /// <summary>
     /// For a head that has no native button handler for this type yet (Windows and Mac Catalyst, until their
@@ -239,7 +252,7 @@ public sealed class ContentButton : ContentView
 
     /// <summary>
     /// Asked before a pointer press activates the button; false ignores the press (feature 0027, infosec L-1: a card that
-    /// just moved under the pointer). Null accepts every press. Keyboard activation never asks.
+    /// just moved under the pointer). Null accepts every press. Keyboard activation asks <see cref="AcceptsKeyPress"/>.
     /// </summary>
     public Func<bool>? AcceptsPointerPress { get; set; }
 
@@ -264,8 +277,16 @@ public sealed class ContentButton : ContentView
         }
     }
 
-    /// <summary>Space or Enter on the focused button, or an assistive technology's activate action: never guarded.</summary>
-    public void ActivateFromKeyboard() => Run();
+    /// <summary>Space or Enter on the focused button, or an assistive technology's activate action.</summary>
+    public void ActivateFromKeyboard()
+    {
+        bool counts = _keyCounts != false;
+        _keyCounts = null;
+        if (counts)
+        {
+            Run();
+        }
+    }
 
     private void Run()
     {

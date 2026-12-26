@@ -329,6 +329,7 @@ public sealed partial class TranscriptRowTemplate
             foreach (ContentButton button in new[] { _allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork, _deny })
             {
                 button.AcceptsPointerPress = row.AcceptsPointerPress;
+                button.AcceptsKeyPress = row.AcceptsKeyPress;
             }
 
             _title.Text = row.Title;

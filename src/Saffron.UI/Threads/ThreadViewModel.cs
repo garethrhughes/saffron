@@ -157,7 +157,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Terminal.WaitingAsked += RevealCard;
         _terminalFromMenu = new RelayCommand(TerminalFromMenu);
         MoreMenu = BuildMoreMenu();
-        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
+        Composer = new ComposerViewModel(ComposerForm.Reply, services.Providers, SendAsync, services.OpenProviders) { IsKeyRepeat = () => services.Keyboard.IsRepeat, AttachmentsGuard = new CardPointerGuard(services.Time, services.Keyboard), DeleteThreadCommand = RequestDeleteCommand, RunAgainCommand = new AsyncRelayCommand(() => RetryAsync(note: null, [])), StartNowCommand = new AsyncRelayCommand(StartNowAsync), StartNowGuard = new CardPointerGuard(services.Time, services.Keyboard), ResumeQueueCommand = new AsyncRelayCommand(() => Task.Run(() => services.Threads.ResumeQueueAsync(CancellationToken.None))) };
 
         Composer.HoldAttachments(memory.Attachments);
 
@@ -460,6 +460,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         bool changed = !Strip.HasArrived || Strip.IsShown != view.IsWorkflow;
         Stages.Apply(view);
         Strip.Apply(view);
+        Composer.IsAtOwnStep = view.CurrentKey is { } at
+            && view.Sections.SelectMany(section => section.Rows).Any(row => row.Key == at && row.Kind is StageKind.Run or StageKind.Report or StageKind.Publish);
         // The view carries the report's path in Saffron's store, for the file view; saving names only the file (infosec, M-1).
         Commit.ReportName = view.ReportPath is { } report ? System.IO.Path.GetFileName(report) : null;
         if (changed)
@@ -1284,6 +1286,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _stagesKey = null;
         _terminalKey?.Dispose();
         _terminalKey = null;
+        Terminal.Leave();
         Terminal.PropertyChanged -= OnTerminalChanged;
         Terminal.WaitingAsked -= RevealCard;
         _stagesEscape?.Dispose();
@@ -1402,7 +1405,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// </summary>
     private async Task Answered(QuestionCardRow row, Func<Task<SendBlock>> answer, string? feedback, IReadOnlyList<MessageAttachment> attachments)
     {
-        SendBlock block = await Task.Run(answer).ConfigureAwait(false);
+        if (await TakenAsync(answer).ConfigureAwait(false) is not { } block)
+        {
+            _services.Ui.Post(() => GiveBack(row, TerminalSentences.NotSent));
+            return;
+        }
+
         _services.Ui.Post(() =>
         {
             if (block == SendBlock.None)
@@ -1433,9 +1441,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// <summary>Retries with <paramref name="note"/>, or the engine's fixed text when it is null. A refusal is said above the composer.</summary>
     private async Task RetryAsync(string? note, IReadOnlyList<MessageAttachment> attachments)
     {
-        SendBlock block = await Task.Run(() => attachments.Count == 0
+        SendBlock? taken = await TakenAsync(() => attachments.Count == 0
             ? _services.Threads.RetryAsync(Id, note, CancellationToken.None)
             : _services.Threads.RetryAsync(Id, note, attachments, CancellationToken.None)).ConfigureAwait(false);
+        if (taken is not { } block)
+        {
+            _services.Ui.Post(SayNotSent);
+            return;
+        }
+
         _services.Ui.Post(() =>
         {
             if (block != SendBlock.None)
@@ -1463,11 +1477,39 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// What the engine answered, off the UI thread; null when it can't take what it was given, such as lines for a step that has moved on meanwhile: nothing was
+    /// sent then, and the user must be told (feature 0044, infosec L-1). The exception's own words are for a log, never for the page.
+    /// </summary>
+    private static async Task<SendBlock?> TakenAsync(Func<Task<SendBlock>> send)
+    {
+        try
+        {
+            return await Task.Run(send).ConfigureAwait(false);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private void SayNotSent()
+    {
+        Composer.ShowNotSent();
+        Announced?.Invoke(TerminalSentences.NotSent);
+    }
+
     private async Task SendMessageAsync(string text, IReadOnlyList<MessageAttachment> attachments)
     {
-        SendBlock block = await Task.Run(() => attachments.Count == 0
+        SendBlock? taken = await TakenAsync(() => attachments.Count == 0
             ? _services.Threads.SendAsync(Id, text, CancellationToken.None)
             : _services.Threads.SendAsync(Id, text, attachments, CancellationToken.None)).ConfigureAwait(false);
+        if (taken is not { } block)
+        {
+            _services.Ui.Post(SayNotSent);
+            return;
+        }
+
         _services.Ui.Post(() =>
         {
             if (block == SendBlock.None)

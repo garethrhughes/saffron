@@ -129,11 +129,36 @@ public sealed partial class ThreadView : ContentView
 
     private void MoveTerminalFocus(Terminal.TerminalFocus target) => Dispatcher.Dispatch(() =>
     {
-        if (target == Terminal.TerminalFocus.Composer || !Drawer.FocusText())
+        bool moved = target switch
+        {
+            Terminal.TerminalFocus.Text => Drawer.FocusText(),
+            Terminal.TerminalFocus.WaitingCard => FocusWaitingCard(),
+            _ => false,
+        };
+        if (!moved)
         {
             Composer.FocusInput();
         }
     });
+
+    // The card that waits is the last row: the keyboard goes to the first of its buttons that can be pressed.
+    private bool FocusWaitingCard() =>
+        Transcript.RealisedViewAt(Transcript.Source is { } rows ? rows.Count - 1 : -1) is { } card
+        && ((IVisualTreeElement)card).GetVisualTreeDescendants().OfType<Controls.ContentButton>().FirstOrDefault(button => button.IsEnabled && IsDrawnIn(button, card)) is { } first
+        && Controls.KeyboardStop.Focus(first);
+
+    private static bool IsDrawnIn(View view, View card)
+    {
+        for (Element? at = view; at is VisualElement { IsVisible: true } && !ReferenceEquals(at, card); at = at.Parent)
+        {
+            if (ReferenceEquals(at.Parent, card))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
     // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,

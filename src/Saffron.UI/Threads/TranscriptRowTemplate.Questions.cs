@@ -144,6 +144,7 @@ public sealed partial class TranscriptRowTemplate
             {
                 (View view, ActivityIndicator spinner) = Draw(button);
                 ((ContentButton)view).AcceptsPointerPress = row.AcceptsPointerPress;
+                ((ContentButton)view).AcceptsKeyPress = row.AcceptsKeyPress;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
             }

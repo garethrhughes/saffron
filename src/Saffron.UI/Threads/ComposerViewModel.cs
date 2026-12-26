@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Input;
@@ -32,6 +34,7 @@ public sealed partial class ComposerViewModel : ObservableObject
         Form = form;
         _providers = providers;
         _submit = submit;
+        _attachments.CollectionChanged += OnAttachmentsChanged;
         OpenProvidersCommand = new RelayCommand(openProviders);
         _providers.Changed += OnProvidersChanged;
     }
@@ -211,7 +214,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     public bool CanSubmit => Block is (SendBlock.None or SendBlock.AwaitingApproval or SendBlock.NotSaved) && !IsSubmitting && !IsHeld && !IsAnswerFirst && !IsInputLocked
         && (!string.IsNullOrWhiteSpace(Text) || (HasAttachments && TakesAttachments));
 
-    private List<MessageAttachment> _attachments = [];
+    private ObservableCollection<MessageAttachment> _attachments = [];
 
     /// <summary>The terminal lines that go with the message (feature 0044, AC-14), as chips above the text.</summary>
     [ObservableProperty]
@@ -232,7 +235,16 @@ public sealed partial class ComposerViewModel : ObservableObject
     /// AC-15: a Deny's note and Request changes are words alone, and a Retry of a workflow's own step reaches no agent, so attachments wait while one
     /// of them is what an answer does.
     /// </summary>
-    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote && Block is not (SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
+    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote && !IsAtOwnStep && Block is not (SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
+
+    /// <summary>
+    /// The workflow is at a step Saffron runs itself: a Retry there takes no lines, also while <see cref="Block"/> says something else, such as that the
+    /// project's folder is gone. Set by the thread.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand))]
+    public partial bool IsAtOwnStep { get; set; }
 
     /// <summary>What goes with the message now: none while they wait.</summary>
     public IReadOnlyList<MessageAttachment> AttachmentsToSend => TakesAttachments ? [.. _attachments] : [];
@@ -241,10 +253,12 @@ public sealed partial class ComposerViewModel : ObservableObject
     public CardPointerGuard? AttachmentsGuard { get; init; }
 
     /// <summary>The thread's attachments, kept with its draft while Saffron runs (AC-15): this list is changed as they are.</summary>
-    public void HoldAttachments(List<MessageAttachment> held)
+    public void HoldAttachments(ObservableCollection<MessageAttachment> held)
     {
         ArgumentNullException.ThrowIfNull(held);
+        _attachments.CollectionChanged -= OnAttachmentsChanged;
         _attachments = held;
+        _attachments.CollectionChanged += OnAttachmentsChanged;
         AttachmentsGuard?.Arm(0);
         ShowAttachments();
     }
@@ -261,7 +275,6 @@ public sealed partial class ComposerViewModel : ObservableObject
         }
 
         _attachments.Add(attachment);
-        ShowAttachments();
         return true;
     }
 
@@ -269,22 +282,20 @@ public sealed partial class ComposerViewModel : ObservableObject
     public void RemoveAttachments(IReadOnlyList<MessageAttachment> sent)
     {
         ArgumentNullException.ThrowIfNull(sent);
-        if (sent.Count == 0)
+        for (int index = _attachments.Count - 1; index >= 0; index--)
         {
-            return;
-        }
-
-        foreach (MessageAttachment attachment in sent)
-        {
-            int index = _attachments.FindIndex(held => ReferenceEquals(held, attachment));
-            if (index >= 0)
+            if (sent.Any(gone => ReferenceEquals(gone, _attachments[index])))
             {
                 _attachments.RemoveAt(index);
             }
         }
-
-        ShowAttachments();
     }
+
+    /// <summary>The engine couldn't take what was sent, so nothing went: the text and the chips stay, and the line above them says so.</summary>
+    public void ShowNotSent() => AttachmentProblem = Terminal.TerminalSentences.NotSent;
+
+    // The list can change under this composer: a message sent before the user left the thread is taken once they are back.
+    private void OnAttachmentsChanged(object? sender, NotifyCollectionChangedEventArgs args) => ShowAttachments();
 
     private void ShowAttachments()
     {
@@ -498,6 +509,9 @@ public sealed partial class ComposerViewModel : ObservableObject
         return WithdrawAllowance?.Invoke(allowance) ?? Task.CompletedTask;
     }
 
+    /// <summary>Whether the key handled now is one held down. Set by the form's owner.</summary>
+    public Func<bool>? IsKeyRepeat { get; init; }
+
     /// <summary>
     /// A key pressed in the input. Returns true when the composer used it, so the input must not also type it.
     /// In both forms Enter sends and the primary modifier with Enter sends too, so either habit works; Shift+Enter
@@ -511,7 +525,12 @@ public sealed partial class ComposerViewModel : ObservableObject
             return false;
         }
 
-        _ = SubmitAsync();
+        // A key held on the button that brought the keyboard here must not send what it only attached (feature 0044, infosec M-2).
+        if (IsKeyRepeat?.Invoke() != true)
+        {
+            _ = SubmitAsync();
+        }
+
         return true;
     }
 
@@ -536,7 +555,11 @@ public sealed partial class ComposerViewModel : ObservableObject
         }
     }
 
-    public void Detach() => _providers.Changed -= OnProvidersChanged;
+    public void Detach()
+    {
+        _providers.Changed -= OnProvidersChanged;
+        _attachments.CollectionChanged -= OnAttachmentsChanged;
+    }
 
     private void OnProvidersChanged()
     {

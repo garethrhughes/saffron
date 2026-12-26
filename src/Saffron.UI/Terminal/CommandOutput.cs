@@ -75,7 +75,7 @@ public sealed class CommandOutput
     public event Action? WidthChanged;
 
     /// <summary>How wide the rows are, so the text scrolls sideways to the end of the longest line.</summary>
-    public double ContentWidth => Math.Ceiling(Math.Max(_longest, _command.Max(Columns)) * ColumnWidth) + Metrics.Terminal.TextPadding.HorizontalThickness;
+    public double ContentWidth => Math.Ceiling(Math.Max(_longest, _command.Max(DrawnText.Columns)) * ColumnWidth) + Metrics.Terminal.TextPadding.HorizontalThickness;
 
     public static double ColumnWidth => Metrics.Terminal.FontSize * Metrics.ToolBox.MonoAdvanceEm;
 
@@ -88,22 +88,7 @@ public sealed class CommandOutput
 
     public static IReadOnlyList<StyledLine> Plain(IReadOnlyList<string> lines) => [.. lines.Select(line => new StyledLine(line, []))];
 
-    public static int Longest(IReadOnlyList<StyledLine> lines) => lines.Count == 0 ? 0 : lines.Max(line => Columns(line.Text));
-
-    /// <summary>How many columns <paramref name="text"/> takes: two for a wide character (Chinese, Japanese, Korean, an emoji), one for any other.</summary>
-    public static int Columns(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        int columns = text.Length;
-        foreach (char character in text)
-        {
-            // The two halves of a character outside the first plane are two already.
-            columns += character is (>= '\u1100' and <= '\u115F') or (>= '\u2E80' and <= '\uA4CF') or (>= '\uAC00' and <= '\uD7A3')
-                or (>= '\uF900' and <= '\uFAFF') or (>= '\uFE30' and <= '\uFE6F') or (>= '\uFF00' and <= '\uFF60') or (>= '\uFFE0' and <= '\uFFE6') ? 1 : 0;
-        }
-
-        return columns;
-    }
+    public static int Longest(IReadOnlyList<StyledLine> lines) => lines.Count == 0 ? 0 : lines.Max(line => DrawnText.Columns(line.Text));
 
     /// <summary>The row that shows line <paramref name="number"/>.</summary>
     public int IndexOf(long number) => _head + (int)(number - _first);
@@ -114,7 +99,7 @@ public sealed class CommandOutput
     public string TextOf(long from, long to) =>
         string.Join('\n', Enumerable.Range(IndexOf(from), (int)(to - from + 1)).Select(index => ((OutputRow)Rows[index]).Line.Text));
 
-    /// <summary>The live output held now. Returns the number of the first line that is no longer what it was, the newest one's growth aside; null when none.</summary>
+    /// <summary>The live output held now. Returns the number of the first line that is no longer what it was; null when none. One that only grew is what it was.</summary>
     public long? ShowLive(ToolOutputChanged output)
     {
         ArgumentNullException.ThrowIfNull(output);
@@ -178,7 +163,9 @@ public sealed class CommandOutput
         long? changed = null;
         if (same == _count - 1 && before + same < count)
         {
-            // The newest line grew, or was written over.
+            // The newest line grew, or was written over: then it is other text at the same number, which nobody selected (AC-12).
+            string old = ((OutputRow)Rows[_head + same]).Line.Text;
+            changed = line(before + same).Text.StartsWith(old, StringComparison.Ordinal) ? null : _first + same;
             Rows.Replace(_head + same, row(before + same));
             same++;
         }

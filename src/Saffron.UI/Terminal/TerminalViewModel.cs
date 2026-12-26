@@ -15,6 +15,9 @@ public enum TerminalFocus
 
     /// <summary>The thread's message.</summary>
     Composer,
+
+    /// <summary>The card that waits for the user, whose answers the keyboard then has.</summary>
+    WaitingCard,
 }
 
 /// <summary>
@@ -31,6 +34,10 @@ public sealed partial class TerminalViewModel : ObservableObject
 
     // The commands that have a tab or would have one: those that run, the newest, and those kept.
     private readonly SortedDictionary<long, CommandRun> _runs = [];
+
+    // The newest output of each command that runs, for a tab that opens later; and the commands seen waiting, whose next state is their start.
+    private readonly Dictionary<long, ToolOutputChanged> _live = [];
+    private readonly HashSet<long> _waited = [];
     private long? _newest;
     private bool _hadSelection;
 
@@ -128,6 +135,7 @@ public sealed partial class TerminalViewModel : ObservableObject
     public void Reset(IReadOnlyList<ThreadItem> items)
     {
         _runs.Clear();
+        _waited.Clear();
         _newest = null;
         foreach (ToolCallItem item in items.OfType<ToolCallItem>())
         {
@@ -137,10 +145,10 @@ public sealed partial class TerminalViewModel : ObservableObject
         // One that ran when this thread was last shown, and is older than what is loaded, has ended; how isn't known here.
         foreach (long seq in _memory.Kept.Keys.Where(seq => !_runs.ContainsKey(seq)).ToArray())
         {
-            (CommandRun run, LineSelection? selection) = _memory.Kept[seq];
-            if (run.State == CommandState.Running)
+            KeptTab kept = _memory.Kept[seq];
+            if (kept.Run.State == CommandState.Running)
             {
-                _memory.Kept[seq] = (run with { State = CommandState.Unknown }, selection);
+                _memory.Kept[seq] = kept with { Run = kept.Run with { State = CommandState.Unknown } };
             }
         }
 
@@ -158,6 +166,11 @@ public sealed partial class TerminalViewModel : ObservableObject
     public void ShowLive(ToolOutputChanged output)
     {
         ArgumentNullException.ThrowIfNull(output);
+        if (_runs.TryGetValue(output.Seq, out CommandRun? run) && run.State == CommandState.Running)
+        {
+            _live[output.Seq] = output;
+        }
+
         if (Find(output.Seq) is { } tab)
         {
             tab.ShowLive(output);
@@ -208,11 +221,15 @@ public sealed partial class TerminalViewModel : ObservableObject
     [RelayCommand]
     public void ToggleMaximise() => IsMaximised = !IsMaximised;
 
-    [RelayCommand]
-    public void ShowWaiting()
+    /// <summary>"Waiting for you" was pressed; <paramref name="byKey"/>, the keyboard goes to the card. A press of the pointer leaves the keyboard where it is (D-19).</summary>
+    public void ShowWaiting(bool byKey = false)
     {
         IsMaximised = false;
         WaitingAsked?.Invoke();
+        if (byKey)
+        {
+            FocusMoves?.Invoke(TerminalFocus.WaitingCard);
+        }
     }
 
     /// <summary>The user pressed a tab: it stays until they close it, and no new command takes the view from it (AC-5).</summary>
@@ -387,13 +404,25 @@ public sealed partial class TerminalViewModel : ObservableObject
     /// <summary>Holds what a call says of its command. False when that changes no tab.</summary>
     private bool Note(ToolCallItem item)
     {
-        if (item.Run is not { State: not CommandState.NotStarted } run)
+        if (item.Run is not { } run)
         {
             return false;
         }
 
+        if (run.State == CommandState.NotStarted)
+        {
+            _waited.Add(item.Seq);
+            return false;
+        }
+
+        if (run.State != CommandState.Running)
+        {
+            _live.Remove(item.Seq);
+        }
+
+        bool waited = _waited.Remove(item.Seq);
         bool known = _runs.ContainsKey(item.Seq) || _memory.Kept.ContainsKey(item.Seq);
-        bool starts = !known && (_newest is not { } newest || item.Seq > newest || run.State == CommandState.Running);
+        bool starts = !known && (waited || _newest is not { } newest || item.Seq > newest || run.State == CommandState.Running);
         if (!known && !starts)
         {
             return false;
@@ -413,7 +442,16 @@ public sealed partial class TerminalViewModel : ObservableObject
         _memory.Closed.Remove(seq);
         if (_runs.TryGetValue(seq, out CommandRun? run))
         {
-            _memory.Kept[seq] = (run, Find(seq)?.Selection);
+            _memory.Kept[seq] = new KeptTab(run, Find(seq)?.Selection);
+        }
+    }
+
+    /// <summary>The thread's view closes: what is selected is kept with what it says, as the same lines can say something else when the user is back.</summary>
+    public void Leave()
+    {
+        foreach (TerminalTab tab in Tabs.Where(tab => tab.Selection is not null && _memory.Kept.ContainsKey(tab.Seq)))
+        {
+            _memory.Kept[tab.Seq] = _memory.Kept[tab.Seq] with { SelectedText = tab.SelectedText };
         }
     }
 
@@ -423,15 +461,15 @@ public sealed partial class TerminalViewModel : ObservableObject
     /// <param name="next">What to show when the tab shown has gone.</param>
     private void Refresh(TerminalTab? next = null)
     {
-        foreach ((long seq, (CommandRun kept, LineSelection? selection)) in _memory.Kept.ToArray())
+        foreach ((long seq, KeptTab kept) in _memory.Kept.ToArray())
         {
             if (_runs.TryGetValue(seq, out CommandRun? now))
             {
-                _memory.Kept[seq] = (now, selection);
+                _memory.Kept[seq] = kept with { Run = now };
             }
             else
             {
-                _runs[seq] = kept;
+                _runs[seq] = kept.Run;
             }
         }
 
@@ -464,8 +502,13 @@ public sealed partial class TerminalViewModel : ObservableObject
             }
             else
             {
-                TerminalTab tab = new(seq, run, Select, CloseTab) { Restored = _memory.Kept.TryGetValue(seq, out (CommandRun Run, LineSelection? Selection) kept) ? kept.Selection : null };
+                TerminalTab tab = new(seq, run, Select, CloseTab) { Restored = _memory.Kept.GetValueOrDefault(seq) };
                 tab.PropertyChanged += OnTabChanged;
+                if (_live.TryGetValue(seq, out ToolOutputChanged? live))
+                {
+                    tab.ShowLive(live);
+                }
+
                 Tabs.Insert(at, tab);
                 moved = true;
                 added = seq == _newest ? tab : added;
@@ -524,9 +567,9 @@ public sealed partial class TerminalViewModel : ObservableObject
             return;
         }
 
-        if (_memory.Kept.TryGetValue(tab.Seq, out (CommandRun Run, LineSelection? Selection) kept))
+        if (_memory.Kept.TryGetValue(tab.Seq, out KeptTab? kept))
         {
-            _memory.Kept[tab.Seq] = (kept.Run, tab.Selection);
+            _memory.Kept[tab.Seq] = kept with { Selection = tab.Selection, SelectedText = null };
         }
 
         if (ReferenceEquals(tab, Selected))

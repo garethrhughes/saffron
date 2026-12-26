@@ -14,8 +14,8 @@ public sealed class AttachmentChip(MessageAttachment attachment, IRelayCommand r
 
     public string RemoveName { get; } = TerminalSentences.RemoveAttachment(attachment.Command, attachment.LineCount);
 
-    /// <summary>The whole command, on its tooltip.</summary>
-    public string Tooltip { get; } = attachment.Command;
+    /// <summary>The command on its tooltip, whole when it is short.</summary>
+    public string Tooltip { get; } = TerminalSentences.Tooltip(attachment.Command);
 
     public IRelayCommand RemoveCommand { get; } = remove;
 }
@@ -31,7 +31,7 @@ public sealed class SentAttachmentChip(SentAttachment attachment, int index, Act
 
     public string AccessibleName { get; } = attachment.IsReadable ? TerminalSentences.AttachmentName(attachment.Command, attachment.LineCount) : TerminalSentences.UnreadableAttachment;
 
-    public string Tooltip { get; } = attachment.Command;
+    public string Tooltip { get; } = TerminalSentences.Tooltip(attachment.Command);
 
     public IRelayCommand OpenCommand { get; } = new RelayCommand(() => open(index, attachment), () => attachment.IsReadable);
 }

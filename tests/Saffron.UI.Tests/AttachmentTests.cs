@@ -254,15 +254,175 @@ public sealed class AttachmentTests : IDisposable
     }
 
     [Fact]
-    public async Task One_more_round_takes_the_chips_and_stop_does_not()
+    public async Task One_more_round_sends_the_chips_and_takes_them_off()
     {
         ThreadViewModel thread = await CreateAsync(rounds: new RoundsCard(5, 3, "reviewer"));
         Attach(thread, "FAIL");
 
         await SubmitAsync(thread);
-        await _harness.Ui.Until(() => _harness.World.Threads.RoundsAttachments.Count == 1);
+        await _harness.Ui.Until(() => !thread.Composer.HasAttachments);
 
-        _harness.World.Threads.RoundsAttachments[0].Single().Text.ShouldBe("FAIL");
+        _harness.World.Threads.RoundsAttachments.ShouldHaveSingleItem().Single().Text.ShouldBe("FAIL");
+        _memory.Attachments.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(RoundsAnswer.Stop)]
+    [InlineData(RoundsAnswer.Accept)]
+    public async Task Another_answer_at_the_rounds_card_leaves_the_chips(RoundsAnswer answer)
+    {
+        ThreadViewModel thread = await CreateAsync(rounds: new RoundsCard(5, 3, "reviewer"));
+        Attach(thread, "FAIL");
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+
+        await _harness.Ui.Run(() => card.Buttons.Single(button => button.Word == answer.ToString()).Command.ExecuteAsync(null));
+
+        _harness.World.Threads.RoundsAnswers.ShouldHaveSingleItem().Answer.ShouldBe(answer);
+        _harness.World.Threads.RoundsAttachments.SelectMany(sent => sent).ShouldBeEmpty();
+        thread.Composer.HasAttachments.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_refused_retry_keeps_the_chips()
+    {
+        ThreadViewModel thread = await CreateAsync(failure: new FailureCard(RunErrorKind.ProviderError, CanRetry: true, null, 0));
+        Attach(thread, "FAIL");
+        _harness.World.Threads.RetryResult = SendBlock.NotSaved;
+
+        await _harness.Ui.Run(thread.RetryFromCardAsync);
+        await _harness.Ui.Until(() => thread.Composer.Block == SendBlock.NotSaved);
+
+        thread.Composer.HasAttachments.ShouldBeTrue();
+        _memory.Attachments.Count.ShouldBe(1);
+    }
+
+    private static readonly ArgumentException Refused = new("A step Saffron runs itself takes no attachments.");
+
+    /// <summary>The engine can still find that it can't take what is sent: then nothing went, everything stays, and the user is told.</summary>
+    [Fact]
+    public async Task What_the_engine_cannot_take_stays_and_the_user_is_told()
+    {
+        ThreadViewModel thread = await CreateAsync();
+        List<string> said = [];
+        thread.Announced += said.Add;
+        Attach(thread, "FAIL");
+        thread.Composer.Text = "Fix it";
+        _harness.World.Threads.Thrown = Refused;
+
+        await SubmitAsync(thread);
+        await _harness.Ui.Until(() => thread.Composer.HasAttachmentProblem);
+
+        thread.Composer.AttachmentProblem.ShouldBe(TerminalSentences.NotSent);
+        said.ShouldBe([TerminalSentences.NotSent]);
+        (thread.Composer.Text, thread.Composer.Attachments.Count, thread.Composer.CanSubmit).ShouldBe(("Fix it", 1, true));
+    }
+
+    [Fact]
+    public async Task A_retry_the_engine_cannot_take_keeps_its_words_and_chips_and_says_so()
+    {
+        ThreadViewModel thread = await CreateAsync(failure: new FailureCard(RunErrorKind.ProviderError, CanRetry: true, null, 0));
+        Attach(thread, "FAIL");
+        _harness.World.Threads.Thrown = Refused;
+
+        await _harness.Ui.Run(thread.RetryFromCardAsync);
+        await _harness.Ui.Until(() => thread.Composer.HasAttachmentProblem);
+
+        thread.Composer.AttachmentProblem.ShouldBe(TerminalSentences.NotSent);
+        thread.Composer.HasAttachments.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task One_more_round_the_engine_cannot_take_gives_the_card_back_and_says_so()
+    {
+        ThreadViewModel thread = await CreateAsync(rounds: new RoundsCard(5, 3, "reviewer"));
+        Attach(thread, "FAIL");
+        _harness.World.Threads.Thrown = Refused;
+
+        await SubmitAsync(thread);
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        await _harness.Ui.Until(() => card.HasProblem);
+
+        (card.Problem, card.IsPending, thread.Composer.HasAttachments).ShouldBe((TerminalSentences.NotSent, true, true));
+    }
+
+    /// <summary>
+    /// A step Saffron runs itself takes no lines, whatever stands in the way of it: its folder is gone, so the thread is blocked for that, and the card's
+    /// Retry must still not hand the engine a chip.
+    /// </summary>
+    [Theory]
+    [InlineData(StageKind.Run, SendBlock.ProjectMissing, false)]
+    [InlineData(StageKind.Report, SendBlock.NotSaved, false)]
+    [InlineData(StageKind.Publish, SendBlock.None, false)]
+    [InlineData(StageKind.Agent, SendBlock.None, true)]
+    public async Task Retry_at_a_step_saffron_runs_itself_sends_no_chip_whatever_blocks_it(StageKind kind, SendBlock block, bool sends)
+    {
+        StageRow step = new("s1", kind, "check", "check", 1, Round: null, StageMark.Failed, RightLabel: null);
+        _harness.World.Stages.Publish(Id, new StagesView(IsWorkflow: true, [], Loop: null, [new StageSection(StageSectionKind.Steps, null, [], null, [step])], step.Key, Finished: false, ReportPath: null));
+        ThreadViewModel thread = await CreateAsync(failure: new FailureCard(RunErrorKind.StorageFailed, CanRetry: true, null, 0));
+        await _harness.Ui.Until(() => thread.Strip.IsShown);
+        _harness.Ui.Run(() => { thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(block, []))])); return 0; });
+        Attach(thread, "FAIL");
+
+        await _harness.Ui.Run(thread.RetryFromCardAsync);
+
+        _harness.World.Threads.RetryAttachments.ShouldHaveSingleItem().Count.ShouldBe(sends ? 1 : 0);
+    }
+
+    /// <summary>The message was taken while the user was in another thread: the composer they came back to doesn't show, or send again, what went.</summary>
+    [Fact]
+    public async Task What_was_sent_leaves_the_composer_the_user_came_back_to()
+    {
+        ThreadViewModel thread = await CreateAsync();
+        Attach(thread, "FAIL");
+        IReadOnlyList<MessageAttachment> sent = thread.Composer.AttachmentsToSend;
+        thread.Dispose();
+        ThreadViewModel again = new(_harness.Services, Id, memory: _memory);
+        again.Composer.HasAttachments.ShouldBeTrue();
+
+        thread.Composer.RemoveAttachments(sent);
+
+        again.Composer.HasAttachments.ShouldBeFalse();
+        again.Composer.CanSubmit.ShouldBeFalse();
+    }
+
+    /// <summary>Enter held on "Send selection to thread" puts the keyboard on the message, where the key goes on repeating: only a press of its own sends (infosec M-2).</summary>
+    [Fact]
+    public async Task A_held_enter_sends_nothing_and_a_new_press_does()
+    {
+        ThreadViewModel thread = await CreateAsync();
+        Attach(thread, "FAIL");
+
+        _harness.Keyboard.IsRepeat = true;
+        _harness.Ui.Run(() => thread.Composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
+        _harness.Ui.Run(() => thread.Composer.HandleKey(ComposerViewModel.PrimaryEnter)).ShouldBeTrue();
+        thread.Composer.IsSubmitting.ShouldBeFalse();
+        _harness.World.Threads.Sends.ShouldBeEmpty();
+
+        _harness.Keyboard.IsRepeat = false;
+        _harness.Ui.Run(() => thread.Composer.HandleKey(ComposerViewModel.Enter)).ShouldBeTrue();
+        await _harness.Ui.Until(() => !thread.Composer.HasAttachments);
+        _harness.World.Threads.Sends.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void A_long_command_on_a_tooltip_is_cut_to_a_few_lines_and_says_how_much_is_left_out()
+    {
+        string many = string.Join('\n', Enumerable.Range(1, 100).Select(line => $"line {line}"));
+        foreach (string command in new[] { many, new string('x', 65536) })
+        {
+            foreach (string tooltip in new[]
+            {
+                new AttachmentChip(new MessageAttachment(command, "a"), new CommunityToolkit.Mvvm.Input.RelayCommand(() => { })).Tooltip,
+                new SentAttachmentChip(new SentAttachment(command, 1), 0, (_, _) => { }).Tooltip,
+            })
+            {
+                tooltip.Split('\n').Length.ShouldBeLessThanOrEqualTo(TerminalSentences.TooltipLines);
+                tooltip.Length.ShouldBeLessThan(TerminalSentences.TooltipCharacters + 40);
+                tooltip.ShouldEndWith("more characters");
+            }
+        }
+
+        TerminalSentences.Tooltip("npm test \\\n  --watch").ShouldBe("npm test \\\n  --watch");
     }
 
     [Fact]

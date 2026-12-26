@@ -18,6 +18,9 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
 
     private const string MoreText = "›";
 
+    /// <summary>How many of a line's runs are drawn in their colours: a program can print one per character, and each is a part of the label to lay out.</summary>
+    public const int MostRuns = 200;
+
     private static readonly object Line = new();
     private static readonly object Note = new();
 
@@ -97,7 +100,14 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
         private readonly Label _text = new() { VerticalOptions = LayoutOptions.Fill, HorizontalOptions = LayoutOptions.Start };
         private readonly Func<LineSelection?> _selection;
         private readonly Func<double> _right;
-        private readonly Border _more = More();
+        private readonly Label _mark = new()
+        {
+            WidthRequest = Metrics.Terminal.MoreWidth,
+            HorizontalTextAlignment = TextAlignment.Center,
+            VerticalTextAlignment = TextAlignment.Center,
+            VerticalOptions = LayoutOptions.Fill,
+        };
+        private readonly Border _more;
         private double _end;
         private bool _isSelected;
 
@@ -106,11 +116,14 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
         {
             _selection = selection;
             _right = right;
+            _more = More(_mark);
             _text.SetDynamicResource(StyleProperty, TextStyles.DiffLine);
             HeightRequest = Metrics.Terminal.LineHeight;
             IsClippedToBounds = true;
             _text.Margin = new Microsoft.Maui.Thickness(Metrics.Terminal.TextPaddingHorizontal, 0);
             Content = new Grid { Children = { _text, _more } };
+            AutomationProperties.SetIsInAccessibleTree(this, true);
+            AutomationProperties.SetIsInAccessibleTree(_text, false);
         }
 
         protected override void OnBindingContextChanged()
@@ -124,14 +137,17 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
         public void ShowMore()
         {
             double right = _right();
-            _more.Opacity = _end > right ? 1 : 0;
-            _more.TranslationX = _end > right ? right - Metrics.Terminal.MoreWidth - Metrics.Terminal.MoreMargin : 0;
+            bool goesOn = _end > right;
+            _more.Opacity = goesOn ? 1 : 0;
+            _more.TranslationX = goesOn ? right - Metrics.Terminal.MoreWidth - Metrics.Terminal.MoreMargin : 0;
+
+            // With no text when it isn't drawn: a label that is only transparent is still read out on GTK.
+            _mark.Text = goesOn ? MoreText : string.Empty;
         }
 
         // On a fill, which no output has: a program can't draw it.
-        private static Border More()
+        private static Border More(Label mark)
         {
-            Label mark = new() { Text = MoreText, HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
             mark.SetDynamicResource(StyleProperty, TextStyles.Caption);
             mark.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
             Border more = new()
@@ -164,17 +180,19 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
 
         private void Draw()
         {
-            (string text, string ink) = BindingContext switch
+            (StyledLine whole, string ink, string name) = BindingContext switch
             {
-                CommandTextRow command => (command.Text, "Color.TextSecondary"),
-                OutputRow row => (row.Line.Text, _isSelected ? "Color.TitleInk" : "Color.TextPrimary"),
-                _ => (string.Empty, "Color.TextPrimary"),
+                CommandTextRow command => (new StyledLine(command.Text, []), "Color.TextSecondary", TerminalSentences.CommandLine(command.Text)),
+                OutputRow row => (row.Line, _isSelected ? "Color.TitleInk" : "Color.TextPrimary", TerminalSentences.OutputLine(row.Line.Text)),
+                _ => (new StyledLine(string.Empty, []), "Color.TextPrimary", string.Empty),
             };
-            _end = Metrics.Terminal.TextPaddingHorizontal + (CommandOutput.Columns(text) * CommandOutput.ColumnWidth);
+            StyledLine line = DrawnText.Of(whole);
+            _end = Metrics.Terminal.TextPaddingHorizontal + (DrawnText.Columns(whole.Text) * CommandOutput.ColumnWidth);
+            SemanticProperties.SetDescription(this, name);
             _text.SetDynamicResource(Label.TextColorProperty, ink);
             // Always a role: a value taken from a resource stays when the resource is taken away.
             _text.SetDynamicResource(BackgroundColorProperty, _isSelected ? "Color.SelectionBg" : "Color.TermBgClear");
-            if (BindingContext is OutputRow { Line: { Runs.Count: > 0 } line })
+            if (line.Runs.Count > 0)
             {
                 _text.FormattedText = Styled(line, coloured: !_isSelected);
                 return;
@@ -182,7 +200,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
 
             // An empty line keeps its height, and shows that it is selected: a label with no text measures to nothing on GTK.
             _text.FormattedText = null;
-            _text.Text = text.Length > 0 ? text : " ";
+            _text.Text = line.Text.Length > 0 ? line.Text : " ";
         }
 
         // Not every colour can be read on selection-bg, so a selected line keeps its weights and is drawn in the title ink.
@@ -190,7 +208,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
         {
             FormattedString formatted = new();
             int at = 0;
-            foreach (StyledRun run in line.Runs)
+            foreach (StyledRun run in line.Runs.Take(MostRuns))
             {
                 Add(at, run.Start - at, OutputColor.Default, bold: false);
                 Add(run.Start, run.Length, run.Color, run.Bold);

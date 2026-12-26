@@ -534,6 +534,9 @@ public static class Metrics
         /// <summary>DQ-9: 232 high at first, never under 140, at most 60 % of the window.</summary>
         public const double DefaultHeight = 232;
         public const double MinHeight = 140;
+
+        /// <summary>In a drawer lower than this, "Send selection to thread" is in the foot's row: over it, the text would have under two lines left (PLACEHOLDER).</summary>
+        public const double RoomySelectionHeight = 178;
         public const double MostOfWindow = 0.6;
 
         /// <summary>What the drawer leaves of the transcript above the composer, while the window has it to give.</summary>
@@ -568,6 +571,9 @@ public static class Metrics
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
+        /// <summary>How many lines of the message's chips are drawn at once (PLACEHOLDER: the frame has one chip).</summary>
+        public const int ChipLines = 2;
+
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
         public const double TabCloseHit = 18;
         public const double FadeWidth = 24;
@@ -587,6 +593,8 @@ public static class Metrics
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
+        public static readonly Thickness FootSelectionPadding = new(16, 0);
+        public static readonly Thickness TextMargin = new(0, TextPaddingVertical, 0, 0);
         public static readonly Thickness SendPadding = new(10, 4);
         public static readonly Thickness FootPadding = new(16, 5);
         public static readonly Thickness ChipPadding = new(10, 4, 8, 4);

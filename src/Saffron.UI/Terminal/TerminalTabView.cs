@@ -20,12 +20,15 @@ public sealed class TerminalTabView : ContentView
     private readonly Label _label = new() { VerticalOptions = LayoutOptions.Center };
     private readonly Path _lock = Drawn(IconPaths.Lock, Metrics.Terminal.TabLock, Metrics.Terminal.TabLockStroke);
     private TerminalTab? _shown;
+    private readonly Action? _closeShown;
     private bool _lookQueued;
 
     /// <param name="acceptsClose">Whether a press on the × counts: not at once after the tabs moved under the pointer (AC-19).</param>
-    public TerminalTabView(Func<bool> acceptsClose)
+    /// <param name="closeShown">The × came in the lock's place: a press on its way was meant for the lock.</param>
+    public TerminalTabView(Func<bool> acceptsClose, Action? closeShown = null)
     {
         ArgumentNullException.ThrowIfNull(acceptsClose);
+        _closeShown = closeShown;
         _label.SetDynamicResource(StyleProperty, TextStyles.Mono12);
         _label.SetDynamicResource(Label.TextColorProperty, "Color.TitleInk");
         _face = new Border
@@ -65,7 +68,7 @@ public sealed class TerminalTabView : ContentView
         _tab.Command = tab.SelectCommand;
         _close.Command = tab.CloseCommand;
         _label.Text = tab.Label;
-        Tooltip.SetText(_tab, tab.Command);
+        Tooltip.SetText(_tab, TerminalSentences.Tooltip(tab.Command));
         SemanticProperties.SetDescription(_close, tab.CloseName);
         DesignId.SetId(_tab, $"button:{tab.Label}");
         DesignId.SetId(_close, $"button:Close {tab.Label}");
@@ -123,8 +126,13 @@ public sealed class TerminalTabView : ContentView
         {
             _lookQueued = false;
             bool on = _tab.PointerState != ButtonPointerState.Rest || _close.PointerState != ButtonPointerState.Rest;
+            bool comes = on && _close.Opacity == 0;
             _close.Opacity = on ? 1 : 0;
             _lock.Opacity = on ? 0 : 1;
+            if (comes)
+            {
+                _closeShown?.Invoke();
+            }
         });
     }
 }

@@ -15,11 +15,16 @@ namespace Saffron.UI.Terminal;
 /// </summary>
 public sealed partial class TerminalDrawer : ContentView
 {
+    // The rows of its grid that "Send selection to thread" can be in.
+    private const int SelectionOwnRow = 5;
+    private const int FootRow = 7;
+
     private readonly TerminalRowTemplate _rows;
     private TerminalViewModel? _terminal;
     private TerminalTab? _shown;
     private double _heldAt;
     private double _heldHeight;
+    private bool _waitingByKey;
 
     public TerminalDrawer()
     {
@@ -29,10 +34,13 @@ public sealed partial class TerminalDrawer : ContentView
         Lines.FollowingChanged += OnFollowing;
         Lines.Scrolled += (_, _) => ShowEdge();
         Lines.SizeChanged += (_, _) => ShowEdge();
-        BindableLayout.SetItemTemplate(TabRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false)));
+        BindableLayout.SetItemTemplate(TabRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
         TabScroll.Scrolled += (_, _) => ShowFades();
         TabRow.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
-        JumpButton.Clicked += (_, _) => _shown?.Output.Rows.RevealEnd();
+        SizeChanged += (_, _) => PlaceSelection();
+        JumpButton.Clicked += (_, _) => JumpToEnd();
+        WaitingButton.KeyboardPressBegan += (_, _) => _waitingByKey = true;
+        WaitingButton.Clicked += (_, _) => ShowWaiting();
         WaitingButton.AcceptsPointerPress = () => _terminal?.WaitingGuard.AcceptsPointerPress() != false;
         SendButton.AcceptsPointerPress = () => _terminal?.SendGuard.AcceptsPointerPress() != false;
         KeyboardStop.SetKeys(TabStop, TabKeys);
@@ -81,6 +89,34 @@ public sealed partial class TerminalDrawer : ContentView
         BindableLayout.SetItemsSource(TabRow, _terminal?.Tabs);
         ShowTopEdge();
         ShowTab();
+        PlaceSelection();
+    }
+
+    // Where "Send selection to thread" would leave the text under two lines, it takes the branch's place at the foot: what is about to be sent is still in view.
+    private void PlaceSelection()
+    {
+        bool low = Height > 0 && Height < Metrics.Terminal.RoomySelectionHeight;
+        Grid.SetRow(SelectionRow, low ? FootRow : SelectionOwnRow);
+        SelectionRow.Padding = low ? Metrics.Terminal.FootSelectionPadding : Metrics.Terminal.SelectionPadding;
+        FootLabel.IsVisible = !low || _terminal?.HasSelection != true;
+    }
+
+    // The button goes as it is pressed, and what had the keyboard with it: the text it moved has it next.
+    private void JumpToEnd()
+    {
+        if (KeyboardFocus.IsIn(JumpButton))
+        {
+            FocusText();
+        }
+
+        _shown?.Output.Rows.RevealEnd();
+    }
+
+    private void ShowWaiting()
+    {
+        bool byKey = _waitingByKey;
+        _waitingByKey = false;
+        _terminal?.ShowWaiting(byKey);
     }
 
     // Maximised, the drawer begins at the header's own line and can't be resized.
@@ -97,6 +133,10 @@ public sealed partial class TerminalDrawer : ContentView
         else if (args.PropertyName == nameof(TerminalViewModel.IsMaximised))
         {
             ShowTopEdge();
+        }
+        else if (args.PropertyName == nameof(TerminalViewModel.HasSelection))
+        {
+            PlaceSelection();
         }
     }
 
@@ -259,7 +299,7 @@ public sealed partial class TerminalDrawer : ContentView
         return true;
     }
 
-    // The number of the line drawn at y; for the command and Saffron's own words, the nearest line's.
+    // The number of the line drawn at y, from the top of the list; for the command and Saffron's own words, the nearest line's.
     private long LineAt(double y) => _shown is { } tab ? tab.Output.FirstLine + (Lines.IndexAt(y) - tab.Output.IndexOf(tab.Output.FirstLine)) : 0;
 
     private void PressLine(PointerSpot spot)
@@ -269,7 +309,7 @@ public sealed partial class TerminalDrawer : ContentView
         {
             // Lines that come in must not move the ones being chosen.
             Lines.StopFollowing();
-            terminal.Press(LineAt(spot.Y), spot.Shift);
+            terminal.Press(LineAt(spot.Y - Lines.Y), spot.Shift);
         }
     }
 
@@ -280,7 +320,7 @@ public sealed partial class TerminalDrawer : ContentView
             return;
         }
 
-        long line = Math.Clamp(LineAt(spot.Y), tab.Output.FirstLine, tab.Output.LastLine);
+        long line = Math.Clamp(LineAt(spot.Y - Lines.Y), tab.Output.FirstLine, tab.Output.LastLine);
         if (line != lines.Head)
         {
             terminal.DragTo(line);

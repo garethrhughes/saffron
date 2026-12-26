@@ -9,6 +9,14 @@ public static class TerminalSentences
     /// <summary>A tab's command is cut to this many characters, the ellipsis one of them (AC-6).</summary>
     public const int LabelCharacters = 32;
 
+    /// <summary>A tooltip has at most this much of a command.</summary>
+    public const int TooltipLines = 6;
+
+    public const int TooltipCharacters = 400;
+
+    /// <summary>Beside the composer or on a card, when the engine couldn't take what was sent.</summary>
+    public const string NotSent = "Your message wasn't sent. It is still here, with its lines.";
+
     public const string Terminal = "Terminal";
     public const string Maximise = "Maximise";
     public const string Restore = "Restore";
@@ -64,6 +72,24 @@ public static class TerminalSentences
         return first[..kept].TrimEnd() + end;
     }
 
+    /// <summary>
+    /// A command on a tooltip: whole when it is short; else its first lines and how much is left out, as a tooltip grows with its text and a command can be
+    /// 64 Ki characters long.
+    /// </summary>
+    public static string Tooltip(string command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        string[] lines = command.ReplaceLineEndings("\n").Split('\n');
+        string shown = string.Join('\n', lines.Take(TooltipLines));
+        if (shown.Length > TooltipCharacters)
+        {
+            shown = shown[..(char.IsHighSurrogate(shown[TooltipCharacters - 1]) ? TooltipCharacters - 1 : TooltipCharacters)];
+        }
+
+        int left = command.ReplaceLineEndings("\n").Length - shown.Length;
+        return left > 0 ? shown + Threads.FileViewSentences.CutMarker(left) : command;
+    }
+
     /// <summary>A command as one line: its line ends drawn as spaces.</summary>
     public static string OneLine(string command)
     {
@@ -91,8 +117,8 @@ public static class TerminalSentences
         _ => null,
     };
 
-    /// <summary>A tab's name: the whole command, then its state (AC-19).</summary>
-    public static string TabName(CommandRun run) => $"{OneLine(run.Text)}, {End(run) ?? "running"}, {AgentTab}";
+    /// <summary>A tab's name (AC-19): its state first, as a command can hold words that look like one, then the whole command.</summary>
+    public static string TabName(CommandRun run) => $"{End(run) ?? "running"}, {OneLine(run.Text)}, {AgentTab}";
 
     public static string CloseTab(CommandRun run) => $"Close {OneLine(run.Text)}";
 
@@ -115,6 +141,12 @@ public static class TerminalSentences
         WorkspaceKind.Checkout => location.Branch is { } branch ? $"my checkout: {branch}" : "my checkout",
         _ => location.Label,
     };
+
+    /// <summary>A printed line, for a screen reader: named as output, so that no printed words pass for Saffron's own.</summary>
+    public static string OutputLine(string text) => $"Output: {text}";
+
+    /// <summary>A line of the command itself, for a screen reader.</summary>
+    public static string CommandLine(string text) => $"Command: {text}";
 
     /// <summary>Saffron's own words beside a program's, for a screen reader: a program can print the same.</summary>
     public static string OwnWords(string words) => $"Saffron: {words}";

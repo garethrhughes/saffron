@@ -236,7 +236,7 @@
             <t:WorkflowStripView x:Name="Strip" BindingContext="{Binding Strip}" />
         </ContentView>
 
-        <c:VirtualList Grid.Row="2" d:DesignId.Id="list:transcript" IsVisible="{Binding ShowsThread}"
+        <c:VirtualList Grid.Row="2" x:Name="Transcript" d:DesignId.Id="list:transcript" IsVisible="{Binding ShowsThread}"
                        SemanticProperties.Description="Thread"
                        Source="{Binding Rows}" NearTopCommand="{Binding LoadOlderCommand}"
                        RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"

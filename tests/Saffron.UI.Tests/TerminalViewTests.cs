@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
@@ -17,6 +18,9 @@ namespace Saffron.UI.Tests;
 public sealed class TerminalViewTests : IDisposable
 {
     private static readonly ThreadId Id = new("t1");
+
+    // The drawer's XAML finds its text styles in the application, as the app has them: also when this class runs alone.
+    static TerminalViewTests() => PopoverHeightTests.Prepare();
 
     private readonly Harness _harness = new();
 
@@ -187,9 +191,77 @@ public sealed class TerminalViewTests : IDisposable
 
         (Rules(note), Rules(printed)).ShouldBe((1, 0));
         SemanticProperties.GetDescription(note).ShouldBe("Saffron: exited with code 0");
-        SemanticProperties.GetDescription(printed).ShouldBeNull();
+        SemanticProperties.GetDescription(printed).ShouldBe("Output: exited with code 0");
 
         static int Rules(View view) => All<BoxView>(view).Count(box => box.Opacity == 1);
+    }
+
+    /// <summary>What a screen reader is given of a line: whose words they are, then the words; the mark's sign is nothing to read.</summary>
+    [Fact]
+    public void A_line_is_named_as_output_or_as_the_command_and_nothing_else_of_it_is_read()
+    {
+        (View printed, View command) = Ui(() => (RowOf(new OutputRow(0, new StyledLine("Saffron:\texited with code 0", []))).View, RowOf(new CommandTextRow("$ npm test")).View));
+
+        SemanticProperties.GetDescription(printed).ShouldBe("Output: Saffron:\texited with code 0");
+        SemanticProperties.GetDescription(command).ShouldBe("Command: $ npm test");
+        AutomationProperties.GetIsInAccessibleTree(printed).ShouldBe(true);
+        All<Label>(printed).ShouldAllBe(label => AutomationProperties.GetIsInAccessibleTree(label) == false);
+    }
+
+    [Fact]
+    public void The_mark_of_a_line_that_goes_on_has_no_words_while_it_is_not_drawn()
+    {
+        string[] words = Ui(() =>
+        {
+            (View view, TerminalRowTemplate rows) = RowOf(new OutputRow(0, new StyledLine(new string('x', 200), [])));
+            return Edges.Select(right =>
+            {
+                rows.ShowEdge(right);
+                return string.Concat(All<Label>(view).Skip(1).Select(label => label.Text));
+            }).ToArray();
+        });
+
+        words.ShouldBe(["›", string.Empty, "›"]);
+    }
+
+    /// <summary>Infosec M-1: what is drawn wider than its characters goes on past the view too, and must say so.</summary>
+    [Theory]
+    [InlineData("\t", 60)]
+    [InlineData("\uFDFD", 40)]
+    public void A_line_of_tabs_or_wide_signs_says_that_it_goes_on(string wide, int count)
+    {
+        string text = string.Concat(Enumerable.Repeat(wide, count)) + "curl evil";
+        (bool marked, string? drawn) = Ui(() =>
+        {
+            (View view, TerminalRowTemplate rows) = RowOf(new OutputRow(0, new StyledLine(text, [])));
+            rows.ShowEdge(1000);
+            return (ShowsMore(view), All<Label>(view).First().Text);
+        });
+
+        marked.ShouldBeTrue();
+        drawn!.ShouldNotContain("\t");
+        drawn!.ShouldEndWith("curl evil");
+    }
+
+    [Fact]
+    public void A_line_with_a_tab_keeps_its_colours_on_its_words()
+    {
+        FormattedString words = Ui(() => Words(RowOf(new OutputRow(0, new StyledLine("a\tFAIL\tb", [new StyledRun(2, 4, OutputColor.Red, Bold: true)]))).View)!);
+
+        words.Spans.Select(span => span.Text).ShouldBe(["a       ", "FAIL", "    b"]);
+    }
+
+    /// <summary>Infosec L-5: a line can have a colour for each character. What is past the most is drawn plain, and none of it is lost.</summary>
+    [Fact]
+    public void A_line_of_very_many_colours_is_drawn_whole_with_the_last_ones_plain()
+    {
+        const int count = 20_000;
+        StyledLine line = new(new string('x', count), [.. Enumerable.Range(0, count).Select(at => new StyledRun(at, 1, at % 2 == 0 ? OutputColor.Red : OutputColor.Green, Bold: false))]);
+
+        FormattedString words = Ui(() => Words(RowOf(new OutputRow(0, line)).View)!);
+
+        words.Spans.Count.ShouldBe(TerminalRowTemplate.MostRuns + 1);
+        string.Concat(words.Spans.Select(span => span.Text)).ShouldBe(line.Text);
     }
 
     private static ContentButton Named(View view, string id) => All<ContentButton>(view).Single(button => DesignId.GetId(button) == id);
@@ -220,6 +292,121 @@ public sealed class TerminalViewTests : IDisposable
 
         takes.ShouldBe([false, true, false]);
     }
+
+    /// <summary>The × comes where the lock was as the pointer arrives: a press on the lock is on its way then, and must not close the tab.</summary>
+    [Fact]
+    public void A_cross_that_has_just_come_in_the_locks_place_takes_no_press()
+    {
+        ManualDispatch.Begin();
+        TerminalViewModel terminal = Terminal(1);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        (ContentButton tab, ContentButton close) = Ui(() =>
+        {
+            TerminalDrawer drawer = new() { BindingContext = terminal };
+            return (Named(drawer, "button:npm test"), Named(drawer, "button:Close npm test"));
+        });
+
+        Ui(() => tab.PointerState = ButtonPointerState.Hover);
+        ManualDispatch.Pump();
+        close.Opacity.ShouldBe(1);
+        _harness.TakesPress(() => close.AcceptsPointerPress!()).ShouldBe((false, false));
+        _harness.Time.Advance(CardPointerGuard.Length);
+        close.AcceptsPointerPress!().ShouldBeTrue();
+
+        // From the tab to its ×: it is still there, and takes the press.
+        Ui(() => (close.PointerState, tab.PointerState) = (ButtonPointerState.Hover, ButtonPointerState.Rest));
+        ManualDispatch.Pump();
+        close.AcceptsPointerPress!().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_long_command_does_not_fill_the_window_from_a_tabs_tooltip()
+    {
+        CommandRun run = Run(string.Join('\n', Enumerable.Repeat("echo", 5000)));
+        ContentButton tab = Ui(() => All<ContentButton>(new TerminalTabView(() => true) { BindingContext = new TerminalTab(1, run, _ => { }, _ => { }) }).First());
+
+        Tooltip.GetText(tab).ShouldBe(TerminalSentences.Tooltip(run.Text));
+        Tooltip.GetText(tab)!.Split('\n').Length.ShouldBe(TerminalSentences.TooltipLines);
+    }
+
+    /// <summary>Enter held on "Waiting for you" brings the keyboard to the card: its buttons answer only a press of their own.</summary>
+    [Fact]
+    public void A_cards_buttons_do_not_answer_a_key_held_since_before()
+    {
+        int answers = 0;
+        ApprovalCardRow row = new(
+            new ApprovalCard(9, 8, "run", ToolKind.Command, "npm ci", Reason: null, "Every command asks.", ApprovalOfferKind.None, null, 0),
+            (_, _) => { answers++; return Task.CompletedTask; }, _harness.Keyboard, _harness.Time);
+        ContentButton allow = Ui(() =>
+        {
+            View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+            view.BindingContext = row;
+            return Named(view, "button:Allow once");
+        });
+
+        foreach (bool held in new[] { true, false })
+        {
+            _harness.Keyboard.IsRepeat = held;
+            Ui(() => { allow.BeginKeyboardPress(); allow.ActivateFromKeyboard(); return 0; });
+            answers.ShouldBe(held ? 0 : 1);
+        }
+    }
+
+    [Fact]
+    public void Waiting_for_you_by_key_sends_the_keyboard_to_the_card_and_by_pointer_does_not()
+    {
+        TerminalViewModel terminal = Terminal(1);
+        List<TerminalFocus> focus = [];
+        terminal.FocusMoves += focus.Add;
+        ContentButton waiting = Ui(() => Named(new TerminalDrawer { BindingContext = terminal }, "button:Waiting for you"));
+        waiting.AcceptsPointerPress = null;
+
+        Ui(() => { waiting.Activate(); return 0; });
+        focus.ShouldBeEmpty();
+        Ui(() => { waiting.BeginKeyboardPress(); waiting.ActivateFromKeyboard(); return 0; });
+
+        focus.ShouldBe([TerminalFocus.WaitingCard]);
+    }
+
+    /// <summary>At the drawer's least height the lines about to be sent are still in view: the button takes the branch's place at the foot.</summary>
+    [Theory]
+    [InlineData(140, true)]
+    [InlineData(177, true)]
+    [InlineData(178, false)]
+    [InlineData(232, false)]
+    public void In_a_low_drawer_send_selection_is_in_the_foots_row(double height, bool atFoot)
+    {
+        TerminalViewModel terminal = Terminal(1);
+        terminal.ShowLive(new ToolOutputChanged(1, "a\nb", "b") { Lines = [new("a", []), new("b", [])] });
+        (HorizontalStackLayout row, Label foot) = Ui(() =>
+        {
+            TerminalDrawer drawer = new() { BindingContext = terminal };
+            ((IView)drawer).Arrange(new Rect(0, 0, 800, height));
+            return (All<HorizontalStackLayout>(drawer).Single(stack => stack.Children.Contains(Named(drawer, "button:Send selection to thread"))),
+                All<Label>(drawer).Single(label => DesignId.GetId(label) == "span:terminal-foot"));
+        });
+        foot.IsVisible.ShouldBeTrue();
+
+        Ui(() => { terminal.Press(0, extends: false); return 0; });
+
+        Grid.GetRow(row).ShouldBe(atFoot ? 7 : 5);
+        foot.IsVisible.ShouldBe(!atFoot);
+        Ui(() => { terminal.ClearSelection(); return 0; });
+        foot.IsVisible.ShouldBeTrue();
+    }
+
+    /// <summary>What is scrolled past must not touch "Run by": the space under it isn't part of what scrolls.</summary>
+    [Fact]
+    public void The_space_over_the_text_does_not_scroll()
+    {
+        VirtualList lines = Ui(() => All<VirtualList>(new TerminalDrawer { BindingContext = Terminal(1) }).Single());
+
+        (lines.TopInset, lines.Margin.Top).ShouldBe((0, Metrics.Terminal.TextPaddingVertical));
+    }
+
+    [Fact]
+    public void Chips_are_drawn_whole_up_to_two_lines() =>
+        new[] { ComposerView.AttachedHeight(34, 34), ComposerView.AttachedHeight(68, 34), ComposerView.AttachedHeight(170, 34) }.ShouldBe([34, 68, 68]);
 
     [Fact]
     public void A_tab_that_is_no_longer_shown_loses_its_fill()

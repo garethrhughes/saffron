@@ -71,7 +71,10 @@ public sealed partial class TerminalTab : ObservableObject
     public IRelayCommand CloseCommand { get; }
 
     // The lines that were selected when this thread was last shown, until the output that has them is here.
-    internal LineSelection? Restored { get; init; }
+    internal KeptTab? Restored { get; init; }
+
+    /// <summary>What the lines selected say now; null without any.</summary>
+    internal string? SelectedText => Selection is { } lines ? Output.TextOf(lines.From, lines.To) : null;
 
     private bool _restored;
 
@@ -115,7 +118,8 @@ public sealed partial class TerminalTab : ObservableObject
         if (!_restored && Output.HasLines)
         {
             _restored = true;
-            if (Selection is null && Restored is { } before && Output.Has(before.From, before.To))
+            if (Selection is null && Restored is { Selection: { } before, SelectedText: { } text } && Output.Has(before.From, before.To)
+                && Output.TextOf(before.From, before.To).StartsWith(text, StringComparison.Ordinal))
             {
                 Selection = before;
             }

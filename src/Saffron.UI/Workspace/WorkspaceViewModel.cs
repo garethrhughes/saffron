@@ -565,9 +565,17 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public void Apply(WorkspaceDeltaBatch batch)
     {
         WorkspaceSelection before = _snapshot.Selection;
+        HashSet<ThreadId> gone = ThreadsOf(_snapshot);
         foreach (WorkspaceDelta delta in batch.Deltas)
         {
             _snapshot = Reduce(_snapshot, delta);
+        }
+
+        // A thread can be deleted from its row, with another one open: what the window kept of it goes too (feature 0044, infosec L-3).
+        gone.ExceptWith(ThreadsOf(_snapshot));
+        foreach (ThreadId thread in gone)
+        {
+            _memories.Forget(thread);
         }
 
         bool first = !_hasSnapshot;
@@ -589,6 +597,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         Rebuild();
         ShowNotice();
     }
+
+    private static HashSet<ThreadId> ThreadsOf(WorkspaceSnapshot snapshot) =>
+        [.. snapshot.Scratchpad.Concat(snapshot.Projects.SelectMany(project => project.Threads)).Select(row => row.Id)];
 
     /// <summary>The rail's "New thread": a new Scratchpad thread. A project is never offered in slice 1.</summary>
     [RelayCommand]
