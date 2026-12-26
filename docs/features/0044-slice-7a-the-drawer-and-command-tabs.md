@@ -91,7 +91,8 @@ under a command's row; attachments from anywhere else.
 - **Chips:** at most two and a half lines of them, then they scroll. What the engine can't take stays with its text: "Your message wasn't sent. It is still here, with its lines."
 - **Colour:** at most 200 runs a line, the rest plain. Selected lines are in one ink. `term-danger` is a derived role (85% `danger` over the title's ink), as `danger` has 3.97 to 1 on `term-bg` in flexoki-dark.
 - **For a screen reader** lines are named "Output: …" or "Command: …", so a printed line can't pass for Saffron's own end line. GTK read out labels taken out of the accessible tree; a named correction in `Saffron.Platform.Linux` stops it.
-- **Checked by** `scripts/fidelity/check-terminal.sh` (pointer, keys and waiting, at both sizes, on fixtures), by hand; `check-live.sh` doesn't call it.
+- **Checked by** `scripts/fidelity/check-terminal.sh` (pointer, keys and waiting, at both sizes, on fixtures), by hand; `check-live.sh` doesn't call it. `scripts/fidelity/check-terminal-engine.sh` drives the drawer on the real engine, store, hub and sandbox, with a script in the model's place (a Debug-only fixture).
+- **What that drive found, fixed here:** an approval that came under the maximised drawer was drawn as a thin line; a task sent straight after typing was also kept as a draft; a deleted thread's branch name stayed in the database's log until Saffron closed; and on coming back, a newer command's tab replaced the one with lines selected.
 
 ## Streams
 
