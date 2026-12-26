@@ -18,8 +18,9 @@ internal static class LiveCheckerGate
             return false;
         }
 
+        // A test project, whose script made this folder for the run; no one else names it.
         string file = Path.Combine(root, FileName);
-        if (!File.Exists(file) || File.ReadAllText(file) != value)
+        if (!File.Exists(file) || File.ReadAllText(file) != value) // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
         {
             return false;
         }
