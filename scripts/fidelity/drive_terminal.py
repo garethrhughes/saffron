@@ -6,7 +6,9 @@ Run by check-terminal.sh, never directly. Scenarios:
            the button puts them on the message, the chip's x takes them away, and again, and Send sends them; the splitter is dragged, and a double click sets it back;
            a tab's x closes it; the row's "open in terminal" brings it back
   keys     the same with no pointer at all: Ctrl+Shift+T, the text, Shift with keys, Ctrl+A, Ctrl+C, the tabs, the splitter, Escape
-  waiting  (the terminal-waiting fixture) Return, held on "Waiting for you", brings the keyboard to the card and answers nothing; a press of its own does
+  waiting  (terminal-waiting-long) Return on "Waiting for you", pressed again and again, brings the keyboard to the card and answers nothing; a press on a button does
+  tall     (terminal-waiting-tall) the same with a card higher than the thread can be at 960x640: its top is shown, and Tab brings a button into view before it answers
+  leaving  (terminal-waiting-long) pressed with the pointer, the keyboard stays in the drawer; and a wheel turned as the card comes is not fought
 Each step waits for what is shown to say so. Writes <out-dir>/drive.json; exits non-zero when a check fails.
 """
 import json
@@ -435,10 +437,57 @@ def scenario_waiting():
     goes("Allow once", "Return on the button the user went to answers at once: the card was long on screen")
 
 
+def scenario_tall():
+    """A card of 435 px (the 424 of the review and the rest of a line): whole at 1440x900, and at 960x640 higher than the thread can be."""
+    comes("Waiting for you", "the maximised drawer says that the agent waits")
+    tab_to("Waiting for you", "Tab reaches Waiting for you on the maximised drawer")
+    xinput.key("Return")
+    settles_on(CARD, "Return brings the keyboard to the card itself")
+    card, thread = largest(CARD), thread_box()
+    check("the card is higher than 424 px in the smallest window", xinput.height() >= 900 or card[3] >= 424, card)
+    check("its top is shown", thread[1] <= card[1] <= thread[1] + 1 or in_thread(CARD), f"{card} in {thread}")
+    picture("card")
+    if xinput.height() < 900:
+        check("and its buttons are out of view", not in_thread("Allow once"), f"{box_of('Allow once')} in {thread}")
+    xinput.key("Tab")
+    wait_for(lambda: focused() != CARD, 3)
+    # From the command Tab goes to Allow once and brings it into view: a Return typed on was not for what nobody has seen.
+    xinput.key("Tab")
+    if xinput.height() < 900:
+        xinput.key("Return")
+    settles_on("Allow once", "Tab goes from the command to Allow once")
+    time.sleep(1.0)  # What must not come has no signal.
+    check("which is brought into view", in_thread("Allow once"), f"{box_of('Allow once')} in {thread_box()}")
+    if xinput.height() < 900:
+        check("and a Return typed on answers nothing", has("Allow once"))
+    xinput.key("Return")
+    goes("Allow once", "Return on it, seen, answers")
+
+
+def scenario_leaving():
+    """The pointer on a button that has the keyboard, and a user who scrolls away as the card comes."""
+    comes("Waiting for you", "the maximised drawer says that the agent waits")
+    tab_to("Waiting for you", "Tab reaches Waiting for you on the maximised drawer")
+    click("Waiting for you", "Waiting for you is pressed with the pointer")
+    settles_on("Terminal height", "the keyboard waits in the drawer")
+    xinput.key("Return")
+    time.sleep(1.0)  # What must not come has no signal.
+    check("where Return does nothing", has(CARD) and focused() == "Terminal height", focused())
+    tab_to("Maximise", "Tab reaches Maximise")
+    xinput.key("Return")
+    comes("Waiting for you", "the drawer is maximised again")
+    tab_to("Waiting for you", "Tab reaches Waiting for you again")
+    xinput.key("Return")
+    wait_for(lambda: not has("Waiting for you"), 3)
+    xinput.scroll(12, down=False)
+    time.sleep(1.0)
+    check("a wheel turned as the card comes is not fought", not in_thread("Allow once"), f"{box_of('Allow once')} in {thread_box()}")
+
+
 Atspi.init()
 tree = []
 try:
-    {"pointer": scenario_pointer, "keys": scenario_keys, "waiting": scenario_waiting}[SCENARIO]()
+    {"pointer": scenario_pointer, "keys": scenario_keys, "waiting": scenario_waiting, "tall": scenario_tall, "leaving": scenario_leaving}[SCENARIO]()
 finally:
     picture("end")
     with open(os.path.join(OUT, "drive.json"), "w") as handle:

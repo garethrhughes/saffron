@@ -29,6 +29,13 @@ public interface IPartlyShown
     void ShowPart(double top, double bottom);
 }
 
+/// <summary>A row view that is told when the view over it moves: a card whose buttons answer nothing until they have been seen for a while (feature 0044).</summary>
+public interface IWatchesTheView
+{
+    /// <summary>What is shown went from <paramref name="before"/> to <paramref name="now"/>, each from the row's own top. Either may lie outside the row.</summary>
+    void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now);
+}
+
 /// <summary>
 /// The Saffron virtual panel (ADR 0003; feature brief 0001, section 6.3): a list that appends and streams,
 /// which the backend's <c>CollectionView</c> cannot be. Cross-platform MAUI only. One tall canvas in a
@@ -71,6 +78,12 @@ public sealed class VirtualList : ScrollView
     private double _measuredWidth = -1;
     private double _lastScrollY;
 
+    // While the list asks for a scroll of its own, which the platform makes at once: also in the turn of the main loop that handles a wheel.
+    private bool _scrollsItself;
+
+    // What the rows were last told is shown.
+    private (double Top, double Bottom) _seen;
+
     // The realised row that holds keyboard focus, kept while the view is away from it (feature 0027, round 4), and its index,
     // moved with the rows inserted and removed above it (round 5).
     private object? _pinned;
@@ -91,6 +104,7 @@ public sealed class VirtualList : ScrollView
         SizeChanged += (_, _) =>
         {
             UpdateCut();
+            TellTheView();
             Refresh();
         };
         _canvas.SizeChanged += (_, _) => ApplyScroll();
@@ -238,6 +252,12 @@ public sealed class VirtualList : ScrollView
     internal View? RealisedViewAt(int index) =>
         Source is { } source && index >= 0 && index < source.Count && _realised.TryGetValue(source.RowAt(index), out View? view) ? view : null;
 
+    /// <summary>Whether a wheel, a scroll bar or a touch of the user's is moving a view at this moment. Set once by the head; without it no move is taken for the user's.</summary>
+    public static Func<bool>? IsScrolledByUser { get; set; }
+
+    /// <summary>The user moved the view: a wheel, the scroll bar, a touch, or a key the list moves for.</summary>
+    internal event Action? UserScrolled;
+
     /// <summary>The last row's view and height, once it is measured; null before.</summary>
     internal (View View, double Height)? LastRow =>
         Source is { Count: > 0 } source && source.Count == _layout.Count && !_layout.IsDirty(source.Count - 1) && RealisedViewAt(source.Count - 1) is { } view
@@ -247,6 +267,11 @@ public sealed class VirtualList : ScrollView
     internal bool ShowsLastRowWhole =>
         IsVisible && Height > 0 && StickToBottom && LastRow is { } last && last.Height + BottomInset <= Height
         && _canvas.Height >= Extent - ScrollTolerance && Math.Abs(ScrollY - Math.Max(0, Extent - Height)) <= ScrollTolerance;
+
+    /// <summary>True when the platform shows the last row from its top: for one higher than the view.</summary>
+    internal bool ShowsLastRowsTop =>
+        IsVisible && Height > 0 && LastRow is { } last && _canvas.Height >= Extent - ScrollTolerance
+        && Math.Abs(ScrollY - (Extent - BottomInset - last.Height)) <= VirtualListLayout.BottomTolerance;
 
     public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
 
@@ -270,6 +295,8 @@ public sealed class VirtualList : ScrollView
         {
             return false;
         }
+
+        UserScrolled?.Invoke();
 
         if (Extent - Height <= VirtualListLayout.BottomTolerance)
         {
@@ -534,6 +561,49 @@ public sealed class VirtualList : ScrollView
     /// </summary>
     internal void ShowEnd() => OnEndRevealed();
 
+    /// <summary>The last row, higher than the view, is scrolled to from its top.</summary>
+    internal void ShowLastRowsTop()
+    {
+        _layout.StickToBottom = false;
+        _restore = new RowAnchor(_layout.Count - 1, 0);
+        TellFollowing();
+        Refresh();
+    }
+
+    /// <summary>Tells the rows that something else of them is shown now. The rows are where they were: the view moved.</summary>
+    private void TellTheView()
+    {
+        (double Top, double Bottom) before = _seen;
+        (double Top, double Bottom) now = _seen = (ScrollY, ScrollY + Height);
+        if (before == now || Source is not { } source)
+        {
+            return;
+        }
+
+        foreach ((object row, View view) in _realised)
+        {
+            if (view is IWatchesTheView watcher && IndexOf(source, row) is { } index)
+            {
+                double top = TopInset + _layout.TopOf(index);
+                watcher.ViewMoved((before.Top - top, before.Bottom - top), (now.Top - top, now.Bottom - top));
+            }
+        }
+    }
+
+    // Rows that watch are few and near the end.
+    private static int? IndexOf(IVirtualListSource source, object row)
+    {
+        for (int index = source.Count - 1; index >= 0; index--)
+        {
+            if (ReferenceEquals(source.RowAt(index), row))
+            {
+                return index;
+            }
+        }
+
+        return null;
+    }
+
     private void OnEndRevealed()
     {
         _layout.StickToBottom = true;
@@ -549,6 +619,11 @@ public sealed class VirtualList : ScrollView
         _layout.Moved(_lastScrollY, args.ScrollY, Viewport);
         _lastScrollY = args.ScrollY;
         TellFollowing();
+        TellTheView();
+        if (!_scrollsItself && IsScrolledByUser?.Invoke() == true)
+        {
+            UserScrolled?.Invoke();
+        }
 
         // Whether this was the restore landing or the user moving on, the anchor has done its work.
         _restore = null;
@@ -939,7 +1014,9 @@ public sealed class VirtualList : ScrollView
         if (Math.Abs(ScrollY - y) > ScrollTolerance)
         {
             _lastScrollY = Math.Min(_lastScrollY, y);
+            _scrollsItself = true;
             _ = ScrollToAsync(ScrollX, y, false);
+            _scrollsItself = false;
         }
     }
 
