@@ -1,0 +1,139 @@
+{
+ "frame": "CommandRows.dc.html",
+ "title": "Command rows: output, network and refusals",
+ "viewport": {
+  "w": 1440,
+  "h": 1760
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Command rows: output, network and refusalsAnswer",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Command rows: output, network and refusals",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-226The whole output, openedUnder the row, fro",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 498
+  },
+  {
+   "tag": "h2",
+   "label": "The whole output, opened",
+   "x": 97.5,
+   "y": 129,
+   "w": 173.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-227While it runsBashdotnet buildrunningSaffro",
+   "x": 48,
+   "y": 655,
+   "w": 656,
+   "h": 199.5
+  },
+  {
+   "tag": "h2",
+   "label": "While it runs",
+   "x": 97.5,
+   "y": 655,
+   "w": 83.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-231 · DQ-233The network and the registriesBas",
+   "x": 48,
+   "y": 882.5,
+   "w": 656,
+   "h": 292
+  },
+  {
+   "tag": "h2",
+   "label": "The network and the registries",
+   "x": 157,
+   "y": 882.5,
+   "w": 204.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-239Find this project's commandsThe step befor",
+   "x": 48,
+   "y": 1202.5,
+   "w": 656,
+   "h": 299.5
+  },
+  {
+   "tag": "h2",
+   "label": "Find this project's commands",
+   "x": 97.5,
+   "y": 1202.5,
+   "w": 196,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-276A search that leaves .git outGrepalpha in ",
+   "x": 48,
+   "y": 1530,
+   "w": 656,
+   "h": 176.5
+  },
+  {
+   "tag": "h2",
+   "label": "A search that leaves .git out",
+   "x": 97.5,
+   "y": 1530,
+   "w": 186.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-228 · DQ-270 · DQ-272 to DQ-274 · DQ-282Comma",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 622.5
+  },
+  {
+   "tag": "h2",
+   "label": "Commands that didn't run, or can't be judged",
+   "x": 1030,
+   "y": 129,
+   "w": 300,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-272 · DQ-273 · DQ-275 · DQ-286The two lines f",
+   "x": 736,
+   "y": 780,
+   "w": 656,
+   "h": 501.5
+  },
+  {
+   "tag": "h2",
+   "label": "The two lines for each reason",
+   "x": 964,
+   "y": 780,
+   "w": 196.5,
+   "h": 20.5
+  }
+ ]
+}

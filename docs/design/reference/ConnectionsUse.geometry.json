@@ -1,0 +1,523 @@
+{
+ "frame": "ConnectionsUse.dc.html",
+ "title": "Connections: the card, the row, and signing in",
+ "viewport": {
+  "w": 1440,
+  "h": 3000
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Connections: the card, the row, and signing inWh",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Connections: the card, the row, and signing in",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-295 · DQ-303 · DQ-304 · DQ-341An agent asks t",
+   "x": 48,
+   "y": 149.5,
+   "w": 656,
+   "h": 478.5
+  },
+  {
+   "tag": "h2",
+   "label": "An agent asks to use a connection's tool",
+   "x": 276,
+   "y": 149.5,
+   "w": 269,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 84,
+   "y": 458,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Allow this tool in this thread",
+   "x": 184.5,
+   "y": 458,
+   "w": 196.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 389,
+   "y": 458,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-296 · DQ-305 · DQ-306 · DQ-308 · DQ-310 · DQ-",
+   "x": 48,
+   "y": 656,
+   "w": 656,
+   "h": 729
+  },
+  {
+   "tag": "h2",
+   "label": "When there is more to read",
+   "x": 394.5,
+   "y": 656,
+   "w": 180,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 626,
+   "y": 838,
+   "w": 29,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 626,
+   "y": 958.5,
+   "w": 29,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 84,
+   "y": 1109,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Allow from now on",
+   "x": 184.5,
+   "y": 1109,
+   "w": 139,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 331.5,
+   "y": 1109,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-298 · DQ-299 · DQ-307 · DQ-309Its row in the ",
+   "x": 48,
+   "y": 1413,
+   "w": 656,
+   "h": 520
+  },
+  {
+   "tag": "h2",
+   "label": "Its row in the thread",
+   "x": 276,
+   "y": 1413,
+   "w": 134,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 641,
+   "y": 1690,
+   "w": 29,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 641,
+   "y": 1774.5,
+   "w": 29,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-289 to DQ-291 · DQ-294 · DQ-340When one is le",
+   "x": 48,
+   "y": 1961.5,
+   "w": 656,
+   "h": 260
+  },
+  {
+   "tag": "h2",
+   "label": "When one is left out",
+   "x": 282.5,
+   "y": 1961.5,
+   "w": 133.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Open it",
+   "x": 290,
+   "y": 2034,
+   "w": 40.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Why",
+   "x": 263,
+   "y": 2065.5,
+   "w": 24.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Open it",
+   "x": 469.5,
+   "y": 2097,
+   "w": 40.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Open it",
+   "x": 360.5,
+   "y": 2128.5,
+   "w": 40.5,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-378 · DQ-379 · DQ-387 · DQ-389The Sign-in par",
+   "x": 736,
+   "y": 149.5,
+   "w": 656,
+   "h": 795.5
+  },
+  {
+   "tag": "h2",
+   "label": "The Sign-in part of a web server's page",
+   "x": 964,
+   "y": 149.5,
+   "w": 260.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign-in",
+   "x": 772,
+   "y": 236,
+   "w": 477.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Sign in",
+   "x": 772,
+   "y": 338,
+   "w": 60.5,
+   "h": 29.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign-in",
+   "x": 772,
+   "y": 408,
+   "w": 425.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 772,
+   "y": 484,
+   "w": 61,
+   "h": 29.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign-in",
+   "x": 772,
+   "y": 554,
+   "w": 505.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Sign out",
+   "x": 772,
+   "y": 638,
+   "w": 69,
+   "h": 29.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign-in",
+   "x": 772,
+   "y": 708,
+   "w": 488,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Sign in again",
+   "x": 772,
+   "y": 784,
+   "w": 94.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Sign out",
+   "x": 874.5,
+   "y": 784,
+   "w": 69,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-380 · DQ-384 · DQ-385 · DQ-390Before the brow",
+   "x": 736,
+   "y": 972.5,
+   "w": 656,
+   "h": 1015.5
+  },
+  {
+   "tag": "h2",
+   "label": "Before the browser opens",
+   "x": 964,
+   "y": 972.5,
+   "w": 172.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Sign in to linear",
+   "x": 757,
+   "y": 1045.5,
+   "w": 520,
+   "h": 367.5
+  },
+  {
+   "tag": "h3",
+   "label": "Sign in to linear",
+   "x": 778,
+   "y": 1064.5,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 895.5,
+   "y": 1361,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Use my own client id",
+   "x": 972,
+   "y": 1361,
+   "w": 150.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open in browser",
+   "x": 1130.5,
+   "y": 1361,
+   "w": 125.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Sign in to tickets",
+   "x": 757,
+   "y": 1427,
+   "w": 520,
+   "h": 439
+  },
+  {
+   "tag": "h3",
+   "label": "Sign in to tickets",
+   "x": 778,
+   "y": 1446,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 895.5,
+   "y": 1814,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Use my own client id",
+   "x": 972,
+   "y": 1814,
+   "w": 150.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open in browser",
+   "x": 1130.5,
+   "y": 1814,
+   "w": 125.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-381 · DQ-382A client id of your ownOn the pag",
+   "x": 736,
+   "y": 2016.5,
+   "w": 656,
+   "h": 458
+  },
+  {
+   "tag": "h2",
+   "label": "A client id of your own",
+   "x": 845,
+   "y": 2016.5,
+   "w": 148.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Your client id at linear.app",
+   "x": 772,
+   "y": 2102,
+   "w": 584,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Copy",
+   "x": 1170.5,
+   "y": 2197,
+   "w": 29,
+   "h": 19
+  },
+  {
+   "tag": "input",
+   "label": "#cc-id",
+   "x": 772,
+   "y": 2290,
+   "w": 584,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "Back",
+   "x": 1182.5,
+   "y": 2376,
+   "w": 51,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Use this client id",
+   "x": 1241,
+   "y": 2376,
+   "w": 115,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-320Restart and RemoveThe button names what is",
+   "x": 736,
+   "y": 2502.5,
+   "w": 656,
+   "h": 447.5
+  },
+  {
+   "tag": "h2",
+   "label": "Restart and Remove",
+   "x": 785.5,
+   "y": 2502.5,
+   "w": 135.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Restart notes now?",
+   "x": 757,
+   "y": 2575.5,
+   "w": 440,
+   "h": 155.5
+  },
+  {
+   "tag": "h3",
+   "label": "Restart notes now?",
+   "x": 778,
+   "y": 2594.5,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 962,
+   "y": 2679,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Cut off and restart",
+   "x": 1038.5,
+   "y": 2679,
+   "w": 137.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Remove notes?",
+   "x": 757,
+   "y": 2745,
+   "w": 440,
+   "h": 186.5
+  },
+  {
+   "tag": "h3",
+   "label": "Remove notes?",
+   "x": 778,
+   "y": 2764,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1024.5,
+   "y": 2879.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1101,
+   "y": 2879.5,
+   "w": 75,
+   "h": 33
+  }
+ ]
+}

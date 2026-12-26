@@ -1,0 +1,419 @@
+{
+ "frame": "TerminalMessages.dc.html",
+ "title": "The terminal: questions, chips and rows",
+ "viewport": {
+  "w": 1440,
+  "h": 1770
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "The terminal: questions, chips and rowsAnswers D",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "The terminal: questions, chips and rows",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-405Run again in my shellOnly when something a",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 451.5
+  },
+  {
+   "tag": "h2",
+   "label": "Run again in my shell",
+   "x": 97.5,
+   "y": 129,
+   "w": 141,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Put this on the prompt of Shell 1?",
+   "x": 69,
+   "y": 202,
+   "w": 520,
+   "h": 260.5
+  },
+  {
+   "tag": "h3",
+   "label": "Put this on the prompt of Shell 1?",
+   "x": 90,
+   "y": 221,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 358,
+   "y": 410.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Put on my prompt",
+   "x": 434.5,
+   "y": 410.5,
+   "w": 134,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-406Pasting several linesThe text as it would ",
+   "x": 48,
+   "y": 609,
+   "w": 656,
+   "h": 319.5
+  },
+  {
+   "tag": "h2",
+   "label": "Pasting several lines",
+   "x": 97.5,
+   "y": 609,
+   "w": 138.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Paste this text into Shell 1?",
+   "x": 69,
+   "y": 681.5,
+   "w": 520,
+   "h": 227.5
+  },
+  {
+   "tag": "h3",
+   "label": "Paste this text into Shell 1?",
+   "x": 90,
+   "y": 700.5,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Don't paste",
+   "x": 403.5,
+   "y": 857,
+   "w": 96,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Paste",
+   "x": 507.5,
+   "y": 857,
+   "w": 60.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-394open in terminalOn a command's row.Bashnpm",
+   "x": 48,
+   "y": 956,
+   "w": 656,
+   "h": 256
+  },
+  {
+   "tag": "h2",
+   "label": "open in terminal",
+   "x": 97.5,
+   "y": 956,
+   "w": 108,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "open in terminal",
+   "x": 548,
+   "y": 1040,
+   "w": 120,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "open in terminal",
+   "x": 548,
+   "y": 1063,
+   "w": 120,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "open in terminal",
+   "x": 548,
+   "y": 1086,
+   "w": 120,
+   "h": 20
+  },
+  {
+   "tag": "section",
+   "label": "Feature 0044A command that has to be read firstO",
+   "x": 48,
+   "y": 1240,
+   "w": 656,
+   "h": 236
+  },
+  {
+   "tag": "h2",
+   "label": "A command that has to be read first",
+   "x": 137,
+   "y": 1240,
+   "w": 239.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Show it",
+   "x": 318.5,
+   "y": 1326.5,
+   "w": 42,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow once",
+   "x": 84,
+   "y": 1354.5,
+   "w": 92.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Deny",
+   "x": 184.5,
+   "y": 1354.5,
+   "w": 57,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-407 · DQ-395Lines in a messageIn the composer",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 667.5
+  },
+  {
+   "tag": "h2",
+   "label": "Lines in a message",
+   "x": 845,
+   "y": 129,
+   "w": 126.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1083.5,
+   "y": 222.5,
+   "w": 14,
+   "h": 10
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1019,
+   "y": 256,
+   "w": 14,
+   "h": 10
+  },
+  {
+   "tag": "div",
+   "label": "From your shell",
+   "x": 757,
+   "y": 355,
+   "w": 520,
+   "h": 234.5
+  },
+  {
+   "tag": "h3",
+   "label": "From your shell",
+   "x": 778,
+   "y": 374,
+   "w": 478,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1195.5,
+   "y": 537.5,
+   "w": 60.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "npm test -- providers3 lines from the terminal",
+   "x": 1041.5,
+   "y": 613.5,
+   "w": 315.5,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-408 · DQ-409Quitting, and what wouldn't endQu",
+   "x": 736,
+   "y": 824.5,
+   "w": 656,
+   "h": 586.5
+  },
+  {
+   "tag": "h2",
+   "label": "Quitting, and what wouldn't end",
+   "x": 845,
+   "y": 824.5,
+   "w": 211,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Quit Saffron?",
+   "x": 757,
+   "y": 880,
+   "w": 440,
+   "h": 136
+  },
+  {
+   "tag": "h3",
+   "label": "Quit Saffron?",
+   "x": 778,
+   "y": 899,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 998,
+   "y": 964,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "End and quit",
+   "x": 1074,
+   "y": 964,
+   "w": 102,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Quitting Saffron",
+   "x": 757,
+   "y": 1030,
+   "w": 440,
+   "h": 135.5
+  },
+  {
+   "tag": "h3",
+   "label": "Quitting Saffron",
+   "x": 778,
+   "y": 1049,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "div",
+   "label": "Ending what runs in your shells…",
+   "x": 778,
+   "y": 1082.5,
+   "w": 398,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Hide",
+   "x": 1122.5,
+   "y": 1113.5,
+   "w": 53.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Still running",
+   "x": 757,
+   "y": 1179.5,
+   "w": 440,
+   "h": 175
+  },
+  {
+   "tag": "h3",
+   "label": "Still running",
+   "x": 778,
+   "y": 1198.5,
+   "w": 398,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Close",
+   "x": 1115.5,
+   "y": 1302.5,
+   "w": 60.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-411Take over in the terminalThe rounds card, ",
+   "x": 736,
+   "y": 1439,
+   "w": 656,
+   "h": 280.5
+  },
+  {
+   "tag": "h2",
+   "label": "Take over in the terminal",
+   "x": 785.5,
+   "y": 1439,
+   "w": 164.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "One more round",
+   "x": 772,
+   "y": 1586.5,
+   "w": 123,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Accept as it is",
+   "x": 903,
+   "y": 1586.5,
+   "w": 111.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Take over in the terminal",
+   "x": 1022.5,
+   "y": 1586.5,
+   "w": 175.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Stop",
+   "x": 1206,
+   "y": 1586.5,
+   "w": 55,
+   "h": 33
+  }
+ ]
+}

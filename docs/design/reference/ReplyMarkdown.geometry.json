@@ -1,0 +1,227 @@
+{
+ "frame": "ReplyMarkdown.dc.html",
+ "title": "Replies as Markdown, links and selected text",
+ "viewport": {
+  "w": 1440,
+  "h": 1580
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Replies as Markdown, links and selected textAnsw",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Replies as Markdown, links and selected text",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-344 · DQ-360 to DQ-366A reply, drawnAt about ",
+   "x": 48,
+   "y": 129,
+   "w": 656,
+   "h": 886
+  },
+  {
+   "tag": "h2",
+   "label": "A reply, drawn",
+   "x": 223,
+   "y": 129,
+   "w": 94,
+   "h": 20.5
+  },
+  {
+   "tag": "a",
+   "label": "the adapter notes",
+   "x": 123.5,
+   "y": 281,
+   "w": 113.5,
+   "h": 18
+  },
+  {
+   "tag": "a",
+   "label": "issue 12",
+   "x": 346,
+   "y": 444.5,
+   "w": 47,
+   "h": 17
+  },
+  {
+   "tag": "a",
+   "label": "The flow, before and after",
+   "x": 137.5,
+   "y": 812.5,
+   "w": 163,
+   "h": 18
+  },
+  {
+   "tag": "section",
+   "label": "DQ-366 · DQ-367A table wider than the threadEach",
+   "x": 48,
+   "y": 1043,
+   "w": 656,
+   "h": 481.5
+  },
+  {
+   "tag": "h2",
+   "label": "A table wider than the thread",
+   "x": 157,
+   "y": 1043,
+   "w": 196,
+   "h": 20.5
+  },
+  {
+   "tag": "span",
+   "label": "Copied",
+   "x": 602.5,
+   "y": 1316.5,
+   "w": 51.5,
+   "h": 18
+  },
+  {
+   "tag": "section",
+   "label": "DQ-368 · DQ-369A link, before it is pressedThe i",
+   "x": 736,
+   "y": 129,
+   "w": 656,
+   "h": 290.5
+  },
+  {
+   "tag": "h2",
+   "label": "A link, before it is pressed",
+   "x": 845,
+   "y": 129,
+   "w": 172.5,
+   "h": 20.5
+  },
+  {
+   "tag": "a",
+   "label": "the adapter notes",
+   "x": 883,
+   "y": 203.5,
+   "w": 113.5,
+   "h": 18
+  },
+  {
+   "tag": "section",
+   "label": "DQ-370 · DQ-371Open this link?With a warning, an",
+   "x": 736,
+   "y": 447.5,
+   "w": 656,
+   "h": 779.5
+  },
+  {
+   "tag": "h2",
+   "label": "Open this link?",
+   "x": 845,
+   "y": 447.5,
+   "w": 100.5,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Open this link?",
+   "x": 757,
+   "y": 520.5,
+   "w": 600,
+   "h": 322.5
+  },
+  {
+   "tag": "h3",
+   "label": "Open this link?",
+   "x": 778,
+   "y": 539.5,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1017,
+   "y": 791,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Copy address",
+   "x": 1093,
+   "y": 791,
+   "w": 109.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open in browser",
+   "x": 1210.5,
+   "y": 791,
+   "w": 125.5,
+   "h": 33
+  },
+  {
+   "tag": "div",
+   "label": "Open this link?",
+   "x": 757,
+   "y": 856.5,
+   "w": 600,
+   "h": 291
+  },
+  {
+   "tag": "h3",
+   "label": "Open this link?",
+   "x": 778,
+   "y": 875.5,
+   "w": 558,
+   "h": 22
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1017,
+   "y": 1095.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Copy address",
+   "x": 1093,
+   "y": 1095.5,
+   "w": 109.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Open in browser",
+   "x": 1210.5,
+   "y": 1095.5,
+   "w": 125.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-343Selected text in the message boxAsk @sessi",
+   "x": 736,
+   "y": 1255.5,
+   "w": 656,
+   "h": 181
+  },
+  {
+   "tag": "h2",
+   "label": "Selected text in the message box",
+   "x": 785.5,
+   "y": 1255.5,
+   "w": 224,
+   "h": 20.5
+  }
+ ]
+}
