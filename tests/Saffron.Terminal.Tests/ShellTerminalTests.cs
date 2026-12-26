@@ -219,7 +219,6 @@ public sealed class ShellTerminalTests
         process.Written.ShouldBeEmpty();
     }
 
-    /// <summary>Infosec A-1: a question can be answered only for its own shell, whichever others have asked.</summary>
     /// <summary>Nobody's group is no program's: two looks that found none are not the same one.</summary>
     [Fact]
     public async Task A_yes_with_no_program_there_is_for_none()
@@ -233,6 +232,7 @@ public sealed class ShellTerminalTests
         process.Written.ShouldBeEmpty();
     }
 
+    /// <summary>Infosec A-1: a question can be answered only for its own shell, whichever others have asked.</summary>
     [Fact]
     public async Task A_yes_in_another_shell_sends_nothing_in_either()
     {

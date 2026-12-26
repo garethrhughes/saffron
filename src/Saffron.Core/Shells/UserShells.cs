@@ -372,6 +372,15 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
     }
 
+    /// <summary>A shell of the thread's is open or starting.</summary>
+    public bool HasShell(ThreadId thread)
+    {
+        lock (_gate)
+        {
+            return _threads.TryGetValue(thread, out ThreadShells? shells) && shells.Count > 0;
+        }
+    }
+
     /// <summary>
     /// For a removal of the worktree that nobody pressed for (AC-5a): null while the thread has a shell, or something runs on that couldn't be ended with one; else none can start until it is disposed.
     /// It only looks: nothing is ended again.
