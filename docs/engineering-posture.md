@@ -41,7 +41,7 @@ When the owner answers a row, record the answer in `AGENTS.md` (one line) or in
 | CI | GitHub Actions on pull requests; standard tests must pass. Not set up yet | Owner |
 | Issue tracking | GitHub issues; no Jira | Owner |
 | Task runner | `dotnet` CLI against the solution file (no Makefile) | To confirm |
-| Local dev | No Docker. .NET 11 SDK. Linux: no `maui` workload (not supported there), GTK 4.12+, libsecret and a Secret Service provider; WebKitGTK not needed. macOS: the `maui` workload and Xcode. Windows: the `maui` workload. Everywhere: `git`, the Claude Code CLI, and Node for the privacy guard | Settled (0004, 0006, 0014) |
+| Local dev | No Docker. .NET 11 SDK. Linux: no `maui` workload (not supported there), GTK 4.14+, libsecret and a Secret Service provider; WebKitGTK not needed. macOS: the `maui` workload and Xcode. Windows: the `maui` workload. Everywhere: `git`, the Claude Code CLI, and Node for the privacy guard | Settled (0004, 0006, 0014) |
 
 ## Observability
 

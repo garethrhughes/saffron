@@ -38,7 +38,7 @@ It matches the owner's posture (GitHub only, no signing yet) and keeps the updat
 
 - **Positive:** no certificates or store accounts needed to ship.
 - **Negative / trade-offs:** Windows SmartScreen and macOS Gatekeeper warn on unsigned builds
-  (R-012). GTK 4.12+ stays a system dependency on Linux.
+  (R-012). GTK 4.14+ stays a system dependency on Linux.
 - **Risks:** rests on **S8**, not run (packaging per OS, Velopack fit, NativeAOT or ReadyToRun
   plus trimming on Linux and Windows). Its failure changes the mechanism, not this decision.
   Signing is revisited when the owner asks.
