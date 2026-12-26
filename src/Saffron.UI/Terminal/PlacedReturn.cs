@@ -18,6 +18,7 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
     private bool _isArmed;
     private bool _isPainted;
     private bool _awaitsPicture;
+    private bool _putsOff;
     private long _since;
     private long _count;
 
@@ -26,7 +27,7 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
     {
         _isArmed = true;
         _guard.Arm(++_count);
-        Begin();
+        (_awaitsPicture, _putsOff, _since) = (true, true, time.GetTimestamp());
     }
 
     /// <summary>The user has the keys in the shell.</summary>
@@ -35,18 +36,17 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
         if (_isArmed)
         {
             _guard.Restart();
-            Begin();
         }
     }
 
     /// <summary>The shell is in a new view, which has shown nothing yet.</summary>
-    public void ViewMade() => _isPainted = false;
+    public void ViewMade() => (_isPainted, _awaitsPicture) = (false, true);
 
-    /// <summary>A new picture of the shell is on the screen. The first after the text was put there can be the one that shows it.</summary>
+    /// <summary>A new picture of the shell is on the screen. The first after the text was put there can be the one that shows it, or one that was on its way: those after it begin the wait again too, until the user types.</summary>
     public void Painted()
     {
         _isPainted = true;
-        if (_isArmed && (_awaitsPicture || (!_guard.AcceptsPointerPress() && time.GetElapsedTime(_since) < MostPutOff)))
+        if (_isArmed && (_awaitsPicture || (_putsOff && !_guard.AcceptsPointerPress() && time.GetElapsedTime(_since) < MostPutOff)))
         {
             _awaitsPicture = false;
             _guard.Restart();
@@ -64,8 +64,9 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
         bool isRead = _isPainted && _guard.AcceptsKeyPress();
         if (!IsReturn(key))
         {
-            // The user edits what they have read: what that prints is no new command.
+            // The user edits what they have read, or can see: what that prints is no new command. A double press has no such key between.
             _awaitsPicture &= !isRead;
+            _putsOff &= _awaitsPicture;
             return true;
         }
 
@@ -78,6 +79,4 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
         key.Name is ShellKeyName.Enter or ShellKeyName.KeypadEnter
         || (key.Name == ShellKeyName.Character
             && (key.Text.AsSpan().ContainsAny('\r', '\n') || (key.Modifiers.HasFlag(ShellModifiers.Control) && key.Text is ("j" or "J" or "m" or "M"))));
-
-    private void Begin() => (_awaitsPicture, _since) = (true, time.GetTimestamp());
 }

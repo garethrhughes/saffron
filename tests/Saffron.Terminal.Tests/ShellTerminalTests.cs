@@ -844,6 +844,23 @@ public sealed class ShellTerminalTests
         (await measuring).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 80 - "~/src> ".Length));
     }
 
+    /// <summary>What it printed before it last said so is no prompt: a script of its start-up can have turned pastes on and off again.</summary>
+    [Fact]
+    public async Task A_fish_that_says_again_that_it_takes_pastes_is_waited_for_again()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004hwelcome");
+        await shell.ScreenUntil("welcome", Token);
+        process.Print($"{E}[?2004l\r\nto fish\r\n{E}[?2004h");
+        await shell.ScreenUntil("to fish", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        process.Print("~/src> ");
+        await shell.ScreenUntil("~/src>", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>bash works its prompt out before it says that, and one that is empty prints nothing after.</summary>
     [Fact]
     public async Task An_empty_prompt_of_bash_is_not_waited_for()
