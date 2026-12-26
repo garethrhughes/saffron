@@ -177,6 +177,27 @@ public sealed class TerminalDrawingTests
         SpokenText.Of(frame).Caret.ShouldBe(2);
     }
 
+    /// <summary>V-11: more marks on one letter than a script puts there are ink on ink, and only take time. The text itself stays whole, to copy and to be read.</summary>
+    [Theory]
+    [InlineData(8, 8)]
+    [InlineData(63, 8)]
+    public void Of_a_letter_with_many_marks_the_first_are_drawn(int units, int drawn)
+    {
+        string text = "a" + new string('\u0301', units - 1);
+        Draw(Run(0, text, cells: 1)).Texts.ShouldHaveSingleItem().Text.ShouldBe(text[..drawn]);
+    }
+
+    [Fact]
+    public void Half_a_character_is_not_drawn()
+    {
+        string text = string.Concat("a", string.Concat(Enumerable.Repeat("\U0001f3fb", 12)));
+        Draw(Run(0, text, cells: 1)).Texts[0].Text.ShouldBe(text[..19]);
+
+        // A family of four with its joiners is whole.
+        string family = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466";
+        Draw(Run(0, family, cells: 2)).Texts[0].Text.ShouldBe(family);
+    }
+
     // ---- Lines and blocks ----
 
     /// <summary>Every line of a table or a frame reaches the edge of its cell that its neighbour's begins at.</summary>
