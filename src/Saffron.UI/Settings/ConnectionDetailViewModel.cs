@@ -74,7 +74,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [NotifyPropertyChangedFor(
         nameof(Mark), nameof(StateMark), nameof(IsRunning), nameof(IsFailed), nameof(State), nameof(Reason), nameof(HasReason), nameof(StartText), nameof(StartName), nameof(CanStart), nameof(CanEditCommand), nameof(HoldsCommand), nameof(CommandLines),
         nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders),
-        nameof(IsMissingProgram), nameof(IsMissingName), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
+        nameof(IsMissingProgram), nameof(IsMissingName), nameof(LookedForAfter), nameof(ShowsReason), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(SaveCommandCommand))]
     public partial ConnectionRow Row { get; private set; }
 
@@ -397,8 +397,14 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     /// <summary>What to do about values that were in the file until the user took them out here; empty when there are none (AC-53).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOldValue))]
+    [NotifyPropertyChangedFor(nameof(HasOldValue), nameof(OldValueText))]
     public partial string OldValue { get; private set; } = string.Empty;
+
+    /// <summary>Who could see them (DQ-353).</summary>
+    public string OldValueText => ConnectionSentences.OldValueText(_oldGone.Count);
+
+    /// <summary>Those of them that have a row here, so that the last step is a press.</summary>
+    public ObservableCollection<ConnectionValueLine> OldValues { get; } = [];
 
     public bool HasOldValue => OldValue.Length > 0;
 
@@ -535,7 +541,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         ShowOldValue();
     }
 
-    private void ShowOldValue() => OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
+    private void ShowOldValue()
+    {
+        OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
+        Listed.Sync(OldValues, [.. Values.Where(value => _oldGone.Contains(value.Name))], (shown, now) => shown == now, now => now);
+    }
 
     /// <summary>A new value was entered for the name.</summary>
     private void Replaced(string name)
@@ -554,6 +564,12 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public bool HasUsualPlace => UsualPlace.Length > 0;
 
     public string UsualPlace => CanEditCommand ? Row.MissingProgram?.UsualPlace ?? string.Empty : string.Empty;
+
+    /// <summary>What was looked for, and where when that was the PATH.</summary>
+    public string LookedForAfter => IsMissingName ? ConnectionSentences.LookedForInPath : ".";
+
+    /// <summary>Why it can't be used, where nothing else on the page says it.</summary>
+    public bool ShowsReason => HasReason && !IsMissingProgram;
 
     public string UseProgramName => $"{ConnectionSentences.UseThisProgram} for {Called}: {UsualPlace}";
 
@@ -1029,6 +1045,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private void ShowLists(ConnectionRow row)
     {
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
+        ShowOldValue();
         Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
         Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
         ShowPlainSettings(row);

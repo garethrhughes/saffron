@@ -94,16 +94,38 @@ public sealed class ConnectionWebViewsTests : IDisposable
     }
 
     [Fact]
-    public async Task A_key_is_masked_and_what_can_read_it_stands_over_its_field()
+    public async Task A_key_is_masked_and_what_can_read_it_is_said_with_its_field()
     {
         await OpenWebFormAsync();
 
         Entry key = Shown<Entry>().Single(entry => SemanticProperties.GetDescription(entry) == "Key 1, hidden");
         _ui.Run(() => (key.IsPassword, SemanticProperties.GetHint(key))).ShouldBe((true, ConnectionWords.KeyReach("this server")));
-        Element[] read = Shown<Element>();
-        int reach = Array.FindIndex(read, part => part is Label label && label.Text == ConnectionWords.KeyReach("this server"));
-        reach.ShouldBeInRange(0, Array.IndexOf(read, key));
+        string[] read = _ui.Run(() => Shown<Label>().Select(label => label.Text ?? string.Empty).ToArray());
+        foreach (string point in ConnectionSentences.Points(ConnectionWords.KeyReach("this server")))
+        {
+            read.ShouldContain(point);
+        }
+
         Shown<Entry>().Count(entry => entry.IsPassword).ShouldBe(1);
+    }
+
+    /// <summary>DQ-296 and review 0003, answer 2: known in the same step as the line it is about, before either is drawn.</summary>
+    [Theory]
+    [InlineData("https://docs.example.com/mcp", true)]
+    [InlineData("https://xn--orchrd-3ve.example.com/mcp", false)]
+    [InlineData("http://localhost:3000/mcp", false)]
+    public async Task Add_and_connect_is_filled_only_where_the_address_warns_of_nothing(string address, bool filled)
+    {
+        await OpenWebFormAsync();
+        Button add = Shown<Button>().Single(button => SemanticProperties.GetDescription(button) == "Add and connect");
+
+        _ui.Post(() => _page.Add.Web.AddressField.Text = address);
+        await _ui.RunAsync(() => _page.Add.Web.AddressField.Settled);
+
+        _ui.Run(() => ControlClasses.GetClass(add)).ShouldBe(filled ? ControlClasses.TextFilled : ControlClasses.TextRaised);
+        Shown<MarkedLine>().Count(line => line.IsWarning).ShouldBe(filled ? 0 : 1);
+        _ui.Post(() => _page.Add.ChooseProgramCommand.Execute(null));
+        _ui.Run(() => ControlClasses.GetClass(add)).ShouldBe(ControlClasses.TextFilled, "the address isn't what is added then");
     }
 
     [Fact]

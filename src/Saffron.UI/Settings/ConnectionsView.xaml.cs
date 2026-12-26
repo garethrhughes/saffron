@@ -65,11 +65,11 @@ public sealed partial class ConnectionsView : ContentView
         {
             if (_connections is { IsAdding: true })
             {
-                AddPage.Bring(FormView, Metrics.Connections.NoticeGap);
+                AddPage.Bring(PartOf(focus, item, LineView, FormView, _connections.Add.Form), Metrics.Connections.NoticeGap);
             }
             else
             {
-                DetailView.BringForm();
+                DetailView.BringForm(focus, item);
             }
         }
 
@@ -163,13 +163,17 @@ public sealed partial class ConnectionsView : ContentView
     private static bool IsOf(ContentButton row, string project) =>
         row.BindingContext is ConnectionListRow connection && connection.Row.Ref.ProjectId == project || row.BindingContext is ConnectionFileRow file && file.ProjectId == project;
 
+    /// <summary>Of what stands under Command and what stands under Arguments, the one that <paramref name="focus"/> is about.</summary>
+    internal static VisualElement PartOf(ConnectionsFocus focus, object? item, VisualElement line, VisualElement form, ConnectionCommandForm of) =>
+        (focus == ConnectionsFocus.FormShown && of.HasLineOrProblem) || item is ConnectionSettingOffer { IsFromLine: true } ? line : form;
+
     /// <summary>What has the keyboard after a press that took away what had it.</summary>
     internal VisualElement? TargetOf(ConnectionsFocus focus, object? item) => focus switch
     {
         ConnectionsFocus.AddForm => NameBox,
         ConnectionsFocus.FormCommand when _connections is { IsAdding: true } => CommandBox,
         ConnectionsFocus.FormArguments when _connections is { IsAdding: true } => ArgumentsBox,
-        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => FormView.TargetOf(focus, item) ?? CommandBox,
+        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue or ConnectionsFocus.FormAddValue when _connections is { IsAdding: true } => LineView.TargetOf(focus, item) ?? FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.FormAddress or ConnectionsFocus.FormKey when _connections is { IsAdding: true } => WebView.TargetOf(focus, item),
         ConnectionsFocus.ImportList or ConnectionsFocus.ImportRow => ImportView.TargetOf(focus, item),
         ConnectionsFocus.ImportButton => ImportButton.IsEnabled ? ImportButton : AddOrFirst,

@@ -247,7 +247,7 @@ public sealed class FakeConnectionSettings : IConnectionSettings, IProjectConnec
 
     private static bool SameSite(string one, string other) => new Uri(one).GetLeftPart(UriPartial.Authority) == new Uri(other).GetLeftPart(UriPartial.Authority);
 
-    public static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback };
+    public static ConnectionWebRow WebOf(string address) => new(address, new Uri(address).Host) { IsEncrypted = address.StartsWith("https:", StringComparison.Ordinal), IsThisComputer = new Uri(address).IsLoopback, ReadableHost = new Uri(address).Host.Contains("xn--", StringComparison.Ordinal) ? "orch\u0430rd.example.com" : null };
 
     public Task<ConnectionChange> RestartAsync(string version, ConnectionRef connection, bool cutOffCalls, CancellationToken cancellationToken) =>
         ChangeAsync($"restart {version} {connection.Id} {(cutOffCalls ? "cut" : "ask")}", version, users => Map(users, connection, row => row with { State = ConnectionRunState.Starting, Problem = null }), writes: false, project: connection.ProjectId);

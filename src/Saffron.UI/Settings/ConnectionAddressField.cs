@@ -40,7 +40,7 @@ public sealed partial class ConnectionAddressField : ObservableObject
 
     /// <summary>What is typed, as Saffron would store and contact it; null when that isn't known, or it is refused. While a new text is looked at it is the last one's.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsThisComputer), nameof(IsHttp), nameof(TakesKeys), nameof(StoredAs), nameof(HasStoredAs), nameof(ReadsAs), nameof(HasReadsAs))]
+    [NotifyPropertyChangedFor(nameof(IsThisComputer), nameof(IsHttp), nameof(TakesKeys), nameof(StoredAs), nameof(HasStoredAs), nameof(ReadsAs), nameof(HasReadsAs), nameof(Warns), nameof(ReadsAsHost), nameof(ReadsAsName))]
     public partial ConnectionWebRow? Web { get; private set; }
 
     /// <summary>Which part of it can't be used; empty when there is nothing to say.</summary>
@@ -66,6 +66,13 @@ public sealed partial class ConnectionAddressField : ObservableObject
     public string ReadsAs => Web?.ReadableHost is string readable ? ConnectionSentences.HostReadsAs(Web.Host, readable) : string.Empty;
 
     public bool HasReadsAs => ReadsAs.Length > 0;
+
+    public string ReadsAsHost => Web?.Host ?? string.Empty;
+
+    public string ReadsAsName => Web?.ReadableHost ?? string.Empty;
+
+    /// <summary>Something of the address is to be read before it is used: no button beside it is filled (DQ-296).</summary>
+    public bool Warns => HasReadsAs || IsThisComputer;
 
     /// <summary>Done when what is typed has been looked at.</summary>
     internal Task Settled { get; private set; } = Task.CompletedTask;

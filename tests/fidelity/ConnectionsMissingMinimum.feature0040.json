@@ -103,10 +103,13 @@
    "id": "button:Remove"
   },
   {
-   "id": "p:reason"
+   "id": "div:missing program"
   },
   {
-   "id": "div:missing program"
+   "id": "p:looked for"
+  },
+  {
+   "id": "div:usual place"
   },
   {
    "id": "label:Command"

@@ -233,7 +233,7 @@ public sealed class ConnectionsViewTests : IDisposable
         Names().ShouldBe(
         [
             "Add connection", "notes, Not running",
-            "Name of the connection", "stdio, a program on this computer, selected", "http, a server on the web", "Command of the connection", "Arguments of the connection, one on each line", "Add a value for the server", "Add and start", "Cancel adding a connection",
+            "stdio, a program on this computer, selected", "http, a server on the web", "Name of the connection", "Command of the connection", "Arguments of the connection, one on each line", "Add a value for the server", "Cancel adding a connection", "Add and start",
         ]);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.AddForm, null)).ShouldBeSameAs(Named<Entry>("Name of the connection"));
     }
@@ -261,28 +261,25 @@ public sealed class ConnectionsViewTests : IDisposable
         HoldsNoCanary();
         Names().Skip(2).ShouldBe(
         [
-            "Name of the connection", "stdio, a program on this computer, selected", "http, a server on the web", "Command of the connection", "Arguments of the connection, one on each line",
-            "Split the command line into the command and its arguments", "Put the command line back as it was typed",
+            "stdio, a program on this computer, selected", "http, a server on the web", "Name of the connection", "Command of the connection",
             "Keep TOKEN in the keychain", "Take out TOKEN",
             "Keep MODE in the keychain", "Leave MODE as an argument", "Take out MODE",
+            "Split the command line into the command and its arguments", "Put the command line back as it was typed",
+            "Arguments of the connection, one on each line",
             "Leave UV_PUBLISH_TOKEN as an argument", "Take out UV_PUBLISH_TOKEN",
-            "Add a value for the server", "Add and start", "Cancel adding a connection",
+            "Add a value for the server", "Cancel adding a connection", "Add and start",
         ]);
         Button split = Named<Button>("Split the command line into the command and its arguments");
         _ui.Run(() => split.IsEnabled).ShouldBeFalse();
         Texts(ConnectionSentences.LineFound).ShouldHaveSingleItem();
         Texts("--mode, before it, stays as an argument.").ShouldHaveSingleItem();
-        PlaceOf(Texts(ConnectionWords.ValueReach).Single()).ShouldBeLessThan(PlaceOf(Named<ContentButton>("Add a value for the server")));
-        StackLayout answers = _ui.Run(() => (StackLayout)Named<Button>("Keep MODE in the keychain").Parent);
-        _ui.Post(() => _page.IsNarrow = true);
-        _ui.Run(() => answers.Orientation).ShouldBe(StackOrientation.Vertical, "both are cut off at the minimum window side by side");
-        _ui.Post(() => _page.IsNarrow = false);
-        _ui.Run(() => answers.Orientation).ShouldBe(StackOrientation.Horizontal);
+        Texts(ConnectionSentences.ChooseBefore("TOKEN")).ShouldHaveSingleItem();
+        _ui.Run(() => Tree(Named<Button>("Keep MODE in the keychain").Parent).OfType<Button>().Any(button => ControlClasses.GetClass(button) == ControlClasses.TextFilled)).ShouldBeFalse("none of the answers is Saffron's");
         ConnectionSettingOffer second = _ui.Run(() => _page.Add.Form.Offers[1]);
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormOffer, second)).ShouldBeOfType<Border>().ShouldSatisfyAllConditions(
             card => KeyboardStop.GetIsRead(card).ShouldBeTrue("a second press on what asked for it must not answer"),
             card => AutomationProperties.GetIsInAccessibleTree(card).ShouldBe(true),
-            card => SemanticProperties.GetDescription(card).ShouldBe(second.Text),
+            card => SemanticProperties.GetDescription(card).ShouldBe(second.Said),
             card => card.GetVisualTreeDescendants().ShouldContain(Named<Button>("Keep MODE in the keychain")));
 
         _ui.Post(() =>
@@ -345,11 +342,11 @@ public sealed class ConnectionsViewTests : IDisposable
         _ui.Post(() => row.NameText = "TOKEN");
         VisualElement? then = _ui.Run(() => _view.TargetOf(ConnectionsFocus.FormValue, row));
         _ui.Run(() => (then as Entry)?.IsPassword).ShouldBe(true);
-        Texts(ConnectionWords.ValueReach).ShouldHaveSingleItem();
+        _ui.Run(() => Shown<Label>().Select(label => label.Text).Intersect(ConnectionSentences.Points(ConnectionWords.ValueReach)).Count()).ShouldBe(3, "what can read it, whole");
     }
 
     [Fact]
-    public async Task A_line_that_is_not_understood_is_said_under_the_fields()
+    public async Task A_line_that_is_not_understood_is_said_under_its_field()
     {
         await ShowAsync(Full);
         _ui.Post(() =>
@@ -360,7 +357,9 @@ public sealed class ConnectionsViewTests : IDisposable
         await _ui.RunAsync(() => _page.Add.Form.RecogniseAsync());
 
         string said = _ui.Run(() => _page.Add.Form.LineProblem);
-        PlaceOf(Texts(said).Single()).ShouldBeGreaterThan(PlaceOf(Named<Editor>("Arguments of the connection, one on each line")));
+        int place = PlaceOf(Shown<Label>().Single(label => SemanticProperties.GetDescription(label) == said));
+        place.ShouldBeGreaterThan(PlaceOf(Named<Entry>("Command of the connection")));
+        place.ShouldBeLessThan(PlaceOf(Named<Editor>("Arguments of the connection, one on each line")));
         Names().ShouldNotContain("Split the command line into the command and its arguments");
     }
 
@@ -371,10 +370,8 @@ public sealed class ConnectionsViewTests : IDisposable
     {
         await ShowAsync(Full with { Command = "npx", State = ConnectionRunState.Failed, Problem = "Its program wasn't found, or can't be run.", MissingProgram = new ConnectionMissingProgram(true, usual) });
 
-        Texts(ConnectionSentences.LookedFor).ShouldHaveSingleItem();
-        Label command = Texts("npx").Single();
-        _ui.Run(() => (command.TextType, command.LineBreakMode)).ShouldBe((TextType.Text, LineBreakMode.CharacterWrap));
-        Texts(ConnectionSentences.NameOnlyMissing).ShouldHaveSingleItem();
+        Label said = Named<Label>("The program wasn't found. Saffron looked for npx in the folders of the PATH it was started with, which on a desktop can be other ones than in a terminal.");
+        _ui.Run(() => (said.TextType, said.LineBreakMode)).ShouldBe((TextType.Text, LineBreakMode.CharacterWrap));
         Names().Count(name => name == $"Use this program for notes: {usual}").ShouldBe(usual is null ? 0 : 1);
         Texts(ConnectionSentences.UseChangesCommand).Length.ShouldBe(usual is null ? 0 : 1);
         if (usual is not null)
@@ -391,13 +388,21 @@ public sealed class ConnectionsViewTests : IDisposable
         await ShowAsync(row);
 
         Names().Where(name => name.Contains("keychain", StringComparison.Ordinal)).ShouldBe(["Move TOKEN of notes to the keychain", "Move KEY of notes to the keychain", "Move all of them to the keychain: the settings of notes"]);
-        PlaceOf(Texts(ConnectionSentences.MoveChangesCommand).Single()).ShouldBeLessThan(PlaceOf(Named<ContentButton>("Move TOKEN of notes to the keychain")));
+        Texts(ConnectionSentences.MoveChangesCommand).ShouldHaveSingleItem();
+        _ui.Run(() => SemanticProperties.GetHint(Named<ContentButton>("Move TOKEN of notes to the keychain"))).ShouldBe(ConnectionSentences.MoveChangesCommand, "it stands under the buttons");
         Texts(ConnectionSentences.SettingRefused).ShouldHaveSingleItem();
         _ui.Run(() => Tree(_view).OfType<Label>().Any(label => IsShown(label) && label.Text?.Contains(Canary, StringComparison.Ordinal) == true)).ShouldBeFalse();
 
         ContentButton move = Named<ContentButton>("Move TOKEN of notes to the keychain");
         await _ui.RunAsync(() => ((IAsyncRelayCommand)move.Command!).ExecuteAsync(null));
         Texts(_ui.Run(() => _page.Detail!.OldValue)).ShouldHaveSingleItem();
+        _ui.Run(() => Shown<Label>().Select(label => label.Text).Intersect(ConnectionSentences.OldValueSteps).Count()).ShouldBe(3);
+
+        // The last of the three steps is a press (DQ-353).
+        await _ui.Until(() => _page.Detail!.OldValues.Count == 1);
+        Button replace = Named<Button>("Replace TOKEN: the old value was in a plain file");
+        _ui.Post(() => replace.Command!.Execute(null));
+        _ui.Run(() => _page.Detail!.ValueEntry!.FixedName).ShouldBe("TOKEN");
     }
 
     [Fact]

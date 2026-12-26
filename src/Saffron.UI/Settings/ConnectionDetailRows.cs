@@ -36,6 +36,11 @@ public sealed partial class ConnectionValueLine : ObservableObject
 
     private string What => Connection.IsWeb ? "key in" : "value of";
 
+    /// <summary>The same press from where an old value is to be replaced (DQ-353), named by what it replaces.</summary>
+    public string ReplaceText => ConnectionSentences.ReplaceOld(Name);
+
+    public string ReplaceOldName => $"{ReplaceText}: the old value was in a plain file";
+
     public string EnterName => $"{(Row.State == ConnectionValueState.Missing ? "Enter" : "Replace")} the {What} {Shown} for {Connection.Called}";
 
     /// <summary>Delete for a value that is there; with none, its name can go from the connection.</summary>

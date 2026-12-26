@@ -40,6 +40,9 @@ public sealed partial class GeneratedOutputTests
 
         // Feature 0044, AC-10: danger at 85% over the title ink.
         ("TermDanger", "#df7d86ff"),
+
+        // Feature 0047: color-mix(in srgb, warn 55%, border-color), the border of a box that warns.
+        ("WarnBorder", "#9a8868ff"),
     ];
 
     // DELTA-2026-11-30-top-bar.md sections 2 and 3, and the Linux window buttons' states in

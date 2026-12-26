@@ -109,13 +109,25 @@
    "id": "div:form keys"
   },
   {
-   "id": "p:key reach"
+   "id": "h3:Keys"
+  },
+  {
+   "id": "button:Add a key"
   },
   {
    "id": "div:form key Header, key 1"
   },
   {
    "id": "p:sent as"
+  },
+  {
+   "id": "p:key reach"
+  },
+  {
+   "id": "p:what adding does"
+  },
+  {
+   "id": "button:Add it"
   }
  ]
 }

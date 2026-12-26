@@ -34,8 +34,14 @@ public sealed partial class ConnectionDetailView : ContentView
     /// <summary>The field for a client id, just opened, comes into view with what is said over it.</summary>
     internal void BringClientId() => Page.Bring(ClientIdPart, Metrics.Connections.NoticeGap);
 
-    /// <summary>What stands under the command comes into view.</summary>
-    internal void BringForm() => Page.Bring(FormView, Metrics.Connections.NoticeGap);
+    /// <summary>What stands under the command, or under its arguments, comes into view.</summary>
+    internal void BringForm(ConnectionsFocus focus, object? item)
+    {
+        if (_connection is not null)
+        {
+            Page.Bring(ConnectionsView.PartOf(focus, item, LineView, FormView, _connection.Form), Metrics.Connections.NoticeGap);
+        }
+    }
 
     /// <summary>Start is about to go dead: the keyboard goes to Remove, if Start has it.</summary>
     internal void LeaveStart()
@@ -80,7 +86,7 @@ public sealed partial class ConnectionDetailView : ContentView
         ConnectionsFocus.FormAddress => AddressView.Box,
         ConnectionsFocus.FormCommand => CommandBox,
         ConnectionsFocus.FormArguments or ConnectionsFocus.FormAddValue => ArgumentsEditor,
-        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => FormView.TargetOf(focus, item) ?? CommandBox,
+        ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => LineView.TargetOf(focus, item) ?? FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.AgentChip => AgentChips.GetVisualTreeDescendants().OfType<ContentButton>().LastOrDefault(),
         ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton.IsVisible ? RemoveButton : null,
         ConnectionsFocus.ClientId => ClientIdBox,

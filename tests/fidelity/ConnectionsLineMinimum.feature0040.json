@@ -104,6 +104,18 @@
   },
   {
    "id": "div:line"
+  },
+  {
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
+  },
+  {
+   "id": "p:what adding does"
+  },
+  {
+   "id": "button:Add it"
   }
  ]
 }

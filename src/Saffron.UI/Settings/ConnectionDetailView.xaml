@@ -26,6 +26,18 @@
                 <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.FieldRadius}" />
             </Setter>
         </Style>
+        <Style x:Key="Part" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Connections.FieldBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.BorderColor}" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource Color.Surface}" />
+            <Setter Property="Padding" Value="{x:Static d:Metrics+Connections.PartPadding}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.PartRadius}" />
+            </Setter>
+        </Style>
+        <Style x:Key="Warned" TargetType="Border" BasedOn="{StaticResource Part}">
+            <Setter Property="Stroke" Value="{DynamicResource Color.WarnBorder}" />
+        </Style>
         <Style x:Key="Switch" TargetType="Border">
             <Setter Property="StrokeThickness" Value="0" />
             <Setter Property="Padding" Value="{x:Static d:Metrics+Connections.SwitchButtonPadding}" />
@@ -79,28 +91,38 @@
                 <VerticalStackLayout x:Name="Column" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
                     <Label d:DesignId.Id="p:origin" Text="{Binding Origin}" IsVisible="{Binding IsProjects}" Style="{StaticResource Text.BodyWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
                            TextType="Text" TextColor="{DynamicResource Color.TextSecondary}" />
-                    <Label d:DesignId.Id="p:reason" Text="{Binding Reason}" IsVisible="{Binding HasReason}" Style="{StaticResource Text.BodyWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
+                    <Label d:DesignId.Id="p:reason" Text="{Binding Reason}" IsVisible="{Binding ShowsReason}" Style="{StaticResource Text.BodyWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
                            TextColor="{DynamicResource Color.TitleInk}" />
 
-                    <!-- What was looked for, and what could be used in its place (issue #86, AC-47, AC-48). -->
-                    <Border d:DesignId.Id="div:missing program" Style="{StaticResource Box}" IsVisible="{Binding IsMissingProgram}">
-                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                            <Label Text="{x:Static s:ConnectionSentences.LookedFor}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Label Text="{Binding Row.Command}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Label Text="{x:Static s:ConnectionSentences.NameOnlyMissing}" IsVisible="{Binding IsMissingName}" Style="{StaticResource Small}" />
-                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding HasUsualPlace}">
-                                <Label Text="{x:Static s:ConnectionSentences.FoundElsewhere}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                                <Label Text="{Binding UsualPlace}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
-                                <Label Text="{x:Static s:ConnectionSentences.UseChangesCommand}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
+                    <!-- What was looked for, and what could be used in its place (issue #86, AC-47, AC-48; ConnectionsAdd, DQ-350, DQ-351). -->
+                    <VerticalStackLayout d:DesignId.Id="div:missing program" Spacing="{x:Static d:Metrics+Connections.PartGap}" IsVisible="{Binding IsMissingProgram}">
+                        <s:MarkedLine d:DesignId.Id="p:looked for" HasMark="False" Text="{x:Static s:ConnectionSentences.LookedFor}" Literal="{Binding Row.Command}" After="{Binding LookedForAfter}" />
+                        <Border d:DesignId.Id="div:usual place" Style="{StaticResource Part}" BackgroundColor="{DynamicResource Color.SurfaceAlt}" IsVisible="{Binding HasUsualPlace}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}">
+                                <s:MarkedLine HasMark="False" Text="{x:Static s:ConnectionSentences.FoundElsewhere}" Literal="{Binding UsualPlace}" />
+                                <Label Text="{x:Static s:ConnectionSentences.UseChangesCommand}" Style="{StaticResource Loose}" />
                                 <Button Text="{x:Static s:ConnectionSentences.UseThisProgram}" Command="{Binding UseProgramCommand}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding UseProgramName}" />
                             </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <!-- What to do about a value that was in the file (AC-53; ConnectionsAdd, DQ-353). -->
+                    <Border d:DesignId.Id="div:old value" Style="{StaticResource Warned}" IsVisible="{Binding HasOldValue}">
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}">
+                            <Label Text="{Binding OldValue}" Style="{StaticResource Text.BodyMediumWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{Binding OldValueText}" Style="{StaticResource Loose}" />
+                            <s:PointList IsNumbered="True" Points="{x:Static s:ConnectionSentences.OldValueSteps}" />
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" BindableLayout.ItemsSource="{Binding OldValues}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="s:ConnectionValueLine">
+                                        <Button Text="{Binding ReplaceText}" Command="{Binding EnterCommand}" IsEnabled="{Binding Connection.CanChange}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"
+                                                c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding ReplaceOldName}" />
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
                     </Border>
-
-                    <!-- What to do about a value that was in the file (AC-53). -->
-                    <Label d:DesignId.Id="p:old value" Text="{Binding OldValue}" IsVisible="{Binding HasOldValue}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
-                           TextColor="{DynamicResource Color.TitleInk}" />
 
                     <!-- A web server's address (feature 0042, AC-15, AC-17). A project's is only its file's to change. -->
                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsWeb}">
@@ -202,7 +224,10 @@
                                 <Label Text="{x:Static s:ConnectionSentences.ArgumentsHere}" Style="{StaticResource Loose}" />
                             </VerticalStackLayout>
                         </Grid>
-                        <Grid IsVisible="{Binding Form.HasMore}">
+                        <Grid IsVisible="{Binding Form.HasLineOrProblem}">
+                            <s:ConnectionLineView x:Name="LineView" BindingContext="{Binding Form}" />
+                        </Grid>
+                        <Grid IsVisible="{Binding Form.HasValues}">
                             <s:ConnectionCommandFormView x:Name="FormView" BindingContext="{Binding Form}" />
                         </Grid>
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}" IsVisible="{Binding IsCommandChanged}">
@@ -231,28 +256,31 @@
                             <Button Text="{x:Static s:ConnectionSentences.ShowParts}" Command="{Binding ShowPartsCommand}" IsVisible="{Binding CanShowParts}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
                                     Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding ShowPartsName}" />
                         </VerticalStackLayout>
-                        <Border d:DesignId.Id="div:plain settings" Style="{StaticResource Box}" IsVisible="{Binding HasPlainSettings}">
-                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                                <Label Text="{Binding PlainSettingsText}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TitleInk}" />
-                                <Label Text="{x:Static s:ConnectionSentences.MoveChangesCommand}" IsVisible="{Binding CanMoveAny}" Style="{StaticResource Small}" />
-                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ValueRowsGap}" BindableLayout.ItemsSource="{Binding PlainSettings}">
+                        <Border d:DesignId.Id="div:plain settings" Style="{StaticResource Part}" IsVisible="{Binding HasPlainSettings}">
+                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}">
+                                <s:MarkedLine Text="{Binding PlainSettingsText}" />
+                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}" BindableLayout.ItemsSource="{Binding PlainSettings}">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="s:ConnectionPlainSetting">
-                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
-                                                <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ToolTextGap}" VerticalOptions="Center">
-                                                    <Label Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
-                                                    <Label Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Small}" />
-                                                </VerticalStackLayout>
-                                                <c:ContentButton Grid.Column="1" Variant="Link" IsVisible="{Binding CanMove}" IsEnabled="{Binding Connection.CanChange}" Command="{Binding MoveCommand}" VerticalOptions="Center"
-                                                                 SemanticProperties.Description="{Binding MoveName}">
-                                                    <Label Text="{x:Static s:ConnectionSentences.MoveIt}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
-                                                </c:ContentButton>
-                                            </Grid>
+                                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                                                <BoxView HeightRequest="{x:Static d:Metrics+Connections.ToolRule}" Color="{DynamicResource Color.BorderLight}" />
+                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.ValueRowGap}">
+                                                    <Label Text="{Binding Name}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" VerticalOptions="Center"
+                                                           MaximumWidthRequest="{x:Static d:Metrics+Connections.ValueNameMaxWidth}" TextColor="{DynamicResource Color.TitleInk}" />
+                                                    <Label Grid.Column="1" Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Small}" VerticalOptions="Center" />
+                                                    <c:ContentButton Grid.Column="2" Variant="Link" IsVisible="{Binding CanMove}" IsEnabled="{Binding Connection.CanChange}" Command="{Binding MoveCommand}" VerticalOptions="Center"
+                                                                     SemanticProperties.Description="{Binding MoveName}" SemanticProperties.Hint="{x:Static s:ConnectionSentences.MoveChangesCommand}">
+                                                        <Label Text="{x:Static s:ConnectionSentences.MoveIt}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                                                    </c:ContentButton>
+                                                </Grid>
+                                            </VerticalStackLayout>
                                         </DataTemplate>
                                     </BindableLayout.ItemTemplate>
                                 </VerticalStackLayout>
                                 <Button Text="{x:Static s:ConnectionSentences.MoveAll}" Command="{Binding MoveAllCommand}" IsVisible="{Binding CanMoveAll}" IsEnabled="{Binding CanChange}" HorizontalOptions="Start"
-                                        Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoveAllName}" />
+                                        Style="{StaticResource Control.SmallTextButton}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding MoveAllName}"
+                                        SemanticProperties.Hint="{x:Static s:ConnectionSentences.MoveChangesCommand}" />
+                                <Label Text="{x:Static s:ConnectionSentences.MoveChangesCommand}" IsVisible="{Binding CanMoveAny}" Style="{StaticResource Loose}" />
                             </VerticalStackLayout>
                         </Border>
                     </VerticalStackLayout>

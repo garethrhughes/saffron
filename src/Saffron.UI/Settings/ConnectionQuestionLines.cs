@@ -54,6 +54,13 @@ internal static class ConnectionQuestionLines
         return [.. Words(words, words, string.Empty)];
     }
 
+    /// <summary>A line that was typed as one: its first word by what it is.</summary>
+    public static IReadOnlyList<QuestionLine> OfLine(string program, IReadOnlyList<string> arguments)
+    {
+        IReadOnlyList<QuestionLine> words = OfCommand(program, arguments);
+        return [words[0] with { Label = ConnectionSentences.LineProgram }, .. words.Skip(1)];
+    }
+
     private static IEnumerable<QuestionLine> Of(ProposedConnection proposed, bool isChanged)
     {
         yield return new QuestionLine(QuestionLineKind.Name, proposed.Id)

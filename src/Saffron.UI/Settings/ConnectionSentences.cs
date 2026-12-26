@@ -12,6 +12,13 @@ namespace Saffron.UI.Settings;
 /// </summary>
 public static class ConnectionSentences
 {
+    /// <summary>A text of several sentences as one fact on each line (DQ-315). None of them has an address or a name with a full stop and a space in it.</summary>
+    internal static IReadOnlyList<string> Points(string text)
+    {
+        string[] points = text.Split(". ");
+        return [.. points.SkipLast(1).Select(point => point + "."), points[^1]];
+    }
+
     public const string Subtitle = "MCP servers your agents can reach. An agent gets only the ones you give it.";
     public const string AddConnection = "Add connection";
 
@@ -56,7 +63,7 @@ public static class ConnectionSentences
     public const string NameHint = "Lower-case letters, digits and hyphens, at most 32.";
     public const string CommandLabel = "Command";
     public const string ArgumentsLabel = "Arguments";
-    public const string ArgumentsHint = "One on each line, without quotes. Empty lines are left out. Put no key here: add it as a value below.";
+    public const string ArgumentsHint = "One on each line, without quotes. Put no key here: add it as a value below.";
 
     /// <summary>Under the arguments of a connection that is there (DQ-329).</summary>
     public const string ArgumentsHere = "One on each line, without quotes. Put no key here: it goes under Environment.";
@@ -70,7 +77,10 @@ public static class ConnectionSentences
     public const string CommandMissing = "Enter a command first.";
 
     // DQ-345: a whole command line in Command (issue #86).
-    public const string LineFound = "This is a whole command line. Saffron needs the program and its arguments apart.";
+    public const string LineFound = "This is a whole command line. Split it?";
+    public const string LineProgram = "program";
+    public const string NameExample = "notes";
+    public const string CommandExample = "npx -y @squirrelnotes.app/mcp";
     public const string SplitIt = "Split it";
     public const string PutItBack = "Put it back";
     public const string SplitName = "Split the command line into the command and its arguments";
@@ -96,14 +106,19 @@ public static class ConnectionSentences
     public const string LeaveIt = "Leave it as an argument";
     public const string TakeItOut = "Take it out";
     public const string QuotesLeftOut = "The quotes around it are left out.";
+    /// <summary>Beside Split it, while a setting of the line waits: the first of them.</summary>
+    public static string ChooseBefore(string name) => $"Choose what to do with {name} first.";
+
     public const string ChooseFirst = "Choose first what to do with each setting.";
     public const string SettingsWentWithLine = "The settings that were taken out of the line before went with it.";
     public const string SettingsFound = "Something looks like a setting for the server. It was taken out of the text, and waits for your answer.";
 
-    public static string SettingFound(string name) => $"{name} looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain.";
+    public const string SettingFound = "Looks like a setting. Left as an argument, it is saved in your connections file as plain text. If it is a key, keep it in the keychain.";
 
-    public static string SettingInFront(string name) => $"{name} looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
+    public const string SettingInFront = "Looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.";
 
+    /// <summary>What a reader that doesn't see the name over a setting's sentence is told.</summary>
+    public static string SettingSaid(string name, string text) => $"{name}: {text}";
 
     // One further on in an argument, which goes or stays as a whole.
     public static string SettingFurtherOn(IReadOnlyList<string> names) => names is [string name]
@@ -122,7 +137,9 @@ public static class ConnectionSentences
     public static string OptionStays(string option) => $"{option}, before it, stays as an argument.";
 
     // DQ-348: one Saffron gives no value of.
-    public static string RefusedSetting(string name) => $"{name} is a name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. As an argument it is saved in your connections file as plain text. If it is a key, take it out.";
+    /// <param name="canLeave">It can stand as an argument; before a program it can't.</param>
+    public static string RefusedSetting(bool canLeave) => "A name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. "
+        + (canLeave ? "Left as an argument, it is saved in your connections file as plain text. If it is a key, take it out." : "Take it out.");
 
     // DQ-349: values that come with a command.
     public const string TwoOfOneName = "There are two values of one name. Take one out.";
@@ -134,20 +151,20 @@ public static class ConnectionSentences
     public const string ValueHidden = "Its value, hidden";
 
     // DQ-350: a program that wasn't found.
-    public const string LookedFor = "Looked for:";
-    public const string NameOnlyMissing = "It is a name only, so Saffron looked in the folders of the PATH it was started with. On a desktop these can be other folders than in a terminal.";
+    public const string LookedFor = "The program wasn't found. Saffron looked for ";
+    public const string LookedForInPath = " in the folders of the PATH it was started with, which on a desktop can be other ones than in a terminal.";
 
     // DQ-351: one that could be used.
-    public const string FoundElsewhere = "There is a program of that name here:";
+    public const string FoundElsewhere = "There is one here: ";
     public const string UseThisProgram = "Use this program";
-    public const string UseChangesCommand = "This changes the command. Values you entered wait until you press Use the kept values, and nothing is started.";
+    public const string UseChangesCommand = "Using it changes the command. Values you entered wait until you press Use the kept values, and nothing is started.";
 
     // DQ-352: settings that are in the file already.
-    public const string PlainSettingsText = "These settings are in your connections file as plain text:";
-    public const string PlainSettingsOfProject = "These settings are in the project's file as plain text, where everyone who has the project can read them. Saffron doesn't change that file.";
+    public const string PlainSettingsText = "These settings are in your connections file as plain text.";
+    public const string PlainSettingsOfProject = "These settings are in the project's file as plain text, where everyone who has the project can read them.";
     public const string MoveIt = "Move it to the keychain";
     public const string MoveAll = "Move all of them to the keychain";
-    public const string MoveChangesCommand = "Moving one changes the command. Other values of this connection wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again.";
+    public const string MoveChangesCommand = "Moving one changes the command: the connection's other values wait until you press Use the kept values, a tool on Allow asks once more, and a project's folder has to be allowed again.";
     public const string SettingTwice = "It is there twice.";
     public const string SettingRefused = "Saffron gives a server no value of this name.";
     public const string SettingInArgument = "It is further on in an argument, so Saffron can't move it.";
@@ -168,10 +185,16 @@ public static class ConnectionSentences
     {
         ArgumentNullException.ThrowIfNull(moved);
         ArgumentNullException.ThrowIfNull(gone);
-        string first = moved.Count == 0 ? string.Empty : $"{string.Join(", ", moved)} {(moved.Count == 1 ? "is" : "are")} in the keychain now. ";
-        string whose = moved.Count == 0 ? $"The old value of {string.Join(", ", gone)}" : moved.Count == 1 && gone.Count == 1 ? "Its old value" : $"The old value of {string.Join(", ", gone)}";
-        return $"{first}{whose} was in a plain file, and while the server ran, other programs and other accounts on this computer could see it. Backups and older copies of the file may still have it. Make a new one at the service it is for, turn the old one off there, and enter the new one here.";
+        string first = moved.Count == 0 ? string.Empty : $"{Together(moved)} {(moved.Count == 1 ? "is" : "are")} in the keychain now. ";
+        return first + (moved.Count == 0 || moved.Count < gone.Count ? $"Replace the old {Together(gone)}." : gone.Count == 1 ? "Replace the old one." : "Replace the old ones.");
     }
+
+    public static string ReplaceOld(string name) => $"Replace {name}";
+
+    public static string OldValueText(int count) =>
+        $"{(count == 1 ? "Its old value was" : "Their old values were")} in a plain file, and while the server ran, other programs and other accounts on this computer could see {(count == 1 ? "it" : "them")}. Backups and older copies of the file may still have {(count == 1 ? "it" : "them")}.";
+
+    public static IReadOnlyList<string> OldValueSteps { get; } = ["Make a new one at the service it is for.", "Turn the old one off there.", "Enter the new one here."];
 
     // DQ-320: start, restart, remove, and what each cuts off.
     public const string Start = "Start";
@@ -227,6 +250,11 @@ public static class ConnectionSentences
     public const string ToolsNotListedYet = "The tools are listed once it has connected.";
 
     // DQ-375: one in the Add form.
+    public const string CommandHint = "Paste the whole line if that is what you have: Saffron splits it.";
+    public const string NotSplitWhatNow = "Enter the program here and put its arguments under Arguments.";
+    public const string FormValuesHint = "Keys go here. The server gets each one when it starts.";
+    public static string EnvironmentHeading { get; } = Environment.ToUpperInvariant();
+    public static string KeysHeading { get; } = KeysTitle.ToUpperInvariant();
     public const string AddWebText = "Saffron connects to this server now, so that its tools can be listed. No agent has it until you pick one. The site sees your IP address and when Saffron connects.";
     public const string AddAndConnect = "Add and connect";
     public const string TransportLabel = "Transport";
@@ -235,7 +263,7 @@ public static class ConnectionSentences
     public const string StdioName = "stdio, a program on this computer";
     public const string HttpName = "http, a server on the web";
     public const string Selected = ", selected";
-    public const string AddressForm = "It begins with https://, or with http:// on this computer. Put no key in it: it is saved as plain text, and Saffron doesn't recognise a key in its path.";
+    public const string AddressForm = "Put no key in it: the address is saved as plain text, and Saffron doesn't recognise a key in its path.";
     public const string AddressFieldName = "Address of the connection";
 
     // DQ-373: its address.
@@ -252,7 +280,10 @@ public static class ConnectionSentences
     public const string OnThisComputer = "This address is on this computer. Whatever program listens on that port gets the calls.";
     public const string NoKeyOverHttp = "A connection over http is sent no key. A local program that needs a key can be added as a command.";
 
-    public static string HostReadsAs(string host, string readable) => $"The site is {host}, which reads as {readable}. Look closely: its letters can look like others.";
+    public const string SiteIs = "The site is ";
+    public const string WhichReadsAs = ", which reads as ";
+    public const string LookClosely = ". Look closely: its letters can look like others.";
+    public static string HostReadsAs(string host, string readable) => SiteIs + host + WhichReadsAs + readable + LookClosely;
 
     // DQ-374: its keys.
     public const string KeysTitle = "Keys";

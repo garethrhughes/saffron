@@ -308,12 +308,38 @@ public static class Metrics
         public const double NoticeBorder = 1;
         public const double ButtonsGap = 8;
 
+        /// <summary>Add a connection (ConnectionsAdd): its fields are nearer to each other than the page's parts.</summary>
+        public const double FormGap = 14;
+        public const double PartGap = 10;
+        public const double PartRadius = 10;
+        public const double PartPaddingVertical = 12;
+        public const double PartPaddingHorizontal = 14;
+        public const double PartRuleGap = 10;
+
+        /// <summary>A sentence with a mark before it, and one fact on each line.</summary>
+        public const double LineMarkGap = 8;
+        public const double LineMarkTop = 3;
+        public const double LineMarkSize = 13;
+        public const double LineMarkStroke = 2.2;
+        public const double LiteralSize = 12;
+        public const double PointGap = 3;
+
+        /// <summary>A setting's key before its name.</summary>
+        public const double SettingIconSize = 13;
+        public const double SettingIconStroke = 2;
+
+        /// <summary>The link at the end of a row of fields stands in the middle of their boxes.</summary>
+        public const double FieldLinkBottom = 8;
+
         /// <summary>The question about a project's file (DQ-331): what a text is stands in front of it, in a column of its own.</summary>
         public const double WordLabelWidth = 68;
         public const double WordGap = 10;
         public const double QuestionLineGap = 6;
         public const double QuestionNameMarginTop = 12;
 
+        public static readonly Thickness LineMarkMargin = new(0, LineMarkTop, 0, 0);
+        public static readonly Thickness PartPadding = new(PartPaddingHorizontal, PartPaddingVertical);
+        public static readonly Thickness PartRuleMargin = new(0, 0, 0, PartRuleGap);
         public static readonly Thickness QuestionNameMargin = new(0, QuestionNameMarginTop, 0, 0);
         public static readonly Thickness HeaderButtonPadding = new(12, 7);
         /// <summary>The frame's 320 holds its border: 1 more at the right.</summary>
