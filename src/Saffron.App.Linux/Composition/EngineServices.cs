@@ -106,6 +106,14 @@ public static class EngineServices
                 launcher = new NoCliLauncher();
             }
 #endif
+            Saffron.Core.Shells.IShellHost shells = new Saffron.Platform.Linux.Shells.LinuxShellHost(shellEnvironment, TimeProvider.System);
+#if SAFFRON_FIDELITY_HOOKS
+            // The same fixture's shell and home, never those of the account that runs it (Fidelity/FixtureShellHost.cs).
+            if (provider.GetService<FixtureShell>() is { } fixtureShell)
+            {
+                shells = new FixtureShellHost(shells, fixtureShell);
+            }
+#endif
             ClaudeCodeProvider adapter = new(
                 new ClaudeCodeOptions
                 {
@@ -182,7 +190,7 @@ public static class EngineServices
                 ConnectionServers = host => new Saffron.Mcp.McpConnectionServers(host, connectionEnvironment),
 
                 // Feature 0045: the user's own shells, as the user and outside the command sandbox, and the terminal each one has.
-                ShellHost = new Saffron.Platform.Linux.Shells.LinuxShellHost(shellEnvironment, TimeProvider.System),
+                ShellHost = shells,
                 ShellTerminals = new Saffron.Terminal.ShellTerminals(TimeProvider.System),
             };
             return new SaffronEngine(options, store, engineProvider, provider.GetRequiredService<ISecretStore>(), TimeProvider.System, loggers);

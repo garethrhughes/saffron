@@ -163,6 +163,9 @@ public static partial class MauiProgram
             : throw new InvalidOperationException($"{ScriptedTurns.FolderVariable} must name the run's folder.");
         services.AddSaffronEngine(paths);
         services.AddSingleton(new ScriptedTurns(folder));
+        services.AddSingleton(new FixtureShell(
+            Environment.GetEnvironmentVariable(FixtureShell.ProgramVariable) ?? FixtureShell.Default,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         InMemorySecretStore secrets = new();
         secrets.Put(Saffron.Providers.ClaudeCode.ClaudeCredentialScheme.Token.Key, LiveOverrides.Placeholder);
         services.AddSingleton<ISecretStore>(secrets);

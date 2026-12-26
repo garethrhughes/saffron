@@ -23,7 +23,7 @@ import xinput  # noqa: E402
 
 OUT = sys.argv[1]
 ACTS = os.path.join(OUT, "acts")
-SHELL, MESSAGE = "Shell 1", "Message this thread"
+SHELL, MESSAGE = "The shell alone", "Message this thread"
 COLUMN, LINE = 7.2, 20.4
 CTRL_SHIFT = ("Control", "Shift")
 xinput.KEYSYMS.update({f"F{number}": 0xFFBD + number for number in range(1, 13)})

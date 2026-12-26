@@ -18,7 +18,7 @@ namespace Saffron.App.Linux;
 /// </summary>
 public sealed partial class Gtk4Shell
 {
-    private const string ShellName = "Shell 1";
+    private const string ShellName = "The shell alone";
 
     private static void ShowUserShell(Page page, ShellViewModel shell, FakeWorld? world, Saffron.Platform.Startup.LaunchOptions options)
     {

@@ -63,6 +63,13 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     /// <summary>It has the size it is given, and asks for none.</summary>
     public override Size GetDesiredSize(double widthConstraint, double heightConstraint) => Size.Zero;
 
+    /// <summary>On a whole pixel, as a text field is: under parts of one, GTK leaves the lowest pixel of a cursor or a selection behind (gap 31).</summary>
+    public override void PlatformArrange(Rect rect)
+    {
+        base.PlatformArrange(rect);
+        TextFieldRepaintsTooLittle.Place(VirtualView);
+    }
+
     protected override Gtk.DrawingArea CreatePlatformView()
     {
         Gtk.DrawingArea area = TerminalArea.New(this);
