@@ -6,6 +6,8 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A terminal drawer for what agents run.** Terminal in a thread's header, or Ctrl+Shift+T, opens a tab for each command: its output live, in colour, and how it ended. A row's "open in terminal" does the same. A stopped command's output is now kept until you delete the thread.
+- **Send lines of a command's output to the agent.** Select lines in the terminal drawer and press Send selection to thread: they become a chip on your message and go only when you press Send. The agent is told that they are output, not instructions. Ctrl+C copies them.
 - **Sign in to web MCP servers in your browser.** Settings, Connections offers Sign in when a server asks for it. You first see who can act as you, and where, and all it asks for. The access stays in your keychain; Sign out deletes it. While you sign in, Saffron listens on this computer only.
 - **MCP servers on the web.** Settings, Connections, Add connection takes a server's address and its key, which stays in your keychain. In `connections.yml` it is `url:` and `headers:`. Only https, or this computer with no key; no redirects. A site keeps what agents send it.
 - **Import a config.** Settings, Connections reads the MCP servers from another tool's JSON settings file you pick. You see each command or address whole and choose; values go to your keychain, and what can be a key is asked about. Nothing is started or contacted, and your file isn't changed.

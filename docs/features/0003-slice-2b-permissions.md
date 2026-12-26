@@ -1709,7 +1709,7 @@ Taken by the architect on the owner's behalf. **All pending review by Gareth Hug
 | D-16 | Background commands denied (O-5); no network (O-3); data folder and `~/.claude` hidden from reads (O-6) | Bound what an allowed command can do in 2b | Nothing |
 | D-17 | A command row shows its last two lines for every outcome; file rows keep 2a's D-13 | DQ-31's minimal state for commands | 2a's D-13, for commands |
 | D-18 | The card is a projection (`ApprovalCard`), like the failure card; Send while waiting denies with the text | Items stay immutable; the frame's composer placeholder | Nothing |
-| D-19 | The card never takes focus and has no shortcut | An Enter meant for the composer must never allow | Nothing |
+| D-19 | The card never takes focus and has no shortcut (one exception: feature 0044, AC-3, "Waiting for you" by key, never onto an answer) | An Enter meant for the composer must never allow | Nothing |
 | D-20 | Notification: no content (O-7), withdrawn when answered, GNotification through `libgio`, no package | Lock-screen exposure; no dependency | Nothing |
 | D-21 | The tripwire stays; a success without a hub allow is a breach | Backstop if the CLI ever runs a call unasked | Nothing |
 | D-22 | Windows and macOS: hub, inspector and notifier are fail-closed or no-op stubs until slice 9 | Turns there already fail closed | Nothing |

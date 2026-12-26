@@ -26,7 +26,7 @@ keyboard flag (L-4); both are fixed below, with the reviewer's minors.
    `FinishesClampedScrolls`. Any other scroll view is left alone.
 7. **AC-7.** A scroll that landed short is finished at the next change of extent, and only that one. A move up made
    before then, in any size of step (including steps under half a pixel), cancels it.
-8. **AC-8.** Focus does not move to the card (D-19), and the card is not held back by it. A transcript row that holds
+8. **AC-8.** Focus does not move to the card (D-19; one exception since [feature 0044](0044-slice-7a-the-drawer-and-command-tabs.md), AC-3: "Waiting for you" pressed by key), and the card is not held back by it. A transcript row that holds
    keyboard focus (a button or a keyboard stop in it, from the keyboard or a click) is kept shown, bound and placed where
    its row is while the card scrolls the view away from it, so the focus stays on that row. Once focus leaves it, the
    list's next change lets it go.
