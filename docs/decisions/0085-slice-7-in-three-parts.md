@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-26
 **Status:** Accepted on record ([ADR 0042](0042-what-comes-to-the-owner.md)): the parts, their order and points 1 to 7. Gareth Hughes asked
-for the next slice on 2026-12-26 ("lets crack on with the next"). Points 8 and 9 are theirs to answer before 7b and 7c are built.
+for the next slice on 2026-12-26 ("lets crack on with the next"), and answered what was theirs the same day ("yes to all"): see [The owner's answers](#the-owners-answers).
+Point 8 is a security exception (R-099).
 **Related:** proposal [0001](../proposals/0001-architecture-plan.md) §9 and §16; [ADR 0013](0013-terminal.md);
 [ADR 0066](0066-command-output-you-can-see-and-commands-stay-in-the-folder.md) (the output under a command's row).
 **Frames:** `WsTerminal`, `WsFailed`, `WsRounds`; DQ-6, DQ-9, DQ-72, DQ-80, DQ-89.
@@ -32,14 +33,26 @@ server running in the background, which Saffron refuses today (`fixed:background
 6. **What is attached is the user's to send.** Selected lines become a chip on the composer; nothing goes before Send. They are stored with the
    message and given to the agent as fenced data, before the user's own words.
 7. **Nothing of a tab is logged,** and closing the drawer or changing thread loses nothing: a finished command's text is read from the thread's record.
-   So a stopped command's output is kept as every other's is; until now it was dropped. That changes how long data is kept, so it is the owner's to confirm before 7a is on `main`. A view opened while a command runs gets its live output at once.
+   So a stopped command's output is kept as every other's is; until now it was dropped. That changes how long data is kept, so it was the owner's to confirm (answer 1). A view opened while a command runs gets its live output at once.
    Both amend ADR 0066, point 3.
-8. **For the owner, before 7b:** the shell is the user's own terminal, outside the sandbox, in a folder agents write to. What the shell itself reads
+8. **Accepted by the owner (answers 3 to 6):** the shell is the user's own terminal, outside the sandbox, in a folder agents write to. What the shell itself reads
    there (a prompt's git status, a `direnv` file) can have been written by an agent, and so can what the user's own command runs (`npm test`, `make`). Lines sent from a shell go to the model's provider.
-9. **For the owner, before 7c:** whether background commands are wanted now. The sandbox has a network of its own, so a dev server in it can't be
+9. **Background commands are left out for now** (answer 7), so 7c isn't planned. The sandbox has a network of its own, so a dev server in it can't be
    opened in the user's browser without a way out of the sandbox, which would be a new security exception.
 
     The draft of 7b is [feature 0045](../features/0045-slice-7b-your-shell.md), with R-099.
+
+## The owner's answers
+
+Gareth Hughes, 2026-12-26, to seven questions put together: "yes to all".
+
+1. Saffron may keep what a stopped command had printed, until the thread is deleted (R-074).
+2. Attached lines go to Claude on Send. Their text could influence the agent, and a workflow `run` step's output may be new to Claude (R-098).
+3. The shell runs as the user, outside the sandbox: `npm test`, a prompt or Tab can run files an agent changed, and a connection's local server could read it or type in it (R-099, security exception).
+4. "Run again in my shell" is wanted.
+5. Lines attached from the shell go to Claude and stay in the thread. Saffron reminds the user to check them and doesn't look for secrets.
+6. The user's own changes in the folder can't be told from the agent's, a repository they clone there included ([ADR 0081](0081-git-folders-in-the-working-folder-are-read-only.md)).
+7. Background commands (7c) are left out for now.
 
 ## Rationale
 

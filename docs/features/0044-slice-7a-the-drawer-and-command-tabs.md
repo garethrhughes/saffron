@@ -1,7 +1,7 @@
 # 0044 — Slice 7a: the terminal drawer and command tabs
 
 **Date:** 2026-12-26
-**Status:** Planned
+**Status:** In build: the engine is reviewed, the page's review findings are being fixed. The owner accepted R-098 and keeping a stopped command's output (Gareth Hughes, 2026-12-26: "yes to all")
 **Decision:** [ADR 0085](../decisions/0085-slice-7-in-three-parts.md), points 1 to 7 · **Builds on:** feature 0022 (command output), 0002 (the composer)
 **Frames:** `WsTerminal` (the drawer), `WsFailed`; keys and sizes: DQ-6, DQ-9, DQ-72, DQ-80, DQ-89
 **Risk:** R-074, R-098
@@ -41,7 +41,7 @@ under a command's row; attachments from anywhere else.
   A thread opened after a restart does the same from its record. Workflow `run` steps' commands have tabs too.
 - **AC-8** The tab's body: "Run by <agent>" and "read only"; `$` and the command; the output; and its end in words: "exited with code 1", "stopped", "timed out", "Saffron
   couldn't tell how it ended", which is also what an older thread says when its record doesn't tell. A command that was stopped keeps what it had printed,
-  under the same 4 MiB and deleted with the thread (a change in what is kept: waits for the owner); what it printed is lost only if Saffron itself is killed. The foot has the place and the branch.
+  under the same 4 MiB and deleted with the thread (a change in what is kept, accepted by the owner); what it printed is lost only if Saffron itself is killed. The foot has the place and the branch.
 
 **The text**
 

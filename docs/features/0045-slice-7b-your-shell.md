@@ -1,7 +1,7 @@
 # 0045 — Slice 7b: your shell in the drawer
 
 **Date:** 2026-12-26
-**Status:** Draft. Infosec's review of the design, 2026-12-26: REQUIRES CHANGES, 6 High, 8 Medium, 4 Low, all taken into the criteria below. Not built before the owner has answered (see "For the owner")
+**Status:** In build. The owner accepted all four points under "For the owner" (Gareth Hughes, 2026-12-26: "yes to all"). Infosec's review of the design, 2026-12-26: REQUIRES CHANGES, 6 High, 8 Medium, 4 Low, all taken into the criteria below.
 **Decision:** [ADR 0085](../decisions/0085-slice-7-in-three-parts.md), points 1 and 8; [ADR 0013](../decisions/0013-terminal.md) as amended after spike [S7](../../spikes/s7-terminal/RESULT.md)
 **Builds on:** feature [0044](0044-slice-7a-the-drawer-and-command-tabs.md) (the drawer, chips) · **Frames:** `WsTerminal`, `WsRounds` ("Take over in the terminal")
 **Risk:** R-099
@@ -99,6 +99,8 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **C** the page: tabs, "+", Split, Run again, Take over, chips. AC-4, AC-5, AC-15 to AC-20.
 
 ## For the owner
+
+All four accepted: Gareth Hughes, 2026-12-26, "yes to all" ([ADR 0085](../decisions/0085-slice-7-in-three-parts.md), answers 3 to 6).
 
 1. **The shell (R-099, a security exception).** The terminal is an ordinary one. What runs in it runs as you, with all your files, keys and logins, and Saffron's sandbox doesn't hold it. Agents write in the same folder. If you run `npm test`, `make` or a script there, you may run something an agent changed. Some things run without
    your asking: a prompt that shows git's state, or pressing Tab to complete a command, can start a program that a file in the folder names. Saffron asks first when it opens a shell on a git repository an agent may have made, but not when you move into one yourself. An agent's own commands can't read your terminal or type in it. A connection's
