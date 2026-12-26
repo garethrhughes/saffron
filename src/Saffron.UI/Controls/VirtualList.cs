@@ -237,6 +237,16 @@ public sealed class VirtualList : ScrollView
     internal View? RealisedViewAt(int index) =>
         Source is { } source && index >= 0 && index < source.Count && _realised.TryGetValue(source.RowAt(index), out View? view) ? view : null;
 
+    /// <summary>The last row's view and height, once it is measured; null before.</summary>
+    internal (View View, double Height)? LastRow =>
+        Source is { Count: > 0 } source && source.Count == _layout.Count && !_layout.IsDirty(source.Count - 1) && RealisedViewAt(source.Count - 1) is { } view
+            ? (view, _layout.HeightOf(source.Count - 1)) : null;
+
+    /// <summary>True when the platform shows the list at its end with the last row whole in view: laid out, measured and scrolled to, not only asked for.</summary>
+    internal bool ShowsLastRowWhole =>
+        IsVisible && Height > 0 && StickToBottom && LastRow is { } last && last.Height + BottomInset <= Height
+        && _canvas.Height >= Extent - ScrollTolerance && Math.Abs(ScrollY - Math.Max(0, Extent - Height)) <= ScrollTolerance;
+
     public int PooledViews => _pool.Values.Sum(stack => stack.Count) + _realised.Count;
 
     /// <summary>The scroll extent the panel asks for.</summary>
@@ -500,6 +510,8 @@ public sealed class VirtualList : ScrollView
     /// and follows it again. Only this once: a user who then scrolls up is left where they go. A row holding keyboard focus
     /// is kept while the view moves away from it (round 4: see <see cref="TrackFocus"/>), so the focus is not lost.
     /// </summary>
+    internal void ShowEnd() => OnEndRevealed();
+
     private void OnEndRevealed()
     {
         _layout.StickToBottom = true;

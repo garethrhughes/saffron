@@ -32,6 +32,18 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
                 - agent: reviewer
         """;
 
+    private const string CheckedLoop = """
+        name: Checked loop
+        steps:
+          - loop:
+              until: check.exit_code == 0
+              max_rounds: 1
+              steps:
+                - agent: developer
+                - id: check
+                  run: "exit 1"
+        """;
+
     private static readonly MessageAttachment[] Chips = [new(CommandCanary, OutputCanary + "\n2 passed"), new("ls", "one")];
     private static readonly SentAttachment[] Shown = [new(CommandCanary, 2), new("ls", 1)];
 
@@ -138,6 +150,7 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         }
 
         await view.WaitForStateAsync(rests);
+        await view.WaitForAsync(seen => seen.Composer is { RetriesOwnStep: true });
         int before = Fixture.Column("SELECT seq FROM event").Count;
 
         await Should.ThrowAsync<ArgumentException>(() => Threads.RetryAsync(thread, Note, Chips, Token));
@@ -297,6 +310,31 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         UserMessageItem said = reopened.Items.OfType<UserMessageItem>().ToArray()[1];
         said.Text.ShouldBe(note ?? string.Empty);
         said.Attachments.ShouldBe(Shown);
+    }
+
+    /// <summary>
+    /// A failing check uses up the rounds, so the step the workflow is at is Saffron's own, but what goes on is another round, whose first agent gets the lines: at the
+    /// question, and by Retry where the loop fails. The composer is told so.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Another_round_after_a_failing_check_gives_them_to_its_agent(bool fails)
+    {
+        Enqueue();
+        ThreadId thread = await StartAsync(CheckedLoop + (fails ? "\n      on_exhausted: fail" : string.Empty));
+        await RunCommandsAsync(thread, view => view.Rounds is not null || view.Failure is not null);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.Composer is not null && (seen.Rounds is not null || seen.Failure is not null));
+        view.Composer!.RetriesOwnStep.ShouldBeFalse();
+        Enqueue();
+
+        (fails
+            ? await Threads.RetryAsync(thread, note: null, Chips, Token)
+            : await Threads.AnswerRoundsAsync(thread, view.Rounds!.RequestSeq, RoundsAnswer.OneMoreRound, note: null, Chips, Token)).ShouldBe(SendBlock.None);
+        await view.WaitForAsync(seen => seen.Approval is not null);
+
+        Sent()[^1].ShouldEndWith(Task + "\n\n" + Given(string.Empty));
     }
 
     [Fact]

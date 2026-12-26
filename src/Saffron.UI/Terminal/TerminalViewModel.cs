@@ -15,9 +15,6 @@ public enum TerminalFocus
 
     /// <summary>The thread's message.</summary>
     Composer,
-
-    /// <summary>The card that waits for the user, whose answers the keyboard then has.</summary>
-    WaitingCard,
 }
 
 /// <summary>
@@ -69,7 +66,7 @@ public sealed partial class TerminalViewModel : ObservableObject
     public event Action? SelectionChanged;
 
     /// <summary>"Waiting for you" was pressed: the drawer is back at its height, and the waiting card is to be brought into view.</summary>
-    public event Action? WaitingAsked;
+    public event Action<bool>? WaitingAsked;
 
     public TerminalSize Size { get; }
 
@@ -130,6 +127,9 @@ public sealed partial class TerminalViewModel : ObservableObject
 
     /// <summary>The last read of a kept output, for tests to await.</summary>
     internal Task Read { get; private set; } = Task.CompletedTask;
+
+    /// <summary>How many commands' lines are held for a tab that opens while they run, for tests: none of one that ended.</summary>
+    internal int LiveHeld => _live.Count;
 
     /// <summary>The thread's items were loaded again.</summary>
     public void Reset(IReadOnlyList<ThreadItem> items)
@@ -225,11 +225,7 @@ public sealed partial class TerminalViewModel : ObservableObject
     public void ShowWaiting(bool byKey = false)
     {
         IsMaximised = false;
-        WaitingAsked?.Invoke();
-        if (byKey)
-        {
-            FocusMoves?.Invoke(TerminalFocus.WaitingCard);
-        }
+        WaitingAsked?.Invoke(byKey);
     }
 
     /// <summary>The user pressed a tab: it stays until they close it, and no new command takes the view from it (AC-5).</summary>

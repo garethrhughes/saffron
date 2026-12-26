@@ -68,6 +68,9 @@ public sealed partial class TerminalDrawer : ContentView
 
     public bool FocusText() => TextStop.IsVisible && KeyboardStop.Focus(TextStop);
 
+    /// <summary>The keyboard waits here, where Return and Space do nothing, until what it goes to is shown.</summary>
+    public bool FocusAside() => FocusText() || (Splitter.IsVisible && KeyboardStop.Focus(Splitter));
+
     protected override void OnBindingContextChanged()
     {
         base.OnBindingContextChanged();

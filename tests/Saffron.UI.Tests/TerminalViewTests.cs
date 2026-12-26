@@ -347,6 +347,7 @@ public sealed class TerminalViewTests : IDisposable
             view.BindingContext = row;
             return Named(view, "button:Allow once");
         });
+        _harness.Time.Advance(CardPointerGuard.Length);
 
         foreach (bool held in new[] { true, false })
         {
@@ -360,16 +361,16 @@ public sealed class TerminalViewTests : IDisposable
     public void Waiting_for_you_by_key_sends_the_keyboard_to_the_card_and_by_pointer_does_not()
     {
         TerminalViewModel terminal = Terminal(1);
-        List<TerminalFocus> focus = [];
-        terminal.FocusMoves += focus.Add;
+        List<bool> asked = [];
+        terminal.WaitingAsked += asked.Add;
         ContentButton waiting = Ui(() => Named(new TerminalDrawer { BindingContext = terminal }, "button:Waiting for you"));
         waiting.AcceptsPointerPress = null;
 
         Ui(() => { waiting.Activate(); return 0; });
-        focus.ShouldBeEmpty();
+        asked.ShouldBe([false]);
         Ui(() => { waiting.BeginKeyboardPress(); waiting.ActivateFromKeyboard(); return 0; });
 
-        focus.ShouldBe([TerminalFocus.WaitingCard]);
+        asked.ShouldBe([false, true]);
     }
 
     /// <summary>At the drawer's least height the lines about to be sent are still in view: the button takes the branch's place at the foot.</summary>

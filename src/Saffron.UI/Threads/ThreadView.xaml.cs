@@ -18,10 +18,15 @@ public sealed partial class ThreadView : ContentView
 
     // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
     private View? _focusBeforePanel;
+    private readonly WaitingCardReveal _reveal;
+
+    // How high the thread has to be for the waiting card the user asked for; 0 when none was, or the user set the drawer's height since.
+    private double _cardNeeds;
 
     public ThreadView()
     {
         InitializeComponent();
+        _reveal = new WaitingCardReveal(Transcript);
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
@@ -47,12 +52,15 @@ public sealed partial class ThreadView : ContentView
             _thread.StagesFocusMoves -= MoveStagesFocus;
             _thread.HeaderTextChanged -= QueueFit;
             _thread.Terminal.FocusMoves -= MoveTerminalFocus;
+            _thread.Terminal.WaitingAsked -= BringWaitingCard;
+            _thread.Terminal.PropertyChanged -= OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged -= OnTerminalSize;
         }
 
         _thread = BindingContext as ThreadViewModel;
         _panelWasOpen = false;
         _focusBeforePanel = null;
+        LetWaitingCardGo();
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
@@ -62,6 +70,8 @@ public sealed partial class ThreadView : ContentView
             _thread.StagesFocusMoves += MoveStagesFocus;
             _thread.HeaderTextChanged += QueueFit;
             _thread.Terminal.FocusMoves += MoveTerminalFocus;
+            _thread.Terminal.WaitingAsked += BringWaitingCard;
+            _thread.Terminal.PropertyChanged += OnTerminalChanged;
             _thread.Terminal.Size.PropertyChanged += OnTerminalSize;
         }
 
@@ -94,7 +104,55 @@ public sealed partial class ThreadView : ContentView
         FitHeader();
     }
 
-    private void OnTerminalSize(object? sender, PropertyChangedEventArgs args) => ShowTerminal();
+    private void OnTerminalSize(object? sender, PropertyChangedEventArgs args)
+    {
+        // The user's own height goes before the card's.
+        _cardNeeds = 0;
+        ShowTerminal();
+    }
+
+    private void OnTerminalChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is nameof(Terminal.TerminalViewModel.IsWaiting) or nameof(Terminal.TerminalViewModel.IsMaximised) && _thread is not { Terminal: { IsWaiting: true, IsMaximised: false } })
+        {
+            LetWaitingCardGo();
+            ShowTerminal();
+        }
+    }
+
+    private void LetWaitingCardGo()
+    {
+        _reveal.Cancel();
+        _cardNeeds = 0;
+    }
+
+    // "Waiting for you" (AC-3): the card comes into view, the drawer giving way where it must, and only then, asked for by key, does the keyboard go to it: to the card
+    // itself, which answers nothing. Until then it waits on the drawer's text, so that a key typed ahead does nothing.
+    private void BringWaitingCard(bool byKey)
+    {
+        if (_thread is not { } thread)
+        {
+            return;
+        }
+
+        bool aside = byKey && Drawer.FocusAside();
+        _reveal.Bring(
+            thread.Frames,
+            needs =>
+            {
+                // A pixel more: the backend cuts a height down to whole ones.
+                _cardNeeds = Math.Ceiling(needs) + 1;
+                ShowTerminal();
+            },
+            card =>
+            {
+                thread.CardCameIntoView();
+                if (byKey && (!aside || Drawer.HasKeyboardFocus))
+                {
+                    Controls.KeyboardStop.Focus(card);
+                }
+            });
+    }
 
     // DQ-9: the drawer is as high as the user made it, within what the window has to give; maximised it has the thread's place. Neither can XAML say.
     private void ShowTerminal()
@@ -108,7 +166,7 @@ public sealed partial class ThreadView : ContentView
         }
 
         double window = WindowSize().Height;
-        double room = Height - Header.Height - (StripRow.IsVisible ? StripRow.Height : 0) - ComposerRow.Height - Metrics.Terminal.TranscriptMinHeight;
+        double room = Height - Header.Height - (StripRow.IsVisible ? StripRow.Height : 0) - ComposerRow.Height - Math.Max(Metrics.Terminal.TranscriptMinHeight, _cardNeeds);
         GridLength height = !open ? new GridLength(0)
             : maximised ? GridLength.Star
             : new GridLength(Terminal.TerminalSize.Drawn(_thread!.Terminal.Size.Chosen, window, Height > 0 ? room : double.PositiveInfinity));
@@ -132,7 +190,6 @@ public sealed partial class ThreadView : ContentView
         bool moved = target switch
         {
             Terminal.TerminalFocus.Text => Drawer.FocusText(),
-            Terminal.TerminalFocus.WaitingCard => FocusWaitingCard(),
             _ => false,
         };
         if (!moved)
@@ -140,25 +197,6 @@ public sealed partial class ThreadView : ContentView
             Composer.FocusInput();
         }
     });
-
-    // The card that waits is the last row: the keyboard goes to the first of its buttons that can be pressed.
-    private bool FocusWaitingCard() =>
-        Transcript.RealisedViewAt(Transcript.Source is { } rows ? rows.Count - 1 : -1) is { } card
-        && ((IVisualTreeElement)card).GetVisualTreeDescendants().OfType<Controls.ContentButton>().FirstOrDefault(button => button.IsEnabled && IsDrawnIn(button, card)) is { } first
-        && Controls.KeyboardStop.Focus(first);
-
-    private static bool IsDrawnIn(View view, View card)
-    {
-        for (Element? at = view; at is VisualElement { IsVisible: true } && !ReferenceEquals(at, card); at = at.Parent)
-        {
-            if (ReferenceEquals(at.Parent, card))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     // The panel is 360 to 640 (the frame's 420 until a splitter can change it) beside the thread, or over the thread's
     // right-hand side in a window under 1180 wide, so the composer keeps its width (DQ-71, DQ-81). XAML cannot say that,

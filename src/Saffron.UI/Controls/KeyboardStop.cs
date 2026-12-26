@@ -70,6 +70,9 @@ public static class KeyboardStop
     /// <summary>How this platform moves keyboard focus onto a stop. Set once by the head; without it MAUI's own focus is asked.</summary>
     public static Func<View, bool>? FocusRequested { get; set; }
 
+    /// <summary>Whether a key or a pointer press of the user's is moving the keyboard at this moment. Set once by the head; without it every move is taken for the user's.</summary>
+    public static Func<bool>? IsMovedByUser { get; set; }
+
     public static Func<KeyChord, bool>? GetKeys(BindableObject view) => (Func<KeyChord, bool>?)view.GetValue(KeysProperty);
 
     public static void SetKeys(BindableObject view, Func<KeyChord, bool>? value) => view.SetValue(KeysProperty, value);
@@ -123,5 +126,6 @@ public static class KeyboardStop
         }
 
         FocusRequested = null;
+        IsMovedByUser = null;
     }
 }
