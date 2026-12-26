@@ -92,24 +92,28 @@ internal sealed partial class ThreadEngine : IShellThreads
     /// <summary>AC-5a: a merged pull request's worktree that was kept for a shell is looked at again.</summary>
     void IShellThreads.ShellsClosed(ThreadId thread)
     {
-        if (catalog.Find(thread) is ThreadEntry entry && SetWaitsForShell(entry, waits: false))
+        if (catalog.Find(thread) is ThreadEntry entry && SetWaitsFor(entry, null))
         {
             // Waits for a round that is under way, which may have passed this thread by.
             CheckMergeSoon(entry, waitForRound: true);
         }
     }
 
-    /// <summary>Shows, or no longer shows, that a merged pull request's worktree is kept while a shell is open. True when that changed.</summary>
-    private static bool SetWaitsForShell(ThreadEntry entry, bool waits)
+    /// <summary>What keeps a merged pull request's worktree that can't be held: a shell of the user's while there is one, or else what a closed one left.</summary>
+    private MergeWatchStatus WhatWorksIn(ThreadEntry entry) =>
+        Shells.HasShell(new ThreadId(entry.Id)) ? MergeWatchStatus.WaitsForShell : MergeWatchStatus.WaitsForProgram;
+
+    /// <summary>Shows what a merged pull request's worktree is kept for, or no longer that it is. True when that changed.</summary>
+    private static bool SetWaitsFor(ThreadEntry entry, MergeWatchStatus? waits)
     {
         using (entry.Enter())
         {
-            if (entry.WaitsForShell == waits)
+            if (entry.WaitsFor == waits)
             {
                 return false;
             }
 
-            entry.WaitsForShell = waits;
+            entry.WaitsFor = waits;
             if (!entry.Deleted && entry.PullRequest is not null)
             {
                 Post(entry, new PullRequestChanged(ViewOf(entry)!));

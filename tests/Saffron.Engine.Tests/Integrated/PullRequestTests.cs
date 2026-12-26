@@ -635,13 +635,39 @@ public sealed class PullRequestTests : IAsyncDisposable
         await rounds.WaitAsync(Token);
         Directory.Exists(folder).ShouldBeTrue();
         await using ThreadView view = Fixture.Observe(thread);
-        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForProgram);
 
         process.Programs = [];
         Fixture.ShellHost.Used.Clear();
         await NextReadAsync(ThreadEngine.MergeInterval);
         await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
         Directory.Exists(folder).ShouldBeFalse();
+    }
+
+    /// <summary>The reason is the shell for as long as one is open, and what its tab left after that; and the shell again once another is opened.</summary>
+    [Fact]
+    public async Task What_a_merged_worktree_waits_for_is_said_as_it_changes()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        FakeShellProcess process = Fixture.ShellHost.Started[0];
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+        process.CantEnd = process.Programs = ["sudo"];
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+
+        await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForProgram);
+
+        ShellId another = await OpenShellAsync(thread);
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+
+        process.Programs = [];
+        await Fixture.Engine.Shells.CloseAsync(another, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
     }
 
     /// <summary>The last shell closes during a round that has passed its thread by: it is looked at again once that round is over.</summary>

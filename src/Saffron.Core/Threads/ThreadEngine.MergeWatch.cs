@@ -276,7 +276,7 @@ internal sealed partial class ThreadEngine
                     await found().ConfigureAwait(false);
                 }
 
-                SetWaitsForShell(entry, waits: true);
+                SetWaitsFor(entry, WhatWorksIn(entry));
 
                 // One that closed before that was shown told nobody to look again.
                 held = Shells.HoldForRemoval(new ThreadId(entry.Id));
@@ -285,17 +285,18 @@ internal sealed partial class ThreadEngine
             using IDisposable? noShell = held;
             if (noShell is null)
             {
+                SetWaitsFor(entry, WhatWorksIn(entry));
                 return;
             }
 
             // Nor under anything else that works there, such as a program that left its shell's session. The next round looks again.
             if (ShellHost.IsUsed(workTree))
             {
-                SetWaitsForShell(entry, waits: true);
+                SetWaitsFor(entry, MergeWatchStatus.WaitsForProgram);
                 return;
             }
 
-            SetWaitsForShell(entry, waits: false);
+            SetWaitsFor(entry, null);
 
             WorktreeRecord worktree = WorktreeOf(workspace);
             string? tip = await git.BranchTipAsync(worktree, stop).ConfigureAwait(false);
