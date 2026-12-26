@@ -32,7 +32,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **AC-4** Closing the drawer, another thread or another screen leaves shells running. A shell's tab says when it ended and how; "+" gives a new one. At most 8 shells in a thread and 24 in all.
 - **AC-5** Closing a shell's tab, deleting the thread, removing its worktree and quitting end it: a hang-up to every process of its session, then after a grace a kill of what remains. When something else than the shell itself runs in it, Saffron asks first, naming the program (cleaned as
   ADR 0067's names are, at most 32 characters, never logged). Quitting asks once for all shells; a quit by signal or logout doesn't ask. A program that left the session survives, as in any terminal, and after a crash of Saffron so does what ignores a hang-up: known limits.
-- **AC-5a** Saffron never removes a worktree by itself while a shell of the thread is open. The merge watch waits, says "Kept while your shell is open", and looks again when the last one closes. When the user deletes the thread or removes the worktree, its shells are ended first and only then is any folder
+- **AC-5a** Saffron never removes a worktree by itself while a shell of the thread is open. The merge watch waits, says "Kept while your shell is open", and looks again when the last one closes. With no shell open but a program still working in it, it says "Kept while a program still works in it". When the user deletes the thread or removes the worktree, its shells are ended first and only then is any folder
   removed. If something of a session can't be ended, the folder is kept and the user is told. No new shell starts once removal has begun.
 - **AC-5b** Processes are found by session and signalled only after their start time is checked again, through a pidfd where the system has one. The shell isn't reaped until its session is empty, so its number can't become another program's. A process of another user (`sudo`) can't be signalled: the terminal
   is closed, and Saffron says what is still running.
@@ -95,24 +95,35 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **From infosec's review of the view (2026-12-27):** a draw that fails never stops the next frame; a paste's question names its shell and can be answered only for it; the desktop's primary selection is written only when the user selects.
 - **The way out by keyboard:** Ctrl and the key left of 1, whatever it types, but where its character has a control code (Portuguese's `\`), which stays the shell's. Ctrl+Shift+T works everywhere.
 - **Keys typed while a paste waits** for the clipboard (2 s at most) are dropped if the paste asks or is refused, as they were meant to follow it; the page says so.
+- **Drawing:** rows are made for at most 8 ms a frame, at least one; the others show what they had until then. A row that can't be drawn is blank and costs only itself. Of a letter with marks, the first 8 UTF-16 units are drawn (20 with an emoji); copying and a screen reader get all of it. A full drawer of such letters stays a little over a frame (p95 17.2 ms).
+- **A shell whose picture can no longer be followed** takes no more input. Its last picture stays, with no cursor; the page says that Saffron can't show it, and closing the tab ends it.
+- **A shell takes the keys only where the user left them.** One that opens late (Run again can wait 10 s for its prompt) shows its tab, and takes the keyboard only if the focus is still where it was at the press and no dialog is open. After Run again has put a command there, a Return counts only when pressed 400 ms or more after the command was shown (infosec, 2026-12-27).
+- **The clipboard is read** for 2 s and 3 MiB at most.
 - **GTK 4.14** is the oldest the package takes: a screen reader gets nothing of the terminal before it.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
 - **Run again, as built:** offered for commands recorded from this version on, as the folder a command ran in wasn't kept before (now kept with its result, relative to the thread's folder). After Ctrl+C at fish's prompt, or when a running program took the Return, it opens a new shell. Its folder question also covers a `.git` between the command's folder and the thread's.
+- **A sixth condition for Run again (AC-15):** the prompt's own text is exactly what it was when the shell first showed one; otherwise a new shell is opened. Both reviews showed that bash's continuation prompt (after `rm -rf \` and Return, say), `read -e` and fish's `read` pass the five. A prompt that changes, with git's state or the time, then always gets a new shell. So does a shell typed into before its first prompt, and one whose prompt is empty or ends in a row that is just `>`.
+- **The engine is XTerm.NET 3.0.3** (2026-11-09): the newest that meets AC-6's 14 days when it was taken. The later ones, to 3.0.7, fix nothing Saffron uses; overline isn't drawn. The lockfile's hash holds the binary; the commit it names is only what the package says of itself.
+- **What a closed tab left running** stays with its thread: a later delete counts it, and no worktree is removed by itself while it, or any program Saffron can see, works in the folder. A close waits 10 s at most for the terminal; past that the folder is kept.
 - **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
 
 ## Known limits
 
-- **`read -e` in bash (AC-15) can't be told from the prompt:** a command put there by Run again lands in that question, without a Return. The same holds for fish's own `read`, for bash's continuation prompt (after `rm -rf \` and Return, what Run again puts there joins that line: the next Return runs both), for a second program in the same process group, and after a program was killed before Saffron read that it turned the marks on.
+- **A program that draws exactly the shell's own prompt** can't be told from it: a command put there by Run again lands in that program, without a Return. The same holds after a program was killed before Saffron read that it turned the marks on.
 - **Everything behind `ssh`, `tmux` or a container's shell is one process group:** if something there turned the marks on and the remote shell knows none, a paste of several lines runs line by line, unasked. Run again isn't offered to such a shell.
 - An agent can make a repository after the shell was opened; a prompt that shows git's state then follows it unasked (R-099).
 - The engine's table of combined characters is shared by all shells and holds 100,000: after that a new combination shows and copies as its base character until Saffron restarts.
+- Run again doesn't know a prompt of two rows again after the window was narrowed so that its upper row wraps, nor after Ctrl+L, until the next prompt: it opens a new shell.
+- On X11, a key held down in another window as the user comes to Saffron counts as a new press: a held Return reaches the shell.
+- Of a character with many marks only the first are drawn, so two that differ can look alike; copying gives all of it. A screen that is slow to draw can show old and new rows together for a moment.
+- A quit by a signal or a logout doesn't say what still runs. If the look at what runs fails as the window closes, it closes without asking.
 - A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
 - Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 
 - Bash's `!` can't be made safe by cleaning. A shell can leave its prompt between AC-15's test and the write: the text then lands in another program, without a Return.
 - What a program shows can look like Saffron or like a password question, as in any terminal.
 - Memory can be written to swap. The user's shell writes its own history file, Run again's commands included.
-- Programs in this shell can't leave core dumps: they inherit Saffron's limit.
+- Programs in this shell can't leave core dumps, and may open more files than in another terminal (524,288, not 1,024): they inherit Saffron's limits, and .NET raises the second before Saffron can read it.
 - Text selected in a shell can be read by every program that can read the desktop's primary selection, as in other terminals. A program that runs as the user can read the screen over the accessibility bus.
 - A connection's local server runs as the user, so it can read this terminal, type in it, or change the shell's start-up files.
 - A program started here can hold a socket that makes agents' commands refuse (R-077).
