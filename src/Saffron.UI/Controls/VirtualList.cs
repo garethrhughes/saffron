@@ -183,7 +183,7 @@ public sealed class VirtualList : ScrollView
 
     /// <summary>
     /// Opts this list in to the Linux head's correction that finishes a programmatic scroll GTK clamped short (feature 0027,
-    /// infosec L-2): set on the transcript only.
+    /// infosec L-2): set on the transcript and on the terminal's lines (feature 0044) only.
     /// </summary>
     public bool FinishesClampedScrolls { get; set; }
 
