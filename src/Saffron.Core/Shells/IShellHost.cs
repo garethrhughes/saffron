@@ -15,6 +15,9 @@ public interface IShellHost
 
     /// <summary>Starts it, or says why not. Blocks shortly; called off the UI thread.</summary>
     ShellStartResult Start(ShellStart start);
+
+    /// <summary>A process works in <paramref name="folder"/> or below it, as far as the user may see: not one of another user, such as a <c>sudo</c>.</summary>
+    bool IsUsed(string folder);
 }
 
 /// <param name="Home">The user's (confidential), as <paramref name="Shell"/>'s place may be.</param>
@@ -121,4 +124,6 @@ public sealed class NoShellHost : IShellHost
     public ShellAccount? ReadAccount() => null;
 
     public ShellStartResult Start(ShellStart start) => new(null, ShellRefusal.NotSupported);
+
+    public bool IsUsed(string folder) => false;
 }

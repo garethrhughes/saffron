@@ -114,7 +114,7 @@ internal sealed partial class ThreadEngine
         {
             result = await commands.RunWatchedAsync(
                 policy!, request.Command!, start, CommandRunner.TimeoutFrom(timeout),
-                new CommandWatch(running.Output, live.Append, () => CommandBegan(entry, request.CallId, running)), either.Token).ConfigureAwait(false);
+                new CommandWatch(running.Output, live.Append, folder => CommandBegan(entry, request.CallId, running, folder)), either.Token).ConfigureAwait(false);
         }
         if (result.SandboxFailure is string reason)
         {
@@ -218,11 +218,11 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Feature 0044, AC-8: the command has had its turn, so its tab opens and says it runs.</summary>
-    private static void CommandBegan(ThreadEntry entry, string callId, RunningCommand running)
+    private static void CommandBegan(ThreadEntry entry, string callId, RunningCommand running, string folder)
     {
         using (entry.Enter())
         {
-            running.Began = true;
+            running.Folder = folder;
             if (entry.RunningCommands.GetValueOrDefault(callId) == running && entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) && open.Run is CommandRun run)
             {
                 open = open with { Run = run with { State = CommandState.Running } };

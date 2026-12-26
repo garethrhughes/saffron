@@ -58,7 +58,7 @@ public sealed class WorkTreeLeaseTests : IDisposable
         CommandWatch Watch(string name, Action? began = null) => new(
             new CommandOutput(),
             text => Add(name + " printed " + text.TrimEnd()),
-            () =>
+            _ =>
             {
                 Add(name + " began");
                 began?.Invoke();

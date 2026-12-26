@@ -2126,12 +2126,15 @@ internal sealed partial class ThreadEngine(
         Commands.CommandResult? ran;
         RunningCommand? cutOff;
         bool stopped;
+        string? folder;
         bool dropped;
         lock (entry.Gate)
         {
             entry.CommandResults.Remove(result.CallId, out ran);
             cutOff = ran is null && entry.RunningCommands.GetValueOrDefault(result.CallId) is { Began: true } began ? began : null;
             stopped = WasStopped(entry);
+
+            folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.Folder;
 
             // Its thread is being deleted, whatever stopped the turn first: what the command had printed isn't written on the way out (infosec over feature 0044, L-1).
             dropped = (ran is not null || cutOff is not null) && entry.Deleted;
@@ -2198,6 +2201,7 @@ internal sealed partial class ThreadEngine(
         {
             Check = EventProjection.CheckName(check),
             Ended = open.Run is null ? null : CommandRuns.NameOf(EndOf(result, ran, cutOff is not null, stopped)),
+            Folder = folder,
         };
         ValueTask written;
         using (entry.Enter())
@@ -2205,7 +2209,7 @@ internal sealed partial class ThreadEngine(
             if (ran is null && cutOff is null && CommandRuns.AtClose(kept: null, entry.RunningCommands.GetValueOrDefault(result.CallId), entry.CommandResults.GetValueOrDefault(result.CallId), stopped) is KeptCommand late)
             {
                 // It began, or ended too, while its result was on its way here.
-                payload = payload with { Ended = CommandRuns.NameOf(late.State), ExitCode = late.ExitCode, OutputTruncated = payload.OutputTruncated || late.Truncated };
+                payload = payload with { Ended = CommandRuns.NameOf(late.State), ExitCode = late.ExitCode, Folder = entry.RunningCommands.GetValueOrDefault(result.CallId)?.Folder, OutputTruncated = payload.OutputTruncated || late.Truncated };
             }
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, blob?.Hash, open.Seq);
@@ -2214,7 +2218,7 @@ internal sealed partial class ThreadEngine(
             entry.CommandResults.Remove(result.CallId);
             entry.FinishedCalls++;
             open = open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null };
-            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check }));
+            Post(entry, new ItemReplaced(open.Row(EventProjection.StatusOf(outcome), tail, decision, network, registries) with { FileCheck = check, CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null }));
             List<WriteOp> ops = [new AppendEvent(stored)];
             if (made is not null)
             {
@@ -2264,9 +2268,13 @@ internal sealed partial class ThreadEngine(
                 Network: network ? true : null, Source: open.Origin is ProjectCommandOrigin origin ? Projects.ProjectCommandSets.OriginName(origin) : null)
             {
                 Ended = open.Run is null ? null : CommandRuns.NameOf(kept?.State ?? CommandState.NotStarted),
+                Folder = entry.RunningCommands.GetValueOrDefault(open.CallId)?.Folder,
             };
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.ToolResult, JsonSerializer.Serialize(payload, EventJson.Default.ToolResultPayload), stepExecutionId, kept?.BlobHash, open.Seq)));
-            Post(entry, new ItemReplaced((open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null }).Row(ToolCallStatus.Interrupted, tail, decision, network)));
+            Post(entry, new ItemReplaced((open with { Run = open.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null }).Row(ToolCallStatus.Interrupted, tail, decision, network) with
+            {
+                CanRunAgain = open.Run is not null && CommandRuns.RanIn(payload) is not null,
+            }));
             long openFor = (long)time.GetElapsedTime(open.OpenedAt).TotalMilliseconds;
             string loggedName = ToolNames.ForLog(open.Tool, provider.KnownToolNames);
             ToolFinished(logger, loggedName, ToolOutcomes.Interrupted, kept?.Length ?? 0, 0, openFor);
@@ -2892,7 +2900,10 @@ internal sealed partial class ThreadEngine(
     [LoggerMessage(EventId = 1039, Level = LogLevel.Error, Message = "Thread {DeletedThreadId} is deleted, but its {What} could not be removed ({ExceptionType}). It is recorded and will be removed at the next start")]
     private static partial void FilesNotRemoved(ILogger logger, string deletedThreadId, string what, string exceptionType);
 
-    [LoggerMessage(EventId = 1074, Level = LogLevel.Warning, Message = "Thread {DeletedThreadId} is deleted, but something of its snapshots or its diff had not ended in time. Its folders are recorded and will be removed at the next start")]
+    [LoggerMessage(EventId = 1316, Level = LogLevel.Warning, Message = "{Count} deleted threads' folders are kept until the next start: a program still works in them")]
+    private static partial void FoldersStillUsed(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 1074, Level = LogLevel.Warning, Message = "Thread {DeletedThreadId} is deleted, but something of its snapshots, its diff or its shells had not ended in time. Its folders are recorded and will be removed at the next start")]
     private static partial void FilesLeftForNextStart(ILogger logger, string deletedThreadId);
 
     [LoggerMessage(EventId = 1040, Level = LogLevel.Information, Message = "Start-up sweep: {Unfinished} unfinished deletions completed, {Orphans} folders with no thread removed, {Failures} could not be removed")]

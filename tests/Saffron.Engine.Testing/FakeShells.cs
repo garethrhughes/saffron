@@ -32,6 +32,11 @@ public sealed class FakeShellHost : IShellHost
         }
     }
 
+    /// <summary>Folders some process works in.</summary>
+    public HashSet<string> Used { get; } = new(StringComparer.Ordinal);
+
+    public bool IsUsed(string folder) => Used.Contains(folder);
+
     public ShellAccount? ReadAccount() => Account;
 
     public ShellStartResult Start(ShellStart start)

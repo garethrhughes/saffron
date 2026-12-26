@@ -135,6 +135,11 @@ public sealed class EngineFixture : IAsyncDisposable
     /// <summary>What makes the servers behind connections (feature 0039); null, the default, refuses every connection.</summary>
     public Func<Saffron.Core.Connections.ConnectionHost, Saffron.Core.Connections.IConnectionServers>? ConnectionServers { get; set; }
 
+    /// <summary>Starts the user's shells (feature 0045), without a process; kept across restarts, as the machine is.</summary>
+    public FakeShellHost ShellHost { get; } = new();
+
+    public FakeShellTerminals ShellTerminals { get; } = new();
+
     /// <summary>Where the head says this build's AppArmor profile is (R-056).</summary>
     public const string ProfileFile = "/opt/saffron/apparmor/saffron-bwrap";
 
@@ -191,6 +196,8 @@ public sealed class EngineFixture : IAsyncDisposable
             PullRequestHosts = [PullRequestHost],
             LinkOpener = LinkOpener,
             ConnectionServers = ConnectionServers,
+            ShellHost = ShellHost,
+            ShellTerminals = ShellTerminals,
         };
         Engine = new SaffronEngine(options, WrapStore?.Invoke(Store) ?? Store, Provider, Secrets, Time, loggers);
         _engines.Add((Engine, loggers));

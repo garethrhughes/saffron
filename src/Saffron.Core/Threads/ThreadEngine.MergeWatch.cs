@@ -57,14 +57,14 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The user opened the thread (AC-11): a watched pull request is checked once, quietly, unless a round is under way.</summary>
-    private void CheckMergeSoon(ThreadEntry entry)
+    private void CheckMergeSoon(ThreadEntry entry, bool waitForRound = false)
     {
         if (!lifecycle.IsReady || !Watched(entry))
         {
             return;
         }
 
-        Track(Task.Run(() => MergeRoundAsync(only: entry, waitForRound: false, _pullRequestStop.Token), CancellationToken.None));
+        Track(Task.Run(() => MergeRoundAsync(only: entry, waitForRound, _pullRequestStop.Token), CancellationToken.None));
     }
 
     private static bool Watched(ThreadEntry entry)
@@ -259,6 +259,14 @@ internal sealed partial class ThreadEngine
             string workTree = PlaceOf(entry)?.WorkTree ?? workspace.WorkingDirectory;
             using CommitFolderHold folderHold = await HoldCommitFolderAsync(workTree, stop).ConfigureAwait(false);
             if (Working(entry))
+            {
+                return;
+            }
+
+            // Feature 0045, AC-5a: never under the user's own shell, and none starts from here until this is over. The last one's end looks again.
+            using IDisposable? noShell = Shells.HoldForRemoval(new ThreadId(entry.Id));
+            SetWaitsForShell(entry, noShell is null);
+            if (noShell is null)
             {
                 return;
             }

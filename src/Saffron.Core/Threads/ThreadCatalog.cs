@@ -445,6 +445,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
     /// <summary>The merge watch's last problem (feature 0036, AC-11), in memory only; null when its last check succeeded.</summary>
     public string? WatchProblem { get; set; }
 
+    /// <summary>The merged pull request's worktree waits for the user's shells to be closed (feature 0045, AC-5a); in memory only.</summary>
+    public bool WaitsForShell { get; set; }
+
     /// <summary>Why the merge watch kept everything (feature 0036, AC-12), one of <see cref="WorktreeKeptReasons"/>; read again from the newest <c>worktree_kept</c> at load.</summary>
     public string? KeptReason { get; set; }
 

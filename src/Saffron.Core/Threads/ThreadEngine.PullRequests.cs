@@ -624,6 +624,7 @@ internal sealed partial class ThreadEngine : IPullRequestService
         PullRequestStates.Kept => new MergeWatchLine(EventProjection.KeptStatusOf(entry.KeptReason ?? WorktreeKeptReasons.RemovalFailed)),
         _ when !record.RemoveWhenMerged => MergeWatchLine.Off,
         _ when entry.WatchProblem is string problem => new MergeWatchLine(MergeWatchStatus.CouldNotCheck, problem),
+        _ when entry.WaitsForShell => new MergeWatchLine(MergeWatchStatus.WaitsForShell),
         _ => new MergeWatchLine(MergeWatchStatus.Watching),
     };
 

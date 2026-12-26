@@ -158,7 +158,7 @@ internal sealed partial class ThreadEngine
                         tail.Append(chunk);
                         live.Append(chunk);
                     },
-                    () => CommandBegan(entry, callId, running)),
+                    folder => CommandBegan(entry, callId, running, folder)),
                 turn.Token).ConfigureAwait(false);
         }
         TimeSpan took = time.GetElapsedTime(started);

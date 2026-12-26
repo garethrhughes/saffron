@@ -235,6 +235,12 @@ public sealed record ToolResultPayload(
     /// any other call, and on every result written before it.
     /// </summary>
     public string? Ended { get; init; }
+
+    /// <summary>
+    /// Feature 0045, AC-15: for a command that ran, the folder it started in, below the thread's own; empty for that one itself. Left out for any other call, and on every result
+    /// written before it. A path of the user's (confidential).
+    /// </summary>
+    public string? Folder { get; init; }
 }
 
 /// <summary>A <c>request</c> (feature 0003, section 5.2): written only when the user is asked; its event's <c>ref_seq</c> is the call's seq.</summary>

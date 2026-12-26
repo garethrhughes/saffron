@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 using Saffron.Core.PullRequests;
@@ -551,6 +552,49 @@ public sealed class PullRequestTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.WorktreeRemoved);
         view.Items.OfType<MergeOutcomeItem>().Single().Outcome.ShouldBe(MergeWatchStatus.Removed);
     }
+
+    [Fact]
+    public async Task A_merged_worktree_waits_for_the_users_shells_and_goes_as_the_last_one_closes()
+    {
+        // Feature 0045, AC-5a.
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        IUserShells shells = Fixture.Engine.Shells;
+        ShellId first = await OpenShellAsync(thread);
+        ShellId second = await OpenShellAsync(thread);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        await shells.CloseAsync(first, endPrograms: true, Token);
+        (Directory.Exists(folder), view.PullRequest!.Watch.Status).ShouldBe((true, MergeWatchStatus.WaitsForShell));
+
+        await shells.CloseAsync(second, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        Directory.Exists(folder).ShouldBeFalse();
+        (await rounds.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        (await shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token)).ShouldBe(new ShellRefused(ShellRefusal.FolderGone));
+    }
+
+    [Fact]
+    public async Task No_shell_starts_once_the_removal_after_a_merge_has_begun()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellOpenResult? asked = null;
+        Fixture.Signals.BeforeMergeRemovalGit = async () => asked = await Fixture.Engine.Shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token);
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        asked.ShouldBe(new ShellRefused(ShellRefusal.ThreadEnding));
+        Fixture.ShellHost.Started.ShouldBeEmpty();
+    }
+
+    private async Task<ShellId> OpenShellAsync(ThreadId thread) =>
+        (await Fixture.Engine.Shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token)).ShouldBeOfType<ShellOpened>().Shell;
 
     [Fact]
     public async Task A_thread_whose_worktree_was_removed_can_still_be_deleted_with_remove()

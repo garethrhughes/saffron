@@ -559,6 +559,7 @@ public static class EventProjection
                 // Saffron decides it, so its result says it.
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
                 Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
+                CanRunAgain = call.Kind == ToolKind.Command && CommandRuns.RanIn(payload) is not null,
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
             };
         }

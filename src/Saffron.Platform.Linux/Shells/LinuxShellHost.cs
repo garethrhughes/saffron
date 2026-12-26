@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Saffron.Contracts.Shells;
+using Saffron.Core.Diagnostics;
 using Saffron.Core.Shells;
 
 namespace Saffron.Platform.Linux.Shells;
@@ -100,6 +102,33 @@ public sealed class LinuxShellHost(ShellEnvironment? environment, TimeProvider t
         // Closing its terminal hangs it up; without a handle on it, nothing more is sent.
         process.Dispose();
         return Refused(ShellRefusal.StartFailed);
+    }
+
+    public bool IsUsed(string folder)
+    {
+        string looked = FolderPaths.Resolved(folder) ?? folder;
+        foreach (string process in Directory.EnumerateDirectories("/proc"))
+        {
+            if (!int.TryParse(Path.GetFileName(process), NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            {
+                continue;
+            }
+
+            try
+            {
+                // The kernel's own words for where it works; a folder that was removed under it has another ending.
+                if (new FileInfo(Path.Combine(process, "cwd")).LinkTarget is string at && (at == looked || at.StartsWith(looked + "/", StringComparison.Ordinal)))
+                {
+                    return true;
+                }
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // It has ended, or is another user's.
+            }
+        }
+
+        return false;
     }
 
     private static ShellStartResult Refused(ShellRefusal reason) => new(null, reason);

@@ -122,7 +122,12 @@ internal static class CommandRuns
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Not an end."),
     };
 
-    private static string? CommandIn(string? input)
+    /// <summary>
+    /// The folder of a command that ran, below the thread's; null for one that didn't, and for one from before feature 0045, whose folder nobody kept (AC-15a).
+    /// </summary>
+    public static string? RanIn(ToolResultPayload result) => result.Ended is null or NotStartedName ? null : result.Folder;
+
+    internal static string? CommandIn(string? input)
     {
         if (string.IsNullOrEmpty(input))
         {
@@ -150,7 +155,10 @@ internal sealed class RunningCommand
     public CommandOutput Output { get; } = new();
 
     /// <summary>It has had its turn and runs, or ran.</summary>
-    public bool Began { get; set; }
+    public bool Began => Folder is not null;
+
+    /// <summary>Set as it begins: the folder it starts in, below the thread's; empty for that one itself.</summary>
+    public string? Folder { get; set; }
 
     /// <summary>The output its row was last given, for a view opened meanwhile.</summary>
     public ToolOutputChanged? Live { get; set; }

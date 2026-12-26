@@ -48,9 +48,9 @@ public sealed record CommandResult(string ForModel, string Kept, bool KeptTrunca
 /// <param name="Live">Given the output as it arrives.</param>
 /// <param name="Began">
 /// Called once, when the command has its folder's turn and Saffron's shell runs in the sandbox, before <paramref name="Live"/> is given anything. Never for
-/// a command that was refused, or stopped while it waited.
+/// a command that was refused, or stopped while it waited. It is given the folder the command starts in, below its working folder; empty for that one itself.
 /// </param>
-public sealed record CommandWatch(CommandOutput Output, Action<string>? Live, Action? Began);
+public sealed record CommandWatch(CommandOutput Output, Action<string>? Live, Action<string>? Began);
 
 /// <summary>
 /// Runs agent commands in the platform's <see cref="ICommandSandbox"/> (proposal 0002, sections 2 and 4; feature 0006,
@@ -273,6 +273,9 @@ public sealed partial class CommandRunner
     /// head gives none, and no run gets registry access.
     /// </summary>
     public RegistryRoutes? Registries { get; init; }
+
+    /// <summary>The folders commands work in now (feature 0045, AC-21).</summary>
+    internal FolderGate Folders => _folders;
 
     /// <summary>
     /// Holds <paramref name="folder"/> as a running command does: until the lease is disposed, no command runs in it or in
@@ -541,6 +544,7 @@ public sealed partial class CommandRunner
         // Feature 0023, infosec F-3: a command that sees the rest of its work tree holds the whole tree, so no other thread's
         // command in another subfolder of it runs at the same time (each would see, and could reach, the other's folder).
         using IDisposable lease = await _folders.EnterAsync(LeasedFolder(policy), cancellationToken).ConfigureAwait(false);
+        using IDisposable working = _folders.Working(policy.WorkingDirectory);
         // The sandbox mounts the folder at its resolved path: a name through a link (a data folder on another disk, under the
         // hidden home folder) is not there inside it.
         string fallback = Diagnostics.FolderPaths.Resolved(policy.WorkingDirectory) ?? policy.WorkingDirectory;
@@ -552,6 +556,8 @@ public sealed partial class CommandRunner
         {
             start = fallback;
         }
+
+        string below = Path.GetRelativePath(fallback, start) is var relative and not "." ? relative : string.Empty;
         long started = Stopwatch.GetTimestamp();
         CommandOutput output = watch.Output;
 
@@ -571,7 +577,7 @@ public sealed partial class CommandRunner
                     output.Append(chunk);
                     watch.Live?.Invoke(chunk);
                 },
-                cancellationToken, watch.Began).ConfigureAwait(false);
+                cancellationToken, () => watch.Began?.Invoke(below)).ConfigureAwait(false);
             byItself = failure is null && exit is not null && control.Status is not null;
         }
         finally

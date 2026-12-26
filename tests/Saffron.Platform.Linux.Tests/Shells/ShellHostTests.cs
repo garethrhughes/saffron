@@ -126,6 +126,21 @@ public sealed partial class ShellHostTests : IDisposable
         open.ShouldNotContain("pidfd");
     }
 
+    /// <summary>AC-5a: a folder that a program still works in is told from one beside it.</summary>
+    [Fact]
+    public async Task A_folder_that_something_works_in_is_known_by_it_and_those_above()
+    {
+        LinuxShellHost host = new(null, TimeProvider.System);
+        string folder = _folder.Folder("used");
+        string below = _folder.Folder("used/below");
+        host.IsUsed(folder).ShouldBeFalse();
+
+        ShellReader shell = Start(StandIn($"cd '{below}'; echo ready; read line"));
+        await shell.Until("ready");
+
+        (host.IsUsed(folder), host.IsUsed(below), host.IsUsed(_folder.Folder("use")), host.IsUsed(_folder.File("gone"))).ShouldBe((true, true, false, false));
+    }
+
     [Fact]
     public async Task A_shell_leads_its_own_session_with_the_terminal_and_every_signal_as_usual()
     {
