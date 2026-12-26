@@ -35,6 +35,11 @@ internal sealed partial class UserShells
         terminal.Resize(Within(size));
         if (terminal.Columns != before)
         {
+            lock (_gate)
+            {
+                _shareChanges++;
+            }
+
             ShareScrollback();
         }
     }

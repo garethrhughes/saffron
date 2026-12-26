@@ -103,6 +103,9 @@ public sealed class EngineSignals
     /// </summary>
     public Action? MergeRoundEnded { get; set; }
 
+    /// <summary>A round has looked at a thread, and goes on to the next one or to its end.</summary>
+    public Func<Task>? AfterMergeLooked { get; set; }
+
     /// <summary>Awaited once the merge watch has found a shell of the thread open, before that is shown (feature 0045, AC-5a).</summary>
     public Func<Task>? AfterMergeFoundShell { get; set; }
 

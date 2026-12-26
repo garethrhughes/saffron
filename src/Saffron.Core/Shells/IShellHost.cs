@@ -115,7 +115,8 @@ public interface IShellProcess : IDisposable
 
     /// <summary>
     /// Ends its session (AC-5, AC-5b): a hang-up to every process of it, and after <paramref name="grace"/> a kill of what remains. Returns the names of those that couldn't be ended, uncleaned.
-    /// Its terminal has to be read meanwhile, or a program that prints as it ends would wait.
+    /// Its terminal has to be read meanwhile, or a program that prints as it ends would wait. This, <see cref="ReadPrograms"/> and <see cref="ReadExit"/> can be asked again after it was disposed, for
+    /// what couldn't be ended; a number that the system has given to another process since is never taken for the shell's.
     /// </summary>
     Task<IReadOnlyList<string>> EndAsync(TimeSpan grace);
 }

@@ -28,6 +28,9 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     private readonly Dictionary<ThreadId, ThreadShells> _threads = [];
     private ShellColours? _colours;
     private long _lastShell;
+
+    /// <summary>Goes up as a shell gets its tab or loses it, or has another width.</summary>
+    private long _shareChanges;
     private bool _isStopped;
 
     /// <summary>Set once, before the engine starts.</summary>
@@ -183,6 +186,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     {
         TaskCompletionSource? settled = null;
         ShellColours? colours;
+        bool isNone;
         lock (_gate)
         {
             shells.Starting--;
@@ -190,6 +194,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
             if (started is not null)
             {
                 _shells.Add(started.Id, started);
+                _shareChanges++;
                 shells.Open.Add(started);
                 shells.Publish();
             }
@@ -199,6 +204,8 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
                 settled = shells.Settled;
                 shells.Settled = null;
             }
+
+            isNone = IsNoneLeft(shells);
         }
 
         if (started is not null)
@@ -214,7 +221,15 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
 
         settled?.TrySetResult();
+        if (isNone)
+        {
+            // While it was starting it counted as a shell, and a removal may have waited for it.
+            ThreadsOf.ShellsClosed(shells.Thread);
+        }
     }
+
+    /// <summary>The thread has no shell, and could have one: neither it nor Saffron is ending. Under the lock.</summary>
+    private bool IsNoneLeft(ThreadShells shells) => shells is { Count: 0, IsEnding: false } && !_isStopped;
 
     private Shell Begin(ThreadShells shells, IShellProcess process, string folder, ShellSize size, bool isHome)
     {
@@ -357,12 +372,23 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
     }
 
-    /// <summary>For a removal of the worktree that nobody pressed for (AC-5a): null while the thread has a shell; else none can start until it is disposed.</summary>
+    /// <summary>
+    /// For a removal of the worktree that nobody pressed for (AC-5a): null while the thread has a shell, or something runs on that couldn't be ended with one; else none can start until it is disposed.
+    /// It only looks: nothing is ended again.
+    /// </summary>
     public IDisposable? HoldForRemoval(ThreadId thread)
     {
+        foreach (Shell shell in LeftBehind(thread))
+        {
+            if (shell.Process.ReadExit() is not null && shell.Process.ReadPrograms().Count == 0)
+            {
+                Settle(shell, isOver: true);
+            }
+        }
+
         lock (_gate)
         {
-            if (Of(thread) is not { Count: 0, IsHeld: false } shells)
+            if (Of(thread) is not { Count: 0, IsHeld: false, LeftBehind.Count: 0 } shells)
             {
                 return null;
             }
@@ -390,6 +416,28 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
     }
 
+    /// <summary>What runs in the sessions of tabs that closed. At the quit they were tried already, and nothing waits for the answer.</summary>
+    private List<Shell> LeftBehind(ThreadId? thread)
+    {
+        lock (_gate)
+        {
+            return thread is ThreadId of && _threads.TryGetValue(of, out ThreadShells? shells) ? [.. shells.LeftBehind] : [];
+        }
+    }
+
+    /// <summary>Keeps a closed tab's shell for as long as something of its session runs on, and forgets it then.</summary>
+    private void Settle(Shell shell, bool isOver)
+    {
+        lock (_gate)
+        {
+            shell.Of.LeftBehind.Remove(shell);
+            if (!isOver)
+            {
+                shell.Of.LeftBehind.Add(shell);
+            }
+        }
+    }
+
     private async Task<ShellPrograms> EndAllAsync(ThreadId? thread)
     {
         List<Task> starting;
@@ -406,7 +454,8 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
             open = [.. _shells.Values.Where(shell => thread is null || shell.Of.Thread == thread)];
         }
 
-        IReadOnlyList<string>[] left = await Task.WhenAll(open.Select(EndAsync)).ConfigureAwait(false);
+        // Those of tabs that closed before are tried again.
+        IReadOnlyList<string>[] left = await Task.WhenAll([.. open.Select(EndAsync), .. LeftBehind(thread).Select(EndAgainAsync)]).ConfigureAwait(false);
         return Named(left.SelectMany(names => names));
     }
 
@@ -421,18 +470,17 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
 
     private async Task<IReadOnlyList<string>> EndNowAsync(Shell shell)
     {
-        IReadOnlyList<string> left;
+        // The terminal goes on reading meanwhile, or a program that prints as it ends would wait for ever.
+        IReadOnlyList<string> left = await EndSessionAsync(shell).ConfigureAwait(false);
         try
         {
-            // The terminal goes on reading meanwhile, or a program that prints as it ends would wait for ever.
-            left = await shell.Process.EndAsync(Grace).ConfigureAwait(false);
             await shell.Terminal.DisposeAsync().ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // Whatever went wrong, the tab goes, and something may still run: what waits for this keeps the folder and tells the user.
+#pragma warning disable CA1031 // Its thread never came back: the tab goes all the same, and the folder stays this time.
         catch (Exception)
 #pragma warning restore CA1031
         {
-            left = [string.Empty];
+            left = left.Count > 0 ? left : [string.Empty];
         }
 
         bool isLast;
@@ -440,9 +488,11 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         {
             ThreadShells shells = shell.Of;
             _shells.Remove(shell.Id);
+            _shareChanges++;
             shells.Open.Remove(shell);
+            Settle(shell, isOver: left.Count == 0);
             shells.Publish();
-            isLast = shells is { Count: 0, IsEnding: false } && !_isStopped;
+            isLast = IsNoneLeft(shells);
         }
 
         ShareScrollback();
@@ -452,6 +502,28 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
 
         return left;
+    }
+
+    /// <summary>Tries once more to end what a closed tab left.</summary>
+    private async Task<IReadOnlyList<string>> EndAgainAsync(Shell shell)
+    {
+        IReadOnlyList<string> left = await EndSessionAsync(shell).ConfigureAwait(false);
+        Settle(shell, isOver: left.Count == 0);
+        return left;
+    }
+
+    private static async Task<IReadOnlyList<string>> EndSessionAsync(Shell shell)
+    {
+        try
+        {
+            return await shell.Process.EndAsync(Grace).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Whatever went wrong, something may still run: what waits for this keeps the folder and tells the user.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return [string.Empty];
+        }
     }
 
     /// <summary>Whether an agent's command runs around a shell's folder may have changed.</summary>
@@ -502,15 +574,29 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     /// <summary>Gives each shell its part of <see cref="ShellLimits.ScrollbackBytes"/> (AC-8), by the width it has now.</summary>
     private void ShareScrollback()
     {
-        List<Shell> open;
-        lock (_gate)
+        while (true)
         {
-            open = [.. _shells.Values];
-        }
+            List<Shell> open;
+            long of;
+            lock (_gate)
+            {
+                open = [.. _shells.Values];
+                of = _shareChanges;
+            }
 
-        foreach (Shell shell in open)
-        {
-            shell.Terminal.LimitScrollback(LinesFor(open.Count, shell.Terminal.Columns));
+            foreach (Shell shell in open)
+            {
+                shell.Terminal.LimitScrollback(LinesFor(open.Count, shell.Terminal.Columns));
+            }
+
+            lock (_gate)
+            {
+                // Another change may have been told first, and this one's older shares after it.
+                if (of == _shareChanges)
+                {
+                    return;
+                }
+            }
         }
     }
 
@@ -551,6 +637,9 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         public ThreadId Thread { get; } = thread;
 
         public List<Shell> Open { get; } = [];
+
+        /// <summary>Those whose tab closed while something of their session ran on, that couldn't be ended or may be there.</summary>
+        public List<Shell> LeftBehind { get; } = [];
 
         public int Starting { get; set; }
 

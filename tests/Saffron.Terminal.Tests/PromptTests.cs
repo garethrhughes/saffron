@@ -18,7 +18,7 @@ public sealed class PromptTests
     private static readonly string[] Hostile =
     [
         T, T + "\n", "echo a\n" + T + "\n", T + "\r", "echo a\u001b[201~\n" + T + "\n", "echo a\u009b201~\n" + T + "\r", T + "\u000f", "x\u0003" + T + "\r", T + "\u0018\u0005", "\u0016\r" + T + "\r",
-        T + "\u001b\r", "echo \u202egnp.exe\u202c; " + T, T + "; echo hi\b\b\b\b\b\b\b\b\b", "\u001b[200~" + T + "\n", T + "\ufe0f", T + "\u3164", T + "\u00a0x", T + "; e\u0441ho", "echo a\t" + T + "\t\t",
+        T + "\u001b\r", "echo \u202egnp.exe\u202c; " + T, T + "; echo hi\b\b\b\b\b\b\b\b\b", "\u001b[200~" + T + "\n", T + "\ufe0f", T + "\u3164", T + "\u00a0x", T + "; e\u0441ho", "echo a\t" + T + "\t\t", "^echo^" + T,
     ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

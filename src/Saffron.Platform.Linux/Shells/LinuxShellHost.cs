@@ -4,6 +4,7 @@ using System.Text;
 using Saffron.Contracts.Shells;
 using Saffron.Core.Diagnostics;
 using Saffron.Core.Shells;
+using Saffron.Platform.Linux.Processes;
 
 namespace Saffron.Platform.Linux.Shells;
 
@@ -18,7 +19,7 @@ public sealed class LinuxShellHost(ShellEnvironment? environment, TimeProvider t
     private static readonly string[] NotShells = ["nologin", "false"];
 
     private readonly Lock _gate = new();
-    private readonly List<int> _notReaped = [];
+    private readonly List<LinuxShellProcess> _notReaped = [];
 
     public bool IsSupported => true;
 
@@ -91,15 +92,17 @@ public sealed class LinuxShellHost(ShellEnvironment? environment, TimeProvider t
             return Refused(error is ShellNative.NoSuchFile or ShellNative.AccessDenied or CannotRunFormat ? ShellRefusal.ShellMissing : ShellRefusal.StartFailed);
         }
 
+        // It can't have been let go yet, so this is its own start, also when it has ended already.
+        ProcessFacts? started = new ProcFsProcessInspector().Read(pid);
         int handle = ShellNative.OpenProcess(pid);
         int waker = ShellNative.NewWaker();
-        LinuxShellProcess process = new(master, pid, handle, waker, kind, program, time, LeaveUnreaped);
-        if (handle >= 0 && waker >= 0)
+        LinuxShellProcess process = new(master, new ShellLeader(pid, started?.StartTicks ?? 0), handle, waker, kind, program, time, LeaveUnreaped);
+        if (started is not null && handle >= 0 && waker >= 0)
         {
             return new ShellStartResult(process, null);
         }
 
-        // Closing its terminal hangs it up; without a handle on it, nothing more is sent.
+        // Closing its terminal hangs it up; without a handle on it, or its start, nothing more is sent.
         process.Dispose();
         return Refused(ShellRefusal.StartFailed);
     }
@@ -152,11 +155,11 @@ public sealed class LinuxShellHost(ShellEnvironment? environment, TimeProvider t
         : ShellKind.Other;
 
     /// <summary>A shell whose session still had something in it when its tab closed: its number is kept until that is gone, so that it can't become another program's (AC-5b).</summary>
-    private void LeaveUnreaped(int pid)
+    private void LeaveUnreaped(LinuxShellProcess process)
     {
         lock (_gate)
         {
-            _notReaped.Add(pid);
+            _notReaped.Add(process);
         }
     }
 
@@ -164,7 +167,7 @@ public sealed class LinuxShellHost(ShellEnvironment? environment, TimeProvider t
     {
         lock (_gate)
         {
-            _notReaped.RemoveAll(LinuxShellProcess.TryReap);
+            _notReaped.RemoveAll(process => process.TryReap());
         }
     }
 }
