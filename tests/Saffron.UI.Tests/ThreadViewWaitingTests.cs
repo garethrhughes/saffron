@@ -152,18 +152,24 @@ public sealed class ThreadViewWaitingTests : IDisposable
         Drawer(view).ShouldBe(first);
     }
 
-    /// <summary>Infosec M-4: what a dialog or the menu lies over hasn't been seen, and once it can be the buttons wait as for a card that has just come.</summary>
+    /// <summary>Infosec M-4: what a dialog, the menu or the permission chip's list (L-5) lies over hasn't been seen, and once it can be the buttons wait as for a card that has just come.</summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void A_card_under_a_dialog_or_the_menu_has_not_been_seen(bool dialog)
+    [InlineData("dialog")]
+    [InlineData("menu")]
+    [InlineData("allowances")]
+    public void A_card_under_a_dialog_or_a_menu_has_not_been_seen(string cover)
     {
         ThreadView view = Opened();
         ApprovalCardRow card = _harness.Ui.Run(() =>
         {
-            if (dialog)
+            if (cover == "dialog")
             {
                 _ = _harness.Services.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0));
+            }
+            else if (cover == "allowances")
+            {
+                _thread.Composer.ToggleAllowanceListCommand.Execute(null);
+                _thread.Composer.IsAllowanceListOpen.ShouldBeTrue();
             }
             else
             {
@@ -178,9 +184,13 @@ public sealed class ThreadViewWaitingTests : IDisposable
 
         _harness.Ui.Run(() =>
         {
-            if (dialog)
+            if (cover == "dialog")
             {
                 _harness.Services.Dialogs.Choose(0);
+            }
+            else if (cover == "allowances")
+            {
+                _thread.Composer.CloseAllowanceListCommand.Execute(null);
             }
             else
             {
@@ -229,7 +239,7 @@ public sealed class ThreadViewWaitingTests : IDisposable
         ApprovalCard card = new(90, 89, "Bash", ToolKind.Command, "npm install", "It adds a dependency.", "Every command asks first in this thread.", ApprovalOfferKind.Exact, null, 0);
         return _harness.Ui.Run(() =>
         {
-            _thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(Header(ThreadState.NeedsYou), items, 1, HasOlder: false, new ComposerState(SendBlock.ThreadBusy, []), Approval: card))]));
+            _thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(Header(ThreadState.NeedsYou), items, 1, HasOlder: false, new ComposerState(SendBlock.ThreadBusy, []) { Allowances = [ThreadAllowance.Reading] }, Approval: card))]));
             _thread.Terminal.Open();
             _thread.Terminal.ToggleMaximise();
             ThreadView view = new() { BindingContext = _thread };
