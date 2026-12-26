@@ -61,7 +61,8 @@ public sealed partial class ShellTerminalTests : IDisposable
     private async Task SettleAsync(bool drawn = true)
     {
         ShellFrame now = Now();
-        Do(_view.Drawn);
+
+        // Asked at once: the view can have that frame already, and it is then not drawn here.
         await _ui.Until(() =>
         {
             if (ReferenceEquals(_view.Session?.Frame, now))
@@ -118,9 +119,12 @@ public sealed partial class ShellTerminalTests : IDisposable
         await _ui.Until(() => _surface.Pictures.Count == 2);
         counted.Asked.ShouldBe(2);
 
-        // Drawn again for another reason (a cursor that blinks): it counts once.
-        Do(_view.Drawn);
-        Do(_view.Drawn);
+        // Drawn again for another reason (a cursor that blinks): it counts once. In one turn: between two, the next frame can come and be the one that is drawn.
+        Do(() =>
+        {
+            _view.Drawn();
+            _view.Drawn();
+        });
         await _ui.Until(() => _surface.Pictures.Count == 3);
         counted.Asked.ShouldBe(3);
     }
