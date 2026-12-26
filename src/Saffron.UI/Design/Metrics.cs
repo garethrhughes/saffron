@@ -568,6 +568,19 @@ public static class Metrics
         public const double LineHeight = 20.4;
         public const double TextPaddingVertical = 10;
         public const double TextPaddingHorizontal = 16;
+
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        public const double ShellCursorWidth = 7;
+        public const double ShellCursorHeight = 14;
+        public const double ShellCursorLine = 2;
+        public const double ShellCursorRing = 1;
+
+        /// <summary>The thickness of an underline in the user's shell.</summary>
+        public const double ShellLine = 1;
+
+        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        public const double ShellThumbMargin = 3;
+        public const double ShellThumbLeast = 24;
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
