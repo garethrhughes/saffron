@@ -46,6 +46,12 @@
   },
   {
    "id": "separator:Terminal height"
+  },
+  {
+   "id": "button:New shell"
+  },
+  {
+   "id": "button:Open a shell"
   }
  ]
 }

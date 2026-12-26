@@ -29,6 +29,23 @@ public static partial class Fixtures
     /// <summary>Views made and let go of, over and over, and how many of them stay.</summary>
     public const string ShellLeaks = "shell-leaks";
 
+    // The page (stream C): the drawer as the window builds it, with the frame's shell in a tab of its own.
+
+    /// <summary>One shell, alone in the drawer.</summary>
+    public const string ShellPage = "shell-page";
+
+    /// <summary>WsTerminal as drawn: the shell on the left and the failed command, with its lines selected, on the right.</summary>
+    public const string ShellPageSplit = "shell-page-split";
+
+    /// <summary>The question before the command's text is put on the prompt.</summary>
+    public const string ShellPageRunAgain = "shell-page-run-again";
+
+    /// <summary>For the page's drive: the thread that waits at its rounds card, whose shells write down what reaches them and answer what is typed after a slash.</summary>
+    public const string ShellPageLive = "shell-page-live";
+
+    /// <summary>What <see cref="ShellPageRunAgain"/> asks about: the command, with something of every reason.</summary>
+    public const string ShellRunAgainText = "npm test -- providers\necho \"caf\u00e9\\u{00E9} done!\"";
+
     /// <summary>What the frame's shell shows (WsTerminal): two prompts with a command's three lines between them, and the cursor after the second.</summary>
     public static ShellFrame FramesShell(ShellSize size)
     {

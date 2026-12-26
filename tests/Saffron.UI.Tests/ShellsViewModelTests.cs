@@ -514,7 +514,7 @@ public sealed class ShellsViewModelTests : IDisposable
 
         Ui(shells.Split);
         (shells.IsSplitShown, shells.Left, shells.Right, shells.ShowsCommands, shells.Active).ShouldBe((true, second, null, true, DrawerPane.Left));
-        (second.IsSelected, thread.Terminal.Tabs[0].IsSelected, shells.SplitText).ShouldBe((true, true, ShellSentences.Unsplit));
+        (second.IsSelected, thread.Terminal.Tabs[0].IsSelected, shells.SplitName).ShouldBe((true, true, ShellSentences.SplitOn));
         _moves.ShouldBeEmpty();
 
         // The left is active, so the other shell goes there; the commands stay.

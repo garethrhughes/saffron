@@ -70,12 +70,12 @@
                     </Border>
                 </c:ContentButton>
                 <c:ContentButton x:Name="SplitButton" Variant="Segment" d:DesignId.Id="button:Split" VerticalOptions="Center"
-                                 SemanticProperties.Description="{Binding Shells.SplitText}" IsVisible="{Binding Shells.OffersSplit}" Command="{Binding Shells.SplitCommand}">
+                                 SemanticProperties.Description="{Binding Shells.SplitName}" IsVisible="{Binding Shells.OffersSplit}" Command="{Binding Shells.SplitCommand}">
                     <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
                         </Border.StrokeShape>
-                        <Label Text="{Binding Shells.SplitText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+                        <Label Text="{x:Static r:ShellSentences.Split}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
                     </Border>
                 </c:ContentButton>
                 <c:ContentButton x:Name="MaximiseButton" Variant="Segment" d:DesignId.Id="button:Maximise terminal" VerticalOptions="Center"

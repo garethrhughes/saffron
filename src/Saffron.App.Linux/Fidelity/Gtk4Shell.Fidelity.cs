@@ -188,6 +188,7 @@ public sealed partial class Gtk4Shell
             WatchMessageBox(shell, options.FidelityFixture);
             ShowTerminal(shell, world, options.FidelityFixture);
             ShowUserShell(page, shell, world, options);
+            ShowShellPage(shell, world, options.FidelityFixture);
 
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
             if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)

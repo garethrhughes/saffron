@@ -13,7 +13,7 @@ using Saffron.UI.Threads;
 namespace Saffron.App.Linux;
 
 /// <summary>
-/// Feature 0045, stream B: a shell's view in the terminal drawer, in the place its tab will have, for <c>scripts/fidelity/check-shell.sh</c> and <c>bench-shell.sh</c>. The text the drive types
+/// Feature 0045, stream B: a shell's view alone, over the drawer's places and with no page around it (that is <c>Gtk4Shell.ShellPage.cs</c>), for <c>scripts/fidelity/check-shell.sh</c> and <c>bench-shell.sh</c>. The text the drive types
 /// is made up; it is written in the run's own folder, never in a log.
 /// </summary>
 public sealed partial class Gtk4Shell
@@ -22,7 +22,8 @@ public sealed partial class Gtk4Shell
 
     private static void ShowUserShell(Page page, ShellViewModel shell, FakeWorld? world, Saffron.Platform.Startup.LaunchOptions options)
     {
-        if (world is null || shell.Workspace is not { } workspace || options.FidelityFixture is not { } fixture || !fixture.StartsWith(Fixtures.Shell, StringComparison.Ordinal))
+        if (world is null || shell.Workspace is not { } workspace || options.FidelityFixture is not { } fixture || !fixture.StartsWith(Fixtures.Shell, StringComparison.Ordinal)
+            || fixture.StartsWith(Fixtures.ShellPage, StringComparison.Ordinal))
         {
             return;
         }
@@ -38,7 +39,7 @@ public sealed partial class Gtk4Shell
 
             NextTurn(() =>
             {
-                Grid drawer = (Grid)((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<TerminalDrawer>().Single().Content!;
+                Grid drawer = (Grid)((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<TerminalDrawer>().Single().FindByName("Body");
                 ShellId id = ((ShellOpened)world.Shells.OpenAsync(new ShellOpenRequest(Fixtures.MainThread, new ShellSize(80, 13)), CancellationToken.None).Result).Shell;
                 switch (fixture)
                 {
@@ -69,8 +70,7 @@ public sealed partial class Gtk4Shell
         ShellTerminal view = new() { Screens = screens, Shell = id };
         SemanticProperties.SetDescription(view, ShellName);
         UI.Design.DesignId.SetId(view, "pre:shell");
-        Grid.SetRow(view, 3);
-        Grid.SetRowSpan(view, 3);
+        Grid.SetColumnSpan(view, 3);
         drawer.Children.Add(view);
         return view;
     }

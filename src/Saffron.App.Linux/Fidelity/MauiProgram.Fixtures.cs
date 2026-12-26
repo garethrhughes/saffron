@@ -126,7 +126,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSignIn>(world.SignIn);
         services.AddSingleton<Saffron.Contracts.Shells.IUserShells>(world.Shells);
-        services.AddSingleton<Saffron.Contracts.Shells.IShellScreens>(world.Shells);
+        services.AddSingleton(Gtk4Shell.ScreensOf(world, name, options.FidelityOutputDirectory));
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);

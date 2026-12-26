@@ -1,0 +1,43 @@
+{
+ "frame": "ShellRunAgainMinimum (no frame)",
+ "title": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: the question before a command is put on the prompt. (PLACEHOLDER words and places, for the designer.)",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "dialog",
+   "x": 220,
+   "y": 196.12,
+   "w": 520,
+   "h": 247
+  },
+  {
+   "tag": "div",
+   "label": "dialog text",
+   "x": 241,
+   "y": 313.88,
+   "w": 478,
+   "h": 62
+  },
+  {
+   "tag": "button",
+   "label": "dialog Cancel",
+   "x": 508,
+   "y": 391.88,
+   "w": 69,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "dialog Put on my prompt",
+   "x": 585,
+   "y": 391.88,
+   "w": 134,
+   "h": 33
+  }
+ ]
+}

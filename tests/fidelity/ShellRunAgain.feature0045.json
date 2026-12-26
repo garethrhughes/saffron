@@ -1,0 +1,18 @@
+{
+ "frame": "ShellRunAgain",
+ "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: the question before a command is put on the prompt. (PLACEHOLDER words and places, for the designer.)",
+ "elements": [
+  {
+   "id": "div:dialog"
+  },
+  {
+   "id": "div:dialog text"
+  },
+  {
+   "id": "button:dialog Cancel"
+  },
+  {
+   "id": "button:dialog Put on my prompt"
+  }
+ ]
+}

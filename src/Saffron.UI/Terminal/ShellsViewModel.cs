@@ -151,7 +151,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>Split is offered: there is a shell, and another tab to be beside it.</summary>
     public bool OffersSplit => FitsSplit && Tabs.Count > 0 && Tabs.Count + (_hasCommands ? 1 : 0) > 1;
 
-    public string SplitText => IsSplitShown ? ShellSentences.Unsplit : ShellSentences.Split;
+    public string SplitName => IsSplitShown ? ShellSentences.SplitOn : ShellSentences.Split;
 
     /// <summary>What a shell's menu offers.</summary>
     [ObservableProperty]
@@ -739,7 +739,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         NoteSeen();
         OnPropertyChanged(nameof(OffersSplit));
         OnPropertyChanged(nameof(IsSplitShown));
-        OnPropertyChanged(nameof(SplitText));
+        OnPropertyChanged(nameof(SplitName));
         Arranged?.Invoke();
     }
 

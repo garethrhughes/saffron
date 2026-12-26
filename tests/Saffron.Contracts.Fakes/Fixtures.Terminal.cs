@@ -93,7 +93,7 @@ public static partial class Fixtures
             Run = new CommandRun(command, state, exit, CommandActor.Agent, TerminalAgent),
         };
 
-    private static FakeWorld WithTerminal(TimeProvider? time)
+    private static FakeWorld WithTerminal(TimeProvider? time, bool canRunAgain = false)
     {
         FakeWorld world = TerminalThread(
             time,
@@ -101,10 +101,27 @@ public static partial class Fixtures
             [
                 ToolCall(5, "Edit", ToolKind.File, "src/core/session.ts"),
                 Command(TerminalDevSeq, TerminalDevCommand, ToolCallStatus.Running, CommandState.Running),
-                Command(TerminalTestSeq, TerminalTestCommand, ToolCallStatus.Failed, CommandState.Exited, exit: 1),
+                Command(TerminalTestSeq, TerminalTestCommand, ToolCallStatus.Failed, CommandState.Exited, exit: 1) with { CanRunAgain = canRunAgain },
             ],
             SendBlock.None);
         world.Threads.ToolOutputs[TerminalTestSeq] = Kept(TerminalTestLines);
+        return world;
+    }
+
+    /// <summary>A command that asks while the user types in a shell.</summary>
+    public static ApprovalCard ShellsCard { get; } = new(
+        RequestSeq: 12, CallSeq: 11, "run", ToolKind.Command, "npm install", "It adds a dependency.", EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0);
+
+    /// <summary>The same, stopped at its rounds card (AC-17).</summary>
+    private static FakeWorld WithShellLive(TimeProvider? time)
+    {
+        FakeWorld world = TerminalThread(
+            time,
+            ThreadState.NeedsYou,
+            [Command(TerminalTestSeq, TerminalTestCommand, ToolCallStatus.Failed, CommandState.Exited, exit: 1) with { CanRunAgain = true }],
+            SendBlock.None);
+        world.Threads.ToolOutputs[TerminalTestSeq] = Kept(TerminalTestLines);
+        world.Threads.Publish(MainThread, new RoundsCardChanged(new RoundsCard(9, 3, "reviewer")));
         return world;
     }
 

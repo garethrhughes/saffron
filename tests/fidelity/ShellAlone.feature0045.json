@@ -1,0 +1,48 @@
+{
+ "frame": "ShellAlone",
+ "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: one of the user's shells alone in the drawer, with its bar. (PLACEHOLDER words and places, for the designer.)",
+ "elements": [
+  {
+   "id": "button:Shell 1"
+  },
+  {
+   "id": "button:Close Shell 1"
+  },
+  {
+   "id": "button:npm run dev"
+  },
+  {
+   "id": "button:npm test -- providers"
+  },
+  {
+   "id": "button:New shell"
+  },
+  {
+   "id": "button:Split"
+  },
+  {
+   "id": "button:Maximise terminal"
+  },
+  {
+   "id": "button:Close terminal"
+  },
+  {
+   "id": "div:shell-bar"
+  },
+  {
+   "id": "span:shell-folder"
+  },
+  {
+   "id": "span:shell-state"
+  },
+  {
+   "id": "pre:shell"
+  },
+  {
+   "id": "span:terminal-foot"
+  },
+  {
+   "id": "div:Terminal"
+  }
+ ]
+}
