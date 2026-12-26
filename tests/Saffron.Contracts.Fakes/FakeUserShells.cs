@@ -273,6 +273,26 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         }
     }
 
+    /// <summary>How often Saffron ended them all, as it quit.</summary>
+    public int ClosedAll { get; private set; }
+
+    public Task<ShellPrograms> CloseAllAsync(CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            ClosedAll++;
+            foreach (Shell shell in _shells.Values.ToArray())
+            {
+                Remove(shell);
+                Of(shell.Thread).Publish();
+            }
+
+            ShellPrograms left = NextStillRunning;
+            NextStillRunning = ShellPrograms.None;
+            return Task.FromResult(left);
+        }
+    }
+
     private static ShellPrograms Named(IReadOnlyList<string> names)
     {
         string[] distinct = [.. names.Distinct(StringComparer.Ordinal).Take(ShellPrograms.MostNamed)];

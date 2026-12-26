@@ -35,6 +35,9 @@ public interface IUserShells
     /// <summary>What runs in the thread's shells, or in all of them with null: for the one question before a thread is deleted or Saffron quits.</summary>
     Task<ShellsRunning> ReadRunningAsync(ThreadId? thread, CancellationToken cancellationToken);
 
+    /// <summary>Saffron is quitting, and the user has said yes: ends every shell, and none starts any more. Returns what couldn't be ended, to be told while there is a window.</summary>
+    Task<ShellPrograms> CloseAllAsync(CancellationToken cancellationToken);
+
     /// <summary>
     /// "Run again in my shell" (AC-15, AC-16): puts a command an agent ran on a shell's prompt, and never sends Return. It uses <see cref="RunAgainRequest.Shown"/> when that shell
     /// passes every test, else opens a new one in the command's folder. Nothing is written unless it returns <see cref="RunAgainPlaced"/>, and nothing is ever written after it returned.

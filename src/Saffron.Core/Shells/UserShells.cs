@@ -372,15 +372,21 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
     }
 
-    /// <summary>Saffron is quitting: ends every shell, and none starts any more.</summary>
-    public async Task StopAsync()
+    public async Task<ShellPrograms> CloseAllAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
             _isStopped = true;
         }
 
-        await EndAllAsync(thread: null).ConfigureAwait(false);
+        return await EndAllAsync(thread: null).ConfigureAwait(false);
+    }
+
+    /// <summary>Saffron is quitting: ends every shell, and none starts any more.</summary>
+    public async Task StopAsync()
+    {
+        await CloseAllAsync(CancellationToken.None).ConfigureAwait(false);
         lock (_gate)
         {
             foreach (ThreadShells shells in _threads.Values)

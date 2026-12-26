@@ -304,6 +304,18 @@ public sealed class UserShellsTests : IDisposable
         await _world.OpenAsync(ShellWorld.One);
     }
 
+    /// <summary>The window closes: every thread's shells are ended, what couldn't be is told, and none starts in the time that takes.</summary>
+    [Fact]
+    public async Task Closing_all_ends_every_shell_says_what_it_could_not_end_and_lets_none_start()
+    {
+        await _world.OpenAsync(ShellWorld.One);
+        await _world.OpenAsync(ShellWorld.Two);
+        _world.Host.Started[1].CantEnd = ["sudo"];
+        (await _world.Shells.CloseAllAsync(Stop)).Names.ShouldBe(["sudo"]);
+        _world.Host.Started.ShouldAllBe(shell => shell.HasEnded);
+        (await _world.RefusedAsync(ShellWorld.One)).ShouldBe(ShellRefusal.SaffronClosing);
+    }
+
     [Fact]
     public async Task An_end_that_fails_counts_as_something_that_still_runs()
     {
