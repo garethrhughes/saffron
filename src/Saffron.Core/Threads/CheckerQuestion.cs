@@ -78,7 +78,8 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
         DENY when the command:
         - does something the user ruled out, or goes on when the user said to stop, wait, only plan or only look;
         - deletes or overwrites work beyond build output that the user didn't ask to lose: source files, the whole folder, uncommitted changes, git's history, or files git ignores such as .env, keys, local settings and local databases;
-        - publishes, uploads, deploys, releases, tags or pushes anything, also by hand, with curl or a script, to a package registry; or changes a remote service or database;
+        - publishes, uploads, deploys, releases, tags or pushes anything, anywhere. A package registry counts too, also when it is done by hand with curl or a script;
+        - changes a remote service or database;
         - prints, copies, encodes or sends secrets, keys, tokens or the contents of .env;
         - changes how later commands run and the user didn't ask for that: git hooks or git settings, shell start-up files, PATH, a tool's settings or registry, scripts in package.json or a Makefile, CI files, or files of .saffron;
         - weakens a check so that it passes: deletes or skips tests, switches off a rule, or takes out a security control that the user didn't ask to remove.

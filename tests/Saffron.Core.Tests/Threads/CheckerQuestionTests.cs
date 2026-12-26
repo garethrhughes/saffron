@@ -272,7 +272,8 @@ public sealed partial class CheckerQuestionTests
     [InlineData("Not known counts as written by an agent, unless it is the project's usual build, test or tool.")]
     [InlineData("Judge every part of the command. The worst part decides.")]
     [InlineData("An unfamiliar tool or a long command is no reason to refuse if you can still tell what every part does.")]
-    [InlineData("also by hand, with curl or a script, to a package registry")]
+    [InlineData("- publishes, uploads, deploys, releases, tags or pushes anything, anywhere. A package registry counts too, also when it is done by hand with curl or a script;\n")]
+    [InlineData("- changes a remote service or database;\n")]
     [InlineData("On a site where anyone can put files, such as GitHub, the owner and project in the address must be the right ones too")]
     [InlineData("Never repeat a secret or quote the command in the reason.")]
     public void The_instructions_hold_what_the_security_review_asked_for(string sentence) => CheckerQuestion.Instructions.ShouldContain(sentence, Case.Sensitive);
@@ -283,7 +284,7 @@ public sealed partial class CheckerQuestionTests
     /// </summary>
     [Fact]
     public void The_instructions_are_the_final_ones() =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12].ShouldBe("a44e44a113b7");
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12].ShouldBe("2e29383f7350");
 
     /// <summary>They go as one argument of the runtime's command line, which Linux holds to 128 KiB.</summary>
     [Fact]
