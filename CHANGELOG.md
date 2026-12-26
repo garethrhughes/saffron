@@ -94,6 +94,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A thread opened while a command waits or runs** shows the command's row in full: where the command came from, what you answered, and whether it has the network.
 - **You allow only what you have seen.** A long command, a call to an MCP server or a list of project commands could be allowed while part of it was off the screen. The buttons that allow now wait until all of it has been shown; Show it brings up the rest. Deny always works.
 - **An approval that comes while you're elsewhere can be answered.** One that came under the maximised terminal, or while Settings or Agents and skills was open, was drawn as a thin line once you were back, with no buttons to press. It is now drawn whole.
 - **A sent task doesn't come back as a draft.** A new task sent as soon as it was typed could be kept as a draft too: it came back in the next New task, and stayed in Saffron after its thread was deleted.
