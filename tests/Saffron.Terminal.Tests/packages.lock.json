@@ -381,6 +381,12 @@
           "Saffron.Contracts": "[0.1.0, )"
         }
       },
+      "saffron.engine.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Saffron.Core": "[0.1.0, )"
+        }
+      },
       "saffron.platform.linux": {
         "type": "Project",
         "dependencies": {

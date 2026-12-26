@@ -4,7 +4,7 @@ using Saffron.Contracts.Shells;
 using Shouldly;
 using Xunit;
 using XTerm.Options;
-using Engine = XTerm.Terminal;
+using Emulator = XTerm.Terminal;
 
 namespace Saffron.Terminal.Tests;
 
@@ -47,12 +47,12 @@ public sealed class EngineSwitchTests
 
     [Fact]
     public void Every_event_of_the_engine_is_known() =>
-        typeof(Engine).GetEvents().Select(happening => happening.Name).Order(StringComparer.Ordinal).ShouldBe(Events.Order(StringComparer.Ordinal));
+        typeof(Emulator).GetEvents().Select(happening => happening.Name).Order(StringComparer.Ordinal).ShouldBe(Events.Order(StringComparer.Ordinal));
 
     /// <summary>Package 3.0.7 calls itself 3.0.3 inside, so it is known by the commit it was built from: the one whose source was read.</summary>
     [Fact]
     public void The_engine_is_the_source_that_was_read() =>
-        typeof(Engine).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.ShouldEndWith("+7d1e36347bd93eae7309b88d4b68b4a883e9f52d");
+        typeof(Emulator).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.ShouldEndWith("+7d1e36347bd93eae7309b88d4b68b4a883e9f52d");
 
     [Theory]
     [InlineData("ClipboardWriteEnabled")]
@@ -80,22 +80,22 @@ public sealed class EngineSwitchTests
 
     /// <summary>S7's hostile sequences on the engine by itself: nothing asked for happens, and nothing of the program's is said back.</summary>
     [Theory]
-    [InlineData("a clipboard write", E + "]52;c;RVZJTA==\a", nameof(Engine.ClipboardWriteRequested))]
-    [InlineData("a clipboard read", E + "]52;c;?\a", nameof(Engine.ClipboardReadRequested))]
-    [InlineData("a notification (99)", E + "]99;;EVIL" + E + "\\", nameof(Engine.NotificationReceived))]
-    [InlineData("a pointer's shape", E + "]22;wait\a", nameof(Engine.PointerShapeChanged))]
-    [InlineData("the window sized", E + "[8;5;5t", nameof(Engine.WindowResized))]
-    [InlineData("the window moved", E + "[3;0;0t", nameof(Engine.WindowMoved))]
-    [InlineData("the window hidden", E + "[2t", nameof(Engine.WindowMinimized))]
-    [InlineData("the window filled", E + "[9;1t", nameof(Engine.WindowMaximized))]
-    [InlineData("the keyboard locked", E + "[2h", nameof(Engine.KeyboardLockedChanged))]
+    [InlineData("a clipboard write", E + "]52;c;RVZJTA==\a", nameof(Emulator.ClipboardWriteRequested))]
+    [InlineData("a clipboard read", E + "]52;c;?\a", nameof(Emulator.ClipboardReadRequested))]
+    [InlineData("a notification (99)", E + "]99;;EVIL" + E + "\\", nameof(Emulator.NotificationReceived))]
+    [InlineData("a pointer's shape", E + "]22;wait\a", nameof(Emulator.PointerShapeChanged))]
+    [InlineData("the window sized", E + "[8;5;5t", nameof(Emulator.WindowResized))]
+    [InlineData("the window moved", E + "[3;0;0t", nameof(Emulator.WindowMoved))]
+    [InlineData("the window hidden", E + "[2t", nameof(Emulator.WindowMinimized))]
+    [InlineData("the window filled", E + "[9;1t", nameof(Emulator.WindowMaximized))]
+    [InlineData("the keyboard locked", E + "[2h", nameof(Emulator.KeyboardLockedChanged))]
     public void The_engine_does_not_do_it(string what, string output, string happening)
     {
-        using Engine engine = new(Options());
+        using Emulator engine = new(Options());
         List<string> happened = [];
         List<string> answers = [];
         engine.DataReceived += (_, answer) => answers.Add(answer.Data);
-        EventInfo watched = typeof(Engine).GetEvent(happening)!;
+        EventInfo watched = typeof(Emulator).GetEvent(happening)!;
         Watch(engine, watched, () => happened.Add(happening));
 
         engine.Write(Encoding.UTF8.GetBytes(output));
@@ -113,10 +113,10 @@ public sealed class EngineSwitchTests
         options.ClipboardWriteEnabled = true;
         options.MaxClipboardBytes = 1024;
         options.WindowOptions.MinimizeWin = true;
-        using Engine engine = new(options);
+        using Emulator engine = new(options);
         List<string> happened = [];
-        Watch(engine, typeof(Engine).GetEvent(nameof(Engine.ClipboardWriteRequested))!, () => happened.Add("clipboard"));
-        Watch(engine, typeof(Engine).GetEvent(nameof(Engine.WindowMinimized))!, () => happened.Add("window"));
+        Watch(engine, typeof(Emulator).GetEvent(nameof(Emulator.ClipboardWriteRequested))!, () => happened.Add("clipboard"));
+        Watch(engine, typeof(Emulator).GetEvent(nameof(Emulator.WindowMinimized))!, () => happened.Add("window"));
 
         engine.Write(Encoding.UTF8.GetBytes(E + "]52;c;RVZJTA==\a" + E + "[2t"));
 
@@ -125,7 +125,7 @@ public sealed class EngineSwitchTests
 
     private static TerminalOptions Options() => EngineSwitches.Create(new ShellSize(80, 24), 100);
 
-    private static void Watch(Engine engine, EventInfo happening, Action seen)
+    private static void Watch(Emulator engine, EventInfo happening, Action seen)
     {
         // A handler of the event's own type, whatever its arguments are.
         Type arguments = happening.EventHandlerType!.IsGenericType ? happening.EventHandlerType.GetGenericArguments()[0] : typeof(EventArgs);
