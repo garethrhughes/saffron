@@ -78,16 +78,8 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
                 _ => (string.Empty, "Color.TextPrimary"),
             };
             _text.SetDynamicResource(Label.TextColorProperty, ink);
-            if (_isSelected)
-            {
-                _text.SetDynamicResource(BackgroundColorProperty, "Color.SelectionBg");
-            }
-            else
-            {
-                _text.RemoveDynamicResource(BackgroundColorProperty);
-                _text.ClearValue(BackgroundColorProperty);
-            }
-
+            // Always a role: a value taken from a resource stays when the resource is taken away.
+            _text.SetDynamicResource(BackgroundColorProperty, _isSelected ? "Color.SelectionBg" : "Color.TermBgClear");
             if (BindingContext is OutputRow { Line: { Runs.Count: > 0 } line })
             {
                 _text.FormattedText = Styled(line, coloured: !_isSelected);

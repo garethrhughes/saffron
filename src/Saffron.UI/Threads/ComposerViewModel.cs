@@ -228,8 +228,11 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public bool HasAttachmentProblem => AttachmentProblem.Length > 0;
 
-    /// <summary>AC-15: a Deny's note and Request changes are words alone, so attachments wait while one of them is what Send does.</summary>
-    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote;
+    /// <summary>
+    /// AC-15: a Deny's note and Request changes are words alone, and a Retry of a workflow's own step reaches no agent, so attachments wait while one
+    /// of them is what an answer does.
+    /// </summary>
+    private bool TakesAttachments => !IsAwaitingApproval && !IsGateNote && Block is not (SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain);
 
     /// <summary>What goes with the message now: none while they wait.</summary>
     public IReadOnlyList<MessageAttachment> AttachmentsToSend => TakesAttachments ? [.. _attachments] : [];

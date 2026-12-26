@@ -107,18 +107,8 @@ public sealed class TerminalTabView : ContentView
         SemanticProperties.SetDescription(_tab, tab.AccessibleName);
     }
 
-    private void ShowSelected(TerminalTab tab)
-    {
-        if (tab.IsSelected)
-        {
-            _face.SetDynamicResource(BackgroundColorProperty, "Color.SurfaceRaised");
-        }
-        else
-        {
-            _face.RemoveDynamicResource(BackgroundColorProperty);
-            _face.ClearValue(BackgroundColorProperty);
-        }
-    }
+    // Always a role: a value taken from a resource stays when the resource is taken away.
+    private void ShowSelected(TerminalTab tab) => _face.SetDynamicResource(BackgroundColorProperty, tab.IsSelected ? "Color.SurfaceRaised" : "Color.TermBgClear");
 
     // The pointer goes from the tab to its × and back: each says so in its own turn, and the look follows both.
     private void OnPointer(object? sender, PropertyChangedEventArgs args)

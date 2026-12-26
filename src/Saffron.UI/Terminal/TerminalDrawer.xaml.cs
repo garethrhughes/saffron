@@ -77,9 +77,12 @@ public sealed partial class TerminalDrawer : ContentView
         }
 
         BindableLayout.SetItemsSource(TabRow, _terminal?.Tabs);
-        Splitter.IsVisible = _terminal?.IsMaximised != true;
+        ShowTopEdge();
         ShowTab();
     }
+
+    // Maximised, the drawer begins at the header's own line and can't be resized.
+    private void ShowTopEdge() => Splitter.IsVisible = TopLine.IsVisible = _terminal?.IsMaximised != true;
 
     private void OnTabs(object? sender, NotifyCollectionChangedEventArgs args) => Dispatcher.Dispatch(KeepShownTabInView);
 
@@ -91,7 +94,7 @@ public sealed partial class TerminalDrawer : ContentView
         }
         else if (args.PropertyName == nameof(TerminalViewModel.IsMaximised))
         {
-            Splitter.IsVisible = _terminal?.IsMaximised != true;
+            ShowTopEdge();
         }
     }
 
@@ -131,7 +134,9 @@ public sealed partial class TerminalDrawer : ContentView
     {
         if (_shown is { } tab)
         {
-            RunByLabel.Text = tab.RunBy;
+            // In capitals here: GTK's label doesn't transform a text that comes later. A screen reader is given the words.
+            RunByLabel.Text = tab.RunBy.ToUpperInvariant();
+            SemanticProperties.SetDescription(RunByLabel, tab.RunBy);
             SemanticProperties.SetDescription(TabStop, $"{TerminalSentences.Tabs}, {tab.AccessibleName}");
             SemanticProperties.SetDescription(TextStop, TerminalSentences.OutputOf(tab.Run));
             SemanticProperties.SetDescription(Lines, TerminalSentences.OutputOf(tab.Run));

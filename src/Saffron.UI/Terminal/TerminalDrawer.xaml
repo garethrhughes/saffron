@@ -12,7 +12,7 @@
              x:DataType="r:TerminalViewModel"
              AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{x:Static r:TerminalSentences.Terminal}">
     <Grid d:DesignId.Id="div:Terminal" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.TermBg}">
-        <BoxView Grid.Row="0" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
+        <BoxView Grid.Row="0" x:Name="TopLine" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
 
         <Grid Grid.Row="1" Padding="{x:Static d:Metrics+Terminal.BarPadding}" ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Terminal.BarGap}">
             <ContentView Grid.Column="0" x:Name="TabStop" VerticalOptions="Center" IsVisible="{Binding HasTabs}"
@@ -81,7 +81,7 @@
 
         <Grid Grid.Row="3" Padding="{x:Static d:Metrics+Terminal.HeaderPadding}" ColumnDefinitions="*,Auto"
               ColumnSpacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="{Binding HasTabs}">
-            <Label x:Name="RunByLabel" Style="{StaticResource Text.Eyebrow}" TextTransform="Uppercase" LineBreakMode="TailTruncation"
+            <Label x:Name="RunByLabel" Style="{StaticResource Text.Eyebrow}" LineBreakMode="TailTruncation"
                    TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
             <Label Grid.Column="1" Text="{x:Static r:TerminalSentences.ReadOnly}" Style="{StaticResource Text.Hint}"
                    TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />

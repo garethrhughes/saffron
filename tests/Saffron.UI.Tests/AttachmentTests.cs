@@ -165,6 +165,24 @@ public sealed class AttachmentTests : IDisposable
         _harness.World.Threads.RetryAttachments.ShouldHaveSingleItem().Single().Text.ShouldBe("FAIL");
     }
 
+    /// <summary>A Retry of a workflow's own step reaches no agent: the chips wait for a message, and don't enable Send.</summary>
+    [Theory]
+    [InlineData(SendBlock.RetryOwnStep)]
+    [InlineData(SendBlock.RunOwnStepAgain)]
+    public async Task Retry_of_a_workflows_own_step_leaves_the_chips(SendBlock block)
+    {
+        ThreadViewModel thread = await CreateAsync(failure: new FailureCard(RunErrorKind.RunFailed, CanRetry: true, null, 0));
+        _harness.Ui.Run(() => { thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(block, []))])); return 0; });
+        Attach(thread, "FAIL");
+
+        thread.Composer.CanSubmit.ShouldBeFalse();
+        await _harness.Ui.Run(thread.RetryFromCardAsync);
+
+        _harness.World.Threads.Retries.ShouldHaveSingleItem();
+        thread.Composer.HasAttachments.ShouldBeTrue();
+        _harness.World.Threads.RetryAttachments.SelectMany(sent => sent).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task One_more_round_takes_the_chips_and_stop_does_not()
     {
