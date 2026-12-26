@@ -72,7 +72,11 @@ public sealed record RateLimitLine(LimitState State, DateTimeOffset? ResetsAt) :
 
 /// <param name="Text">The <c>result</c> text. Read only to recognise "Not logged in"; never shown or logged.</param>
 /// <param name="StructuredOutput">The <c>structured_output</c> object's raw JSON, on a turn given <c>--json-schema</c> (V3b-1); never logged.</param>
-public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage, string? StructuredOutput = null) : StreamLine;
+public sealed record ResultLine(bool IsError, int? ApiErrorStatus, string? Text, TurnUsage Usage, string? StructuredOutput = null) : StreamLine
+{
+    /// <summary>The models <c>modelUsage</c> names, joined (feature 0046, AC-21); null when it names none.</summary>
+    public string? Models { get; init; }
+}
 
 /// <summary>A line the adapter has no use for: an unknown type, a status, a control response.</summary>
 public sealed record OtherLine : StreamLine;
@@ -460,7 +464,10 @@ public static class StreamLineParser
             input, output, cacheRead, cacheWrite,
             TimeSpan.FromMilliseconds(Number(root, "duration_ms") ?? 0), TimeSpan.FromMilliseconds(Number(root, "duration_api_ms") ?? 0));
         string? structured = root.TryGetProperty("structured_output", out JsonElement returned) && returned.ValueKind != JsonValueKind.Null ? returned.GetRawText() : null;
-        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured);
+        string models = root.TryGetProperty("modelUsage", out JsonElement used) && used.ValueKind == JsonValueKind.Object
+            ? string.Join(", ", used.EnumerateObject().Select(model => model.Name))
+            : string.Empty;
+        return new ResultLine(isError.GetBoolean(), (int?)Number(root, "api_error_status"), Text(root, "result"), counts, structured) { Models = models.Length > 0 ? models : null };
     }
 
     private static string? Text(JsonElement element, string name) =>

@@ -127,19 +127,26 @@ public sealed partial class ClaudeCodeProvider : IProvider
         Task.FromResult<IReadOnlyList<ModelInfo>>([new ModelInfo("sonnet", IsDefault: true), new ModelInfo("opus", IsDefault: false), new ModelInfo("haiku", IsDefault: false)]);
 
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
-    public string? SmallModelAlias => TitleModelAlias;
+    public string? SmallModelAlias => SmallestModelAlias;
 
-    /// <summary>The model a thread's title call runs on (feature 0029, ADR 0070): the smallest and fastest the CLI offers.</summary>
-    private const string TitleModelAlias = "haiku";
+    /// <summary>The model a thread's title call (feature 0029, ADR 0070) and the checker's (feature 0046) run on: the smallest and fastest the CLI offers.</summary>
+    private const string SmallestModelAlias = "haiku";
 
-    /// <summary>The most of a streamed title answer kept when the CLI sends no whole message: far past a title's length.</summary>
-    private const int MostTitleAnswerCharacters = 4096;
+    /// <summary>The most of a streamed title answer kept when the CLI sends no whole message, far past a title's length; and the longest answer of the checker's (feature 0046, AC-8).</summary>
+    private const int MostSmallAnswerCharacters = 4096;
 
     /// <summary>A title call's runtime started a tool, which it is not given.</summary>
     private const string TitleToolCalled = "title_tool_called";
 
     /// <summary>A title call's stream ended with neither a result nor a failure.</summary>
     private const string TitleNoEnd = "title_no_end";
+
+    /// <summary>What else ends a checker's call with no answer (feature 0046): the same two, a second message, one that is too long, and none.</summary>
+    private const string CheckToolCalled = "check_tool_called";
+    private const string CheckNoEnd = "check_no_end";
+    private const string CheckSecondMessage = "check_second_message";
+    private const string CheckAnswerTooLong = "check_answer_too_long";
+    private const string CheckNoMessage = "check_no_message";
 
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
@@ -188,29 +195,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        PrivateFiles.CreateDirectory(request.WorkingDirectory);
-        TurnRequest turn = new()
-        {
-            RunId = new RunId(Guid.NewGuid().ToString("N")),
-            Session = new NewSession(Guid.NewGuid()),
-            UserMessage = request.Message,
-            ModelAlias = TitleModelAlias,
-            WorkingDirectory = request.WorkingDirectory,
-            ProviderStateDirectory = request.ProviderStateDirectory,
-            Credential = request.Credential,
-            GrantedTools = [],
-            Runtime = request.Runtime,
-            RuntimeUntestedAllowed = request.RuntimeUntestedAllowed,
-            Timeouts = request.Timeouts,
-            Folder = FolderKind.Scratchpad,
-        };
         StringBuilder streamed = new();
         string? whole = null;
-        await foreach (ProviderEvent happened in RunTurnAsync(turn, host, new StopOutcome(), cancellationToken, persistSession: false).ConfigureAwait(false))
+        await foreach (ProviderEvent happened in SmallCallAsync(request, new SmallCall(SystemPrompt: null), host, cancellationToken).ConfigureAwait(false))
         {
             switch (happened)
             {
-                case TextDelta delta when streamed.Length < MostTitleAnswerCharacters:
+                case TextDelta delta when streamed.Length < MostSmallAnswerCharacters:
                     streamed.Append(delta.Text);
                     break;
                 case MessageCompleted completed:
@@ -228,6 +219,83 @@ public sealed partial class ClaudeCodeProvider : IProvider
         }
 
         return new TitleReply(null, TitleNoEnd);
+    }
+
+    /// <summary>
+    /// One question to the checker (feature 0046, AC-9; ADR 0086, point 4): the title call, with Saffron's instructions in place of the CLI's
+    /// system prompt. Stricter in what it takes, since a yes runs a command: exactly one whole message and nothing else. A tool call, a second
+    /// message or one that is too long ends the call, and the process with it, with a code.
+    /// </summary>
+    public async Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(host);
+        SmallCall call = new(request.Instructions);
+        TurnUsage? usage = null;
+        string? answer = null;
+        int messages = 0;
+        int streamed = 0;
+        await foreach (ProviderEvent happened in SmallCallAsync(request, call, host, cancellationToken).ConfigureAwait(false))
+        {
+            switch (happened)
+            {
+                case MessageStarted when ++messages > 1:
+                    return Failed(CheckSecondMessage);
+                case TextDelta delta when (streamed += delta.Text.Length) > MostSmallAnswerCharacters:
+                case MessageCompleted { Text.Length: > MostSmallAnswerCharacters }:
+                    return Failed(CheckAnswerTooLong);
+                case MessageCompleted completed:
+                    answer = completed.Text;
+                    break;
+                case ToolCallStarted:
+                    return Failed(CheckToolCalled);
+                case UsageReported reported:
+                    usage = reported.Usage;
+                    break;
+                case TurnFailed failed:
+                    return Failed(failed.Code) with { FailureKind = failed.Kind };
+                case TurnCompleted:
+                    return answer is null ? Failed(CheckNoMessage) : new CheckReply(answer) { Model = call.Models, Usage = usage };
+                default:
+                    break;
+            }
+        }
+
+        return Failed(CheckNoEnd);
+
+        CheckReply Failed(string code) => new(null, code) { Model = call.Models, Usage = usage };
+    }
+
+    /// <summary>What a call of the small model asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
+    private sealed record SmallCall(string? SystemPrompt)
+    {
+        /// <summary>The models the CLI says it used, once its result line came.</summary>
+        public string? Models { get; set; }
+    }
+
+    /// <summary>
+    /// The contract the title and checker calls share (feature 0029, AC-3): the text-only turn on the small model, in the empty folder Core named, with a
+    /// new session id and nothing kept.
+    /// </summary>
+    private IAsyncEnumerable<ProviderEvent> SmallCallAsync(SmallCallRequest request, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
+    {
+        PrivateFiles.CreateDirectory(request.WorkingDirectory);
+        TurnRequest turn = new()
+        {
+            RunId = new RunId(Guid.NewGuid().ToString("N")),
+            Session = new NewSession(Guid.NewGuid()),
+            UserMessage = request.Message,
+            ModelAlias = SmallestModelAlias,
+            WorkingDirectory = request.WorkingDirectory,
+            ProviderStateDirectory = request.ProviderStateDirectory,
+            Credential = request.Credential,
+            GrantedTools = [],
+            Runtime = request.Runtime,
+            RuntimeUntestedAllowed = request.RuntimeUntestedAllowed,
+            Timeouts = request.Timeouts,
+            Folder = FolderKind.Scratchpad,
+        };
+        return RunTurnAsync(turn, host, new StopOutcome(), cancellationToken, call);
     }
 
     /// <summary>
@@ -320,9 +388,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private string? FindExecutable() =>
         _options.FindExecutable(SpawnContract.ExecutableName, _options.PassThroughEnvironment.GetValueOrDefault(SpawnContract.PathVariable));
 
-    /// <param name="persistSession">False for a title call (feature 0029): the CLI keeps no session on disk.</param>
+    /// <param name="small">For a title call (feature 0029) or the checker's (feature 0046): the CLI keeps no session on disk. Null for a turn.</param>
     private async IAsyncEnumerable<ProviderEvent> RunTurnAsync(
-        TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken, bool persistSession = true)
+        TurnRequest request, ITurnHost host, StopOutcome stop, [EnumeratorCancellation] CancellationToken cancellationToken, SmallCall? small = null)
     {
         long spawnedAt = Stopwatch.GetTimestamp();
         string expectedSession = request.Session is ResumeSession resumed ? resumed.Handle : SpawnContract.SessionId((NewSession)request.Session);
@@ -377,7 +445,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             host.NoteRuntimeStubs(CliLeftovers.Stubs(leftovers, request.WorkingDirectory));
         }
 
-        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool, persistSession);
+        (IChildProcess? process, BridgeRun? bridge, TurnFailed? refused) = Launch(request, pin, found, host, tool, small);
         if (process is null)
         {
             TidyLeftovers(request, leftovers);
@@ -662,6 +730,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
                         break;
                     case ResultLine result:
                         resultSeen = true;
+                        if (small is not null)
+                        {
+                            small.Models = result.Models;
+                        }
+
                         yield return new UsageReported(result.Usage);
                         ProviderEvent end = ResultMapping.Map(result, cliError, limitResetsAt);
                         if (end is TurnCompleted && request.OutputSchema is not null && result.StructuredOutput is string returned)
@@ -837,7 +910,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Starts the pinned target, never a name found on PATH (R-020), re-checked immediately before the start
     /// (section 2.3). A changed or refused program ends the turn RuntimeNotTrusted with no process started.
     /// </summary>
-    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool, bool persistSession)
+    private (IChildProcess? Process, BridgeRun? Bridge, TurnFailed? Refused) Launch(TurnRequest request, RuntimePin pin, SecretFound credential, ITurnHost host, PermissionTool? tool, SmallCall? small)
     {
         static (IChildProcess?, BridgeRun?, TurnFailed?) Refuse(RunErrorKind kind, string code) => (null, null, new TurnFailed(kind, Retryable: false, RetryAfter: null, code));
 
@@ -902,7 +975,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
         try
         {
             return (_launcher.Start(SpawnContract.Turn(
-                pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."), persistSession)), run, null);
+                pin, request, _options.PassThroughEnvironment, credential.Value.Reveal(), launch, _options.DataDirectory ?? throw new InvalidOperationException("Checked at the turn's start."),
+                persistSession: small is null, small?.SystemPrompt)), run, null);
         }
         catch (Win32Exception failure) when (failure.NativeErrorCode is E2Big or ErrorFilenameExcedRange)
         {

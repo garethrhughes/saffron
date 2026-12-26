@@ -552,12 +552,20 @@ public interface IProvider
     /// its first-line title.
     /// </summary>
     Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
+
+    /// <summary>
+    /// Asks the provider's small model whether one command may run, for the user (feature 0046, AC-9; ADR 0086, point 4): a call held as
+    /// <see cref="TitleAsync"/>'s is, with <see cref="CheckRequest.Instructions"/> as the whole of its system prompt. It knows nothing of
+    /// an earlier one. A failure, a tool call, a second message and an answer that is too long are each a reply with a code, never an
+    /// exception; Core sets the time it may take by cancelling. Null: the provider has no such operation, and the user is asked.
+    /// </summary>
+    Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<CheckReply?>(null);
 }
 
-/// <summary>A title call (feature 0029, ADR 0070): Saffron's fixed instructions and the task, fenced, with what a turn needs to start.</summary>
-public sealed record TitleRequest
+/// <summary>A call of the small model that keeps nothing (features 0029 and 0046): one message, with what a turn needs to start.</summary>
+public abstract record SmallCallRequest
 {
-    /// <summary>The whole message: the instructions and the task, cut and fenced as data by Core. Never logged.</summary>
+    /// <summary>The whole message, with what others wrote cut and fenced as data by Core. Never logged.</summary>
     public required string Message { get; init; }
 
     /// <summary>A folder of Saffron's own for this call alone, not yet made: never a project's. Core removes it afterwards.</summary>
@@ -576,6 +584,37 @@ public sealed record TitleRequest
     public bool RuntimeUntestedAllowed { get; init; }
 
     public TurnTimeouts Timeouts { get; init; } = TurnTimeouts.Default;
+
+    /// <summary>Its name alone: a log must never hold the message.</summary>
+    public sealed override string ToString() => GetType().Name;
+}
+
+/// <summary>A title call (feature 0029, ADR 0070): the message is Saffron's fixed instructions and the task, fenced.</summary>
+public sealed record TitleRequest : SmallCallRequest;
+
+/// <summary>One question to the checker (feature 0046, AC-7): the message is Core's question.</summary>
+public sealed record CheckRequest : SmallCallRequest
+{
+    /// <summary>The call's system prompt: Saffron's own fixed words, and nothing of the user's or an agent's, since a process's arguments can be read by the user's other programs.</summary>
+    public required string Instructions { get; init; }
+}
+
+/// <summary>What the checker's call came back with (feature 0046): the one message, raw, which Core reads strictly; or a short machine code saying why there is none.</summary>
+/// <param name="Text">The answer as the model gave it; null when there is none.</param>
+/// <param name="FailureCode">Null when the call completed; otherwise a code. Never provider prose.</param>
+public sealed record CheckReply(string? Text, string? FailureCode = null)
+{
+    /// <summary>For a call the provider ended, the kind of its failure: <see cref="RunErrorKind.UsageLimit"/> for a used-up allowance.</summary>
+    public RunErrorKind? FailureKind { get; init; }
+
+    /// <summary>The model the runtime says it used, not the alias it was asked for; null when it didn't say.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>What the call used; null when it ended before the runtime said.</summary>
+    public TurnUsage? Usage { get; init; }
+
+    /// <summary>Its code alone: a log must never hold the answer.</summary>
+    public override string ToString() => $"{nameof(CheckReply)} {FailureCode ?? "answered"}";
 }
 
 /// <summary>What a title call came back with: the model's answer, raw, which Core cleans as data; or, with no answer, a short machine code saying why.</summary>

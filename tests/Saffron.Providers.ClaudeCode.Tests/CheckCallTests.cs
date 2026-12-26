@@ -1,0 +1,254 @@
+using System.Text.Json;
+using Saffron.Contracts.Threads;
+using Saffron.Core.Providers;
+using Saffron.Core.Secrets;
+using Saffron.Providers.ClaudeCode.Processes;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Providers.ClaudeCode.Tests;
+
+/// <summary>
+/// Feature 0046, AC-9, AC-10 and AC-21 (ADR 0086, point 4): the checker's call is the title call's contract with Saffron's instructions as
+/// the whole system prompt. It hands back one message, the model the CLI names, the tokens and the time; anything else is a code. Checked as
+/// data against a fake process, never a live call.
+/// </summary>
+public sealed class CheckCallTests : IDisposable
+{
+    private const string Instructions = "Decide.\nReply with JSON.";
+
+    private readonly AdapterFixture _fixture = new();
+
+    public void Dispose() => _fixture.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private string Folder => Path.Combine(_fixture.Root, "scratch", "check-key");
+
+    private string State => Path.Combine(_fixture.Root, "provider", "claude", "threads", "check-key");
+
+    private CheckRequest Request() => new()
+    {
+        Instructions = Instructions,
+        Message = "May this command run once?",
+        WorkingDirectory = Folder,
+        ProviderStateDirectory = State,
+        Credential = ClaudeCredentialScheme.Token,
+        Runtime = _fixture.Pin(),
+    };
+
+    private void AnswersWith(Func<string[], IEnumerable<string>>? change = null, string recording = "completed") =>
+        _fixture.Launcher.EnqueueFor(start =>
+        {
+            string session = SessionOf(start);
+            string[] lines = Recorded.Lines(recording, session, start.WorkingDirectory);
+            return [Recorded.Init(session, start.WorkingDirectory), .. change is null ? lines : change(lines)];
+        });
+
+    private static string SessionOf(ProcessStart start)
+    {
+        List<string> arguments = [.. start.Arguments];
+        return arguments[arguments.IndexOf("--session-id") + 1];
+    }
+
+    private Task<CheckReply?> CallAsync(CheckRequest? request = null, ITurnHost? host = null) =>
+        ((IProvider)_fixture.Provider).CheckAsync(request ?? Request(), host ?? _fixture.Host, Token);
+
+    [Fact]
+    public async Task The_arguments_are_the_title_calls_with_the_instructions_as_the_system_prompt()
+    {
+        AnswersWith();
+
+        await CallAsync();
+
+        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+        start.FileName.ShouldBe(AdapterFixture.Executable);
+        start.Arguments.ShouldBe(
+        [
+            "-p", "--verbose",
+            "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages",
+            "--setting-sources", "",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--tools", "",
+            "--permission-prompts", "none",
+            "--settings", SpawnContractTests.Policy,
+            "--system-prompt", Instructions,
+            "--no-session-persistence",
+            "--model", "haiku",
+            "--session-id", SessionOf(start),
+        ]);
+    }
+
+    [Fact]
+    public async Task There_is_no_bridge_no_tool_and_no_project()
+    {
+        AnswersWith();
+
+        await CallAsync();
+
+        ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+        foreach (string absent in (string[])["--mcp-config", "--permission-prompt-tool", "--resume", "--add-dir", "--append-system-prompt-file", "--json-schema"])
+        {
+            start.Arguments.ShouldNotContain(absent);
+        }
+
+        start.Environment.ShouldNotContainKey(SpawnContract.BridgeEndpointVariable);
+        start.Environment.ShouldNotContainKey(SpawnContract.BridgeCapabilityVariable);
+        start.Environment[SpawnContract.ConfigDirectoryVariable].ShouldBe(State);
+        start.Environment[SpawnContract.TokenVariable].ShouldBe(StubTurnHost.Token);
+        start.WorkingDirectory.ShouldBe(Folder);
+        Directory.EnumerateFileSystemEntries(Folder).ShouldBeEmpty();
+        _fixture.Hub.Runs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_is_asked_goes_in_the_message_and_never_in_an_argument()
+    {
+        AnswersWith();
+
+        await CallAsync();
+
+        _fixture.Launcher.Processes.ShouldHaveSingleItem().Input[0].ShouldBe(SpawnContract.UserLine(Request().Message));
+        _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments.ShouldNotContain(argument => argument.Contains(Request().Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_answer_comes_with_the_model_the_tokens_and_the_time()
+    {
+        AnswersWith();
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        reply.FailureCode.ShouldBeNull();
+        reply.FailureKind.ShouldBeNull();
+        reply.Text.ShouldNotBeNull().ShouldStartWith("1\n2\n3");
+        reply.Model.ShouldBe("claude-haiku-5-5");
+        reply.Usage.ShouldBe(new TurnUsage(2, 81, 649, 3029, TimeSpan.FromMilliseconds(1528), TimeSpan.FromMilliseconds(1214)));
+    }
+
+    [Theory]
+    [InlineData("{\"a-1\":{},\"b-2\":{}}", "a-1, b-2")]
+    [InlineData("{}", null)]
+    [InlineData("[]", null)]
+    [InlineData("null", null)]
+    public async Task The_model_is_every_one_the_CLI_names_or_none(string usage, string? model)
+    {
+        AnswersWith(lines => [.. lines[..^1], WithModelUsage(lines[^1], usage)]);
+
+        (await CallAsync()).ShouldNotBeNull().Model.ShouldBe(model);
+    }
+
+    [Fact]
+    public async Task A_tool_call_in_the_answer_is_a_failure()
+    {
+        AnswersWith(lines =>
+        [
+            .. lines[..^1],
+            """{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]},"parent_tool_use_id":null}""",
+            lines[^1],
+        ]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_tool_called"));
+        _fixture.Launcher.Processes.ShouldHaveSingleItem().HasExited.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_second_message_is_a_failure()
+    {
+        AnswersWith(lines => [.. lines[..^1], .. lines]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_second_message"));
+    }
+
+    [Fact]
+    public async Task An_answer_over_4096_characters_is_a_failure_and_is_not_read_to_its_end()
+    {
+        AnswersWith(lines => [.. lines[..4], Delta(new string('a', 4080)), Delta(new string('a', 100)), .. lines[^1..]]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_answer_too_long"));
+
+        static string Delta(string text) =>
+            """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"TEXT"}}}""".Replace("TEXT", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_no_message_there_is_no_answer()
+    {
+        AnswersWith(lines => lines[^1..]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_no_message"));
+    }
+
+    [Theory]
+    [InlineData("usage-limit-429", RunErrorKind.UsageLimit, "api_status_429")]
+    [InlineData("token-rejected-401", RunErrorKind.CredentialRejected, "api_status_401")]
+    [InlineData("unknown-model-404", RunErrorKind.ModelUnavailable, "api_status_404")]
+    public async Task A_failed_call_is_its_kind_and_code_with_no_answer(string recording, RunErrorKind kind, string code)
+    {
+        AnswersWith(recording: recording);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureKind, reply.FailureCode).ShouldBe((null, kind, code));
+    }
+
+    [Fact]
+    public async Task With_no_pinned_program_an_untested_one_or_no_credential_nothing_is_started()
+    {
+        (await CallAsync(Request() with { Runtime = null })).ShouldNotBeNull().FailureCode.ShouldBe("runtime_not_pinned");
+        (await CallAsync(Request() with { Runtime = _fixture.Pin(version: "9.9.9") })).ShouldNotBeNull().FailureCode.ShouldBe("runtime_untested");
+        (await CallAsync(host: new StubTurnHost(new SecretNotFound()))).ShouldNotBeNull().FailureCode.ShouldBe("credential_missing");
+        _fixture.Launcher.Starts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Cancelling_stops_the_call_and_its_process()
+    {
+        FakeChildProcess process = new() { AnswerToInterrupt = Recorded.Lines("interrupted") };
+        _fixture.Launcher.EnqueueProcess(process);
+        using CancellationTokenSource stop = new();
+        Task<CheckReply?> call = ((IProvider)_fixture.Provider).CheckAsync(Request(), _fixture.Host, stop.Token);
+        await process.FirstInput.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token);
+
+        await stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => call.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token));
+        process.HasExited.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task It_does_not_change_the_turn_contract_version()
+    {
+        AnswersWith();
+
+        await CallAsync();
+
+        _fixture.Provider.RuntimeContractVersion.ShouldBe(14);
+    }
+
+    /// <summary>The question holds the user's words and the reply a model's: neither may reach a log through its own text.</summary>
+    [Fact]
+    public async Task Neither_the_request_nor_the_reply_says_what_it_holds_in_text()
+    {
+        AnswersWith();
+
+        Request().ToString().ShouldNotContain("command");
+        (await CallAsync()).ShouldNotBeNull().ToString().ShouldNotContain("1\n2");
+    }
+
+    private static string WithModelUsage(string line, string usage)
+    {
+        using JsonDocument document = JsonDocument.Parse(line);
+        return line.Replace(document.RootElement.GetProperty("modelUsage").GetRawText(), usage, StringComparison.Ordinal)
+            .Replace("\"model_usage_since_last_result\":" + usage, "\"model_usage_since_last_result\":{}", StringComparison.Ordinal);
+    }
+}

@@ -347,10 +347,15 @@ public static class SpawnContract
     /// False for a call whose session is never resumed (feature 0029: a thread's title): <c>--no-session-persistence</c>, so the CLI
     /// writes no transcript. The turn contract (<see cref="Version"/>) is unchanged: a turn always keeps its session.
     /// </param>
+    /// <param name="systemPrompt">
+    /// Feature 0046 (the checker's call): Saffron's own words in place of the CLI's system prompt, which is written for an agent at work. In
+    /// the argument itself, so only fixed words of Saffron's; null, as for every turn and title call, keeps the CLI's. No turn uses it, so
+    /// the turn contract is unchanged.
+    /// </param>
     /// <param name="connections">The CLI's names for the connection tools offered (feature 0039): allowed in the policy and in no other argument, <c>--tools</c> being for the CLI's own. With one, the turn has the bridge whatever <paramref name="tools"/> is.</param>
     public static List<string> Arguments(
         string modelAlias, SessionRef session, IReadOnlyCollection<string> tools, BridgeLaunch? bridge = null, string? instructionsFile = null, string? skillsDirectory = null,
-        string? outputSchema = null, bool persistSession = true, IReadOnlyList<string>? connections = null)
+        string? outputSchema = null, bool persistSession = true, IReadOnlyList<string>? connections = null, string? systemPrompt = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(tools);
@@ -397,6 +402,11 @@ public static class SpawnContract
             arguments.AddRange(["--append-system-prompt-file", instructionsFile]);
         }
 
+        if (systemPrompt is not null)
+        {
+            arguments.AddRange(["--system-prompt", systemPrompt]);
+        }
+
         if (outputSchema is not null)
         {
             arguments.AddRange(["--json-schema", outputSchema]);
@@ -438,7 +448,9 @@ public static class SpawnContract
     /// </summary>
     /// <param name="dataDirectory">Saffron's data folder: a turn with no repository of its own is pinned to <see cref="NoRepository"/> in it. Required (the adapter refuses a turn without one).</param>
     /// <param name="persistSession">False for a call whose session is never resumed (feature 0029); see <see cref="Arguments"/>.</param>
-    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge, string dataDirectory, bool persistSession = true)
+    /// <param name="systemPrompt">For the checker's call (feature 0046); see <see cref="Arguments"/>.</param>
+    public static ProcessStart Turn(RuntimePin pin, TurnRequest request, IReadOnlyDictionary<string, string> passThrough, string token, BridgeLaunch? bridge, string dataDirectory, bool persistSession = true,
+        string? systemPrompt = null)
     {
         ArgumentNullException.ThrowIfNull(dataDirectory);
         ArgumentNullException.ThrowIfNull(pin);
@@ -449,7 +461,7 @@ public static class SpawnContract
             pin.ResolvedPath,
             Arguments(
                 request.ModelAlias, request.Session, request.GrantedTools, bridge, request.InstructionsFile, request.GrantedTools.Count > 0 ? request.SkillsDirectory : null, request.OutputSchema,
-                persistSession, connections),
+                persistSession, connections, systemPrompt),
             Environment(passThrough, request.ProviderStateDirectory, token, bridged ? bridge : null, request is { GitDirectory: string gitDirectory, GitWorkTree: string workTree } ? new GitPin(gitDirectory, workTree)
                 : NoRepository(dataDirectory, request.WorkingDirectory)),
             request.WorkingDirectory, OwnSession: bridged, KillOnParentExit: bridged);
