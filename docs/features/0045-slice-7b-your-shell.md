@@ -94,8 +94,14 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **"An agent is working in this folder"** is a fact on the shell's tab, from Core.
 - **From infosec's review of the view (2026-12-27):** a draw that fails never stops the next frame; a paste's question names its shell and can be answered only for it; the desktop's primary selection is written only when the user selects.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
+- **Run again, as built:** offered for commands recorded from this version on, as the folder a command ran in wasn't kept before (now kept with its result, relative to the thread's folder). After Ctrl+C at fish's prompt, or when a running program took the Return, it opens a new shell. Its folder question also covers a `.git` between the command's folder and the thread's.
+- **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
 
 ## Known limits
+
+- **`read -e` in bash (AC-15) can't be told from the prompt:** a command put there by Run again lands in that question, without a Return. So can one for a second program in the same process group, or after a program was killed before Saffron read that it turned the marks on.
+- A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
+- Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 
 - Bash's `!` can't be made safe by cleaning. A shell can leave its prompt between AC-15's test and the write: the text then lands in another program, without a Return.
 - What a program shows can look like Saffron or like a password question, as in any terminal.
