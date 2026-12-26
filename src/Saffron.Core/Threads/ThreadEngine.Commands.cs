@@ -226,8 +226,7 @@ internal sealed partial class ThreadEngine
             if (entry.RunningCommands.GetValueOrDefault(callId) == running && entry.OpenCalls.TryGetValue(callId, out OpenToolCall? open) && open.Run is CommandRun run)
             {
                 open = open with { Run = run with { State = CommandState.Running } };
-                entry.OpenCalls[callId] = open;
-                Post(entry, new ItemReplaced(open.Row(ToolCallStatus.Running, decision: entry.Decisions.GetValueOrDefault(callId), network: entry.Networked.Contains(callId))));
+                PostOpenRow(entry, open, open.Row(ToolCallStatus.Running, decision: entry.Decisions.GetValueOrDefault(callId), network: entry.Networked.Contains(callId)));
             }
         }
     }

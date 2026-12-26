@@ -112,8 +112,24 @@ public sealed class ReplyFallbackTests : IAsyncDisposable
     {
         _fixture.NewSplitter = () => new ThrowingSplitter(1);
         await _fixture.StartAsync();
-        _fixture.Provider.Enqueue(FakeTurn.Reply(Parts));
-        ThreadId thread = await _fixture.RunThreadAsync();
+
+        // Open before the reply comes: a view that opens after it reads the stored reply, and the log says so once more.
+        TurnGate opened = new();
+        FakeTurn turn = new FakeTurn().Session().Wait(opened).Emit(new MessageStarted());
+        foreach (string part in Parts)
+        {
+            turn.Emit(new TextDelta(part));
+        }
+
+        _fixture.Provider.Enqueue(turn.Emit(new MessageCompleted(Whole)).Emit(new TurnCompleted()));
+        ThreadId thread = await _fixture.StartThreadAsync();
+        await using (ThreadView first = _fixture.Observe(thread))
+        {
+            await first.WaitForAsync(seen => seen.Header is not null);
+            opened.Release();
+            await first.WaitForStateAsync(ThreadState.Done);
+        }
+
         await using (ThreadView view = _fixture.Observe(thread))
         {
             await view.WaitForAsync(seen => seen.Header is not null);

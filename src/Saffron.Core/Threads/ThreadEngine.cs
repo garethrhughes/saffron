@@ -397,7 +397,7 @@ internal sealed partial class ThreadEngine(
         List<ThreadItem> items = await ItemsAsync(entry.Id, page, beforeSeq - 1, cancellationToken).ConfigureAwait(false);
         lock (entry.Gate)
         {
-            ShowOpenRuns(items, OpenRuns(entry));
+            ShowOpenRows(items, OpenRows(entry));
         }
 
         return new ThreadPage(items, hasOlder);
@@ -702,18 +702,26 @@ internal sealed partial class ThreadEngine(
         }
     }
 
-    /// <summary>Where each open command has got to, by its call's seq: the record says only that it was asked for. Under the thread's lock.</summary>
-    private static Dictionary<long, CommandRun> OpenRuns(ThreadEntry entry) =>
-        entry.OpenCalls.Values.Where(call => call.Run is not null).ToDictionary(call => call.Seq, call => call.Run!);
+    /// <summary>Shows an open call's row, and keeps it for whoever opens the thread before the call ends. Under the thread's lock.</summary>
+    private static void PostOpenRow(ThreadEntry entry, OpenToolCall open, ToolCallItem row)
+    {
+        bool isNew = open.Shown is null;
+        entry.OpenCalls[open.CallId] = open with { Shown = row };
+        Post(entry, isNew ? new ItemsAppended([row]) : new ItemReplaced(row));
+    }
 
-    /// <summary>Puts <paramref name="open"/> on the rows with no result yet; one that ended since has it from the store.</summary>
-    private static void ShowOpenRuns(List<ThreadItem> items, Dictionary<long, CommandRun> open)
+    /// <summary>The row of each open call as its observers have it, by its seq. Under the thread's lock.</summary>
+    private static Dictionary<long, ToolCallItem> OpenRows(ThreadEntry entry) =>
+        entry.OpenCalls.Values.Where(call => call.Shown is not null).ToDictionary(call => call.Seq, call => call.Shown!);
+
+    /// <summary>Puts <paramref name="open"/> in place of the rows with no result yet; one that ended since has it from the store.</summary>
+    private static void ShowOpenRows(List<ThreadItem> items, Dictionary<long, ToolCallItem> open)
     {
         for (int index = 0; index < items.Count; index++)
         {
-            if (items[index] is ToolCallItem { Status: ToolCallStatus.Running or ToolCallStatus.WaitingForYou } call && open.TryGetValue(call.Seq, out CommandRun? run))
+            if (items[index] is ToolCallItem { Status: ToolCallStatus.Running } call && open.TryGetValue(call.Seq, out ToolCallItem? row))
             {
-                items[index] = call with { Run = run };
+                items[index] = row;
             }
         }
     }
@@ -2081,8 +2089,7 @@ internal sealed partial class ThreadEngine(
 
             StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
             OpenToolCall opened = new(call.CallId, stored.Seq, call.Name, kind, target, time.GetTimestamp(), Run: AskedRun(entry, kind, call.InputJson, target));
-            entry.OpenCalls[call.CallId] = opened;
-            Post(entry, new ItemsAppended([opened.Row(ToolCallStatus.Running)]));
+            PostOpenRow(entry, opened, opened.Row(ToolCallStatus.Running));
             written = Queue(new WriteCommand([new AppendEvent(stored)], Flush: true, entry.Id));
         }
 
@@ -2730,8 +2737,7 @@ internal sealed partial class ThreadEngine(
         ApprovalCard? approval;
         RoundsCard? rounds;
         GateCard? gate;
-        HashSet<long> waiting;
-        Dictionary<long, CommandRun> openRuns;
+        Dictionary<long, ToolCallItem> openRows;
         List<ToolOutputChanged> output;
         AgentMessageItem? live;
         long watermark;
@@ -2749,8 +2755,7 @@ internal sealed partial class ThreadEngine(
             approval = CardOf(entry);
             rounds = RoundsCardOf(entry);
             gate = entry.QuestionUnsaved ? null : entry.GateCard;
-            waiting = [.. entry.Pending.Select(pending => pending.CallSeq)];
-            openRuns = OpenRuns(entry);
+            openRows = OpenRows(entry);
             output = [.. entry.RunningCommands.Values.Select(running => running.Live).OfType<ToolOutputChanged>().OrderBy(changed => changed.Seq)];
             live = entry.Live?.Snapshot();
 
@@ -2785,15 +2790,7 @@ internal sealed partial class ThreadEngine(
                     items.Insert(at < 0 ? items.Count : at, live);
                 }
 
-                for (int index = 0; index < items.Count; index++)
-                {
-                    if (items[index] is ToolCallItem call && waiting.Contains(call.Seq))
-                    {
-                        items[index] = call with { Status = ToolCallStatus.WaitingForYou };
-                    }
-                }
-
-                ShowOpenRuns(items, openRuns);
+                ShowOpenRows(items, openRows);
                 yield return new ThreadDeltaBatch(
                 [
                     new ThreadReset(new ThreadSnapshot(header, items, items.Count > 0 ? items[0].Seq : 0, hasOlder, composer, failure, approval, changesNotRecorded, rounds, gate, pullRequest)),

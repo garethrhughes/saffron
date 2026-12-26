@@ -788,6 +788,25 @@ public sealed class ProjectCommandsTrustTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_view_opened_while_the_call_waits_for_the_user_shows_its_row_as_the_first_one_does()
+    {
+        await ArrangeAsync(Source.Detected, accepted: true);
+        TaskCompletionSource<CommandReply> reply = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _fixture.Provider.Enqueue(Ending(Running(FakeAsk.Command("c1", Line).Request, reply), ("c1", reply.Task)));
+        ThreadId thread = await StartAgentThreadAsync();
+        await using ThreadView first = _fixture.Observe(thread);
+        await first.WaitWhileAtWorkAsync(seen => seen.Approval is not null);
+
+        await using ThreadView second = _fixture.Observe(thread);
+        await second.WaitForAsync(seen => seen.Approval is not null);
+
+        ToolCallItem row = second.ToolCalls.Single();
+        (row.Status, row.CommandOrigin).ShouldBe((ToolCallStatus.WaitingForYou, ProjectCommandOrigin.Detected));
+        row.ShouldBe(first.ToolCalls.Single());
+        (await Threads.ReadOlderAsync(thread, long.MaxValue, 50, Token)).Items.OfType<ToolCallItem>().Single().ShouldBe(row);
+    }
+
+    [Fact]
     public async Task An_agents_call_of_a_listed_line_keeps_its_source_on_its_row_after_a_restart()
     {
         await ArrangeAsync(Source.Detected, accepted: true);
