@@ -378,6 +378,7 @@ public sealed class WaitingCardRevealTests : IDisposable
         }
 
         _shown.ShouldBeEmpty();
+        _harness.Ui.Run(() => _list.IsBringing).ShouldBeTrue();
         _scrolls = true;
         for (int frame = 0; frame < 6; frame++)
         {
@@ -404,6 +405,45 @@ public sealed class WaitingCardRevealTests : IDisposable
         }
 
         _shown.ShouldBeEmpty();
+    }
+
+    /// <summary>However it ends, what is in view counts again: a card could be allowed never more otherwise.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Once_it_has_given_up_or_was_cancelled_the_card_can_be_seen_again(bool cancelled)
+    {
+        Opened("approval", messages: 30, height: 500);
+        _harness.Ui.Run(() =>
+        {
+            _scrolls = false;
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.ScrollY - 300);
+            Bring();
+            return true;
+        });
+        for (int frame = 0; frame < (cancelled ? 3 : WaitingCardReveal.MostFrames); frame++)
+        {
+            _harness.Ui.Run(() => _list.IsBringing).ShouldBeTrue();
+            Frame();
+        }
+
+        if (cancelled)
+        {
+            _harness.Ui.Run(() => { _reveal.Cancel(); return true; });
+        }
+
+        _harness.Ui.Run(() => _list.IsBringing).ShouldBeFalse();
+        _shown.ShouldBeEmpty();
+        _harness.Ui.Run(() =>
+        {
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.Extent - _list.Height);
+            return true;
+        });
+        while (Frame())
+        {
+        }
+
+        _harness.Ui.Run(() => ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.IsWhole).ShouldBeTrue();
     }
 
     private void Bring() => _reveal.Bring(_harness.Keyboard, _needs.Add, card =>

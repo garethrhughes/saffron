@@ -622,6 +622,9 @@ public sealed class VirtualList : ScrollView
         }
     }
 
+    /// <summary>The list would be seen but for what lies over it. While it is hidden, itself or with what it is in, there is nothing to say of its rows.</summary>
+    internal bool IsShownUnderACover => IsCovered && Height > 0 && IsInAShownPlace();
+
     /// <summary>Saffron is bringing a row into view, over some frames and by ways round: what goes by until it is there is not what the user is shown.</summary>
     internal bool IsBringing
     {

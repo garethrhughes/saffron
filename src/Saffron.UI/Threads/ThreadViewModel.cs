@@ -950,7 +950,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             _openCommitWhenOffered = false;
             _wholeDiff = false;
-            if (_isShown && !(_approval is not null && PanelOverlays))
+            if (_isShown && !(HasRequestToSee && PanelOverlays))
             {
                 Open(ThreadPanelView.Changes, PanelFocusReturn.ChangesButton);
             }
@@ -990,14 +990,14 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     partial void OnPanelOverlaysChanged(bool value) => _ = CloseOverlayOverRequest();
 
     /// <summary>
-    /// The panel over the thread would hide the right of a waiting approval card while its Allow buttons stay live
-    /// (infosec review of the third round, M-1). While a request waits in the shown thread it closes, and the screen
+    /// The panel over the thread would hide the right of a waiting card that allows something, which is then never seen and so can't be allowed
+    /// (infosec review of the third round, M-1; feature 0044, M-4). While a request waits in the shown thread it closes, and the screen
     /// reader is told; opening it over the thread then closes it again with the same sentence. It never reopens by
     /// itself. The docked panel hides nothing and is left open.
     /// </summary>
     private bool CloseOverlayOverRequest()
     {
-        if (!_isShown || _approval is null || !PanelOverlays || !ChangesPanel.IsOpen)
+        if (!_isShown || !HasRequestToSee || !PanelOverlays || !ChangesPanel.IsOpen)
         {
             return false;
         }
@@ -1007,6 +1007,9 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Announced?.Invoke(RunSentences.PanelClosedForRequest(view));
         return true;
     }
+
+    /// <summary>A card waits that is to be seen before it allows: an approval, or the question about a project's commands. A sign-off is not: the changes are read for it.</summary>
+    private bool HasRequestToSee => _approval is not null || _question is { OutOfView: not null };
 
     /// <summary>The close button of the panel over the thread (DQ-91; Details). Focus goes back as DQ-114 says.</summary>
     [RelayCommand]
@@ -1956,6 +1959,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             Announced?.Invoke(RunSentences.WorkflowWaiting);
         }
+
+        _ = CloseOverlayOverRequest();
     }
 
     /// <summary>

@@ -430,12 +430,143 @@ public sealed class CardSeenWholeTests : IDisposable
         _harness.Ui.Run(() => { Arrange(); return true; });
         Settle();
         Presses("Allow once").ShouldAllBe(answered => !answered);
-        Line().ShouldBeNull();
+        ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.IsHeld.ShouldBeFalse();
 
         _harness.Ui.Run(() => { page.IsVisible = true; Arrange(); return true; });
         Press("Allow once").ShouldBeFalse();
         Settle();
         Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The view changes and is back before the moment is over: less of it stayed in view, but it is all there again, and will be.</summary>
+    [Theory]
+    [InlineData("height")]
+    [InlineData("width")]
+    public void A_card_whose_view_changes_there_and_back_is_seen_whole(string changed)
+    {
+        _height = changed == "height" ? 900 : High;
+        Opened(changed == "height" ? "short" : "exact");
+        Frame();
+        (double height, double width) = (_height, _width);
+        (_height, _width) = changed == "height" ? (100.0, width) : (height, 200.0);
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Frame();
+        (_height, _width) = (height, width);
+        _harness.Ui.Run(() => { Arrange(); return true; });
+        Settle();
+
+        Line().ShouldBeNull();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>What lies over the thread and stays: a button that allows doesn't look as if it did, and says why. Once it is gone the card is seen as any other.</summary>
+    [Theory]
+    [InlineData("short", "Allow once", "Deny", OutOfView)]
+    [InlineData("commands", "Accept", "Not now", "Part of this list is out of view.")]
+    public void A_card_under_something_that_stays_is_held_and_says_so(string card, string button, string refuses, string line)
+    {
+        _height = High;
+        _list.IsCovered = true;
+        Opened(card);
+        Settle();
+
+        _harness.Ui.Run(() => (Button(button).IsEnabled, Button(refuses).IsEnabled)).ShouldBe((false, true));
+        Line().ShouldBe(line);
+
+        _harness.Ui.Run(() => { _list.IsCovered = false; return true; });
+        Settle();
+        Line().ShouldBeNull();
+        Press(button).ShouldBeTrue();
+    }
+
+    /// <summary>A menu that is opened and closed at once changes nothing of the card.</summary>
+    [Fact]
+    public void A_card_covered_for_a_moment_never_says_that_a_part_is_out_of_view()
+    {
+        _height = High;
+        _list.IsCovered = true;
+        Opened("short");
+        bool said = false;
+        ((ApprovalCardRow)_thread.Rows.Rows[^1]).Sight.Changed += () => said = true;
+        for (int frame = 0; frame < 10; frame++)
+        {
+            Frame();
+        }
+
+        _harness.Ui.Run(() => { _list.IsCovered = false; return true; });
+        Settle();
+
+        said.ShouldBeFalse();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>"Show it" does what it says there too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Show_it_brings_the_part_into_view_also_under_something(bool partSeen)
+    {
+        Opened("exact");
+        Settle();
+        if (partSeen)
+        {
+            ScrollTo(CardTop());
+            Settle();
+        }
+
+        double end = _harness.Ui.Run(() => _list.Extent - _list.Height);
+        ScrollTo(end);
+        _harness.Ui.Run(() => { _list.IsCovered = true; Button("Show it").Activate(); return true; });
+        Lay();
+
+        double top = CardTop();
+        _harness.Ui.Run(() => _list.ScrollY).ShouldBeInRange(top + (partSeen ? 1 : -1), top + (partSeen ? Low : 1));
+    }
+
+    /// <summary>What isn't laid out yet is neither seen nor out of view.</summary>
+    [Fact]
+    public void A_card_not_laid_out_yet_says_nothing()
+    {
+        ApprovalCardRow row = _harness.Ui.Run(() =>
+        {
+            ApprovalCardRow made = new(Exact(50), (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time);
+            View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(made));
+            view.BindingContext = made;
+            ((IWatchesTheView)view).InView((0, High), scrolled: false, settling: false);
+            return made;
+        });
+        for (int frame = 0; frame < 40; frame++)
+        {
+            _harness.Keyboard.Paint();
+        }
+
+        (row.Sight.IsWhole, row.Sight.IsHeld).ShouldBe((false, false));
+    }
+
+    /// <summary>What the list was in once is no longer its place, and what it is in now has it laid out when it is shown again.</summary>
+    [Fact]
+    public void Only_what_the_list_is_in_now_has_it_laid_out_again()
+    {
+        _harness.Ui.Run(() =>
+        {
+            Grid before = new() { Children = { _list } };
+            Grid outer = new() { Children = { before } };
+            before.Children.Remove(_list);
+            ScrollView plain = new();
+            Grid now = new() { Children = { _list, plain } };
+            LaidOut.Attach(now);
+            int asked = LaidOut.MeasuresAsked(_list);
+
+            before.IsVisible = false;
+            outer.IsVisible = false;
+            LaidOut.MeasuresAsked(_list).ShouldBe(asked);
+
+            now.IsVisible = false;
+            (asked, int other) = (LaidOut.MeasuresAsked(_list), LaidOut.MeasuresAsked(plain));
+            now.IsVisible = true;
+            (LaidOut.MeasuresAsked(_list) - asked).ShouldBeGreaterThan(LaidOut.MeasuresAsked(plain) - other, "more than any view asks, which on GTK has no layout come");
+            return true;
+        });
     }
 
     [Fact]

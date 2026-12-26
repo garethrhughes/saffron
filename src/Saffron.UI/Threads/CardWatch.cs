@@ -35,6 +35,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     // What has stayed in view since it was painted, and what the view last came to rest at.
     private Sighting? _staying;
     private Sighting? _rested;
+    private bool _isUnderCover;
     private int _turn;
     private bool _placesAsked;
 
@@ -76,17 +77,17 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         Look();
     }
 
-    /// <summary>Where the list has to begin, from the row's top, to show the first part not seen yet.</summary>
-    public double? NextUnseen()
+    /// <summary>Where a list so high has to begin, from the row's top, to show the first part not seen yet, whether or not something lies over it.</summary>
+    public double? NextUnseen(double listHeight)
     {
-        if (_sight is not { } sight || Now() is not { } now)
+        if (_sight is not { } sight || asked.FirstOrDefault(part => part.IsVisible) is not { } first)
         {
             return null;
         }
 
         // From its beginning the whole card is shown, with its title.
         double unseen = sight.FirstUnseen;
-        return unseen <= 0 ? 0 : _view.Top - now.Top + unseen - CardSight.Edge(_view.Bottom - _view.Top);
+        return unseen <= 0 ? 0 : At(first).Y + unseen - CardSight.Edge(listHeight);
     }
 
     private bool IsShown => _view.Bottom > _view.Top;
@@ -170,9 +171,13 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
 
     private void Look()
     {
-        if (!_holds || _sight is not { IsWhole: false } || Now() is not { } now)
+        if (!_holds || _sight is not { IsWhole: false } sight)
         {
             Rest();
+        }
+        else if (Now() is not { } now)
+        {
+            LookUnderCover(sight);
         }
         else if (_staying is { } staying)
         {
@@ -188,12 +193,49 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     {
         _turn++;
         _staying = null;
+        _isUnderCover = false;
+    }
+
+    // Nothing is seen under a dialog, a menu or a panel: when that stays, the card says why it allows nothing, as with a part out of view.
+    private void LookUnderCover(CardSight sight)
+    {
+        bool isUnderCover = VirtualList.Around(row) is { IsShownUnderACover: true };
+        if (isUnderCover && _isUnderCover)
+        {
+            return;
+        }
+
+        Rest();
+        if (isUnderCover && !sight.IsHeld)
+        {
+            _isUnderCover = true;
+            int turn = _turn;
+            _frames?.AfterPaint(() => Covered(turn, _time.GetTimestamp()));
+        }
+    }
+
+    private void Covered(int turn, long since)
+    {
+        if (turn != _turn)
+        {
+            return;
+        }
+
+        if (_time.GetElapsedTime(since) < LongEnough)
+        {
+            _frames?.AfterPaint(() => Covered(turn, since));
+            return;
+        }
+
+        Rest();
+        _sight?.Hold();
     }
 
     private void Wait(Sighting now)
     {
+        Rest();
         _staying = now;
-        int turn = ++_turn;
+        int turn = _turn;
         _frames?.AfterPaint(() => Painted(turn, now, _time.GetTimestamp()));
     }
 
@@ -216,8 +258,9 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
         {
             Rest();
         }
-        else if (next != first)
+        else if (next != first || stayed != first)
         {
+            // It moved, also when it is back where it was: what stayed is less than what is there now.
             Wait(next);
         }
         else
