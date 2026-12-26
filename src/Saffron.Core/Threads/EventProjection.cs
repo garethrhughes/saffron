@@ -94,6 +94,9 @@ public static class EventProjection
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
+
+                        // Feature 0044: who ran it is its step's to say, and an input in a blob is read by the engine.
+                        Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null) : null,
                     };
                 case EventKinds.StepFinished:
                     return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
@@ -137,12 +140,16 @@ public static class EventProjection
 
         if (message.Origin != MessageOrigins.Retry)
         {
-            return new UserMessageItem(stored.Seq, message.Text);
+            return UserItem(stored.Seq, message.Said(), retriedAt: null);
         }
 
         string note = message.Note ?? (message.Text == ThreadEngine.RetryText ? string.Empty : message.Text);
-        return new UserMessageItem(stored.Seq, note, IsRetry: true, stored.At);
+        return UserItem(stored.Seq, UserWords.Read(note, message.Attachments), stored.At);
     }
+
+    /// <summary>What the user said, as the thread shows it; <paramref name="retriedAt"/> is a Retry's time.</summary>
+    internal static UserMessageItem UserItem(long seq, UserWords said, DateTimeOffset? retriedAt) =>
+        new(seq, said.Words, IsRetry: retriedAt is not null, retriedAt) { Attachments = said.Shown() };
 
     /// <summary>A commit's row (feature 0020, AC-7): its short id, the message's first line and the branch, as the event holds them.</summary>
     public static CommitItem CommitOf(long seq, CommitMadePayload payload, DateTimeOffset at)
@@ -551,6 +558,7 @@ public static class EventProjection
                 // Feature 0034, AC-9 (review round 2, suggestion 8): an agent's call of a listed line learns its source only when
                 // Saffron decides it, so its result says it.
                 CommandOrigin = call.CommandOrigin ?? Projects.ProjectCommandSets.OriginNamed(payload.Source),
+                Run = call.Run is CommandRun run ? CommandRuns.Ended(run, payload) : null,
                 FileCheck = payload.Check switch { LoadsName => FileCheckResult.Loads, DoesNotLoadName => FileCheckResult.DoesNotLoad, _ => FileCheckResult.None },
             };
         }
@@ -620,6 +628,12 @@ public static class EventProjection
                     if (message.Origin is string origin)
                     {
                         fields.Add(new EventLogField("origin", origin));
+                    }
+
+                    // Feature 0044, AC-18: how many, never a command or a line.
+                    if (message.Said().AttachmentCount is > 0 and int attachments)
+                    {
+                        fields.Add(Number("attachments", attachments));
                     }
 
                     break;

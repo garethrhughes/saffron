@@ -34,6 +34,7 @@ internal sealed partial class ThreadEngine
         string nextStep = Guid.CreateVersion7(time.GetUtcNow()).ToString("N");
         RunId runId = new(Guid.CreateVersion7(time.GetUtcNow()).ToString("N"));
         ValueTask written;
+        Dictionary<string, KeptCommand> openCommands = KeepOpenCommands(entry);
         using (entry.Enter())
         {
             List<WriteOp> ops = [];
@@ -42,7 +43,7 @@ internal sealed partial class ThreadEngine
                 ops.Add(CloseLive(entry, stepExecutionId, finalText: null, interrupted: false));
             }
 
-            CloseOpenCalls(entry, stepExecutionId, ops);
+            CloseOpenCalls(entry, stepExecutionId, ops, openCommands);
             StepFinishedPayload missed = WithStep(entry, new StepFinishedPayload(StepOutcomes.OutputInvalid, Problems: problems, SessionBegan: NeverBegan(turn))).WithDiff(turn.TakeGivenDiff());
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(missed, EventJson.Default.StepFinishedPayload), stepExecutionId)));
             entry.FinishedCalls = 0;

@@ -1,35 +1,65 @@
 using Saffron.Contracts.Threads;
+using Saffron.Core.Storage;
 
 namespace Saffron.Core.Threads;
 
-/// <summary>
-/// Terminal lines sent with a message (feature 0044, AC-14 and AC-16). Not built yet: only the contract is here, and a message with an attachment
-/// is refused loudly, never sent without it.
-/// </summary>
+/// <summary>Terminal lines sent with a message, a Retry or One more round (feature 0044, AC-14 and AC-16); <see cref="UserWords"/> says what the agent is given of them.</summary>
 internal sealed partial class ThreadEngine
 {
-    public Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken) =>
-        HasNone(attachments) ? SendAsync(thread, text, cancellationToken) : throw NotBuilt();
+    public Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ArgumentNullException.ThrowIfNull(text);
+        UserWords words = Taken(text, attachments);
+        return words.IsEmpty ? throw new ArgumentException("A message needs words or an attachment.", nameof(text)) : SendAsync(thread, words, cancellationToken);
+    }
 
     public Task<SendBlock> RetryAsync(ThreadId thread, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken) =>
-        HasNone(attachments) ? RetryAsync(thread, note, cancellationToken) : throw NotBuilt();
+        RetryAsync(thread, Taken(note, attachments), cancellationToken);
 
     public Task<SendBlock> AnswerRoundsAsync(
-        ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken) =>
-        HasNone(attachments) ? AnswerRoundsAsync(thread, requestSeq, answer, note, cancellationToken) : throw NotBuilt();
-
-    public Task<IReadOnlyList<string>?> ReadAttachmentAsync(ThreadId thread, long messageSeq, int index, CancellationToken cancellationToken)
+        ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
-        // No message has one until they can be sent.
-        lifecycle.EnsureReady();
-        return Task.FromResult<IReadOnlyList<string>?>(null);
+        UserWords words = Taken(note, attachments);
+        return words.AttachmentCount > 0 && answer != RoundsAnswer.OneMoreRound
+            ? throw new ArgumentException("Only one more round takes attachments.", nameof(attachments))
+            : AnswerRoundsAsync(thread, requestSeq, answer, words, cancellationToken);
     }
 
-    private static bool HasNone(IReadOnlyList<MessageAttachment> attachments)
+    public async Task<IReadOnlyList<string>?> ReadAttachmentAsync(ThreadId thread, long messageSeq, int index, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        if (catalog.Find(thread) is not ThreadEntry entry)
+        {
+            return null;
+        }
+
+        // A message is shown as it is sent, which is a moment before it is committed.
+        await store.FlushAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<StoredEvent> found = await store.ReadEventsAsync(entry.Id, messageSeq + 1, 1, [EventKinds.Message], cancellationToken).ConfigureAwait(false);
+        return found is [StoredEvent stored] && stored.Seq == messageSeq && ReadPayload(stored.PayloadJson, EventJson.Default.MessagePayload) is { Role: MessageRoles.User } message
+            ? message.Said().LinesOf(index)
+            : null;
+    }
+
+    private Task<SendBlock> SendAsync(ThreadId thread, UserWords words, CancellationToken cancellationToken)
+    {
+        ThreadEntry? entry = catalog.Find(thread);
+        return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => SendCoreAsync(entry, words, cancellationToken), cancellationToken);
+    }
+
+    private Task<SendBlock> RetryAsync(ThreadId thread, UserWords note, CancellationToken cancellationToken)
+    {
+        lifecycle.EnsureReady();
+        ThreadEntry? entry = catalog.Find(thread);
+        return entry is null ? Task.FromResult(SendBlock.None) : Task.Run(() => RetryCoreAsync(entry, note, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>What a message takes; more than its limits is refused and never cut (AC-14). The exception names no text.</summary>
+    private static UserWords Taken(string? words, IReadOnlyList<MessageAttachment> attachments)
     {
         ArgumentNullException.ThrowIfNull(attachments);
-        return attachments.Count == 0;
+        AttachmentRefusal refusal = MessageAttachments.Check(attachments);
+        return refusal == AttachmentRefusal.None ? new UserWords(words, attachments) : throw new ArgumentException($"A message can't take these attachments: {refusal}.", nameof(attachments));
     }
-
-    private static NotSupportedException NotBuilt() => new("The engine can't send attachments yet.");
 }

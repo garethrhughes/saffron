@@ -979,9 +979,9 @@ internal sealed partial class ThreadEngine
         };
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
-        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin);
+        OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target));
         entry.OpenCalls[request.CallId] = call;
-        Post(entry, new ItemsAppended([new ToolCallItem(stored.Seq, request.Tool, kind, request.Target, ToolCallStatus.Running, Tail: null) { CommandOrigin = origin }]));
+        Post(entry, new ItemsAppended([call.Row(ToolCallStatus.Running)]));
         ops.Add(new AppendEvent(stored));
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
         ToolCalled(logger, loggedTool, request.Effect, request.Verdict, request.InputJson.Length, blob is not null);
@@ -1020,7 +1020,7 @@ internal sealed partial class ThreadEngine
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            Post(entry, new ItemReplaced(new ToolCallItem(open.Seq, open.Tool, open.Kind, open.Target, status, tail, decision, network) { CommandOrigin = open.Origin }));
+            Post(entry, new ItemReplaced(open.Row(status, tail, decision, network)));
         }
     }
 
