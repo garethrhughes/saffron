@@ -42,6 +42,9 @@ public static partial class Fixtures
     public const string ShellPageSplit = "shell-page-split";
 
     /// <summary>The question before the command's text is put on the prompt.</summary>
+    /// <summary>With a program in it, for the window's close (check-logout.sh).</summary>
+    public const string ShellPageBusy = "shell-page-busy";
+
     public const string ShellPageRunAgain = "shell-page-run-again";
 
     /// <summary>For the page's drive: the thread that waits at its rounds card, whose shells write down what reaches them and answer what is typed after a slash.</summary>

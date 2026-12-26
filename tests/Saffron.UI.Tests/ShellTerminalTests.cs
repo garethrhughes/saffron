@@ -15,6 +15,8 @@ using Xunit;
 namespace Saffron.UI.Tests;
 
 /// <summary>Feature 0045, stream B: a shell in its view, with the platform and the engine stood in for. What GTK does with it is <c>scripts/fidelity/check-shell.sh</c>'s to show.</summary>
+// Which shell has the keys is one place for the whole program, which a dialog looks at as it opens.
+[Collection(nameof(KeyboardStopTests))]
 public sealed partial class ShellTerminalTests : IDisposable
 {
     private static readonly ShellSize Size = new(20, 5);

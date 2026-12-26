@@ -375,7 +375,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
                 ShellCloseResult result = await shells.CloseAsync(tab.Id, endPrograms: false, CancellationToken.None).ConfigureAwait(false);
                 if (result is ShellCloseAsks asks)
                 {
-                    if (await _services.Dialogs.ShowFromAnyThreadAsync(_services.Ui, ShellDialogs.Close(tab.Label, asks.Programs)).ConfigureAwait(false) != ShellDialogs.Yes)
+                    if (await QuestionAsync(ShellDialogs.Close(tab.Label, asks.Programs), _ => { }).ConfigureAwait(false) != ShellDialogs.Yes)
                     {
                         return;
                     }
@@ -425,7 +425,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
                 case RunAgainAsksText asks:
                     string name = await OnUiAsync(() => NameOf(asks.Shell)).ConfigureAwait(false);
-                    if (await QuestionAsync(ShellDialogs.RunAgain(name, asks)).ConfigureAwait(false) != ShellDialogs.Yes)
+                    if (await QuestionAsync(ShellDialogs.RunAgain(name, asks), LeftAt).ConfigureAwait(false) != ShellDialogs.Yes)
                     {
                         return;
                     }
@@ -543,21 +543,31 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     // Asked again whenever the engine asks again: an answer is for one question, and isn't kept.
     private async Task<ShellFolderAnswer?> AskFolderAsync(ShellFolderQuestion question)
     {
-        int button = await QuestionAsync(ShellDialogs.Folder(question)).ConfigureAwait(false);
+        int button = await QuestionAsync(ShellDialogs.Folder(question), LeftAt).ConfigureAwait(false);
         return ShellDialogs.FolderChoice(question, button) is { } choice ? new ShellFolderAnswer(question.Id, choice) : null;
     }
 
-    // The answer, once the closing has put the keys back: that place is noted in the same turn, before the user can go anywhere else.
-    private Task<int> QuestionAsync(DialogRequest request)
+    private void LeftAt(object? keys) => _keysWere = keys;
+
+    // From any thread. The user pressed for it, so when another is open it isn't dropped without a word.
+    private Task<int> QuestionAsync(DialogRequest request, Action<object?> closed)
     {
         TaskCompletionSource<int> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _services.Ui.Post(() => _ = RelayAsync());
         return answer.Task;
 
-        async Task RelayAsync() => answer.TrySetResult(await ShowQuestion(request, keys => _keysWere = keys).ConfigureAwait(false));
+        async Task RelayAsync()
+        {
+            if (_services.Dialogs.Current is not null)
+            {
+                Say(ShellSentences.OverQuestion);
+            }
+
+            answer.TrySetResult(await ShowQuestion(request, closed).ConfigureAwait(false));
+        }
     }
 
-    /// <param name="closed">Told where the keys are once it is closed.</param>
+    /// <param name="closed">Told where the keys are once it is closed and they were put back: in the same turn, before the user can go anywhere else.</param>
     private Task<int> ShowQuestion(DialogRequest request, Action<object?> closed)
     {
         // The window's dialog has heard of each change before this does: it was there first.

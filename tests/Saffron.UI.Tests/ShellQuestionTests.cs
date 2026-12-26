@@ -351,6 +351,79 @@ public sealed class ShellQuestionTests : IDisposable
         text.Rows.Select(row => row.Text).ShouldBe(["a", @"	b\u{202E}\u{200B}\u{001B}[31m\u{00AD}", new string('x', 999), "\U0001f600y"]);
     }
 
+    /// <summary>Each title says which shell it is about.</summary>
+    [Fact]
+    public void Each_question_names_its_shell()
+    {
+        string[] titles =
+        [
+            ShellDialogs.Paste("Shell 7", new ShellPasteAsks("p", "a\n"), droppedTyping: false).Title,
+            ShellDialogs.RunAgain("Shell 7", new RunAgainAsksText("t", "a\nb", RunAgainReasons.SeveralLines, default)).Title,
+            ShellDialogs.Close("Shell 7", new ShellPrograms(["vim"], 0)).Title,
+        ];
+
+        titles.ShouldBe([ShellSentences.PasteTitle("Shell 7"), ShellSentences.RunAgainTitle("Shell 7"), ShellSentences.CloseTitle("Shell 7")]);
+        titles.ShouldAllBe(title => title.Contains("Shell 7", StringComparison.Ordinal));
+    }
+
+    /// <summary>A question that comes between the first one's going and the turn in which what is told would be shown: that waits for it too.</summary>
+    [Fact]
+    public async Task What_is_told_waits_for_each_question_in_its_way()
+    {
+        _ = _harness.Ui.Run(() => Dialogs.ShowAsync(ShellDialogs.Close("Shell 1", new ShellPrograms(["vim"], 0))));
+        LaterTurns turns = new();
+        Task told = _harness.Ui.Run(() =>
+        {
+            SynchronizationContext? before = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(turns);
+            try
+            {
+                return Dialogs.TellAsync(ShellDialogs.StillRunning("one"));
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(before);
+            }
+        });
+
+        Ui(() => Dialogs.Choose(0));
+        DialogRequest second = ShellDialogs.Close("Shell 2", new ShellPrograms(["vim"], 0));
+        _ = _harness.Ui.Run(() => Dialogs.ShowAsync(second));
+        Ui(turns.Run);
+        Dialogs.Current.ShouldBe(second);
+
+        Ui(() => Dialogs.Choose(0));
+        Ui(turns.Run);
+        Dialogs.Current!.Title.ShouldBe(ShellSentences.StillRunningTitle);
+        Ui(() => Dialogs.Choose(0));
+        await told;
+    }
+
+    /// <summary>What is awaited goes on in a later turn, as on a platform's UI thread.</summary>
+    private sealed class LaterTurns : SynchronizationContext
+    {
+        private readonly Queue<Action> _turns = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _turns.Enqueue(() => d(state));
+
+        public void Run()
+        {
+            SynchronizationContext? before = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                while (_turns.TryDequeue(out Action? turn))
+                {
+                    turn();
+                }
+            }
+            finally
+            {
+                SetSynchronizationContext(before);
+            }
+        }
+    }
+
     [Fact]
     public async Task What_is_told_waits_for_the_question_that_shows_and_is_not_dropped()
     {

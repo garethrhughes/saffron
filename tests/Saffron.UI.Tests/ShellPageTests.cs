@@ -91,6 +91,7 @@ public sealed class ShellPageTests : IDisposable
         KeyboardStop.Reset();
         DialogHost.CaptureFocus = null;
         KeyboardFocus.HolderInPlatform = null;
+        KeyboardFocus.IsInPlatform = null;
         Ui(() =>
         {
             foreach (ShellTerminal terminal in Terminals())
@@ -264,12 +265,17 @@ public sealed class ShellPageTests : IDisposable
     [InlineData("run again", "a dialog", false)]
     [InlineData("run again", "a dialog", true)]
     [InlineData("run again", "nothing", false)]
+    [InlineData("run again", "the event log's filter", false)]
+    [InlineData("run again", "the event log's filter", true)]
+    [InlineData("run again", "the commit message", false)]
+    [InlineData("run again", "the commit message", true)]
     [InlineData("plus", "a card's button", false)]
     [InlineData("plus", "a card's button", true)]
     [InlineData("plus", "a dialog", false)]
     [InlineData("plus", "a dialog", true)]
     [InlineData("take over", "a card's button", false)]
     [InlineData("take over", "a dialog", true)]
+    [InlineData("take over", "the commit message", false)]
     public async Task A_shell_that_comes_late_is_shown_and_takes_the_keys_from_nothing(string press, string went, bool atTheLastMoment)
     {
         if (press == "run again")
@@ -277,6 +283,12 @@ public sealed class ShellPageTests : IDisposable
             await OpenAsync();
         }
 
+        object place = went switch
+        {
+            "the event log's filter" => ((VisualElement)_view.FindByName("EventsPanel")).FindByName("Filter"),
+            "the commit message" => ((VisualElement)_view.FindByName("CommitPanel")).FindByName("MessageEditor"),
+            _ => went,
+        };
         Ui(() => Give("the button pressed"));
         TaskCompletionSource comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Shells.StartTakes = comes.Task;
@@ -313,9 +325,9 @@ public sealed class ShellPageTests : IDisposable
 
         Terminals().ShouldHaveSingleItem();
         ShellTerminal.Typing.ShouldBeNull();
-        if (went == "a card's button")
+        if (went is not ("a dialog" or "nothing"))
         {
-            _keys.ShouldBe(went);
+            _keys.ShouldBe(place);
         }
 
         // Nor when the dialog goes.
@@ -331,7 +343,7 @@ public sealed class ShellPageTests : IDisposable
             }
             else
             {
-                Give(went);
+                Give(place);
             }
         });
     }
@@ -728,6 +740,111 @@ public sealed class ShellPageTests : IDisposable
 
         Typing.ShouldBe(tab.Id);
         Tabs.Left.ShouldBe(tab);
+    }
+
+    /// <summary>AC-10a, AC-13: Escape in a shell's menu puts the keys on its bar. The shell gets them from a choice in it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_menu_that_closes_without_a_choice_gives_the_shell_no_keys(bool chooses)
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        await TurnsUntil(() => Terminals().Single().Session?.Frame is not null);
+        Ui(() => Terminals().Single().MenuPressed());
+        Tabs.IsMenuOpen.ShouldBeTrue();
+        Ui(() => Give("the menu's first row"));
+
+        if (chooses)
+        {
+            Ui(() => Tabs.Menu.Single(item => item.Text == ShellSentences.SelectAll).Command.Execute(null));
+        }
+        else
+        {
+            Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        }
+
+        Turn();
+        Tabs.IsMenuOpen.ShouldBeFalse();
+        Typing.ShouldBe(chooses ? tab.Id : null);
+        if (!chooses)
+        {
+            _keys.ShouldBe(Pane("LeftPane").Bar);
+        }
+    }
+
+    /// <summary>AC-10a: a dialog Saffron opened by itself doesn't ask the platform for the keyboard while the user types in a shell; it does once they come for it.</summary>
+    [Fact]
+    public async Task A_dialog_nobody_asked_for_asks_for_no_focus()
+    {
+        await OpenAsync();
+        List<VisualElement> asked = [];
+        Ui(() => _ = _harness.Dialogs.ShowAsync(ShellDialogs.StillRunning("sudo is running still.")));
+        Ui(() => LaidOut.Attach((View)_page.Content, asked.Add));
+        Turn();
+        asked.ShouldBeEmpty();
+
+        Ui(_thread.Terminal.LeaveShell);
+        Turn();
+        asked.ShouldHaveSingleItem();
+    }
+
+    /// <summary>The bar's words are those of the shell in view, whatever becomes of the one that was there before.</summary>
+    [Fact]
+    public async Task The_bar_follows_the_shell_in_view_alone()
+    {
+        ShellTabItem first = await OpenAsync();
+        ShellTabItem second = await OpenAsync();
+        string before = Words();
+        before.ShouldContain(second.Label);
+
+        Shells.Change(first.Id, now => now with { AgentWorking = true });
+        await _harness.Ui.Until(() => first.Tab.AgentWorking);
+
+        Words().ShouldBe(before);
+
+        string Words() => _harness.Ui.Run(() => SemanticProperties.GetDescription(Pane("LeftPane").Bar)!);
+    }
+
+    /// <summary>"Send selection to thread" came under the pointer as the shell's lines were let go: the press that follows isn't for it.</summary>
+    [Fact]
+    public async Task Send_takes_no_press_as_it_comes()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Shells.Show(tab.Id, "one two");
+        Ui(terminal.Drawn);
+        await TurnsUntil(() => terminal.Session?.Frame is { } frame && frame.Rows[0].Runs.Length > 0);
+        CardPointerGuard guard = _thread.Terminal.SendGuard;
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        guard.AcceptsPointerPress().ShouldBeTrue();
+
+        Ui(terminal.Drawn);
+        Ui(terminal.SelectAll);
+        await TurnsUntil(() => terminal.HasSelection);
+
+        ((View)_drawer.FindByName("FootSelectionRow")).IsVisible.ShouldBeTrue();
+        guard.AcceptsPointerPress().ShouldBeFalse();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        guard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
+    /// <summary>Feature 0044: "Jump to end" goes as it is pressed; the keys it had go to the text it moved, and it takes none it hadn't.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Jump_to_end_leaves_the_keys_on_the_text(bool hadKeys)
+    {
+        ContentButton jump = (ContentButton)_drawer.FindByName("JumpButton");
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, _keys);
+        Ui(() => Give(hadKeys ? jump : Message));
+
+        Ui(jump.Activate);
+        Turn();
+
+        _keys.ShouldBe(hadKeys ? _drawer.FindByName("TextStop") : Message);
     }
 
     /// <summary>AC-20: the line is over the place that has the keys, and there is none without Split.</summary>

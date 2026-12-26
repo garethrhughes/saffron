@@ -257,8 +257,21 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         return new ShellOpened(id);
     }
 
+    /// <summary>The closes asked for without leave to end programs.</summary>
+    public IReadOnlyList<ShellId> Closes => Copy(_closes);
+
+    private readonly List<ShellId> _closes = [];
+
     public async Task<ShellCloseResult> CloseAsync(ShellId shell, bool endPrograms, CancellationToken cancellationToken)
     {
+        if (!endPrograms)
+        {
+            lock (_gate)
+            {
+                _closes.Add(shell);
+            }
+        }
+
         if (CloseTakes is { } takes)
         {
             await takes.ConfigureAwait(false);

@@ -105,6 +105,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
             WidthRequest = Metrics.Terminal.MoreWidth,
             HorizontalTextAlignment = TextAlignment.Center,
             VerticalTextAlignment = TextAlignment.Center,
+            HorizontalOptions = LayoutOptions.Start,
             VerticalOptions = LayoutOptions.Fill,
         };
         private readonly Border _more;
@@ -145,7 +146,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
             _mark.Text = goesOn ? MoreText : string.Empty;
         }
 
-        // On a fill, which no output has: a program can't draw it.
+        // On a fill, which no output has: a program can't draw it. The fill goes on to the edge, under the scroll bar: none of the line comes out behind the mark.
         private static Border More(Label mark)
         {
             mark.SetDynamicResource(StyleProperty, TextStyles.Caption);
@@ -153,7 +154,7 @@ public sealed class TerminalRowTemplate(Func<LineSelection?> selection) : IVirtu
             Border more = new()
             {
                 StrokeThickness = 0,
-                WidthRequest = Metrics.Terminal.MoreWidth,
+                WidthRequest = Metrics.Terminal.MoreWidth + Metrics.Terminal.MoreMargin,
                 HorizontalOptions = LayoutOptions.Start,
                 VerticalOptions = LayoutOptions.Fill,
                 InputTransparent = true,

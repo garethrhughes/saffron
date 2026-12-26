@@ -876,6 +876,21 @@ public sealed class TerminalViewModelTests : IDisposable
         thread.ShowsTerminal.ShouldBeTrue();
     }
 
+    /// <summary>Feature 0045, AC-17: the card is under Stages too.</summary>
+    [Fact]
+    public void Take_over_goes_back_to_the_conversation_from_stages()
+    {
+        ThreadViewModel thread = InStages();
+        thread.Apply(new ThreadDeltaBatch([new RoundsCardChanged(new RoundsCard(40, 3, "reviewer"))]));
+        thread.OpenStages(null);
+        thread.IsStagesOpen.ShouldBeTrue();
+
+        thread.Rows.Rows.OfType<RoundsCardRow>().Single().Buttons.Single(button => button.Label == ShellSentences.TakeOver).Command.Execute(null);
+
+        thread.IsStagesOpen.ShouldBeFalse();
+        thread.ShowsTerminal.ShouldBeTrue();
+    }
+
     [Fact]
     public void The_foot_names_the_place_and_the_branch()
     {

@@ -224,6 +224,26 @@ public sealed class TerminalViewTests : IDisposable
         words.ShouldBe(["›", string.Empty, "›"]);
     }
 
+    /// <summary>The code review's 7: the mark's fill goes on to the edge, so no part of the line comes out behind it.</summary>
+    [Fact]
+    public void Nothing_of_the_line_is_seen_behind_the_mark()
+    {
+        const double right = 300;
+        (double from, double to, bool isMarkClear) = Ui(() =>
+        {
+            (View view, TerminalRowTemplate rows) = RowOf(new OutputRow(0, new StyledLine(new string('x', 200), [])));
+            rows.ShowEdge(right);
+            LaidOut.Attach(view);
+            ((IView)view).Measure(2000, 100);
+            ((IView)view).Arrange(new Rect(0, 0, 2000, 21));
+            View more = All<View>(view).Single(part => DesignId.GetId(part) == TerminalRowTemplate.MoreId);
+            Label mark = All<Label>(more).Single();
+            return (more.Frame.X + more.TranslationX, more.Frame.Right + more.TranslationX, mark.Frame.Right <= Metrics.Terminal.MoreWidth);
+        });
+
+        (from, to, isMarkClear).ShouldBe((right - Metrics.Terminal.MoreWidth - Metrics.Terminal.MoreMargin, right, true));
+    }
+
     /// <summary>Infosec M-1: what is drawn wider than its characters goes on past the view too, and must say so.</summary>
     [Theory]
     [InlineData("\t", 60)]

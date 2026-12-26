@@ -55,6 +55,8 @@ public static class ShellSentences
 
     public const string PasteOverQuestion = "Another question is open. Answer it first, then paste again.";
 
+    public const string OverQuestion = "Another question is open. Answer it first, then try again.";
+
     public const string SelectionGone = "What you selected has changed. Select it again.";
 
     public static string SelectedIn(string shell) => $"Selected in {shell}";

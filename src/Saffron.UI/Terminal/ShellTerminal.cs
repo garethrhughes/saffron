@@ -276,13 +276,23 @@ public sealed class ShellTerminal : View
         base.OnParentChanged();
         if (Parent is null && _surface is not null)
         {
-            (_ui ?? new MauiUiDispatcher(Dispatcher)).Post(() =>
+            // A later turn: GTK4's backend runs a plain Dispatch from the UI thread at once, before whoever took it out could let go of it.
+            if (_ui is { } ui)
             {
-                if (Parent is null)
-                {
-                    _surface?.NotReleased();
-                }
-            });
+                ui.Post(Look);
+            }
+            else
+            {
+                Dispatcher.DispatchDelayed(TimeSpan.Zero, Look);
+            }
+        }
+
+        void Look()
+        {
+            if (Parent is null)
+            {
+                _surface?.NotReleased();
+            }
         }
     }
 #endif

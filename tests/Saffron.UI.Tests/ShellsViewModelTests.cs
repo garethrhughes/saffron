@@ -333,6 +333,63 @@ public sealed class ShellsViewModelTests : IDisposable
         await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count == left);
     }
 
+    /// <summary>The × works again after a Cancel, names the shell whose tab it is, and pressed twice asks once.</summary>
+    [Fact]
+    public async Task After_cancel_the_tab_can_be_closed_as_before()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        await OpenAsync(thread);
+        ShellTabItem tab = await OpenAsync(thread);
+        Shells.SetPrograms(tab.Id, "vim");
+        for (int time = 0; time < 2; time++)
+        {
+            Ui(() => thread.Terminal.Shells.Close(tab));
+            Ui(() => thread.Terminal.Shells.Close(tab));
+            (await QuestionAsync()).Title.ShouldBe(ShellSentences.CloseTitle("Shell 2"));
+            Answer("Cancel");
+            await DoneAsync(thread.Terminal.Shells);
+            await _harness.Ui.Until(() => !tab.IsClosing);
+        }
+
+        Shells.Closes.ShouldBe([tab.Id, tab.Id]);
+        thread.Terminal.Shells.HasNotice.ShouldBeFalse();
+    }
+
+    /// <summary>The code review's 6: what the user pressed for is not dropped without a word because another dialog is open.</summary>
+    [Theory]
+    [InlineData("close")]
+    [InlineData("text")]
+    [InlineData("folder")]
+    public async Task A_question_that_meets_another_says_so(string question)
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem tab = await OpenAsync(thread);
+        Shells.SetPrograms(tab.Id, "vim");
+        DialogRequest open = ShellDialogs.StillRunning("sudo");
+        _ = Ui(() => Dialogs.ShowAsync(open));
+        switch (question)
+        {
+            case "close":
+                Ui(() => shells.Close(tab));
+                break;
+            case "text":
+                Shells.NextRunAgain = new RunAgainAsksText("text-1", "a\nb", RunAgainReasons.SeveralLines, tab.Id);
+                Ui(() => shells.RunAgain(1));
+                break;
+            default:
+                Shells.NextOpen = new ShellFolderAsks(new ShellFolderQuestion("q1", ShellFolderFinding.Repository, "~/project", OffersHome: true));
+                Ui(shells.Open);
+                break;
+        }
+
+        await DoneAsync(shells);
+
+        shells.Notice.ShouldBe(ShellSentences.OverQuestion);
+        Dialogs.Current.ShouldBe(open);
+        (shells.Tabs.Count, Shells.RunAgains.Count(run => run.Text is not null), Shells.Opens.Count(shell => shell.Folder is not null)).ShouldBe((1, 0, 0));
+    }
+
     /// <summary>A shell's end can take ten seconds: the rest of the page goes on meanwhile, and the × asks for no second one.</summary>
     [Fact]
     public async Task A_close_that_takes_long_holds_nothing_else_up()
@@ -386,6 +443,65 @@ public sealed class ShellsViewModelTests : IDisposable
         Dialogs.Current.Body.Single().Text.ShouldBe(ShellSentences.StillRunning(new ShellPrograms(["sudo"], 0)));
     }
 
+    /// <summary>The page is gone: nothing that comes yet is shown on it, said on it, or gets keys through it.</summary>
+    [Fact]
+    public async Task Nothing_reaches_a_page_that_has_gone()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem tab = await OpenAsync(thread);
+        int pasted = 0;
+        Ui(() => shells.AskPaste(tab.Id, new ShellPasteAsks("p1", "ls\n"), droppedTyping: false, _ => pasted++));
+        _moves.Clear();
+        Ui(thread.Dispose);
+        _threads.Clear();
+
+        Answer(ShellSentences.Paste);
+        await DoneAsync(shells);
+        Ui(shells.Open);
+        await DoneAsync(shells);
+        Ui(() => shells.Select(tab));
+
+        (pasted, shells.HasNotice).ShouldBe((0, false));
+        _moves.ShouldBeEmpty();
+
+        // Its tabs are no longer followed, nor is Escape its menu's.
+        await Shells.OpenAsync(new ShellOpenRequest(Id, new ShellSize(80, 24)), CancellationToken.None);
+        Ui(() => shells.Tabs.Count).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task A_menu_goes_with_its_page()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        Ui(() => thread.Terminal.Shells.OpenMenu(null, null, () => { }));
+
+        Ui(thread.Dispose);
+        _threads.Clear();
+
+        thread.Terminal.Shells.IsMenuOpen.ShouldBeFalse();
+        _harness.Keyboard.Press(Escape).ShouldBeFalse();
+    }
+
+    /// <summary>A tab that moved under the pointer as another went: its × takes no press at once.</summary>
+    [Fact]
+    public async Task A_close_that_came_under_the_pointer_takes_no_press_at_once()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellsViewModel shells = thread.Terminal.Shells;
+        await OpenAsync(thread);
+        ShellTabItem second = await OpenAsync(thread);
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        shells.CloseGuard.AcceptsPointerPress().ShouldBeTrue();
+
+        Ui(() => shells.Close(second));
+        await _harness.Ui.Until(() => shells.Tabs.Count == 1);
+
+        shells.CloseGuard.AcceptsPointerPress().ShouldBeFalse();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        shells.CloseGuard.AcceptsPointerPress().ShouldBeTrue();
+    }
+
     /// <summary>Delete held on the strip closes one shell, not each that comes into its place.</summary>
     [Fact]
     public async Task A_held_delete_closes_one_shell()
@@ -402,7 +518,8 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => TerminalKeys.ForTabs(thread.Terminal, delete)).ShouldBeTrue();
 
         await DoneAsync(thread.Terminal.Shells);
-        thread.Terminal.Shells.Tabs.ShouldHaveSingleItem().Label.ShouldBe("Shell 1");
+        Shells.Closes.Count.ShouldBe(1);
+        thread.Terminal.Shells.Tabs.ShouldHaveSingleItem().IsClosing.ShouldBeFalse();
     }
 
     // ---- AC-10, AC-10a: the keys ----
@@ -525,6 +642,43 @@ public sealed class ShellsViewModelTests : IDisposable
 
         Shells.RunAgains.Count.ShouldBe(1);
         thread.Terminal.Shells.Notice.ShouldBe(ShellSentences.Lost);
+    }
+
+    [Fact]
+    public async Task Take_over_goes_to_no_shell_that_has_ended()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellTabItem first = await OpenAsync(thread);
+        ShellTabItem second = await OpenAsync(thread);
+        Shells.End(second.Id);
+        await _harness.Ui.Until(() => !second.Tab.IsRunning);
+
+        Ui(thread.Terminal.TakeOver);
+        thread.Terminal.Shells.Left.ShouldBe(first);
+
+        Shells.End(first.Id);
+        await _harness.Ui.Until(() => !first.Tab.IsRunning);
+        Ui(thread.Terminal.TakeOver);
+        await DoneAsync(thread.Terminal.Shells);
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count == 3);
+    }
+
+    /// <summary>The shell seen last has closed: the commands' neighbour in Split, and the key from the message, is one there is.</summary>
+    [Fact]
+    public async Task The_shell_seen_last_is_forgotten_with_its_tab()
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellTabItem first = await OpenAsync(thread);
+        ShellTabItem second = await OpenAsync(thread);
+        Ui(() => thread.Terminal.Select(thread.Terminal.Tabs[0]));
+        _memory.Shells.LastSeen.ShouldBe(second.Id);
+
+        Ui(() => thread.Terminal.Shells.Close(second));
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Tabs.Count == 1);
+
+        _memory.Shells.LastSeen.ShouldBeNull();
+        Ui(thread.Terminal.EnterShell);
+        thread.Terminal.Shells.Left.ShouldBe(first);
     }
 
     [Fact]
