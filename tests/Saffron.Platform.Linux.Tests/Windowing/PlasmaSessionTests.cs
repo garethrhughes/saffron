@@ -49,6 +49,18 @@ public sealed partial class PlasmaSessionTests
         wasAsked.ShouldBeFalse();
     }
 
+    /// <summary>The bus could start a session manager; looking doesn't.</summary>
+    [Fact]
+    public async Task Nothing_is_started_to_be_asked()
+    {
+        using PrivateBus bus = PrivateBus.Start();
+        File.WriteAllText(Path.Combine(bus.Services, "org.kde.ksmserver.service"), $"[D-BUS Service]\nName=org.kde.ksmserver\nExec=/usr/bin/touch {bus.Folder}/started\n");
+
+        (await On(bus.Address).IsEndingAsync()).ShouldBeFalse();
+
+        File.Exists(bus.Folder + "/started").ShouldBeFalse();
+    }
+
     [Fact]
     public async Task An_answer_that_does_not_come_or_fails_is_none()
     {
@@ -65,7 +77,7 @@ public sealed partial class PlasmaSessionTests
         never.Set();
     }
 
-    /// <summary>A message bus on a socket in a folder of its own, with nothing it could start.</summary>
+    /// <summary>A message bus on a socket in a folder of its own, which can start only what a test puts in <see cref="Services"/>.</summary>
     private sealed class PrivateBus : IDisposable
     {
         private readonly Process _process;
@@ -76,13 +88,17 @@ public sealed partial class PlasmaSessionTests
 
         public string Address => $"unix:path={Folder}/bus";
 
+        public string Services => Directory.CreateDirectory(Path.Combine(Folder, "services")).FullName;
+
         public static PrivateBus Start()
         {
             string folder = Directory.CreateTempSubdirectory("saffron-bus-").FullName;
+            Directory.CreateDirectory(Path.Combine(folder, "services"));
             File.WriteAllText(Path.Combine(folder, "bus.conf"), $"""
                 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
                 <busconfig>
                   <listen>unix:path={folder}/bus</listen>
+                  <servicedir>{folder}/services</servicedir>
                   <apparmor mode="disabled"/>
                   <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy>
                 </busconfig>
