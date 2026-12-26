@@ -218,6 +218,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly Commands.Registry.RegistrySettingsService _registries;
     private readonly RunSettingsService _runSettings;
+    private readonly WindowSizesService _windowSizes;
 
     /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
     private readonly Commands.Registry.RegistryRoutes? _registryRoutes;
@@ -270,6 +271,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             () => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot], time);
         _registries = new Commands.Registry.RegistrySettingsService(store, time);
         _runSettings = new RunSettingsService(store, time);
+        _windowSizes = new WindowSizesService(store, time);
         Definitions.IYamlReader yaml = options.Yaml ?? new NoYamlReader();
         _reviewRules = new Commits.ReviewRuleService(store, projectId => projects.Find(projectId)?.Path, yaml, projects.RegularFileOpener, time);
         Connections.AgentFolders agentFolders = new(() => [.. projects.All().Select(project => project.Path), options.Paths.WorktreeRoot, options.Paths.ScratchRoot]);
@@ -379,6 +381,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
     /// <summary>How many threads work at once, and the notifications switch (feature 0037, AC-8).</summary>
     public IRunSettings RunSettings => _runSettings;
+
+    /// <summary>The sizes the user gave the window's parts (feature 0044, AC-2).</summary>
+    public Contracts.Windowing.IWindowSizes WindowSizes => _windowSizes;
 
     /// <summary>Feature 0040: the Connections page's side.</summary>
     public Contracts.Connections.IConnectionSettings Connections => _connectionsPage.Settings;
