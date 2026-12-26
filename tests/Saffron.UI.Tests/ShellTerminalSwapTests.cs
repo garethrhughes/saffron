@@ -426,6 +426,71 @@ public sealed partial class ShellTerminalTests
         await _view.Session!.Watching.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
     }
 
+    /// <summary>N-2: the picture stands still, so nobody would see what they type into a shell that may run on.</summary>
+    [Theory]
+    [InlineData(ShellMouseReports.None)]
+    [InlineData(ShellMouseReports.Moves)]
+    public async Task A_shell_shown_as_ended_is_sent_nothing_more(ShellMouseReports mouse)
+    {
+        FailingScreens screens = new() { Mouse = mouse };
+        bool failed = false;
+        int left = 0;
+        _view.WatchFailed += _ => failed = true;
+        _view.LeaveRequested += () => left++;
+        await ShownWithAsync(screens);
+        _surface.Holds();
+        Do(() =>
+        {
+            _view.SetKeys(true);
+            _view.PressedAt(X(1), Y(1), ShellMouseButton.Left, 1, ShellModifiers.None);
+            _view.Pressed(PasteKey);
+            _view.Pressed(ShellKey.Of(ShellKeyName.Enter));
+        });
+        int read = _surface.Read.Count;
+
+        Do(_view.Drawn);
+        await _ui.Until(() => failed);
+
+        // What waited for the paste is dropped; what the program was in the middle of is ended.
+        _surface.Cancelled.ShouldBeTrue();
+        screens.Sent.Where(sent => sent.StartsWith("mouse", StringComparison.Ordinal)).ShouldBe(mouse == ShellMouseReports.None ? [] : ["mouse Press", "mouse Release"]);
+        screens.Sent[^1].ShouldBe("focus False");
+        screens.Sent.ShouldNotContain("key");
+        screens.Sent.Clear();
+
+        Do(() =>
+        {
+            _view.LetGoAt(X(4), Y(2), ShellMouseButton.Left, ShellModifiers.None);
+            _view.Pressed(ShellKey.Of("x"));
+            _view.Typed("\u00e9");
+            _view.Pressed(PasteKey);
+            _view.Paste();
+            _view.Dropped("ls");
+            _view.ConfirmPaste(_shell, "question");
+            _view.PressedAt(X(1), Y(1), ShellMouseButton.Left, 2, ShellModifiers.None);
+            _view.MovedTo(X(4), -30, ShellModifiers.None);
+            _view.LetGoAt(X(4), -30, ShellMouseButton.Left, ShellModifiers.None);
+            _view.PressedAt(X(1), Y(1), ShellMouseButton.Middle, 1, ShellModifiers.Shift);
+            _view.LetGoAt(X(1), Y(1), ShellMouseButton.Middle, ShellModifiers.Shift);
+            _view.Wheeled(3, X(1), Y(1), ShellModifiers.None);
+            _view.SelectAll();
+            _view.SetKeys(false);
+            _view.SetKeys(true);
+        });
+        screens.Sent.ShouldBeEmpty();
+        _surface.Read.Count.ShouldBe(read);
+        _time.ArmedTimers.ShouldBe(0);
+
+        Do(() => _view.Pressed(ShellKey.Of("`", ShellModifiers.Control)));
+        left.ShouldBe(1);
+
+        // Another shell is another matter.
+        Do(() => _view.Shell = Open());
+        await _ui.Until(() => _view.Session?.Frame is not null);
+        Do(() => _view.Pressed(ShellKey.Of("x")));
+        screens.Sent.ShouldBe(["focus True", "key"]);
+    }
+
     [Fact]
     public async Task An_error_in_what_is_spoken_is_logged_and_the_shell_goes_on()
     {
@@ -483,9 +548,11 @@ public sealed partial class ShellTerminalTests
     {
         public bool OnlySpeech { get; init; }
 
+        public ShellMouseReports Mouse { get; init; }
+
         public override async IAsyncEnumerable<ShellFrame> ObserveAsync(ShellId shell, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            yield return FakeUserShells.FrameOf(Size, "abc") with { Cursor = new ShellCursor(1, 0, 1, ShellCursorShape.Block, false) };
+            yield return FakeUserShells.FrameOf(Size, "abc") with { Cursor = new ShellCursor(1, 0, 1, ShellCursorShape.Block, false), Mouse = Mouse };
             if (OnlySpeech)
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);

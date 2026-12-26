@@ -325,16 +325,13 @@ public sealed class ShellPageTests : IDisposable
             Turn();
         }
 
-        object? keysWere = _keys;
         Ui(() => _harness.Dialogs.Choose(ShellDialogs.Yes));
         await _harness.Ui.Run(() => Tabs.Asked);
         Turn();
 
         Shells.Acts.OfType<FakeUserShells.TextPasted>().Where(act => act.Confirmed).Select(act => act.Shell).ShouldBe(isStillShown ? [tab.Id] : []);
-        if (!isStillShown)
-        {
-            _keys.ShouldBe(keysWere);
-        }
+        // The other shell has not got the keys for it either.
+        (_keys is ShellTerminal).ShouldBe(isStillShown);
     }
 
     [Fact]
@@ -368,7 +365,7 @@ public sealed class ShellPageTests : IDisposable
 
         // Shown again, it is watched anew.
         Shells.ShowFramesAgain(tab.Id);
-        Ui(() => Tabs.Look(Tabs.Tabs.Single(other => other != tab)));
+        Ui(() => Tabs.Look(Tabs.Tabs[0]));
         Turn();
         Ui(() => Tabs.Look(tab));
         Turn();
