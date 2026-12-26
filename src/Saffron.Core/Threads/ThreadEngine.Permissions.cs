@@ -980,12 +980,11 @@ internal sealed partial class ThreadEngine
         ToolKind kind = EventProjection.KindOf(payload);
         StoredEvent stored = NewEvent(entry, EventKinds.ToolCall, JsonSerializer.Serialize(payload, EventJson.Default.ToolCallPayload), stepExecutionId, blob?.Hash);
         OpenToolCall call = new(request.CallId, stored.Seq, request.Tool, kind, request.Target, time.GetTimestamp(), origin, AskedRun(entry, kind, request.InputJson, request.Target));
-        entry.OpenCalls[request.CallId] = call;
-        Post(entry, new ItemsAppended([call.Row(ToolCallStatus.Running)]));
+        PostOpenRow(entry, call, call.Row(ToolCallStatus.Running));
         ops.Add(new AppendEvent(stored));
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
         ToolCalled(logger, loggedTool, request.Effect, request.Verdict, request.InputJson.Length, blob is not null);
-        return call;
+        return entry.OpenCalls[request.CallId];
     }
 
     /// <summary>When no request waits any more, the thread goes back to working. Called under the thread's lock; returns the row when it changed.</summary>
@@ -1020,7 +1019,7 @@ internal sealed partial class ThreadEngine
     {
         if (entry.OpenCalls.Values.FirstOrDefault(call => call.Seq == callSeq) is OpenToolCall open)
         {
-            Post(entry, new ItemReplaced(open.Row(status, tail, decision, network)));
+            PostOpenRow(entry, open, open.Row(status, tail, decision, network));
         }
     }
 

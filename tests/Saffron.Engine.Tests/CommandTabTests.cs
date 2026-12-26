@@ -129,7 +129,15 @@ public sealed class CommandTabTests : IAsyncDisposable
     private static CommandRun RunOf(ThreadView view) => view.ToolCalls.ShouldHaveSingleItem().Run.ShouldNotBeNull();
 
     private static List<CommandState> StatesOf(ThreadView view) =>
-        [.. view.Batches.SelectMany(batch => batch.Deltas).OfType<ItemReplaced>().Select(replaced => (replaced.Item as ToolCallItem)?.Run?.State).OfType<CommandState>()];
+        [.. view.Batches.SelectMany(batch => batch.Deltas).SelectMany(RowsOf).OfType<ToolCallItem>().Select(row => row.Run?.State).OfType<CommandState>()];
+
+    /// <summary>The rows a change shows: a view that opened late has the first of them in its snapshot.</summary>
+    private static IEnumerable<ThreadItem> RowsOf(ThreadDelta delta) => delta switch
+    {
+        ThreadReset reset => reset.Snapshot.Items,
+        ItemReplaced replaced => [replaced.Item],
+        _ => [],
+    };
 
     [Fact]
     public async Task A_commands_row_says_the_whole_command_who_ran_it_and_how_it_went_live_and_from_the_record()
@@ -162,6 +170,32 @@ public sealed class CommandTabTests : IAsyncDisposable
         RunOf(again).ShouldBe(ended);
         (await Threads.ReadOlderAsync(thread, long.MaxValue, 50, Token)).Items.OfType<ToolCallItem>().Single().Run.ShouldBe(ended);
         EngineFixture.FilesContaining(_fixture.LogDirectory, new string('x', 50)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ApprovalAnswer.AllowOnce, ToolCallStatus.Running, ToolCallDecision.AllowedOnce)]
+    [InlineData(ApprovalAnswer.Deny, ToolCallStatus.Denied, ToolCallDecision.DeniedByYou)]
+    public async Task A_view_opened_after_the_answer_shows_an_open_calls_row_as_the_first_one_does(ApprovalAnswer answer, ToolCallStatus status, ToolCallDecision decision)
+    {
+        // Neither has its result yet: the allowed command waits, and the runtime has not said that the other was denied.
+        TurnGate answered = new();
+        PermissionRequest request = FakeAsk.Command("c1", $"cat '{Hold()}'").Request;
+        (ThreadId thread, ThreadView first) = await StartAsync(new FakeTurn().Session()
+            .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+            .Host(async (host, cancellationToken) => await host.RunCommandAsync(request, timeout: null, cancellationToken)).Wait(answered));
+        await using (first)
+        {
+            await AnswerAsync(thread, first, answer);
+            await first.WaitForAsync(seen => seen.ToolCalls[0].Status == status && (status == ToolCallStatus.Denied || seen.ToolCalls[0].Run!.State == CommandState.Running));
+
+            await using ThreadView second = _fixture.Observe(thread);
+            await second.WaitForAsync(seen => seen.Header is not null);
+
+            ToolCallItem row = second.ToolCalls.ShouldHaveSingleItem();
+            (row.Status, row.Decision).ShouldBe((status, decision));
+            row.ShouldBe(first.ToolCalls.Single());
+            (await Threads.ReadOlderAsync(thread, long.MaxValue, 50, Token)).Items.OfType<ToolCallItem>().Single().ShouldBe(row);
+        }
     }
 
     /// <summary>Feature 0045, AC-15 and AC-15a: what of a call "Run again" is offered on, and what it gets.</summary>

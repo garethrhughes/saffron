@@ -102,6 +102,9 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
 /// <param name="Run">Feature 0044: for a command, what its tab needs; null otherwise.</param>
 internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null, CommandRun? Run = null)
 {
+    /// <summary>The row the thread's observers were last given for it: the record says only that it was asked for, so whoever opens the thread now gets this one.</summary>
+    public ToolCallItem? Shown { get; init; }
+
     /// <summary>The call's row with <paramref name="status"/>.</summary>
     public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
         new(Seq, Tool, Kind, Target, status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run };
