@@ -503,6 +503,33 @@
       "x": 1560,
       "y": 1020,
       "expand": "fill"
+    },
+    "LoopsAndStages.dc.html": {
+      "h": 1870,
+      "page": "answers10",
+      "title": "Loops, stages and workflows",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "ManyThreads.dc.html": {
+      "h": 1750,
+      "page": "answers11",
+      "title": "Many threads: rows, the queue and notifications",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "ReplyMarkdown.dc.html": {
+      "h": 1580,
+      "page": "answers12",
+      "title": "Replies as Markdown, links and selected text",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -571,7 +598,13 @@
     "answers8-heading",
     "a8-0",
     "answers9-heading",
-    "a9-0"
+    "a9-0",
+    "answers10-heading",
+    "a10-0",
+    "answers11-heading",
+    "a11-0",
+    "answers12-heading",
+    "a12-0"
   ],
   "notes": {
     "a-0": {
@@ -1037,6 +1070,57 @@
       "w": 440,
       "x": 3120,
       "y": 0
+    },
+    "answers10-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers10",
+      "text": "Loops, stages and workflows: DQ-207 to DQ-287",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a10-0": {
+      "fill": "blue",
+      "page": "answers10",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-loops-answers.md by question number. An answer sheet.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
+    },
+    "answers11-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers11",
+      "text": "Many threads: DQ-260 to DQ-269",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a11-0": {
+      "fill": "blue",
+      "page": "answers11",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-threads-answers.md by question number. An answer sheet. WsAll and SettingsGeneral, on their own pages, are corrected.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
+    },
+    "answers12-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers12",
+      "text": "Markdown replies: DQ-343, DQ-344, DQ-360 to DQ-371",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a12-0": {
+      "fill": "blue",
+      "page": "answers12",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-markdown-answers.md by question number. An answer sheet.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
     }
   },
   "order": [
@@ -1098,7 +1182,10 @@
     "SettingsProjectCommands.dc.html",
     "SettingsSandbox.dc.html",
     "CommandRows.dc.html",
-    "CommandCards.dc.html"
+    "CommandCards.dc.html",
+    "LoopsAndStages.dc.html",
+    "ManyThreads.dc.html",
+    "ReplyMarkdown.dc.html"
   ],
   "pages": [
     {
@@ -1152,6 +1239,18 @@
     {
       "id": "answers9",
       "name": "Answers 2026-12-27: commands"
+    },
+    {
+      "id": "answers10",
+      "name": "Answers 2026-12-27: loops and stages"
+    },
+    {
+      "id": "answers11",
+      "name": "Answers 2026-12-27: many threads"
+    },
+    {
+      "id": "answers12",
+      "name": "Answers 2026-12-27: Markdown replies"
     }
   ],
   "title": "Saffron: agent workbench"

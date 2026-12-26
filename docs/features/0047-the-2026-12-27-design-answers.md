@@ -11,6 +11,9 @@
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
+| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
+| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
 
 ## For every round
 
@@ -57,6 +60,23 @@
 - **D-5.** On the network card no button is filled, and Run without network comes first. The 250 ms rule for what has to be read holds, for each point of the list too.
 - **D-6.** A path in a refusal is shown to the user only, never sent to the agent or logged.
 - **D-7.** Round B's review rule editor is the one the opened project shows (DQ-200). If round B put it in the project's card, it moves into this frame's place.
+
+## Round E: loops, stages and workflows
+
+- **E-1.** The seven changes of the delta.
+- **E-2.** Whether a workflow can start (DQ-284) is worked out by the one rule the start uses; the start keeps its own check.
+- **E-3.** What a blocked agent said is drawn as data in its box, never as a sentence of Saffron's.
+
+## Round F: many threads
+
+- **F-1.** First the files in [`docs/design/queued/round-f`](../design/queued/README.md) go to their place; then the five changes of the delta.
+- **F-2.** A thread the user stopped is listed under Done and leaves the "needs you" count (DQ-261). Only where it is listed changes: its stored state, its events and what can be done with it stay (ADR 0011). One that failed, one Saffron stopped and one the user paused stay in Needs you.
+- **F-3.** Draft a message is the user's press. A notification alone still asks for no draft (DQ-268).
+
+## Round G: replies as Markdown
+
+- **G-1.** The six changes of the delta.
+- **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
 
 ## Privacy screening
 

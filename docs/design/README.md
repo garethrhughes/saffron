@@ -2,6 +2,16 @@
 
 Saffron is a desktop app for running coding agents and multi-step workflows against project folders. These files are the design, exported from the design canvas. First export 2026-11-25; updated 2026-11-30, 2026-12-01, twice on 2026-12-07, 2026-12-08, 2026-12-14 and 2026-12-27. Read this file first, then open the frame you are building.
 
+## Answered on 2026-12-27: loops, many threads and Markdown replies
+
+The last three rounds of that day. New answer sheets: `LoopsAndStages`, `ManyThreads` and `ReplyMarkdown`.
+
+- DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284 and DQ-287: `DELTA-2026-12-27-loops-answers.md`.
+- DQ-260 to DQ-269: `DELTA-2026-12-27-threads-answers.md`. `WsAll` (the footer's link) and `SettingsGeneral` (the Notifications group) are corrected; they wait in `queued/round-f/`.
+- DQ-343, DQ-344 and DQ-360 to DQ-371: `DELTA-2026-12-27-markdown-answers.md`.
+
+No question open on 2026-12-27 is left.
+
 ## Answered on 2026-12-27: commands, the sandbox and the network
 
 DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282 and DQ-286 are answered in `DELTA-2026-12-27-commands-answers.md`. New frames: `SettingsProjectCommands` and `SettingsSandbox` (screens) and the answer sheets `CommandRows` and `CommandCards`. No existing frame changed. Settings gains a page, Sandbox, last in its list; the older Settings frames don't draw it.
@@ -16,7 +26,7 @@ DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to 
 
 ## Answered on 2026-12-27: connections
 
-DQ-289 to DQ-342, DQ-345 to DQ-353 and DQ-372 to DQ-390 are answered in `DELTA-2026-12-27-connections-answers.md`. New frames: `ConnectionsServers` (a screen) and the answer sheets `ConnectionsAdd`, `ConnectionsTrust` and `ConnectionsUse`. The other questions open on that date follow in later rounds.
+DQ-289 to DQ-342, DQ-345 to DQ-353 and DQ-372 to DQ-390 are answered in `DELTA-2026-12-27-connections-answers.md`. New frames: `ConnectionsServers` (a screen) and the answer sheets `ConnectionsAdd`, `ConnectionsTrust` and `ConnectionsUse`. The other questions open on that date followed in later rounds the same day.
 
 ## Answered on 2026-12-14
 
@@ -63,7 +73,7 @@ Superseded by the above: the "Terminal" build notes that name node-pty and xterm
 
 The frames do not render on their own: they load a `support.js` runtime that is not included here. Treat them as source to read, not pages to open.
 
-Fifty-two frames are exported: the eighteen screens and the thirty-four answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
+Fifty-five frames are exported: the eighteen screens and the thirty-seven answer frames. They match the reference renders. `canvas.json` also lists six `TopBar*` option frames and the `Icon` options frame; they are not exported here.
 
 ## Decisions already made
 
