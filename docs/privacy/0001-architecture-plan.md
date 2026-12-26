@@ -98,8 +98,9 @@ numbers are those of `slice-2a-tools` after the review fixes.
   must receive the conversation to run the agent.
 - **What less would do:** logs carry ids, sizes and durations and no content. Terminal scrollback
   is memory-only. **Slice 7b:** what the user types and sees in their own shell stays in memory until its tab closes; it can
-  show passwords and other people's details. Nothing of it reaches an agent or the provider but the lines the user attaches
-  and sends; Saffron reminds them to check, and doesn't look for secrets. What they copy is on the system clipboard. Accepted
+  show passwords and other people's details. Saffron gives nothing of it to an agent or the provider but the lines the user attaches
+  and sends; a connection's local server, which runs as the user, could read it (R-099); Saffron reminds them to check, and doesn't look for secrets. What they copy is on the system clipboard. So that a command can be run again
+  in its own folder, its result now keeps that folder, relative to the thread's; it goes with the thread. Accepted
   with R-099 (Gareth Hughes, 2026-12-26: "yes to all"). Email content is kept only inside the thread that handled it. Text deltas are
   not stored as rows, only the finished message. Saffron itself has no telemetry and no crash
   reporting. The CLI it drives has both; they are switched off in the spawn contract (see
@@ -162,6 +163,10 @@ yet; the wording above is a condition on slice 1.
   `A_delete_cut_short_by_a_kill_is_finished_at_the_next_start`,
   `The_start_up_sweep_removes_folders_with_no_thread_and_leaves_a_live_threads_alone`). Between
   the failure and that next start the transcript is still on disk, with no thread shown for it.
+  That record also holds the worktree's paths and its branch, whose name is made from the first
+  message. It goes when the folders are gone, and the log is truncated then too (feature 0044); if a
+  folder can't be removed, it stays until a start that succeeds. A message sent as a new task leaves
+  the drafts in the transaction that writes its thread.
   Disconnecting the provider deletes the keychain item (AC-19).
   **What "deleted" does and does not mean on disk.** Deleted rows are overwritten with zeros in
   the database file (`secure_delete`) and the write-ahead log is truncated after each thread

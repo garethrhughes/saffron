@@ -63,7 +63,7 @@ internal sealed partial class ThreadEngine
 
             if (await RemoveFilesAsync(threadId, record).ConfigureAwait(false))
             {
-                await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+                await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
                 unfinished++;
             }
             else
@@ -368,7 +368,8 @@ internal sealed partial class ThreadEngine
         // 4, 5 and 6. The working directory, and what the provider's runtime wrote in its state folder and outside it.
         if (await RemoveFilesAsync(entry.Id, pending).ConfigureAwait(false))
         {
-            await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true), CancellationToken.None).ConfigureAwait(false);
+            // The record names the branch, and so words of the first message: it goes as the thread's rows did.
+            await store.WriteAsync(new WriteCommand([new SetSetting(pendingKey, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
             ThreadDeleted(logger, entry.Id);
         }
     }

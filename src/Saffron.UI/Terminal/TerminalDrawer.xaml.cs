@@ -204,7 +204,14 @@ public sealed partial class TerminalDrawer : ContentView
     {
         bool byKey = _waitingByKey;
         _waitingByKey = false;
+
+        // The button goes with the maximised drawer, and the platform would put its focus on whatever comes next, where Return may do anything.
+        bool had = ReferenceEquals(ContentButton.KeyboardFocused, WaitingButton);
         _terminal?.ShowWaiting(byKey);
+        if (had && !byKey)
+        {
+            FocusAside();
+        }
     }
 
     // Maximised, the drawer begins at the header's own line and can't be resized.

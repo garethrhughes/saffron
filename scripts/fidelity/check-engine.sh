@@ -149,6 +149,7 @@ if has release; then
     expect "release: --fidelity-fixture Main is refused" 2 "$(refused Main)"
     expect "release: and it says why" 1 "$(grep -c 'There is no fixture called engine in this build' "$OUT/release-fixture-engine.log")"
     expect "release: the assembly has no scripted provider" 0 "$(grep -c -a 'ScriptedProvider' "$RELEASE/Saffron.dll")"
+    expect "release: the assembly has no scripted turns" 0 "$(grep -c -a 'BridgeScriptProvider' "$RELEASE/Saffron.dll")"
     expect "release: the assembly has no in-memory secret store" 0 "$(grep -c -a 'InMemorySecretStore' "$RELEASE/Saffron.dll")"
     expect "release: the assembly has no fake services" 0 "$(grep -c -a 'FakeThreadService' "$RELEASE/Saffron.dll")"
     launch release real-first "" PRIVATE_HOME=1 KEYRING=1 NO_HOOKS=1 SAFFRON_APP="$RELEASE/Saffron"

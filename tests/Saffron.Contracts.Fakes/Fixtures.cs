@@ -153,7 +153,7 @@ public static partial class Fixtures
         ThreadPaused,
         SettingsGeneral,
         Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
-        Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalLive,
+        Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalWaitingTall, TerminalLive,
         Shell, ShellLooks, ShellLive, ShellBenchPlain, ShellBenchColoured, ShellBenchPlainTall, ShellBenchColouredTall, ShellLeaks,
         ConnectionsQuestion, ConnectionsQuestionUnclear, ConnectionsQuestionChanged, ConnectionsProject, ConnectionsLine, ConnectionsSetting, ConnectionsMissing, ConnectionsPlain,
     ];
@@ -211,6 +211,7 @@ public static partial class Fixtures
             TerminalWaiting => WithTerminalWaiting(time),
             Shell or ShellLooks or ShellLive or ShellBenchPlain or ShellBenchColoured or ShellBenchPlainTall or ShellBenchColouredTall or ShellLeaks => WithTerminal(time),
             TerminalWaitingLong => WithTerminalWaiting(time, TerminalLongRows),
+            TerminalWaitingTall => WithTerminalWaiting(time, TerminalLongRows, TerminalTallCommand),
             MessageBoxNewThread => NewThread(time),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),

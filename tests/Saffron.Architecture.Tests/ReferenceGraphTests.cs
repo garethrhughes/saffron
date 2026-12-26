@@ -146,6 +146,16 @@ public sealed class ReferenceGraphTests
         condition.ShouldBe("'$(SaffronFidelityHooks)' == 'true'");
     }
 
+    /// <summary>The fixtures among them compose the engine with a provider that runs a script: a build people are given must hold none of it.</summary>
+    [Fact]
+    public void The_Linux_head_compiles_its_fixtures_only_when_it_has_the_fidelity_hooks()
+    {
+        XElement[] removals = [.. XDocument.Load(ProjectFile.Named("Saffron.App.Linux").Path).Descendants("Compile")
+            .Where(compile => compile.Attribute("Remove")?.Value == @"Fidelity\**")];
+
+        removals.ShouldHaveSingleItem().Parent!.Attribute("Condition")?.Value.ShouldBe("'$(SaffronFidelityHooks)' != 'true'");
+    }
+
     [Fact]
     public void The_windows_and_mac_head_never_compiles_the_fakes()
     {

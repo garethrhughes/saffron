@@ -39,6 +39,7 @@ public sealed class WaitingCardRevealTests : IDisposable
 
     public void Dispose()
     {
+        VirtualList.IsScrolledByUser = null;
         KeyboardStop.Reset();
         _thread.Dispose();
         _harness.Dispose();
@@ -113,10 +114,13 @@ public sealed class WaitingCardRevealTests : IDisposable
         buttons.ShouldContain(first);
     }
 
-    [Fact]
-    public void A_card_higher_than_the_threads_place_asks_for_its_height_and_is_never_told_of_in_part()
+    /// <summary>The card itself answers nothing, so it takes the keyboard also when it can't be shown whole: from its top, where the command is read.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(30)]
+    public void A_card_higher_than_the_threads_place_asks_for_its_height_and_is_then_told_of_from_its_top(int messages)
     {
-        Opened("approval", messages: 30, height: 60);
+        Opened("approval", messages, height: 60);
         _harness.Ui.Run(() =>
         {
             Bring();
@@ -129,10 +133,173 @@ public sealed class WaitingCardRevealTests : IDisposable
             (++frames).ShouldBeLessThanOrEqualTo(WaitingCardReveal.MostFrames);
         }
 
-        _shown.ShouldBeEmpty();
+        _shown.ShouldHaveSingleItem();
+        _harness.Ui.Run(() => _list.ScrollY).ShouldBe(_harness.Ui.Run(() => _list.Extent - _list.LastRow!.Value.Height), VirtualListLayout.BottomTolerance);
         _needs.ShouldNotBeEmpty();
         _needs[^1].ShouldBeGreaterThan(60);
         _needs[^1].ShouldBe(_harness.Ui.Run(() => _list.LastRow!.Value.Height + _list.BottomInset));
+    }
+
+    /// <summary>The drawer gives way a frame or two late: the card that then fits is shown whole, and not from its top first.</summary>
+    [Fact]
+    public void A_card_that_gets_its_place_late_is_told_of_whole()
+    {
+        Opened("approval", messages: 30, height: 60);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            return true;
+        });
+        Frame();
+        Frame();
+        _shown.ShouldBeEmpty();
+        _harness.Ui.Run(() =>
+        {
+            Arrange(500);
+            return true;
+        });
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Frame();
+        }
+
+        _shown.ShouldHaveSingleItem();
+        _harness.Ui.Run(() => _list.ShowsLastRowWhole).ShouldBeTrue();
+    }
+
+    /// <summary>What the thread's place was the last time says nothing of what the drawer gives now.</summary>
+    [Fact]
+    public void Asked_for_again_it_waits_for_the_drawer_again()
+    {
+        Opened("approval", messages: 30, height: 60);
+        for (int time = 1; time <= 2; time++)
+        {
+            _harness.Ui.Run(() =>
+            {
+                Bring();
+                return true;
+            });
+            Frame();
+            _shown.Count.ShouldBe(time - 1);
+            while (Frame())
+            {
+            }
+
+            _shown.Count.ShouldBe(time);
+        }
+    }
+
+    /// <summary>The end or the top of the card is asked for again and again only while the user leaves the view alone.</summary>
+    [Theory]
+    [InlineData(500, false)]
+    [InlineData(500, true)]
+    [InlineData(60, false)]
+    [InlineData(60, true)]
+    public void The_users_own_scroll_ends_it(double height, bool byKey)
+    {
+        Opened("approval", messages: 30, height: 60);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            Arrange(height);
+            return true;
+        });
+        Frame();
+        _harness.Ui.Run(() =>
+        {
+            if (byKey)
+            {
+                _list.HandleKey(ListKey.PageUp);
+                return true;
+            }
+
+            VirtualList.IsScrolledByUser = static () => true;
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.ScrollY - 40);
+            VirtualList.IsScrolledByUser = static () => false;
+            return true;
+        });
+
+        int frames = 0;
+        while (Frame())
+        {
+            (++frames).ShouldBeLessThan(3);
+        }
+
+        _shown.ShouldBeEmpty();
+        _harness.Ui.Run(() => _list.StickToBottom).ShouldBeFalse();
+        _harness.Ui.Run(() => _list.ScrollY).ShouldBeLessThan(_harness.Ui.Run(() => _list.Extent - _list.Height));
+    }
+
+    /// <summary>The list's own scroll can come in the turn that handles the user's last event: it is still not the user's.</summary>
+    [Theory]
+    [InlineData(60)]
+    [InlineData(500)]
+    public void The_lists_own_scroll_does_not_end_it(double height)
+    {
+        VirtualList.IsScrolledByUser = static () => true;
+        Opened("approval", messages: 30, height: 60);
+        _harness.Ui.Run(() =>
+        {
+            ((IScrollViewController)_list).SetScrolledPosition(0, 0);
+            Bring();
+            Arrange(height);
+            return true;
+        });
+        for (int frame = 0; frame < 8; frame++)
+        {
+            Frame();
+        }
+
+        _shown.ShouldHaveSingleItem();
+    }
+
+    /// <summary>Tab brings a button of a card that is too high into view as it gets the keyboard: it has to have been seen before a key on it counts.</summary>
+    [Theory]
+    [InlineData("approval")]
+    [InlineData("rounds")]
+    public void A_button_that_comes_into_view_answers_nothing_until_it_was_seen_for_a_while(string card)
+    {
+        // The rounds card has two lines of buttons here, and both are to be in view whole at its end.
+        Opened(card, messages: 30, height: card == "rounds" ? 120 : 90);
+        _harness.Ui.Run(() =>
+        {
+            Bring();
+            return true;
+        });
+        while (Frame())
+        {
+            _harness.Time.Advance(CardPointerGuard.Length);
+        }
+
+        Accepts().ShouldBeTrue();
+        _harness.Ui.Run(() =>
+        {
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.Extent - _list.Height);
+            return true;
+        });
+
+        Accepts().ShouldBeFalse();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Accepts().ShouldBeFalse("nothing is painted yet");
+        Frame();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Accepts().ShouldBeTrue();
+
+        // A pixel up and down again: what was in view all the while is not held up.
+        _harness.Ui.Run(() =>
+        {
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.Extent - _list.Height - 1);
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.Extent - _list.Height);
+            return true;
+        });
+        Accepts().ShouldBeTrue();
+
+        bool Accepts() => _harness.Ui.Run(() => _thread.Rows.Rows[^1] switch
+        {
+            ApprovalCardRow row => row.AcceptsKeyPress(),
+            QuestionCardRow row => row.AcceptsKeyPress(),
+            _ => throw new InvalidOperationException(),
+        });
     }
 
     /// <summary>All is laid out, but the platform has not scrolled there: asked for is not shown.</summary>

@@ -97,7 +97,7 @@ public sealed partial class TranscriptRowTemplate
     /// title. It never takes focus by itself (D-19): Tab reaches the card, then its buttons in the order drawn, and nothing answers from
     /// the keyboard but a focused button. Once answered, every button is disabled and the pressed one spins (DQ-46).
     /// </summary>
-    private sealed class ApprovalCardView : ContentView
+    private sealed class ApprovalCardView : ContentView, IWatchesTheView
     {
         private readonly Border _card;
         private readonly Label _title = new();
@@ -258,6 +258,14 @@ public sealed partial class TranscriptRowTemplate
             TakeTheKeyboard(_card);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
+        }
+
+        public void ViewMoved((double Top, double Bottom) before, (double Top, double Bottom) now)
+        {
+            if (ButtonsSeen.AnyComesIntoView(this, ((IVisualTreeElement)_card).GetVisualTreeDescendants().OfType<ContentButton>(), before, now))
+            {
+                _row?.Restart();
+            }
         }
 
         /// <summary>

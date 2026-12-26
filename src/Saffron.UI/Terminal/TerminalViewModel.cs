@@ -332,7 +332,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void ToggleMaximise() => IsMaximised = !IsMaximised;
 
-    /// <summary>"Waiting for you" was pressed; <paramref name="byKey"/>, the keyboard goes to the card. A press of the pointer leaves the keyboard where it is (D-19).</summary>
+    /// <summary>"Waiting for you" was pressed; <paramref name="byKey"/>, the keyboard goes to the card. A press of the pointer never sends it there (D-19).</summary>
     public void ShowWaiting(bool byKey = false)
     {
         IsMaximised = false;
@@ -605,6 +605,7 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
     /// <summary>The thread's view closes: what is selected is kept with what it says, as the same lines can say something else when the user is back.</summary>
     public void Leave()
     {
+        _memory.LeftSelected = Selected is { HoldsSelection: true } shown ? shown.Seq : null;
         foreach (TerminalTab tab in Tabs.Where(tab => tab.Selection is not null && _memory.Kept.ContainsKey(tab.Seq)))
         {
             _memory.Kept[tab.Seq] = _memory.Kept[tab.Seq] with { SelectedText = tab.SelectedText };
@@ -678,10 +679,12 @@ public sealed partial class TerminalViewModel : ObservableObject, IDisposable
             TabsGuard.Restart();
         }
 
-        TerminalTab? shown = Selected is { } selected && Tabs.Contains(selected) ? selected : null;
+        TerminalTab? shown = Selected is { } selected && Tabs.Contains(selected) ? selected
+            : Selected is null && _memory.LeftSelected is { } left ? Find(left)
+            : null;
         TerminalTab? chosen = _memory.Chosen is { } choice ? Find(choice) : null;
         Show(chosen
-            ?? (shown is { Selection: not null } ? shown : null)
+            ?? (shown is { HoldsSelection: true } ? shown : null)
             ?? added
             ?? shown
             ?? (next is not null && Tabs.Contains(next) ? next : null)

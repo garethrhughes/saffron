@@ -37,6 +37,9 @@ public sealed class ThreadMemory
     /// <summary>Where the thread's shells are in the drawer.</summary>
     public ShellPlaces Shells { get; } = new();
 
+    /// <summary>The tab that was shown when the thread was left because lines are selected in it: it is shown again, chosen or not.</summary>
+    public long? LeftSelected { get; set; }
+
     /// <summary>
     /// What is attached to the unsent message. It says when it changes: a message can be taken after the user left its thread and came back, and the
     /// composer they came back to has the same list.

@@ -1,7 +1,7 @@
 # 0044 — Slice 7a: the terminal drawer and command tabs
 
 **Date:** 2026-12-26
-**Status:** In build: the engine is reviewed, the page's review findings are being fixed. The owner accepted R-098 and keeping a stopped command's output (Gareth Hughes, 2026-12-26: "yes to all")
+**Status:** Built (2026-12-27); reviewed by the code reviewer and infosec, findings fixed; driven on the real engine with a script in the model's place, not yet with a real model or on a real desktop. The owner accepted R-098 and keeping a stopped command's output (Gareth Hughes, 2026-12-26: "yes to all")
 **Decision:** [ADR 0085](../decisions/0085-slice-7-in-three-parts.md), points 1 to 7 · **Builds on:** feature 0022 (command output), 0002 (the composer)
 **Frames:** `WsTerminal` (the drawer), `WsFailed`; keys and sizes: DQ-6, DQ-9, DQ-72, DQ-80, DQ-89
 **Risk:** R-074, R-098
@@ -28,7 +28,7 @@ under a command's row; attachments from anywhere else.
   and the drawer gives the drawer less, never below 140; the composer is always whole.
 - **AC-3** Maximise gives the drawer the thread's place, header and strip kept, and the button then says Restore. Close, or the key, shuts it.
   Whether it is open belongs to the thread's view and isn't stored. A waiting approval is never hidden without a sign: while the drawer is maximised and the
-  thread needs the user, the drawer's bar says "Waiting for you", and pressing that restores the drawer and brings the card into view. By key it also moves the keyboard to the card, an exception to feature 0003's D-19: to the card itself, never to a button that allows, and a key pressed just after the move answers nothing. A card that can't be shown whole gets no focus. Where the thread's place is lower than the card, the drawer gives way, to no less than 140 px, and takes its height back when the thread no longer waits, when it is maximised again, or when the user sets it.
+  thread needs the user, the drawer's bar says "Waiting for you", and pressing that restores the drawer and brings the card into view. By key it also moves the keyboard to the card, an exception to feature 0003's D-19: to the card itself, never to a button that allows, and a key pressed just after the move answers nothing. A card too high to be shown whole gets the focus with its top shown. Where the thread's place is lower than the card, the drawer gives way, to no less than 140 px, and takes its height back when the thread no longer waits, when it is maximised again, or when the user sets it.
 - **AC-4** With no command yet it says "Commands that agents run in this thread show here."
 
 **Tabs**
@@ -87,11 +87,12 @@ under a command's row; attachments from anywhere else.
 - **Height:** the window's height setting is `IWindowSizes` (Contracts, Core over the settings), written once when a drag or a run of keys ends. Under 178 px, Send selection and the count stand in the foot's row in place of the branch, so two lines of text still show.
 - **Tabs in a line** are drawn as spaces to 8-column stops, and wide glyphs are counted as at least as wide as they are drawn, so a line that runs past the view always has its "›". Copy and Send keep the real text.
 - **A tab's ×** takes the lock's place while the pointer is over the tab, takes no press just after it appears, and stays 100 ms after the pointer leaves.
-- **"Waiting for you" by key** moves the keyboard to the approval card itself, so that it isn't lost, and never to an answer (infosec M-3): GTK acts on Enter 250 ms after the press, so a second Enter could else allow a command nobody has read. A key held since before, or pressed within the card's 400 ms guard, answers nothing. The guard counts from when the card is painted in view, for keys and assistive technologies as for the pointer, and again when Saffron gives one of its buttons the focus. Approval, sign-off and rounds cards are a Tab stop before their buttons. Scrolling up in the first half second can be pulled back to the card.
+- **"Waiting for you" by key** moves the keyboard to the approval card itself, so that it isn't lost, and never to an answer (infosec M-3): GTK acts on Enter 250 ms after the press, so a second Enter could else allow a command nobody has read. A key held since before, or pressed within the card's 400 ms guard, answers nothing. The guard counts from when the card is painted in view, for keys and assistive technologies as for the pointer, and again when Saffron gives one of its buttons the focus. Approval, sign-off and rounds cards are a Tab stop before their buttons. A card is too high once the drawer has given what it can and the thread's height has settled; Tab then brings each button into view, and the 400 ms start again whenever more of a button comes into view. The user's own scroll ends the bringing into view.
 - **Chips:** at most two and a half lines of them, then they scroll. What the engine can't take stays with its text: "Your message wasn't sent. It is still here, with its lines."
 - **Colour:** at most 200 runs a line, the rest plain. Selected lines are in one ink. `term-danger` is a derived role (85% `danger` over the title's ink), as `danger` has 3.97 to 1 on `term-bg` in flexoki-dark.
 - **For a screen reader** lines are named "Output: …" or "Command: …", so a printed line can't pass for Saffron's own end line. GTK read out labels taken out of the accessible tree; a named correction in `Saffron.Platform.Linux` stops it.
-- **Checked by** `scripts/fidelity/check-terminal.sh` (pointer, keys and waiting, at both sizes, on fixtures), by hand; `check-live.sh` doesn't call it.
+- **Checked by** `scripts/fidelity/check-terminal.sh` (pointer, keys and waiting, at both sizes, on fixtures), by hand; `check-live.sh` doesn't call it. `scripts/fidelity/check-terminal-engine.sh` drives the drawer on the real engine, store, hub and sandbox, with a script in the model's place (a Debug-only fixture).
+- **What that drive found, fixed here:** an approval that came under the maximised drawer was drawn as a thin line; a task sent straight after typing was also kept as a draft; a deleted thread's branch name stayed in the database's log until Saffron closed; and on coming back, a newer command's tab replaced the one with lines selected.
 
 ## Streams
 
