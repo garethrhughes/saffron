@@ -19,6 +19,11 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
     /// <summary>How long a hung-up program has to end by itself before it is killed (AC-5).</summary>
     internal static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long the end of a thread, or of Saffron, waits for a shell that is starting: a folder on a network mount that is gone answers never. One that comes later still is ended then.
+    /// </summary>
+    internal static readonly TimeSpan StartPatience = TimeSpan.FromSeconds(5);
+
     /// <summary>What a cell and a line of scrollback take in the engine, for sharing <see cref="ShellLimits.ScrollbackBytes"/>.</summary>
     private const long BytesInCell = 24;
     private const long BytesInLine = 200;
@@ -188,9 +193,11 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         TaskCompletionSource? settled = null;
         ShellColours? colours;
         bool isNone;
+        bool isTooLate;
         lock (_gate)
         {
             shells.Starting--;
+            isTooLate = shells.IsGivenUp;
             colours = _colours;
             if (started is not null)
             {
@@ -222,6 +229,11 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         }
 
         settled?.TrySetResult();
+        if (isTooLate && started is not null)
+        {
+            _ = EndAsync(started);
+        }
+
         if (isNone)
         {
             // While it was starting it counted as a shell, and a removal may have waited for it.
@@ -356,7 +368,7 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
         {
             if (_threads.TryGetValue(thread, out ThreadShells? shells))
             {
-                shells.IsEnding = false;
+                (shells.IsEnding, shells.IsGivenUp) = (false, false);
             }
         }
     }
@@ -463,23 +475,43 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
 
     private async Task<ShellPrograms> EndAllAsync(ThreadId? thread)
     {
-        List<Task> starting;
-        lock (_gate)
-        {
-            starting = [.. _threads.Values.Where(shells => shells.Starting > 0 && (thread is null || shells.Thread == thread))
-                .Select(shells => (shells.Settled ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task)];
-        }
-
-        await Task.WhenAll(starting).ConfigureAwait(false);
+        await SettleStartsAsync(thread).ConfigureAwait(false);
         List<Shell> open;
+        bool isThreadsStarting;
         lock (_gate)
         {
+            // Nobody knows whether it still comes, and works in the thread's folder for a moment. When Saffron goes, it goes too.
+            isThreadsStarting = _threads.Values.Any(shells => shells.Thread == thread && shells.Starting > 0);
             open = [.. _shells.Values.Where(shell => thread is null || shell.Of.Thread == thread)];
         }
 
         // Those of tabs that closed before are tried again.
         IReadOnlyList<string>[] left = await Task.WhenAll([.. open.Select(EndAsync), .. LeftBehind(thread).Select(left => EndAgainAsync(left.Of, left.Process))]).ConfigureAwait(false);
-        return Named(left.SelectMany(names => names));
+        return Named(left.SelectMany(names => names).Concat(isThreadsStarting ? [string.Empty] : []));
+    }
+
+    /// <summary>Waits for the shells that are starting, but not for ever, nor twice for the same.</summary>
+    private async Task SettleStartsAsync(ThreadId? thread)
+    {
+        List<Task> starting;
+        lock (_gate)
+        {
+            starting = [.. Starting().Select(shells => (shells.Settled ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task)];
+        }
+
+        try
+        {
+            await Task.WhenAll(starting).WaitAsync(StartPatience, parts.Time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            lock (_gate)
+            {
+                Starting().ForEach(shells => shells.IsGivenUp = true);
+            }
+        }
+
+        List<ThreadShells> Starting() => [.. _threads.Values.Where(shells => shells is { Starting: > 0, IsGivenUp: false } && (thread is null || shells.Thread == thread))];
     }
 
     /// <summary>Ends a shell's session, then its terminal, and takes its tab away. Returns what couldn't be ended.</summary>
@@ -671,6 +703,9 @@ internal sealed partial class UserShells(ShellParts parts) : IUserShells, IShell
 
         /// <summary>The thread is being deleted.</summary>
         public bool IsEnding { get; set; }
+
+        /// <summary>Its end no longer waits for what is still starting.</summary>
+        public bool IsGivenUp { get; set; }
 
         /// <summary>Its worktree is being removed after its merge.</summary>
         public bool IsHeld { get; set; }

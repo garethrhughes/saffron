@@ -349,6 +349,65 @@ public sealed class UserShellsTests : IDisposable
         _world.Host.Started.ShouldHaveSingleItem().HasEnded.ShouldBeTrue();
     }
 
+    /// <summary>The code review's Major 3: a folder on a network mount that is gone. Neither Saffron's window nor the thread waits for it for ever, and what comes of it at last is ended.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_start_that_hangs_holds_up_no_end_for_long(bool isThread)
+    {
+        using ManualResetEventSlim mayStart = new();
+        TaskCompletionSource starting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Host.Starting = () =>
+        {
+            starting.TrySetResult();
+            mayStart.Wait(Stop);
+        };
+        Task<ShellOpenResult> opening = _world.TryOpenAsync(ShellWorld.One);
+        await starting.Task.WaitAsync(Stop);
+        Task<ShellPrograms> ending = End();
+        _world.Time.Advance(UserShells.StartPatience - TimeSpan.FromTicks(1));
+        ending.IsCompleted.ShouldBeFalse();
+        _world.Time.Advance(TimeSpan.FromTicks(1));
+
+        // Whatever comes yet would work in the thread's folder: that stays.
+        (await ending.WaitAsync(Stop)).Any.ShouldBe(isThread);
+        (await End().WaitAsync(Stop)).Any.ShouldBe(isThread, "it isn't waited for again");
+        if (isThread)
+        {
+            _world.Shells.Forget(ShellWorld.One);
+        }
+
+        mayStart.Set();
+        await opening;
+        await _world.Host.Started.ShouldHaveSingleItem().Ending.WaitAsync(Stop);
+
+        Task<ShellPrograms> End() => isThread ? _world.Shells.EndThreadAsync(ShellWorld.One) : _world.Shells.CloseAllAsync(Stop);
+    }
+
+    /// <summary>The thread wasn't deleted after all: what was starting is a shell of it like any other.</summary>
+    [Fact]
+    public async Task A_start_that_was_given_up_counts_again_when_its_thread_stays()
+    {
+        using ManualResetEventSlim mayStart = new();
+        TaskCompletionSource starting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _world.Host.Starting = () =>
+        {
+            starting.TrySetResult();
+            mayStart.Wait(Stop);
+        };
+        Task<ShellOpenResult> opening = _world.TryOpenAsync(ShellWorld.One);
+        await starting.Task.WaitAsync(Stop);
+        Task<ShellPrograms> ending = _world.Shells.EndThreadAsync(ShellWorld.One);
+        _world.Time.Advance(UserShells.StartPatience);
+        await ending.WaitAsync(Stop);
+        _world.Shells.AllowAgain(ShellWorld.One);
+        mayStart.Set();
+        await opening;
+
+        (await _world.TabsAsync(ShellWorld.One)).Shells.ShouldHaveSingleItem();
+        _world.Host.Started.ShouldHaveSingleItem().HasEnded.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task A_thread_that_is_gone_ends_its_streams()
     {
