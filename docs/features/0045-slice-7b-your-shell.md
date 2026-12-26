@@ -92,6 +92,8 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **The kitty keyboard protocol is off.** Bells and links aren't in the contracts.
 - **The PTY, sessions and pidfds** are in `Saffron.Platform.Linux`, behind an interface in Core; `Saffron.Terminal` holds the engine's adapter and the queues.
 - **"An agent is working in this folder"** is a fact on the shell's tab, from Core.
+- **From infosec's review of the view (2026-12-27):** a draw that fails never stops the next frame; a paste's question names its shell and can be answered only for it; the desktop's primary selection is written only when the user selects.
+- **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
 
 ## Known limits
 
@@ -99,6 +101,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - What a program shows can look like Saffron or like a password question, as in any terminal.
 - Memory can be written to swap. The user's shell writes its own history file, Run again's commands included.
 - Programs in this shell can't leave core dumps: they inherit Saffron's limit.
+- Text selected in a shell can be read by every program that can read the desktop's primary selection, as in other terminals. A program that runs as the user can read the screen over the accessibility bus.
 - A connection's local server runs as the user, so it can read this terminal, type in it, or change the shell's start-up files.
 - A program started here can hold a socket that makes agents' commands refuse (R-077).
 
