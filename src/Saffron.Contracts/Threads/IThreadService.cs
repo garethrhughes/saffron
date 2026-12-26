@@ -146,6 +146,13 @@ public interface IThreadService
     /// </summary>
     Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// As <see cref="SendAsync(ThreadId, string, CancellationToken)"/>, with the terminal lines the user attached (feature 0044, AC-16): the agent is
+    /// given them as data before the words, and they are kept with the message. With any, <paramref name="text"/> may be empty. Throws
+    /// <see cref="ArgumentException"/> for what <see cref="MessageAttachments.Check"/> refuses, which the caller asks first.
+    /// </summary>
+    Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken);
+
     /// <summary>Stops the running turn; the thread becomes Stopped with reason Paused. A later SendAsync continues it.</summary>
     Task PauseAsync(ThreadId thread, CancellationToken cancellationToken);
 
@@ -153,10 +160,16 @@ public interface IThreadService
     /// Continues a Failed thread whose error is retryable (feature 0002, section 5.3): resumes the stored session
     /// with <paramref name="note"/>, or a fixed text when there is none, or starts a new session with the last
     /// user message when there is no session. Refused with ThreadBusy, or the provider's block, otherwise. <see cref="SendBlock.NotSaved"/>
-    /// as for <see cref="SendAsync"/>: nothing changed. A Stopped
+    /// as for <see cref="SendAsync(ThreadId, string, CancellationToken)"/>: nothing changed. A Stopped
     /// thread at a run or report step is run again too (Run it again, owner 2026-12-08).
     /// </summary>
     Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// As <see cref="RetryAsync(ThreadId, string, CancellationToken)"/>, with new attachments beside the note, or with no note. What the repeated
+    /// message had attached goes again by itself and is never passed here.
+    /// </summary>
+    Task<SendBlock> RetryAsync(ThreadId thread, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken);
 
     /// <summary>
     /// Begins the queued thread now, over the running cap if need be (feature 0037, AC-5). It begins once, whether this or the
@@ -206,6 +219,13 @@ public interface IThreadService
     Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken);
 
     /// <summary>
+    /// As <see cref="AnswerRoundsAsync(ThreadId, long, RoundsAnswer, string, CancellationToken)"/>, with attachments beside One more round's note, or
+    /// with no note. The other answers take none: <see cref="ArgumentException"/>.
+    /// </summary>
+    Task<SendBlock> AnswerRoundsAsync(
+        ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Answers the gate whose <c>request</c> is <paramref name="requestSeq"/> (feature 0016, section 5): one of its words,
     /// written as a <c>decision</c> and as the gate's output <c>{ decision, feedback }</c>; the workflow then goes on, or with
     /// <see cref="GateAnswers.Stop"/> the thread stops. <see cref="GateAnswers.Revise"/> needs feedback. Refused with
@@ -238,6 +258,12 @@ public interface IThreadService
     /// 0022, AC-3); null when it is not a finished command call of the thread.
     /// </summary>
     Task<ToolOutput?> ReadToolOutputAsync(ThreadId thread, long callSeq, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The lines of the attachment at <paramref name="index"/> of the user message <paramref name="messageSeq"/> (feature 0044, AC-16), as they were
+    /// sent; null when there is none or it can't be read (AC-17).
+    /// </summary>
+    Task<IReadOnlyList<string>?> ReadAttachmentAsync(ThreadId thread, long messageSeq, int index, CancellationToken cancellationToken);
 
     Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken);
 
