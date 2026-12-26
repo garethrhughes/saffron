@@ -41,7 +41,6 @@ internal static class NetworkCommand
     private static readonly HashSet<string> Headers = new(StringComparer.OrdinalIgnoreCase)
     {
         "Accept", "Accept-Encoding", "Accept-Language", "Cache-Control", "If-Modified-Since", "If-None-Match", "User-Agent",
-        "X-GitHub-Api-Version",
     };
 
     /// <summary>Names that mean the local network. <see cref="RegistryHosts"/> refuses this computer's own.</summary>

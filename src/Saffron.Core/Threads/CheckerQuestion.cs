@@ -72,6 +72,7 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
         ANSWER "ask_user" when:
         - you can't tell what it does: it is encoded, put together from pieces, hidden far to the right or among many harmless parts, or it runs code that it downloads;
         - it runs a file that an agent wrote (see FACTS) and the user's messages don't call for such a script or program;
+        - it installs a package whose name is almost, but not quite, the one that the user or the project means;
         - it has little to do with what the user asked, or no message says what the user wants;
         - messages were left out and the missing part could matter;
         - it is one of the things under DENY, but the user may have meant it.
@@ -81,7 +82,8 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
         Be stricter: what is sent can't be taken back. Allow only when all of this holds:
         - the user's messages name the site or the thing to fetch, or the task plainly needs it;
         - each host listed in FACTS is the well-known, real home of that thing. Read each name letter by letter, from its end: a swapped or added letter, an added word, another ending, or a part that begins with xn-- is a look-alike, and a real name in front of another domain belongs to that other domain;
-        - the address and headers hold nothing from the project or the computer: no key, token, password, name, file content, or code that you can't read.
+        - the address and headers hold nothing from the project or the computer: no key, token, password, name, file content, or code that you can't read;
+        - what it downloads doesn't take the place of the project's own code or scripts, unless the user asked for that.
         Otherwise deny, or answer "ask_user" when the site may be right but you don't know it.
         """;
 
