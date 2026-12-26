@@ -78,6 +78,8 @@ public sealed partial class Gtk4Shell
         ("button:Disconnect", "surface-alt", palette => palette.SurfaceAlt, 4, 16),
         ("div:Workflow", "surface-alt", palette => palette.SurfaceAlt, 4, 4),
         ("nav:Stages", "surface-alt", palette => palette.SurfaceAlt, 4, -8),
+        ("div:Terminal", "term-bg", palette => palette.TermBg, 4, -60),
+        ("button:Send selection to thread", "primary", palette => palette.Primary, 5, 5),
     ];
 
     /// <summary>The right panel's two views: in a window under 1180 wide they lie over the thread (DQ-71, DQ-81).</summary>
@@ -184,6 +186,7 @@ public sealed partial class Gtk4Shell
 
             // Issues #83 and #84: the box the drive types in, and its text set from code when the drive asks.
             WatchMessageBox(shell, options.FidelityFixture);
+            ShowTerminal(shell, world, options.FidelityFixture);
 
             // WorkflowRows' refused start: the workflow chosen from that list, and a draft started, which the fixture refuses.
             if (world is not null && options.FidelityFixture == Fixtures.WorkflowRefused && shell.Workspace is { } refusedWorkspace)

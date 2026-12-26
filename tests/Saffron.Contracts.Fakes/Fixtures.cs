@@ -153,6 +153,7 @@ public static partial class Fixtures
         ThreadPaused,
         SettingsGeneral,
         Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
+        Terminal, TerminalEmpty, TerminalWaiting, TerminalLive,
         ConnectionsQuestion, ConnectionsQuestionUnclear, ConnectionsQuestionChanged, ConnectionsProject, ConnectionsLine, ConnectionsSetting, ConnectionsMissing, ConnectionsPlain,
     ];
 
@@ -204,6 +205,9 @@ public static partial class Fixtures
             RunRowSource => WithRunRowSource(time),
             CardAfterScroll => WithCardToCome(time),
             MessageBox => ActiveThread(time),
+            Terminal => WithTerminal(time),
+            TerminalEmpty or TerminalLive => TerminalThread(time, ThreadState.Done, [], SendBlock.None),
+            TerminalWaiting => WithTerminalWaiting(time),
             MessageBoxNewThread => NewThread(time),
             NewThreadProject => ProjectForm(time),
             NewThreadNotARepo => NotARepository(time),
