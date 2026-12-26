@@ -364,6 +364,15 @@ public sealed class FakeUserShells(TimeProvider? time = null) : IUserShells, ISh
         }
     }
 
+    /// <summary>After <see cref="FailFrames"/>: who asks for the pictures from now on gets them.</summary>
+    public void ShowFramesAgain(ShellId shell)
+    {
+        lock (_gate)
+        {
+            _shells[shell].FramesFail = false;
+        }
+    }
+
     private static async IAsyncEnumerable<ShellFrame> FramesOf(Shell shell, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await foreach (ShellFrame frame in shell.Frames.ReadAsync(() => shell.Frame, cancellationToken).ConfigureAwait(false))

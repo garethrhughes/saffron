@@ -354,6 +354,7 @@ public sealed class ShellPageTests : IDisposable
     public async Task A_shell_that_cannot_be_shown_any_more_says_so_and_is_still_closed_with_the_question()
     {
         ManualDispatch.Begin();
+        await OpenAsync();
         ShellTabItem tab = await OpenAsync();
         Shells.FailFrames(tab.Id);
         Ui(() => Terminals().Single(terminal => terminal.Shell == tab.Id).Drawn());
@@ -364,6 +365,14 @@ public sealed class ShellPageTests : IDisposable
         Ui(() => Tabs.RunAgain(1));
         await _harness.Ui.Run(() => Tabs.Asked);
         Shells.RunAgains.Single().Shown.ShouldBeNull();
+
+        // Shown again, it is watched anew.
+        Shells.ShowFramesAgain(tab.Id);
+        Ui(() => Tabs.Look(Tabs.Tabs.Single(other => other != tab)));
+        Turn();
+        Ui(() => Tabs.Look(tab));
+        Turn();
+        (tab.IsLost, tab.State).ShouldBe((false, ShellSentences.TypeHere));
 
         Shells.SetPrograms(tab.Id, "make");
         Ui(() => Tabs.Close(tab));

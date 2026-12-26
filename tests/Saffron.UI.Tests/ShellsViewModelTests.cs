@@ -845,6 +845,19 @@ public sealed class ShellsViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sent_message_shows_a_shells_lines_with_all_that_is_in_them()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        _harness.World.Threads.AttachmentTexts[(Id, 9, 0)] = "ok\u200b";
+        Ui(() => thread.Apply(new ThreadDeltaBatch([new ItemsAppended([new UserMessageItem(9, "Look") { Attachments = [new SentAttachment(string.Empty, 1) { Source = AttachmentSource.Shell }] }])])));
+
+        Ui(() => thread.Rows.Rows.OfType<UserMessageRow>().Single().Attachments.Single().OpenCommand.Execute(null));
+
+        DialogRequest text = await QuestionAsync();
+        (text.Title, text.File!.Lines.Single().Text).ShouldBe((ShellSentences.AttachmentTitle, "ok\\u{200B}"));
+    }
+
+    [Fact]
     public async Task A_commands_lines_carry_no_such_line()
     {
         ThreadViewModel thread = await ShownAsync();
