@@ -51,15 +51,24 @@ public sealed class ThreadViewWaitingTests : IDisposable
     public void The_keyboard_waits_in_the_drawer_and_goes_to_the_card_only_when_asked_by_key(bool byKey)
     {
         ThreadView view = Opened();
+        ApprovalCardRow card = _harness.Ui.Run(() => _thread.Rows.Rows.OfType<ApprovalCardRow>().Single());
 
         _harness.Ui.Run(() => { _thread.Terminal.ShowWaiting(byKey); return 0; });
         _focused.OfType<Border>().ShouldBeEmpty();
         _focused.Count.ShouldBe(byKey ? 1 : 0);
         for (int frame = 0; frame < 8; frame++)
         {
+            // Long after the drawer moved it: what a press waits from is when the card was seen.
+            _harness.Time.Advance(CardPointerGuard.Length);
+            int before = _focused.Count;
             Frame(view);
+            if (_focused.Count > before)
+            {
+                card.AcceptsKeyPress().ShouldBeFalse();
+            }
         }
 
+        card.AcceptsKeyPress().ShouldBeTrue();
         _focused.OfType<ContentButton>().ShouldBeEmpty();
         _focused.Count(KeyboardStop.GetIsRead).ShouldBe(byKey ? 1 : 0);
     }

@@ -74,6 +74,21 @@ public sealed class CardPointerGuardTests
         rounds.IsPending.ShouldBe(!answers);
     }
 
+    /// <summary>An assistive technology's action begins with no key: it waits for the card to have been on screen as a press does, and then answers.</summary>
+    [Fact]
+    public void An_action_that_began_with_no_key_waits_too()
+    {
+        ApprovalCardRow row = Approval();
+        ContentButton deny = Button(Bound(row), "Deny");
+
+        deny.ActivateFromKeyboard();
+        row.IsPending.ShouldBeTrue();
+
+        _time.Advance(CardPointerGuard.Length);
+        deny.ActivateFromKeyboard();
+        row.Pressed.ShouldBe(ApprovalAnswer.Deny);
+    }
+
     /// <summary>The window can stand still between a press and its handling: it was aimed at what was there when it was made.</summary>
     [Fact]
     public void A_press_made_before_the_guard_had_passed_is_ignored_however_late_it_is_handled()

@@ -25,6 +25,7 @@ public sealed class WaitingCardRevealTests : IDisposable
     private readonly ThreadViewModel _thread;
     private readonly VirtualList _list;
     private readonly WaitingCardReveal _reveal;
+    private bool _scrolls = true;
 
     static WaitingCardRevealTests() => PopoverHeightTests.Prepare();
 
@@ -134,6 +135,39 @@ public sealed class WaitingCardRevealTests : IDisposable
         _needs[^1].ShouldBe(_harness.Ui.Run(() => _list.LastRow!.Value.Height + _list.BottomInset));
     }
 
+    /// <summary>All is laid out, but the platform has not scrolled there: asked for is not shown.</summary>
+    [Fact]
+    public void A_card_the_platform_has_not_scrolled_to_is_not_told_of()
+    {
+        Opened("approval", messages: 30, height: 500);
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Frame();
+        }
+
+        _harness.Ui.Run(() =>
+        {
+            _scrolls = false;
+            ((IScrollViewController)_list).SetScrolledPosition(0, _list.ScrollY - 300);
+            _list.ShowEnd();
+            Bring();
+            return true;
+        });
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Frame();
+        }
+
+        _shown.ShouldBeEmpty();
+        _scrolls = true;
+        for (int frame = 0; frame < 6; frame++)
+        {
+            Frame();
+        }
+
+        _shown.ShouldHaveSingleItem();
+    }
+
     [Fact]
     public void A_card_that_goes_before_it_is_seen_is_not_told_of()
     {
@@ -183,7 +217,12 @@ public sealed class WaitingCardRevealTests : IDisposable
             _thread.Apply(new ThreadDeltaBatch([new ThreadReset(new ThreadSnapshot(header, items, 1, HasOlder: false, new ComposerState(SendBlock.ThreadBusy, []))), Card(card)]));
             _list.Source = _thread.Rows;
             ((IScrollViewController)_list).ScrollToRequested += (_, args) =>
-                ((IScrollViewController)_list).SetScrolledPosition(0, Math.Min(args.ScrollY, Math.Max(0, _list.Content!.Height - _list.Height)));
+            {
+                if (_scrolls)
+                {
+                    ((IScrollViewController)_list).SetScrolledPosition(0, Math.Min(args.ScrollY, Math.Max(0, _list.Content!.Height - _list.Height)));
+                }
+            };
             Arrange(height);
             return true;
         });

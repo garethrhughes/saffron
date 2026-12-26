@@ -128,6 +128,9 @@ public sealed partial class TerminalViewModel : ObservableObject
     /// <summary>The last read of a kept output, for tests to await.</summary>
     internal Task Read { get; private set; } = Task.CompletedTask;
 
+    /// <summary>How many commands' lines are held for a tab that opens while they run, for tests: none of one that ended.</summary>
+    internal int LiveHeld => _live.Count;
+
     /// <summary>The thread's items were loaded again.</summary>
     public void Reset(IReadOnlyList<ThreadItem> items)
     {

@@ -538,8 +538,10 @@ public sealed class TerminalViewModelTests : IDisposable
         thread.Apply(Reset(Command(1)));
         thread.Apply(Batch(Live(1, 0, "half a li")));
         thread.Terminal.CloseTab(thread.Terminal.Selected!);
+        thread.Terminal.LiveHeld.ShouldBe(1);
         ToolCallItem ended = Command(1, CommandState.Exited, 0);
         thread.Apply(Batch(new ItemReplaced(ended)));
+        thread.Terminal.LiveHeld.ShouldBe(0);
 
         _harness.Ui.Run(() => { thread.Terminal.Open(1, ended.Run!); return 0; });
         await thread.Terminal.Read;
