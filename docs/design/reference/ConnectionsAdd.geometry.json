@@ -1,0 +1,619 @@
+{
+ "frame": "ConnectionsAdd.dc.html",
+ "title": "Connections: adding one, and its keys",
+ "viewport": {
+  "w": 1440,
+  "h": 3140
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Connections: adding one, and its keysThe Add for",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "Connections: adding one, and its keys",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-319 · DQ-329Adding a programTransport first, ",
+   "x": 48,
+   "y": 149.5,
+   "w": 656,
+   "h": 773.5
+  },
+  {
+   "tag": "h2",
+   "label": "Adding a program",
+   "x": 157,
+   "y": 149.5,
+   "w": 118.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Add a connection",
+   "x": 90,
+   "y": 241,
+   "w": 572,
+   "h": 24.5
+  },
+  {
+   "tag": "div",
+   "label": "Transport",
+   "x": 90,
+   "y": 303,
+   "w": 119,
+   "h": 31.5
+  },
+  {
+   "tag": "button",
+   "label": "stdio",
+   "x": 92,
+   "y": 305,
+   "w": 60,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "http",
+   "x": 154,
+   "y": 305,
+   "w": 53,
+   "h": 27.5
+  },
+  {
+   "tag": "input",
+   "label": "#ca-n",
+   "x": 90,
+   "y": 372,
+   "w": 572,
+   "h": 34
+  },
+  {
+   "tag": "input",
+   "label": "#ca-c",
+   "x": 90,
+   "y": 467.5,
+   "w": 572,
+   "h": 34
+  },
+  {
+   "tag": "textarea",
+   "label": "#ca-a",
+   "x": 90,
+   "y": 562.5,
+   "w": 572,
+   "h": 56.5
+  },
+  {
+   "tag": "h3",
+   "label": "Environment",
+   "x": 90,
+   "y": 658,
+   "w": 496.5,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Add a value",
+   "x": 596.5,
+   "y": 657,
+   "w": 65.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 477.5,
+   "y": 772,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add and start",
+   "x": 553.5,
+   "y": 772,
+   "w": 108.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-345 · DQ-346 · DQ-347 · DQ-348A pasted line, ",
+   "x": 48,
+   "y": 951,
+   "w": 656,
+   "h": 1152
+  },
+  {
+   "tag": "h2",
+   "label": "A pasted line, and settings in it",
+   "x": 276,
+   "y": 951,
+   "w": 205,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Command, after a paste",
+   "x": 90,
+   "y": 1042.5,
+   "w": 572,
+   "h": 24.5
+  },
+  {
+   "tag": "input",
+   "label": "#ca-c2",
+   "x": 90,
+   "y": 1104.5,
+   "w": 572,
+   "h": 34
+  },
+  {
+   "tag": "span",
+   "label": "Its value, hidden",
+   "x": 227.5,
+   "y": 1273.5,
+   "w": 57.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Keep it in the keychain",
+   "x": 105,
+   "y": 1325,
+   "w": 148.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Take it out",
+   "x": 261.5,
+   "y": 1325,
+   "w": 80,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Split it",
+   "x": 105,
+   "y": 1364.5,
+   "w": 58.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Put it back",
+   "x": 171.5,
+   "y": 1364.5,
+   "w": 82.5,
+   "h": 29.5
+  },
+  {
+   "tag": "h3",
+   "label": "Arguments, after a paste",
+   "x": 90,
+   "y": 1459,
+   "w": 572,
+   "h": 24.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#ca-a2",
+   "x": 90,
+   "y": 1521,
+   "w": 572,
+   "h": 56.5
+  },
+  {
+   "tag": "span",
+   "label": "Its value, hidden",
+   "x": 206,
+   "y": 1604,
+   "w": 57.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Keep it in the keychain",
+   "x": 105,
+   "y": 1673.5,
+   "w": 148.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Leave it as an argument",
+   "x": 261.5,
+   "y": 1673.5,
+   "w": 155.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Take it out",
+   "x": 425,
+   "y": 1673.5,
+   "w": 80,
+   "h": 29.5
+  },
+  {
+   "tag": "span",
+   "label": "Its value, hidden",
+   "x": 249,
+   "y": 1724,
+   "w": 57.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Leave it as an argument",
+   "x": 105,
+   "y": 1793.5,
+   "w": 155.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Take it out",
+   "x": 268.5,
+   "y": 1793.5,
+   "w": 80,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-353What a setting leaves behindAfter one was ",
+   "x": 48,
+   "y": 2131,
+   "w": 656,
+   "h": 348.5
+  },
+  {
+   "tag": "h2",
+   "label": "What a setting leaves behind",
+   "x": 97.5,
+   "y": 2131,
+   "w": 193,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Replace DOCS_TOKEN",
+   "x": 84,
+   "y": 2361.5,
+   "w": 150,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-375 · DQ-372 · DQ-374Adding a web serverThe s",
+   "x": 736,
+   "y": 149.5,
+   "w": 656,
+   "h": 834
+  },
+  {
+   "tag": "h2",
+   "label": "Adding a web server",
+   "x": 904.5,
+   "y": 149.5,
+   "w": 136.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Add a connection",
+   "x": 778,
+   "y": 241,
+   "w": 572,
+   "h": 24.5
+  },
+  {
+   "tag": "div",
+   "label": "Transport",
+   "x": 778,
+   "y": 303,
+   "w": 119,
+   "h": 31.5
+  },
+  {
+   "tag": "button",
+   "label": "stdio",
+   "x": 780,
+   "y": 305,
+   "w": 60,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "http",
+   "x": 842,
+   "y": 305,
+   "w": 53,
+   "h": 27.5
+  },
+  {
+   "tag": "input",
+   "label": "#ca-wn",
+   "x": 778,
+   "y": 372,
+   "w": 572,
+   "h": 34
+  },
+  {
+   "tag": "input",
+   "label": "#ca-w",
+   "x": 778,
+   "y": 443.5,
+   "w": 572,
+   "h": 34
+  },
+  {
+   "tag": "h3",
+   "label": "Keys",
+   "x": 778,
+   "y": 516,
+   "w": 507,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Add a key",
+   "x": 1295,
+   "y": 515.5,
+   "w": 55,
+   "h": 17.5
+  },
+  {
+   "tag": "input",
+   "label": "#ca-kn",
+   "x": 778,
+   "y": 570,
+   "w": 247,
+   "h": 34
+  },
+  {
+   "tag": "input",
+   "label": "#ca-kv",
+   "x": 1035,
+   "y": 570,
+   "w": 247,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "Take it out",
+   "x": 1292,
+   "y": 578,
+   "w": 58,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1145,
+   "y": 832.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Add and connect",
+   "x": 1221.5,
+   "y": 832.5,
+   "w": 128.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-373 · DQ-374Another address, and kept keysOn ",
+   "x": 736,
+   "y": 1011.5,
+   "w": 656,
+   "h": 543
+  },
+  {
+   "tag": "h2",
+   "label": "Another address, and kept keys",
+   "x": 845,
+   "y": 1011.5,
+   "w": 210.5,
+   "h": 20.5
+  },
+  {
+   "tag": "input",
+   "label": "#ca-ad",
+   "x": 772,
+   "y": 1120.5,
+   "w": 584,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1237,
+   "y": 1329.5,
+   "w": 61,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1306.5,
+   "y": 1329.5,
+   "w": 49.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Use the kept keys",
+   "x": 772,
+   "y": 1493,
+   "w": 122,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Enter a key",
+   "x": 902,
+   "y": 1493,
+   "w": 84.5,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-315 · DQ-322 · DQ-349Entering a valueOn the p",
+   "x": 736,
+   "y": 1582.5,
+   "w": 656,
+   "h": 403
+  },
+  {
+   "tag": "h2",
+   "label": "Entering a value",
+   "x": 904.5,
+   "y": 1582.5,
+   "w": 107.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Environment",
+   "x": 772,
+   "y": 1668.5,
+   "w": 584,
+   "h": 16
+  },
+  {
+   "tag": "input",
+   "label": "#ca-vn",
+   "x": 772,
+   "y": 1717.5,
+   "w": 282,
+   "h": 34
+  },
+  {
+   "tag": "input",
+   "label": "#ca-vv",
+   "x": 1064,
+   "y": 1717.5,
+   "w": 282,
+   "h": 34
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 1237,
+   "y": 1867.5,
+   "w": 61,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1306.5,
+   "y": 1867.5,
+   "w": 49.5,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-323A project folderUnder the name, on the pag",
+   "x": 736,
+   "y": 2013.5,
+   "w": 656,
+   "h": 300.5
+  },
+  {
+   "tag": "h2",
+   "label": "A project folder",
+   "x": 785.5,
+   "y": 2013.5,
+   "w": 104.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Allow this folder",
+   "x": 772,
+   "y": 2196,
+   "w": 113.5,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-350 · DQ-351A program that wasn't foundUnder ",
+   "x": 736,
+   "y": 2342,
+   "w": 656,
+   "h": 332
+  },
+  {
+   "tag": "h2",
+   "label": "A program that wasn't found",
+   "x": 845,
+   "y": 2342,
+   "w": 190.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Use this program",
+   "x": 787,
+   "y": 2600,
+   "w": 118,
+   "h": 29.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-352Settings already in the fileUnder Argument",
+   "x": 736,
+   "y": 2702.5,
+   "w": 656,
+   "h": 388
+  },
+  {
+   "tag": "h2",
+   "label": "Settings already in the file",
+   "x": 785.5,
+   "y": 2702.5,
+   "w": 176,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Move it to the keychain",
+   "x": 1225.5,
+   "y": 2825.5,
+   "w": 130.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Move it to the keychain",
+   "x": 1225.5,
+   "y": 2862,
+   "w": 130.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Move all of them to the keychain",
+   "x": 772,
+   "y": 2926,
+   "w": 204.5,
+   "h": 29.5
+  }
+ ]
+}
