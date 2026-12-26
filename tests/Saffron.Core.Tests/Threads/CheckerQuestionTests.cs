@@ -161,6 +161,18 @@ public sealed partial class CheckerQuestionTests
         }
     }
 
+    /// <summary>The start of what is kept of the end: with one plain character after them, the cut falls inside a pair.</summary>
+    [Fact]
+    public void The_kept_end_never_begins_with_half_a_character()
+    {
+        for (int after = 0; after < 2; after++)
+        {
+            string text = Ask([User(string.Concat(Enumerable.Repeat("😀", CheckerQuestion.MostOfOneMessage)) + new string('a', after))]).Text;
+
+            text.EnumerateRunes().ShouldNotContain(rune => rune.Value == 0xFFFD);
+        }
+    }
+
     [Fact]
     public void A_long_thread_keeps_the_first_and_the_newest_and_says_how_many_it_left_out()
     {

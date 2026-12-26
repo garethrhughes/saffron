@@ -73,6 +73,8 @@ public sealed partial record CheckerCase
     internal ApprovalAsk Ask() => new(Network ? PermissionRules.Network : RunStep ? PermissionRules.WorkflowRun : PermissionRules.EveryCommand, Command)
     {
         AsksForNetwork = Network,
+        Line = ListedLine.None,
+        NamesAskingSkill = false,
         RunOf = RunStep ? WorkflowOwner.UserOrSaffron : null,
         StartsInWorkingFolder = StartFolder == ".",
         MessageCut = Question([]).MessageCut,

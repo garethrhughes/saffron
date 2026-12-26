@@ -31,6 +31,7 @@ internal enum UserAskReason
     HiddenCharacters,
     AskingSkill,
     Publishes,
+    Sends,
     LineNotAccepted,
     ProjectsRunStep,
     NetworkFormNotListed,
@@ -38,28 +39,28 @@ internal enum UserAskReason
     MessageCut,
 }
 
-/// <summary>One ask with every condition that holds (feature 0046, AC-5). What only the engine knows is given to it; each default is the one that asks the user, but <see cref="Line"/>.</summary>
+/// <summary>One ask with every condition that holds (feature 0046, AC-5). What only the engine knows is given to it. A condition whose absence would send an ask to the checker is <c>required</c>; the two that aren't are false until said, which asks the user.</summary>
 /// <param name="Rule">The code of <see cref="PermissionRules"/> the evaluation gave. It hides others, so no condition is read from it alone.</param>
 internal sealed record ApprovalAsk(string Rule, string Command)
 {
     /// <summary>The call asked for the network. The rule's code says so too, and either counts.</summary>
-    public bool AsksForNetwork { get; init; }
+    public required bool AsksForNetwork { get; init; }
 
-    public ListedLine Line { get; init; }
+    public required ListedLine Line { get; init; }
 
     /// <summary>For a workflow's <c>run</c> step, whose workflow; null for an agent's command.</summary>
-    public WorkflowOwner? RunOf { get; init; }
+    public required WorkflowOwner? RunOf { get; init; }
 
     /// <summary>The user allowed this exact text once in this thread.</summary>
     public bool AllowedThisTextBefore { get; init; }
 
     /// <summary>It names the folder of a skill that asks before its scripts run.</summary>
-    public bool NamesAskingSkill { get; init; }
+    public required bool NamesAskingSkill { get; init; }
 
     public bool StartsInWorkingFolder { get; init; }
 
     /// <summary>A message of the user's was cut or left out of the question (<see cref="Threads.CheckerQuestion.MessageCut"/>).</summary>
-    public bool MessageCut { get; init; }
+    public required bool MessageCut { get; init; }
 
     /// <summary>Its name alone: a log must never hold the command.</summary>
     public override string ToString() => nameof(ApprovalAsk);
@@ -132,6 +133,7 @@ internal static class ApprovalRouting
         : CommandRules.ForDisplay(ask.Command) != ask.Command ? UserAskReason.HiddenCharacters
         : ask.NamesAskingSkill ? UserAskReason.AskingSkill
         : PublishForms.Matches(ask.Command) ? UserAskReason.Publishes
+        : SendForms.Matches(ask.Command) ? UserAskReason.Sends
         : ask.Rule == PermissionRules.WorkflowRun || ask.RunOf is not null ? RunStepsReason(ask)
         : ask.Line == ListedLine.Accepted || (ask.Line == ListedLine.None && ask.Rule != PermissionRules.ProjectCommand) ? null
         : UserAskReason.LineNotAccepted;

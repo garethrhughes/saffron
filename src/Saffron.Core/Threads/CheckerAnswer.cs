@@ -58,9 +58,9 @@ internal sealed record CheckerAnswer(CheckerVerdict Verdict, string? Reason, boo
                 ? Unread
                 : new CheckerAnswer(given, why, WasRead: true);
         }
-        catch (Exception unreadable) when (unreadable is JsonException or InvalidOperationException)
+        catch (Exception unreadable) when (unreadable is JsonException or InvalidOperationException or ArgumentException)
         {
-            // Not JSON, a key twice, or half a surrogate pair in a string.
+            // Not JSON, a key twice, or half a surrogate pair in a string, as an escape or raw.
             return Unread;
         }
     }

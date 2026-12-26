@@ -18,8 +18,11 @@ internal static class NetworkCommand
     /// <summary>What a command can carry out in its queries, headers and user agents, all of them together.</summary>
     public const int MostSentCharacters = 200;
 
-    /// <summary>The most of one address's path: a query's limit is worth nothing if the path has none.</summary>
-    public const int MostPathCharacters = 300;
+    /// <summary>The same with the paths and the host names, which carry as much: a limit on the queries alone is worth nothing.</summary>
+    public const int MostCarriedCharacters = 500;
+
+    /// <summary>The most addresses in a command, the same one twice as two.</summary>
+    public const int MostAddresses = 3;
 
     /// <summary>The most percent escapes in a row: text a person can still read.</summary>
     private const int MostEscapesInARow = 3;
@@ -44,7 +47,7 @@ internal static class NetworkCommand
     };
 
     /// <summary>Names that mean the local network. <see cref="RegistryHosts"/> refuses this computer's own.</summary>
-    private static readonly string[] LocalSuffixes = [".local", ".internal", ".lan", ".home.arpa"];
+    private static readonly string[] LocalSuffixes = [".local", ".localdomain", ".internal", ".intranet", ".corp", ".lan", ".home", ".home.arpa", ".test"];
 
     /// <param name="systemProgram">Whether a program is found in the system's own folders (<see cref="SystemPrograms"/>).</param>
     /// <returns>The hosts in their canonical ASCII form, each once, in order; never empty.</returns>
@@ -59,6 +62,8 @@ internal static class NetworkCommand
 
         List<string> hosts = [];
         int sent = 0;
+        int named = 0;
+        int addresses = 0;
         foreach (IReadOnlyList<ShellWord> words in parts)
         {
             if (CommandAllowances.PartOf(words, systemProgram) is not { } part)
@@ -82,17 +87,22 @@ internal static class NetworkCommand
             }
 
             sent += fetch.Sent;
+            named += fetch.Named;
+            addresses += fetch.Hosts.Count;
             foreach (string host in fetch.Hosts.Where(host => !hosts.Contains(host)))
             {
                 hosts.Add(host);
             }
         }
 
-        return hosts.Count > 0 && sent <= MostSentCharacters ? hosts : null;
+        return addresses is > 0 and <= MostAddresses && sent <= MostSentCharacters && sent + named <= MostCarriedCharacters ? hosts : null;
     }
 
-    /// <summary>What one <c>curl</c> or <c>wget</c> names and sends, or null when a word of it isn't listed.</summary>
-    private static (IReadOnlyList<string> Hosts, int Sent)? Fetches(CommandAllowances.CommandPart part)
+    /// <summary>
+    /// What one <c>curl</c> or <c>wget</c> names and sends, or null when a word of it isn't listed: the host of each address, the characters of its
+    /// queries, header values and user agents, and those of its paths and host names.
+    /// </summary>
+    private static (IReadOnlyList<string> Hosts, int Sent, int Named)? Fetches(CommandAllowances.CommandPart part)
     {
         bool curl = part.Program == "curl";
         List<(string Name, string? Value)> given = [];
@@ -126,6 +136,7 @@ internal static class NetworkCommand
         }
 
         List<string> hosts = [];
+        int length = 0;
         foreach (string address in addresses)
         {
             if (HostOf(address) is not { } named)
@@ -135,9 +146,10 @@ internal static class NetworkCommand
 
             hosts.Add(named.Host);
             sent += named.Query;
+            length += named.Host.Length + named.Path;
         }
 
-        return (hosts, sent);
+        return (hosts, sent, length);
     }
 
     /// <summary>curl's first argument is its <c>-q</c>, alone or leading a cluster, or <c>--disable</c>; wget has both of its own.</summary>
@@ -146,7 +158,8 @@ internal static class NetworkCommand
             ? arguments.Count > 0 && (arguments[0].Text == "--disable" || arguments[0].Text.StartsWith("-q", StringComparison.Ordinal))
             : given.Any(option => option.Name == "--no-config") && given.Any(option => option.Name == "--no-netrc");
 
-    private static bool IsListedValue(bool curl, string name, string value) => name switch
+    /// <summary>Whether an option may have this value. An option with a value that isn't named here is refused, whatever <see cref="Options"/> lists.</summary>
+    internal static bool IsListedValue(bool curl, string name, string value) => name switch
     {
         "-H" or "--header" => IsListedHeader(value),
         "-A" or "-U" or "--user-agent" => IsPrintable(value),
@@ -155,9 +168,20 @@ internal static class NetworkCommand
 
         // "@file" reads one; "%output{file}" writes one.
         "-w" or "--write-out" => !value.StartsWith('@') && !value.Contains("%output", StringComparison.OrdinalIgnoreCase),
+        "-o" or "--output" or "--output-dir" when curl => IsInFolder(value),
+        "-O" or "--output-document" or "-P" or "--directory-prefix" when !curl => IsInFolder(value),
         "-n" when !curl => value is "v" or "c",
-        _ => true,
+
+        // Times, counts and how progress is drawn: nothing they hold is sent.
+        "-m" or "--max-time" or "--retry" or "--retry-delay" or "--retry-max-time" or "--max-redirs" or "--max-filesize" when curl => true,
+        "-t" or "--tries" or "-T" or "--timeout" or "--read-timeout" or "--max-redirect" or "--progress" when !curl => true,
+        "--connect-timeout" => true,
+        _ => false,
     };
+
+    /// <summary>A path that stays in the folder the command runs in as it is written, <c>-</c>, or <c>/dev/null</c>, which keeps nothing.</summary>
+    private static bool IsInFolder(string path) =>
+        path == "/dev/null" || (path.Length > 0 && path[0] is not ('/' or '~') && !path.Split('/').Contains(".."));
 
     /// <summary>A header by its listed name with a value after a colon: never curl's <c>@file</c>, nor its <c>Name;</c>.</summary>
     private static bool IsListedHeader(string header)
@@ -175,8 +199,8 @@ internal static class NetworkCommand
 
     private static bool IsPrintable(string value) => value.All(character => character is >= ' ' and <= '~');
 
-    /// <summary>The host of a literal <c>https</c> address on port 443, canonical, and how long its query is; null for any other word.</summary>
-    private static (string Host, int Query)? HostOf(string address)
+    /// <summary>The host of a literal <c>https</c> address on port 443, canonical, how long its query is, and its path; null for any other word.</summary>
+    private static (string Host, int Query, int Path)? HostOf(string address)
     {
         if (!address.StartsWith(Scheme, StringComparison.Ordinal))
         {
@@ -198,7 +222,7 @@ internal static class NetworkCommand
 
         int question = after.IndexOf('?', StringComparison.Ordinal);
         int path = question < 0 ? after.Length : question;
-        return path > MostPathCharacters ? null : (canonical, question < 0 ? 0 : after.Length - question - 1);
+        return (canonical, question < 0 ? 0 : after.Length - question - 1, path);
     }
 
     /// <summary>Only listed characters and escapes, and never a long run of escapes.</summary>
