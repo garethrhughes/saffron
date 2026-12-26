@@ -2,8 +2,8 @@ using System.Reflection;
 using System.Text;
 using Saffron.Contracts.Shells;
 using Shouldly;
-using Xunit;
 using XTerm.Options;
+using Xunit;
 using Emulator = XTerm.Terminal;
 
 namespace Saffron.Terminal.Tests;
