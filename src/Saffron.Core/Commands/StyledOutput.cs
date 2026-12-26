@@ -69,16 +69,13 @@ internal sealed class StyledOutput(int window, int mostLines = int.MaxValue)
     /// <summary>More arrived after the last line there was room for, and was left out.</summary>
     public bool IsCut { get; private set; }
 
+    /// <summary>There is no room for another line. What draws nothing, such as a colour's reset, is still read.</summary>
+    private bool IsFull => _firstLine + _finished.Count - _letGo >= mostLines;
+
     public void Append(ReadOnlySpan<char> text)
     {
-        while (!text.IsEmpty)
+        while (!text.IsEmpty && !IsCut)
         {
-            if (_firstLine + _finished.Count - _letGo >= mostLines)
-            {
-                IsCut = true;
-                return;
-            }
-
             if (_state == State.Text)
             {
                 int special = text.IndexOfAny(Escape, '\r', '\n');
@@ -240,6 +237,12 @@ internal sealed class StyledOutput(int window, int mostLines = int.MaxValue)
             return;
         }
 
+        if (IsFull)
+        {
+            IsCut = true;
+            return;
+        }
+
         int room = OutputText.MaxLineCharacters - _line.Length;
         if (room > 0)
         {
@@ -263,6 +266,12 @@ internal sealed class StyledOutput(int window, int mostLines = int.MaxValue)
 
     private void Finish()
     {
+        if (IsFull)
+        {
+            IsCut = true;
+            return;
+        }
+
         StyledLine line = Shown();
         _finished.Add(line);
         _finishedCharacters += line.Text.Length + 1;

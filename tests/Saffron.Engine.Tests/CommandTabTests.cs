@@ -77,10 +77,12 @@ public sealed class CommandTabTests : IAsyncDisposable
     }
 
     /// <summary>A turn that is stopped while its command runs, and whose runtime still reports a result for it, as one that read its last line already does.</summary>
-    private static FakeTurn ReportsAfterAStop(string command)
+    /// <param name="reading">What the runtime waits for before it reads on; null for nothing.</param>
+    /// <param name="reports">False for one that reads no result after all.</param>
+    private static FakeTurn ReportsAfterAStop(string command, Task? reading = null, bool reports = true)
     {
         PermissionRequest request = FakeAsk.Command("c1", command).Request;
-        return new FakeTurn().Session()
+        FakeTurn turn = new FakeTurn().Session()
             .Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
             .Host(async (host, cancellationToken) =>
             {
@@ -91,10 +93,10 @@ public sealed class CommandTabTests : IAsyncDisposable
                 catch (OperationCanceledException)
                 {
                     // The stop: the runtime reads on.
+                    await (reading ?? Task.CompletedTask);
                 }
-            })
-            .EmitEvenIfStopped(new ToolResult("c1", ToolOutcome.Failed, "The call was cancelled.", OmittedBlocks: 0))
-            .Emit(new MessageStarted());
+            });
+        return (reports ? turn.EmitEvenIfStopped(new ToolResult("c1", ToolOutcome.Failed, "The call was cancelled.", OmittedBlocks: 0)) : turn).Emit(new MessageStarted());
     }
 
     /// <summary>What the record's result says: how it ended, its exit code, how much was written, and whether that was cut.</summary>
@@ -463,12 +465,15 @@ public sealed class CommandTabTests : IAsyncDisposable
 
     /// <summary>Infosec, L-1 and L-2: what a deleted thread's command had printed is written nowhere on the way out, and the record it never keeps says so.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Deleting_a_thread_whose_command_runs_writes_none_of_its_output(bool runtimeReports)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Deleting_a_thread_whose_command_runs_writes_none_of_its_output(bool runtimeReports, bool pausedFirst)
     {
+        TaskCompletionSource reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
         string command = $"seq 1 3000; echo live-42; cat '{Hold()}'";
-        (ThreadId thread, ThreadView view) = await StartAsync(runtimeReports ? ReportsAfterAStop(command) : Running(command, ends: false));
+        (ThreadId thread, ThreadView view) = await StartAsync(ReportsAfterAStop(command, reading.Task, runtimeReports));
         await using (view)
         {
             await PrintedAsync(thread, view);
@@ -483,7 +488,20 @@ public sealed class CommandTabTests : IAsyncDisposable
                 }
             };
 
-            await Threads.DeleteAsync(thread, Token);
+            // Each of Pause and Delete has stopped the turn once it waits for its end; the turn ends after the last.
+            using SemaphoreSlim waits = new(0);
+            _fixture.Signals.TurnEndAwaited = () => waits.Release();
+            Task paused = Task.CompletedTask;
+            if (pausedFirst)
+            {
+                paused = Threads.PauseAsync(thread, Token);
+                await waits.WaitAsync(Patience.Limit, Token);
+            }
+
+            Task deleted = Threads.DeleteAsync(thread, Token);
+            await waits.WaitAsync(Patience.Limit, Token);
+            reading.TrySetResult();
+            await Task.WhenAll(paused, deleted);
 
             string payload = closed.ShouldHaveSingleItem();
             payload.ShouldNotContain("live-42");
@@ -579,6 +597,38 @@ public sealed class CommandTabTests : IAsyncDisposable
             await view.WaitForStateAsync(ThreadState.Done);
 
             view.ToolCalls[2].Run!.State.ShouldBe(CommandState.NotStarted);
+        }
+    }
+
+    /// <summary>What an earlier turn's command left, ended or still running, is never the result of a later call that has its name.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_later_turns_call_never_gets_an_earlier_commands_output_or_code(bool leftRunning)
+    {
+        PermissionRequest first = FakeAsk.Command("c1", leftRunning ? $"echo live-42; cat '{Hold()}'" : "echo live-42; exit 3").Request;
+        TurnGate failing = new();
+        FakeTurn turn = leftRunning
+            ? LeavesRunning(first.Command!, failing)
+            : new FakeTurn().Session()
+                .Emit(new ToolCallStarted(first.CallId, first.Tool, first.Effect, first.Target, first.InputJson, first.Verdict))
+                .Host(async (host, cancellationToken) => await host.RunCommandAsync(first, timeout: null, cancellationToken))
+                .Wait(failing);
+        (ThreadId thread, ThreadView view) = await StartAsync(turn.Emit(new TurnFailed(RunErrorKind.ProviderError, Retryable: true, RetryAfter: null, "test")));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+            failing.Release();
+            await view.WaitForStateAsync(ThreadState.Failed);
+
+            _fixture.Provider.Enqueue(Running("echo another", outcome: ToolOutcome.Denied));
+            (await Threads.RetryAsync(thread, note: null, Token)).ShouldBe(SendBlock.None);
+            await AnswerAsync(thread, view, ApprovalAnswer.Deny);
+            await view.WaitForStateAsync(ThreadState.Done);
+
+            ToolCallItem denied = view.ToolCalls[1];
+            (denied.Status, denied.Run!.State, denied.Run.ExitCode).ShouldBe((ToolCallStatus.Denied, CommandState.NotStarted, null));
+            _fixture.Column("SELECT payload_json FROM event WHERE kind = 'tool_result' ORDER BY seq")[1].ShouldNotContain("live-42");
         }
     }
 

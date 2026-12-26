@@ -199,6 +199,12 @@ public sealed class StyledOutputTests
     [InlineData("a\nb", 2, false)]
     [InlineData("a\nb\nc", 2, true)]
     [InlineData("a\nb\n\n", 2, true)]
+    [InlineData("a\nb\n\u001b[0m", 2, false)]
+    [InlineData("a\nb\n\u001b[0m\r", 2, false)]
+    [InlineData("a\nb\n\u001b[0m\n", 2, true)]
+    [InlineData("a\nb\n\u001b[0mc\nd", 2, true)]
+    [InlineData("a\nb\n\u001b[0", 2, true)]
+    [InlineData("a\nb\n\u001b[0\nc", 2, true)]
     public void No_more_lines_than_there_is_room_for_are_read_and_it_says_so(string raw, int lines, bool cut)
     {
         StyledOutput output = new(int.MaxValue, mostLines: 2);
