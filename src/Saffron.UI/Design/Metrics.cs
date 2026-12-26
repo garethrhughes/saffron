@@ -576,6 +576,9 @@ public static class Metrics
 
         /// <summary>The space round a × in a tab, so it can be pressed: the lock's place, and as much again on each side.</summary>
         public const double TabCloseHit = 18;
+
+        /// <summary>How long a tab's × stays after the pointer left the tab.</summary>
+        public static readonly TimeSpan TabCloseLinger = TimeSpan.FromMilliseconds(100);
         public const double FadeWidth = 24;
 
         /// <summary>The mark at the view's right edge of a line that goes on past it.</summary>

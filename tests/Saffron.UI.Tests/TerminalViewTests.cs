@@ -307,16 +307,20 @@ public sealed class TerminalViewTests : IDisposable
         });
 
         Ui(() => tab.PointerState = ButtonPointerState.Hover);
-        ManualDispatch.Pump();
         close.Opacity.ShouldBe(1);
         _harness.TakesPress(() => close.AcceptsPointerPress!()).ShouldBe((false, false));
         _harness.Time.Advance(CardPointerGuard.Length);
         close.AcceptsPointerPress!().ShouldBeTrue();
 
-        // From the tab to its ×: it is still there, and takes the press.
-        Ui(() => (close.PointerState, tab.PointerState) = (ButtonPointerState.Hover, ButtonPointerState.Rest));
+        // From the tab to its ×, on neither for a moment: it is still there, and takes the press.
+        Ui(() => tab.PointerState = ButtonPointerState.Rest);
+        Ui(() => close.PointerState = ButtonPointerState.Hover);
         ManualDispatch.Pump();
         close.AcceptsPointerPress!().ShouldBeTrue();
+
+        Ui(() => close.PointerState = ButtonPointerState.Rest);
+        ManualDispatch.Pump();
+        close.Opacity.ShouldBe(0);
     }
 
     [Fact]

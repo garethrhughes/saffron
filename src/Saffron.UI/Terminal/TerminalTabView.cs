@@ -113,26 +113,44 @@ public sealed class TerminalTabView : ContentView
     // Always a role: a value taken from a resource stays when the resource is taken away.
     private void ShowSelected(TerminalTab tab) => _face.SetDynamicResource(BackgroundColorProperty, tab.IsSelected ? "Color.SurfaceRaised" : "Color.TermBgClear");
 
-    // The pointer goes from the tab to its × and back: each says so in its own turn, and the look follows both.
+    // The × shows at once and goes a moment after the pointer: on its way from the tab to the × it is on neither for a turn, and a × that went and came
+    // back then would refuse the press it was reached for.
     private void OnPointer(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(ContentButton.PointerState) || _lookQueued)
+        if (args.PropertyName != nameof(ContentButton.PointerState))
         {
             return;
         }
 
-        _lookQueued = true;
-        Dispatcher.Dispatch(() =>
+        if (IsUnderPointer)
         {
-            _lookQueued = false;
-            bool on = _tab.PointerState != ButtonPointerState.Rest || _close.PointerState != ButtonPointerState.Rest;
-            bool comes = on && _close.Opacity == 0;
-            _close.Opacity = on ? 1 : 0;
-            _lock.Opacity = on ? 0 : 1;
-            if (comes)
+            ShowClose(true);
+        }
+        else if (!_lookQueued)
+        {
+            _lookQueued = true;
+            Dispatcher.DispatchDelayed(Metrics.Terminal.TabCloseLinger, () =>
             {
-                _closeShown?.Invoke();
-            }
-        });
+                _lookQueued = false;
+                ShowClose(IsUnderPointer);
+            });
+        }
+    }
+
+    private bool IsUnderPointer => _tab.PointerState != ButtonPointerState.Rest || _close.PointerState != ButtonPointerState.Rest;
+
+    private void ShowClose(bool on)
+    {
+        if (on == _close.Opacity > 0)
+        {
+            return;
+        }
+
+        _close.Opacity = on ? 1 : 0;
+        _lock.Opacity = on ? 0 : 1;
+        if (on)
+        {
+            _closeShown?.Invoke();
+        }
     }
 }

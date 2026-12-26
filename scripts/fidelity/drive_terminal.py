@@ -26,11 +26,11 @@ import xinput  # noqa: E402
 
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 MESSAGE, OUTPUT, SEND = "Message this thread", "Output of npm test -- providers", "Send selection to thread"
-TAB = "npm test -- providers, {}, Run by an agent, read only"
+TAB = "{}, npm test -- providers, Run by an agent, read only"
 CHIP = "Remove npm test -- providers, {} lines from the terminal"
 ROW = "npm test -- providers, open in terminal"
 SPLITTER, JUMP, EMPTY = "Terminal height", "Jump to the end", "Commands that agents run in this thread show here."
-LAST = "PASS  test/case-119.test.ts"  # the last line but one: every tenth is a long one
+LAST = "Output: PASS  test/case-119.test.ts"  # the last line but one: every tenth is a long one
 HEIGHT = 232
 checks = []
 
@@ -115,7 +115,11 @@ def settles_on(name, what):
 
 
 def click(name, what):
-    """One press on the middle of `name`, once it has stood where it is longer than a guarded button refuses a press."""
+    """
+    One press on the middle of `name`, once it has stood where it is longer than a guarded button refuses a press. The wait is a time and not a signal
+    because what it outlasts is one: CardPointerGuard counts 400 ms from the paint, and the app tells nobody when they are over. A test of the guard itself
+    is in TerminalViewTests, with a clock of its own.
+    """
     if not wait_for(lambda: has(name)):
         check(what, False, f"{name} is not shown")
         return
@@ -146,8 +150,13 @@ def picture(name):
     xinput.capture(os.path.join(OUT, name + ".png"))
 
 
-def line(number):
+def text_of(number):
     return f"PASS  test/case-{number:03}.test.ts"
+
+
+def line(number):
+    """The line's name: a printed line is named as output."""
+    return "Output: " + text_of(number)
 
 
 def in_view(name):
@@ -248,6 +257,16 @@ def scenario_pointer():
     else:
         xinput.drag(x + width / 2, y + 2, x + width / 2, y + 400)
         drawer_is(140, "the splitter goes no lower than 140")
+        first = next((number for number in range(1, 120) if in_view(line(number)) and in_view(line(number + 1))), None)
+        check("two lines are in view there", first is not None, first)
+        x0, y0, _, h0 = box_of(line(first or 1))
+        xinput.click(x0 + 40, y0 + h0 / 2)
+        comes("1 line selected", "a line is selected in the lowest drawer")
+        check("and two are still in view", wait_for(lambda: in_view(line(first or 1)) and in_view(line((first or 1) + 1))), box_of(OUTPUT))
+        drawer_is(140, "which is as high as it was")
+        picture("lowest-selected")
+        xinput.key("Escape")
+        goes("1 line selected", "Escape lets the line go")
 
     click("Maximise", "Maximise is pressed")
     comes("Restore", "the drawer is maximised")
@@ -260,6 +279,9 @@ def scenario_pointer():
     click("Restore", "Restore is pressed")
     comes(MESSAGE, "the composer is back")
 
+    x, y, width, height = box_of("Close npm test -- providers")
+    xinput.click(x + width / 2, y + height / 2)
+    check("a press on the lock as the x comes there leaves the tab", has(TAB.format("exited with code 1")))
     xinput.move(*middle(TAB.format("exited with code 1")))
     time.sleep(0.6)
     picture("tab-under-pointer")
@@ -299,6 +321,12 @@ def scenario_keys():
     comes(JUMP, "Page Up leaves the end")
     xinput.key("End")
     goes(JUMP, "End goes back to it")
+    xinput.key("Prior")
+    comes(JUMP, "Page Up leaves it again")
+    tab_to(JUMP, "Tab reaches Jump to the end")
+    xinput.key("Return")
+    goes(JUMP, "Return goes back to it")
+    settles_on(OUTPUT, "and the text has the keyboard")
     xinput.key("Up", ("Shift",))
     comes("1 line selected", "Shift+Up begins a selection at the last line in view")
     xinput.key("Up", ("Shift",))
@@ -316,12 +344,15 @@ def scenario_keys():
     comes("3 lines selected", "Shift+Down twice makes it three")
     picture("selected-by-keys")
     xinput.key("c", ("Control",))
-    expected = "\n".join(line(number) for number in (1, 2, 3))
+    expected = "\n".join(text_of(number) for number in (1, 2, 3))
     check("Ctrl+C copies the three lines", wait_for(lambda: clipboard() == expected, 6.0), len(clipboard()))
     tab_to(SEND, "Tab reaches Send selection")
-    xinput.key("Return")
-    comes(CHIP.format(3), "the three lines are on the message")
+    xinput.hold("Return", True)
+    comes(CHIP.format(3), "Return, held, puts the three lines on the message")
     settles_on(MESSAGE, "and the message has the keyboard")
+    time.sleep(1.5)  # Many repeats of the key: what must not come has no signal.
+    xinput.hold("Return", False)
+    check("and what is held down sends nothing", has(CHIP.format(3)), names()[-12:])
     tab_to(CHIP.format(3), "Shift+Tab reaches the chip's x", back=True)
     picture("chip-focus")
     tab_to(MESSAGE, "Tab goes back to the message")

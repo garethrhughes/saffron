@@ -60,6 +60,7 @@ public static class Gtk4Backend
         PasswordFieldSaysNoPurpose.Register(); // feature 0040: an input method is told that a masked field is a password
         ButtonIsNamedByItsTextAlone.Register(); // feature 0040: a stock button's description names it
         GenericContainersHaveNoAccessibleName.Register(); // gap 28: a named container is a group
+        LabelsCannotLeaveTheAccessibleTree.Register(); // feature 0044: a label the UI takes out of the accessible tree isn't read out
         AccessibleTextResetCrashes.Register(); // live drive, 2026-12-03: a reset text crashes GTK 4.22's AT-SPI bridge
         EditorTrapsTab.Register(); // gap 25
         EditorReportsAPassingEmptyText.Register(); // issue #84: text set from code over other text never ended

@@ -47,6 +47,7 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | S6. Stock `Button`, `Entry`, `Editor` have no stylesheet class for their variant | `Corrections/StockControlsHaveNoCssClass.cs`; the looks are in `Corrections/Gtk4Stylesheet.cs` | stays while stock controls are restyled by stylesheet |
 | 20. No hook before the window is shown | `Windowing/Gtk4WindowFrame.cs` (a `WindowHandler` mapper addition) | a pre-show event exists |
 | 21. A press outside a widget's box reaches its controller | `Windowing/Gtk4WindowDragRegion.cs` (bounds check) | fixed upstream |
+| `IsInAccessibleTree` isn't read, so a label under a part that is named in its place is still read out by its text (found by feature 0044) | `Corrections/LabelsCannotLeaveTheAccessibleTree.cs` (such a label gets the `presentation` role when its handler connects) | the backend maps the property |
 | S6. Stock `Button` cannot hold content; no accessible name for icon-only buttons | `Corrections/ContentButtonHandler.cs` | stays: MAUI's `Button` has no content |
 | MAUI has no selectable label | `Corrections/LabelHasNoTextSelection.cs` | MAUI gains one |
 | MAUI has no folder picker, and the backend's Essentials package (not referenced) has none either (feature 0004, section 2.2) | `Files/Gtk4FolderPicker.cs` (`Gtk.FileDialog.SelectFolderAsync` with the main window as parent; GirCore 0.8.1 has no cancellable overload, Z-6; the head calls `Attach(window, dispatcher)`) | MAUI or the backend has a folder picker the head can use |

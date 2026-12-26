@@ -560,9 +560,12 @@ public sealed class TerminalViewModelTests : IDisposable
     [InlineData(60, "x", 481)]
     [InlineData(1, "ab\tc", 17)]
     [InlineData(0, "ab\tc", 9)]
-    [InlineData(0, "\uFDFD", 11)]
+    [InlineData(0, "\uFDFD", 13)]
     [InlineData(0, "\u12DE", 3)]
     [InlineData(0, "\U0001242B", 8)]
+    [InlineData(0, "\U0001F600", 3)]
+    [InlineData(0, "\u2E3B", 5)]
+    [InlineData(0, "\u2015", 2)]
     public void A_lines_width_is_never_less_than_it_is_drawn(int tabs, string text, int least)
     {
         string line = new string('\t', tabs) + text;
