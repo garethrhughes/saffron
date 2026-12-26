@@ -129,6 +129,7 @@ public static class ShellSentences
     {
         ShellPasteRefusal.Empty => string.Empty,
         ShellPasteRefusal.TooLong => "That is more text than Saffron pastes at once.",
+        ShellPasteRefusal.TooMuchWaiting => "The program in this shell hasn't read what you pasted before, so nothing more was pasted.",
         ShellPasteRefusal.Ended => "This shell has ended.",
         _ => "Another program is running in the shell now, so nothing was pasted.",
     };
@@ -156,8 +157,8 @@ public static class ShellSentences
         return !left.Any ? string.Empty : $"{Running(left)} still: Saffron isn't allowed to end {(left.Names.Count + left.More == 1 ? "it" : "them")}. The terminal is closed.";
     }
 
-    /// <summary>As <see cref="StillRunning"/>, after a thread was deleted: its folder was kept.</summary>
-    public static string KeptFolder(ShellPrograms left) => StillRunning(left) is { Length: > 0 } sentence ? sentence + " The thread's folder was kept." : string.Empty;
+    /// <summary>As <see cref="StillRunning"/>, after a thread was deleted: its folder is kept until Saffron next starts, and longer while the program still works in it (AC-5a).</summary>
+    public static string KeptFolder(ShellPrograms left) => StillRunning(left) is { Length: > 0 } sentence ? sentence + " The thread's folder is kept for now. Saffron removes it when it next starts." : string.Empty;
 
     /// <summary>"vim is running", "vim and top are running", "vim, top and 2 more are running".</summary>
     private static string Running(ShellPrograms programs)

@@ -77,6 +77,9 @@ public enum ShellPasteRefusal
     /// <summary>Over <see cref="ShellLimits.MostPasteCharacters"/>.</summary>
     TooLong,
 
+    /// <summary>What was pasted before still waits for the program to read it, and with this it would be over <see cref="ShellLimits.MostWaitingPasteCharacters"/>.</summary>
+    TooMuchWaiting,
+
     /// <summary>The shell has ended, or its tab is gone.</summary>
     Ended,
 

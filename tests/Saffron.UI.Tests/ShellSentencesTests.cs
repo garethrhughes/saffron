@@ -58,7 +58,7 @@ public sealed class ShellSentencesTests
         ShellPrograms sudo = new(["sudo"], 0);
 
         ShellSentences.StillRunning(sudo).ShouldBe("sudo is running still: Saffron isn't allowed to end it. The terminal is closed.");
-        ShellSentences.KeptFolder(sudo).ShouldBe("sudo is running still: Saffron isn't allowed to end it. The terminal is closed. The thread's folder was kept.");
+        ShellSentences.KeptFolder(sudo).ShouldBe("sudo is running still: Saffron isn't allowed to end it. The terminal is closed. The thread's folder is kept for now. Saffron removes it when it next starts.");
         ShellSentences.KeptFolder(ShellPrograms.None).ShouldBeEmpty();
     }
 

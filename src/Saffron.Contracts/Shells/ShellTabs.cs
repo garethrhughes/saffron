@@ -31,6 +31,9 @@ public static class ShellLimits
     /// <summary>The longest paste, in characters; a longer one is refused whole, never cut.</summary>
     public const int MostPasteCharacters = 1024 * 1024;
 
+    /// <summary>Of all pastes that wait in one shell for its program to read them; past it another is refused whole (AC-7a).</summary>
+    public const int MostWaitingPasteCharacters = 4 * MostPasteCharacters;
+
     /// <summary>The longest name a program is given by Saffron.</summary>
     public const int MostProgramCharacters = 32;
 }
