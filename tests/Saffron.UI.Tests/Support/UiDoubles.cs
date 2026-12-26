@@ -213,6 +213,8 @@ public sealed class TestKeyboard : IKeyboardService
         painted();
     }
 
+    public bool WaitsForPaint => _unpainted.Count > 0;
+
     /// <summary>A frame that holds everything there is now was painted.</summary>
     public void Paint()
     {

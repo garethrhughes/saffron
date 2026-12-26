@@ -32,6 +32,12 @@ public sealed record ComposerState(SendBlock Block, IReadOnlyList<ComposerChip> 
     public bool CanSend => Block == SendBlock.None;
 
     /// <summary>
+    /// Feature 0044, AC-15: a Retry runs a step again that Saffron runs itself (<c>run</c>, <c>report</c> or <c>publish</c>), so it takes no attachments, also while
+    /// <see cref="Block"/> says something else, such as that the project's folder is gone. False where it runs another round, whose first agent is given them.
+    /// </summary>
+    public bool RetriesOwnStep { get; init; }
+
+    /// <summary>
     /// Feature 0031, AC-6: the thread allowances the thread holds, in a fixed order (Reading, then Builds and tests); empty for
     /// none. Shown under the permission chip's list, each with a way to withdraw it.
     /// </summary>

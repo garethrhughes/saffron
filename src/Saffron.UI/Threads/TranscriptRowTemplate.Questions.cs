@@ -23,7 +23,7 @@ public sealed partial class TranscriptRowTemplate
     /// The rounds card (WsRounds) and the sign-off card (ThreadCards, DQ-10), in the approval card's shape: an accent
     /// border, the diamond and title, the sentence, the shown fields as the returned block draws them, then the buttons
     /// and, for the sign-off card, "The workflow is paused" at the right. A refused answer's reason sits on its own 12px
-    /// line above the buttons. It never takes focus by itself; Tab reaches its buttons in the order drawn. Once answered,
+    /// line above the buttons. It never takes focus by itself; Tab reaches the card, then its buttons in the order drawn. Once answered,
     /// every button is disabled and the pressed one spins until the card goes.
     /// </summary>
     private sealed class QuestionCardView : ContentView
@@ -96,6 +96,8 @@ public sealed partial class TranscriptRowTemplate
             };
             _card.SetDynamicResource(Border.StrokeProperty, "Color.Accent");
             _card.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
+            AutomationProperties.SetIsInAccessibleTree(_card, true);
+            ApprovalCardView.TakeTheKeyboard(_card);
             Padding = Metrics.Transcript.RowPadding;
             Content = _card;
         }
@@ -122,6 +124,7 @@ public sealed partial class TranscriptRowTemplate
             // Infosec L-1: the card has just moved under the pointer; a press aimed at what was there is ignored for a while.
             row.Arm();
             _title.Text = row.Title;
+            SemanticProperties.SetDescription(_card, row.AccessibleName);
             _mark.Margin = row is GateCardRow ? Metrics.QuestionCard.GateMarkMargin : Metrics.ApprovalCard.MarkMargin;
             _hint.Text = (row as GateCardRow)?.Hint ?? string.Empty;
             _hint.IsVisible = row is GateCardRow { HasHint: true };
@@ -145,6 +148,7 @@ public sealed partial class TranscriptRowTemplate
                 (View view, ActivityIndicator spinner) = Draw(button);
                 ((ContentButton)view).AcceptsPointerPress = row.AcceptsPointerPress;
                 ((ContentButton)view).AcceptsKeyPress = row.AcceptsKeyPress;
+                ((ContentButton)view).FocusGiven = row.Restart;
                 _drawn.Add((button, view, spinner));
                 _buttons.Children.Add(view);
             }

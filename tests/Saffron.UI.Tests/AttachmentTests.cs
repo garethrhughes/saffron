@@ -350,22 +350,35 @@ public sealed class AttachmentTests : IDisposable
     /// Retry must still not hand the engine a chip.
     /// </summary>
     [Theory]
-    [InlineData(StageKind.Run, SendBlock.ProjectMissing, false)]
-    [InlineData(StageKind.Report, SendBlock.NotSaved, false)]
-    [InlineData(StageKind.Publish, SendBlock.None, false)]
-    [InlineData(StageKind.Agent, SendBlock.None, true)]
-    public async Task Retry_at_a_step_saffron_runs_itself_sends_no_chip_whatever_blocks_it(StageKind kind, SendBlock block, bool sends)
+    [InlineData(true, SendBlock.ProjectMissing)]
+    [InlineData(true, SendBlock.NotSaved)]
+    [InlineData(true, SendBlock.None)]
+    [InlineData(false, SendBlock.None)]
+    public async Task Retry_at_a_step_saffron_runs_itself_sends_no_chip_whatever_blocks_it(bool own, SendBlock block)
     {
-        StageRow step = new("s1", kind, "check", "check", 1, Round: null, StageMark.Failed, RightLabel: null);
-        _harness.World.Stages.Publish(Id, new StagesView(IsWorkflow: true, [], Loop: null, [new StageSection(StageSectionKind.Steps, null, [], null, [step])], step.Key, Finished: false, ReportPath: null));
         ThreadViewModel thread = await CreateAsync(failure: new FailureCard(RunErrorKind.StorageFailed, CanRetry: true, null, 0));
-        await _harness.Ui.Until(() => thread.Strip.IsShown);
-        _harness.Ui.Run(() => { thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(block, []))])); return 0; });
+        _harness.Ui.Run(() => { thread.Apply(new ThreadDeltaBatch([new ComposerChanged(new ComposerState(block, []) { RetriesOwnStep = own })])); return 0; });
         Attach(thread, "FAIL");
 
         await _harness.Ui.Run(thread.RetryFromCardAsync);
 
-        _harness.World.Threads.RetryAttachments.ShouldHaveSingleItem().Count.ShouldBe(sends ? 1 : 0);
+        _harness.World.Threads.RetryAttachments.ShouldHaveSingleItem().Count.ShouldBe(own ? 0 : 1);
+    }
+
+    /// <summary>The step a workflow is at is the last one that ran, a failing check where the rounds ran out: One more round begins with an agent, which gets the lines.</summary>
+    [Fact]
+    public async Task One_more_round_sends_a_chip_alone_also_when_the_last_step_was_a_check()
+    {
+        StageRow step = new("s1", StageKind.Run, "check", "check", 1, Round: null, StageMark.Failed, RightLabel: null);
+        _harness.World.Stages.Publish(Id, new StagesView(IsWorkflow: true, [], Loop: null, [new StageSection(StageSectionKind.Steps, null, [], null, [step])], step.Key, Finished: false, ReportPath: null));
+        ThreadViewModel thread = await CreateAsync(rounds: new RoundsCard(5, 3, "reviewer"));
+        await _harness.Ui.Until(() => thread.Strip.IsShown);
+        Attach(thread, "FAIL");
+
+        thread.Composer.CanSubmit.ShouldBeTrue();
+        await SubmitAsync(thread);
+
+        _harness.World.Threads.RoundsAttachments.ShouldHaveSingleItem().Single().Text.ShouldBe("FAIL");
     }
 
     /// <summary>The message was taken while the user was in another thread: the composer they came back to doesn't show, or send again, what went.</summary>
@@ -383,6 +396,19 @@ public sealed class AttachmentTests : IDisposable
 
         again.Composer.HasAttachments.ShouldBeFalse();
         again.Composer.CanSubmit.ShouldBeFalse();
+    }
+
+    /// <summary>A thread left behind follows its attachments no longer: they are kept with the draft and live on, and would keep it alive and drawing.</summary>
+    [Fact]
+    public async Task A_thread_that_was_left_follows_its_attachments_no_longer()
+    {
+        ThreadViewModel thread = await CreateAsync();
+        Attach(thread, "FAIL");
+        thread.Dispose();
+
+        _harness.Ui.Run(() => { _memory.Attachments.Clear(); return 0; });
+
+        thread.Composer.Attachments.Count.ShouldBe(1);
     }
 
     /// <summary>Enter held on "Send selection to thread" puts the keyboard on the message, where the key goes on repeating: only a press of its own sends (infosec M-2).</summary>

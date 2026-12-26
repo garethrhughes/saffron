@@ -12,7 +12,7 @@ namespace Saffron.UI.Tests;
 /// <summary>
 /// Feature 0027, round 2 (infosec L-1): a card that has just moved under the pointer (bound or brought into view) ignores a
 /// pointer press for <see cref="CardPointerGuard.Length"/>, so a click aimed at the row that was there does not answer
-/// it. A focused button activated from the keyboard answers at once, as before (D-19). Time is the test's clock.
+/// it. A key press waits as long (feature 0044): it can have been typed ahead. Time is the test's clock.
 /// </summary>
 public sealed class CardPointerGuardTests
 {
@@ -46,6 +46,47 @@ public sealed class CardPointerGuardTests
         Button(view, "Allow once").Activate();
 
         row.Pressed.ShouldBe(ApprovalAnswer.AllowOnce);
+    }
+
+    /// <summary>
+    /// Feature 0044 (re-check, Major): a key typed ahead, the second of two quick Returns, was made for what was there before. Each press is a fresh one, not a repeat; Enter
+    /// and Space both reach a button as this.
+    /// </summary>
+    [Theory]
+    [InlineData(120, false)]
+    [InlineData(300, false)]
+    [InlineData(399, false)]
+    [InlineData(400, true)]
+    public void A_key_press_waits_as_long_as_a_pointers(int after, bool answers)
+    {
+        ApprovalCardRow approval = Approval();
+        RoundsCardRow rounds = Rounds();
+        ContentButton[] buttons = [Button(Bound(approval), "Allow once"), Button(Bound(rounds), "One more round")];
+        _time.Advance(TimeSpan.FromMilliseconds(after));
+
+        foreach (ContentButton button in buttons)
+        {
+            button.BeginKeyboardPress();
+            button.ActivateFromKeyboard();
+        }
+
+        approval.IsPending.ShouldBe(!answers);
+        rounds.IsPending.ShouldBe(!answers);
+    }
+
+    /// <summary>An assistive technology's action begins with no key: it waits for the card to have been on screen as a press does, and then answers.</summary>
+    [Fact]
+    public void An_action_that_began_with_no_key_waits_too()
+    {
+        ApprovalCardRow row = Approval();
+        ContentButton deny = Button(Bound(row), "Deny");
+
+        deny.ActivateFromKeyboard();
+        row.IsPending.ShouldBeTrue();
+
+        _time.Advance(CardPointerGuard.Length);
+        deny.ActivateFromKeyboard();
+        row.Pressed.ShouldBe(ApprovalAnswer.Deny);
     }
 
     /// <summary>The window can stand still between a press and its handling: it was aimed at what was there when it was made.</summary>
@@ -165,6 +206,7 @@ public sealed class CardPointerGuardTests
         ApprovalCardRow row = Approval();
         ContentButton button = Button(Bound(row), "Deny");
         button.BeginPointerPress();
+        _time.Advance(CardPointerGuard.Length);
 
         button.ActivateFromKeyboard();
 
@@ -183,14 +225,43 @@ public sealed class CardPointerGuardTests
     }
 
     [Fact]
-    public void A_focused_button_activated_from_the_keyboard_answers_at_once()
+    public void A_button_the_user_tabs_to_on_a_card_long_on_screen_answers_at_once()
     {
         ApprovalCardRow row = Approval();
-        View view = Bound(row);
+        ContentButton deny = Button(Bound(row), "Deny");
+        _time.Advance(CardPointerGuard.Length);
 
-        Button(view, "Deny").ActivateFromKeyboard();
+        FocusCame(deny, byUser: true);
+        deny.BeginKeyboardPress();
+        deny.ActivateFromKeyboard();
 
         row.Pressed.ShouldBe(ApprovalAnswer.Deny);
+    }
+
+    /// <summary>A panel or a dialog that closes gives the focus back to the button that had it, and what had it can be hidden: the key typed next was not for the card.</summary>
+    [Fact]
+    public void A_button_that_gets_the_focus_by_saffrons_doing_waits_again()
+    {
+        ApprovalCardRow approval = Approval();
+        RoundsCardRow rounds = Rounds();
+        ContentButton[] buttons = [Button(Bound(approval), "Allow once"), Button(Bound(rounds), "One more round")];
+        _time.Advance(CardPointerGuard.Length);
+        foreach (ContentButton button in buttons)
+        {
+            FocusCame(button, byUser: false);
+            button.BeginKeyboardPress();
+            button.ActivateFromKeyboard();
+        }
+
+        (approval.IsPending, rounds.IsPending).ShouldBe((true, true));
+        _time.Advance(CardPointerGuard.Length);
+        foreach (ContentButton button in buttons)
+        {
+            button.BeginKeyboardPress();
+            button.ActivateFromKeyboard();
+        }
+
+        (approval.IsPending, rounds.IsPending).ShouldBe((false, false));
     }
 
     [Fact]
@@ -292,11 +363,19 @@ public sealed class CardPointerGuardTests
         new(new ApprovalCard(5, 4, "Bash", ToolKind.Command, "npm install --save-dev msw", null, "Every command asks first in this thread.",
             ApprovalOfferKind.Exact, OfferLabel: null, 0), (_, _) => Task.CompletedTask, presses ?? new TestKeyboard(), _time);
 
+    private RoundsCardRow Rounds() => new(new RoundsCard(5, 3, "reviewer"), (_, _) => Task.CompletedTask, new TestKeyboard(), _time);
+
     private static View Bound(TranscriptRow row)
     {
         View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
         view.BindingContext = row;
         return view;
+    }
+
+    private static void FocusCame(ContentButton button, bool byUser)
+    {
+        button.SetKeyboardFocus(true, byUser);
+        button.SetKeyboardFocus(false);
     }
 
     private static ContentButton Button(View view, string name) =>

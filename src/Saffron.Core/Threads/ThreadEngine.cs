@@ -561,6 +561,8 @@ internal sealed partial class ThreadEngine(
         },
         Chips(entry.Workflow?.Definition.Name ?? AgentNameOf(entry), entry.ModelAlias, agentMenu: false), QueueBlockOf(entry))
     {
+        RetriesOwnStep = OwnStepBlock(entry) != SendBlock.None,
+
         // Feature 0031, AC-6: what the thread allows, in a fixed order.
         Allowances = [.. Enum.GetValues<ThreadAllowance>().Where(entry.Allowances.Contains)],
         AllowancesNotSaved = [.. Enum.GetValues<ThreadAllowance>().Where(entry.AllowancesNotSaved.Contains)],

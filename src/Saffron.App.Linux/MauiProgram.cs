@@ -116,7 +116,7 @@ public static partial class MauiProgram
         MappedProperties: [nameof(ContentButton.Variant)],
         PointerChanged: static (button, hovered, pressed) =>
             button.PointerState = pressed ? ButtonPointerState.Pressed : hovered ? ButtonPointerState.Hover : ButtonPointerState.Rest,
-        FocusChanged: static (button, focused) => button.SetKeyboardFocus(focused),
+        FocusChanged: static (button, focused) => button.SetKeyboardFocus(focused, KeyboardStop.IsMovedByUser?.Invoke() != false),
         FocusVisibleChanged: static (button, visible) => button.KeyboardFocusVisible = visible,
         KeyShortcuts: Tooltip.GetKeyShortcuts,
         KeyShortcutsProperty: Tooltip.KeyShortcutsProperty.PropertyName,

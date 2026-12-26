@@ -18,6 +18,12 @@ public static partial class Fixtures
     /// <summary>The drawer maximised while the thread waits for the user (DQ-393).</summary>
     public const string TerminalWaiting = "terminal-waiting";
 
+    /// <summary>The same in a long thread, whose card is far under the view until it is asked for.</summary>
+    public const string TerminalWaitingLong = "terminal-waiting-long";
+
+    /// <summary>How many rows <see cref="TerminalWaitingLong"/> has more, of different heights.</summary>
+    public const int TerminalLongRows = 300;
+
     /// <summary>A command that begins, prints and ends when the drive asks (<see cref="TerminalStartWord"/>, <see cref="TerminalEndWord"/>).</summary>
     public const string TerminalLive = "terminal-live";
 
@@ -97,7 +103,7 @@ public static partial class Fixtures
         return world;
     }
 
-    private static FakeWorld WithTerminalWaiting(TimeProvider? time)
+    private static FakeWorld WithTerminalWaiting(TimeProvider? time, int more = 0)
     {
         FakeWorld world = TerminalThread(
             time,
@@ -105,6 +111,7 @@ public static partial class Fixtures
             [
                 Command(TerminalTestSeq, TerminalTestCommand, ToolCallStatus.Failed, CommandState.Exited, exit: 1),
                 ToolCall(8, "run", ToolKind.Command, "npm install --save-dev msw", ToolCallStatus.WaitingForYou),
+                .. Enumerable.Range(0, more).Select(row => new UserMessageItem(100 + row, string.Join('\n', Enumerable.Repeat(FormattableString.Invariant($"Note {row}"), 1 + (row % 7))))),
             ],
             SendBlock.AwaitingApproval,
             new ApprovalCard(
