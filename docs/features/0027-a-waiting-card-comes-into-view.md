@@ -106,6 +106,7 @@ true. A card that replaces another, at the bottom, follows like any other row.
     button left its view drawn, bound to the dead row, under new rows, or two card views on top of each other. GTK then
     moves the focus on, as before round 4. When the card is rebuilt for the same request, focus is not moved to the new
     card's matching button; a keyboard user on the card loses it then, as before round 4.
+- **Since feature 0044** a card's wait starts again when a button comes into view or moves on the screen by anything but the user's own scroll, not when the list follows its end and the card stays where it was. A card that came while the thread was hidden, itself or with the whole workspace, is measured when it is shown again. Nothing that allows answers until all it asks about has been shown.
 - **The pointer guard (round 2, infosec L-1)**: `CardPointerGuard`. A card's buttons ignore a pointer press for 400 ms
   after the card's view is first bound for its request (since feature 0041's D-37: first painted, by the frame clock). Round 3: a rebind, or a "more waiting" update of the same request
   (a new row that keeps the old row's guard), does not start it again. Round 4 (infosec R3-1, R3-2): a reveal restarts
