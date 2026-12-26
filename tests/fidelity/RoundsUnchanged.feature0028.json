@@ -23,6 +23,10 @@
       "anchor": "span:question-title"
     },
     {
+      "id": "button:Take over in the terminal",
+      "anchor": "span:question-title"
+    },
+    {
       "id": "button:Stop",
       "anchor": "span:question-title"
     }

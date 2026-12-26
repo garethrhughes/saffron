@@ -855,12 +855,13 @@ public sealed class ShellsViewModelTests : IDisposable
         ThreadViewModel thread = await ShownAsync([Command(1)]);
         ShellTabItem first = await OpenAsync(thread);
         ShellTabItem second = await OpenAsync(thread);
-        Shells.NextRunAgain = new RunAgainAsksText("text-1", "echo 1\n**not bold** [x](http://y)", RunAgainReasons.SeveralLines, first.Id);
+        Shells.NextRunAgain = new RunAgainAsksText("text-1", "echo 1\n**not bold** [x](http://y)", RunAgainReasons.SeveralLines, second.Id);
+        Ui(() => thread.Terminal.Shells.Look(first));
         _moves.Clear();
 
         Ui(() => thread.Terminal.Shells.RunAgain(1));
         DialogRequest question = await QuestionAsync();
-        question.Title.ShouldBe(ShellSentences.RunAgainTitle("Shell 1"));
+        question.Title.ShouldBe(ShellSentences.RunAgainTitle("Shell 2"));
         question.Body.Single().Text.ShouldStartWith("It has several lines.");
         question.Text!.Rows.Select(row => row.Text).ShouldBe(["echo 1", "**not bold** [x](http://y)"]);
         (question.Buttons[question.FocusedButton].Text, question.IsAskedFor).ShouldBe(("Cancel", true));
@@ -869,13 +870,13 @@ public sealed class ShellsViewModelTests : IDisposable
 
         if (!yes)
         {
-            (Shells.RunAgains.Count, thread.Terminal.Shells.Left).ShouldBe((1, second));
+            (Shells.RunAgains.Count, thread.Terminal.Shells.Left).ShouldBe((1, first));
             _moves.ShouldBeEmpty();
             return;
         }
 
-        (Shells.RunAgains[1].Text, Shells.RunAgains[1].Shown).ShouldBe(("text-1", first.Id));
-        await _harness.Ui.Until(() => thread.Terminal.Shells.Left == first);
+        (Shells.RunAgains[1].Text, Shells.RunAgains[1].Shown).ShouldBe(("text-1", second.Id));
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Left == second);
         _moves.ShouldBe([TerminalFocus.Shell]);
     }
 

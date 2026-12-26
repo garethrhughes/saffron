@@ -101,7 +101,10 @@ public sealed class GateTests : IAsyncDisposable
         };
         _fixture.Provider.Enqueue(FakeTurn.Returning(Planned));
         ThreadId thread = await StartAsync();
-        await using ThreadView view = _fixture.Observe(thread);
+
+        // The view watches before the engine closes, or it would find no engine to watch. It has no settle: that would wait behind the held write.
+        await using ThreadView view = new(Threads, thread);
+        await view.WaitForAsync(shown => shown.Header is not null);
         long requestSeq = await requested.Task.WaitAsync(Patience.Limit, Token);
 
         // Answered while the write is still held: the answer must be refused at once, not wait behind the write. Without

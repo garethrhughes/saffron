@@ -49,8 +49,16 @@
   },
   {
    "tag": "button",
-   "label": "Stop",
+   "label": "Take over in the terminal",
    "x": 594,
+   "y": 592.3,
+   "w": 176,
+   "h": 32
+  },
+  {
+   "tag": "button",
+   "label": "Stop",
+   "x": 778,
    "y": 592.3,
    "w": 55,
    "h": 32

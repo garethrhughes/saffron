@@ -117,7 +117,7 @@ public sealed class ShellPageTests : IDisposable
     private ShellPane Pane(string name) => (ShellPane)_drawer.FindByName(name);
 
     // Puts the keys somewhere, as a platform does: what had them is told first.
-    private void Give(object to)
+    private void Give(object? to)
     {
         object? had = _keys;
         _keys = to;
@@ -265,6 +265,7 @@ public sealed class ShellPageTests : IDisposable
     [InlineData("run again", "a dialog", false)]
     [InlineData("run again", "a dialog", true)]
     [InlineData("run again", "nothing", false)]
+    [InlineData("run again", "nothing", true)]
     [InlineData("run again", "the event log's filter", false)]
     [InlineData("run again", "the event log's filter", true)]
     [InlineData("run again", "the commit message", false)]
@@ -283,8 +284,9 @@ public sealed class ShellPageTests : IDisposable
             await OpenAsync();
         }
 
-        object place = went switch
+        object? place = went switch
         {
+            "nothing" => null,
             "the event log's filter" => ((VisualElement)_view.FindByName("EventsPanel")).FindByName("Filter"),
             "the commit message" => ((VisualElement)_view.FindByName("CommitPanel")).FindByName("MessageEditor"),
             _ => went,
@@ -325,7 +327,7 @@ public sealed class ShellPageTests : IDisposable
 
         Terminals().ShouldHaveSingleItem();
         ShellTerminal.Typing.ShouldBeNull();
-        if (went is not ("a dialog" or "nothing"))
+        if (went != "a dialog")
         {
             _keys.ShouldBe(place);
         }
@@ -516,11 +518,192 @@ public sealed class ShellPageTests : IDisposable
         Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldHaveSingleItem();
     }
 
+    /// <summary>
+    /// The user goes on typing on the command that has come, fast: the echo of their own keys puts nothing off, and the one Return they make runs it. Without a key of theirs between,
+    /// it is a double press, whatever is printed meanwhile.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_echo_of_the_users_own_keys_puts_no_return_off(bool types)
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        await PaintAsync(terminal, "$ npm test");
+        for (int typed = 1; typed <= 8; typed++)
+        {
+            _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
+            if (types)
+            {
+                Ui(() => terminal.Pressed(ShellKey.Of("x")));
+            }
+
+            await PaintAsync(terminal, "$ npm test" + new string('x', typed));
+        }
+
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(types ? 1 : 0);
+    }
+
+    /// <summary>A key made before the command was painted says nothing about it: the picture that shows it begins the wait all the same.</summary>
+    [Fact]
+    public async Task A_key_made_before_the_command_is_seen_leaves_the_wait()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        Ui(() => terminal.Pressed(ShellKey.Of("x")));
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(300));
+        await PaintAsync(terminal, "$ npm testx");
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(300));
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(0);
+    }
+
+    /// <summary>A program in the background prints on and on: from two seconds on that puts nothing off.</summary>
+    [Fact]
+    public async Task What_prints_without_end_holds_no_return_back_for_long()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        foreach (int printed in Enumerable.Range(0, 7))
+        {
+            await PaintAsync(terminal, $"$ npm test {printed}");
+            _harness.Time.Advance(TimeSpan.FromMilliseconds(300));
+        }
+
+        // The last that counted was at 1.8 s.
+        await PaintAsync(terminal, "$ npm test 7");
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(0);
+        _harness.Time.Advance(TimeSpan.FromMilliseconds(100));
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
+    }
+
+    /// <summary>It was read already, with no new picture since it was put there: the first echo of an edit is no new command.</summary>
+    [Fact]
+    public async Task What_an_edit_of_a_read_command_prints_puts_nothing_off()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of("x")));
+        await PaintAsync(terminal, "$ npm testx");
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
+    }
+
+    /// <summary>What a yes put on the prompt is a command like any other: the Return after it, made at once, runs nothing.</summary>
+    [Fact]
+    public async Task A_return_at_once_after_a_yes_to_a_paste_runs_nothing()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Ui(terminal.Drawn);
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        Shells.NextPasteAsks = true;
+        _copied = "ls\n";
+        Ui(terminal.Paste);
+        await TurnsUntil(() => _harness.Dialogs.Current is not null);
+        Ui(() => _harness.Dialogs.Choose(ShellDialogs.Yes));
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+        Typing.ShouldBe(tab.Id);
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
+    }
+
+    /// <summary>The user was elsewhere as the command came, and goes to the shell later: a Return made at once is not for a command they have only just got to.</summary>
+    [Fact]
+    public async Task A_return_at_once_after_the_keys_came_later_runs_nothing()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await ElsewhereAsync();
+        await PaintAsync(terminal, "$ npm test");
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+
+        Ui(() => Tabs.Tabs[0].SelectCommand.Execute(null));
+        Turn();
+        Typing.ShouldBe(Tabs.Tabs[0].Id);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
+    }
+
+    /// <summary>Another shell was looked at meanwhile, so this one comes back in a new view: until that has shown something, and for the wait after it, nobody has read the command.</summary>
+    [Fact]
+    public async Task No_return_counts_in_a_new_view_of_the_shell_until_it_was_seen_there()
+    {
+        ManualDispatch.Begin();
+        ShellTabItem other = await OpenAsync();
+        ShellTerminal before = await PlacedAsync();
+        ShellTabItem tab = Tabs.Tabs[^1];
+        await PaintAsync(before, "$ npm test");
+        Ui(() => Tabs.Look(other));
+        Turn();
+        Ui(() => tab.SelectCommand.Execute(null));
+        Turn();
+        ShellTerminal terminal = Terminals().Single(terminal => terminal.Shell == tab.Id);
+        terminal.ShouldNotBe(before);
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Typing.ShouldBe(tab.Id);
+
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        Ui(terminal.Drawn);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
+    }
+
+    private int ReturnsSent() => Shells.Acts.OfType<FakeUserShells.KeySent>().Count(act => act.Key.Name == ShellKeyName.Enter);
+
+    // The shell prints this and it is on the screen.
+    private async Task PaintAsync(ShellTerminal terminal, string line)
+    {
+        ShellFrame? before = terminal.Session!.Frame;
+        Shells.Show(terminal.Shell!.Value, line);
+        await TurnsUntil(() => !ReferenceEquals(terminal.Session.Frame, before));
+        Ui(terminal.Drawn);
+    }
+
+    // "Run again" was pressed and the user went on to something else before its command came.
+    private async Task<ShellTerminal> ElsewhereAsync()
+    {
+        await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Ui(terminal.Drawn);
+        Ui(() => Give("the button pressed"));
+        TaskCompletionSource comes = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Shells.StartTakes = comes.Task;
+        Ui(() => Tabs.RunAgain(1));
+        Ui(() => Give("a card's button"));
+        comes.SetResult();
+        await _harness.Ui.Run(() => Tabs.Asked);
+        Turn();
+        Typing.ShouldBeNull();
+        return terminal;
+    }
+
     /// <summary>With the shell in view and "Run again" pressed: its command is on the prompt and the user has the keys there.</summary>
     private async Task<ShellTerminal> PlacedAsync(bool isPainted = true)
     {
         ShellTabItem tab = await OpenAsync();
-        ShellTerminal terminal = Terminals().Single();
+        ShellTerminal terminal = Terminals().Single(terminal => terminal.Shell == tab.Id);
         await TurnsUntil(() => terminal.Session?.Frame is not null);
         Ui(terminal.Drawn);
         Ui(() => Give("the button pressed"));
