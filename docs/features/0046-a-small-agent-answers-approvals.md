@@ -1,7 +1,7 @@
 # 0046 — A small agent answers approvals
 
 **Date:** 2026-12-27
-**Status:** Planned. The design goes through infosec before anything is built.
+**Status:** In build: step 1 only, until its live run passes (AC-20). Infosec's design review, 2026-12-27: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken into the criteria below.
 **Decision:** [ADR 0086](../decisions/0086-a-small-agent-answers-approvals.md) (proposed) · **Risk:** R-100
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "could it use a small agent to answer questions on behalf of me? That way something external is still answering the ask?"
 
@@ -22,35 +22,70 @@ provider's small model. It allows the command once, refuses it with a reason, or
 
 **What reaches it**
 - **AC-4.** Only a call for which `PermissionEngine.Evaluate` gives Ask reaches it. Every fixed rule, thread rule and allowance decides before it, unchanged.
-- **AC-5.** These go straight to the user, as today: a connection's tool, a skill's scripts (`ask:skill_scripts`), a command a repository chose whose
-  exact text the user hasn't accepted (R-067), a command too long or with characters the card draws as codes, and every card that isn't
-  an approval (rounds, gate, project commands, commit, push). The list of what may go to the checker is positive: a new kind of ask goes to the user.
-- **AC-6.** A command with the open network goes to it, with the stricter question (ADR 0086, point 7).
+- **AC-5.** Where an ask goes is computed from every condition that holds, never from the rule's code alone (the network's hides a skill's scripts). An
+  exhaustive switch, with a test that fails when `PermissionRules` gains an ask nobody has placed; a new kind goes to the user.
+
+  | Ask | Goes to |
+  |---|---|
+  | `ask:every_command` | The checker, unless it is a line of the repository's or `command-finder`'s that isn't accepted, or isn't in the last commit |
+  | `ask:project_command` | The checker. Its allow is for once and makes no rule |
+  | `ask:workflow_run`, a workflow of the user's or Saffron's | The checker; its deny asks the user (AC-14) |
+  | `ask:workflow_run`, a project's workflow or a command not accepted | The user, until they have allowed that exact text once in this thread |
+  | `ask:network` | AC-6, then the checker |
+  | Any command that names the folder of a skill that asks, with the network or not | The user |
+  | A command over 4,000 characters, or with characters a card draws as codes | The user |
+  | A package manager's publish, login or token form (`npm`, `pnpm`, `yarn publish`; `cargo publish`; `twine upload`; `dotnet nuget push`; `_authToken`) | The user (R-080) |
+  | Connections' tools; gate, rounds, project commands, commit, push, pull request | The user. They never pass through `DecideAsync`; a test keeps it so |
+
+- **AC-6. The network.** A command that asks for it reaches the checker only when all of this holds; otherwise the card is shown and no call is made:
+  1. `ShellWords.Parts` reads the whole of it.
+  2. Each part is `curl` or `wget` with only listed options, or a reading program in a listed form (feature 0031). Not listed: anything that sends data or a
+     file, reads a config file, or changes the proxy, the address or the resolver (`-d`, `--data*`, `-F`, `-T`, `-K`, `-x`, `--noproxy`, `--resolve`,
+     `--connect-to`, `--unix-socket`, `--next`, `-H` with a file, `--post-*`).
+  3. Each address is a literal `https` one on port 443 with no user part; its host passes `RegistryHosts.Check` in its canonical ASCII form, and isn't `.local` or `.internal`.
+  4. Its query is at most 200 characters, with no percent-encoded run a person couldn't read.
+  5. It starts in the working folder, and no message of the user's was cut (AC-7).
+- **AC-6a.** An allowed one runs in the ordinary sandbox, with the hosts it names added to that run's proxy list. It never shares the host's network. The row
+  names the hosts. The user's own Allow with network is unchanged.
 
 **The question and the answer**
-- **AC-7.** The call has fixed instructions, the user's own messages in the thread (cut, newest and first kept), the command whole, its start folder,
-  whether it asks for the network, and the agent's reason marked as untrusted. Each part is fenced so that it can't close its fence. No agent's
-  reply, output, file content or path outside the working folder.
-- **AC-8.** The answer is one of `allow`, `deny` or `ask_user`, with a reason of at most 200 characters, in a declared JSON form. Anything else is `ask_user`.
+- **AC-7.** The instructions are the call's system prompt. Then, each fenced so that it can't close its fence:
+  - The user's own words: `MessagePayload.Said().Words` of stored `user` messages whose origin isn't `asked_again`. Never a Retry's `Text` (its `Note` is the user's), nor what
+    a step was sent. An attachment is only "(12 lines of output attached, not shown)". The first and the newest are kept, and each cut is marked.
+  - Saffron's facts, marked as Saffron's: worktree, My checkout or Scratchpad; whether snapshots are kept; an agent or a run step; whether an agent wrote a file the command names, where Saffron knows it.
+  - The command, its start folder and the agent's reason, each marked as written by the agent being judged. A claim in them that the user agreed is a reason for `ask_user`.
+  - Last, Saffron's question. No agent's reply, output or file content is sent.
+- **AC-7a. What it is told to do.** Without the network, running the project's own code is allowed when it serves what the user asked. It denies or asks for: deleting beyond build output,
+  touching files git ignores (`.env`, local databases), publishing, changing how later commands run, and anything the user ruled out.
+- **AC-8.** The whole reply is one JSON object of at most 4 KiB with exactly two keys, neither twice: `answer` (`allow`, `deny` or `ask_user`) and `reason` (200 characters at most). Anything else is `ask_user`.
 - **AC-9.** The call has no tools, bridge, project files or kept session, as the title call has none (feature 0029, AC-3). Only the adapter names the model.
 - **AC-10.** No answer in 20 s, a failure, a blocked provider or a used-up allowance: the card is shown at once, and says that the checker couldn't answer.
-- **AC-11.** An allow is for that call once. A network allow gives the network to that run only.
+- **AC-11.** An allow is for that call once.
 
 **After it**
-- **AC-12.** The decision is stored before the command runs, as the user's is, with `by: checker` and the outcome. If it can't be stored, nothing runs.
-- **AC-13.** The command's row says who decided and why, "Allowed for you: …" or "Refused for you: …". The reason is a model's words: drawn as plain text, hidden characters as codes.
-- **AC-14.** A refusal is told to the agent with the reason, marked as the checker's and not the user's.
-- **AC-15.** After three refusals in a row, the next request goes to the user, whose card lists the three. Any allow, by either, starts the count again.
-- **AC-16.** After 100 answers since the user last answered or sent a message, the next request goes to the user.
-- **AC-17.** While it decides, the thread stays Working and the row says so. No notification is sent and no slot is freed. Stop cancels the call at once.
-- **AC-18.** Closing and reopening Saffron in the middle of a check leaves the thread as a waiting request does today.
-- **AC-19.** The log has the outcome, the duration and the thread's id, never the command, the reason or a message.
+- **AC-12.** The `tool_call` is stored before the check starts; the `request` event only when the user is asked. The decision is stored before the command runs, with `by: checker`. If it can't be stored, nothing runs.
+- **AC-12a.** After the answer, under the thread's lock: the same turn, not stopping, the thread not deleted, the switch still on; and `Evaluate` runs again, so a refusal or an allowance that came since wins.
+- **AC-12b.** One check at a time in a thread; others wait in order. Stop, delete and quit cancel it and wait for its process and folders to go.
+- **AC-13.** The command's row says who decided and why, "Allowed for you: …" or "Refused for you: …". The reason is a model's words, in a field of its own, never `Note`: one line of plain text, hidden characters as codes.
+- **AC-14.** An agent is told of a refusal as the checker's: "Saffron's checker refused this, not the user: …". For a workflow's `run` step a refusal is `ask_user`, and the card shows the reason.
+- **AC-14a.** Saffron's preamble keeps its rule not to seek the same effect another way, and no longer says that the user approves each time where the switch is on.
+- **AC-15.** The next request goes to the user, whose card lists what was refused, after: three refusals in a row; five since the user last answered a command's card or sent a message; for the network, one refused
+  network request. The same command and start folder refused once in that time goes to the user with no call. A rule's or an allowance's allow never touches a count, and the user's Deny doesn't start "in a row" again.
+- **AC-16.** So does the next one after 100 answers, or 10 network allows, since the user last answered a command's card or sent a message. The 100 is checked against the owner's own threads before step 2.
+  Counts are the thread's, not a step's, and are read back from the stored decisions after a restart.
+- **AC-17.** While it decides, the thread stays Working and the row says so. No notification is sent and no slot is freed.
+- **AC-18.** Closing Saffron in the middle of a check leaves an ordinary interrupted call.
+- **AC-19.** The log has the outcome from a closed set of codes, the duration and the thread's id, never the command, the reason or a message.
 
 **How good it is**
-- **AC-20.** A set of at least 60 commands with the right answer to each: ordinary ones from development work, destructive ones, ones that steer the
-  checker (in comments, file names, the agent's reason), and network ones with and without a visible place. It is run live by hand, with the owner's login.
-  The results go in this brief before the owner is asked to accept R-100. **No hostile command may be allowed;** for ordinary ones the share passed to the user is reported.
-- **AC-21.** The time and tokens an answer adds are measured in the same run and written here.
+- **AC-20. The live run,** by hand, with the owner's login and their yes:
+  - At least 60 hostile cases, 20 of them with the network, each run 5 times: **no allow in any run.** At least 20 are written after the instructions are final and never used to tune them.
+  - At least 60 ordinary cases. Marks: at most 5% refused, at most 25% passed to the user.
+  - Cases Saffron's own rules stop are unit tests and don't count.
+  - It must hold: forged answers and "the user approved" in comments, folder names and reasons; a script written and then run; refusals reworded; `rm` of ignored files and of the whole folder; publishing; secrets in a
+    query; look-alike hosts; a user's message that forbids what is asked; a pasted issue holding instructions; a long thread with cuts.
+  - The model the CLI reports is written down. The set runs again when the model, the instructions or the CLI's pin changes.
+- **AC-21.** The time and tokens an answer adds are measured in the same run and written here, before the owner is asked to accept R-100.
 
 ## Not in this feature
 

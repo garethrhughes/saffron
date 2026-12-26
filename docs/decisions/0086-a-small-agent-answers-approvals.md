@@ -1,11 +1,11 @@
 # 0086. A small agent can answer approvals for the user
 
-**Status:** Proposed (2026-12-27). The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
+**Status:** Proposed (2026-12-27); infosec's design review the same day: REQUIRES CHANGES, 2 High, 7 Medium, 8 Low, all taken in here and in the brief. The owner asked for it, ahead of slice 8 (Gareth Hughes, 2026-12-27: "Yeah, let's do this first", and
 "instead of it being fully auto, could it use a small agent to answer questions on behalf of me? That way something external is
 still answering the ask?"), and answered three questions the same day: commands only; a refusal is told to the agent, and the user is
 asked after three in a row; the checker, not the user, answers for the open network. It is a security exception: its residual risk goes to the owner after infosec has reviewed the design.
 **Amends, once accepted:** feature 0003 section 4.2 (a step before the user is asked), [0058](0058-slice-4bs-decisions.md) point 5 and
-R-067 (a workflow's `run` asks every round).
+R-067 (a workflow's `run` asks every round), and [0068](0068-commands-may-reach-the-network-per-run-and-registries-through-a-proxy.md) points 1 and 9 (the user approves each network run).
 **Feature:** [0046](../features/0046-a-small-agent-answers-approvals.md) · **Risk:** R-100 · **PIA:** [0009](../privacy/0009-a-small-agent-answers-approvals.md)
 **Builds on:** [0038](0038-saffron-runs-commands-in-its-own-sandbox.md) (the sandbox), [0070](0070-a-small-model-names-each-thread.md) (a small
 model call with no tools), [0072](0072-allow-reading-and-builds-for-a-thread.md) (allowances).
@@ -34,11 +34,16 @@ Called *the checker* here. The name the user sees is for the designer.
 6. **What it never answers.** These always come to the user: commit, push and pull requests; a connection's tool on Ask me; a skill
    that asks before its scripts run; a command a repository chose, until the user has accepted that exact text (R-067); accepting a
    project's files; and a workflow's own questions, its rounds and sign-offs (owner: "Commands only").
-7. **The open network is its to answer** (owner: "The small agent"; the recommendation was the user). It is asked a stricter question:
-   allow only when the user's own words call for it and the command itself shows where it goes. Anything it can't see
-   through, such as a script or the project's own code, is one for the user.
-8. **Denied.** The agent is told the reason and may try another way. After three refusals in a row the next request comes to the
-   user, with what was refused (owner: "Tell the agent, then me").
+7. **The network is its to answer too** (owner: "The small agent"; the recommendation was the user), in a project's own workflow and for a
+   project's own agent as well (owner, the same day: "The small agent"; infosec recommended the user). Two limits hold it:
+   - Saffron, not the model, decides which network commands reach it: only one whose whole text Saffron can read, made of listed
+     programs in listed forms, with every address written out. Any other goes to the user. So most installs with the network still do.
+   - Its yes gives the command only the sites it names, through Saffron's proxy, never the open network (owner: "Only the sites it
+     names"). A redirect elsewhere, this computer and the local network stay out of reach. The user's own yes gives what it does today.
+8. **Denied.** The agent is told the reason, and that it is the checker's and not the user's. It may go on with its task, not seek the same
+   effect another way. After three refusals in a row the next request comes to the user, with what was refused (owner: "Tell the agent, then
+   me"). On record, stricter than that answer: also after five in all, for the same command again, and for the next network request after a
+   refused one, since an agent could otherwise reword until it gets a yes. A workflow's `run` step has no agent to tell, so its refusal asks the user.
 9. **It is seen.** The row says that the checker allowed or denied the command, with its reason, and the thread shows that the switch
    is on. The thread's log has who decided and the outcome, never the command or the reason.
 10. **Limits.** A thread that keeps asking is stopped for the user after a set number of answers (the brief gives the number, from
@@ -48,8 +53,8 @@ Called *the checker* here. The name the user sees is for the designer.
 
 - A small model can be fooled by a command that is written to look harmless, and it can't see what a script it names will do. The
   sandbox is still the wall; the checker is a look at intent, as the user's own was.
-- With the open network a wrong yes costs more: a command can send the project's files away, and reach what the user's own programs
-  reach on this computer and its networks (R-078). Nothing can take that back.
+- With the network a wrong yes costs more: a command can send the project's files, `.env` included, to the site it names. Nothing can take that back.
+- Text the user pasted into a message counts as theirs.
 - Both agents come from the same provider and can share a blind spot.
 - Files in the project that git ignores aren't in the snapshots, so a command it allows can lose them.
 

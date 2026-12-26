@@ -37,7 +37,7 @@ provider's small model, which allows it, refuses it or passes it to them. Nothin
 
 | Harm | Likelihood | Severity | Mitigation |
 |---|---|---|---|
-| A wrongly allowed command with the open network sends the project's files, which can hold personal data, somewhere else | Low | High | The stricter question; anything it can't see through goes to the user; off by default (R-100) |
+| A wrongly allowed command with the open network sends the project's files, which can hold personal data, somewhere else | Low | High | Only a command Saffron can read whole reaches it, and it gets only the sites it names; off by default (R-100) |
 | A leak of this data | Low | Medium | Nothing new leaves the machine but a second copy to the provider that already has it |
 | Re-identification, inference, profiling | n/a | n/a | It judges commands |
 
@@ -48,7 +48,7 @@ provider's small model, which allows it, refuses it or passes it to them. Nothin
 
 ## Processors and transfers
 
-Anthropic, which already receives the thread. No new processor, region or transfer. Region and retention `unverified` (R-013).
+Anthropic, which already receives the thread; but a workflow's `run` command may not have gone there before. No new processor, region or transfer. Region and retention `unverified` (R-013).
 
 ## Applicable regimes and lawful basis
 
