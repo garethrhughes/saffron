@@ -18,7 +18,7 @@ internal sealed class TerminalHarness : IAsyncDisposable
                 _ended.TrySetResult();
             }
         });
-        Terminal = new ShellTerminal(process, start, time ?? TimeProvider.System);
+        Terminal = new ShellTerminal(process, start, time ?? new PatientClock());
     }
 
     public ShellTerminal Terminal { get; }
@@ -63,4 +63,11 @@ internal sealed class TerminalHarness : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => Terminal.DisposeAsync();
+
+    /// <summary>The system's time, with a close that may take as long as a loaded machine needs: how long the user waits for one is a test of its own, on a clock it moves.</summary>
+    private sealed class PatientClock : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, dueTime == ShellTerminal.LongestClose ? TimeSpan.FromSeconds(60) : dueTime, period);
+    }
 }

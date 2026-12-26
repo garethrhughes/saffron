@@ -826,6 +826,32 @@ public sealed class ShellTerminalTests
         (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
+    /// <summary>It was measured at its prompt, and is awake again for a moment as the first of anything is given to it: fish is, as the terminal answers what it asked.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_first_prompt_that_was_measured_is_known(bool isPlaced)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        ShellPlacing measure = new(null, Here, null);
+        (await shell.Terminal.PlaceAsync(measure, Token)).Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        process.Prompt = process.Prompt with { IsBusy = true };
+        if (isPlaced)
+        {
+            (await shell.Terminal.PlaceAsync(new ShellPlacing("ls", Here, null), Token)).Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = false };
+
+        process.Print($"{E}[?2004l\r\nran\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("ran", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>The view gives a shell its size once it is laid out, often after the prompt is drawn.</summary>
     [Fact]
     public async Task A_new_size_leaves_the_first_prompt_what_it_was()
