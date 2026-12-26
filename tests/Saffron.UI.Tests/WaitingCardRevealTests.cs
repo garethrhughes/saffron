@@ -290,7 +290,8 @@ public sealed class WaitingCardRevealTests : IDisposable
     [InlineData("rounds")]
     public void A_button_that_comes_into_view_answers_nothing_until_it_was_seen_for_a_while(string card)
     {
-        Opened(card, messages: 30, height: 90);
+        // The rounds card has two lines of buttons here, and both are to be in view whole at its end.
+        Opened(card, messages: 30, height: card == "rounds" ? 120 : 90);
         _harness.Ui.Run(() =>
         {
             Bring();

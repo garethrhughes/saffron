@@ -26,6 +26,49 @@ public sealed class ManualTimeProvider : TimeProvider
 
     public override long GetTimestamp() => GetUtcNow().UtcTicks;
 
+    /// <summary>The timers that are still to fire.</summary>
+    public int ArmedTimers
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _timers.Count(timer => timer.Due is not null);
+            }
+        }
+    }
+
+    private readonly List<(TimeSpan In, TaskCompletionSource Done)> _awaited = [];
+
+    /// <summary>Completes once a timer waits that is due in exactly this long from now: the code under test has come to that wait. Fails after ten seconds.</summary>
+    public Task ArmedAsync(TimeSpan dueIn)
+    {
+        TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _awaited.Add((dueIn, done));
+        }
+
+        TellArmed();
+        return done.Task.WaitAsync(TestDispatcher.Patience);
+    }
+
+    private void TellArmed()
+    {
+        lock (_gate)
+        {
+            foreach ((TimeSpan dueIn, TaskCompletionSource done) in _awaited)
+            {
+                if (_timers.Any(timer => timer.Due == _now + dueIn))
+                {
+                    done.TrySetResult();
+                }
+            }
+
+            _awaited.RemoveAll(each => each.Done.Task.IsCompleted);
+        }
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         ManualTimer timer = new(this, callback, state);
@@ -69,6 +112,7 @@ public sealed class ManualTimeProvider : TimeProvider
         {
             _period = period;
             Due = dueTime == Timeout.InfiniteTimeSpan ? null : owner.GetUtcNow() + dueTime;
+            owner.TellArmed();
             return true;
         }
 
@@ -114,6 +158,8 @@ public sealed class Harness : IDisposable
             Clipboard = new CopiedText(Copied),
             LinkOpener = Links,
             WindowSizes = World.WindowSizes,
+            Shells = World.Shells,
+            ShellScreens = World.Shells,
         };
     }
 

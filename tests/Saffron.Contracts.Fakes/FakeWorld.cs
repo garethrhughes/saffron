@@ -52,6 +52,9 @@ public sealed class FakeWorld
 
     public FakeProviderSettings Providers { get; private set; } = new();
 
+    /// <summary>The user's own shells (feature 0045). Not joined to the others: a fixture or a test opens and fills them.</summary>
+    public FakeUserShells Shells => field ??= new FakeUserShells(_time);
+
     /// <summary>What each thread changed (feature 0005). Not joined to the others: a fixture or a test sets what it lists.</summary>
     public FakeChangesService Changes { get; } = new();
 

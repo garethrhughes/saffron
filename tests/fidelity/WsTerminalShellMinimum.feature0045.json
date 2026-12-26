@@ -1,0 +1,42 @@
+{
+ "frame": "WsTerminalShellMinimum",
+ "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (PLACEHOLDER words and places, for the designer.)",
+ "elements": [
+  {
+   "id": "button:Shell 1"
+  },
+  {
+   "id": "button:New shell"
+  },
+  {
+   "id": "button:Split"
+  },
+  {
+   "id": "button:Maximise terminal"
+  },
+  {
+   "id": "button:Close terminal"
+  },
+  {
+   "id": "div:shell-bar"
+  },
+  {
+   "id": "pre:shell"
+  },
+  {
+   "id": "button:Run again in my shell"
+  },
+  {
+   "id": "pre:output"
+  },
+  {
+   "id": "button:Send selection to thread"
+  },
+  {
+   "id": "span:terminal-foot"
+  },
+  {
+   "id": "div:Terminal"
+  }
+ ]
+}

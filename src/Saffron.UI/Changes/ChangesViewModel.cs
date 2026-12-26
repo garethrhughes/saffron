@@ -124,6 +124,13 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
 
     public bool HasNotes => Notes.Count > 0;
 
+    // The snapshot's own notes; null while there is no list for them to stand under.
+    private IReadOnlyList<string>? _ownNotes;
+    private bool _saysShellChanges;
+
+    /// <summary>The notes also say that the user's own changes show here.</summary>
+    internal bool SaysShellChanges => _saysShellChanges;
+
     [ObservableProperty]
     public partial ChangedFileRow? Selected { get; private set; }
 
@@ -406,6 +413,18 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         }
     }
 
+    /// <summary>Whether the notes also say that the user's own changes show here (feature 0045, AC-21).</summary>
+    public void SayShellChanges(bool says)
+    {
+        if (_saysShellChanges != says)
+        {
+            _saysShellChanges = says;
+            ShowNotes();
+        }
+    }
+
+    private void ShowNotes() => Notes = _ownNotes is not { } notes ? [] : _saysShellChanges ? [.. notes, Terminal.ShellSentences.ChangesToo] : notes;
+
     private void ShowState(ChangesSnapshot snapshot)
     {
         string sentence = ChangesSentences.ForEmpty(snapshot.Empty, snapshot.Scope, snapshot.Recording, snapshot.MostListed);
@@ -414,7 +433,8 @@ public sealed partial class ChangesViewModel(IChangesService changes, IUiDispatc
         ShowsOpenProviders = snapshot.Empty == ChangesEmpty.GitUnavailable;
         CanChooseScope = snapshot.Empty is not (ChangesEmpty.Scratchpad or ChangesEmpty.NotARepository or ChangesEmpty.GitUnavailable or ChangesEmpty.NothingRecorded);
         (StatusText, StatusIsDanger) = ChangesSentences.Status(snapshot);
-        Notes = snapshot.Empty is ChangesEmpty.None or ChangesEmpty.NoChanges ? ChangesSentences.Notes(snapshot, time.GetUtcNow(), time.LocalTimeZone) : [];
+        _ownNotes = snapshot.Empty is ChangesEmpty.None or ChangesEmpty.NoChanges ? ChangesSentences.Notes(snapshot, time.GetUtcNow(), time.LocalTimeZone) : null;
+        ShowNotes();
         if (replaces)
         {
             Announced?.Invoke(sentence);

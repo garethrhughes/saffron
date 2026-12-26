@@ -46,6 +46,7 @@ When upstream closes a gap, delete the file and its line. Nothing here reference
 | 28 (found by feature 0002, AC-24). Every layout, content view and border is a widget of the generic role, which GTK 4 (ARIA) will not name | `Corrections/GenericContainersHaveNoAccessibleName.cs` (a content view or border in the accessible tree becomes a `group` when its handler connects, labelled from its description, the label reset when the description is cleared; `IsInAccessibleTree` is read when the handler connects) | the backend gives a container a role that can be named |
 | S6. Stock `Button`, `Entry`, `Editor` have no stylesheet class for their variant | `Corrections/StockControlsHaveNoCssClass.cs`; the looks are in `Corrections/Gtk4Stylesheet.cs` | stays while stock controls are restyled by stylesheet |
 | 20. No hook before the window is shown | `Windowing/Gtk4WindowFrame.cs` (a `WindowHandler` mapper addition) | a pre-show event exists |
+| A logout of KDE Plasma on Wayland closes the window as the user's × does, and nothing in the close says which (feature 0045, AC-5) | `Windowing/PlasmaSession.cs` (asks `org.kde.ksmserver` `isShuttingDown`, at most 0.4 s, starting nothing; no answer: the user's) | GTK or Wayland tells why a window is closed |
 | 21. A press outside a widget's box reaches its controller | `Windowing/Gtk4WindowDragRegion.cs` (bounds check) | fixed upstream |
 | `IsInAccessibleTree` isn't read, so a label under a part that is named in its place is still read out by its text (found by feature 0044) | `Corrections/LabelsCannotLeaveTheAccessibleTree.cs` (such a label gets the `presentation` role when its handler connects) | the backend maps the property |
 | S6. Stock `Button` cannot hold content; no accessible name for icon-only buttons | `Corrections/ContentButtonHandler.cs` | stays: MAUI's `Button` has no content |
@@ -128,6 +129,36 @@ sections 2.4, 2.5, 6.5 and 7). Registered by the head in `Composition/BridgeServ
 | `IPeerCredentialReader` | `Bridge/SoPeerCredReader.cs` | `SO_PEERCRED` on the hub's accepted socket |
 | `IProcessInspector` | `Processes/ProcFsProcessInspector.cs` | `/proc/<pid>/stat`, `status`, `exe`, `maps`, the boot id; `kill(2)`, never to 0, 1, a negative id or itself |
 | `IUserNotifier` | `Notifications/GioNotifications.cs`, `Notifications/LibGio.cs` | `GNotification` through the default `GApplication`, on GLib's main context; a click activates `app.open-thread` (`Notifications/OpenThreadAction.cs`), which any program on the session bus can also do: it presents the window and passes on only the shape of a thread's id |
+
+## The user's own shells (feature 0045)
+
+Not a correction: Core's `IShellHost`, in `Shells/`, registered by the head in `Composition/EngineServices.cs`. It is here, and not
+in `Saffron.Terminal`, because it is all Linux: a session and a terminal of its own for each shell (`posix_spawn`, `/dev/ptmx`),
+the account's record, `/proc/<pid>` and pidfds. `Saffron.Terminal` has the terminal engine and the queues, and no system call.
+
+| File | What it reads or calls |
+|---|---|
+| `Shells/ShellEnvironment.cs` | `/proc/self/environ`, once, at the start: the variables Saffron was started with, less its own and an agent's |
+| `Shells/LinuxShellHost.cs`, `Shells/ShellNative.cs` | The account's shell; `posix_spawn` in a new session, with no descriptor but the terminal's; `/proc/*/cwd`, for a folder still in use |
+| `Shells/ShellSession.cs`, `Shells/LinuxShellProcess.cs` | The session's processes, known by number and start time, and signalled through pidfds |
+
+## The user's shell (slice 7b)
+
+Not a correction: the GTK side of `Saffron.UI.Terminal.ShellTerminal` (feature 0045, stream B). The head joins the two in `Composition/ShellTerminalClient.cs`, and gives
+`Gtk4KeyboardService.IsWindowsInTerminal` the chords that stay the window's while a shell has the keys. GirCore 0.8.1 can't override a virtual function or implement an interface, so some of it is plain calls.
+
+| File in `Terminal/` | What it is |
+|---|---|
+| `TerminalHandler.cs` | The MAUI handler: the frame clock, keys and input methods, the mouse, the clipboards, drops, the cursor's blinking. All of it is let go of with the view |
+| `TerminalArea.cs` | The widget: a GType of our own over `GtkDrawingArea`, with its `snapshot` the role "terminal" and `GtkAccessibleText` (GTK 4.14, the oldest the .deb takes; with an older one a screen reader gets only its name) |
+| `TerminalPainter.cs`, `PlainGlyphs.cs`, `RowCache.cs` | A row as GTK render nodes, made once and kept while the row is on the screen at one height; GTK paints only the rows that are others, each whole. Printable ASCII is laid out once a font, not once a run. A row that throws is blank and nothing more; rows are made for 8 ms of a frame at most (one at least), and the rest in the next ones; of a letter with many marks the first eight UTF-16 units are drawn |
+| `RowDrawing.cs`, `BoxDrawing.cs`, `TerminalLook.cs` | What a row is made of, with no GTK in it: grounds, text, underlines, and the lines and blocks (U+2500 to U+259F) that a font leaves gaps between |
+| `TerminalTyping.cs`, `ClipboardText.cs` | What is half typed and whose the keys are, which ends with its shell; another program's clipboard, read no further than a paste goes and given up when asked |
+| `TerminalKeyMap.cs`, `SpokenText.cs` | GDK's keys as a shell's; the screen's text and what changed of it, in code points, for a screen reader |
+
+A row's top is a whole pixel (rows are 20 and 21 high in turn): GTK 4.22 repaints too little of a node that moves by parts of one (gap 31).
+So a screen that scrolls by one line has most of its rows made again, as each comes to a row of the other height; by five lines, none that stay. `scripts/fidelity/check-shell.sh` drives it and
+`bench-shell.sh` times its frames.
 
 ## No core files (slice 2d)
 

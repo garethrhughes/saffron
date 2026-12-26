@@ -125,6 +125,11 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSignIn>(world.SignIn);
+        services.AddSingleton<Saffron.Contracts.Shells.IUserShells>(world.Shells);
+        services.AddSingleton<Saffron.Contracts.Windowing.IDesktopSession>(provider => new Saffron.Platform.Linux.Windowing.PlasmaSession(
+            new Saffron.Platform.Linux.Secrets.SessionBusEnvironment(Environment.GetEnvironmentVariable(Saffron.Platform.Linux.Secrets.SessionBusEnvironment.AddressVariable), RuntimeDirectory: null),
+            provider.GetRequiredService<ILoggerFactory>().CreateLogger<Saffron.Platform.Linux.Windowing.PlasmaSession>()));
+        services.AddSingleton(Gtk4Shell.ScreensOf(world, name, options.FidelityOutputDirectory));
         services.AddSingleton<Saffron.Contracts.Commits.ICommitService>(world.Commits);
         services.AddSingleton<Saffron.Contracts.Commits.IReviewRules>(world.ReviewRules);
         services.AddSingleton<Saffron.Contracts.Commits.ICommitMessageDrafts>(world.CommitDrafts);
@@ -161,6 +166,9 @@ public static partial class MauiProgram
             : throw new InvalidOperationException($"{ScriptedTurns.FolderVariable} must name the run's folder.");
         services.AddSaffronEngine(paths);
         services.AddSingleton(new ScriptedTurns(folder));
+        services.AddSingleton(new FixtureShell(
+            Environment.GetEnvironmentVariable(FixtureShell.ProgramVariable) ?? FixtureShell.Default,
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
         InMemorySecretStore secrets = new();
         secrets.Put(Saffron.Providers.ClaudeCode.ClaudeCredentialScheme.Token.Key, LiveOverrides.Placeholder);
         services.AddSingleton<ISecretStore>(secrets);
@@ -214,6 +222,8 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Files);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Toolchains);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Registries);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Shells);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ShellScreens);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Commits);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ReviewRules);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);

@@ -1652,7 +1652,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         ChecksFailed = opened?.Checks.Status == ChecksStatus.Failed;
         CanWaitAgain = opened?.Checks.Status == ChecksStatus.StoppedWaiting;
         MergeWatchText = opened is null ? string.Empty : CommitSentences.MergeWatch(opened.Watch);
-        MergeWatchKept = opened?.Watch.Status is not (null or MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.Removed);
+        MergeWatchKept = opened?.Watch.Status is not (null or MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.WaitsForShell or MergeWatchStatus.WaitsForProgram
+            or MergeWatchStatus.Removed);
 
         OnPropertyChanged(nameof(ShowsPullRequestEditor));
         OnPropertyChanged(nameof(ShowsDraftRow));

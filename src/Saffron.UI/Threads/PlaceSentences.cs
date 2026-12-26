@@ -245,15 +245,17 @@ public static class PlaceSentences
     /// answers. A worktree thread's offers three answers and its warnings, in the frame's wider dialog (DQ-50, DQ-62);
     /// any other thread's offers Delete (DQ-23). The buttons are in the order drawn, the most destructive at the right.
     /// </summary>
-    public static DialogRequest DeleteDialog(string threadTitle, DeletionPrompt prompt)
+    /// <param name="shells">What runs in the thread's shells, which is ended with it (feature 0045, AC-5); empty for nothing.</param>
+    public static DialogRequest DeleteDialog(string threadTitle, DeletionPrompt prompt, string shells = "")
     {
+        IReadOnlyList<DialogRun>[] running = string.IsNullOrEmpty(shells) ? [] : [[new DialogRun(shells)]];
         ArgumentNullException.ThrowIfNull(prompt);
         DialogButton cancel = new(Cancel, DialogButtonKind.Ghost);
         return prompt.HasWorktree
             ? new DialogRequest(
                 DeleteTitle,
                 [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeleteWorktreeBody)],
-                DeleteWarnings(prompt),
+                [.. running, .. DeleteWarnings(prompt)],
                 prompt.RemovalRefused
                     ? [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised)]
                     : [cancel, new DialogButton(DeleteThreadKeepWorktree, DialogButtonKind.Raised), new DialogButton(DeleteThreadAndWorktree, DialogButtonKind.Danger)],
@@ -263,7 +265,7 @@ public static class PlaceSentences
             : new DialogRequest(
                 DeleteTitle,
                 [new DialogRun(threadTitle, DialogRunStyle.Strong), new DialogRun(DeletePlainBody)],
-                [],
+                running,
                 [cancel, new DialogButton(Delete, DialogButtonKind.Danger)],
                 FocusedButton: 0,
                 CancelButton: 0);

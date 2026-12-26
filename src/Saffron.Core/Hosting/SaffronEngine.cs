@@ -113,6 +113,12 @@ public sealed record EngineOptions(IAppPaths Paths, string LogDirectory)
     /// </summary>
     public Projects.IProjectCommandDetector? CommandDetector { get; init; }
 
+    /// <summary>Starts the user's own shells (feature 0045): the Linux head's. Null, as the other heads leave it, gives none.</summary>
+    public Saffron.Core.Shells.IShellHost? ShellHost { get; init; }
+
+    /// <summary>Makes a shell's terminal (feature 0045): the Linux head's, from <c>Saffron.Terminal</c>. Null: no shells.</summary>
+    public Saffron.Core.Shells.IShellTerminals? ShellTerminals { get; init; }
+
     /// <summary>The hosts Saffron opens pull requests on (feature 0036, AC-1): the head composes GitHub.com's. None: no PR switch is offered.</summary>
     public IReadOnlyList<PullRequests.IPullRequestHost> PullRequestHosts { get; init; } = [];
 
@@ -218,6 +224,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     private readonly Commands.ToolchainSettingsService _toolchains;
     private readonly Commands.Registry.RegistrySettingsService _registries;
     private readonly RunSettingsService _runSettings;
+    private readonly Saffron.Core.Shells.UserShells _shells;
     private readonly WindowSizesService _windowSizes;
 
     /// <summary>Where runs get their proxy sockets; null without a socket folder (feature 0025).</summary>
@@ -290,16 +297,22 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             Tokens = _signIns,
         };
         _connections = options.ConnectionServers?.Invoke(host) ?? new Connections.UnavailableConnectionServers();
+        Commands.CommandRunner commands = new(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals)
+        {
+            Registries = _registryRoutes = options.RegistrySocketFolder is string socketFolder ? new Commands.Registry.RegistryRoutes(socketFolder, options.RegistryNetwork, time) : null,
+        };
+        Saffron.Core.Shells.IShellHost shellHost = options.ShellHost ?? new Saffron.Core.Shells.NoShellHost();
+        _shells = new Saffron.Core.Shells.UserShells(new Saffron.Core.Shells.ShellParts(shellHost, options.ShellTerminals, files, commands.Folders.IsWorkingAround, time));
+        commands.Folders.WorkingChanged = _shells.LookAtFolders;
         _threads = new ThreadEngine(
             options.Paths, store, blobs, provider, logged, _settings, catalog, _lifecycle, time, options.BridgeHub ?? new RefusingBridgeHub(),
             options.Processes ?? new NoProcessInspector(), options.Notifier ?? new SilentNotifier(), _projects, _git, recorder, options.Changes,
-            new Commands.CommandRunner(options.CommandSandbox, loggers.CreateLogger<Commands.CommandRunner>(), options.Signals)
-            {
-                Registries = _registryRoutes = options.RegistrySocketFolder is string socketFolder ? new Commands.Registry.RegistryRoutes(socketFolder, options.RegistryNetwork, time) : null,
-            },
+            commands,
             options.HomeDirectory, _notices,
             yaml, loggers.CreateLogger<ThreadEngine>())
         {
+            Shells = _shells,
+            ShellHost = shellHost,
             ReviewRules = _reviewRules,
             HooksAnswers = new Commits.HooksAnswers(store, time),
             PushSwitches = new Commits.PushSwitches(store, time),
@@ -320,6 +333,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             ConnectionDefinitions = connectionFiles,
             ConnectionServers = _connections,
         };
+        _shells.Threads = _threads;
         _connectionsPage = new Connections.ConnectionsPage(new Connections.ConnectionsPageParts
         {
             Definitions = connections,
@@ -397,6 +411,15 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
     /// <summary>Feature 0042, AC-24 to AC-32: Import a config.</summary>
     public Contracts.Connections.IConnectionImport ConnectionImport => _connectionsPage.Import;
 
+    /// <summary>The user's own shells: their tabs, and starting and ending them (feature 0045).</summary>
+    public Contracts.Shells.IUserShells Shells => _shells;
+
+    /// <summary>What the shells ask of the threads; for the tests.</summary>
+    internal Saffron.Core.Shells.IShellThreads ShellThreads => _threads;
+
+    /// <summary>What a shell shows, and what the user gives it (feature 0045).</summary>
+    public Contracts.Shells.IShellScreens ShellScreens => _shells;
+
     /// <summary>What a thread changed, from its snapshots (feature 0005, section 8).</summary>
     public IChangesService Changes => _changes;
 
@@ -436,6 +459,9 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
             // Stopped first, so no call starts a turn after the running ones have been paused.
             _lifecycle.MarkStopped();
 
+            // Feature 0045, AC-5: the user's shells have a grace of their own to end in, which goes by while the rest ends. The page has asked before this.
+            Task shells = _shells.StopAsync();
+
             try
             {
                 // Feature 0037, AC-6: no queued thread begins from here on, and a turn the queue has just begun is there to be paused.
@@ -466,6 +492,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
 
             // Feature 0034, AC-1: a detection a project's adding began writes before the store closes.
             await _projects.EndDetectionsAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            await shells.WaitAsync(cancellationToken).ConfigureAwait(false);
             _threads.CompleteObservers();
             _workspace.Complete();
             _settings.Complete();
@@ -473,6 +500,7 @@ public sealed partial class SaffronEngine : IEngineHost, IAsyncDisposable
         }
         else
         {
+            await _shells.StopAsync().ConfigureAwait(false);
             await _connections.DisposeAsync().ConfigureAwait(false);
         }
 

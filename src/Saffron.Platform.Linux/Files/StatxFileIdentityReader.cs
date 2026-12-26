@@ -341,7 +341,7 @@ public sealed unsafe partial class StatxFileIdentityReader : IFileIdentityReader
     }
 
     /// <summary>The device number as <c>st_dev</c> holds it (glibc's <c>makedev</c>), so it matches what <c>stat</c> prints.</summary>
-    private static ulong Device(uint major, uint minor) =>
+    internal static ulong Device(uint major, uint minor) =>
         ((ulong)(major & 0xFFFFF000) << 32) | ((ulong)(major & 0xFFF) << 8) | ((ulong)(minor & 0xFFFFFF00) << 12) | (minor & 0xFF);
 
     [LibraryImport(LibC, EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]

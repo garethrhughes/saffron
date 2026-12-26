@@ -18,7 +18,7 @@ A desktop app for running coding agents and multi-step workflows against your pr
 
 ## Build and run
 
-Needs the .NET SDK that `global.json` pins (11.0.100). On Linux also GTK 4.12 or later, and no `maui` workload; on Windows and macOS the `maui` workload.
+Needs the .NET SDK that `global.json` pins (11.0.100). On Linux also GTK 4.14 or later, and no `maui` workload; on Windows and macOS the `maui` workload.
 
 ```bash
 dotnet restore Saffron.slnx --locked-mode

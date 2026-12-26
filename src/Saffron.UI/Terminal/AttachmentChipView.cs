@@ -19,6 +19,10 @@ public sealed class AttachmentChipView : ContentView
     private readonly ContentButton _button;
     private readonly bool _isSent;
 
+    // On the composer, the words of a shell's lines, which open them.
+    private readonly ContentButton? _open;
+    private readonly Label? _shellLines;
+
     /// <param name="acceptsPress">For the composer's: whether a press on the × counts, as chips move when one goes. Null in a sent message.</param>
     /// <param name="removed">For the composer's: a × was pressed, and what had the keyboard goes with it.</param>
     public AttachmentChipView(Func<bool>? acceptsPress = null, Action? removed = null)
@@ -51,6 +55,10 @@ public sealed class AttachmentChipView : ContentView
         };
         _button.Clicked += (_, _) => removed!();
         words.Children.Add(_button);
+        _shellLines = Word(TextStyles.Caption, "Color.TitleInk");
+        _open = new ContentButton { Variant = ButtonVariant.Segment, VerticalOptions = LayoutOptions.Center, AcceptsPointerPress = acceptsPress, Content = _shellLines, IsVisible = false };
+        DesignId.SetId(_open, "button:shell lines");
+        words.Children.Insert(0, _open);
         AutomationProperties.SetIsInAccessibleTree(this, true);
         Content = chip;
     }
@@ -63,6 +71,15 @@ public sealed class AttachmentChipView : ContentView
             case AttachmentChip chip:
                 Show(chip.Command, chip.Lines, chip.Tooltip);
                 _button.Command = chip.RemoveCommand;
+                if (chip.OpenCommand is not null)
+                {
+                    _lines.IsVisible = false;
+                    _shellLines!.Text = chip.Lines;
+                    _open!.IsVisible = true;
+                    _open.Command = chip.OpenCommand;
+                    SemanticProperties.SetDescription(_open, chip.AccessibleName);
+                }
+
                 SemanticProperties.SetDescription(this, chip.AccessibleName);
                 SemanticProperties.SetDescription(_button, chip.RemoveName);
                 DesignId.SetId(_button, "button:Remove attachment");

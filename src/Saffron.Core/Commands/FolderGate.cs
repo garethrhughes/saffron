@@ -12,11 +12,12 @@ internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
 {
     private readonly Lock _lock = new();
     private readonly List<string> _busy = [];
+    private readonly List<string> _working = [];
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public async Task<IDisposable> EnterAsync(string folder, CancellationToken cancellationToken)
     {
-        string key = Path.TrimEndingDirectorySeparator(FolderPaths.Resolved(folder) ?? folder);
+        string key = KeyOf(folder);
         while (true)
         {
             Task changed;
@@ -25,7 +26,7 @@ internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
                 if (!_busy.Any(busy => Overlaps(busy, key)))
                 {
                     _busy.Add(key);
-                    return new Lease(this, key);
+                    return new Lease(() => Leave(key));
                 }
 
                 changed = _changed.Task;
@@ -35,6 +36,41 @@ internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
             await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>A command has begun, or ended, in a folder (feature 0045, AC-21). Called with no lock held.</summary>
+    public Action? WorkingChanged { get; set; }
+
+    /// <summary>A command works in <paramref name="folder"/> until what this returns is disposed.</summary>
+    public IDisposable Working(string folder)
+    {
+        string key = KeyOf(folder);
+        lock (_lock)
+        {
+            _working.Add(key);
+        }
+
+        WorkingChanged?.Invoke();
+        return new Lease(() =>
+        {
+            lock (_lock)
+            {
+                _working.Remove(key);
+            }
+
+            WorkingChanged?.Invoke();
+        });
+    }
+
+    /// <summary>A command works in <paramref name="folder"/>, whose links are resolved, or in one inside or around it.</summary>
+    public bool IsWorkingAround(string folder)
+    {
+        lock (_lock)
+        {
+            return _working.Any(working => Overlaps(working, folder));
+        }
+    }
+
+    private static string KeyOf(string folder) => Path.TrimEndingDirectorySeparator(FolderPaths.Resolved(folder) ?? folder);
 
     private static bool Overlaps(string one, string other) =>
         string.Equals(one, other, StringComparison.Ordinal)
@@ -54,7 +90,7 @@ internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
         changed.TrySetResult();
     }
 
-    private sealed class Lease(FolderGate gate, string key) : IDisposable
+    private sealed class Lease(Action leave) : IDisposable
     {
         private int _left;
 
@@ -62,7 +98,7 @@ internal sealed class FolderGate(Hosting.EngineSignals? signals = null)
         {
             if (Interlocked.Exchange(ref _left, 1) == 0)
             {
-                gate.Leave(key);
+                leave();
             }
         }
     }

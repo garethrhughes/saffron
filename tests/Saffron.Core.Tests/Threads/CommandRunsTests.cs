@@ -14,7 +14,7 @@ public sealed class CommandRunsTests
 
     private static RunningCommand Running(bool began, string printed)
     {
-        RunningCommand running = new() { Began = began };
+        RunningCommand running = new() { Folder = began ? string.Empty : null };
         running.Output.Append(printed);
         return running;
     }
@@ -51,6 +51,17 @@ public sealed class CommandRunsTests
         CommandRuns.AtClose(kept: null, Running(began: false, string.Empty), ran: null, stopped: true).ShouldBeNull();
         CommandRuns.AtClose(kept: null, running: null, ran: null, stopped: true).ShouldBeNull();
     }
+
+    // --- where a command ran (feature 0045, AC-15a)
+
+    [Theory]
+    [InlineData("exited", "web", "web")]
+    [InlineData("stopped", "", "")]
+    [InlineData("exited", null, null)]
+    [InlineData("not_started", "web", null)]
+    [InlineData(null, "web", null)]
+    public void Only_a_command_that_ran_has_a_folder_to_run_again_in(string? ended, string? folder, string? ranIn) =>
+        CommandRuns.RanIn(new ToolResultPayload("c1", "failed", 0, null, false, 0) { Ended = ended, Folder = folder }).ShouldBe(ranIn);
 
     // --- the command as it is shown (infosec, L-6)
 

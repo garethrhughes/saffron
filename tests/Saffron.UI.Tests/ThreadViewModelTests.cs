@@ -434,13 +434,13 @@ public sealed class ThreadViewModelTests : IDisposable
     [Fact]
     public async Task Each_batch_from_the_service_is_one_post_to_the_ui_thread()
     {
-        // Activation reads two streams, and each posts its first value: the thread's own, then, here, its strip's (issue #32).
+        // Activation reads three streams, and each posts its first value: the thread's own, its shells', then, here, its strip's (issue #32).
         _harness.World.Threads.AddThread(Header(), [new UserMessageItem(1, "hello")], Free);
         TaskCompletionSource strip = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _harness.World.Stages.HoldFirstView = strip;
         using ThreadViewModel thread = Create();
         _harness.Ui.Post(() => thread.Activate());
-        await _harness.Ui.Until(() => thread.Rows.Count == 1);
+        await _harness.Ui.Until(() => thread.Rows.Count == 1 && thread.Terminal.Shells.HasArrived);
         _harness.Ui.Run(() => thread.Strip.HasArrived).ShouldBeFalse();
         strip.SetResult();
         await _harness.Ui.Until(() => thread.Strip.HasArrived);

@@ -1,4 +1,6 @@
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Terminal;
 
 namespace Saffron.UI.Threads;
 
@@ -14,10 +16,20 @@ public static class ThreadDeletion
     {
         ArgumentNullException.ThrowIfNull(services);
         DeletionPrompt prompt = await Task.Run(() => services.Threads.DescribeDeletionAsync(thread, CancellationToken.None)).ConfigureAwait(false);
-        int answer = await services.Dialogs.ShowFromAnyThreadAsync(services.Ui, PlaceSentences.DeleteDialog(title, prompt)).ConfigureAwait(false);
+        string shells = services.Shells is { IsSupported: true } open
+            ? ShellSentences.DeleteText(await Task.Run(() => open.ReadRunningAsync(thread, CancellationToken.None)).ConfigureAwait(false))
+            : string.Empty;
+        DialogRequest question = PlaceSentences.DeleteDialog(title, prompt, shells) with { IsAskedFor = true };
+        int answer = await services.Dialogs.ShowFromAnyThreadAsync(services.Ui, question).ConfigureAwait(false);
         if (RemovalFor(prompt, answer) is { } removal)
         {
-            await Task.Run(() => services.Threads.DeleteAsync(thread, removal, CancellationToken.None)).ConfigureAwait(false);
+            DeletionResult done = await Task.Run(() => services.Threads.DeleteAsync(thread, removal, CancellationToken.None)).ConfigureAwait(false);
+            if (done.StillRunning.Any)
+            {
+                // The thread is gone, and what Saffron may not end with it isn't: always said (feature 0045, AC-5b). The worktree stays until then.
+                string sentence = removal == WorkspaceRemoval.Remove ? ShellSentences.KeptFolder(done.StillRunning) : ShellSentences.StillRunning(done.StillRunning);
+                services.Ui.Post(() => _ = services.Dialogs.TellAsync(ShellDialogs.StillRunning(sentence, ShellSentences.LeftTitle(done.StillRunning))));
+            }
         }
     }
 

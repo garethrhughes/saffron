@@ -260,6 +260,12 @@ public enum MergeWatchStatus
 
     /// <summary>Merged, and the user's git settings file is in the project, so the worktree was not checked for changes: everything kept.</summary>
     KeptSettingsInProject,
+
+    /// <summary>Merged, and a shell of the user's is open in the thread (feature 0045, AC-5a): not an end, Saffron looks again when the last one closes.</summary>
+    WaitsForShell,
+
+    /// <summary>Merged, and no shell is open, but a program works in the worktree, such as one that couldn't be ended with its tab (feature 0045, AC-5a): not an end, Saffron looks again each round.</summary>
+    WaitsForProgram,
 }
 
 /// <param name="Problem">For <see cref="MergeWatchStatus.CouldNotCheck"/>: the code; else null.</param>

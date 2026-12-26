@@ -2,10 +2,12 @@ using System.Runtime.Versioning;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Common;
 using Saffron.Contracts.Hosting;
+using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 using Saffron.Core.PullRequests;
 using Saffron.Core.Secrets;
+using Saffron.Core.Shells;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -551,6 +553,171 @@ public sealed class PullRequestTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Composer?.Block == SendBlock.WorktreeRemoved);
         view.Items.OfType<MergeOutcomeItem>().Single().Outcome.ShouldBe(MergeWatchStatus.Removed);
     }
+
+    [Fact]
+    public async Task A_merged_worktree_waits_for_the_users_shells_and_goes_as_the_last_one_closes()
+    {
+        // Feature 0045, AC-5a.
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        IUserShells shells = Fixture.Engine.Shells;
+        ShellId first = await OpenShellAsync(thread);
+        ShellId second = await OpenShellAsync(thread);
+        TaskCompletionSource over = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Rounds follow each other (opening the thread's view is one too): the first to end without the folder is the one that removed it, or later.
+        Fixture.Signals.MergeRoundEnded = () =>
+        {
+            if (!Directory.Exists(folder))
+            {
+                over.TrySetResult();
+            }
+        };
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+        await shells.CloseAsync(first, endPrograms: true, Token);
+        (Directory.Exists(folder), view.PullRequest!.Watch.Status).ShouldBe((true, MergeWatchStatus.WaitsForShell));
+
+        await shells.CloseAsync(second, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        Directory.Exists(folder).ShouldBeFalse();
+        await over.Task.WaitAsync(Patience.Limit, Token);
+        (await shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token)).ShouldBe(new ShellRefused(ShellRefusal.FolderGone));
+    }
+
+    [Fact]
+    public async Task A_shell_that_closes_as_the_merge_watch_finds_it_leaves_nothing_waiting()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        Fixture.Signals.AfterMergeFoundShell = async () =>
+        {
+            Fixture.Signals.AfterMergeFoundShell = null;
+            await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        };
+        Host.DefaultState = PullRequestState.Merged;
+        TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.MergeRoundEnded = () => ended.TrySetResult();
+
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await ended.Task.WaitAsync(Patience.Limit, Token);
+
+        Directory.Exists(_world.WorkingDirectory(thread)).ShouldBeFalse();
+    }
+
+    /// <summary>E-1: the last tab is closed, and what couldn't be ended with it, or anything else, still works in the worktree. Each round looks again, and says nothing new meanwhile.</summary>
+    [Theory]
+    [InlineData("a closed tab's program")]
+    [InlineData("any program")]
+    public async Task A_merged_worktree_waits_for_what_still_works_in_it(string which)
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        string folder = _world.WorkingDirectory(thread);
+        ShellId shell = await OpenShellAsync(thread);
+        FakeShellProcess process = Fixture.ShellHost.Started[0];
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+        if (which == "any program")
+        {
+            Fixture.ShellHost.Used.Add(folder);
+        }
+        else
+        {
+            process.CantEnd = process.Programs = ["sudo"];
+        }
+
+        await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        using SemaphoreSlim rounds = new(0);
+        Fixture.Signals.MergeRoundEnded = () => rounds.Release();
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await rounds.WaitAsync(Token);
+        Directory.Exists(folder).ShouldBeTrue();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForProgram);
+
+        process.Programs = [];
+        Fixture.ShellHost.Used.Clear();
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        Directory.Exists(folder).ShouldBeFalse();
+    }
+
+    /// <summary>The reason is the shell for as long as one is open, and what its tab left after that; and the shell again once another is opened.</summary>
+    [Fact]
+    public async Task What_a_merged_worktree_waits_for_is_said_as_it_changes()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        FakeShellProcess process = Fixture.ShellHost.Started[0];
+        process.Exit = new ShellExit(ShellEndKind.Exited, 0);
+        process.CantEnd = process.Programs = ["sudo"];
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+
+        await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForProgram);
+
+        ShellId another = await OpenShellAsync(thread);
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.WaitsForShell);
+
+        process.Programs = [];
+        await Fixture.Engine.Shells.CloseAsync(another, endPrograms: true, Token);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+    }
+
+    /// <summary>The last shell closes during a round that has passed its thread by: it is looked at again once that round is over.</summary>
+    [Fact]
+    public async Task A_shell_that_closes_during_a_round_that_passed_its_thread_is_not_forgotten()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellId shell = await OpenShellAsync(thread);
+        TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Fixture.Signals.AfterMergeLooked = async () =>
+        {
+            Fixture.Signals.AfterMergeLooked = null;
+            await Fixture.Engine.Shells.CloseAsync(shell, endPrograms: true, Token);
+            for (int read = 0; read < 100; read++)
+            {
+                // Work enough for a look that doesn't wait for this round to have given up.
+                Fixture.Column("SELECT count(*) FROM thread");
+            }
+
+            Fixture.Signals.MergeRoundEnded = () =>
+            {
+                if (!Directory.Exists(_world.WorkingDirectory(thread)))
+                {
+                    closed.TrySetResult();
+                }
+            };
+        };
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+
+        // Nothing else has a round begin: no view is opened, and the next is ten minutes away on a clock that stands.
+        await closed.Task.WaitAsync(Patience.Limit, Token);
+    }
+
+    [Fact]
+    public async Task No_shell_starts_once_the_removal_after_a_merge_has_begun()
+    {
+        (ThreadId thread, _) = await OpenedAsync(removeWhenMerged: true);
+        ShellOpenResult? asked = null;
+        Fixture.Signals.BeforeMergeRemovalGit = async () => asked = await Fixture.Engine.Shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token);
+        Host.DefaultState = PullRequestState.Merged;
+        await NextReadAsync(ThreadEngine.MergeInterval);
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForAsync(seen => seen.PullRequest?.Watch.Status == MergeWatchStatus.Removed);
+        asked.ShouldBe(new ShellRefused(ShellRefusal.ThreadEnding));
+        Fixture.ShellHost.Started.ShouldBeEmpty();
+    }
+
+    private async Task<ShellId> OpenShellAsync(ThreadId thread) =>
+        (await Fixture.Engine.Shells.OpenAsync(new ShellOpenRequest(thread, new ShellSize(80, 24)), Token)).ShouldBeOfType<ShellOpened>().Shell;
 
     [Fact]
     public async Task A_thread_whose_worktree_was_removed_can_still_be_deleted_with_remove()

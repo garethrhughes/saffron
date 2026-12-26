@@ -231,6 +231,9 @@
                     <c:FormScroll x:Name="AttachedScroll" Orientation="Vertical" IsVisible="{Binding HasAttachments}" Margin="{x:Static t:ComposerView.AttachedMargin}">
                         <FlexLayout x:Name="Attached" Wrap="Wrap" Direction="Row" AlignItems="Start" BindableLayout.ItemsSource="{Binding Attachments}" />
                     </c:FormScroll>
+                    <!-- Feature 0045, AC-18a (PLACEHOLDER): lines of the user's shell can hold anything. Saffron doesn't look, and doesn't say that it does. -->
+                    <Label Text="{Binding ShellNote}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
+                           IsVisible="{Binding HasShellNote}" d:DesignId.Id="span:shell-note" />
                     <Grid>
                         <Grid.Triggers>
                             <!-- DQ-54: the text stays, read-only at 50 %, while a worktree is made. -->

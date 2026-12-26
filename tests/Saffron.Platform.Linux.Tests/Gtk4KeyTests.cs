@@ -19,6 +19,8 @@ public sealed class Gtk4KeyTests
     [InlineData(0x31u, false, false, true, KeyModifiers.Alt, "1")]
     [InlineData(0xffffu, false, false, false, KeyModifiers.None, "Delete")]
     [InlineData(0xff9fu, false, false, false, KeyModifiers.None, "Delete")]
+    [InlineData(0x60u, true, false, false, KeyModifiers.Primary, "`")]
+    [InlineData(0xfe50u, true, false, false, KeyModifiers.Primary, "`")] // where it is a dead key
     public void A_gdk_key_press_becomes_a_chord(uint keyValue, bool control, bool shift, bool alt, KeyModifiers modifiers, string key)
     {
         Gtk4KeyMap.ToChord(keyValue, control, shift, alt).ShouldBe(new KeyChord(modifiers, key));
@@ -105,6 +107,31 @@ public sealed class Gtk4KeyTests
         {
             key();
             return keyboard.IsRepeat;
+        }
+    }
+
+    /// <summary>Feature 0045, AC-10: Ctrl+K is the shell's while it has the keys, and Ctrl+Shift+D still the window's.</summary>
+    [Fact]
+    public void In_a_terminal_only_the_chords_left_to_the_window_are_offered()
+    {
+        Gtk4KeyboardService keyboard = new();
+        KeyChord search = new(KeyModifiers.Primary, "K"), changes = new(KeyModifiers.Primary | KeyModifiers.Shift, "D");
+        List<string> pressed = [];
+        using IDisposable one = keyboard.Register(search, () => Add("search"));
+        using IDisposable other = keyboard.Register(changes, () => Add("changes"));
+        keyboard.IsWindowsInTerminal = chord => chord == changes;
+
+        keyboard.DispatchFrom(search, isInTerminal: true).ShouldBeFalse();
+        keyboard.DispatchFrom(changes, isInTerminal: true).ShouldBeTrue();
+        keyboard.DispatchFrom(null, isInTerminal: true).ShouldBeFalse();
+        keyboard.DispatchFrom(search, isInTerminal: false).ShouldBeTrue();
+
+        pressed.ShouldBe(["changes", "search"]);
+
+        bool Add(string name)
+        {
+            pressed.Add(name);
+            return true;
         }
     }
 

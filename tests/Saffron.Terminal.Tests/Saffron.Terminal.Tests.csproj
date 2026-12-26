@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The terminal behind the user's shells (feature 0045): the engine's checks from spike S7, and shells in a real pseudo-terminal. The shells are bash and
+       fish with no start-up files, or a stand-in of the test's own, in a home folder of the test's own. Linux. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Saffron.Terminal.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">
+      <_Parameter1>linux</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Saffron.Engine.Testing\Saffron.Engine.Testing.csproj" />
+    <ProjectReference Include="..\Saffron.Testing\Saffron.Testing.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Terminal\Saffron.Terminal.csproj" />
+    <ProjectReference Include="..\..\src\Saffron.Platform.Linux\Saffron.Platform.Linux.csproj" />
+  </ItemGroup>
+</Project>

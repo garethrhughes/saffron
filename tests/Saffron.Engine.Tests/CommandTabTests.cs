@@ -2,6 +2,7 @@ using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
+using Saffron.Core.Shells;
 using Saffron.Core.Storage;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
@@ -161,6 +162,130 @@ public sealed class CommandTabTests : IAsyncDisposable
         RunOf(again).ShouldBe(ended);
         (await Threads.ReadOlderAsync(thread, long.MaxValue, 50, Token)).Items.OfType<ToolCallItem>().Single().Run.ShouldBe(ended);
         EngineFixture.FilesContaining(_fixture.LogDirectory, new string('x', 50)).ShouldBeEmpty();
+    }
+
+    /// <summary>Feature 0045, AC-15 and AC-15a: what of a call "Run again" is offered on, and what it gets.</summary>
+    private Task<RanCommand?> RanAsync(ThreadId thread, ThreadView view) => _fixture.Engine.ShellThreads.ReadRanCommandAsync(thread, view.ToolCalls.Single().Seq, Token);
+
+    [Fact]
+    public async Task A_command_that_ran_can_run_again_as_the_agent_gave_it_live_and_from_the_record()
+    {
+        string pipe = Hold();
+        string command = $"cat '{pipe}'; exit 3 # \u200bend";
+        (ThreadId thread, ThreadView view) = await StartAsync(Running(command));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForAsync(seen => seen.ToolCalls[0].Run!.State == CommandState.Running);
+            (view.ToolCalls[0].CanRunAgain, await RanAsync(thread, view)).ShouldBe((false, null));
+            await NamedPipe.WriteAsync(pipe, string.Empty, Token);
+            await view.WaitForStateAsync(ThreadState.Done);
+            view.ToolCalls[0].CanRunAgain.ShouldBeTrue();
+        }
+
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        again.ToolCalls[0].CanRunAgain.ShouldBeTrue();
+        (await RanAsync(thread, again)).ShouldBe(new RanCommand(command, string.Empty));
+        (await _fixture.Engine.ShellThreads.ReadRanCommandAsync(thread, again.ToolCalls[0].Seq + 1, Token)).ShouldBeNull();
+        EngineFixture.FilesContaining(_fixture.LogDirectory, "exit 3").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_long_command_runs_again_whole_from_its_blob_and_one_past_the_blob_isnt_offered_a_part()
+    {
+        string command = "true # " + new string('y', BlobStore.InlineLimitBytes);
+        (ThreadId thread, ThreadView view) = await StartAsync(Running(command));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+            (await RanAsync(thread, view)).ShouldBe(new RanCommand(command, string.Empty));
+        }
+
+        await _fixture.Store.WriteAsync(new WriteCommand([new AppendEvent(Truncated(thread))], Flush: true), Token);
+        await _fixture.Store.WriteAsync(new WriteCommand([new AppendEvent(Ended(thread))], Flush: true), Token);
+        (await _fixture.Engine.ShellThreads.ReadRanCommandAsync(thread, 9_000, Token)).ShouldBe(new RanCommand(null, "web"));
+
+        StoredEvent Truncated(ThreadId of) => new(
+            of.Value, 9_000, StepOf(of), EventKinds.ToolCall, _fixture.Time.GetUtcNow(),
+            """{"call_id":"c9","tool":"Bash","effect":"runs","target":"true","verdict":"allowed","input_chars":9,"input":"{\"command\":\"tr","input_truncated":true}""", null, null);
+        StoredEvent Ended(ThreadId of) => new(
+            of.Value, 9_001, StepOf(of), EventKinds.ToolResult, _fixture.Time.GetUtcNow(),
+            """{"call_id":"c9","outcome":"succeeded","output_chars":0,"output":"","output_truncated":false,"omitted_blocks":0,"exit_code":0,"ended":"exited","folder":"web"}""", null, 9_000);
+        string StepOf(ThreadId of) => _fixture.Column($"SELECT step_execution_id FROM event WHERE thread_id = '{of.Value}' AND kind = 'tool_call'").First();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_that_was_denied_or_whose_sandbox_refused_it_cant_run_again(bool isDenied)
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("echo no", outcome: isDenied ? ToolOutcome.Denied : ToolOutcome.Failed));
+        await using (view)
+        {
+            await view.WaitForAsync(seen => seen.Approval is not null);
+            _fixture.CommandSandbox.FailNextStart = isDenied ? null : Saffron.Core.Commands.SandboxReasons.StartFailed;
+            await AnswerAsync(thread, view, isDenied ? ApprovalAnswer.Deny : ApprovalAnswer.AllowOnce);
+            await view.WaitForStateAsync(ThreadState.Done);
+            (view.ToolCalls[0].CanRunAgain, await RanAsync(thread, view)).ShouldBe((false, null));
+        }
+    }
+
+    [Fact]
+    public async Task A_stopped_command_can_run_again()
+    {
+        string pipe = Hold();
+        (ThreadId thread, ThreadView view) = await StartAsync(Running($"echo live-42; cat '{pipe}'", ends: false));
+        await using (view)
+        {
+            await PrintedAsync(thread, view);
+            await Threads.PauseAsync(thread, Token);
+            await view.WaitForStateAsync(ThreadState.Stopped);
+            RunOf(view).State.ShouldBe(CommandState.Stopped);
+            view.ToolCalls[0].CanRunAgain.ShouldBeTrue();
+            (await RanAsync(thread, view))!.Below.ShouldBeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task A_command_remembers_the_folder_below_the_threads_that_it_started_in()
+    {
+        PermissionRequest first = FakeAsk.Command("c1", "mkdir -p a/web && cd a/web").Request;
+        PermissionRequest second = FakeAsk.Command("c2", "pwd").Request;
+        FakeTurn turn = new FakeTurn().Session();
+        foreach (PermissionRequest request in new[] { first, second })
+        {
+            turn = turn.Emit(new ToolCallStarted(request.CallId, request.Tool, request.Effect, request.Target, request.InputJson, request.Verdict))
+                .Host(async (host, cancellationToken) => await host.RunCommandAsync(request, timeout: null, cancellationToken))
+                .Emit(new ToolResult(request.CallId, ToolOutcome.Succeeded, "x", OmittedBlocks: 0));
+        }
+
+        (ThreadId thread, ThreadView view) = await StartAsync(turn.Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new TurnCompleted()));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForAsync(seen => seen.ToolCalls.Count == 2 && seen.Approval is not null);
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+            (await _fixture.Engine.ShellThreads.ReadRanCommandAsync(thread, view.ToolCalls[1].Seq, Token)).ShouldBe(new RanCommand("pwd", "a/web"));
+        }
+    }
+
+    [Fact]
+    public async Task A_result_from_before_the_folder_was_kept_offers_nothing()
+    {
+        (ThreadId thread, ThreadView view) = await StartAsync(Running("true"));
+        await using (view)
+        {
+            await AnswerAsync(thread, view);
+            await view.WaitForStateAsync(ThreadState.Done);
+        }
+
+        _fixture.Execute("UPDATE event SET payload_json = json_remove(payload_json, '$.folder') WHERE kind = 'tool_result'");
+        await using ThreadView again = _fixture.Observe(thread);
+        await again.WaitForAsync(seen => seen.ToolCalls.Count == 1);
+        (again.ToolCalls[0].CanRunAgain, await RanAsync(thread, again)).ShouldBe((false, null));
     }
 
     [Fact]

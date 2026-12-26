@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Saffron.Platform.Linux.Tests</RootNamespace>
+    <!-- Descriptors and variables a test plants natively (feature 0045, AC-3), and the tests that look into GTK's nodes. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.Versioning.SupportedOSPlatformAttribute">

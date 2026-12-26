@@ -57,14 +57,14 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>The user opened the thread (AC-11): a watched pull request is checked once, quietly, unless a round is under way.</summary>
-    private void CheckMergeSoon(ThreadEntry entry)
+    private void CheckMergeSoon(ThreadEntry entry, bool waitForRound = false)
     {
         if (!lifecycle.IsReady || !Watched(entry))
         {
             return;
         }
 
-        Track(Task.Run(() => MergeRoundAsync(only: entry, waitForRound: false, _pullRequestStop.Token), CancellationToken.None));
+        Track(Task.Run(() => MergeRoundAsync(only: entry, waitForRound, _pullRequestStop.Token), CancellationToken.None));
     }
 
     private static bool Watched(ThreadEntry entry)
@@ -146,6 +146,10 @@ internal sealed partial class ThreadEngine
                 }
 
                 checkedThreads++;
+                if (Signals.AfterMergeLooked is { } looked)
+                {
+                    await looked().ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -262,6 +266,37 @@ internal sealed partial class ThreadEngine
             {
                 return;
             }
+
+            // Feature 0045, AC-5a: never under the user's own shell, and none starts from here until this is over. The last one's end looks again.
+            IDisposable? held = Shells.HoldForRemoval(new ThreadId(entry.Id));
+            if (held is null)
+            {
+                if (Signals.AfterMergeFoundShell is { } found)
+                {
+                    await found().ConfigureAwait(false);
+                }
+
+                SetWaitsFor(entry, WhatWorksIn(entry));
+
+                // One that closed before that was shown told nobody to look again.
+                held = Shells.HoldForRemoval(new ThreadId(entry.Id));
+            }
+
+            using IDisposable? noShell = held;
+            if (noShell is null)
+            {
+                SetWaitsFor(entry, WhatWorksIn(entry));
+                return;
+            }
+
+            // Nor under anything else that works there, such as a program that left its shell's session. The next round looks again.
+            if (ShellHost.IsUsed(workTree))
+            {
+                SetWaitsFor(entry, MergeWatchStatus.WaitsForProgram);
+                return;
+            }
+
+            SetWaitsFor(entry, null);
 
             WorktreeRecord worktree = WorktreeOf(workspace);
             string? tip = await git.BranchTipAsync(worktree, stop).ConfigureAwait(false);

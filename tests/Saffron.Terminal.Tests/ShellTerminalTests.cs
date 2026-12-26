@@ -1,0 +1,1055 @@
+using System.Globalization;
+using Saffron.Contracts.Shells;
+using Saffron.Core.Shells;
+using Saffron.Engine.Testing;
+using Shouldly;
+using Xunit;
+
+namespace Saffron.Terminal.Tests;
+
+/// <summary>AC-7, AC-7a, AC-14 and AC-15: the shell's one queue, against a process of the test's own.</summary>
+public sealed class ShellTerminalTests
+{
+    private const string E = "\u001b";
+    private static readonly FolderId Here = new(1, 2);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task What_is_printed_is_shown_and_what_is_typed_is_written_in_order()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+
+        process.Print("$ ");
+        await shell.ScreenUntil("$", Token);
+        shell.Terminal.SendKey(ShellKey.Of("l"));
+        shell.Terminal.SendText("s \u6f22");
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+
+        (await process.WrittenUntil("\r")).ShouldBe("ls \u6f22\r");
+    }
+
+    /// <summary>Ctrl+C is behind at most one piece of output, however much has been printed (AC-7).</summary>
+    [Fact]
+    public async Task A_key_goes_before_the_rest_of_a_flood()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        string piece = string.Concat(Enumerable.Repeat("flood\r\n", 1000));
+        int left = -1;
+        using ManualResetEventSlim begun = new();
+        using ManualResetEventSlim typed = new();
+        process.Reading = () =>
+        {
+            if (process.Unread == 150)
+            {
+                begun.Set();
+                typed.Wait(Token);
+            }
+        };
+        for (int index = 0; index < 200; index++)
+        {
+            process.Print(piece);
+        }
+
+        begun.Wait(Token);
+        Task<string> interrupted = process.WrittenUntil("\u0003").ContinueWith(
+            written =>
+            {
+                left = process.Unread;
+                return written.Result;
+            },
+            Token, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        process.Reading = null;
+        typed.Set();
+        await interrupted;
+
+        left.ShouldBeGreaterThan(0, "the flood was still there when the key was written");
+    }
+
+    /// <summary>AC-7a: a program that asks for answers and never reads. The answers are dropped past their cap, reading goes on, and the user's key is still there when there is room.</summary>
+    [Fact]
+    public async Task A_program_that_asks_and_never_reads_grows_nothing_and_holds_no_key_back()
+    {
+        ScriptedProcess process = new();
+        process.MakeRoom(0);
+        await using TerminalHarness shell = new(process);
+        string questions = string.Concat(Enumerable.Repeat($"{E}[c", 4_000));
+        for (int index = 0; index < 50; index++)
+        {
+            process.Print(questions);
+        }
+
+        process.Print("still read");
+        await shell.ScreenUntil("still read", Token);
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
+        process.MakeRoom(int.MaxValue);
+
+        string written = await process.WrittenUntil(text => text.Contains('\u0003', StringComparison.Ordinal));
+        written.Length.ShouldBeLessThanOrEqualTo(OutQueue.MostAnswerBytes + 1);
+        written.ShouldEndWith("\u0003");
+    }
+
+    [Fact]
+    public async Task No_key_is_dropped_however_many_wait()
+    {
+        ScriptedProcess process = new();
+        process.MakeRoom(0);
+        await using TerminalHarness shell = new(process);
+        for (int index = 0; index < 100_000; index++)
+        {
+            shell.Terminal.SendKey(ShellKey.Of(((char)('a' + (index % 26))).ToString()));
+        }
+
+        await shell.Settled(Token);
+        process.MakeRoom(int.MaxValue);
+
+        string written = await process.WrittenUntil(text => text.Length >= 100_000);
+        written.Length.ShouldBe(100_000);
+        written.Index().ShouldAllBe(key => key.Item == 'a' + (key.Index % 26));
+    }
+
+    /// <summary>A piece is written whole: an answer never comes inside a paste's marks.</summary>
+    [Fact]
+    public async Task An_answer_is_never_inside_a_paste()
+    {
+        ScriptedProcess process = new();
+        process.MakeRoom(10);
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        (await shell.Terminal.PasteAsync(new string('x', 100), Token)).ShouldBeOfType<ShellPasted>();
+        await process.WrittenUntil(text => text.Length == 10);
+        process.Print($"{E}[6nasked");
+        await shell.ScreenUntil("asked", Token);
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("R")).ShouldBe($"{E}[200~{new string('x', 100)}{E}[201~{E}[1;6R");
+    }
+
+    [Fact]
+    public async Task Sizes_and_focus_beside_each_other_are_one()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?1004hready");
+        await shell.ScreenUntil("ready", Token);
+        using ManualResetEventSlim held = new();
+        using ManualResetEventSlim isHeld = new();
+        process.Reading = () =>
+        {
+            isHeld.Set();
+            held.Wait(Token);
+        };
+        process.Print("x");
+        isHeld.Wait(Token);
+
+        for (int width = 81; width <= 120; width++)
+        {
+            shell.Terminal.Resize(new ShellSize(width, 24));
+        }
+
+        shell.Terminal.SetFocus(true);
+        shell.Terminal.SetFocus(false);
+        shell.Terminal.SetFocus(true);
+        process.Reading = null;
+        held.Set();
+
+        (await process.WrittenUntil("I")).ShouldBe($"{E}[I");
+        process.Sizes.ShouldBe([new ShellSize(120, 24)]);
+        shell.Terminal.Columns.ShouldBe(120);
+    }
+
+    [Fact]
+    public async Task A_paste_goes_in_its_marks_with_nothing_that_could_end_them()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        (await shell.Terminal.PasteAsync("ls\n\u001b[201~\rrm\u009b201~\u0003\u000f\tx\n", Token)).ShouldBeOfType<ShellPasted>();
+
+        (await process.WrittenUntil("~")).ShouldBe($"{E}[200~ls\r[201~\rrm201~\tx\r{E}[201~");
+    }
+
+    [Theory]
+    [InlineData("ls\n", "ls\n")]
+    [InlineData("\u0003rm x\r\n", "rm x\n")]
+    [InlineData("a\rb", "a\nb")]
+    public async Task Without_marks_a_line_end_is_asked_about_first(string pasted, string shown)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync(pasted, Token)).ShouldBeOfType<ShellPasteAsks>();
+        asks.Text.ShouldBe(shown);
+        process.Written.ShouldBeEmpty();
+
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+        (await process.WrittenUntil(text => text.Length == shown.Length)).ShouldBe(shown.Replace('\n', '\r'));
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged), "a question is good once");
+    }
+
+    [Fact]
+    public async Task Without_marks_one_line_is_not_asked_about()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+
+        (await shell.Terminal.PasteAsync("ls\u000f\u0004\u001a -l", Token)).ShouldBeOfType<ShellPasted>();
+
+        (await process.WrittenUntil("-l")).ShouldBe("ls -l");
+    }
+
+    [Fact]
+    public async Task A_yes_is_for_the_program_that_was_there()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+
+        process.ForegroundGroup = 200;
+
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>Nobody's group is no program's: two looks that found none are not the same one.</summary>
+    [Fact]
+    public async Task A_yes_with_no_program_there_is_for_none()
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 0 };
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("a\nb", Token)).ShouldBeOfType<ShellPasteAsks>();
+
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>Infosec A-1: a question can be answered only for its own shell, whichever others have asked.</summary>
+    [Fact]
+    public async Task A_yes_in_another_shell_sends_nothing_in_either()
+    {
+        ScriptedProcess first = new();
+        ScriptedProcess second = new();
+        await using TerminalHarness one = new(first);
+        await using TerminalHarness two = new(second);
+        ShellPasteAsks shown = (await one.Terminal.PasteAsync("shown\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        ShellPasteAsks other = (await two.Terminal.PasteAsync("other\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+
+        other.Id.ShouldNotBe(shown.Id);
+        (await two.Terminal.ConfirmPasteAsync(shown.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+        (first.Written, second.Written).ShouldBe((string.Empty, string.Empty));
+
+        (await two.Terminal.ConfirmPasteAsync(other.Id, Token)).ShouldBeOfType<ShellPasted>();
+        (await second.WrittenUntil("\r")).ShouldBe("other\r");
+    }
+
+    [Fact]
+    public async Task A_yes_is_for_the_newest_question_alone()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks old = (await shell.Terminal.PasteAsync("old\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        await shell.Terminal.PasteAsync("new\n", Token);
+
+        (await shell.Terminal.ConfirmPasteAsync(old.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>A-1: a program that has asked for marks since the question gets them.</summary>
+    [Fact]
+    public async Task At_the_yes_the_marks_are_looked_at_again()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+
+        (await process.WrittenUntil("~")).ShouldBe($"{E}[200~ls\r{E}[201~");
+    }
+
+    /// <summary>A-2: Ctrl+C takes a question back, and a paste that waits is before the Ctrl+C or nowhere.</summary>
+    [Fact]
+    public async Task Nothing_of_a_paste_is_written_after_an_interrupt()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        shell.Terminal.SendKey(ShellKey.Of("C", ShellModifiers.Control));
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.ProgramChanged));
+
+        process.MakeRoom(3);
+        (await shell.Terminal.PasteAsync("waiting", Token)).ShouldBeOfType<ShellPasted>();
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("g\u0003")).ShouldBe("\u0003waiting\u0003");
+    }
+
+    /// <summary>A-3: marks belong to the program that asked for them. One that was killed leaves them on, and the next one would take each line end as Return.</summary>
+    [Fact]
+    public async Task Marks_a_program_left_on_are_not_the_next_ones()
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200 };
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004hready");
+        await shell.ScreenUntil("ready", Token);
+
+        process.ForegroundGroup = 300;
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+        (await process.WrittenUntil("\r")).ShouldBe("ls\r");
+
+        process.Print($"{E}[?2004h again");
+        await shell.ScreenUntil("again", Token);
+        (await shell.Terminal.PasteAsync("ls\n", Token)).ShouldBeOfType<ShellPasted>();
+    }
+
+    /// <summary>The rest of a paste that waited goes to no other program: the marks it began with, or the yes, were for the one that was there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_waits_of_a_paste_is_dropped_when_its_program_has_gone(bool marks)
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200, Prompt = new ShellPromptFacts(false, true, false, false, Here) };
+        await using TerminalHarness shell = new(process);
+        process.Print((marks ? $"{E}[?2004h" : string.Empty) + "ready");
+        await shell.ScreenUntil("ready", Token);
+        process.MakeRoom(marks ? 8 : 2);
+        if (await shell.Terminal.PasteAsync("a\nrm x\n", Token) is ShellPasteAsks asks)
+        {
+            (await shell.Terminal.ConfirmPasteAsync(asks.Id, Token)).ShouldBeOfType<ShellPasted>();
+        }
+
+        await shell.Settled(Token);
+        process.ForegroundGroup = 100;
+        shell.Terminal.SendText("k");
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("k")).ShouldBe(marks ? $"{E}[200~a\rk" : "a\rk");
+        (await shell.Terminal.PasteAsync(new string('x', ShellLimits.MostPasteCharacters), Token)).ShouldBeOfType<ShellPasted>();
+    }
+
+    /// <summary>Lines pasted at a shell's prompt after a yes are its to run one by one: each command they start is another program.</summary>
+    [Fact]
+    public async Task Lines_agreed_to_at_the_shells_own_prompt_all_go_to_it()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.MakeRoom(2);
+        ShellPasteAsks asks = (await shell.Terminal.PasteAsync("a\nb\n", Token)).ShouldBeOfType<ShellPasteAsks>();
+        await shell.Terminal.ConfirmPasteAsync(asks.Id, Token);
+        await shell.Settled(Token);
+        process.ForegroundGroup = 200;
+        process.MakeRoom(int.MaxValue);
+
+        (await process.WrittenUntil("b\r")).ShouldBe("a\rb\r");
+    }
+
+    [Fact]
+    public async Task Pastes_have_limits_and_say_which()
+    {
+        ScriptedProcess process = new();
+        process.MakeRoom(0);
+        await using TerminalHarness shell = new(process);
+        string most = new('x', ShellLimits.MostPasteCharacters);
+
+        (await shell.Terminal.PasteAsync("\u001b\u0003", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.Empty));
+        (await shell.Terminal.PasteAsync(most + "x", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.TooLong));
+        for (int index = 0; index < 4; index++)
+        {
+            (await shell.Terminal.PasteAsync(most, Token)).ShouldBeOfType<ShellPasted>();
+        }
+
+        (await shell.Terminal.PasteAsync("x", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.TooMuchWaiting));
+        shell.Terminal.SendKey(ShellKey.Of("k"));
+        process.MakeRoom(int.MaxValue);
+        (await process.WrittenUntil(text => text.Length == (4 * most.Length) + 1)).ShouldEndWith("xk");
+        (await shell.Terminal.PasteAsync("x", Token)).ShouldBeOfType<ShellPasted>();
+    }
+
+    [Fact]
+    public async Task A_shell_that_ended_says_how_and_can_still_be_read()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print("last words");
+        process.Finish(new ShellExit(ShellEndKind.Exited, 3));
+        await shell.Ended;
+
+        shell.Terminal.HowEnded.ShouldBe(new ShellExit(ShellEndKind.Exited, 3));
+        ShellFrame frame = await shell.ScreenUntil("last words", Token);
+        shell.Terminal.BeginSelection(frame.PointAt(6, 0), ShellSelectionUnit.Word);
+        ShellSelection selection = (await shell.FrameUntil(now => now.Selection is not null, Token)).Selection!;
+        (await shell.Terminal.ReadSelectionAsync(selection.Id, ShellTextFor.Clipboard, Token)).ShouldBe(new ShellSelectionText("words"));
+        shell.Terminal.SendKey(ShellKey.Of("x"));
+        (await shell.Terminal.PasteAsync("x", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.Ended));
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-7a: whatever goes wrong inside ends this shell, and what was last shown stays.</summary>
+    [Fact]
+    public async Task An_error_inside_ends_the_shell_and_nothing_else()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print("fine");
+        await shell.ScreenUntil("fine", Token);
+
+        process.Reading = () => throw new InvalidOperationException("the engine broke");
+        process.Print("x");
+        await shell.Ended;
+
+        shell.Terminal.HowEnded.ShouldBe(new ShellExit(ShellEndKind.TerminalFailed, null));
+        await shell.ScreenUntil("fine", Token);
+        (await shell.Terminal.PasteAsync("x", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.Ended));
+        (await shell.Terminal.PlaceAsync(new ShellPlacing("ls", Here, null), Token)).Outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>E-3: whoever asked is answered, whatever broke while the answer was made.</summary>
+    [Theory]
+    [InlineData("a paste")]
+    [InlineData("a command")]
+    [InlineData("a command as it is written")]
+    public async Task What_was_asked_is_answered_when_it_breaks_meanwhile(string which)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = which == "a paste" ? new(process) : await AtPrompt(process);
+        process.Asked = which == "a command as it is written" ? null : () => throw new InvalidOperationException("the engine broke");
+        process.Writing = () => throw new InvalidOperationException("the engine broke");
+
+        if (which == "a paste")
+        {
+            (await shell.Terminal.PasteAsync("x", Token).WaitAsync(Patience.Limit, Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.Ended));
+        }
+        else
+        {
+            (await shell.Terminal.PlaceAsync(new ShellPlacing("ls", Here, TimeSpan.FromSeconds(10)), Token).WaitAsync(Patience.Limit, Token)).Outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        }
+
+        await shell.Ended;
+        shell.Terminal.HowEnded.ShouldBe(new ShellExit(ShellEndKind.TerminalFailed, null));
+    }
+
+    /// <summary>All that waits is read at its end, not one piece of it.</summary>
+    [Fact]
+    public async Task Its_last_words_are_all_shown()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        using ManualResetEventSlim held = new();
+        using ManualResetEventSlim isHeld = new();
+        process.Reading = () =>
+        {
+            isHeld.Set();
+            held.Wait(Token);
+        };
+        process.Wake();
+        isHeld.Wait(Token);
+        for (int piece = 0; piece < 5; piece++)
+        {
+            process.Print($"piece {piece}\r\n");
+        }
+
+        process.Finish(new ShellExit(ShellEndKind.Exited, 0));
+        process.Reading = null;
+        held.Set();
+        await shell.Ended;
+
+        await shell.ScreenUntil("piece 4", Token);
+    }
+
+    /// <summary>E-4: a terminal whose own thread never comes back doesn't hold its tab's close, a delete or a quit. Who closes it is told that it did not end.</summary>
+    [Fact]
+    public async Task A_close_does_not_wait_for_ever()
+    {
+        ManualTimeProvider time = new();
+        ScriptedProcess process = new();
+        TerminalHarness shell = new(process, time);
+        using ManualResetEventSlim held = new();
+        using ManualResetEventSlim isHeld = new();
+        process.Reading = () =>
+        {
+            isHeld.Set();
+            held.Wait(Token);
+        };
+        process.Wake();
+        isHeld.Wait(Token);
+
+        Task closing = shell.DisposeAsync().AsTask();
+        time.Advance(ShellTerminal.LongestClose);
+        // The limit here is a hang guard only, and has an exception of the same kind: so the close itself is looked at.
+        await Task.WhenAny(closing, Task.Delay(Patience.Limit, Token));
+        closing.IsFaulted.ShouldBeTrue("the close gave up by itself");
+        closing.Exception!.InnerException.ShouldBeOfType<TimeoutException>();
+
+        process.Reading = null;
+        held.Set();
+        await shell.DisposeAsync();
+        process.IsDisposed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Closing_ends_every_observer_and_lets_the_process_go()
+    {
+        ScriptedProcess process = new();
+        TerminalHarness shell = new(process);
+        List<ShellFrame> frames = [];
+        TaskCompletionSource first = new();
+        Task observing = Task.Run(
+            async () =>
+            {
+                await foreach (ShellFrame frame in shell.Terminal.ObserveAsync(Token))
+                {
+                    frames.Add(frame);
+                    first.TrySetResult();
+                }
+            },
+            Token);
+        await first.Task;
+
+        await shell.DisposeAsync();
+        await observing;
+
+        process.IsDisposed.ShouldBeTrue();
+        (await shell.Terminal.PasteAsync("x", Token)).ShouldBe(new ShellPasteRefused(ShellPasteRefusal.Ended));
+        shell.Terminal.SendKey(ShellKey.Of("x"));
+        await foreach (ShellFrame _ in shell.Terminal.ObserveAsync(Token))
+        {
+            Assert.Fail("a closed shell has no frames");
+        }
+    }
+
+    /// <summary>A screen that a program draws in one go is shown whole, or after a moment if the program never says it is done.</summary>
+    [Fact]
+    public async Task A_screen_being_drawn_is_shown_when_it_is_done()
+    {
+        ManualTimeProvider time = new();
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process, time);
+        await shell.FrameUntil(_ => true, Token);
+
+        process.Print($"{E}[?2026hhalf");
+        Task<ShellFrame> next = shell.ScreenUntil("half", Token);
+        process.Print($" whole{E}[?2026l");
+        TerminalHarness.Text(await next).ShouldStartWith("half whole");
+
+        process.Print($"{E}[?2026h\r\nnever done");
+        next = shell.ScreenUntil("never done", Token);
+        await shell.Settled(Token);
+        time.Advance(TimeSpan.FromMilliseconds(151));
+        await next;
+    }
+
+    /// <summary>A program that was killed leaves its "drawing now" on. What it drew is shown, and then the terminal rests until something happens, though someone waits for the next frame.</summary>
+    [Fact]
+    public async Task A_drawing_that_is_never_done_takes_no_time()
+    {
+        ManualTimeProvider time = new();
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process, time);
+        process.Print($"{E}[?2026hnever done");
+        await using IAsyncEnumerator<ShellFrame> frames = shell.Terminal.ObserveAsync(Token).GetAsyncEnumerator(Token);
+        Task<bool> first = frames.MoveNextAsync().AsTask();
+        await shell.Settled(Token);
+        time.Advance(TimeSpan.FromMilliseconds(151));
+        await first;
+        process.TellsOfRest = true;
+        Task<bool> next = frames.MoveNextAsync().AsTask();
+
+        await process.Rests;
+
+        next.IsCompleted.ShouldBeFalse();
+        process.Print(" more");
+        (await next).ShouldBeTrue();
+        TerminalHarness.Text(frames.Current).ShouldStartWith("never done more");
+    }
+
+    [Fact]
+    public async Task A_cut_scrollback_is_said()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print(string.Concat(Enumerable.Range(0, 200).Select(line => $"{line}\r\n")) + "end");
+        await shell.ScreenUntil("end", Token);
+        shell.Terminal.IsScrollbackCut.ShouldBeFalse();
+
+        shell.Terminal.LimitScrollback(50);
+        await shell.FrameUntil(frame => frame.EndLine - frame.FirstLine == 74, Token);
+        await shell.Settled(Token);
+
+        shell.Terminal.IsScrollbackCut.ShouldBeTrue();
+        shell.Changes.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Lines_for_a_message_name_what_is_hidden()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print("a\ue0b0 \U0001f469\u200d\U0001f4bb");
+        await shell.ScreenUntil("a", Token);
+        shell.Terminal.SelectAll();
+        long id = (await shell.FrameUntil(frame => frame.Selection is not null, Token)).Selection!.Id;
+
+        (await shell.Terminal.ReadSelectionAsync(id, ShellTextFor.Message, Token))!.Text.ShouldBe("a\\u{E0B0} \U0001f469\\u{200D}\U0001f4bb");
+        (await shell.Terminal.ReadSelectionAsync(id, ShellTextFor.Clipboard, Token))!.Text.ShouldBe("a\ue0b0 \U0001f469\u200d\U0001f4bb");
+    }
+
+    [Fact]
+    public async Task What_is_said_aloud_is_the_screen_at_a_bounded_rate()
+    {
+        ManualTimeProvider time = new();
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process, time);
+        process.Print("$ ");
+        await shell.ScreenUntil("$", Token);
+        await using IAsyncEnumerator<ShellSpoken> spoken = shell.Terminal.ObserveSpokenAsync(Token).GetAsyncEnumerator(Token);
+        (await spoken.MoveNextAsync()).ShouldBeTrue();
+        (spoken.Current.Text.TrimEnd('\n'), spoken.Current.Caret).ShouldBe(("$ ", 2));
+
+        Task<bool> next = spoken.MoveNextAsync().AsTask();
+        process.Print("ls\r\nfile\r\n$ ");
+        await shell.ScreenUntil("file", Token);
+        next.IsCompleted.ShouldBeFalse("not before its time");
+        time.Advance(ShellSpoken.LeastInterval);
+        (await next).ShouldBeTrue();
+        (spoken.Current.Text.TrimEnd('\n'), spoken.Current.Caret).ShouldBe(("$ ls\nfile\n$ ", 12));
+    }
+
+    [Fact]
+    public async Task A_command_is_put_on_an_empty_prompt_in_marks_and_never_sent()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        ShellPlaced placed = await shell.Terminal.PlaceAsync(new ShellPlacing("echo a\ntouch ran", Here, null), Token);
+
+        placed.ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 78));
+        process.Written.ShouldBe($"{E}[200~echo a\rtouch ran{E}[201~");
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt, "the line isn't empty any more");
+    }
+
+    [Fact]
+    public async Task Only_a_test_writes_nothing()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>Each of AC-15's conditions by itself: with any one of them not so, nothing is written.</summary>
+    [Theory]
+    [InlineData("a", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("b", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("c, the line editor", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("c, the marks", ShellPlaceOutcome.NoBracketedPaste)]
+    [InlineData("d, unread", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("d, typed", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("d, pasted", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("d, entered", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("d, interrupted", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("e", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("e, unknown", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a full screen", ShellPlaceOutcome.NotAtPrompt)]
+    public async Task With_one_condition_not_so_nothing_is_written(string which, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        ShellPromptFacts all = process.Prompt;
+        process.Prompt = which switch
+        {
+            "a" => all with { ShellHasTerminal = false },
+            "b" => all with { IsStartedProgram = false },
+            "c, the line editor" => all with { IsLineEditor = false },
+            "d, unread" => all with { HasUnreadInput = true },
+            "e" => all with { Folder = new FolderId(1, 3) },
+            "e, unknown" => all with { Folder = null },
+            _ => all,
+        };
+        switch (which)
+        {
+            case "c, the marks":
+                process.Print($"{E}[?2004l");
+                break;
+            case "a full screen":
+                process.Print($"{E}[?1049h");
+                break;
+            case "d, typed":
+                shell.Terminal.SendKey(ShellKey.Of("x"));
+                break;
+            case "d, pasted":
+                await shell.Terminal.PasteAsync("x", Token);
+                break;
+            case "d, entered":
+                shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+                break;
+            case "d, interrupted":
+                shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+                break;
+        }
+
+        await shell.Settled(Token);
+        string before = process.Written;
+
+        (await shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, null), Token)).Outcome.ShouldBe(outcome);
+
+        process.Written.ShouldBe(before);
+    }
+
+    /// <summary>(d): a Return is over when the shell has left its prompt and come back to it, and no sooner, though all else looks right.</summary>
+    [Theory]
+    [InlineData(ShellKeyName.Enter)]
+    [InlineData(ShellKeyName.Character)]
+    public async Task After_a_return_or_an_interrupt_the_prompt_has_to_come_back(ShellKeyName key)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        shell.Terminal.SendKey(ShellKey.Of("x"));
+        shell.Terminal.SendKey(key == ShellKeyName.Enter ? ShellKey.Of(key) : ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
+
+        process.Print($"words\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("words\n$", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt, "the prompt was never left");
+
+        process.Print($"{E}[?2004l\r\n");
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        process.Print($"back\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("back\n$", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>A Return given while no prompt is there: the prompt that comes first may still have to take it.</summary>
+    [Fact]
+    public async Task A_return_given_ahead_has_to_be_taken_first()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        process.Print($"{E}[?2004lbusy");
+        await shell.ScreenUntil("busy", Token);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+
+        process.Print($"one\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("one\n$", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        process.Print($"{E}[?2004ltwo\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("two\n$", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>Ctrl+C to a program that runs: the next prompt is an empty one. But a Return given before it still has to be taken.</summary>
+    [Theory]
+    [InlineData(false, ShellPlaceOutcome.Passed)]
+    [InlineData(true, ShellPlaceOutcome.NotAtPrompt)]
+    public async Task After_a_program_is_interrupted_the_next_prompt_is_empty(bool hasReturnAhead, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print($"{E}[?2004lbusy");
+        await shell.ScreenUntil("busy", Token);
+        if (hasReturnAhead)
+        {
+            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        process.Print($"back\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("back\n$", Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+    }
+
+    /// <summary>E-9: a prompt is the shell's own only when it reads, on all its rows, as the one the shell first showed. What else the shell asks (more of a line, <c>read -e</c>) reads otherwise.</summary>
+    [Theory]
+    [InlineData("$ ", "> ", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("$ ", "$ x", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("$ ", " $ ", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("$ ", "", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("$ ", "$ ", ShellPlaceOutcome.Passed)]
+    [InlineData("~/src\r\n$ ", "~/src\r\n$ ", ShellPlaceOutcome.Passed)]
+    [InlineData("~/src\r\n$ ", "~/lib\r\n$ ", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("~/src\r\n$ ", "$ ", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("> ", "> ", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("", "", ShellPlaceOutcome.NotAtPrompt)]
+    public async Task The_prompt_has_to_be_what_it_was_at_first(string first, string later, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome{E}[?2004h\r\n");
+        process.Print($"{E}[?2004h{first}");
+        await shell.ScreenUntil(first.Length == 0 ? "welcome" : "\n" + first.TrimEnd().Replace("\r", string.Empty, StringComparison.Ordinal), Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed, "a shell nothing was done in yet, as one opened for the command");
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print($"{E}[?2004l\r\nran\r\n{E}[?2004h{later}");
+        await shell.ScreenUntil("ran", Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+        process.Print($"{E}[?2004l\r\nagain\r\n{E}[?2004h{first}");
+        await shell.ScreenUntil("again", Token);
+        (await Try(shell)).ShouldBe(first.Trim() is "" or ">" ? ShellPlaceOutcome.NotAtPrompt : ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>What the user did before the prompt was there: nobody knows what the shell's own prompt is then.</summary>
+    [Fact]
+    public async Task A_shell_whose_first_prompt_was_not_seen_is_not_used_again()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, true, false, Here) { IsBusy = true } };
+        await using TerminalHarness shell = await AtPrompt(process);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = false };
+
+        process.Print($"{E}[?2004l\r\nran\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("ran", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>fish 3 says that it takes pastes, sleeps while the programs of its prompt run, and draws it then.</summary>
+    [Fact]
+    public async Task A_fish_that_works_out_its_prompt_is_waited_for()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        Task<ShellPlaced> measuring = shell.Terminal.PlaceAsync(new ShellPlacing(null, Here, TimeSpan.FromSeconds(60)), Token);
+        await shell.Settled(Token);
+        measuring.IsCompleted.ShouldBeFalse();
+        process.Print($"{E}]0;title{E}\\\r~/src> ");
+
+        (await measuring).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 80 - "~/src> ".Length));
+    }
+
+    /// <summary>bash works its prompt out before it says that, and one that is empty prints nothing after.</summary>
+    [Fact]
+    public async Task An_empty_prompt_of_bash_is_not_waited_for()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>It was measured at its prompt, and is awake again for a moment as the first of anything is given to it: fish is, as the terminal answers what it asked.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_first_prompt_that_was_measured_is_known(bool isPlaced)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        ShellPlacing measure = new(null, Here, null);
+        (await shell.Terminal.PlaceAsync(measure, Token)).Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        process.Prompt = process.Prompt with { IsBusy = true };
+        if (isPlaced)
+        {
+            (await shell.Terminal.PlaceAsync(new ShellPlacing("ls", Here, null), Token)).Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = false };
+
+        process.Print($"{E}[?2004l\r\nran\r\n{E}[?2004h$ ");
+        await shell.ScreenUntil("ran", Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>The view gives a shell its size once it is laid out, often after the prompt is drawn.</summary>
+    [Fact]
+    public async Task A_new_size_leaves_the_first_prompt_what_it_was()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print($"welcome\r\n{E}[?2004h~/src\r\n$ ");
+        await shell.ScreenUntil("\n$", Token);
+        shell.Terminal.Resize(new ShellSize(100, 2));
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+
+        process.Print($"{E}[?2004l\r\nran\r\n{E}[?2004h~/src\r\n$ ");
+        await shell.FrameUntil(frame => TerminalHarness.Text(frame).StartsWith("~/src\n$", StringComparison.Ordinal) && frame.TopLine > 2, Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>All that was printed is read before the test is made: it may say that the prompt was left.</summary>
+    [Fact]
+    public async Task Everything_printed_so_far_is_read_first()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        using ManualResetEventSlim held = new();
+        using ManualResetEventSlim isHeld = new();
+        process.Reading = () =>
+        {
+            isHeld.Set();
+            held.Wait(Token);
+        };
+        process.Print("a");
+        isHeld.Wait(Token);
+        for (int index = 0; index < 30; index++)
+        {
+            process.Print("b");
+        }
+
+        process.Print($"{E}[?2004l");
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, null), Token);
+        process.Reading = null;
+        held.Set();
+
+        (await placed).Outcome.ShouldBe(ShellPlaceOutcome.NoBracketedPaste);
+        process.Written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_shell_that_is_not_known_gets_nothing()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Other };
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.ShellNotKnown);
+    }
+
+    [Fact]
+    public async Task A_new_shell_is_waited_for_by_what_it_says()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, false, false, Here) };
+        await using TerminalHarness shell = new(process, new ManualTimeProvider());
+
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, TimeSpan.FromSeconds(10)), Token);
+        process.Print("welcome\r\n");
+        await shell.ScreenUntil("welcome", Token);
+        placed.IsCompleted.ShouldBeFalse();
+        process.Prompt = process.Prompt with { IsLineEditor = true };
+        process.Print($"{E}[?2004h$ ");
+
+        (await placed).Outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        process.Written.ShouldBe($"{E}[200~touch ran{E}[201~");
+    }
+
+    /// <summary>AC-16: bash says bracketed paste before it draws its prompt, and the room in the row is what the prompt leaves.</summary>
+    [Fact]
+    public async Task The_room_is_measured_once_the_prompt_is_drawn()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, true, false, Here) { IsBusy = true } };
+        await using TerminalHarness shell = new(process, new ManualTimeProvider());
+        process.Print($"welcome\r\n{E}[?2004h");
+        await shell.ScreenUntil("welcome", Token);
+
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing(null, Here, TimeSpan.FromSeconds(10)), Token);
+        await shell.Settled(Token);
+        placed.IsCompleted.ShouldBeFalse();
+
+        // Drawn between the last read and the look at the shell, which then sleeps.
+        process.Asked = () =>
+        {
+            process.Asked = null;
+            process.Prompt = process.Prompt with { IsBusy = false };
+            process.Print("$ ");
+        };
+        process.Wake();
+        (await placed).ShouldBe(new ShellPlaced(ShellPlaceOutcome.Passed, 78));
+    }
+
+    [Theory]
+    [InlineData(true, ShellPlaceOutcome.NoBracketedPaste)]
+    [InlineData(false, ShellPlaceOutcome.NotAtPrompt)]
+    public async Task A_new_shell_that_never_gets_there_is_given_up_and_gets_nothing_later(bool isLineEditor, ShellPlaceOutcome outcome)
+    {
+        ManualTimeProvider time = new();
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, isLineEditor, false, Here) };
+        await using TerminalHarness shell = new(process, time);
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, TimeSpan.FromSeconds(10)), Token);
+        await shell.Settled(Token);
+
+        time.Advance(TimeSpan.FromSeconds(10));
+        (await placed).Outcome.ShouldBe(outcome);
+
+        process.Prompt = process.Prompt with { IsLineEditor = true };
+        process.Print($"{E}[?2004h$ ready");
+        await shell.ScreenUntil("ready", Token);
+        await shell.Settled(Token);
+        process.Written.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task What_the_user_types_first_ends_the_wait()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, false, false, Here) };
+        await using TerminalHarness shell = new(process, new ManualTimeProvider());
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, TimeSpan.FromSeconds(10)), Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("x"));
+
+        (await placed).Outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    [Fact]
+    public async Task Once_cancelled_nothing_is_written()
+    {
+        ScriptedProcess process = new() { Prompt = new ShellPromptFacts(true, true, false, false, Here) };
+        await using TerminalHarness shell = new(process, new ManualTimeProvider());
+        using CancellationTokenSource cancelled = new();
+        Task<ShellPlaced> placed = shell.Terminal.PlaceAsync(new ShellPlacing("touch ran", Here, TimeSpan.FromSeconds(10)), cancelled.Token);
+        await shell.Settled(Token);
+
+        await cancelled.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(placed);
+        process.Prompt = process.Prompt with { IsLineEditor = true };
+        process.Print($"{E}[?2004h$ ready");
+        await shell.ScreenUntil("ready", Token);
+        await shell.Settled(Token);
+
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>A-3, for Run again: brackets another program left on are not the shell's.</summary>
+    [Fact]
+    public async Task Marks_another_program_left_on_are_no_prompt()
+    {
+        ScriptedProcess process = new() { ForegroundGroup = 200 };
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        process.ForegroundGroup = 100;
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NoBracketedPaste);
+    }
+
+    private static async Task<TerminalHarness> AtPrompt(ScriptedProcess process)
+    {
+        TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004h$ ");
+        await shell.ScreenUntil("$", Token);
+        return shell;
+    }
+
+    private static async Task<ShellPlaceOutcome> Try(TerminalHarness shell) => (await shell.Terminal.PlaceAsync(new ShellPlacing(null, Here, null), Token)).Outcome;
+}

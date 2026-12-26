@@ -19,6 +19,7 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
     private readonly Dictionary<string, ulong> _generations = new(StringComparer.Ordinal);
     private readonly HashSet<string> _notRegular = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _links = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _unreadable = new(StringComparer.Ordinal);
 
     public bool IsSupported => true;
 
@@ -45,6 +46,15 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         lock (_gate)
         {
             _notRegular.Add(path);
+        }
+    }
+
+    /// <summary>What is at <paramref name="path"/> can't be read, so the system doesn't say whether anything is there.</summary>
+    public void Unreadable(string path)
+    {
+        lock (_gate)
+        {
+            _unreadable.Add(path);
         }
     }
 
@@ -109,6 +119,11 @@ public sealed class FakeFileIdentityReader : IFileIdentityReader
         bool regular;
         lock (_gate)
         {
+            if (_unreadable.Contains(path))
+            {
+                return new FileLookup(null, IsAbsent: false);
+            }
+
             regular = file && !_notRegular.Contains(path);
         }
 

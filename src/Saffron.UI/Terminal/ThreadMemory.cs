@@ -32,6 +32,12 @@ public sealed class ThreadMemory
     /// <summary>The tab the user chose to look at; a new command doesn't take the view from it.</summary>
     public long? Chosen { get; set; }
 
+    /// <summary>The commands that can be put on the prompt of the user's shell again (feature 0045, AC-15), as their rows said.</summary>
+    public HashSet<long> RunnableAgain { get; } = [];
+
+    /// <summary>Where the thread's shells are in the drawer.</summary>
+    public ShellPlaces Shells { get; } = new();
+
     /// <summary>The tab that was shown when the thread was left: it is shown again, chosen or not, where lines are selected in it or no newer command has a tab.</summary>
     public long? LeftShown { get; set; }
 

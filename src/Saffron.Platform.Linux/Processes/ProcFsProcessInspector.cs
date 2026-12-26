@@ -15,6 +15,7 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
     private const string Proc = "/proc";
     private const int SigKill = 9;
     private const char Zombie = 'Z';
+    private const char Asleep = 'S';
 
     // Fields of /proc/<pid>/stat, counted from 1 as proc(5) does: 3 is the state, after the parenthesised name.
     private const int StateField = 3;
@@ -159,6 +160,12 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
         return found;
     }
 
+    /// <summary>
+    /// Every process of a session that can still run, whoever's it is (feature 0045, AC-5b). One whose first thread has ended looks like a zombie and isn't one while another of its threads runs.
+    /// </summary>
+    internal static List<ProcessFacts> LivingInSession(int sessionId) =>
+        [.. All().Where(read => read.Facts.SessionId == sessionId && (read.State != Zombie || HasLivingThread(read.Facts.Pid))).Select(read => read.Facts).OrderBy(facts => facts.Pid)];
+
     public void KillGroup(int groupId)
     {
         if (IsSignallable(groupId))
@@ -208,7 +215,24 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
     }
 
     /// <summary>Every process that can still run: zombies are left out, they hold nothing and cannot be killed.</summary>
-    private static IEnumerable<ProcessFacts> Living()
+    private static IEnumerable<ProcessFacts> Living() => All().Where(read => read.State != Zombie).Select(read => read.Facts);
+
+    private static bool HasLivingThread(int pid)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories($"{Proc}/{pid}/task").Any(thread => Path.GetFileName(thread) != pid.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether <paramref name="pid"/> waits for something, as a program that asked for a key does. False when it can't be read.</summary>
+    internal static bool IsAsleep(int pid) => ReadWithState(pid)?.State == Asleep;
+
+    private static IEnumerable<(ProcessFacts Facts, char State)> All()
     {
         IEnumerable<string> entries;
         try
@@ -223,9 +247,9 @@ public sealed partial class ProcFsProcessInspector : IProcessInspector
         foreach (string entry in entries)
         {
             if (int.TryParse(Path.GetFileName(entry), NumberStyles.None, CultureInfo.InvariantCulture, out int pid)
-                && ReadWithState(pid) is { State: not Zombie } read)
+                && ReadWithState(pid) is { } read)
             {
-                yield return read.Facts;
+                yield return read;
             }
         }
     }

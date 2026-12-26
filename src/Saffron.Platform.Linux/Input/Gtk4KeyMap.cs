@@ -42,6 +42,9 @@ public static class Gtk4KeyMap
     public const string Right = "Right";
     public const string Space = KeyNames.Space;
 
+    // ` where it waits for a letter to stand on.
+    private const uint DeadGrave = 0xfe50;
+
     /// <summary>The return key as a key cap draws it on Linux and Windows, beside the modifier's word.</summary>
     public const string ReturnGlyph = "\u21b5";
 
@@ -64,6 +67,7 @@ public static class Gtk4KeyMap
             SpaceKey or KeypadSpace => Space,
             DeleteKey or KeypadDelete => KeyNames.Delete,
             >= 'a' and <= 'z' => ((char)(keyValue - 'a' + 'A')).ToString(),
+            '`' or DeadGrave => "`",
             (>= 'A' and <= 'Z') or (>= '0' and <= '9') => ((char)keyValue).ToString(),
             _ => null,
         };

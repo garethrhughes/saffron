@@ -165,7 +165,7 @@ public sealed class QuestionCardTests : IDisposable
         RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", OutsideLoop = true };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: held)));
 
-        card.Buttons.Select(button => button.Label).ShouldBe(["Try again", "Accept as it is", "Stop"]);
+        card.Buttons.Select(button => button.Label).ShouldBe(["Try again", "Accept as it is", "Take over in the terminal", "Stop"]);
     }
 
     [Fact]
@@ -177,7 +177,7 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
-    public void The_rounds_card_offers_one_more_round_filled_then_accept_and_stop_and_no_terminal()
+    public void The_rounds_card_offers_one_more_round_filled_then_accept_take_over_and_stop()
     {
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
@@ -185,6 +185,7 @@ public sealed class QuestionCardTests : IDisposable
         [
             ("One more round", QuestionButtonLook.Primary),
             ("Accept as it is", QuestionButtonLook.Raised),
+            ("Take over in the terminal", QuestionButtonLook.Raised),
             ("Stop", QuestionButtonLook.Raised),
         ]);
         card.FillerText.ShouldBeEmpty();

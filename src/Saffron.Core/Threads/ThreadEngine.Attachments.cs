@@ -68,6 +68,7 @@ internal sealed partial class ThreadEngine
         AttachmentRefusal refusal = MessageAttachments.Check(attachments);
         return refusal != AttachmentRefusal.None ? throw new ArgumentException($"A message can't take these attachments: {refusal}.", nameof(attachments))
             : !attachments.All(attachment => IsAsDrawn(attachment.Command) && IsAsDrawn(attachment.Text)) ? throw new ArgumentException("An attachment holds characters that aren't shown as they are.", nameof(attachments))
+            : attachments.Any(attachment => attachment.Source == AttachmentSource.Shell && attachment.Command.Length > 0) ? throw new ArgumentException("Lines from a shell name no command.", nameof(attachments))
             : new UserWords(words, attachments);
     }
 }

@@ -5,6 +5,7 @@ using Saffron.Contracts.Changes;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Providers;
+using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.Contracts.Workspace;
@@ -105,6 +106,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
 
         // The window's drawn tooltips (DQ-92): set before any page is built.
         Tooltip.Presenter = new TooltipPresenter(TimeProvider.System, ui, services.GetRequiredService<IKeyboardService>());
+        DialogPresenter dialogs = new(services.GetRequiredService<IKeyboardService>());
         ThreadServices threads = new(
             services.GetRequiredService<IThreadService>(),
             ui,
@@ -113,7 +115,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             TimeProvider.System,
             shell.OpenProviders,
             services.GetRequiredService<IChangesService>(),
-            new DialogPresenter(services.GetRequiredService<IKeyboardService>()),
+            dialogs,
             services.GetRequiredService<IThreadStages>(),
             services.GetRequiredService<IThreadFiles>())
         {
@@ -124,7 +126,14 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             Clipboard = services.GetRequiredService<IClipboardWriter>(),
             WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
+            Shells = services.GetService<IUserShells>(),
+            ShellScreens = services.GetService<IShellScreens>(),
         };
+        if (threads.Shells is { } shells && services.GetService<Saffron.Platform.Linux.Windowing.Gtk4WindowChrome>() is { } chrome)
+        {
+            chrome.MayClose = new QuitQuestion(shells, services.GetService<IDesktopSession>(), dialogs, ui, TimeProvider.System, chrome.Close).MayClose;
+        }
+
         return new SessionViewModels(
             providers,
             new WorkspaceViewModel(services.GetRequiredService<IWorkspaceService>(), threads, services.GetRequiredService<IFolderPicker>())

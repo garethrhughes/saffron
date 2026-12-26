@@ -33,7 +33,7 @@ MESSAGE, OUTPUT, SEND = "Message this thread", "Output of npm test -- providers"
 TAB = "{}, npm test -- providers, Run by an agent, read only"
 CHIP = "Remove npm test -- providers, {} lines from the terminal"
 ROW = "npm test -- providers, open in terminal"
-SPLITTER, JUMP, EMPTY = "Terminal height", "Jump to the end", "Commands that agents run in this thread show here."
+SPLITTER, JUMP, EMPTY = "Terminal height", "Jump to the end", "Commands that agents run in this thread show here. You can open a shell of your own too."
 LAST = "Output: PASS  test/case-119.test.ts"  # the last line but one: every tenth is a long one
 HEIGHT = 232
 UNSEEN, SHOW = "Part of this command is out of view.", "Show it"
@@ -172,10 +172,10 @@ def line(number):
     return "Output: " + text_of(number)
 
 
-def in_view(name):
-    """Drawn within the text's own box: rows just past the view are there too."""
+def in_view(name, cut=1):
+    """Drawn within the text's own box, but for so many px: rows just past the view are there too."""
     box, text = box_of(name), box_of(OUTPUT)
-    return bool(box and text and box[1] >= text[1] - 1 and box[1] + box[3] <= text[1] + text[3] + 1)
+    return bool(box and text and box[1] >= text[1] - cut and box[1] + box[3] <= text[1] + text[3] + cut)
 
 
 def visible_line(skip=1):
@@ -270,12 +270,13 @@ def scenario_pointer():
     else:
         xinput.drag(x + width / 2, y + 2, x + width / 2, y + 400)
         drawer_is(140, "the splitter goes no lower than 140")
-        first = next((number for number in range(1, 120) if in_view(line(number)) and in_view(line(number + 1))), None)
+        # The "+" makes the bar of tabs 1.3 px higher, which the text loses here: of a line's 20.4 px, what is cut is over or under its letters.
+        first = next((number for number in range(1, 120) if in_view(line(number), 3) and in_view(line(number + 1), 3)), None)
         check("two lines are in view there", first is not None, first)
         x0, y0, _, h0 = box_of(line(first or 1))
         xinput.click(x0 + 40, y0 + h0 / 2)
         comes("1 line selected", "a line is selected in the lowest drawer")
-        check("and two are still in view", wait_for(lambda: in_view(line(first or 1)) and in_view(line((first or 1) + 1))), box_of(OUTPUT))
+        check("and two are still in view", wait_for(lambda: in_view(line(first or 1), 3) and in_view(line((first or 1) + 1), 3)), box_of(OUTPUT))
         drawer_is(140, "which is as high as it was")
         picture("lowest-selected")
         xinput.key("Escape")

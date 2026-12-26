@@ -35,6 +35,7 @@ internal sealed partial class ThreadEngine
     public async Task SweepAsync(CancellationToken cancellationToken)
     {
         HashSet<string> live = [.. catalog.All().Select(entry => entry.Id)];
+        int stillUsed = 0;
         int unfinished = 0;
         int orphans = 0;
         int failures = 0;
@@ -52,6 +53,14 @@ internal sealed partial class ThreadEngine
             }
 
             PendingDeletion record = ReadPending(value) ?? new PendingDeletion(provider.Id.Value, Session: null, At: 0);
+            if (ShellHost.IsUsed(paths.ScratchDirectory(threadId)) || (record is { RemoveWorktree: true, Worktree: { } worktree } && ShellHost.IsUsed(worktree.Path)))
+            {
+                // Feature 0045, AC-5a: something that couldn't be ended with the thread's shell still works there. All of the thread's folders wait for the next start.
+                live.Add(threadId);
+                stillUsed++;
+                continue;
+            }
+
             if (await RemoveFilesAsync(threadId, record).ConfigureAwait(false))
             {
                 await store.WriteAsync(new WriteCommand([new SetSetting(key, ValueJson: null, time.GetUtcNow())], Flush: true) { Scrub = true }, CancellationToken.None).ConfigureAwait(false);
@@ -133,6 +142,11 @@ internal sealed partial class ThreadEngine
             }
         }
 
+        if (stillUsed > 0)
+        {
+            FoldersStillUsed(logger, stillUsed);
+        }
+
         if (unfinished + orphans + failures > 0)
         {
             Swept(logger, unfinished, orphans, failures);
@@ -209,7 +223,7 @@ internal sealed partial class ThreadEngine
     }
 
     /// <summary>Everything a thread owned, in the order of feature brief 0001, section 3.5.</summary>
-    private async Task DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
+    private async Task<DeletionResult> DeleteCoreAsync(ThreadEntry entry, WorkspaceRemoval removal)
     {
         ActiveTurn? turn;
         string? notification;
@@ -217,7 +231,7 @@ internal sealed partial class ThreadEngine
         {
             if (entry.Deleted)
             {
-                return;
+                return DeletionResult.Done;
             }
 
             entry.Deleted = true;
@@ -232,6 +246,9 @@ internal sealed partial class ThreadEngine
             turn = entry.Turn;
             notification = TakeNotification(entry);
         }
+
+        // Feature 0045, AC-5a: its shells end while the rest does, and before any folder is removed. No new one starts.
+        Task<Contracts.Shells.ShellPrograms> shells = Shells.EndThreadAsync(new ThreadId(entry.Id));
 
         // Feature 0016, feature 0037: its notification goes with the thread.
         Withdraw(entry, notification);
@@ -269,7 +286,9 @@ internal sealed partial class ThreadEngine
 
         try
         {
-            await DeleteRowsAndFilesAsync(entry, removal, removeFiles: held).ConfigureAwait(false);
+            Contracts.Shells.ShellPrograms left = await shells.ConfigureAwait(false);
+            await DeleteRowsAndFilesAsync(entry, removal, removeFiles: held && !left.Any).ConfigureAwait(false);
+            return new DeletionResult(left);
         }
         finally
         {
@@ -316,6 +335,8 @@ internal sealed partial class ThreadEngine
                 entry.SnapshotStop = new CancellationTokenSource();
             }
 
+            Shells.AllowAgain(new ThreadId(entry.Id));
+
             throw;
         }
 
@@ -323,6 +344,7 @@ internal sealed partial class ThreadEngine
         // the folders.
         catalog.Remove(entry);
         Slots.Remove(entry);
+        Shells.Forget(new ThreadId(entry.Id));
         projects.Publish(entry.ProjectId);
         using (entry.Enter())
         {

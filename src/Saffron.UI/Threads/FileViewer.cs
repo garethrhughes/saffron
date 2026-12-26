@@ -123,18 +123,28 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
     }
 
     /// <summary>The text of an attachment of a message that was sent (feature 0044, AC-16), under its command, unless something is already open.</summary>
-    public void OpenAttachment(long messageSeq, int index, string command)
+    public void OpenAttachment(long messageSeq, int index, SentAttachment attachment)
     {
-        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(attachment);
         if (Interlocked.Exchange(ref _open, 1) == 0)
         {
-            _ = ShowAsync(() => AttachmentRequestAsync(messageSeq, index, command));
+            string title = attachment.Source == AttachmentSource.Shell ? Terminal.ShellSentences.AttachmentTitle : Terminal.TerminalSentences.Label(attachment.Command);
+            _ = ShowAsync(() => AttachmentRequestAsync(messageSeq, index, title, attachment.Source == AttachmentSource.Shell));
         }
     }
 
-    private async Task<DialogRequest> AttachmentRequestAsync(long messageSeq, int index, string command)
+    /// <summary>Lines of the user's shell on a message that isn't sent yet (feature 0045, AC-18a): the exact text, in Saffron's own colours, to look through before it goes; what can't be seen in it is its code.</summary>
+    public void OpenUnsent(MessageAttachment attachment)
     {
-        string title = Terminal.TerminalSentences.Label(command);
+        ArgumentNullException.ThrowIfNull(attachment);
+        if (Interlocked.Exchange(ref _open, 1) == 0)
+        {
+            _ = ShowAsync(() => Task.FromResult(FileViewSentences.DialogFor(Terminal.ShellSentences.AttachmentTitle, new FileViewText(SeenText.Of(attachment.Text), IsMarkdown: false))));
+        }
+    }
+
+    private async Task<DialogRequest> AttachmentRequestAsync(long messageSeq, int index, string title, bool isFromShell)
+    {
         IReadOnlyList<string>? lines = null;
         try
         {
@@ -147,7 +157,7 @@ public sealed class FileViewer(ThreadServices services, ThreadId thread, Cancell
 
         return lines is null
             ? new DialogRequest(title, [new DialogRun(Terminal.TerminalSentences.UnreadableText)], [], [new DialogButton(FileViewSentences.Close, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0, LiteralTitle: true)
-            : FileViewSentences.DialogFor(title, new FileViewText(string.Join('\n', lines), IsMarkdown: false));
+            : FileViewSentences.DialogFor(title, new FileViewText(isFromShell ? SeenText.Of(string.Join('\n', lines)) : string.Join('\n', lines), IsMarkdown: false));
     }
 
     private async Task ShowAsync(Func<Task<DialogRequest>> ask)

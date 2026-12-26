@@ -851,6 +851,8 @@ public sealed class PullRequestPanelTests : IDisposable
 
     [Theory]
     [InlineData(MergeWatchStatus.Watching, "Watching for the merge")]
+    [InlineData(MergeWatchStatus.WaitsForShell, "Kept while your shell is open")]
+    [InlineData(MergeWatchStatus.WaitsForProgram, "Kept while a program still works in it")]
     [InlineData(MergeWatchStatus.Removed, "Merged: the worktree was removed")]
     [InlineData(MergeWatchStatus.KeptBranchMoved, "Merged, but the branch moved since it was pushed: the worktree is kept")]
     [InlineData(MergeWatchStatus.KeptWorkTreeChanged, "Merged, but the worktree has changes: it is kept")]
@@ -875,7 +877,8 @@ public sealed class PullRequestPanelTests : IDisposable
         {
             await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 with { Watch = new MergeWatchLine(status), RemoveWhenMerged = true } }, somethingToPush: false));
 
-            _harness.Ui.Run(() => _panel.ShowsRemoveRow).ShouldBe(status is MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.CouldNotCheck, status.ToString());
+            _harness.Ui.Run(() => _panel.ShowsRemoveRow).ShouldBe(status is MergeWatchStatus.Off or MergeWatchStatus.Watching or MergeWatchStatus.WaitsForShell or MergeWatchStatus.WaitsForProgram
+                or MergeWatchStatus.CouldNotCheck, status.ToString());
         }
     }
 

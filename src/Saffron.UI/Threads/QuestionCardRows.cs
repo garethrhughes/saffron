@@ -159,6 +159,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
     protected void SetButtons(IEnumerable<(string Word, string Label, QuestionButtonLook Look)> buttons) =>
         Buttons = [.. buttons.Select(button => new QuestionButton(button.Word, button.Label, button.Look, Command(button.Word)))];
 
+    /// <summary>A button that answers nothing.</summary>
+    protected void AddButton(int at, QuestionButton button) => Buttons = [.. Buttons.Take(at), button, .. Buttons.Skip(at)];
+
     private AsyncRelayCommand Command(string word)
     {
         AsyncRelayCommand command = new(() => TryTakeAnswer(word) ? _answer(this, word) : Task.CompletedTask, () => IsPending);
@@ -176,7 +179,8 @@ public abstract partial class QuestionCardRow : TranscriptRow
 /// <summary>The rounds card (feature 0016, section 4; WsRounds): One more round, Accept as it is, Stop.</summary>
 public sealed class RoundsCardRow : QuestionCardRow
 {
-    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null)
+    /// <param name="takeOver">"Take over in the terminal" (feature 0045, AC-17; WsRounds): no answer, so the card waits on. Null where there are no shells: no button.</param>
+    public RoundsCardRow(RoundsCard card, Func<QuestionCardRow, string, Task> answer, IPressTiming presses, TimeProvider? time = null, Action? takeOver = null)
         : base(answer, presses, time)
     {
         Card = card;
@@ -191,7 +195,19 @@ public sealed class RoundsCardRow : QuestionCardRow
             (nameof(RoundsAnswer.Accept), RunSentences.AcceptAsItIs, QuestionButtonLook.Raised),
             (nameof(RoundsAnswer.Stop), RunSentences.Stop, QuestionButtonLook.Raised),
         ]);
+        if (takeOver is not null)
+        {
+            const int beforeStop = 2;
+            AddButton(beforeStop, new QuestionButton(TakeOverWord, Terminal.ShellSentences.TakeOver, QuestionButtonLook.Raised, new AsyncRelayCommand(() =>
+            {
+                takeOver();
+                return Task.CompletedTask;
+            })));
+        }
     }
+
+    /// <summary>The button that isn't an answer.</summary>
+    public const string TakeOverWord = "TakeOver";
 
     public RoundsCard Card { get; }
 

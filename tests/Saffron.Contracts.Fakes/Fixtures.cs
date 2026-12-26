@@ -154,6 +154,8 @@ public static partial class Fixtures
         SettingsGeneral,
         Connections, ConnectionsEmpty, ConnectionsValue, ConnectionsFailed, ConnectionsFolder, ConnectionsFileProblem, ConnectionsRemoving, ConnectionsAdding,
         Terminal, TerminalEmpty, TerminalWaiting, TerminalWaitingLong, TerminalWaitingTall, TerminalWaitingUnseen, TerminalLive,
+        Shell, ShellLooks, ShellLive, ShellBenchPlain, ShellBenchColoured, ShellBenchMarks, ShellBenchPlainTall, ShellBenchColouredTall, ShellBenchMarksTall, ShellLeaks,
+        ShellPage, ShellPageSplit, ShellPageRunAgain, ShellPageBusy, ShellPageLive,
         ConnectionsQuestion, ConnectionsQuestionUnclear, ConnectionsQuestionChanged, ConnectionsProject, ConnectionsLine, ConnectionsSetting, ConnectionsMissing, ConnectionsPlain,
     ];
 
@@ -208,6 +210,9 @@ public static partial class Fixtures
             Terminal => WithTerminal(time),
             TerminalEmpty or TerminalLive => TerminalThread(time, ThreadState.Done, [], SendBlock.None),
             TerminalWaiting => WithTerminalWaiting(time),
+            Shell or ShellLooks or ShellLive or ShellBenchPlain or ShellBenchColoured or ShellBenchMarks or ShellBenchPlainTall or ShellBenchColouredTall or ShellBenchMarksTall or ShellLeaks => WithTerminal(time),
+            ShellPage or ShellPageSplit or ShellPageRunAgain or ShellPageBusy => WithTerminal(time, canRunAgain: true),
+            ShellPageLive => WithShellLive(time),
             TerminalWaitingLong => WithTerminalWaiting(time, TerminalLongRows),
             TerminalWaitingTall => WithTerminalWaiting(time, TerminalLongRows, TerminalTallCommand),
             TerminalWaitingUnseen => WithTerminalWaiting(time, TerminalLongRows, TerminalUnseenCommand),

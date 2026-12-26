@@ -43,13 +43,13 @@ jobs:
 
       # GTK 4 runtime for the head, what the headless capture needs, and the Native AOT toolchain the build uses to
       # publish saffron-bridge (feature 0003, section 2.6), and the command sandbox the probes run (bubblewrap at
-      # /usr/bin/bwrap, libseccomp; feature 0006). No maui workload: Linux has none.
+      # /usr/bin/bwrap, libseccomp; feature 0006), and fish, which the shell's tests run beside bash (feature 0045). No maui workload: Linux has none.
       - name: Install GTK 4 and the capture tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             libgtk-4-1 libwebkitgtk-6.0-4 xvfb xauth dbus-daemon x11-apps ffmpeg \
-            clang zlib1g-dev bubblewrap libseccomp2
+            clang zlib1g-dev bubblewrap libseccomp2 fish
 
       # What the command sandbox has to work with here (feature 0006, section 4, C-4). Information only.
       - name: Sandbox host
@@ -157,12 +157,13 @@ jobs:
       - name: Build (warnings are errors)
         run: dotnet build Saffron.slnx --no-restore --configuration Debug
 
-      # What a real GTK label shows and how high its lines are, and when a real window has painted (feature 0041). The Linux job has no display and skips these; here none may be.
-      - name: The tests on a real GTK label
+      # What a real GTK label shows and how high its lines are, when a real window has painted (feature 0041), and what a shell's frame is drawn with (feature 0045: GTK 4.14 makes no nodes without a display). The Linux job has no display and skips these; here none may be.
+      - name: The tests on a real GTK label and on a shell's render nodes
         shell: bash
         run: |
           xvfb-run --auto-servernum dotnet test --project tests/Saffron.Platform.Linux.Tests --no-build --configuration Debug \
-            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests | tee real-label.txt
+            --filter-class Saffron.Platform.Linux.Tests.SelectableLabelTests Saffron.Platform.Linux.Tests.PaintedFramesWindowTests \
+              Saffron.Platform.Linux.Tests.Terminal.TerminalPainterTests | tee real-label.txt
           grep -Eq "succeeded: [1-9]" real-label.txt && grep -q "skipped: 0" real-label.txt
 
       # WsNew, Main, MainMinimum, Providers, WsFailed and WsApproval on the in-memory fakes, in each of the three themes:

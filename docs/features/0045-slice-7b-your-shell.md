@@ -1,7 +1,7 @@
 # 0045 — Slice 7b: your shell in the drawer
 
 **Date:** 2026-12-26
-**Status:** In build. The owner accepted all four points under "For the owner" (Gareth Hughes, 2026-12-26: "yes to all"). Infosec's review of the design, 2026-12-26: REQUIRES CHANGES, 6 High, 8 Medium, 4 Low, all taken into the criteria below.
+**Status:** Built (2026-12-27); engine, view and page each reviewed by the code reviewer and infosec, findings fixed; driven on the real engine in bash and fish, not yet on a real desktop. The owner accepted all four points under "For the owner" (Gareth Hughes, 2026-12-26: "yes to all"). Infosec's review of the design, 2026-12-26: REQUIRES CHANGES, 6 High, 8 Medium, 4 Low, all taken into the criteria below.
 **Decision:** [ADR 0085](../decisions/0085-slice-7-in-three-parts.md), points 1 and 8; [ADR 0013](../decisions/0013-terminal.md) as amended after spike [S7](../../spikes/s7-terminal/RESULT.md)
 **Builds on:** feature [0044](0044-slice-7a-the-drawer-and-command-tabs.md) (the drawer, chips) · **Frames:** `WsTerminal`, `WsRounds` ("Take over in the terminal")
 **Risk:** R-099
@@ -98,6 +98,9 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **Drawing:** rows are made for at most 8 ms a frame, at least one; the others show what they had until then. A row that can't be drawn is blank and costs only itself. Of a letter with marks, the first 8 UTF-16 units are drawn (20 with an emoji); copying and a screen reader get all of it. A full drawer of such letters stays a little over a frame (p95 17.2 ms).
 - **A shell whose picture can no longer be followed** takes no more input. Its last picture stays, with no cursor; the page says that Saffron can't show it, and closing the tab ends it.
 - **A shell takes the keys only where the user left them.** One that opens late (Run again can wait 10 s for its prompt) shows its tab, and takes the keyboard only if the focus is still where it was at the press and no dialog is open. After Run again has put a command there, a Return counts only when pressed 400 ms or more after the command was shown (infosec, 2026-12-27).
+- **A logout** (AC-5) is known by asking Plasma's session manager, 400 ms at most and starting no service; then nothing is asked. A quit looks at the shells for 3 s at most, asks when it can't tell what runs, and gives them 10 s to end; a shell that hangs as it starts is given up after 5 s, and ended if it comes later.
+- **Marks and hidden characters** in a shell's lines, before and after Send, and in the paste and Run again dialogs: the first four marks of a character are drawn, more of them and invisible characters as codes. What is sent is unchanged.
+- **Split** needs at least one shell and never shows two commands. A paste, close or Run again that meets an open question says so.
 - **The clipboard is read** for 2 s and 3 MiB at most.
 - **GTK 4.14** is the oldest the package takes: a screen reader gets nothing of the terminal before it.
 - **For stream C, from the same review:** the paste dialog takes the keys before anything else can be typed, ignores a key already held, names the shell, and No is its default. Nothing but the user's press changes which shell a view with the keys shows. Hiding or disabling a control, or closing a dialog or card, never gives a shell the keys. Return held in the shell never sends a draft in the composer. Each with a test.
@@ -105,6 +108,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - **A sixth condition for Run again (AC-15):** the prompt's own text is exactly what it was when the shell first showed one; otherwise a new shell is opened. Both reviews showed that bash's continuation prompt (after `rm -rf \` and Return, say), `read -e` and fish's `read` pass the five. A prompt that changes, with git's state or the time, then always gets a new shell. So does a shell typed into before its first prompt, and one whose prompt is empty or ends in a row that is just `>`.
 - **The engine is XTerm.NET 3.0.3** (2026-11-09): the newest that meets AC-6's 14 days when it was taken. The later ones, to 3.0.7, fix nothing Saffron uses; overline isn't drawn. The lockfile's hash holds the binary; the commit it names is only what the package says of itself.
 - **What a closed tab left running** stays with its thread: a later delete counts it, and no worktree is removed by itself while it, or any program Saffron can see, works in the folder. A close waits 10 s at most for the terminal; past that the folder is kept.
+- **fish 3** (Ubuntu 24.04 has 3.7) turns the marks on before it works its prompt out, so Run again also waits until fish has drawn something since; pressed while an open fish 3 shell still works its prompt out, it opens a new one.
 - **Bracketed paste counts only for the process group that turned it on,** for pastes and for Run again.
 
 ## Known limits
@@ -114,9 +118,11 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
 - An agent can make a repository after the shell was opened; a prompt that shows git's state then follows it unasked (R-099).
 - The engine's table of combined characters is shared by all shells and holds 100,000: after that a new combination shows and copies as its base character until Saffron restarts.
 - Run again doesn't know a prompt of two rows again after the window was narrowed so that its upper row wraps, nor after Ctrl+L, until the next prompt: it opens a new shell.
+- Only Plasma's logout is recognised (GNOME's wasn't tried): elsewhere a logout that closes windows may be asked. A program that runs as the user could imitate Plasma's answer, which only skips the question.
+- A shell that takes more than 0.4 s to show a command put on its prompt can get a new Return before the command is seen.
 - On X11, a key held down in another window as the user comes to Saffron counts as a new press: a held Return reaches the shell.
 - Of a character with many marks only the first are drawn, so two that differ can look alike; copying gives all of it. A screen that is slow to draw can show old and new rows together for a moment.
-- A quit by a signal or a logout doesn't say what still runs. If the look at what runs fails as the window closes, it closes without asking.
+- A quit by a signal or a logout doesn't say what still runs.
 - A `sudo` was tested with a stand-in. At the next start Saffron can't see another user's processes in a folder it kept.
 - Ending programs needs pidfds (Linux 5.3); without them no shell starts. When only the shell has ended, its background jobs' output is no longer read.
 

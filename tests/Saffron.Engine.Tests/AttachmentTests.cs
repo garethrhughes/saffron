@@ -96,9 +96,10 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         ThreadId thread = await AgentRanAsync();
         MessageAttachment[] many = [.. Enumerable.Repeat(new MessageAttachment("ls", "one"), MessageAttachments.Most + 1)];
         MessageAttachment[] large = [new("ls", new string('x', MessageAttachments.MostCharacters))];
+        MessageAttachment[] mixed = [new("ls", "one") { Source = AttachmentSource.Shell }];
         int before = Fixture.Column("SELECT seq FROM event").Count;
 
-        foreach (MessageAttachment[] refused in (MessageAttachment[][])[many, large])
+        foreach (MessageAttachment[] refused in (MessageAttachment[][])[many, large, mixed])
         {
             await Should.ThrowAsync<ArgumentException>(() => Threads.SendAsync(thread, Words, refused, Token));
             await Should.ThrowAsync<ArgumentException>(() => Threads.RetryAsync(thread, Words, refused, Token));
@@ -474,6 +475,22 @@ public sealed class AttachmentTests : WorkflowQuestionWorld
         await Threads.DeleteAsync(thread, Token);
         await Fixture.CloseAsync();
         EngineFixture.FilesContaining(Fixture.Root, "CANARY").ShouldBeEmpty();
+    }
+
+    /// <summary>Feature 0045, AC-18: lines of the user's own shell go with the thread as a command's do.</summary>
+    [Fact]
+    public async Task Lines_of_the_users_shell_go_with_the_thread_too()
+    {
+        ThreadId thread = await AgentRanAsync();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Built));
+        (await Threads.SendAsync(thread, Words, [new MessageAttachment(string.Empty, "SHELLCANARY") { Source = AttachmentSource.Shell }], Token)).ShouldBe(SendBlock.None);
+        await StateAsync(thread, ThreadState.Done);
+        Fixture.Column("SELECT payload_json FROM event WHERE kind = 'message'").ShouldContain(payload => payload.Contains("SHELLCANARY", StringComparison.Ordinal));
+
+        await Threads.DeleteAsync(thread, Token);
+        await Fixture.CloseAsync();
+
+        EngineFixture.FilesContaining(Fixture.Root, "SHELLCANARY").ShouldBeEmpty();
     }
 
     // --- the world

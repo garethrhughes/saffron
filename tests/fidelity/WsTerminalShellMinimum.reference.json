@@ -1,0 +1,107 @@
+{
+ "frame": "WsTerminalShellMinimum (no frame)",
+ "title": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (PLACEHOLDER words and places, for the designer.)",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "button",
+   "label": "Shell 1",
+   "x": 316,
+   "y": 416.45,
+   "w": 71,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "New shell",
+   "x": 733,
+   "y": 415,
+   "w": 24,
+   "h": 28
+  },
+  {
+   "tag": "button",
+   "label": "Split",
+   "x": 797,
+   "y": 416.45,
+   "w": 46,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Maximise terminal",
+   "x": 847,
+   "y": 416.45,
+   "w": 73,
+   "h": 25
+  },
+  {
+   "tag": "button",
+   "label": "Close terminal",
+   "x": 924,
+   "y": 415.65,
+   "w": 24,
+   "h": 27
+  },
+  {
+   "tag": "div",
+   "label": "shell-bar",
+   "x": 304,
+   "y": 450.3,
+   "w": 327,
+   "h": 21
+  },
+  {
+   "tag": "pre",
+   "label": "shell",
+   "x": 304,
+   "y": 472.25,
+   "w": 327,
+   "h": 140
+  },
+  {
+   "tag": "button",
+   "label": "Run again in my shell",
+   "x": 809,
+   "y": 456.3,
+   "w": 135,
+   "h": 23
+  },
+  {
+   "tag": "pre",
+   "label": "output",
+   "x": 632.5,
+   "y": 479.7,
+   "w": 327,
+   "h": 97
+  },
+  {
+   "tag": "button",
+   "label": "Send selection to thread",
+   "x": 648.5,
+   "y": 577.65,
+   "w": 162,
+   "h": 25
+  },
+  {
+   "tag": "span",
+   "label": "terminal-foot",
+   "x": 320,
+   "y": 619.05,
+   "w": 624,
+   "h": 15
+  },
+  {
+   "tag": "div",
+   "label": "Terminal",
+   "x": 304,
+   "y": 408,
+   "w": 656,
+   "h": 232
+  }
+ ]
+}

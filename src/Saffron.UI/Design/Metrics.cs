@@ -568,6 +568,32 @@ public static class Metrics
         public const double LineHeight = 20.4;
         public const double TextPaddingVertical = 10;
         public const double TextPaddingHorizontal = 16;
+
+        /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
+        public const double ShellCursorWidth = 7;
+        public const double ShellCursorHeight = 14;
+        public const double ShellCursorLine = 2;
+        public const double ShellCursorRing = 1;
+
+        /// <summary>The thickness of an underline in the user's shell.</summary>
+        public const double ShellLine = 1;
+
+        /// <summary>The scroll bar of the user's shell (PLACEHOLDER: the frame has none): how far from the view's edge, and the least its thumb is.</summary>
+        public const double ShellThumbMargin = 3;
+        public const double ShellThumbLeast = 24;
+        /// <summary>Split (WsTerminal): two tabs side by side, a line between them, and the accent over the one with the keys.</summary>
+        public const double SplitGap = 1;
+        public const double SplitAccent = 2;
+
+        /// <summary>A shell's × (PLACEHOLDER: the frame draws none): small enough for the space at the tab's right, so it never covers the shell's number.</summary>
+        public const double ShellTabClose = 7;
+        public const double ShellTabCloseHit = 14;
+
+        /// <summary>A bar's height, for the size of the first shell, whose bar isn't there to measure.</summary>
+        public const double BarHeight = 19;
+
+        /// <summary>The menu of a shell keeps this far from the drawer's edges.</summary>
+        public const double MenuMargin = 4;
         public const double ChipRadius = 8;
         public const double ChipGap = 8;
 
@@ -593,6 +619,15 @@ public static class Metrics
         public static readonly Thickness TabPadding = new(10, 4);
         public static readonly Thickness MaximisePadding = new(9, 3);
         public static readonly Thickness ClosePadding = new(6, 7.5);
+
+        /// <summary>"+" (WsTerminal): 14 px, 4 by 8.</summary>
+        public static readonly Thickness NewPadding = new(8, 4);
+
+        /// <summary>"Run again in my shell" on a command's bar (WsTerminal).</summary>
+        public static readonly Thickness RunAgainPadding = new(8, 2);
+
+        /// <summary>What Saffron says of the shells, over the terminals (PLACEHOLDER).</summary>
+        public static readonly Thickness NoticePadding = new(16, 6);
         public static readonly Thickness HeaderPadding = new(16, 6, 16, 0);
         public static readonly Thickness TextPadding = new(TextPaddingHorizontal, TextPaddingVertical);
         public static readonly Thickness SelectionPadding = new(16, 0, 16, 10);
@@ -1782,6 +1817,13 @@ public static class Metrics
 
         /// <summary>The text's height: its lines' (with the insets), at most <see cref="TextMaxHeight"/>.</summary>
         public static double TextHeight(double linesHeight, double windowHeight) => Math.Min(linesHeight, TextMaxHeight(windowHeight));
+    }
+
+    /// <summary>A question with a text to read (feature 0045; PLACEHOLDER): the wide dialog, the text on term-bg as a link's address, at most fourteen lines high.</summary>
+    public static class TextDialog
+    {
+        public const double TextInset = 8;
+        public const double TextMost = 312;
     }
 
     /// <summary>

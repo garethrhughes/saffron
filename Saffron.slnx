@@ -11,6 +11,7 @@
     <Project Path="src/Saffron.Sandbox/Saffron.Sandbox.csproj" />
     <Project Path="src/Saffron.Hosts.GitHub/Saffron.Hosts.GitHub.csproj" />
     <Project Path="src/Saffron.Mcp/Saffron.Mcp.csproj" />
+    <Project Path="src/Saffron.Terminal/Saffron.Terminal.csproj" />
     <Project Path="src/Saffron.Platform/Saffron.Platform.csproj" />
     <Project Path="src/Saffron.Platform.Linux/Saffron.Platform.Linux.csproj" />
     <Project Path="src/Saffron.UI/Saffron.UI.csproj" />
@@ -34,6 +35,7 @@
     <Project Path="tests/Saffron.Sandbox.Tests/Saffron.Sandbox.Tests.csproj" />
     <Project Path="tests/Saffron.Hosts.GitHub.Tests/Saffron.Hosts.GitHub.Tests.csproj" />
     <Project Path="tests/Saffron.Mcp.Tests/Saffron.Mcp.Tests.csproj" />
+    <Project Path="tests/Saffron.Terminal.Tests/Saffron.Terminal.Tests.csproj" />
     <Project Path="tests/Saffron.Engine.Tests/Saffron.Engine.Tests.csproj" />
     <Project Path="tests/Saffron.Bridge.Tests/Saffron.Bridge.Tests.csproj" />
     <Project Path="tests/Saffron.Platform.Tests/Saffron.Platform.Tests.csproj" />

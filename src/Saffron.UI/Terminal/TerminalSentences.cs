@@ -127,9 +127,13 @@ public static class TerminalSentences
     /// <summary>A chip's second half (AC-14).</summary>
     public static string LinesFromTerminal(int count) => count == 1 ? "1 line from the terminal" : string.Create(CultureInfo.InvariantCulture, $"{count} lines from the terminal");
 
-    public static string AttachmentName(string command, int lines) => $"{OneLine(command)}, {LinesFromTerminal(lines)}";
+    /// <summary>A chip's second word: the user's own shell is named, as a command isn't.</summary>
+    public static string LinesFrom(AttachmentSource source, int count) => source == AttachmentSource.Shell ? ShellSentences.LinesFromShell(count) : LinesFromTerminal(count);
 
-    public static string RemoveAttachment(string command, int lines) => $"Remove {AttachmentName(command, lines)}";
+    public static string AttachmentName(string command, int lines, AttachmentSource source = AttachmentSource.Command) =>
+        source == AttachmentSource.Shell ? LinesFrom(source, lines) : $"{OneLine(command)}, {LinesFromTerminal(lines)}";
+
+    public static string RemoveAttachment(string command, int lines, AttachmentSource source = AttachmentSource.Command) => $"Remove {AttachmentName(command, lines, source)}";
 
     /// <summary>The text's name in the accessible tree.</summary>
     public static string OutputOf(CommandRun run) => $"Output of {OneLine(run.Text)}";

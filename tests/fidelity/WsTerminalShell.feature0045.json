@@ -1,0 +1,75 @@
+{
+  "frame": "WsTerminal.dc.html",
+  "note": "Feature 0045, stream C, on the shell-page-split fixture: WsTerminal's drawer with its shell parts. As for feature 0044's WsTerminal the parts are judged from the drawer's own Close button, as the frame's drawer is 392 high and DQ-9's 232 is built (DQ-397): so not the two terminals' heights. The shell's tab by its height and place: it is named Shell 1, never by a program (AC-13a), and has a close button on hover; what stands after it is judged by size. Left out by name: button:Stop npm run dev and 1 running (slice 7c, left out). The words in the shell's bar, the colours and the text are reviewed by eye against reference/WsTerminal.*.png.",
+  "elements": [
+    {
+      "id": "button:Shell 1",
+      "reference": "button:fish",
+      "compare": [
+        "x",
+        "y",
+        "h"
+      ],
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:New shell",
+      "compare": [
+        "y",
+        "w",
+        "h"
+      ],
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:Split",
+      "textSized": true,
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:Maximise terminal",
+      "reference": "button:Maximise#2",
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:Close terminal",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    },
+    {
+      "id": "pre:shell",
+      "reference": "pre:provider-interface feat/provider-interface> git ",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ],
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:Run again in my shell",
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "pre:output",
+      "reference": "pre:$ npm test -- providers PASS test/providers/cont",
+      "compare": [
+        "x",
+        "y",
+        "w"
+      ],
+      "anchor": "button:Close terminal"
+    },
+    {
+      "id": "button:Send selection to thread",
+      "compare": [
+        "x",
+        "w",
+        "h"
+      ]
+    }
+  ]
+}

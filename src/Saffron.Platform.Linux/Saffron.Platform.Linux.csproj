@@ -28,5 +28,7 @@
   <ItemGroup>
     <!-- The file view's open is tested through its open(2) seam (infosec over 4c, M-2). -->
     <InternalsVisibleTo Include="Saffron.Platform.Linux.Tests" />
+    <!-- Its tests start bash and fish without the start-up files a login shell reads (feature 0045). -->
+    <InternalsVisibleTo Include="Saffron.Terminal.Tests" />
   </ItemGroup>
 </Project>

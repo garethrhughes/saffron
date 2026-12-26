@@ -917,7 +917,10 @@ public sealed class FakeThreadService : IThreadService
         return Task.CompletedTask;
     }
 
-    public Task DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
+    /// <summary>What the next deletion says it left, once.</summary>
+    public DeletionResult NextDeletion { get; set; } = DeletionResult.Done;
+
+    public Task<DeletionResult> DeleteAsync(ThreadId thread, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -925,7 +928,9 @@ public sealed class FakeThreadService : IThreadService
         }
 
         Publish(thread, new ThreadRemoved());
-        return Task.CompletedTask;
+        DeletionResult left = NextDeletion;
+        NextDeletion = DeletionResult.Done;
+        return Task.FromResult(left);
     }
 
     public Task<DeletionPrompt> DescribeDeletionAsync(ThreadId thread, CancellationToken cancellationToken)
@@ -938,7 +943,7 @@ public sealed class FakeThreadService : IThreadService
         }
     }
 
-    public Task DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
+    public Task<DeletionResult> DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -1011,7 +1016,7 @@ public sealed class FakeThreadService : IThreadService
     }
 
     private static IReadOnlyList<SentAttachment> SentOf(IReadOnlyList<MessageAttachment> attachments) =>
-        [.. attachments.Select(attachment => new SentAttachment(attachment.Command, attachment.LineCount))];
+        [.. attachments.Select(attachment => new SentAttachment(attachment.Command, attachment.LineCount) { Source = attachment.Source })];
 
     private void KeepAttachments(ThreadId thread, long seq, IReadOnlyList<MessageAttachment> attachments)
     {

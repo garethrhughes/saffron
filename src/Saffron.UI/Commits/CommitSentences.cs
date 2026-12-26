@@ -429,6 +429,8 @@ public static class CommitSentences
         {
             MergeWatchStatus.Off => string.Empty,
             MergeWatchStatus.Watching => "Watching for the merge",
+            MergeWatchStatus.WaitsForShell => "Kept while your shell is open",
+            MergeWatchStatus.WaitsForProgram => "Kept while a program still works in it",
             MergeWatchStatus.CouldNotCheck => "Saffron couldn't check the pull request" + ProblemOf(line.Problem),
             _ => MergeOutcome(line.Status, branchDeleted: false),
         };

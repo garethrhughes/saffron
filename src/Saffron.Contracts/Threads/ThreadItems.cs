@@ -287,6 +287,12 @@ public sealed record ToolCallItem(
     public FileCheckResult FileCheck { get; init; }
 
     /// <summary>
+    /// Feature 0045, AC-15a: a command that ran and has ended, so "Run again in my shell" is offered on it. Never for one that was denied, or that the git guard, the folder check
+    /// or the sandbox refused. The engine holds it again (<see cref="Shells.IUserShells.RunAgainAsync"/>).
+    /// </summary>
+    public bool CanRunAgain { get; init; }
+
+    /// <summary>
     /// Feature 0044: for a <see cref="ToolKind.Command"/> call, an agent's or a workflow's <c>run</c> step's, what its tab needs; null for any
     /// other. Its changes arrive as the row's do, with <see cref="ItemReplaced"/>.
     /// </summary>

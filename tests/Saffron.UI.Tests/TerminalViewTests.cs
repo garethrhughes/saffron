@@ -224,6 +224,26 @@ public sealed class TerminalViewTests : IDisposable
         words.ShouldBe(["›", string.Empty, "›"]);
     }
 
+    /// <summary>The code review's 7: the mark's fill goes on to the edge, so no part of the line comes out behind it.</summary>
+    [Fact]
+    public void Nothing_of_the_line_is_seen_behind_the_mark()
+    {
+        const double right = 300;
+        (double from, double to, bool isMarkClear) = Ui(() =>
+        {
+            (View view, TerminalRowTemplate rows) = RowOf(new OutputRow(0, new StyledLine(new string('x', 200), [])));
+            rows.ShowEdge(right);
+            LaidOut.Attach(view);
+            ((IView)view).Measure(2000, 100);
+            ((IView)view).Arrange(new Rect(0, 0, 2000, 21));
+            View more = All<View>(view).Single(part => DesignId.GetId(part) == TerminalRowTemplate.MoreId);
+            Label mark = All<Label>(more).Single();
+            return (more.Frame.X + more.TranslationX, more.Frame.Right + more.TranslationX, mark.Frame.Right <= Metrics.Terminal.MoreWidth);
+        });
+
+        (from, to, isMarkClear).ShouldBe((right - Metrics.Terminal.MoreWidth - Metrics.Terminal.MoreMargin, right, true));
+    }
+
     /// <summary>Infosec M-1: what is drawn wider than its characters goes on past the view too, and must say so.</summary>
     [Theory]
     [InlineData("\t", 60)]
@@ -384,20 +404,21 @@ public sealed class TerminalViewTests : IDisposable
     {
         TerminalViewModel terminal = Terminal(1);
         terminal.ShowLive(new ToolOutputChanged(1, "a\nb", "b") { Lines = [new("a", []), new("b", [])] });
-        (HorizontalStackLayout row, Label foot) = Ui(() =>
+        (View[] rows, Label foot) = Ui<(View[], Label)>(() =>
         {
             TerminalDrawer drawer = new() { BindingContext = terminal };
             ((IView)drawer).Arrange(new Rect(0, 0, 800, height));
-            return (All<HorizontalStackLayout>(drawer).Single(stack => stack.Children.Contains(Named(drawer, "button:Send selection to thread"))),
+            return ([.. All<HorizontalStackLayout>(drawer).Where(stack => stack.Children.OfType<View>().Any(part => DesignId.GetId(part) == "button:Send selection to thread"))],
                 All<Label>(drawer).Single(label => DesignId.GetId(label) == "span:terminal-foot"));
         });
         foot.IsVisible.ShouldBeTrue();
 
         Ui(() => { terminal.Press(0, extends: false); return 0; });
 
-        Grid.GetRow(row).ShouldBe(atFoot ? 7 : 5);
+        rows.Select(row => row.IsVisible).ShouldBe([!atFoot, atFoot]);
         foot.IsVisible.ShouldBe(!atFoot);
         Ui(() => { terminal.ClearSelection(); return 0; });
+        rows.ShouldAllBe(row => !row.IsVisible);
         foot.IsVisible.ShouldBeTrue();
     }
 
