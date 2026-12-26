@@ -82,12 +82,12 @@ DQ-391 which tabs stay (AC-5) · DQ-392 the empty drawer · DQ-393 "Waiting for 
 
 ## Privacy screening
 
-| # | Question | Answer | Notes |
+| # | Question | Answer | Why |
 |---|---|---|---|
-| 1 | Does it collect or store a new kind of personal data? | No | A copy of lines the thread already holds, in the same database |
-| 2 | Does it show personal data in a new place or to new people? | No | The same user sees the same output in another place |
-| 3 | Does it change how long data is kept, or how it is deleted? | No | With the thread |
-| 4 | Does it add or change a third party or a network call that carries user data? | No | The provider already had an agent's command output; a workflow `run` step's output may be new to it, and goes only when the user attaches it and presses Send |
-| 5 | Does it derive new information about people? | No | |
+| 1 | Does it collect, derive, log, store, expose or send any new data about a person (identifiers included: account ids, entity ids, key prefixes, IPs, emails, timestamps, usage or behaviour)? | No | An attachment is a copy of lines the thread already holds, in the same database; nothing of it is logged |
+| 2 | Does it change who can see existing data (the user, an operator or admin, another user, a processor or sub-processor, an AI agent or integration)? | Yes | The user can now send a workflow `run` step's output to the thread's agent, and so to the model's provider, by choosing lines and pressing Send. They could copy and paste it before; an agent's own output has already been there |
+| 3 | Does it change how long data is kept, or how it is deleted, exported or purged (account deletion, purge jobs, backups, archives)? | No | Attachments are kept and deleted with the thread |
+| 4 | Does it add or change a third party, a region, a model, analytics, telemetry or a network call that carries user data? | No | The provider and the call are the ones a message already uses |
+| 5 | Does it derive new information about people (profiling, inference, embeddings, activity summaries)? | No | Colours and lines are read, nothing else |
 
-**Result:** no new PIA. The data inventory gains the attachment.
+**Result:** PIA: [docs/privacy/0001-architecture-plan.md](../privacy/0001-architecture-plan.md)
