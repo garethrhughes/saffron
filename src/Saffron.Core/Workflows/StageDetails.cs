@@ -73,9 +73,11 @@ public static class StageDetails
         HashSet<string> ids = new(execution.Ids, StringComparer.Ordinal);
         ownIds = ids;
         List<StoredEvent> own = [.. events.Where(stored => stored.StepExecutionId is string id && ids.Contains(id) && EventKinds.Items.Contains(stored.Kind))];
+
+        // Feature 0044: nothing here says who ran a command, or reads a long one from its blob, so its run is not given half filled.
         List<ThreadItem> items = EventProjection.ToItems(own, [.. events.Where(stored => stored.Kind == EventKinds.ToolResult)]);
         return new StageDetail(
-            row, result, given, [.. items.OfType<ToolCallItem>()], [.. items.Where(item => item is UserMessageItem or AgentMessageItem or AskedAgainItem)],
+            row, result, given, [.. items.OfType<ToolCallItem>().Select(call => call with { Run = null })], [.. items.Where(item => item is UserMessageItem or AgentMessageItem or AskedAgainItem)],
             Drawn(Next(fold, execution)), diffLine);
     }
 

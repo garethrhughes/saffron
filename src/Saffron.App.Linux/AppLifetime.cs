@@ -122,6 +122,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             ReviewRules = services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
             PullRequests = services.GetService<Saffron.Contracts.Commits.IPullRequestService>(),
             Clipboard = services.GetRequiredService<IClipboardWriter>(),
+            WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
         };
         return new SessionViewModels(

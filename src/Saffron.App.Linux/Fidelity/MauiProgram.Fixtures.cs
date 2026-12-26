@@ -107,6 +107,7 @@ public static partial class MauiProgram
         services.AddSingleton<Saffron.Contracts.Sandbox.IToolchainSettings>(world.Toolchains);
         services.AddSingleton<Saffron.Contracts.Sandbox.IRegistrySettings>(world.Registries);
         services.AddSingleton<IRunSettings>(world.RunSettings);
+        services.AddSingleton<Saffron.Contracts.Windowing.IWindowSizes>(world.WindowSizes);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionSettings>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IProjectConnections>(world.Connections);
         services.AddSingleton<Saffron.Contracts.Connections.IConnectionImport>(world.Import);
@@ -192,6 +193,7 @@ public static partial class MauiProgram
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().WindowSizes);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);

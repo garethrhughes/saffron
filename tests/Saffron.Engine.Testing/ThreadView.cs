@@ -15,6 +15,7 @@ public sealed class ThreadView : IAsyncDisposable
     private readonly Dictionary<(long Seq, int Block), string> _tails = [];
     private readonly Dictionary<long, string> _live = [];
     private readonly Dictionary<long, string?> _liveTails = [];
+    private readonly Dictionary<long, ToolOutputChanged> _liveOutputs = [];
     private readonly List<(Func<ThreadView, bool> Condition, Func<ThreadView, string?>? Refuted, TaskCompletionSource Met)> _waiters = [];
     private readonly Task _pump;
 
@@ -149,6 +150,15 @@ public sealed class ThreadView : IAsyncDisposable
         lock (_gate)
         {
             return _liveTails.GetValueOrDefault(seq);
+        }
+    }
+
+    /// <summary>All that a running call's row was last given of its output (feature 0044).</summary>
+    public ToolOutputChanged? LiveLinesOf(long seq)
+    {
+        lock (_gate)
+        {
+            return _liveOutputs.GetValueOrDefault(seq);
         }
     }
 
@@ -390,6 +400,7 @@ public sealed class ThreadView : IAsyncDisposable
             case ToolOutputChanged live:
                 _live[live.Seq] = live.Text;
                 _liveTails[live.Seq] = live.Tail;
+                _liveOutputs[live.Seq] = live;
                 break;
             case FailureChanged failure:
                 Failure = failure.Card;

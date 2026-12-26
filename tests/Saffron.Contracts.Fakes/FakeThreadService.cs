@@ -4,7 +4,11 @@ namespace Saffron.Contracts.Fakes;
 
 public sealed record StartCall(ThreadSource Source, string Text);
 
-public sealed record SendCall(ThreadId Thread, string Text);
+public sealed record SendCall(ThreadId Thread, string Text)
+{
+    /// <summary>What was attached (feature 0044, AC-16).</summary>
+    public IReadOnlyList<MessageAttachment> Attachments { get; init; } = [];
+}
 
 public sealed record AnswerCall(ThreadId Thread, long RequestSeq, ApprovalAnswer Answer, string? Note);
 
@@ -534,14 +538,18 @@ public sealed class FakeThreadService : IThreadService
         return Task.FromResult<DefinitionSaveResult>(new DefinitionSaved(skill, "2"));
     }
 
-    public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken)
+    public Task<SendBlock> SendAsync(ThreadId thread, string text, CancellationToken cancellationToken) => SendAsync(thread, text, [], cancellationToken);
+
+    public Task<SendBlock> SendAsync(ThreadId thread, string text, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
+        Require(attachments);
+        Refuses();
         ThreadHeader header;
         ComposerState composer;
         long seq;
         lock (_gate)
         {
-            _sends.Add(new SendCall(thread, text));
+            _sends.Add(new SendCall(thread, text) { Attachments = attachments });
             if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
             {
                 return Task.FromResult(refused);
@@ -560,9 +568,10 @@ public sealed class FakeThreadService : IThreadService
             header = record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true };
             composer = record.Composer with { Block = SendBlock.ThreadBusy };
             seq = record.NextSeq();
+            KeepAttachments(thread, seq, attachments);
         }
 
-        Publish(thread, new ItemsAppended([new UserMessageItem(seq, text)]), new HeaderChanged(header), new ComposerChanged(composer));
+        Publish(thread, new ItemsAppended([new UserMessageItem(seq, text) { Attachments = SentOf(attachments) }]), new HeaderChanged(header), new ComposerChanged(composer));
         TurnStarted?.Invoke(thread);
         return Task.FromResult(SendBlock.None);
     }
@@ -604,14 +613,35 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>What RetryAsync answers. With None, a Failed thread whose card can be retried resumes, as the engine would.</summary>
     public SendBlock RetryResult { get; set; } = SendBlock.None;
 
-    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken)
+    /// <summary>What a message, a Retry and One more round throw, as the engine does for an argument it can't take, once <see cref="Refuses"/> says so.</summary>
+    public Exception? Thrown { get; set; }
+
+    private void Refuses()
     {
+        if (Thrown is { } thrown)
+        {
+            throw thrown;
+        }
+    }
+
+    private readonly List<IReadOnlyList<MessageAttachment>> _retryAttachments = [];
+
+    /// <summary>What each of <see cref="Retries"/> had attached (feature 0044, AC-16); empty for none.</summary>
+    public IReadOnlyList<IReadOnlyList<MessageAttachment>> RetryAttachments => Snapshot(_retryAttachments);
+
+    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, CancellationToken cancellationToken) => RetryAsync(thread, note, [], cancellationToken);
+
+    public Task<SendBlock> RetryAsync(ThreadId thread, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
+    {
+        Require(attachments);
+        Refuses();
         ThreadHeader header;
         ComposerState composer;
         long seq;
         lock (_gate)
         {
             _retries.Add((thread, note));
+            _retryAttachments.Add(attachments);
             if (RetryResult != SendBlock.None)
             {
                 return Task.FromResult(RetryResult);
@@ -635,9 +665,10 @@ public sealed class FakeThreadService : IThreadService
             header = record.Header with { State = ThreadState.Working, Reason = ThreadStateReason.None, CanPause = true };
             composer = record.Composer with { Block = SendBlock.ThreadBusy };
             seq = record.NextSeq();
+            KeepAttachments(thread, seq, attachments);
         }
 
-        Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? string.Empty, IsRetry: true, DateTimeOffset.UtcNow)]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
+        Publish(thread, new ItemsAppended([new UserMessageItem(seq, note ?? string.Empty, IsRetry: true, DateTimeOffset.UtcNow) { Attachments = SentOf(attachments) }]), new FailureChanged(null), new HeaderChanged(header), new ComposerChanged(composer));
         TurnStarted?.Invoke(thread);
         return Task.FromResult(SendBlock.None);
     }
@@ -727,12 +758,29 @@ public sealed class FakeThreadService : IThreadService
     public SendBlock NextAnswerBlock { get; set; }
 
     /// <summary>Records the answer and takes the rounds card away, unless <see cref="NextAnswerBlock"/> refuses it (feature 0016, section 4).</summary>
-    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken)
+    public Task<SendBlock> AnswerRoundsAsync(ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, CancellationToken cancellationToken) =>
+        AnswerRoundsAsync(thread, requestSeq, answer, note, [], cancellationToken);
+
+    private readonly List<IReadOnlyList<MessageAttachment>> _roundsAttachments = [];
+
+    /// <summary>What each of <see cref="RoundsAnswers"/> had attached (feature 0044); empty for none.</summary>
+    public IReadOnlyList<IReadOnlyList<MessageAttachment>> RoundsAttachments => Snapshot(_roundsAttachments);
+
+    public Task<SendBlock> AnswerRoundsAsync(
+        ThreadId thread, long requestSeq, RoundsAnswer answer, string? note, IReadOnlyList<MessageAttachment> attachments, CancellationToken cancellationToken)
     {
+        Require(attachments);
+        Refuses();
+        if (attachments.Count > 0 && answer != RoundsAnswer.OneMoreRound)
+        {
+            throw new ArgumentException("Only One more round takes attachments.", nameof(attachments));
+        }
+
         lock (_gate)
         {
             _roundsAnswers.Add((thread, requestSeq, answer));
             _roundsNotes.Add(note);
+            _roundsAttachments.Add(attachments);
             if (TakeAnswerBlock() is SendBlock refused and not SendBlock.None)
             {
                 return Task.FromResult(refused);
@@ -944,6 +992,37 @@ public sealed class FakeThreadService : IThreadService
         lock (_gate)
         {
             return ToolOutputs.GetValueOrDefault(callSeq);
+        }
+    }
+
+    /// <summary>The texts <see cref="ReadAttachmentAsync"/> reads: those sent here, and any a test adds. One not here, or null, can't be read.</summary>
+    public Dictionary<(ThreadId Thread, long MessageSeq, int Index), string?> AttachmentTexts { get; } = [];
+
+    public Task<IReadOnlyList<string>?> ReadAttachmentAsync(ThreadId thread, long messageSeq, int index, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            return Task.FromResult<IReadOnlyList<string>?>(AttachmentTexts.GetValueOrDefault((thread, messageSeq, index))?.Split('\n'));
+        }
+    }
+
+    /// <summary>As the contract: the caller asks <see cref="MessageAttachments.Check"/> first.</summary>
+    private static void Require(IReadOnlyList<MessageAttachment> attachments)
+    {
+        if (MessageAttachments.Check(attachments) != AttachmentRefusal.None)
+        {
+            throw new ArgumentException("More attachments than a message takes.", nameof(attachments));
+        }
+    }
+
+    private static IReadOnlyList<SentAttachment> SentOf(IReadOnlyList<MessageAttachment> attachments) =>
+        [.. attachments.Select(attachment => new SentAttachment(attachment.Command, attachment.LineCount))];
+
+    private void KeepAttachments(ThreadId thread, long seq, IReadOnlyList<MessageAttachment> attachments)
+    {
+        for (int index = 0; index < attachments.Count; index++)
+        {
+            AttachmentTexts[(thread, seq, index)] = attachments[index].Text;
         }
     }
 

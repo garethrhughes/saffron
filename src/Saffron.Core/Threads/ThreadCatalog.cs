@@ -99,7 +99,13 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
 /// <param name="Origin">Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null otherwise.</param>
-internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null);
+/// <param name="Run">Feature 0044: for a command, what its tab needs; null otherwise.</param>
+internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null, CommandRun? Run = null)
+{
+    /// <summary>The call's row with <paramref name="status"/>.</summary>
+    public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
+        new(Seq, Tool, Kind, Target, status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run };
+}
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>
 internal sealed class ActiveTurn(CancellationTokenSource stop) : IDisposable
@@ -477,6 +483,9 @@ internal sealed class ThreadEntry(string id, string title, DateTimeOffset create
 
     /// <summary>What each command that ran wrote, kept whole (up to the runner's cap) for its <c>tool_result</c>, by call id, until the result arrives.</summary>
     public Dictionary<string, Commands.CommandResult> CommandResults { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The turn's commands that were let through and have no result yet, by call id (feature 0044).</summary>
+    public Dictionary<string, RunningCommand> RunningCommands { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The failure card while the thread is Failed; null otherwise (section 5.2).</summary>
     public FailureCard? Failure { get; set; }

@@ -189,6 +189,9 @@ public sealed partial class ApprovalCardRow : TranscriptRow
     /// <summary>False while the card has only just moved under the pointer.</summary>
     public bool AcceptsPointerPress() => _guard.AcceptsPointerPress();
 
+    /// <summary>False for a key that is held: it was pressed before the focus came to the card.</summary>
+    public bool AcceptsKeyPress() => _guard.AcceptsKeyPress();
+
     /// <summary>Takes the card's one answer. Returns false, and changes nothing, when an answer was already sent.</summary>
     public bool TryTakeAnswer(ApprovalAnswer answer)
     {

@@ -85,14 +85,31 @@ public static partial class CommandRules
     /// that draw as nothing, a combining mark with no letter before it, and a lone surrogate (round 3 of the review of
     /// slice 2b; widened and shared with the diff in slice 2d, review R2). A line end and a tab are kept.
     /// </summary>
-    public static string ForDisplay(string command)
+    public static string ForDisplay(string command) => ForDisplay(command, []);
+
+    /// <param name="shownAt">
+    /// Empty, or one longer than <paramref name="command"/>: filled with where each of its characters begins in what is shown, and the end of it last. Both
+    /// halves of a surrogate pair begin where the pair does.
+    /// </param>
+    internal static string ForDisplay(string command, Span<int> shownAt)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (shownAt.IsEmpty && !command.AsSpan().ContainsAnyExceptInRange(' ', '~'))
+        {
+            return command;
+        }
+
         StringBuilder shown = new(command.Length);
         bool hasBase = false;
         for (int index = 0; index < command.Length;)
         {
-            if (Rune.DecodeFromUtf16(command.AsSpan(index), out Rune rune, out int used) != System.Buffers.OperationStatus.Done)
+            bool isRune = Rune.DecodeFromUtf16(command.AsSpan(index), out Rune rune, out int used) == System.Buffers.OperationStatus.Done;
+            if (!shownAt.IsEmpty)
+            {
+                shownAt.Slice(index, isRune ? used : 1).Fill(shown.Length);
+            }
+
+            if (!isRune)
             {
                 // A lone surrogate: drawn as its code unit.
                 shown.Append("\\u{").Append(((int)command[index]).ToString("X4", CultureInfo.InvariantCulture)).Append('}');
@@ -113,6 +130,11 @@ public static partial class CommandRules
             }
 
             index += used;
+        }
+
+        if (!shownAt.IsEmpty)
+        {
+            shownAt[command.Length] = shown.Length;
         }
 
         return shown.ToString();

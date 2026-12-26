@@ -138,7 +138,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
     private WorkspaceSnapshot _snapshot = new([], [], new NewThreadSelected(new ScratchpadSource()), [], null);
     private bool _hasSnapshot;
+    private readonly Terminal.ThreadMemories _memories = new();
     private MachineNoticeKind? _noticeShowing;
+
+    /// <summary>The height of every thread's terminal drawer (feature 0044, AC-2).</summary>
+    public Terminal.TerminalSize TerminalSize { get; }
 
     /// <param name="files">The file chooser for a skill's package and Export (feature 0012); the folder chooser's own when it is one too.</param>
     public WorkspaceViewModel(IWorkspaceService workspace, ThreadServices services, IFolderPicker folders, IFileChooser? files = null)
@@ -147,6 +151,7 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         _services = services;
         _folders = folders;
         _files = files ?? folders as IFileChooser;
+        TerminalSize = new Terminal.TerminalSize(services.WindowSizes, services.Ui, services.Time);
         Agents = new Agents.AgentsViewModel(services, () => CurrentPlace, NewThreadWithAgentAsync, ImportFromFolderAsync, this);
         _select = new RelayCommand<SidePanelEntry>(entry => _ = SelectAsync(entry!));
         AllThreads = new AllThreadsViewModel(workspace, services, thread => SelectAsync(new ThreadSelected(thread)), NewScratchpadThreadCommand);
@@ -295,6 +300,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
     public void Activate()
     {
+        if (_subscription is null)
+        {
+            _ = TerminalSize.LoadAsync(CancellationToken.None);
+        }
+
         _subscription ??= Subscription.Start(_workspace.ObserveAsync, _services.Ui, Apply);
         _openFolderKey ??= _services.Keyboard.Register(OpenFolderChord, () =>
         {
@@ -555,9 +565,17 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
     public void Apply(WorkspaceDeltaBatch batch)
     {
         WorkspaceSelection before = _snapshot.Selection;
+        HashSet<ThreadId> gone = ThreadsOf(_snapshot);
         foreach (WorkspaceDelta delta in batch.Deltas)
         {
             _snapshot = Reduce(_snapshot, delta);
+        }
+
+        // A thread can be deleted from its row, with another one open: what the window kept of it goes too (feature 0044, infosec L-3).
+        gone.ExceptWith(ThreadsOf(_snapshot));
+        foreach (ThreadId thread in gone)
+        {
+            _memories.Forget(thread);
         }
 
         bool first = !_hasSnapshot;
@@ -579,6 +597,9 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
         Rebuild();
         ShowNotice();
     }
+
+    private static HashSet<ThreadId> ThreadsOf(WorkspaceSnapshot snapshot) =>
+        [.. snapshot.Scratchpad.Concat(snapshot.Projects.SelectMany(project => project.Threads)).Select(row => row.Id)];
 
     /// <summary>The rail's "New thread": a new Scratchpad thread. A project is never offered in slice 1.</summary>
     [RelayCommand]
@@ -834,9 +855,11 @@ public sealed partial class WorkspaceViewModel : ObservableObject, IDisposable, 
 
                 break;
             case ThreadSelected selected:
-                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel) { OpenAgent = OpenAgent };
+                ThreadViewModel thread = new(_services, selected.Id, ChangesPanel, _memories.Of(selected.Id), TerminalSize) { OpenAgent = OpenAgent };
                 thread.Removed += () =>
                 {
+                    _memories.Forget(thread.Id);
+
                     // The engine moves the selection when a thread goes; until that arrives, show nothing stale.
                     if (ReferenceEquals(Current, thread))
                     {

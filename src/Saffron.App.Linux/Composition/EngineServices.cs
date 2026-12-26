@@ -181,6 +181,7 @@ public static class EngineServices
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().CommitDrafts);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().PullRequests);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().RunSettings);
+        services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().WindowSizes);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().Connections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ProjectConnections);
         services.AddSingleton(provider => provider.GetRequiredService<SaffronEngine>().ConnectionImport);

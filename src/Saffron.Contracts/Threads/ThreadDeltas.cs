@@ -32,15 +32,30 @@ public sealed record MessageClosed(long Seq, bool WasInterrupted) : ThreadDelta;
 
 /// <summary>
 /// A running command's output so far (feature 0022, AC-1): cleaned, at most its last 64 Ki characters, sent at most every
-/// 100 ms while the call runs. Held in memory only: never an event, and a thread opened later never sees it. Its text is the
-/// user's (confidential).
+/// 100 ms while the call runs. Held in memory only: never an event. A view opened while the command runs gets what is held now in the
+/// same batch as its <see cref="ThreadReset"/> (feature 0044). Its text is the user's (confidential).
 /// </summary>
 /// <param name="Tail">Its last two non-empty lines, at most 200 characters, worked out once by the engine for the row's tail.</param>
 /// <param name="Appended">
 /// How many characters the command has written in all; the difference from the last one seen bounds how many lines can have
 /// left the top of the window (re-check of 476eff0, n3). Null when not known.
 /// </param>
-public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null, long? Appended = null) : ThreadDelta;
+public sealed record ToolOutputChanged(long Seq, string Text, string? Tail = null, long? Appended = null) : ThreadDelta
+{
+    /// <summary>
+    /// Feature 0044: the lines held now, with their colours; <c>Lines[i]</c> is line <c>FirstLine + i</c> of the output. A line's number never
+    /// changes, and only the newest line can still get other text (it grows, or is written over): every line before it is final. The newest can also go
+    /// away: a program that writes over it with nothing leaves one line fewer than before. So a view that had an earlier one of these drops its lines before
+    /// <see cref="FirstLine"/> and any past the end of these, looks again at the last line it had, and adds those after it.
+    /// </summary>
+    public IReadOnlyList<StyledLine> Lines { get; init; } = [];
+
+    /// <summary>The number of the first of <see cref="Lines"/>, from 0: how many lines have been let go at the start. Over 0, the output shown is cut.</summary>
+    public long FirstLine { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
+    public override string ToString() => nameof(ToolOutputChanged);
+}
 
 /// <summary>The failure card appeared, changed, or went (null) because the thread left Failed.</summary>
 public sealed record FailureChanged(FailureCard? Card) : ThreadDelta;

@@ -44,6 +44,15 @@ public static class DerivedRoles
     ];
 
     /// <summary>
+    /// A role mixed with the title ink until it can be read as text on <c>term-bg</c>: danger is 3.97 to 1 there in flexoki-dark, and a
+    /// command's red has to reach 4.5 (feature 0044, AC-10). PLACEHOLDER (DQ-396): the share is ours.
+    /// </summary>
+    public static IReadOnlyList<(string CssName, string BaseRole, int Percent, string InkRole)> Inked { get; } =
+    [
+        ("term-danger", "danger", 85, "title-ink"),
+    ];
+
+    /// <summary>
     /// Colours the design fixes as literals, the same value in every theme, with no custom property in
     /// tokens.css. The top bar's white washes are literal on purpose (DELTA-2026-11-30-top-bar.md, section 2:
     /// the bar is always on rail-bg, which is dark in all three themes; a light rail would need real tokens).
@@ -72,12 +81,16 @@ public static class DerivedRoles
             derived.CssName,
             theme.ValueOf(derived.TopRole).Over(theme.ValueOf(derived.BottomRole)),
             $"--{derived.TopRole} over --{derived.BottomRole}"));
-        string[] clash = [.. AlphaOfRole.Select(derived => derived.CssName).Concat(FixedLiterals.Select(literal => literal.CssName)).Concat(Over.Select(derived => derived.CssName)).Where(name => theme.Roles.Any(role => role.CssName == name))];
+        IEnumerable<TokenRole> inked = Inked.Select(derived => new TokenRole(
+            derived.CssName,
+            theme.ValueOf(derived.BaseRole).WithAlphaPercent(derived.Percent).Over(theme.ValueOf(derived.InkRole)),
+            $"--{derived.BaseRole} at {derived.Percent}% over --{derived.InkRole}"));
+        string[] clash = [.. AlphaOfRole.Select(derived => derived.CssName).Concat(Inked.Select(derived => derived.CssName)).Concat(FixedLiterals.Select(literal => literal.CssName)).Concat(Over.Select(derived => derived.CssName)).Where(name => theme.Roles.Any(role => role.CssName == name))];
         if (clash.Length > 0)
         {
             throw new TokensFormatException($"tokens.css now declares [{string.Join(", ", clash)}]; take it out of the generator's derived roles.");
         }
 
-        return theme with { Roles = [.. theme.Roles, .. alpha, .. over, .. topBar] };
+        return theme with { Roles = [.. theme.Roles, .. alpha, .. over, .. inked, .. topBar] };
     }
 }

@@ -1,57 +1,45 @@
 namespace Saffron.Core.Commands;
 
+/// <summary>What the screen is given of a running command's output.</summary>
+/// <param name="Appended">How many characters were written in all (feature 0022, re-check of 476eff0, n3).</param>
+internal sealed record LiveText(OutputSnapshot Output, long Appended)
+{
+    public string Text { get; } = Output.ToText();
+
+    /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
+    public override string ToString() => nameof(LiveText);
+}
+
 /// <summary>
 /// A running command's output for the screen (feature 0022, AC-1 and AC-2; ADR 0066, points 1 and 3): the last
-/// <see cref="Characters"/> characters held in memory for this call only, cleaned (<see cref="OutputText"/>) and handed on
+/// <see cref="Characters"/> characters held in memory for this call only, as whole lines ready to draw (<see cref="StyledOutput"/>), and handed on
 /// at most every <see cref="Interval"/>. Nothing of it is stored or logged; it is dropped when the call ends
 /// (<see cref="Dispose"/>), after which nothing more is handed on. One reader appends; the clock's timer may hand on.
 /// </summary>
-public sealed class LiveOutput : IDisposable
+internal sealed class LiveOutput : IDisposable
 {
     /// <summary>At most this often the screen is given the output.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>What is held: 64 Ki characters, as a run step's output.</summary>
+    /// <summary>What is held: 64 Ki characters as they are shown, as many as a run step's output.</summary>
     public const int Characters = OutputTail.RunStepCharacters;
 
     private readonly Lock _gate = new();
     private readonly TimeProvider _time;
-    private readonly Action<string, long> _publish;
-    private readonly OutputTail _tail = new(Characters);
+    private readonly Action<LiveText> _publish;
+    private readonly StyledOutput _output = new(Characters);
     private long _appended;
     private long? _lastPublished;
     private ITimer? _due;
     private bool _ended;
 
-    /// <param name="publish">Given the cleaned text; called with this object's lock held, so calls never overlap or reorder.</param>
-    public LiveOutput(TimeProvider time, Action<string> publish)
-        : this(time, (text, _) => publish(text))
-    {
-        ArgumentNullException.ThrowIfNull(publish);
-    }
-
-    /// <param name="publish">
-    /// Given the cleaned text and how many characters were written in all (re-check of 476eff0, n3); called with this
-    /// object's lock held, so calls never overlap or reorder.
-    /// </param>
-    public LiveOutput(TimeProvider time, Action<string, long> publish)
+    /// <param name="publish">Called with this object's lock held, so calls never overlap or reorder.</param>
+    public LiveOutput(TimeProvider time, Action<LiveText> publish)
     {
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(publish);
         _time = time;
         _publish = publish;
-    }
-
-    /// <summary>The output held now, cleaned.</summary>
-    public string Text
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return Cleaned();
-            }
-        }
     }
 
     public void Append(string chunk)
@@ -64,7 +52,7 @@ public sealed class LiveOutput : IDisposable
                 return;
             }
 
-            _tail.Append(chunk);
+            _output.Append(chunk);
             _appended += chunk.Length;
             if (_due is not null)
             {
@@ -108,19 +96,6 @@ public sealed class LiveOutput : IDisposable
     private void PublishLocked()
     {
         _lastPublished = _time.GetTimestamp();
-        _publish(Cleaned(), _appended);
-    }
-
-    /// <summary>The held text cleaned; once the start was let go, from the first whole line, so no cut sequence or half line shows.</summary>
-    private string Cleaned()
-    {
-        string held = _tail.ToString();
-        if (_appended > Characters)
-        {
-            int lineEnd = held.IndexOf('\n', StringComparison.Ordinal);
-            held = lineEnd < 0 ? string.Empty : held[(lineEnd + 1)..];
-        }
-
-        return OutputText.Clean(held);
+        _publish(new LiveText(_output.Read(complete: false), _appended));
     }
 }
