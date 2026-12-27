@@ -116,19 +116,19 @@ internal sealed class AllThreadsLine : Layout
             double width = WidthIn(bounds.Width);
             if (line.Face is not { } face)
             {
+                double heading = bounds.Bottom - Metrics.AllThreads.HeadingHeight;
                 if (line[1].Visibility != Visibility.Visible)
                 {
-                    line[0].Arrange(new Rect(x, bounds.Bottom - Metrics.AllThreads.HeadingHeight, width, Metrics.AllThreads.HeadingLineHeight));
+                    line[0].Arrange(new Rect(x, heading, width, Metrics.AllThreads.HeadingLineHeight));
                     return bounds.Size;
                 }
 
-                // On a whole pixel, as a row's own button; the text is in the middle of it.
+                // Its line is higher than the heading's: it stands about the same middle, on a whole pixel and inside the row, and moves nothing.
                 Size resume = line[1].Measure(double.PositiveInfinity, double.PositiveInfinity);
                 double left = x + width - Metrics.AllThreads.RowPaddingHorizontal - resume.Width;
-                double y = Math.Floor(bounds.Bottom - Metrics.AllThreads.HeadingGap - resume.Height);
+                double y = Math.Max(bounds.Y, Math.Floor(heading + ((Metrics.AllThreads.HeadingLineHeight - resume.Height) / 2)));
                 line[1].Arrange(new Rect(left, y, resume.Width, resume.Height));
-                double middle = y + ((resume.Height - Metrics.AllThreads.HeadingLineHeight) / 2);
-                line[0].Arrange(new Rect(x, middle, left - x, Metrics.AllThreads.HeadingLineHeight));
+                line[0].Arrange(new Rect(x, heading, left - x, Metrics.AllThreads.HeadingLineHeight));
                 return bounds.Size;
             }
 

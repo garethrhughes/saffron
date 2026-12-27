@@ -76,6 +76,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     /// <inheritdoc cref="Moving"/>
     public event Action? Moved;
 
+    /// <summary>The footer's link was pressed: Settings, on General (DQ-267).</summary>
+    public event Action? OpensGeneral;
+
     public IRelayCommand NewThreadCommand { get; }
 
     public IReadOnlyList<AllThreadsFilterItem> Filters { get; }
@@ -182,6 +185,9 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         _services.Providers.Changed -= OnProvidersChanged;
     }
 
+    [RelayCommand]
+    private void OpenGeneral() => OpensGeneral?.Invoke();
+
     private void ShowCap(int cap)
     {
         FooterTail = AllThreadsSentences.FooterTail(cap);
@@ -264,7 +270,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
     /// Changes <see cref="Rows"/> into <paramref name="target"/> by removing and inserting only the lines that moved, a run at a
     /// time; with <paramref name="fromTop"/> all of them at once, which takes the list to its top.
     /// </summary>
-    /// <param name="paused">The queue's heading has Resume, which makes it higher (AC-18): the lines below it move.</param>
+    /// <param name="paused">The queue's heading has Resume (AC-18).</param>
     private void MoveTo(List<AllThreadsEntry> target, bool paused, bool fromTop)
     {
         AllThreadsHeading queued = _headings.Single(heading => heading.Group == AllThreadsGroup.Queued);
@@ -278,7 +284,7 @@ public sealed partial class AllThreadsViewModel : ObservableObject, IDisposable
         List<int> resized = [];
         for (int index = 0; index < target.Count; index++)
         {
-            if (target[index] is AllThreadsHeading heading && (heading.IsFirst != (index == 0) || (heading == queued && heading.IsPaused != paused)))
+            if (target[index] is AllThreadsHeading heading && heading.IsFirst != (index == 0))
             {
                 heading.IsFirst = index == 0;
                 resized.Add(index);

@@ -93,6 +93,15 @@ public sealed class AllThreadsSentencesTests
     }
 
     [Theory]
+    [InlineData(null, "Stopped by you")]
+    [InlineData("developer", "Step 2 · stopped by you")]
+    public void A_thread_the_user_stopped_says_so(string? step, string sentence)
+    {
+        AllThreadsRow row = new(new ThreadId("a"), "Title", null, ThreadState.Stopped, ThreadStateReason.None, default, step is null ? null : new AllThreadsStep(2, step), StoppedByUser: true);
+        AllThreadsSentences.For(row, Words).ShouldBe(sentence);
+    }
+
+    [Theory]
     [InlineData(SendBlock.None, "Starts when a running thread finishes")]
     [InlineData(SendBlock.CredentialMissing, "Waits: add your Claude token in Settings")]
     [InlineData(SendBlock.CredentialRejected, "Waits: Anthropic didn't accept your Claude token")]

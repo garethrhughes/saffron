@@ -10,14 +10,14 @@ namespace Saffron.UI.Workspace;
 /// Every word All threads writes (feature 0037, AC-12). The engine sends codes, a step's number and its name; the sentence is
 /// written here. "Step 2 · developer wants to run a command", "Reply drafted, waiting to send", "Step 1 · stopped, the provider
 /// dropped out", "Step 1 · technical-writer" and "Starts when a running thread finishes" are WsAll's own; every other sentence
-/// is provisional (DQ-260), and the empty filters' are DQ-262.
+/// is DQ-260, and the empty filters' are DQ-262.
 /// </summary>
 public static class AllThreadsSentences
 {
     public const string Title = "All threads";
     public const string Scratchpad = PlaceSentences.Scratchpad;
 
-    /// <summary>The footer, in three runs: the number between them is drawn in Geist Mono (WsAll). DQ-267: "Settings, General" is text, not a link.</summary>
+    /// <summary>The footer, in three runs: the number between them is drawn in Geist Mono (WsAll).</summary>
     public const string FooterLead = "Running at most ";
 
     /// <summary>One row's sentence: a fragment with no full stop, as WsAll writes them.</summary>
@@ -30,21 +30,27 @@ public static class AllThreadsSentences
             ThreadState.NeedsYou => ForWaiting(row),
             ThreadState.Working => row.Step is { } step ? Step(step) + step.Name : RunSentences.Working,
             ThreadState.Failed => AfterStep(row.Step, row.Failure is { } kind ? "stopped, " + ForFailure(kind, words) : "stopped"),
-            ThreadState.Stopped => AfterStep(row.Step, row.Reason == ThreadStateReason.Paused ? "paused" : "stopped"),
+            ThreadState.Stopped => AfterStep(row.Step, row.StoppedByUser ? "stopped by you" : row.Reason == ThreadStateReason.Paused ? "paused" : "stopped"),
             ThreadState.Queued => ForQueue(row.QueueBlock, words),
             ThreadState.Done => "Finished",
             _ => string.Empty,
         };
     }
 
-    /// <summary>Feature 0037, AC-18. Provisional (DQ-269): the Queued heading's button while any thread is paused, and its accessible name.</summary>
+    /// <summary>Feature 0037, AC-18 (DQ-269): the Queued heading's link while any thread is paused, and its accessible name.</summary>
     public const string Resume = "Resume";
 
     /// <inheritdoc cref="Resume"/>
     public const string ResumeName = "Resume queued threads";
 
-    /// <summary>What the footer says after the number.</summary>
-    public static string FooterTail(int cap) => $" {(cap == 1 ? "thread" : "threads")} at once. Change it in Settings, General.";
+    /// <summary>What the footer says between the number and its link, <see cref="GeneralLink"/> (DQ-267).</summary>
+    public static string FooterTail(int cap) => $" {(cap == 1 ? "thread" : "threads")} at once. Change it in ";
+
+    /// <summary>The footer's link, which opens that page.</summary>
+    public const string GeneralLink = "Settings, General";
+
+    /// <summary>The footer's full stop, after the link.</summary>
+    public const string FooterEnd = ".";
 
     public static string GroupName(AllThreadsGroup group) => group switch
     {
@@ -62,7 +68,7 @@ public static class AllThreadsSentences
         _ => "Open",
     };
 
-    /// <summary>Provisional (DQ-262): what the list says when the filter has nothing in it.</summary>
+    /// <summary>DQ-262: what the list says when the filter has nothing in it.</summary>
     public static string EmptyText(AllThreadsFilter filter) => filter switch
     {
         AllThreadsFilter.NeedsYou => "Nothing needs you.",
@@ -72,7 +78,7 @@ public static class AllThreadsSentences
     };
 
     /// <summary>
-    /// Provisional (DQ-260): the row's sentence after its Retry or Start now was refused, until the thread's next change: the
+    /// DQ-260: the row's sentence after its Retry or Start now was refused, until the thread's next change: the
     /// composer's own words for the block, or that nothing happened.
     /// </summary>
     public static string ForRefusal(SendBlock block, ProviderWords words) => RunSentences.ForBlock(block, words) ?? "That didn't start. Open the thread to see why.";

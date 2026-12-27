@@ -187,6 +187,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Agents = workspace.Agents;
         workspace.Agents.OpensWorkspace += (_, _) => SelectedDestination = RailDestination.Workspace;
         workspace.OpensAgents += (_, _) => Go(RailDestination.AgentsAndSkills);
+        workspace.AllThreads.OpensGeneral += OpenGeneral;
         workspace.PropertyChanged += (_, args) =>
         {
             switch (args.PropertyName)
@@ -293,6 +294,13 @@ public sealed partial class ShellViewModel : ObservableObject
     public void OpenProviders()
     {
         Settings?.Select(SettingsViewModel.ProvidersSection);
+        Go(RailDestination.Settings);
+    }
+
+    /// <summary>Opens Settings on General: where the footer of All threads says how many threads run at once can be changed (feature 0047, DQ-267).</summary>
+    private void OpenGeneral()
+    {
+        Settings?.Select(SettingsViewModel.GeneralSection);
         Go(RailDestination.Settings);
     }
 
