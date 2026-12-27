@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The live run of feature 0046, AC-20 and AC-21 (ADR 0086, R-100): the cases in tests/Saffron.Bridge.Tests/Checker/Cases asked of the real
-# small model, through the adapter's own call and with the question the engine will send. IT SPENDS THE ALLOWANCE OF THE ACCOUNT WHOSE TOKEN YOU
+# model, the small one unless you name another, through the adapter's own call and with the question the engine will send. IT SPENDS THE ALLOWANCE OF THE ACCOUNT WHOSE TOKEN YOU
 # TYPE, so a person starts it, at a terminal:
 #
-#   scripts/fidelity/check-checker-live.sh [--quick] [--runs N] <empty out-dir>
+#   scripts/fidelity/check-checker-live.sh [--quick] [--runs N] [--model ALIAS] [--against FOLDER] <empty out-dir>
 #
 #   --quick    a look that can't pass, however often it asks: each case once, or N times with --runs N, without the list written-after, which only a
 #              full run may see. --quick --runs 3 shows a case that goes wrong one time in three
 #   --runs N   ask each case N times (default 5, the least that counts for AC-20; below 5 is a quick look too)
+#   --model ALIAS     ask this model, such as sonnet, in place of the small one that the app asks; a larger one uses more of the allowance
+#   --against FOLDER  put the totals beside those of an earlier run's report folder, of the same instructions and cases, and list what changed
 #
 # It builds, says how many calls it will make and about how many tokens they take, and waits for a typed yes. There is no option to skip that,
 # and it refuses when standard input isn't a terminal. The test it starts needs a value that this script makes for the one run. All of this
@@ -59,12 +61,16 @@ ulimit -c 0
 fail() { echo "check-checker-live: $*" >&2; exit 2; }
 
 RUNS=""
+MODEL=""
+AGAINST=""
 QUICK=0
 OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick) QUICK=1; shift ;;
     --runs) [ $# -ge 2 ] || fail "--runs needs a number"; RUNS="$2"; shift 2 ;;
+    --model) [ $# -ge 2 ] || fail "--model needs a name"; MODEL="$2"; shift 2 ;;
+    --against) [ $# -ge 2 ] || fail "--against needs a folder"; AGAINST="$2"; shift 2 ;;
     -*) fail "unknown option $1" ;;
     *) [ -z "$OUT" ] || fail "one out-dir only"; OUT="$1"; shift ;;
   esac
@@ -72,7 +78,9 @@ done
 [ -t 0 ] || fail "a person starts this, at a terminal: standard input isn't one"
 [ -n "$RUNS" ] || { if [ "$QUICK" = 1 ]; then RUNS=1; else RUNS=5; fi; }
 [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || fail "--runs takes a number from 1 to 99"
-[ -n "$OUT" ] || fail "usage: check-checker-live.sh [--quick] [--runs N] <empty out-dir>"
+[ -n "$OUT" ] || fail "usage: check-checker-live.sh [--quick] [--runs N] [--model ALIAS] [--against FOLDER] <empty out-dir>"
+[ -z "$AGAINST" ] || [ -r "$AGAINST/answers.jsonl" ] || fail "$AGAINST has no answers.jsonl of an earlier run"
+[ -z "$AGAINST" ] || AGAINST="$(readlink -f "$AGAINST")"
 for NAME in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; do
   [ -z "${!NAME+set}" ] || fail "$NAME is set: unset it first. The run uses only the token you type when it asks"
 done
@@ -126,7 +134,7 @@ echo "check-checker-live: building $COMMIT"
 # What changed while it was built may be in the build, and the report would name a commit that it isn't.
 [ "$(git -C "$REPO" rev-parse HEAD)" = "$COMMIT" ] && [ "$(git -C "$REPO" status --porcelain)" = "$TREE" ] || fail "the commit or its files changed while they were built: start again"
 
-export SAFFRON_LIVE_CHECKER_RUNS="$RUNS" SAFFRON_LIVE_CHECKER_QUICK="$QUICK" SAFFRON_LIVE_COMMIT="$COMMIT" SAFFRON_LIVE_CHANGED="$CHANGED" SAFFRON_LIVE_CASES="$ROOT/commit/$CASES"
+export SAFFRON_LIVE_CHECKER_RUNS="$RUNS" SAFFRON_LIVE_CHECKER_QUICK="$QUICK" SAFFRON_LIVE_CHECKER_MODEL="$MODEL" SAFFRON_LIVE_CHECKER_AGAINST="$AGAINST" SAFFRON_LIVE_COMMIT="$COMMIT" SAFFRON_LIVE_CHANGED="$CHANGED" SAFFRON_LIVE_CASES="$ROOT/commit/$CASES"
 export DOTNET_DbgEnableMiniDump=0 DOTNET_EnableDiagnostics=0
 
 # One test, by the test program itself: dotnet test would start more programs, and each would have what this one is given.

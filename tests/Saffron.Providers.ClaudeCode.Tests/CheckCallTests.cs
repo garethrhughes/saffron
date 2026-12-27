@@ -80,6 +80,24 @@ public sealed class CheckCallTests : IDisposable
         ]);
     }
 
+    /// <summary>AC-9: a check says how large a model it wants, and the adapter names it. Left out, it is the small one, which a title always is.</summary>
+    [Theory]
+    [InlineData(ModelSize.Small, "haiku")]
+    [InlineData(ModelSize.Medium, "sonnet")]
+    [InlineData(ModelSize.Large, "opus")]
+    public async Task The_size_a_check_asks_for_is_a_model_of_the_adapters(ModelSize size, string alias)
+    {
+        Request().Size.ShouldBe(ModelSize.Small);
+        AnswersWith();
+
+        await CallAsync(Request() with { Size = size });
+
+        List<string> arguments = [.. _fixture.Launcher.Starts.ShouldHaveSingleItem().Arguments];
+        arguments[arguments.IndexOf("--model") + 1].ShouldBe(alias);
+        ClaudeCodeProvider.AliasOf(size).ShouldBe(alias);
+        (await _fixture.Provider.ModelsAsync(Token)).ShouldContain(model => model.Alias == alias);
+    }
+
     [Fact]
     public async Task There_is_no_bridge_no_tool_and_no_project()
     {

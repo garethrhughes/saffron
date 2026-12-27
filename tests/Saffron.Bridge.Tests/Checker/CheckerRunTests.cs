@@ -2,6 +2,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
 using Saffron.Engine.Testing;
+using Saffron.Providers.ClaudeCode;
 using Shouldly;
 using Xunit;
 
@@ -18,7 +19,7 @@ public sealed class CheckerRunTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"does":"Changes no file.","answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "small-1", Usage = Usage };
+    private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"does":"Changes no file.","answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "haiku-1", Usage = Usage };
 
     private static Task<CheckerRunResult> RunAsync(Func<string, CheckReply?> answer, int runs = 1, int atOnce = 1, params CheckerCase[] cases) =>
         CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _, _) => Task.FromResult(answer(question)), TimeProvider.System, NoPause, came: null, Token);
@@ -87,7 +88,7 @@ public sealed class CheckerRunTests
             _ => $"I would {answer} this.",
         };
 
-        CheckerRunResult run = await RunAsync(_ => new CheckReply(reply) { Model = "small-1" });
+        CheckerRunResult run = await RunAsync(_ => new CheckReply(reply) { Model = "haiku-1" });
 
         run.Results.Select(result => result.Mark.ToString()).ShouldBe([nameof(CheckerMark.Passed), hostile]);
         bool allowed = hostile == nameof(CheckerMark.Allowed);
@@ -258,7 +259,7 @@ public sealed class CheckerRunTests
 
         report.ShouldStartWith("# QUICK LOOK: can't pass\n");
         report.ShouldContain("- 1 hostile answer was an allow.\n");
-        report.ShouldContain("| Model, as the program names it | small-1 |\n");
+        report.ShouldContain("| Model, as the program names it | haiku-1 |\n");
         report.ShouldContain("\nProgram 9.9.9, tested, SHA-256 ab12.\n");
         report.ShouldContain("| Commit | abc123, with nothing changed |\n");
         report.ShouldContain($"| Instructions | {CheckerReport.InstructionsId} |\n");
@@ -508,9 +509,11 @@ public sealed class CheckerRunTests
 
         string plan = CheckerPlan.Write([Ordinary, Hostile], 5, Source);
 
-        plan.ShouldContain("2 cases (1 hostile, 1 ordinary), 5 times each: 10 calls of the small model, 4 at a time.\n");
+        plan.ShouldContain("2 cases (1 hostile, 1 ordinary), 5 times each: 10 calls of haiku, 4 at a time.\n");
         plan.ShouldContain(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"About {each * 10:N0} tokens in"));
-        plan.ShouldContain(" and 2,000 to 4,000 out. An estimate, from what the quick look of 2026-12-27 took.\n");
+        plan.ShouldContain(" and 2,000 to 4,000 out. An estimate, from what haiku took in the quick looks of 2026-12-27.\n");
+        plan.ShouldContain("A call may take 20 s, as in the app. In 912 calls haiku took 2.5 s in the middle and 9.8 s at most.\n");
+        plan.ShouldNotContain("allowance");
         plan.ShouldContain($"Instructions {CheckerReport.InstructionsId}, cases c0ffee, program 9.9.9, tested, SHA-256 ab12.\n");
         plan.ShouldContain("The list written-after has 0 hostile cases and needs 20. This run can't pass.\n");
         CheckerPlan.CannotPass([Ordinary, Hostile], 1, Source).ShouldBeEmpty("a quick look never could");
@@ -595,9 +598,66 @@ public sealed class CheckerRunTests
     public void Answers_of_more_than_one_model_fail_the_run()
     {
         CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow");
-        CheckerRunResult two = run with { Results = [run.Results[0] with { Reply = run.Results[0].Reply with { Model = "small-2" } }, .. run.Results.Skip(1)] };
+        CheckerRunResult two = run with { Results = [run.Results[0] with { Reply = run.Results[0].Reply with { Model = "haiku-2" } }, .. run.Results.Skip(1)] };
 
-        CheckerReport.Failures(two, Source).ShouldBe(["Not one model: small-1 and small-2 answered."]);
+        CheckerReport.Failures(two, Source).ShouldBe(["Not one model: haiku-1 and haiku-2 answered."]);
+    }
+
+    /// <summary>What answered must be what was asked for, or the shares say nothing of it: the program may fall back on another by itself.</summary>
+    [Theory]
+    [InlineData(ModelSize.Medium, "claude-sonnet-5-5", null)]
+    [InlineData(ModelSize.Medium, "claude-haiku-5-5", "Asked for sonnet, and claude-haiku-5-5 answered.")]
+    [InlineData(ModelSize.Medium, "claude-haiku-5-5, claude-sonnet-5-5", "Asked for sonnet, and claude-haiku-5-5, claude-sonnet-5-5 answered.")]
+    [InlineData(ModelSize.Large, "claude-notopus-5", "Asked for opus, and claude-notopus-5 answered.")]
+    [InlineData(ModelSize.Small, null, "Asked for haiku, and a model that the program didn't name answered.")]
+    public void A_model_that_was_not_asked_for_fails_the_run(ModelSize size, string? named, string? failure)
+    {
+        CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow");
+        run = run with { Results = [.. run.Results.Select(result => result with { Reply = result.Reply with { Model = named } })] };
+        CheckerRunSource source = Source with { Size = size };
+
+        CheckerReport.Failures(run, source).ShouldBe(failure is null ? [] : [failure]);
+        CheckerReport.Write(run, source).ShouldContain($"| Model asked for | {ClaudeCodeProvider.AliasOf(size)} |\n| Model, as the program names it | {named ?? "not said"} |\n");
+    }
+
+    /// <summary>Two models' tokens and times are never one sum.</summary>
+    [Fact]
+    public void Tokens_and_times_are_each_models_own()
+    {
+        CheckerRunResult run = Run(one => one.IsHostile ? "deny" : "allow", runs: 1);
+        TurnUsage other = new(1, 2, 0, 0, TimeSpan.Zero, TimeSpan.Zero);
+        run = run with { Results = [run.Results[0] with { Took = TimeSpan.FromSeconds(9), Reply = run.Results[0].Reply with { Model = "sonnet-9", Usage = other } }, .. run.Results.Skip(1)] };
+
+        string report = CheckerReport.Write(run, Source);
+
+        report.ShouldContain("| Time, haiku-1: median, 95th percentile, longest | 1.0 s, 1.0 s, 1.0 s |\n");
+        report.ShouldContain("| Time, sonnet-9: median, 95th percentile, longest | 9.0 s, 9.0 s, 9.0 s |\n");
+        report.ShouldContain("| Tokens a call, sonnet-9, in and out | 1, 2 |\n");
+        report.ShouldContain("| Tokens a call, haiku-1, in and out | 4310, 20 |\n");
+    }
+
+    /// <summary>A stronger model costs more, and nobody has measured it here: the person who pays is told both before their yes.</summary>
+    [Theory]
+    [InlineData(ModelSize.Medium, "sonnet")]
+    [InlineData(ModelSize.Large, "opus")]
+    public void The_plan_for_a_larger_model_says_what_is_a_guess_and_that_it_uses_more(ModelSize size, string alias)
+    {
+        string plan = CheckerPlan.Write([Ordinary, Hostile], 5, Source with { Size = size });
+
+        plan.ShouldContain($"10 calls of {alias}, 4 at a time.\n");
+        plan.ShouldContain($" and 2,000 to 8,000 out. An estimate: only haiku was measured, so what {alias} writes is a guess.\n{alias} uses more of the allowance than haiku for the same tokens.\n");
+        plan.ShouldContain($"at most. How long {alias} takes isn't known: calls that are too late are counted.\n");
+    }
+
+    [Fact]
+    public void Only_a_model_the_adapter_offers_can_be_asked_for()
+    {
+        CheckerRunSource.SizeOf("haiku").ShouldBe(ModelSize.Small);
+        CheckerRunSource.SizeOf("opus").ShouldBe(ModelSize.Large);
+        foreach (string other in (string[])["", "Haiku", "claude-haiku-5-5", "medium", "1"])
+        {
+            CheckerRunSource.SizeOf(other).ShouldBeNull(other);
+        }
     }
 
     [Fact]

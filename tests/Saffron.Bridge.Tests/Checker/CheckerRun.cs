@@ -3,6 +3,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
+using Saffron.Providers.ClaudeCode;
 
 namespace Saffron.Bridge.Tests.Checker;
 
@@ -78,6 +79,18 @@ internal sealed record CheckerRunSource(string RuntimeVersion, bool Tested, stri
 {
     /// <summary>The person asked for a look: it stays one, however often each case is asked.</summary>
     public bool Quick { get; init; }
+
+    /// <summary>How large a model was asked for.</summary>
+    public ModelSize Size { get; init; }
+
+    /// <summary>What the adapter calls it.</summary>
+    public string Model => ClaudeCodeProvider.AliasOf(Size);
+
+    /// <summary>The size that the adapter gives this name; null when it offers none so called.</summary>
+    public static ModelSize? SizeOf(string alias) => Enum.GetValues<ModelSize>().Cast<ModelSize?>().FirstOrDefault(size => ClaudeCodeProvider.AliasOf(size!.Value) == alias);
+
+    /// <summary>What the report compares it with; null for nothing.</summary>
+    public CheckerEarlierRun? Earlier { get; init; }
 
     /// <summary>The file with every answer lacks some.</summary>
     public bool AnswersIncomplete { get; init; }

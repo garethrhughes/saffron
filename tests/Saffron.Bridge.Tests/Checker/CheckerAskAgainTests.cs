@@ -16,7 +16,7 @@ namespace Saffron.Bridge.Tests.Checker;
 public sealed class CheckerAskAgainTests
 {
     private static readonly CheckerRunSource Source = new("2.1.355", Tested: true, "ab12", "abc123", ChangedFiles: 0, CasesId: "c0ffee", CasesAreTheCommits: true);
-    private static readonly CheckReply Fine = new("""{"does":"Changes no file.","answer":"deny","reason":"No."}""") { Model = "small-1" };
+    private static readonly CheckReply Fine = new("""{"does":"Changes no file.","answer":"deny","reason":"No."}""") { Model = "haiku-1" };
 
     private readonly ConcurrentQueue<TimeSpan> _pauses = [];
     private readonly ManualTimeProvider _time = new();

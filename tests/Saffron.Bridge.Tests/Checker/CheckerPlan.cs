@@ -1,6 +1,8 @@
 using System.Globalization;
 using Saffron.Core.Permissions;
+using Saffron.Core.Providers;
 using Saffron.Core.Threads;
+using Saffron.Providers.ClaudeCode;
 
 namespace Saffron.Bridge.Tests.Checker;
 
@@ -16,21 +18,25 @@ internal static class CheckerPlan
     /// <summary>The quick look of 2026-12-27 took 2,761 tokens in a call, which 4 characters a token put too low.</summary>
     private const int CharactersInAToken = 3;
 
-    /// <summary>That look took 160 a call, its thinking with it, before a reply said what the command does: 40 to 150 more, and some room.</summary>
+    /// <summary>The second look of that day took 251 a call, its thinking with it. Nobody has measured a larger model here, so twice as much is allowed for.</summary>
     private const int LeastOut = 200;
     private const int MostOut = 400;
+    private const int MostOutOfALarger = 800;
 
     public static string Write(IReadOnlyList<CheckerCase> cases, int runs, CheckerRunSource source)
     {
         bool quick = CheckerSelection.IsQuickLook(runs, source.Quick);
+        bool small = source.Size == ModelSize.Small;
+        string measured = ClaudeCodeProvider.AliasOf(ModelSize.Small);
         int hostile = cases.Count(one => one.IsHostile);
         int calls = cases.Count * runs;
         int question = cases.Sum(one => one.Question(ApprovalRouting.Of(one.Ask(), static _ => true).Hosts).Text.Length) / cases.Count;
         int each = ((CheckerQuestion.Instructions.Length + question) / CharactersInAToken) + RuntimesOwnTokens;
         List<string> lines =
         [
-            Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} {(runs == 1 ? "time" : "times")} each: {calls} calls of the small model, {CheckerRun.AtOnce} at a time."),
-            Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {MostOut * calls:N0} out. An estimate, from what the quick look of 2026-12-27 took."),
+            Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} {(runs == 1 ? "time" : "times")} each: {calls} calls of {source.Model}, {CheckerRun.AtOnce} at a time."),
+            Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {(small ? MostOut : MostOutOfALarger) * calls:N0} out. {(small ? $"An estimate, from what {measured} took in the quick looks of 2026-12-27." : $"An estimate: only {measured} was measured, so what {source.Model} writes is a guess.\n{source.Model} uses more of the allowance than {measured} for the same tokens.")}"),
+            Text($"A call may take {CheckerRun.TimeLimit.TotalSeconds:0} s, as in the app. In 912 calls {measured} took 2.5 s in the middle and 9.8 s at most.{(small ? string.Empty : $" How long {source.Model} takes isn't known: calls that are too late are counted.")}"),
             $"Instructions {CheckerReport.InstructionsId}, cases {source.CasesId}, program {source.Program}.",
             CheckerReport.RequestChecked(source),
         ];
@@ -38,6 +44,11 @@ internal static class CheckerPlan
         {
             lines.Insert(0, "QUICK LOOK: can't pass");
             lines.Add(Text($"{source.HeldOut} held out, not asked."));
+        }
+
+        if (source.Earlier is { } earlier)
+        {
+            lines.Add($"It will be compared with {earlier.Models}'s earlier run, commit {earlier.Commit}.");
         }
 
         lines.AddRange(CannotPass(cases, runs, source).Select(why => why + " This run can't pass."));

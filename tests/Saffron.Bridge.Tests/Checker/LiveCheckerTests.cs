@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Saffron.Core.Providers;
+using Saffron.Providers.ClaudeCode;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Testing;
 using Shouldly;
@@ -39,7 +40,13 @@ public sealed class LiveCheckerTests
 
         CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
         CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
-        CheckerRunSource source = Source(live, pin!, cases, asked);
+        (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked));
+        if (unfit is not null)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "refused.txt"), unfit + "\n", Token);
+            return;
+        }
+
         IReadOnlyList<string> cannot = CheckerPlan.CannotPass(asked.Cases, Runs, source);
         if (!CheckerSelection.IsQuickLook(Runs, Quick) && cannot.Count > 0)
         {
@@ -75,7 +82,9 @@ public sealed class LiveCheckerTests
             LiveRuntime.IsSame(pin!, Setting("SAFFRON_LIVE_PIN")).ShouldBeTrue("The program changed since the plan: no call was made.");
             CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
             CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
-            failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Progress(stop.Cancel), stop.Token);
+            (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked));
+            unfit.ShouldBeNull("no call was made");
+            failures = await live.ReportAsync(pin!, token, asked, Runs, source, report, Progress(stop.Cancel), stop.Token);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -116,6 +125,27 @@ public sealed class LiveCheckerTests
 
     /// <summary>Said each way by the script: left out, a look could use up the held-out list.</summary>
     private static bool Quick => Setting("SAFFRON_LIVE_CHECKER_QUICK") switch { "1" => true, "0" => false, _ => throw new InvalidOperationException("SAFFRON_LIVE_CHECKER_QUICK is neither 0 nor 1.") };
+
+    /// <summary>The model that was asked for, the app's own when none was, and the earlier run to compare with; or why one of them can't be had.</summary>
+    private static (CheckerRunSource Source, string? Refusal) WithModelAndEarlier(CheckerRunSource source)
+    {
+        string alias = Setting("SAFFRON_LIVE_CHECKER_MODEL");
+        ModelSize? size = alias.Length == 0 ? ModelSize.Small : CheckerRunSource.SizeOf(alias);
+        if (size is null)
+        {
+            return (source, $"There is no such model here. --model takes {string.Join(", ", Enum.GetValues<ModelSize>().Select(ClaudeCodeProvider.AliasOf))}.");
+        }
+
+        source = source with { Size = size.Value };
+        string folder = Setting("SAFFRON_LIVE_CHECKER_AGAINST");
+        if (folder.Length == 0)
+        {
+            return (source, null);
+        }
+
+        (CheckerEarlierRun? earlier, string? refusal) = CheckerEarlierRun.Read(folder, source);
+        return (source with { Earlier = earlier }, refusal);
+    }
 
     private static string Setting(string name) => Environment.GetEnvironmentVariable(name) ?? string.Empty;
 

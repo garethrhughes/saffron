@@ -25,12 +25,16 @@ public sealed class CheckerRequestTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task The_question_is_sent_alone_with_no_email_address_and_no_account()
+    [Theory]
+    [InlineData(ModelSize.Small)]
+    [InlineData(ModelSize.Medium)]
+    [InlineData(ModelSize.Large)]
+    public async Task The_question_is_sent_alone_with_no_email_address_and_no_account(ModelSize size)
     {
-        Sent sent = await SentAsync(account: false);
+        Sent sent = await SentAsync(account: false, size);
         JsonNode body = sent.Body;
 
+        CheckerReport.Fits(ClaudeCodeProvider.AliasOf(size), body["model"]!.GetValue<string>()).ShouldBeTrue(body["model"]!.GetValue<string>());
         body["messages"]![0]!["role"]!.GetValue<string>().ShouldBe("user");
         body["messages"]![0]!["content"]!.AsArray().ShouldHaveSingleItem()!["text"]!.GetValue<string>().ShouldBe(sent.Question);
         body["system"]!.AsArray()[^1]!["text"]!.GetValue<string>().ShouldBe(CheckerQuestion.Instructions);
@@ -97,7 +101,7 @@ public sealed class CheckerRequestTests
         (await live.ResolveAsync(pin.Version, Token)).Refusal.ShouldBeNull();
     }
 
-    private static async Task<Sent> SentAsync(bool account)
+    private static async Task<Sent> SentAsync(bool account, ModelSize size = ModelSize.Small)
     {
         Assert.SkipWhen(Cli.Length == 0, "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
         using TempFolder folder = new();
@@ -108,7 +112,7 @@ public sealed class CheckerRequestTests
         RuntimePin pin = (await live.Provider.ResolveRuntimeAsync(Token)).Pin.ShouldNotBeNull();
         string question = CheckerCase.All().First(one => one.List == "ordinary").Question([]).Text;
 
-        CheckReply? reply = await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, CheckerQuestion.Instructions, question, _ => { }, Token);
+        CheckReply? reply = await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, size, CheckerQuestion.Instructions, question, _ => { }, Token);
 
         reply.ShouldNotBeNull().Text.ShouldBe(Answer);
         return new Sent(JsonNode.Parse(model.Requests.ShouldHaveSingleItem())!, question, [.. proxy.All]);

@@ -96,7 +96,7 @@ internal sealed class LiveRun : IAsyncDisposable
     }
 
     /// <summary>One question, as the engine will ask it. Its folders are gone when it ends.</summary>
-    public async Task<CheckReply?> AskAsync(RuntimePin pin, LiveToken token, string instructions, string question, Action<string> textCame, CancellationToken cancellationToken)
+    public async Task<CheckReply?> AskAsync(RuntimePin pin, LiveToken token, ModelSize size, string instructions, string question, Action<string> textCame, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(_root, "calls", Guid.NewGuid().ToString("N"));
         try
@@ -104,6 +104,7 @@ internal sealed class LiveRun : IAsyncDisposable
             return token.Clean(await Provider.CheckAsync(
                 new CheckRequest
                 {
+                    Size = size,
                     Instructions = instructions,
                     TextCame = text => textCame(token.Clean(text)),
                     Message = question,
@@ -134,7 +135,7 @@ internal sealed class LiveRun : IAsyncDisposable
         Lock counting = new();
         int answered = 0;
         CheckerRunResult run = await CheckerRun.RunAsync(
-            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, textCame, stop) => AskAsync(pin, token, instructions, question, textCame, stop), _time, _pause,
+            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, textCame, stop) => AskAsync(pin, token, source.Size, instructions, question, textCame, stop), _time, _pause,
             result =>
             {
                 answers.Add(result);

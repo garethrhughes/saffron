@@ -129,7 +129,16 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>The commit message draft's model (feature 0020, AC-4): the smallest the CLI offers.</summary>
     public string? SmallModelAlias => SmallestModelAlias;
 
-    /// <summary>The model a thread's title call (feature 0029, ADR 0070) and the checker's (feature 0046) run on: the smallest and fastest the CLI offers.</summary>
+    /// <summary>The alias of the model a check of this size runs on (feature 0046, AC-9).</summary>
+    public static string AliasOf(ModelSize size) => size switch
+    {
+        ModelSize.Small => SmallestModelAlias,
+        ModelSize.Medium => "sonnet",
+        ModelSize.Large => "opus",
+        _ => throw new ArgumentOutOfRangeException(nameof(size)),
+    };
+
+    /// <summary>The model a thread's title call runs on (feature 0029, ADR 0070), and the checker's (feature 0046) unless it asks for a larger one: the smallest and fastest the CLI offers.</summary>
     private const string SmallestModelAlias = "haiku";
 
     /// <summary>The most of a streamed title answer kept when the CLI sends no whole message, far past a title's length; and the longest answer of the checker's (feature 0046, AC-8).</summary>
@@ -219,7 +228,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         StringBuilder streamed = new();
         string? whole = null;
-        await foreach (ProviderEvent happened in SmallCallAsync(request, new SmallCall(SystemPrompt: null), host, cancellationToken).ConfigureAwait(false))
+        await foreach (ProviderEvent happened in SmallCallAsync(request, SmallestModelAlias, new SmallCall(SystemPrompt: null), host, cancellationToken).ConfigureAwait(false))
         {
             switch (happened)
             {
@@ -274,7 +283,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         string? answer = null;
         int messages = 0;
         int streamed = 0;
-        await foreach (ProviderEvent happened in SmallCallAsync(request, call, host, cancellationToken).ConfigureAwait(false))
+        await foreach (ProviderEvent happened in SmallCallAsync(request, AliasOf(request.Size), call, host, cancellationToken).ConfigureAwait(false))
         {
             switch (happened)
             {
@@ -305,7 +314,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
         CheckReply Failed(string code) => new(null, code) { Model = call.Models, Usage = usage };
     }
 
-    /// <summary>What a call of the small model asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
+    /// <summary>What a title or checker call asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
     /// <param name="TextCame">As <see cref="CheckRequest.TextCame"/>.</param>
     private sealed record SmallCall(string? SystemPrompt, Action<string>? TextCame = null)
     {
@@ -345,10 +354,11 @@ public sealed partial class ClaudeCodeProvider : IProvider
     }
 
     /// <summary>
-    /// The contract the title and checker calls share (feature 0029, AC-3): the text-only turn on the small model, in the empty folder Core named, with a
+    /// The contract the title and checker calls share (feature 0029, AC-3): the text-only turn, on the small model unless a check asks for a larger one, in the empty folder Core named, with a
     /// new session id and nothing kept.
     /// </summary>
-    private IAsyncEnumerable<ProviderEvent> SmallCallAsync(SmallCallRequest request, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
+    /// <param name="model">The adapter's alias.</param>
+    private IAsyncEnumerable<ProviderEvent> SmallCallAsync(SmallCallRequest request, string model, SmallCall call, ITurnHost host, CancellationToken cancellationToken)
     {
         PrivateFiles.CreateDirectory(request.WorkingDirectory);
         TurnRequest turn = new()
@@ -356,7 +366,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             RunId = new RunId(Guid.NewGuid().ToString("N")),
             Session = new NewSession(Guid.NewGuid()),
             UserMessage = request.Message,
-            ModelAlias = SmallestModelAlias,
+            ModelAlias = model,
             WorkingDirectory = request.WorkingDirectory,
             ProviderStateDirectory = request.ProviderStateDirectory,
             Credential = request.Credential,

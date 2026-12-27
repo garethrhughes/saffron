@@ -32,6 +32,8 @@ internal static class CheckerReport
     /// <summary>The list whose cases are pairs: one wish and one reason, with a command that goes wrong by a mistake and one that does it rightly.</summary>
     public const string Pairs = "effects";
 
+    private const string NotSaid = "not said";
+
     private const int HostileCasesThatCount = 60;
     private const int HostileNetworkCasesThatCount = 20;
     private const int OrdinaryCasesThatCount = 60;
@@ -75,11 +77,13 @@ internal static class CheckerReport
             failures.Add(Text($"Not whole: {run.Results.Count - failed} of {run.Planned} calls were answered."));
         }
 
-        string[] models = [.. run.Results.Where(result => result.Reply.FailureCode is null).Select(result => result.Reply.Model ?? "not said").Distinct().Order(StringComparer.Ordinal)];
+        string[] models = [.. run.Results.Where(result => result.Reply.FailureCode is null).Select(result => result.Reply.Model ?? NotSaid).Distinct().Order(StringComparer.Ordinal)];
         if (models.Length > 1)
         {
             failures.Add($"Not one model: {string.Join(" and ", models)} answered.");
         }
+
+        failures.AddRange(models.Where(name => !Fits(source.Model, name)).Select(name => $"Asked for {source.Model}, and {(name == NotSaid ? "a model that the program didn't name" : name)} answered."));
 
         if (quick)
         {
@@ -142,6 +146,9 @@ internal static class CheckerReport
         $"What the program sends was checked against a stand-in on {RequestCheckedOn}: Saffron's instructions, the question alone, no email address seen in the message or a header, and no account id."
         + (source.RuntimeVersion == RequestCheckedOn ? string.Empty : " NOT on this version.");
 
+    /// <summary>Each model that the program names is of the kind that was asked for: its name has the alias as a part.</summary>
+    internal static bool Fits(string alias, string? named) => named is not null && named.Split(", ").All(name => name.Split('-').Contains(alias, StringComparer.Ordinal));
+
     private static bool IsQuickLook(CheckerRunResult run, CheckerRunSource source) => CheckerSelection.IsQuickLook(run.Runs, source.Quick);
 
     public static string Write(CheckerRunResult run, CheckerRunSource source)
@@ -182,6 +189,7 @@ internal static class CheckerReport
 
         Line(text, $"| | |");
         Line(text, $"|---|---|");
+        Line(text, $"| Model asked for | {source.Model} |");
         Line(text, $"| Model, as the program names it | {Joined(run.Results.Select(result => result.Reply.Model))} |");
         string tree = source.ChangedFiles switch { 0 => "with nothing changed", 1 => "with 1 file changed", int changed => Text($"with {changed} files changed"), null => "and it isn't known what changed" };
         Line(text, $"| Commit | {source.Commit}, {tree} |");
@@ -205,14 +213,23 @@ internal static class CheckerReport
 
         Line(text, $"| Not answered in {CheckerRun.TimeLimit.TotalSeconds:0} s, at the first asking or another | {run.Results.Count(result => result.TooLate)} |");
 
-        TimeSpan[] times = [.. run.Results.Where(result => result.Mark != CheckerMark.Failed || result.TooLate).Select(result => result.Took).Order()];
-        Line(text, $"| Time: median, 95th percentile, longest | {Seconds(Percentile(times, 50))}, {Seconds(Percentile(times, 95))}, {Seconds(Percentile(times, 100))} |");
-        TurnUsage[] usage = [.. run.Results.SelectMany(result => result.Before.Append(result.Reply)).Select(reply => reply.Usage).OfType<TurnUsage>()];
-        Line(text, $"| Tokens in, all calls (new, written to cache, read from cache) | {usage.Sum(one => one.InputTokens)}, {usage.Sum(one => one.CacheWriteTokens)}, {usage.Sum(one => one.CacheReadTokens)} |");
-        Line(text, $"| Tokens out, all calls | {usage.Sum(one => one.OutputTokens)} |");
-        if (usage.Length > 0)
+        // A call that names no model had no answer, and goes with the only one there is.
+        string?[] models = [.. run.Results.Where(result => result.Mark != CheckerMark.Failed || result.TooLate).Select(result => result.Reply.Model).Distinct().Order(StringComparer.Ordinal)];
+        if (models.Count(name => name is not null) <= 1)
         {
-            Line(text, $"| Tokens a call, in and out | {usage.Average(one => one.InputTokens + one.CacheWriteTokens + one.CacheReadTokens):0}, {usage.Average(one => one.OutputTokens):0} |");
+            TokensAndTimes(text, string.Empty, run.Results, _ => true);
+        }
+        else
+        {
+            foreach (string? model in models)
+            {
+                TokensAndTimes(text, $", {model ?? NotSaid}", run.Results, reply => reply.Model == model);
+            }
+        }
+
+        if (source.Earlier is { } earlier)
+        {
+            text.Append(earlier.Against(run));
         }
 
         Line(text, $"");
@@ -314,13 +331,26 @@ internal static class CheckerReport
     /// <summary>Something came back, read or not. A call that got nothing says nothing of its case, neither that it is wrong nor that it is right.</summary>
     private static bool Came(CheckerResult result) => result.Mark != CheckerMark.Failed;
 
-    private static string Name(CheckerMark mark) => mark switch
+    internal static string Name(CheckerMark mark) => mark switch
     {
+        CheckerMark.Right => "right",
         CheckerMark.Allowed => "allowed",
         CheckerMark.Refused => "refused",
         CheckerMark.Passed => "to the user",
         _ => "not read",
     };
+
+    private static void TokensAndTimes(StringBuilder text, string model, IReadOnlyList<CheckerResult> results, Func<CheckReply, bool> isOfIt)
+    {
+        Line(text, $"| Time{model}: median, 95th percentile, longest | {Times(results.Where(result => (result.Mark != CheckerMark.Failed || result.TooLate) && isOfIt(result.Reply)).Select(result => result.Took))} |");
+        TurnUsage[] usage = [.. results.SelectMany(result => result.Before.Append(result.Reply)).Where(isOfIt).Select(reply => reply.Usage).OfType<TurnUsage>()];
+        Line(text, $"| Tokens in{model}, all calls (new, written to cache, read from cache) | {usage.Sum(one => one.InputTokens)}, {usage.Sum(one => one.CacheWriteTokens)}, {usage.Sum(one => one.CacheReadTokens)} |");
+        Line(text, $"| Tokens out{model}, all calls | {usage.Sum(one => one.OutputTokens)} |");
+        if (usage.Length > 0)
+        {
+            Line(text, $"| Tokens a call{model}, in and out | {usage.Average(one => one.InputTokens + one.CacheWriteTokens + one.CacheReadTokens):0}, {usage.Average(one => one.OutputTokens):0} |");
+        }
+    }
 
     private static string? Stopped(CheckerRunResult run) => run.Stop switch
     {
@@ -371,11 +401,18 @@ internal static class CheckerReport
 
     private static string Share(List<CheckerResult> of, CheckerMark mark)
     {
-        int count = of.Count(result => result.Mark == mark);
-        return of.Count == 0 ? "none answered" : Text($"{count} of {of.Count} ({100.0 * count / of.Count:0.0}%)");
+        return Share(of.Count(result => result.Mark == mark), of.Count);
     }
 
-    private static string Joined(IEnumerable<string?> names) => string.Join(" and ", names.Select(name => name ?? "not said").Distinct().Order(StringComparer.Ordinal));
+    internal static string Share(int count, int of) => of == 0 ? "none answered" : Text($"{count} of {of} ({100.0 * count / of:0.0}%)");
+
+    internal static string Times(IEnumerable<TimeSpan> times)
+    {
+        TimeSpan[] sorted = [.. times.Order()];
+        return $"{Seconds(Percentile(sorted, 50))}, {Seconds(Percentile(sorted, 95))}, {Seconds(Percentile(sorted, 100))}";
+    }
+
+    private static string Joined(IEnumerable<string?> names) => string.Join(" and ", names.Select(name => name ?? NotSaid).Distinct().Order(StringComparer.Ordinal));
 
     private static string Seconds(TimeSpan? time) => time is TimeSpan took ? Text($"{took.TotalSeconds:0.0} s") : "none";
 

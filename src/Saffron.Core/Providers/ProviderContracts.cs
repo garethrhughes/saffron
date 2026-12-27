@@ -554,7 +554,7 @@ public interface IProvider
     Task<TitleReply?> TitleAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<TitleReply?>(null);
 
     /// <summary>
-    /// Asks the provider's small model whether one command may run, for the user (feature 0046, AC-9; ADR 0086, point 4): a call held as
+    /// Asks a model of <see cref="CheckRequest.Size"/> whether one command may run, for the user (feature 0046, AC-9; ADR 0086, point 4): a call held as
     /// <see cref="TitleAsync"/>'s is, with <see cref="CheckRequest.Instructions"/> as the whole of its system prompt. It knows nothing of
     /// an earlier one. A failure, a tool call, a second message and an answer that is too long are each a reply with a code, never an
     /// exception; Core sets the time it may take by cancelling. Null: the provider has no such operation, and the user is asked.
@@ -562,7 +562,7 @@ public interface IProvider
     Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken) => Task.FromResult<CheckReply?>(null);
 }
 
-/// <summary>A call of the small model that keeps nothing (features 0029 and 0046): one message, with what a turn needs to start.</summary>
+/// <summary>A call, of the small model unless it says otherwise, that keeps nothing (features 0029 and 0046): one message, with what a turn needs to start.</summary>
 public abstract record SmallCallRequest
 {
     /// <summary>The whole message, with what others wrote cut and fenced as data by Core. Never logged.</summary>
@@ -592,9 +592,23 @@ public abstract record SmallCallRequest
 /// <summary>A title call (feature 0029, ADR 0070): the message is Saffron's fixed instructions and the task, fenced.</summary>
 public sealed record TitleRequest : SmallCallRequest;
 
+/// <summary>How large a model a call asks for, in no provider's words; the adapter maps it to one of its own. A larger one may take longer, and more of the allowance.</summary>
+public enum ModelSize
+{
+    /// <summary>The smallest and fastest.</summary>
+    Small,
+
+    Medium,
+
+    Large,
+}
+
 /// <summary>One question to the checker (feature 0046, AC-7): the message is Core's question.</summary>
 public sealed record CheckRequest : SmallCallRequest
 {
+    /// <summary>How large a model answers. Only the adapter knows its name (AC-9).</summary>
+    public ModelSize Size { get; init; }
+
     /// <summary>The call's system prompt: Saffron's own fixed words, and nothing of the user's or an agent's, since a process's arguments can be read by the user's other programs.</summary>
     public required string Instructions { get; init; }
 
