@@ -534,10 +534,10 @@ public sealed class PermissionTests : IAsyncDisposable
         ThreadId thread = await _fixture.StartThreadAsync("List");
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Approval is not null);
-        await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, "not now\nlater", Token);
+        await _fixture.Engine.Threads.AnswerAsync(thread, view.Approval!.RequestSeq, ApprovalAnswer.Deny, "not \u202Enow\nlater", Token);
         await view.WaitForStateAsync(ThreadState.Done);
 
-        view.ToolCalls.ShouldHaveSingleItem().Tail.ShouldBe("Denied: not now");
+        view.ToolCalls.ShouldHaveSingleItem().Tail.ShouldBe("Denied: not \\u{202E}now");
     }
 
     [Fact]

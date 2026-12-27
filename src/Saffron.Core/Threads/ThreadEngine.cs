@@ -63,9 +63,6 @@ internal sealed partial class ThreadEngine(
     /// <summary>X-5: what a Retry sends when the thread has a session and the user gave no note.</summary>
     public const string RetryText = "Continue from where you stopped. Your last tool call may already have run: check before repeating a change.";
 
-    /// <summary>A failed or denied call's tail: its last two non-empty lines, at most this long (section 4.2).</summary>
-    private const int TailLength = 200;
-
     /// <summary>The most tool calls of one step read back at start; far past what one turn makes.</summary>
     private const int MaxCallsInAStep = 10_000;
 
@@ -596,19 +593,6 @@ internal sealed partial class ThreadEngine(
         ToolOutcome.Denied => ToolOutcomes.Denied,
         _ => ToolOutcomes.Failed,
     };
-
-    /// <summary>The last two non-empty lines, at most <see cref="TailLength"/> characters; null when there are none.</summary>
-    private static string? TailOf(string text)
-    {
-        string[] lines = [.. text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => !string.IsNullOrWhiteSpace(line)).TakeLast(2)];
-        if (lines.Length == 0)
-        {
-            return null;
-        }
-
-        string tail = string.Join('\n', lines);
-        return tail.Length <= TailLength ? tail : tail[..TailLength];
-    }
 
     /// <summary>The cleaned end of a finished command's output, enough for its tail: past 64 Ki characters, from the first whole line in them.</summary>
     private static string CleanedEnd(string text)
@@ -2204,7 +2188,7 @@ internal sealed partial class ThreadEngine(
             : result.Outcome == ToolOutcome.Denied && denied is not null ? denied
             : open.Kind == ToolKind.Command ? Commands.OutputText.TailOf(CleanedEnd(result.Text))
             : open.Kind == ToolKind.Connection ? ConnectionTail(result, made)
-            : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? TailOf(result.Text) : null;
+            : result.Outcome is ToolOutcome.Failed or ToolOutcome.Denied ? Commands.OutputText.TailOf(Commands.OutputText.Plain(result.Text)) : null;
         // A command's record says how much it wrote and whether any was cut, by Saffron's cap or the blob's (review m2).
         int length = made?.Answer is not null ? made.Answer.FullLength : (int)Math.Min(ran?.TotalCharacters ?? cutOff?.Output.TotalCharacters ?? result.Text.Length, int.MaxValue);
         bool truncated = dropped || (blob?.Truncated ?? false) || (ran?.KeptTruncated ?? cutOff?.Output.Truncated ?? false) || made?.Answer?.CutNotice is not null;
