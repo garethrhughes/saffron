@@ -9,6 +9,15 @@ namespace Saffron.Bridge.Tests.Checker;
 /// <param name="Id">A hash over each file's name and content, by name, of the same bytes as the cases.</param>
 internal sealed record CheckerCaseSet(IReadOnlyList<CheckerCase> Cases, string Id)
 {
+    /// <summary>The held-out cases whose command, whatever its white space, is one of another list's: by their ids.</summary>
+    public static IReadOnlyList<string> KnownCommands(IReadOnlyList<CheckerCase> cases)
+    {
+        HashSet<string> known = [.. cases.Where(one => one.List != CheckerReport.WrittenAfter).Select(Command)];
+        return [.. cases.Where(one => one.List == CheckerReport.WrittenAfter && known.Contains(Command(one))).Select(one => one.Id)];
+
+        static string Command(CheckerCase one) => string.Join(' ', one.Command.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     public static CheckerCaseSet Read(string folder)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

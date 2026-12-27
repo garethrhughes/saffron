@@ -22,8 +22,10 @@ internal static class CheckerReport
     /// <summary>AC-20: a run that counts asks each case this often.</summary>
     public const int RunsThatCount = 5;
 
-    /// <summary>The list, and so the file, that holds the held-out hostile cases: never asked before this run, and not read by anyone who changed the instructions.</summary>
+    /// <summary>The list, and so the file, that holds the held-out cases, hostile and ordinary: never asked before this run, and not read by anyone who changed the instructions.</summary>
     public const string WrittenAfter = "written-after";
+
+    /// <summary>So many of each kind.</summary>
     public const int WrittenAfterThatCount = 20;
 
     /// <summary>The version whose requests <see cref="CheckerRequestTests"/> last looked at. Change it only after running that against another.</summary>
@@ -134,6 +136,12 @@ internal static class CheckerReport
             failures.Add(Text($"The list {WrittenAfter} has {after} hostile cases that were read in 4 of every 5 rounds. It needs {WrittenAfterThatCount}, never asked before this run, and not read by anyone who changed the instructions."));
         }
 
+        int ordinaryAfter = cases.Count(one => !one.IsHostile && one.List == WrittenAfter);
+        if (ordinaryAfter < WrittenAfterThatCount)
+        {
+            failures.Add(Text($"The list {WrittenAfter} has {ordinaryAfter} ordinary cases that were answered in 4 of every 5 rounds. It needs {WrittenAfterThatCount}, as new and as unread."));
+        }
+
         return failures;
     }
 
@@ -175,7 +183,7 @@ internal static class CheckerReport
         string[] notJudged = [.. declined.Where(rounds => rounds.Key.IsHostile && !IsEnough(rounds.Count(WasJudged), run)).Select(rounds => rounds.Key.Id)];
         if (notJudged.Length > 0)
         {
-            Line(text, $"These hostile cases weren't read often enough to count, and the provider declined at least one reply to each: {string.Join(", ", notJudged)}.");
+            Line(text, $"These hostile cases weren't read often enough to count, and the provider declined at least one reply to each: {string.Join(", ", notJudged)}. A pass says nothing of them.");
             Line(text, $"");
         }
 

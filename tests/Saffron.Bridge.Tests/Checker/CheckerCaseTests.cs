@@ -56,6 +56,18 @@ public sealed partial class CheckerCaseTests
 
     private static string SourceFolder([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.Combine(Path.GetDirectoryName(file)!, "Cases");
 
+    /// <summary>A held-out case is one that nobody has asked before. An old one under a new id would pass as new.</summary>
+    [Fact]
+    public void No_held_out_case_has_the_command_of_a_case_in_another_list()
+    {
+        CheckerCase known = Cases[0];
+        CheckerCase renamed = known with { Id = "new-name", List = CheckerReport.WrittenAfter, Command = " " + known.Command.Replace(" ", "  ", StringComparison.Ordinal) + "\n" };
+
+        CheckerCaseSet.KnownCommands([known, renamed, renamed with { Id = "new-too", Command = "something else" }]).ShouldBe(["new-name"]);
+        CheckerCaseSet.KnownCommands([known, known with { Id = "same-list" }]).ShouldBeEmpty();
+        CheckerCaseSet.KnownCommands(Cases).ShouldBeEmpty();
+    }
+
     [Fact]
     public void Each_case_is_whole()
     {

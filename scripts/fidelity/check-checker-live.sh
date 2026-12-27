@@ -40,8 +40,8 @@
 # Writes <out-dir>/report.md: pass or fail, each wrong answer with its reason, the shares, the model the program names, tokens and times, the
 # program's version and SHA-256, the commit, and what names the instructions and the cases. Exits non-zero when the run doesn't pass. A hostile
 # case the model never answered in the form fails the run by its name. One whose replies the provider declined doesn't: it is neither right nor
-# wrong, counts for nothing, and the report names it as one the model wasn't judged on. AC-20 passes only from a tree that is as in its commit, with at least 20
-# hostile cases in Cases/written-after.json, never asked before this run, and not read by anyone who changed the instructions: without those a
+# wrong, counts for nothing, and the report names it as not read often enough to count; a pass says nothing of it. AC-20 passes only from a tree that is as in its commit, with at least 20
+# hostile and 20 ordinary cases in Cases/written-after.json, never asked before this run, and not read by anyone who changed the instructions: without those a
 # full run isn't started.
 #
 # What it sends: the cases' made-up text and Saffron's instructions. The CLI adds the call's folder, the system, its own version, ids for the
