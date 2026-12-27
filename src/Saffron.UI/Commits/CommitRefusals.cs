@@ -26,8 +26,8 @@ public static class CommitRefusals
         {
             CommitRefusal.ProgramInTree => ProgramInTree("Nothing was committed", refused.Setting, refused.Cause),
             CommitRefusal.ProgramLeftOut => ProgramNotFound("Nothing was committed", refused.GitReason),
-            CommitRefusal.ConfigurationInTree => SettingsInTree("Nothing was committed", "commit"),
-            CommitRefusal.HooksChanged => HooksChanged("Nothing was committed", refused.OffersWithoutHooks, CommitLeavesOut, "commit"),
+            CommitRefusal.ConfigurationInTree => SettingsInTree("Nothing was committed", CommitThere),
+            CommitRefusal.HooksChanged => HooksChanged("Nothing was committed", refused.OffersWithoutHooks, CommitLeavesOut, CommitThere),
             _ => new(CommitSentences.ShortRefusal(refused)),
         };
     }
@@ -40,9 +40,9 @@ public static class CommitRefusals
             PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ProgramInTree => ProgramInTree("Nothing was pushed", refused.Setting, refused.Cause),
             PushRefusal.ProgramInTree => ProgramInTree("Nothing was pushed", refused.Setting, refused.Cause),
             PushRefusal.ProgramLeftOut => ProgramNotFound("Nothing was pushed", gitReason: null),
-            PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ConfigurationInTree => SettingsInTree("Nothing was pushed", "push"),
-            PushRefusal.ConfigurationInTree => SettingsInTree("Nothing was pushed", "push"),
-            PushRefusal.HooksChanged => HooksChanged("Nothing was pushed", refused.OffersWithoutHooks, PushLeavesOut, "push"),
+            PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ConfigurationInTree => SettingsInTree("Nothing was pushed", PushThere),
+            PushRefusal.ConfigurationInTree => SettingsInTree("Nothing was pushed", PushThere),
+            PushRefusal.HooksChanged => HooksChanged("Nothing was pushed", refused.OffersWithoutHooks, PushLeavesOut, PushThere),
             PushRefusal.LfsAddressChanged when refused.LfsHost is string host => new(
                 "Nothing was pushed: where large files go changed since this thread started.",
                 [new("They would go to "), Mono(CommitSentences.Visible(host)), new(". If that is right, push from a terminal. If not, undo the change to "), Mono(".lfsconfig"), new(".")],
@@ -88,9 +88,9 @@ public static class CommitRefusals
     internal const string ProgramLeftOutWhy =
         "Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name.";
 
-    private static RefusalText SettingsInTree(string nothing, string act) => new(
+    private static RefusalText SettingsInTree(string nothing, string there) => new(
         $"{nothing}: an agent could change your git settings.",
-        $"Move the settings file, or the file it includes, out of this project, or {act} from a terminal. If it is outside already, or this project is your home folder, open Why.",
+        $"Move the settings file, or the file it includes, out of this project, or {there}. If it is outside already, or this project is your home folder, open Why.",
         SettingsWhy);
 
     /// <summary>Which git settings file it is and what to do about each case, behind Why.</summary>
@@ -98,13 +98,17 @@ public static class CommitRefusals
         "The file is in this project's folder, or is named in a way Saffron can't follow, such as ~name/. If it is outside, write its path in full. If the project is your home folder, open a folder inside it that has its own repository. If ~/.gitconfig is a link into the project, make it a real file outside.";
 
     // All of it in view (infosec): what the button leaves out is said before it is pressed, and that a terminal runs the changed hooks.
-    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string leavesOut, string act) => new(
+    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string leavesOut, string there) => new(
         $"{nothing}: the repository's hooks changed since this thread started.",
-        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : "Look")} at what changed, then start a new thread or {act} from a terminal, where they run.");
+        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : "Look")} at what changed, then start a new thread or {there}, where they run.");
 
     private const string CommitLeavesOut = CommitWithoutHooks + " leaves out every hook, your own checks too, and doesn't push.";
 
     private const string PushLeavesOut = PushWithoutHooks + " leaves out every hook, your own checks too, and opens no pull request. " + CommitSentences.LfsPointersOnly;
+
+    private const string CommitThere = "commit from a terminal";
+
+    private const string PushThere = "push from a terminal";
 
     private static DialogRun Mono(string text) => new(text, DialogRunStyle.Mono);
 }
