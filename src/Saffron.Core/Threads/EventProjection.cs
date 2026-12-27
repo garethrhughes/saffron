@@ -96,7 +96,7 @@ public static class EventProjection
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
 
                         // Feature 0044: who ran it is its step's to say, and an input in a blob is read by the engine.
-                        Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null) : null,
+                        Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null, call.InputTruncated) : null,
                     };
                 case EventKinds.StepFinished:
                     return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
