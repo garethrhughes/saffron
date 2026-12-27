@@ -25,6 +25,7 @@ public sealed partial class Popover : ContentView
 
     public static readonly Thickness TrailMargin = new(Metrics.Popover.RowGapInside, 0, 0, 0);
 
+    public static readonly Thickness QuietWarnMargin = new(0, Metrics.Popover.WarnIconTop, Metrics.Popover.QuietDetailGap, 0);
     public static readonly Thickness WarnMargin = new(0, Metrics.Popover.WarnIconTop, Metrics.Popover.DetailGap, 0);
 
     public static readonly Point ShadowOffset = new(0, Metrics.Popover.ShadowOffsetY);

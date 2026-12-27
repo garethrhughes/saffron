@@ -611,10 +611,10 @@ public sealed record RoundsCard(long RequestSeq, int Rounds, string? Agent)
     public LoopEndReason Reason { get; init; }
 
     /// <summary>
-    /// What the blocked agent said (<see cref="LoopEndReason.Blocked"/>), cleaned of hidden characters and at most 2,000
+    /// What the blocked agent said (<see cref="LoopEndReason.Blocked"/>), its hidden characters as codes, its long gaps folded and at most 2,000
     /// characters; shown as data, never as Saffron's words. Null for any other reason.
     /// </summary>
-    public string? Blocked { get; init; }
+    public MarkedText? Blocked { get; init; }
 
     /// <summary>
     /// The blocked step is outside any loop (feature 0028, AC-5): One more round runs that step again, and Accept as it is goes

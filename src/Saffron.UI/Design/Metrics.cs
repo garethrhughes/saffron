@@ -879,6 +879,10 @@ public static class Metrics
         public const double WarnIconStroke = 2.2;
         public const double WarnIconTop = 2;
 
+        /// <summary>The triangle of a row that can't be chosen (LoopsAndStages, DQ-208): 12, and 6 to the reason.</summary>
+        public const double QuietWarnIconSize = 12;
+        public const double QuietDetailGap = 6;
+
         /// <summary>A row that can't be chosen: its words at 55% (WorkflowRows, DQ-124).</summary>
         public const double DimmedOpacity = 0.55;
 
@@ -1235,6 +1239,13 @@ public static class Metrics
     /// </summary>
     public static class QuestionCard
     {
+        /// <summary>
+        /// What a blocked agent said (LoopsAndStages, DQ-236): its label 5 over the box, a <see cref="ReadBox"/> with no border and no heading of its own. At most eight and
+        /// a half lines are shown at once: it stands over Saffron's sentence and the buttons, and must not push them out of a 960 by 640 window (DQ-479).
+        /// </summary>
+        public const double SaidGap = 5;
+        public const double SaidMostHeight = 188;
+
         /// <summary>
         /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
         /// and no border, so the button is the same size.
@@ -2317,10 +2328,14 @@ public static class Metrics
         public const double GivenRadius = 8;
 
         /// <summary>
-        /// The Done row's headline, a line under its name (review of 3206997, Major 2): this far below the name. Provisional,
-        /// with the designer; RunView draws no such line.
+        /// The Done row's headline, a line under its name (review of 3206997, Major 2; DQ-207, as built): this far below the name.
         /// </summary>
         public const double RowNoteGap = 2;
+
+        /// <summary>A headline against the change (LoopsAndStages, DQ-207): the warn triangle at 12, stroke 2.2, 3 lower than the line, and 6 to its words.</summary>
+        public const double NoteIcon = 12;
+        public const double NoteIconStroke = 2.2;
+        public static readonly Thickness NoteIconMargin = new(0, 3, 6, 0);
 
         /// <summary>What happened next's condition and result: Geist Mono 12 (DQ-192).</summary>
         public const double MonoSize = 12;

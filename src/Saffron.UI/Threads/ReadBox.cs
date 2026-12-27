@@ -36,6 +36,17 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
     private double _asked = -1;
     private readonly int? _part;
 
+    private readonly double _mostHeight = Metrics.ReadBox.MostHeight;
+
+    /// <summary>The text alone, at most <paramref name="mostHeight"/> high: no border, heading or Copy, as something over it says whose it is (a blocked agent's words, DQ-236).</summary>
+    public ReadBox(string designId, double mostHeight)
+        : this(designId)
+    {
+        _mostHeight = mostHeight;
+        StrokeThickness = 0;
+        ((VerticalStackLayout)Content!).Children.Take(2).Cast<View>().ToList().ForEach(over => over.IsVisible = false);
+    }
+
     /// <param name="part">Its place among the parts of a call's text, when it is part of the thread's selection; null on a card, where it selects by itself.</param>
     public ReadBox(string designId, int? part = null)
     {
@@ -111,7 +122,7 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
     public double Offset => _scroller.ScrollY;
 
     /// <summary>There is more than the box shows at once.</summary>
-    public bool IsScrolling => ContentHeight > Metrics.ReadBox.MostHeight;
+    public bool IsScrolling => ContentHeight > _mostHeight;
 
     /// <summary>What the user reads and Copy gives: the same string.</summary>
     public string Text => _shown.Text;
@@ -235,12 +246,12 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
 
             if (widthConstraint == _measuredAt)
             {
-                return new Size(widthConstraint, Math.Min(box.ContentHeight, Metrics.ReadBox.MostHeight));
+                return new Size(widthConstraint, Math.Min(box.ContentHeight, box._mostHeight));
             }
 
             box._content.Padding = Metrics.ReadBox.TextPadding;
             double height = ((IView)box._content).Measure(widthConstraint, double.PositiveInfinity).Height;
-            if (height > Metrics.ReadBox.MostHeight)
+            if (height > box._mostHeight)
             {
                 box._content.Padding = Metrics.ReadBox.TextPaddingBesideBar;
                 height = Math.Max(height, ((IView)box._content).Measure(widthConstraint, double.PositiveInfinity).Height);
@@ -249,7 +260,7 @@ internal sealed class ReadBox : Border, IHoldsStops, ISelectionBox
             box.ContentHeight = height;
             _measuredAt = widthConstraint;
             _ = base.MeasureOverride(widthConstraint, heightConstraint);
-            return new Size(widthConstraint, Math.Min(height, Metrics.ReadBox.MostHeight));
+            return new Size(widthConstraint, Math.Min(height, box._mostHeight));
         }
     }
 }

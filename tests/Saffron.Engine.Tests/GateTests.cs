@@ -433,7 +433,7 @@ public sealed class GateTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("This workflow asks for your sign-off before any step has run.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("It begins with a sign-off. Put an agent step first.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
     }
 

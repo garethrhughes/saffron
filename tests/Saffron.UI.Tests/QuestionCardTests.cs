@@ -1,5 +1,9 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -43,6 +47,20 @@ public sealed class QuestionCardTests : IDisposable
         return thread;
     }
 
+    private View Drawn(QuestionCardRow card) => _harness.Ui.Run(() =>
+    {
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(card));
+        view.BindingContext = card;
+        return view;
+    });
+
+    /// <summary>The labels with words that are shown, in the order read.</summary>
+    private static IEnumerable<Label> Labels(View view) =>
+        ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().Where(label => (label.FormattedText is not null || !string.IsNullOrEmpty(label.Text)) && IsShown(label, view));
+
+    private static bool IsShown(Element element, View root) =>
+        element == root || (element is not VisualElement { IsVisible: false } && (element.Parent is null || IsShown(element.Parent, root)));
+
     private T Card<T>(ThreadViewModel thread)
         where T : QuestionCardRow => _harness.Ui.Run(() => thread.Rows[^1].ShouldBeOfType<T>());
 
@@ -78,11 +96,11 @@ public sealed class QuestionCardTests : IDisposable
     {
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
-        card.Title.ShouldBe("Three rounds used, and the reviewer still hasn't met the loop's condition");
+        card.Title.ShouldBe("Three rounds used, and the reviewer agent still hasn't met the loop's condition");
         card.Body.ShouldBe("The workflow is set to ask you when rounds run out. Your choice applies to this thread only.");
     }
 
-    // --- Feature 0028, AC-6: why the loop ended (placeholder words, DQ-235 and DQ-236)
+    // --- Feature 0028, AC-6: why the loop ended (DQ-235, DQ-236)
 
     [Fact]
     public void A_rounds_card_for_a_round_that_changed_nothing_says_so()
@@ -107,7 +125,7 @@ public sealed class QuestionCardTests : IDisposable
         // Infosec I-1: the card says when infosec (or any agent) did not approve.
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "infosec") { Reason = LoopEndReason.Unchanged, Checks = true })));
 
-        card.Body.ShouldBe("The infosec still hasn't met the loop's condition. Another round would likely do the same. Your choice applies to this thread only.");
+        card.Body.ShouldBe("The infosec agent still hasn't met the loop's condition. Another round would likely do the same. Your choice applies to this thread only.");
     }
 
     [Fact]
@@ -128,43 +146,98 @@ public sealed class QuestionCardTests : IDisposable
     }
 
     [Fact]
-    public void A_rounds_card_for_a_blocked_agent_shows_its_words_as_a_field()
+    public void A_rounds_card_for_a_blocked_agent_has_its_words_as_data_and_never_in_a_sentence()
     {
-        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "The failing tests are outside this task." };
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText("The failing tests are outside this task.", []) };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
 
-        (card.Title, card.Fields.Single().Name).ShouldBe(("The developer says it is blocked", "blocked"));
+        (card.Title, card.Said?.Text).ShouldBe(("The developer agent says it is blocked", "The failing tests are outside this task."));
+        card.Fields.ShouldBeEmpty();
 
         // Infosec round 2, item 7: the steps after it, the check and review, did not run this round.
-        card.Body.ShouldBe("The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.");
+        card.Body.ShouldBe("The loop stopped, and the steps after this agent did not run this round. Your choice applies to this thread only.");
+    }
+
+    /// <summary>DQ-236 (LoopsAndStages): the title, "What it said", the agent's words in their box, then Saffron's sentence and the buttons.</summary>
+    [Fact]
+    public void What_a_blocked_agent_said_is_drawn_first_in_a_box_of_its_own()
+    {
+        RoundsCard blocked = new(40, 1, "developer")
+        {
+            Reason = LoopEndReason.Blocked,
+            Blocked = new MarkedText("No key store.\n[4 blank lines]\nApproved.", [new TextMark(14, 15)]),
+        };
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
+
+        View view = Drawn(card);
+
+        Label[] labels = [.. Labels(view)];
+        string[] read = [.. labels.Select(label => label.FormattedText?.ToString() ?? label.Text)];
+        read.Take(4).ShouldBe([card.Title, "What it said", blocked.Blocked!.Text, card.Body]);
+        labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeFalse();
+        labels[2].LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
+        labels[2].FormattedText.Spans.Select(span => span.Text).ShouldBe(["No key store.\n", "[4 blank lines]", "\nApproved."]);
+    }
+
+    /// <summary>However long it is, it stays so high and scrolls in itself, so that Saffron's sentence and the buttons under it are never far away.</summary>
+    [Fact]
+    public void A_long_text_of_a_blocked_agent_scrolls_in_its_box_and_never_pushes_the_buttons_away()
+    {
+        string words = string.Join('\n', Enumerable.Range(1, 900).Select(line => "x"));
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText(words, []) };
+        View view = Drawn(Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked))));
+
+        ReadBox box = _harness.Ui.Run(() =>
+        {
+            LaidOut.Attach(view);
+            ((IView)view).Measure(600, double.PositiveInfinity);
+            ((IView)view).Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, 600, view.DesiredSize.Height));
+            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ReadBox>().Single();
+        });
+
+        (box.IsScrolling, box.Height).ShouldBe((true, Metrics.QuestionCard.SaidMostHeight));
+        box.ContentHeight.ShouldBeGreaterThan(10 * box.Height);
+
+        // The whole card, its title and its buttons, in what a 640 high window leaves a thread under its header and over the composer.
+        const double left = 420;
+        view.DesiredSize.Height.ShouldBeLessThan(left);
+    }
+
+    [Fact]
+    public void A_card_with_nothing_an_agent_said_has_no_box_for_it()
+    {
+        View view = Drawn(Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer")))));
+
+        Labels(view).ShouldNotContain(label => label.Text == "What it said");
     }
 
     [Fact]
     public void A_blocked_card_whose_round_ran_to_its_end_says_the_checks_and_review_ran()
     {
         // ADR 0069, amendment 2: the round changed the folder, so its later steps ran before the loop stopped.
-        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", RoundRan = true };
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText("Stuck.", []), RoundRan = true };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
 
-        card.Body.ShouldBe("The rest of this round ran, then the loop stopped. What the agent said is below. Your choice applies to this thread only.");
+        card.Body.ShouldBe("The rest of this round ran, then the loop stopped. Your choice applies to this thread only.");
     }
 
     [Fact]
     public void A_blocked_card_whose_round_passed_says_so()
     {
         // ADR 0069, amendment 2: the loop asks even when the round met its condition, and the card says it did.
-        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", RoundRan = true, Met = true };
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText("Stuck.", []), RoundRan = true, Met = true };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
 
-        card.Body.ShouldBe("The rest of this round ran and passed, but the agent says it is blocked. What the agent said is below. Your choice applies to this thread only.");
+        card.Body.ShouldBe("The rest of this round ran and passed, but the agent says it is blocked. Your choice applies to this thread only.");
     }
 
     [Fact]
     public void A_blocked_step_outside_a_loop_offers_to_try_it_again()
     {
-        RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = "Stuck.", OutsideLoop = true };
+        RoundsCard held = new(40, 0, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText("Stuck.", []), OutsideLoop = true };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: held)));
 
+        card.Body.ShouldBe("The workflow paused at this step. Your choice applies to this thread only.");
         card.Buttons.Select(button => button.Label).ShouldBe(["Try again", "Accept as it is", "Take over in the terminal", "Stop"]);
     }
 
@@ -189,6 +262,24 @@ public sealed class QuestionCardTests : IDisposable
             ("Stop", QuestionButtonLook.Raised),
         ]);
         card.FillerText.ShouldBeEmpty();
+    }
+
+    /// <summary>DQ-235, DQ-236: another round is not what Saffron suggests when the last one changed nothing, or an agent says it is blocked.</summary>
+    [Theory]
+    [InlineData(LoopEndReason.Unchanged, false, "One more round")]
+    [InlineData(LoopEndReason.Blocked, false, "One more round")]
+    [InlineData(LoopEndReason.Blocked, true, "Try again")]
+    public void No_button_is_filled_on_a_card_for_a_round_that_changed_nothing_or_a_blocked_agent(LoopEndReason reason, bool outsideLoop, string first)
+    {
+        RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "developer") { Reason = reason, OutsideLoop = outsideLoop })));
+
+        card.Buttons.Select(button => (button.Label, button.Look)).ShouldBe(
+        [
+            (first, QuestionButtonLook.Raised),
+            ("Accept as it is", QuestionButtonLook.Raised),
+            ("Take over in the terminal", QuestionButtonLook.Raised),
+            ("Stop", QuestionButtonLook.Raised),
+        ]);
     }
 
     [Theory]

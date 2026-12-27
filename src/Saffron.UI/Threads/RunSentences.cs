@@ -137,43 +137,46 @@ public static class RunSentences
 
     /// <summary>
     /// Feature 0028: the rounds card when a round changed nothing; "the same checks failed" only for a loop that runs a check
-    /// (round 2). PLACEHOLDER (DQ-235).
+    /// (round 2).
     /// </summary>
     public static string UnchangedTitle(int round, bool checks) =>
         checks
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Round {round} changed nothing: the same checks failed.")
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Round {round} changed nothing.");
 
-    /// <summary>Feature 0028: under <see cref="UnchangedTitle"/>. PLACEHOLDER (DQ-235).</summary>
+    /// <summary>Feature 0028: under <see cref="UnchangedTitle"/>.</summary>
     public const string UnchangedBody = "Another round would likely do the same. Your choice applies to this thread only.";
 
     /// <summary>
     /// Feature 0028, round 2 (infosec I-1): under <see cref="UnchangedTitle"/>, the part of the loop's condition not met first:
-    /// the agent that has not met it, or the sign-off not given. PLACEHOLDER (DQ-235).
+    /// the agent that has not met it, or the sign-off not given.
     /// </summary>
     public static string UnchangedBodyFor(string? agent, string? gate) => (agent, gate) switch
     {
         (_, not null) => "Your sign-off hasn't been given. " + UnchangedBody,
-        (not null, _) => $"The {agent} still hasn't met the loop's condition. " + UnchangedBody,
+        (not null, _) => $"The {agent} agent still hasn't met the loop's condition. " + UnchangedBody,
         _ => UnchangedBody,
     };
 
-    /// <summary>Feature 0028: the rounds card when an agent said it is blocked. PLACEHOLDER (DQ-236).</summary>
-    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} says it is blocked";
+    /// <summary>Feature 0028: the rounds card when an agent said it is blocked.</summary>
+    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} agent says it is blocked";
 
-    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop. PLACEHOLDER (DQ-236).</summary>
-    public const string BlockedBody = "The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.";
+    /// <summary>DQ-236: over the box with a blocked agent's own words, which come before Saffron's sentence.</summary>
+    public const string WhatItSaid = "What it said";
 
-    /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when the round changed the folder and ran to its end. PLACEHOLDER (DQ-236).</summary>
-    public const string BlockedRoundRanBody = "The rest of this round ran, then the loop stopped. What the agent said is below. Your choice applies to this thread only.";
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop.</summary>
+    public const string BlockedBody = "The loop stopped, and the steps after this agent did not run this round. Your choice applies to this thread only.";
 
-    /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when that round also met the loop's condition. PLACEHOLDER (DQ-236).</summary>
-    public const string BlockedRoundMetBody = "The rest of this round ran and passed, but the agent says it is blocked. What the agent said is below. Your choice applies to this thread only.";
+    /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when the round changed the folder and ran to its end.</summary>
+    public const string BlockedRoundRanBody = "The rest of this round ran, then the loop stopped. Your choice applies to this thread only.";
 
-    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop. PLACEHOLDER (DQ-236).</summary>
-    public const string BlockedOutsideLoopBody = "The workflow paused at this step. What the agent said is below. Your choice applies to this thread only.";
+    /// <summary>ADR 0069, amendment 2: under <see cref="BlockedTitle"/> when that round also met the loop's condition.</summary>
+    public const string BlockedRoundMetBody = "The rest of this round ran and passed, but the agent says it is blocked. Your choice applies to this thread only.";
 
-    /// <summary>Feature 0028: One more round's label for a blocked step outside a loop, which runs that step again. PLACEHOLDER (DQ-236).</summary>
+    /// <summary>Feature 0028: under <see cref="BlockedTitle"/> for a step outside a loop.</summary>
+    public const string BlockedOutsideLoopBody = "The workflow paused at this step. Your choice applies to this thread only.";
+
+    /// <summary>Feature 0028: One more round's label for a blocked step outside a loop, which runs that step again.</summary>
     public const string TryAgain = "Try again";
 
     private static readonly string[] CountWords = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
@@ -189,13 +192,13 @@ public static class RunSentences
         string used = $"{count} {(rounds == 1 ? "round" : "rounds")} used";
         if (gate is not null)
         {
-            // Feature 0028, round 2 (infosec I-1). PLACEHOLDER (DQ-235).
+            // Feature 0028, round 2 (infosec I-1).
             return $"{used}, and your sign-off still hasn't been given";
         }
 
         return agent is null
             ? $"{used}, and the loop's condition still isn't met"
-            : $"{used}, and the {agent} still hasn't met the loop's condition";
+            : $"{used}, and the {agent} agent still hasn't met the loop's condition";
     }
 
     /// <summary>The sign-off card's title (ThreadCards, DQ-10): "Your sign-off: " and the gate's id.</summary>
@@ -245,13 +248,13 @@ public static class RunSentences
     public const string AnswerTheCardFirst = "Answer the card above first";
 
     /// <summary>
-    /// Issue #36. PLACEHOLDER (DQ-281): the composer's placeholder while a rounds card waits: sending is <paramref name="round"/>,
+    /// Issue #36. DQ-281: the composer's placeholder while a rounds card waits: sending is <paramref name="round"/>,
     /// the card's own button (<see cref="OneMoreRound"/> or <see cref="TryAgain"/>), with the text as its note.
     /// </summary>
     public static string RoundNotePlaceholder(string round) => $"Add a note to go with {round}";
 
     /// <summary>
-    /// Issue #36. PLACEHOLDER (DQ-281): the line above the composer once a note is typed there, where the placeholder no longer
+    /// Issue #36. DQ-281: the line above the composer once a note is typed there, where the placeholder no longer
     /// shows: which answer sends it, and what becomes of it with the others.
     /// </summary>
     public static string RoundNoteTyped(string round) => $"This goes with {round}. {AcceptAsItIs} and {Stop} leave it here, not sent.";
@@ -377,7 +380,7 @@ public static class RunSentences
             // DQ-132, as built: the first reply missed and there was no session to ask again in (review 0001, 3b n6).
             RunErrorKind.OutputInvalid => "The agent didn't return the fields it declares.",
 
-            // PLACEHOLDER, DQ-287 (issue #76): an earlier build could not read the copy and this one can; no frame draws it.
+            // DQ-287 (issue #76): an earlier build could not read the copy and this one can.
             RunErrorKind.WorkflowCopyUnreadable when card.CanRetry =>
                 "Saffron couldn't read this thread's copy of its workflow before, but it can now. Retry carries on from here.",
             _ => ForError(card.Kind, card.RetryAfter, words, zone),
@@ -421,7 +424,7 @@ public static class RunSentences
     };
 
     /// <summary>
-    /// Feature 0038, AC-10 (PLACEHOLDER words): a finished check of one of Saffron's own files says what it found in place of "done".
+    /// Feature 0038, AC-10 (words: DQ-283): a finished check of one of Saffron's own files says what it found in place of "done".
     /// </summary>
     public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision, FileCheckResult check) => (status, check) switch
     {

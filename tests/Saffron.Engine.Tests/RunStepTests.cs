@@ -329,7 +329,7 @@ public sealed class RunStepTests : IAsyncDisposable
 
         StartThreadResult result = await Threads.StartAsync(new ScratchpadSource(), Task, new Placement(WorkspaceKind.Scratchpad, null), "workflow:flow", Token);
 
-        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("A workflow needs at least one agent step.");
+        result.ShouldBeOfType<AgentRefused>().Reason.ShouldBe("It has no agent step, so there is nothing to start with.");
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);
         _fixture.Column("SELECT count(*) FROM event").ShouldBe(["0"]);
         _fixture.Provider.Requests.ShouldBeEmpty();

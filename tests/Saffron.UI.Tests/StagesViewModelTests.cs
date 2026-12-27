@@ -1,8 +1,12 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Design.Generated;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -78,7 +82,7 @@ public sealed class StagesViewModelTests
                 "Developer | Done | diff",
                 "Reviewer | Done | approved",
                 "# IF · SECURITY CHECK NEEDED?",
-                "Infosec | Queued | skipped, condition false",
+                "Infosec | Queued | skipped, branch not taken",
                 "# FINISH",
                 "Report | Done | written",
                 "Done | Done | ready to commit",
@@ -89,7 +93,7 @@ public sealed class StagesViewModelTests
     [Fact]
     public async Task The_done_row_keeps_ready_to_commit_at_its_right_and_says_its_headline_under_its_name()
     {
-        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (provisional, with the designer).
+        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (DQ-207).
         (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages);
         using (harness)
         using (thread)
@@ -100,6 +104,38 @@ public sealed class StagesViewModelTests
             harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last() is var done
                 ? (done.Name, done.RightLabel, done.Note, done.HasNote, done.AccessibleName)
                 : default).ShouldBe(("Done", "ready to commit", Fixtures.HeadlineNote, true, "Done, done, ready to commit, " + Fixtures.HeadlineNote + ", open"));
+        }
+    }
+
+    /// <summary>DQ-207: "requires changes" is beside the warn triangle in the primary ink; the row keeps its tick, as the workflow did end.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_done_rows_headline_has_the_triangle_only_when_it_warns(bool warns)
+    {
+        StageSection finish = Fixtures.HeadlinedStages.Sections[^1];
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages with
+        {
+            Sections = [.. Fixtures.HeadlinedStages.Sections.SkipLast(1), finish with { Rows = [.. finish.Rows.Select(row => row with { NoteWarns = warns })] }],
+        });
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.OpenStages(null));
+            StageRowEntry done = harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last());
+
+            PopoverHeightTests.Prepare();
+            Grid host = [];
+            Themes.Apply(host.Resources, SaffronPalette.Dark);
+            (Label note, VisualElement mark) = harness.Ui.Run(() =>
+            {
+                host.Add(new StagesPane { BindingContext = thread.Stages });
+                Label line = ((IVisualTreeElement)host).GetVisualTreeDescendants().OfType<Label>().Single(label => label.Text == done.Note);
+                return (line, ((Grid)line.Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Single());
+            });
+
+            (done.Mark, mark.IsVisible).ShouldBe((StatusMarkKind.Done, warns));
+            note.TextColor.ShouldBe((Color)host.Resources[warns ? "Color.TextPrimary" : "Color.TextSecondary"]);
         }
     }
 
@@ -155,7 +191,7 @@ public sealed class StagesViewModelTests
                 "Reviewer, step 3, round 1, done, changes requested",
                 "Developer, step 2, round 2, done, diff",
                 "Reviewer, step 3, round 2, done, approved",
-                "Infosec, step 4, skipped, skipped, condition false",
+                "Infosec, step 4, skipped, skipped, branch not taken",
                 "Report, done, written",
                 "Done, done, ready to commit, open",
             ]);
@@ -336,7 +372,7 @@ public sealed class StagesViewModelTests
             harness.Ui.Post(() => thread.OpenStages(skipped.Key));
             await harness.Ui.Until(() => thread.Stages.Detail is not null);
 
-            harness.Ui.Run(() => (thread.Stages.Detail!.HasFields, thread.Stages.Detail.ResultNote)).ShouldBe((false, "Skipped, condition false."));
+            harness.Ui.Run(() => (thread.Stages.Detail!.HasFields, thread.Stages.Detail.ResultNote)).ShouldBe((false, "Skipped, branch not taken."));
         }
     }
 
@@ -344,7 +380,7 @@ public sealed class StagesViewModelTests
     [InlineData(StageMark.Working, null, "Nothing returned yet.")]
     [InlineData(StageMark.Done, null, "Nothing returned.")]
     [InlineData(StageMark.Failed, null, "Nothing returned.")]
-    [InlineData(StageMark.Skipped, "skipped, condition false", "Skipped, condition false.")]
+    [InlineData(StageMark.Skipped, "skipped, branch not taken", "Skipped, branch not taken.")]
     public void A_row_that_returned_nothing_says_so_and_yet_while_it_runs(StageMark mark, string? label, string note)
     {
         // DQ-197: "Nothing returned yet." while the step is still running.
@@ -352,14 +388,16 @@ public sealed class StagesViewModelTests
     }
 
     [Fact]
-    public void A_pill_skipped_for_want_of_a_command_says_its_line_in_its_tooltip_and_name_and_a_branch_skip_does_not()
+    public void A_skipped_pill_says_why_in_its_tooltip_and_its_name()
     {
         // Infosec of 697f054, L-1: told apart from a branch not taken.
-        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "No check command; no tests ran."), true, _ => { });
-        StripPillViewModel branch = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9"), true, _ => { });
+        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: no check command, so no tests ran."), true, _ => { });
+        StripPillViewModel branch = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: its branch wasn't taken."), true, _ => { });
 
-        (noCommand.Tooltip, noCommand.AccessibleName.EndsWith(". No check command; no tests ran.", StringComparison.Ordinal), branch.Tooltip, branch.AccessibleName.Contains("No check", StringComparison.Ordinal))
-            .ShouldBe(("No check command; no tests ran.", true, string.Empty, false));
+        (noCommand.Tooltip, noCommand.AccessibleName).ShouldBe(("Skipped: no check command, so no tests ran.", "check. Skipped: no check command, so no tests ran."));
+
+        // DQ-209. The sentence says "skipped" itself, so the name doesn't say it twice.
+        (branch.Tooltip, branch.AccessibleName).ShouldBe(("Skipped: its branch wasn't taken.", "check. Skipped: its branch wasn't taken."));
     }
 
     [Fact]

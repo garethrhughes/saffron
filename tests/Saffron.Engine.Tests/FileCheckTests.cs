@@ -221,11 +221,11 @@ public sealed class FileCheckTests : IAsyncDisposable
     /// skill two agents share is not named, as one of the two is an agent from outside the project (AC-8).
     /// </summary>
     [Theory]
-    [InlineData("name: W\nsteps:\n  - id: test\n    run: make test\n", "A workflow needs at least one agent step.", null)]
-    [InlineData("name: W\nsteps:\n  - id: ok\n    gate: {}\n  - agent: helper\n", "This workflow asks for your sign-off before any step has run.", null)]
-    [InlineData("name: W\ninputs:\n  mode: { default: fast }\nsteps:\n  - if: inputs.mode == \"slow\"\n    steps:\n      - agent: helper\n", "Nothing in this workflow runs for this task.", null)]
-    [InlineData("name: W\nsteps:\n  - agent: mine\n  - agent: theirs\n", "Two of its agents carry different skills named notes.", "Two of its agents carry different skills of the same name.")]
-    public async Task A_workflow_no_task_could_start_loads_and_is_said_not_to_start(string workflow, string refused, string? told)
+    [InlineData("name: W\nsteps:\n  - id: test\n    run: make test\n", "It has no agent step, so there is nothing to start with.", null, 1)]
+    [InlineData("name: W\nsteps:\n  - id: ok\n    gate: {}\n  - agent: helper\n", "It begins with a sign-off. Put an agent step first.", null, 2)]
+    [InlineData("name: W\ninputs:\n  mode: { default: fast }\nsteps:\n  - if: inputs.mode == \"slow\"\n    steps:\n      - agent: helper\n", "None of its steps would run, whatever the task.", null, 1)]
+    [InlineData("name: W\nsteps:\n  - agent: mine\n  - agent: theirs\n", "Its agents carry two different skills named notes.", "Its agents carry two different skills of one name.", 2)]
+    public async Task A_workflow_no_task_could_start_loads_and_is_said_not_to_start(string workflow, string refused, string? told, int steps)
     {
         await StartAsync();
         Write(Own, "agents/helper.md", Good);
@@ -239,6 +239,10 @@ public sealed class FileCheckTests : IAsyncDisposable
 
         _replies.ShouldHaveSingleItem().ShouldBe(new CommandReply(".saffron/workflows/w.yml loads, but Saffron would not start it: " + (told ?? refused), IsError: false, Allowed: true));
         (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Checkout, null), "workflow:w", Token)).ShouldBeOfType<AgentRefused>().Reason.ShouldBe(refused);
+
+        // DQ-284: the menu says it before the press, by the same rule. The start above keeps its own check.
+        AgentChoice row = (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:w");
+        (row.CanChoose, row.Unavailable, row.StepCount).ShouldBe((false, refused, steps));
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(shown => shown.ToolCalls.Count == 1);
         view.ToolCalls.Single().FileCheck.ShouldBe(FileCheckResult.Loads);
@@ -257,6 +261,9 @@ public sealed class FileCheckTests : IAsyncDisposable
         await RunAsync(new FakeTurn().Session().Check("c1", ".saffron/workflows/w.yml", _replies).Emit(new TurnCompleted()));
 
         _replies.ShouldHaveSingleItem().Text.ShouldBe(".saffron/workflows/w.yml loads. Whether it can start may still depend on the task.");
+
+        // DQ-284: the menu offers it, as a task can start it.
+        (await Threads.ListAgentsAsync(new ProjectSource(_projectId), Token)).Single(choice => choice.Key == "workflow:w").CanChoose.ShouldBeTrue();
     }
 
     /// <summary>The commands Saffron keeps for the project count, as they do on the screen and at a start.</summary>

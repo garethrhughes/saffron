@@ -64,7 +64,7 @@ public static partial class Fixtures
             new StripPill("plan", StageKind.Agent, "Architect", StageMark.Done, IsCurrent: false, "s4"),
             new StripPill("build", StageKind.Agent, "Developer", StageMark.Done, IsCurrent: false, "s20"),
             new StripPill("review", StageKind.Agent, "Reviewer", StageMark.Done, IsCurrent: false, "s24"),
-            new StripPill("security", StageKind.Agent, "Infosec", StageMark.Skipped, IsCurrent: false, "skipped:27"),
+            new StripPill("security", StageKind.Agent, "Infosec", StageMark.Skipped, IsCurrent: false, "skipped:27", "Skipped: its branch wasn't taken."),
         ],
         Loop: null,
         [
@@ -81,7 +81,7 @@ public static partial class Fixtures
             ]),
             new StageSection(StageSectionKind.If, "If · Security check needed?", [], "Security check needed?",
             [
-                new StageRow("skipped:27", StageKind.Skipped, "security", "Infosec", 4, null, StageMark.Skipped, "skipped, condition false"),
+                new StageRow("skipped:27", StageKind.Skipped, "security", "Infosec", 4, null, StageMark.Skipped, "skipped, branch not taken"),
             ]),
             new StageSection(StageSectionKind.Finish, "Finish", [], null,
             [
@@ -104,7 +104,7 @@ public static partial class Fixtures
             .. RunViewStages.Sections.Take(RunViewStages.Sections.Count - 1),
             RunViewStages.Sections[^1] with
             {
-                Rows = [RunViewStages.Sections[^1].Rows[0], RunViewStages.Sections[^1].Rows[1] with { Note = HeadlineNote }],
+                Rows = [RunViewStages.Sections[^1].Rows[0], RunViewStages.Sections[^1].Rows[1] with { Note = HeadlineNote, NoteWarns = true }],
             },
         ],
     };

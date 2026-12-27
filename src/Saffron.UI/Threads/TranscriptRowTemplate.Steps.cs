@@ -45,6 +45,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _agent = Words(TextStyles.BodySemibold, "Color.TitleInk");
         private readonly Label _model = Words(TextStyles.Mono11, "Color.TextSecondary");
         private readonly Label _outcome = Words(TextStyles.Caption, "Color.Ok");
+        private readonly Label _loopEnd = Words(TextStyles.Caption, "Color.TextSecondary");
         private readonly Label _working = Words(TextStyles.Caption, "Color.Warn");
         private readonly Microsoft.Maui.Controls.Shapes.Path _check =
             TranscriptIcon(IconPaths.Check, Metrics.StepHeader.CheckSize, Metrics.StepHeader.CheckStroke, "Color.Ok");
@@ -64,7 +65,7 @@ public sealed partial class TranscriptRowTemplate
             _rule = new() { HeightRequest = Metrics.StepHeader.Rule, VerticalOptions = LayoutOptions.Center, InputTransparent = true };
             _rule.SetDynamicResource(BoxView.ColorProperty, "Color.BorderColor");
             DesignId.SetId(_rule, StepRuleId);
-            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, _outcome } };
+            _said = new HorizontalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { _check, _cross, _outcome, _loopEnd } };
 
             // A round Border, as the thread header's working dot: the GTK4 backend draws a BoxView's corner radius square.
             Border dot = new()
@@ -157,7 +158,7 @@ public sealed partial class TranscriptRowTemplate
 
         private void OnRowChanged(object? sender, PropertyChangedEventArgs args)
         {
-            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.IsRunning))
+            if (args.PropertyName is nameof(StepHeaderRow.Outcome) or nameof(StepHeaderRow.LoopEnd) or nameof(StepHeaderRow.IsRunning))
             {
                 ShowOutcome();
             }
@@ -174,7 +175,10 @@ public sealed partial class TranscriptRowTemplate
             _check.IsVisible = !failed;
             _cross.IsVisible = failed;
             _said.Spacing = failed ? Metrics.StepHeader.CrossGap : Metrics.StepHeader.CheckGap;
-            _outcome.Text = _row?.OutcomeText ?? string.Empty;
+            _loopEnd.Margin = new Thickness(Metrics.StepHeader.Gap - _said.Spacing, 0, 0, 0);
+            _outcome.Text = _row?.OutcomeWord ?? string.Empty;
+            _loopEnd.Text = _row?.LoopEndText ?? string.Empty;
+            _loopEnd.IsVisible = _loopEnd.Text.Length > 0;
             _outcome.SetDynamicResource(Label.TextColorProperty, failed ? "Color.Danger" : "Color.Ok");
             SemanticProperties.SetDescription(this, _row?.AccessibleName);
             DesignId.SetId(_line, StepLineId(_row));

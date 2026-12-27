@@ -75,7 +75,11 @@ public sealed class PopoverItem
     /// A row that can't be chosen draws its words at 55% (WorkflowRows, DQ-124); its check and icon stay as they are. The
     /// row's button keeps its full opacity when disabled, so the words are not dimmed twice.
     /// </summary>
-    public bool IsDimmed => !IsEnabled;
+    /// <remarks>One that gives a reason is <see cref="IsQuiet"/> instead.</remarks>
+    public bool IsDimmed => !IsEnabled && !IsQuiet;
+
+    /// <summary>A row that can't be chosen and says why (LoopsAndStages, DQ-208): the reason in the primary ink after the triangle, the name and the count in the secondary, no opacity.</summary>
+    public bool IsQuiet => !IsEnabled && DetailIsWarning;
 
     /// <summary>Kept while the list is filtered: an action such as "Open folder…", not a thing to find.</summary>
     public bool IsPinned { get; private init; }
@@ -135,8 +139,8 @@ public sealed class PopoverItem
 
     /// <summary>
     /// A workflow's row (DQ-124, WorkflowRows): the workflow icon in <c>text-secondary</c>, its name, then its steps' agents
-    /// as the second line and "N steps" at its end; one that can't be chosen gives its reason as the second line and the
-    /// tooltip, and no count.
+    /// as the second line and "N steps" at its end; one that can't be chosen gives its reason as the second line, after the warn triangle, and the
+    /// tooltip (DQ-208), and its count where it is known.
     /// </summary>
     public static PopoverItem Workflow(string label, ICommand command, bool isCurrent, string detail, string steps, string? unavailable)
     {
@@ -145,9 +149,10 @@ public sealed class PopoverItem
         {
             IsCurrent = isCurrent,
             Detail = unavailable ?? detail,
+            DetailIsWarning = unavailable is not null,
             Icon = IconPaths.Workflow,
             IconIsSecondary = true,
-            Trailing = unavailable is null ? steps : string.Empty,
+            Trailing = steps,
             TrailingIsLiteral = true,
             Tooltip = unavailable ?? string.Empty,
             IsEnabled = unavailable is null,

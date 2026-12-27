@@ -53,6 +53,18 @@ public static class SkipReasons
         _ => null,
     };
 
+    /// <summary>
+    /// Why a step was skipped, on its pill in the strip (DQ-209; the words are infosec's of round E): a missing command, a <c>publish</c> with nothing to do, or a branch not taken,
+    /// which has no reason. Never that a condition was false: an <c>else</c> is passed over because it was true. For a reason this build does not know, only that it was skipped.
+    /// </summary>
+    public static string PillLine(string? reason, WorkflowBlock? block) => (reason, block) switch
+    {
+        (null, _) => "Skipped: its branch wasn't taken.",
+        (NoCommand, RunBlock { ProjectCommand: string command }) =>
+            command == CheckCommand ? "Skipped: no check command, so no tests ran." : $"Skipped: no {command} command, so it did not run.",
+        _ => LineFor(reason, block) ?? "Skipped.",
+    };
+
     /// <summary>The command whose skip means that no tests ran.</summary>
     private const string CheckCommand = "check";
 }

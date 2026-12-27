@@ -187,7 +187,7 @@ internal sealed partial class ThreadEngine
         }
 
         // Feature 0013, section 5: the workflows after the agents, project first, then home, then Saffron's (feature 0016).
-        IReadOnlyList<WorkflowListing> workflows = await Definitions.ListWorkflowsAsync(Roots(source), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<WorkflowListing> workflows = await Definitions.ListWorkflowsAsync(Roots(source), cancellationToken, NeverStarts).ConfigureAwait(false);
         choices.AddRange(workflows.Select(listing => WorkflowChoice(listing, workflows)));
         return choices;
     }
@@ -205,7 +205,8 @@ internal sealed partial class ThreadEngine
             WorkflowListingState.Problem => listing.Problem?.ToString() ?? "The file cannot be used.",
 
             // DQ-146: a valid file this build can't run yet says only why; the file and line are for a real problem.
-            WorkflowListingState.NotYet => listing.Problem?.Reason ?? "The file cannot be used.",
+            // DQ-284: so does one that loads and can never start.
+            WorkflowListingState.NotYet or WorkflowListingState.NeverStarts => listing.Problem?.Reason ?? "The file cannot be used.",
             _ => null,
         };
         return new AgentChoice(listing.File, Cleaned(listing.Description), OriginOf(listing.Root), unavailable)
@@ -214,6 +215,7 @@ internal sealed partial class ThreadEngine
             Key = WorkflowKeys.Prefix + listing.File,
             Title = Cleaned(listing.Title) ?? listing.File,
             StepAgents = unavailable is null ? listing.StepAgents : null,
+            StepCount = listing.State == WorkflowListingState.NeverStarts ? listing.StepCount : null,
 
             // Infosec of 697f054, L-1: said before the thread starts, in place of the steps' agents.
             Note = unavailable is null && listing.MissingCommands is { Count: > 0 } missing ? SkipReasons.MenuLine(missing) : null,

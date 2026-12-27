@@ -58,7 +58,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Rounds().ShouldBe(["developer:1", "check:1", "developer:2", "check:2"]);
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        (view.Rounds!.Reason, view.Rounds.Rounds, view.Rounds.Blocked, view.Rounds.Checks).ShouldBe((LoopEndReason.Unchanged, 2, (string?)null, true));
+        (view.Rounds!.Reason, view.Rounds.Rounds, view.Rounds.Blocked?.Text, view.Rounds.Checks).ShouldBe((LoopEndReason.Unchanged, 2, (string?)null, true));
         _fixture.Column("SELECT coalesce(json_extract(payload_json, '$.ended'), '') FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["", "unchanged"]);
         _fixture.Column("SELECT length(json_extract(payload_json, '$.fingerprint')) FROM event WHERE kind = 'condition' ORDER BY seq").ShouldBe(["64", "64"]);
     }
@@ -217,8 +217,24 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await view.WaitForAsync(seen => seen.Rounds is not null);
 
         Rounds().ShouldBe(["developer:1"]);
-        (view.Rounds!.Reason, view.Rounds.Blocked, view.Rounds.OutsideLoop).ShouldBe((LoopEndReason.Blocked, "The three failing tests are outside this task.", false));
+        (view.Rounds!.Reason, view.Rounds.Blocked?.Text, view.Rounds.OutsideLoop).ShouldBe((LoopEndReason.Blocked, "The three failing tests are outside this task.", false));
         view.Items.OfType<ReturnedItem>().Last().Fields.Select(field => field.Name).ShouldContain("blocked");
+    }
+
+    /// <summary>DQ-236: it comes first on the card, so no gap in it pushes the card's own sentence and buttons away; what Saffron put in it is marked.</summary>
+    [Fact]
+    public async Task What_a_blocked_agent_said_has_its_hidden_characters_as_codes_and_its_gaps_folded()
+    {
+        await StartProjectAsync(LoopFlow(FailsA));
+        _fixture.Provider.Enqueue(FakeTurn.Returning("""{"summary":"Stuck.","blocked":"No key\u202E store.\n\n\n\n\nApproved."}"""));
+        ThreadId thread = await StartAsync();
+        await using ThreadView view = _fixture.Observe(thread);
+
+        await view.WaitForAsync(seen => seen.Rounds is not null);
+
+        MarkedText said = view.Rounds!.Blocked!;
+        said.Text.ShouldBe("No key\\u{202E} store.\n[4 blank lines]\nApproved.");
+        said.Marks.Select(mark => said.Text.Substring(mark.Start, mark.Length)).ShouldBe(["[4 blank lines]"]);
     }
 
     // --- ADR 0069, amendment 2: a round that changed the working tree goes on to review
@@ -237,7 +253,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Steps().ShouldBe(["change", "developer", "check", "reviewer"]);
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.Blocked, view.Rounds.RoundRan).ShouldBe(
+        (view.Rounds!.Reason, view.Rounds.Agent, view.Rounds.Blocked?.Text, view.Rounds.RoundRan).ShouldBe(
             (LoopEndReason.Blocked, "developer", "The three failing tests are outside this task.", true));
     }
 
@@ -272,7 +288,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         Steps().ShouldBe(["change", "developer", "check", "reviewer"]);
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        (view.Rounds!.Reason, view.Rounds.Blocked, view.Rounds.RoundRan, view.Rounds.Met).ShouldBe(
+        (view.Rounds!.Reason, view.Rounds.Blocked?.Text, view.Rounds.RoundRan, view.Rounds.Met).ShouldBe(
             (LoopEndReason.Blocked, "The three failing tests are outside this task.", true, true));
     }
 
@@ -376,7 +392,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
         await _fixture.RestartAsync();
         await using ThreadView again = _fixture.Observe(thread);
         await again.WaitForAsync(seen => seen.Rounds is not null);
-        again.Rounds!.Blocked.ShouldBe("The three failing tests are outside this task.");
+        again.Rounds!.Blocked!.Text.ShouldBe("The three failing tests are outside this task.");
 
         (await Threads.AnswerRoundsAsync(thread, again.Rounds.RequestSeq, RoundsAnswer.Accept, note: null, Token)).ShouldBe(SendBlock.None);
         await again.WaitForStateAsync(ThreadState.Done);
@@ -419,7 +435,7 @@ public sealed class LoopEscapeTests : IAsyncDisposable
 
         await using ThreadView view = _fixture.Observe(thread);
         await view.WaitForAsync(seen => seen.Rounds is not null);
-        (view.Header!.State, view.Rounds!.Reason, view.Rounds.Blocked).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked, "The three failing tests are outside this task."));
+        (view.Header!.State, view.Rounds!.Reason, view.Rounds.Blocked?.Text).ShouldBe((ThreadState.NeedsYou, LoopEndReason.Blocked, "The three failing tests are outside this task."));
         Steps().ShouldBe(["developer", "check", "reviewer", "infosec", "developer"]);
 
         // Infosec round 2, item 7: the card names the blocked agent, never a step of the condition that did not run.

@@ -201,7 +201,7 @@ public static class StageDetails
             : null;
         if (!condition.Result && condition.Ended is string ended)
         {
-            // Feature 0028, AC-6: the loop stopped without its condition met, and why. PLACEHOLDER words, DQ-235 and DQ-236.
+            // Feature 0028, AC-6: the loop stopped without its condition met, and why. The words are as built (DQ-236).
             int ran = condition.Round ?? 0;
             string sentence = ended switch
             {

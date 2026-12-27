@@ -101,8 +101,14 @@ internal sealed class StageExecution(string key, string step, WorkflowBlock? blo
 /// </summary>
 public sealed class StagesFold
 {
-    /// <summary>A skip's right label (DQ-191 placeholder).</summary>
-    public const string SkippedLabel = "skipped, condition false";
+    /// <summary>
+    /// The right label of a step of a branch not taken: never that a condition was false, as an <c>else</c> is passed over because it was true (infosec of round E of
+    /// feature 0047). RunView and StagesDetails write "skipped, condition false" (DQ-480).
+    /// </summary>
+    public const string BranchNotTakenLabel = "skipped, branch not taken";
+
+    /// <summary>A skip's right label for a reason this build does not know.</summary>
+    public const string SkippedLabel = "skipped";
 
     /// <summary>The right label of an optional step skipped for want of its command (ADR 0064); its row's note says the rest.</summary>
     public const string NoCommandLabel = "skipped, no command";
@@ -154,6 +160,9 @@ public sealed class StagesFold
 
     /// <summary>As <see cref="AcceptedAtRoundLimit"/>, with <c>on_exhausted: continue</c>: nobody accepted anything (review of 3206997, Major 1).</summary>
     public const string RoundsRanOut = ", rounds ran out";
+
+    /// <summary>The verdict of a security review that did not approve, as the shipped format's examples and Feature cycle write it (DQ-207).</summary>
+    private const string RequiresChanges = "requires_changes";
 
     /// <summary>A boolean headline value, as its JSON says it.</summary>
     private const string JsonTrue = "true";
@@ -324,7 +333,7 @@ public sealed class StagesFold
         {
             StageExecution? last = _lastByStep.GetValueOrDefault(block.Id!);
             pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), last is null ? StageMark.NotYet : MarkOf(last),
-                block.Id == currentStep, last?.Key, last?.SkipLine));
+                block.Id == currentStep, last?.Key, last is { IsSkip: true } ? SkipReasons.PillLine(last.SkipReason, block) : null));
         }
 
         return new StagesView(IsWorkflow: true, pills, finished ? null : LoopNow(latest, pending), Sections(finished), currentKey, finished, _reportPath);
@@ -367,7 +376,7 @@ public sealed class StagesFold
     /// accepted at the round limit is never hidden and the right label stays short.
     /// </summary>
     internal StageRow DoneRow() => new(
-        DoneKey, StageKind.Done, string.Empty, DoneName, Number: null, Round: null, StageMark.Done, ReadyToCommit, Note: Headline());
+        DoneKey, StageKind.Done, string.Empty, DoneName, Number: null, Round: null, StageMark.Done, ReadyToCommit, Note: Headline(), NoteWarns: HeadlineWarns());
 
     /// <summary>
     /// "&lt;title&gt;: &lt;outcome&gt;" for the workflow's report's headline (infosec's final review of 4c, M-1): the last value
@@ -377,7 +386,7 @@ public sealed class StagesFold
     /// </summary>
     internal string? Headline()
     {
-        if (_definition.AllBlocks().OfType<ReportBlock>().LastOrDefault(report => report.Headline is not null)?.Headline is not { } headline)
+        if (LastHeadline() is not { } headline)
         {
             return null;
         }
@@ -394,6 +403,20 @@ public sealed class StagesFold
         };
         return HiddenCharacters.Replace(headline.Title + HeadlineSeparator + outcome + NoCommandSuffix());
     }
+
+    private ReportHeadline? LastHeadline() => _definition.AllBlocks().OfType<ReportBlock>().LastOrDefault(report => report.Headline is not null)?.Headline;
+
+    /// <summary>
+    /// DQ-207: the headline's value is against the change: "requires_changes", a value the returned block draws in danger, or any with which its loop ended at
+    /// its limit. One that is skipped, not run or has no value is not marked (DQ-478).
+    /// </summary>
+    private bool HeadlineWarns() =>
+        LastHeadline() is { } headline
+        && _lastByStep.GetValueOrDefault(headline.Field.Name) is
+        { IsSkip: false, Finished: { Outcome: StepOutcomes.Completed, Output: { ValueKind: JsonValueKind.Object } output } } last
+        && StepMessage.Field(output, headline.Field.Fields) is { } value
+        && ((value.ValueKind == JsonValueKind.String && value.GetString() is { } word && (word == RequiresChanges || EventProjection.MeaningOf(word) == ReturnedMeaning.Danger))
+            || RoundLimitSuffix(last, headline.Field, output).Length > 0);
 
     /// <summary>
     /// ", no tests ran" for a check, ", no &lt;name&gt; command" for any other, for each optional command skipped for want of
@@ -642,6 +665,7 @@ public sealed class StagesFold
             return execution.SkipReason switch
             {
                 SkipReasons.NothingToPublish => NothingToPublishLabel,
+                null => BranchNotTakenLabel,
                 _ => execution.SkipLine is null ? SkippedLabel : NoCommandLabel,
             };
         }
