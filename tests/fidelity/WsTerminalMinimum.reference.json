@@ -1,6 +1,6 @@
 {
  "frame": "WsTerminalMinimum (no frame)",
- "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the terminal drawer at the minimum window, two commands' tabs, three lines selected and their chip on the message; Terminal is in the More menu. (DQ-391 to DQ-397, provisional).",
+ "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the terminal drawer at the minimum window, two commands' tabs, three lines selected and their chip on the message; Terminal is in the More menu. (DQ-391 to DQ-397, answered 2026-12-27.)",
  "viewport": {
   "w": 960,
   "h": 640

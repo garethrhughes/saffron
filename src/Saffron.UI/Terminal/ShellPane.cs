@@ -19,6 +19,9 @@ namespace Saffron.UI.Terminal;
 public sealed class ShellPane : ContentView
 {
     private readonly Grid _grid = new() { RowSpacing = 0, RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Star)] };
+
+    // The terminal's place, there from the start and under what is over it: GTK draws a view that is put before others later on over them all the same.
+    private readonly Grid _under = new();
     private readonly ContentView _bar = new();
     private readonly Label _whose = Word(TextStyles.Eyebrow);
     private readonly Label _where = Word(TextStyles.Hint);
@@ -56,6 +59,7 @@ public sealed class ShellPane : ContentView
 
         // It stays while it is true: closing the tab is the way out.
         _lost = new ShellNoticeView(() => FocusBar());
+        _grid.Add(_under, 0, 2);
         _grid.Add(_bar);
         _grid.Add(new VerticalStackLayout { Children = { _lost, _notice } }, 0, 1);
         _grid.Add(_accent);
@@ -139,12 +143,11 @@ public sealed class ShellPane : ContentView
             KeysChanged?.Invoke();
         };
         terminal.SelectionChanged += () => SelectionChanged?.Invoke();
-        terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + terminal.Y));
+        terminal.MenuAsked += at => MenuAsked?.Invoke(new Point(at.X, at.Y + _under.Y + terminal.Y));
         SemanticProperties.SetDescription(terminal, tab.AccessibleName);
         DesignId.SetId(terminal, "pre:shell");
         ShowWords(tab);
-        Grid.SetRow(terminal, 2);
-        _grid.Insert(0, terminal);
+        _under.Add(terminal);
         (terminal.Screens, terminal.Shell) = (screens, tab.Id);
     }
 
@@ -209,7 +212,7 @@ public sealed class ShellPane : ContentView
         {
             Terminal = null;
             _jumped = null;
-            _grid.Remove(terminal);
+            _under.Remove(terminal);
             terminal.Release();
             ShowJump();
             SelectionChanged?.Invoke();

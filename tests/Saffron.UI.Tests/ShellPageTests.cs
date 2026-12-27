@@ -1054,6 +1054,20 @@ public sealed class ShellPageTests : IDisposable
 
     private ContentButton Jump => (ContentButton)ById(Pane("LeftPane"), "button:Jump to the end");
 
+    /// <summary>GTK draws a view over those that were there before it, whatever its place among them: a shell that comes stands in a place of its own under the button.</summary>
+    [Fact]
+    public async Task A_shell_that_comes_is_put_under_the_button_and_not_among_what_lies_over_it()
+    {
+        IVisualTreeElement grid = (IVisualTreeElement)((ContentView)Pane("LeftPane")).Content!;
+        IVisualTreeElement[] before = [.. grid.GetVisualChildren()];
+
+        ShellTerminal terminal = await ShownAsync();
+
+        grid.GetVisualChildren().ShouldBe(before);
+        before[0].GetVisualChildren().ShouldBe([terminal]);
+        before[^1].ShouldBe(Jump);
+    }
+
     private async Task<ShellTerminal> ShownAsync()
     {
         ShellTabItem tab = await OpenAsync();

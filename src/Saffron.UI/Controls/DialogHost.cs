@@ -314,7 +314,9 @@ public sealed class DialogHost : ContentView
 
         if (request.Closing is { } closing)
         {
-            Label last = Paragraph([new DialogRun(closing)]);
+            Label last = new() { Text = closing };
+            last.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
+            last.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
             DesignId.SetId(last, "p:dialog closing");
             _parts.Add(last);
         }

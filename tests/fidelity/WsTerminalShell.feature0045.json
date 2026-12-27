@@ -1,74 +1,15 @@
 {
   "frame": "WsTerminal.dc.html",
-  "note": "Feature 0045, stream C, on the shell-page-split fixture: WsTerminal's drawer with its shell parts. As for feature 0044's WsTerminal the parts are judged from the drawer's own Close button, as the frame's drawer is 392 high and DQ-9's 232 is built (DQ-397): so not the two terminals' heights. The shell's tab by its height and place: it is named Shell 1, never by a program (AC-13a), and has a close button on hover; what stands after it is judged by size. Left out by name: button:Stop npm run dev and 1 running (slice 7c, left out). The words in the shell's bar, the colours and the text are reviewed by eye against reference/WsTerminal.*.png.",
+  "note": "Feature 0045, stream C, on the shell-page-split fixture: WsTerminal's drawer with its shell parts. As for feature 0044's WsTerminal the parts are judged from the drawer's own Split button, as the frame's drawer is 392 high and DQ-9's 232 is built (DQ-397): so not the two terminals' heights. The shell's tab by its height and place: it is named Shell 1, never by a program (AC-13a), and has a close button on hover; what stands after it is judged by size. Left out by name: button:Stop npm run dev and 1 running (slice 7c, left out). The words in the shell's bar, the colours and the text are reviewed by eye against reference/WsTerminal.*.png. The bar's controls are 24 high, as TerminalDrawer has them; this frame has 25.5, and its + and Close are 28.5 and 27, so no height or place of theirs is compared (feature 0047, round C).",
   "elements": [
-    {
-      "id": "button:Shell 1",
-      "compare": [
-        "x",
-        "y",
-        "h"
-      ],
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:New shell",
-      "compare": [
-        "y",
-        "w",
-        "h"
-      ],
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:Split",
-      "textSized": true,
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:Maximise terminal",
-      "reference": "button:Maximise#2",
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:Close terminal",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
-    },
-    {
-      "id": "pre:shell",
-      "reference": "pre:provider-interface feat/provider-interface> git ",
-      "compare": [
-        "x",
-        "y",
-        "w"
-      ],
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:Run again in my shell",
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "pre:output",
-      "reference": "pre:$ npm test -- providers PASS test/providers/cont",
-      "compare": [
-        "x",
-        "y",
-        "w"
-      ],
-      "anchor": "button:Close terminal"
-    },
-    {
-      "id": "button:Send selection to thread",
-      "compare": [
-        "x",
-        "w",
-        "h"
-      ]
-    }
+    {"id": "button:Shell 1", "compare": ["x"]},
+    {"id": "button:New shell", "compare": ["w"]},
+    {"id": "button:Split", "textSized": true, "compare": ["x", "w"]},
+    {"id": "button:Maximise terminal", "reference": "button:Maximise#2", "compare": ["x", "w"]},
+    {"id": "button:Close terminal", "compare": ["x", "w"]},
+    {"id": "pre:shell", "reference": "pre:provider-interface feat/provider-interface> git ", "compare": ["x", "y", "w"], "anchor": "pre:output"},
+    {"id": "button:Run again in my shell", "compare": ["y", "w", "h"], "anchor": "button:Split"},
+    {"id": "pre:output", "reference": "pre:$ npm test -- providers PASS test/providers/cont", "compare": ["x", "y", "w"], "anchor": "button:Run again in my shell"},
+    {"id": "button:Send selection to thread", "compare": ["x", "w", "h"]}
   ]
 }
