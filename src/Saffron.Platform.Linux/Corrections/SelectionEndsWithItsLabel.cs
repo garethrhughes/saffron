@@ -85,6 +85,7 @@ public static unsafe partial class SelectionEndsWithItsLabel
             if (had)
             {
                 Labels.Remove(native);
+                g_object_weak_unref(native, Gone, 0);
                 selected!.LetGo();
                 gtk_widget_queue_draw(native);
             }
@@ -96,7 +97,7 @@ public static unsafe partial class SelectionEndsWithItsLabel
         {
             selected = new Selected();
             Labels.Add(native, selected);
-            g_object_weak_ref(native, (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnGone, 0);
+            g_object_weak_ref(native, Gone, 0);
         }
 
         if (selected!.Letters != part)
@@ -105,6 +106,9 @@ public static unsafe partial class SelectionEndsWithItsLabel
             gtk_widget_queue_draw(native);
         }
     }
+
+    // One for each label in Labels, for as long as it is there.
+    private static nint Gone => (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnGone;
 
     /// <summary>The letters <paramref name="label"/> draws as selected.</summary>
     public static TextPart? Shown(Gtk.Label label) => Labels.TryGetValue(label.Handle.DangerousGetHandle(), out Selected? selected) ? selected.Letters : null;
@@ -535,6 +539,9 @@ public static unsafe partial class SelectionEndsWithItsLabel
 
     [LibraryImport(GObjectLibrary)]
     private static partial void g_object_weak_ref(nint self, nint notify, nint data);
+
+    [LibraryImport(GObjectLibrary)]
+    private static partial void g_object_weak_unref(nint self, nint notify, nint data);
 
     [LibraryImport("libglib-2.0.so.0")]
     private static partial void g_free(nint memory);

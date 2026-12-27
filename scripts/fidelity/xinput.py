@@ -26,6 +26,7 @@ _x.XDefaultRootWindow.restype = ctypes.c_ulong
 _x.XDisplayWidth.argtypes = _x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _x.XClearArea.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_int]
 _x.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+_x.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
 _x.XFree.argtypes = [ctypes.c_void_p]
 # An input-only window can't be cleared, and a window can go away while the tree is read: neither ends the drive.
 _ignore = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda _display, _error: 0)
@@ -108,6 +109,12 @@ def key(name, modifiers=(), pause=0.12):
         _t.XTestFakeKeyEvent(_d, m, 0, 0)
     _sync()
     time.sleep(pause)
+
+
+def unfocus():
+    """Takes the keyboard from whichever window has it, as when the desktop gives it to another program."""
+    _x.XSetInputFocus(_d, _x.XDefaultRootWindow(_d), 0, 0)
+    _sync()
 
 
 def expose():

@@ -21,6 +21,9 @@ OUT, THEME, LONG = sys.argv[1], sys.argv[2], sys.argv[3] == "long"
 ROWS = 4992 if LONG else 320
 TOKENS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "design", "tokens.css")
 MARK = "what was there before"
+# With all of a thread selected or copied, the UI thread never does one thing for longer than this: a frame or two are missed at most. A Debug build on a busy machine is
+# well under it (about 25 ms); making views for rows nobody sees took 130 to 170 (feature 0048, "Measured").
+LONGEST_TURN = 100
 asked = 0
 away = 0
 failures = 0
@@ -219,6 +222,7 @@ took = time.time() - began
 words = len(WHOLE.split())
 check("Ctrl+A says how much is selected", told["heard"][-1:] == [f"{words:,} words selected"], (told["heard"], words))
 print(f"     Ctrl+A in {ROWS + 6} items: {took * 1000:.0f} ms until it was said, the UI thread away {away} ms at most", flush=True)
+check(f"no turn of the UI thread is longer than {LONGEST_TURN} ms as everything is selected", away <= LONGEST_TURN, away)
 check("Ctrl+A leaves the primary selection alone", clipped("primary") == MARK, clipped("primary"))
 picture("all")
 clip(MARK)
@@ -230,6 +234,7 @@ told = wait_for(lambda t: any("Copied" in said for said in t["heard"]), 60)
 took = time.time() - began
 got = clipped()
 print(f"     Ctrl+C of it, {len(WHOLE):,} characters: {took * 1000:.0f} ms until it was said, the UI thread away {away} ms at most", flush=True)
+check("nor as it is copied", away <= LONGEST_TURN, away)
 same("Ctrl+A and Ctrl+C copy the whole thread, nothing missing and nothing twice", got, WHOLE)
 check("the notice says it is more than the screen shows", "notice:copied" in told["ids"] and told["heard"][-1].startswith(f"Copied {WHOLE.count(chr(10)) + 1:,} lines, more than"), told["heard"][-1:])
 picture("copied")
@@ -329,6 +334,41 @@ xinput.key("Right", ("Shift",))
 time.sleep(0.2)
 same("Shift with an arrow moves it on by a letter", (copied() or "")[-3:], " jo")
 same("and the primary selection has it once Shift is up", (clipped("primary") or "")[-3:], " jo")
+
+# ---- A press that ends without a release (AC-6): the window loses the keyboard under it ----
+
+time.sleep(0.6)
+told = bring("Before the", "An emoji")
+clip(MARK, "primary")
+seen = at(told, "Before the", "guide")
+
+
+def leaves():
+    xinput.unfocus()
+    time.sleep(0.4)
+    xinput.move(*at(told, "Before the", "after"))
+    time.sleep(0.2)
+
+
+drag(at(told, "Before the", "Before"), seen, held=leaves)
+now = ask()
+check("a drag is over as the window loses the keyboard, and what moves after it is nobody's", label(now, "Before the")["length"] == len("Before the provider "), label(now, "Before the")["length"])
+check("and what it had isn't put on the primary selection", clipped("primary") in ("", MARK), clipped("primary"))
+xinput.click(*middle(now["ids"]["header:thread"]))
+xinput.key("Escape")
+told = bring("seq 60")
+on = at(told, "seq 60", "sed")
+xinput.move(*on)
+xinput.button(1, True)
+xinput.unfocus()
+time.sleep(0.4)
+xinput.button(1, False)
+time.sleep(0.3)
+told = still()
+check("a press on a command's row that ended so doesn't open it", not any(t["text"] == "line-1" for t in told["texts"]))
+xinput.click(*middle(told["ids"]["header:thread"]))
+told = bring("Before the", "An emoji")
+drag(at(told, "Before the", "after"), at(told, "An emoji", "joined", 2))
 
 # ---- The message box (the delta: a press there keeps the thread's selection until something in the box is selected) ----
 

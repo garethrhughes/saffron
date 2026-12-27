@@ -458,11 +458,12 @@ public sealed class VirtualList : ScrollView
         // A page prepended above the view must not move what the view shows. A list read from its top and still there stays
         // there instead: a row that comes in first (All threads' newest waiting thread, feature 0037) is seen.
         RowAnchor before = Place();
+        bool isAbove = index <= AnchorAtScroll(ScrollY).Index;
         _layout.Insert(index, count);
         TakeKnownHeights(index, count);
         TakeGuesses(index, count);
         Hold(IsTop(before) ? before : before.After(index, count));
-        Refresh();
+        Refresh(isPushedDown: isAbove);
     }
 
     private void OnRemoved(int index, int count)
@@ -847,7 +848,11 @@ public sealed class VirtualList : ScrollView
     /// Realises the rows in range, measures the ones that need it, and asks for one layout pass. Not while the list is hidden, itself or with what it is in:
     /// GTK does not measure what is in a hidden view reliably, and a height is measured once (an approval that came under the maximised terminal was drawn 1 px high).
     /// </summary>
-    private void Refresh()
+    /// <param name="isPushedDown">
+    /// Rows came in above the view: what it shows went down with its rows, and is where the view is going. Where the view was is now the new rows' place, which is never drawn: the scroll
+    /// lands in the layout that places them. Views for those were most of what a page of an older thread cost (feature 0048). The next refresh looks there again, should the scroll not land.
+    /// </param>
+    private void Refresh(bool isPushedDown = false)
     {
         if (_refreshing || !IsInAShownPlace() || Source is not { } source || RowTemplate is null || Width <= 0 || Height <= 0)
         {
@@ -889,7 +894,7 @@ public sealed class VirtualList : ScrollView
                 RowRange Leaving() => _layout.Range(offset, Height, withNeighbours: false);
                 bool measured = RealiseFrom(source, _layout.StickToBottom ? _layout.Count - 1 : anchor.Index, Going);
                 RowRange reached = RowRange.Empty;
-                if (IsScrollOutstanding() && !IsWithin(Leaving(), Going()))
+                if (!isPushedDown && IsScrollOutstanding() && !IsWithin(Leaving(), Going()))
                 {
                     measured |= RealiseFrom(source, Leaving().First, Leaving);
                     reached = Leaving();

@@ -23,6 +23,48 @@ public sealed class TextPressTests
         presses.Next(2_300, 80, 50, DoublePress).ShouldBe(2);
     }
 
+    /// <summary>AC-6: whichever way a press ends, that is told once, and what comes after is nobody's: not a selection's, nor a button's under it.</summary>
+    [Theory]
+    [InlineData(PressTaken.Later, "release", "released")]
+    [InlineData(PressTaken.Later, "break", "claimed broken")]
+    [InlineData(PressTaken.Later, "button is up", "claimed broken")]
+    [InlineData(PressTaken.Later, "move release", "claimed released")]
+    [InlineData(PressTaken.Later, "move break", "claimed broken")]
+    [InlineData(PressTaken.Later, "move button is up", "claimed broken")]
+    [InlineData(PressTaken.Now, "release", "claimed released")]
+    [InlineData(PressTaken.Now, "break", "claimed broken")]
+    [InlineData(PressTaken.No, "move release break", "")]
+    public void A_press_ends_once(PressTaken press, string happens, string told)
+    {
+        List<string> heard = [];
+        APressOnTextIsTheWidgets.HeldPress held = new(() => heard.Add("claimed"), () => heard.Add("released"), () => heard.Add("broken"));
+        held.Begin(press);
+        foreach (string one in happens.Replace("button is up", "up", StringComparison.Ordinal).Split(' '))
+        {
+            Happen(one);
+        }
+
+        string.Join(' ', heard).ShouldBe(told);
+        Array.ForEach(["break", "release", "move", "up"], Happen);
+        string.Join(' ', heard).ShouldBe(told, "it was over");
+
+        void Happen(string one)
+        {
+            switch (one)
+            {
+                case "release":
+                    held.End();
+                    break;
+                case "break":
+                    held.Break();
+                    break;
+                default:
+                    held.Moved(isButtonDown: one == "move", () => true);
+                    break;
+            }
+        }
+    }
+
     [Fact]
     public void A_handler_registered_to_be_first_is_asked_before_a_newer_one()
     {

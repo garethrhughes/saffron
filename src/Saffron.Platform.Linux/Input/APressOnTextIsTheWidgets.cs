@@ -36,79 +36,37 @@ public static class APressOnTextIsTheWidgets
         ArgumentNullException.ThrowIfNull(moved);
         ArgumentNullException.ThrowIfNull(released);
         ArgumentNullException.ThrowIfNull(broken);
-        bool held = false;
-        bool taken = false;
         PressesInARow presses = new();
         Gtk.Window? watched = null;
         Gtk.GestureDrag drag = Gtk.GestureDrag.New();
         drag.SetButton(Gdk.Constants.BUTTON_PRIMARY);
         drag.SetPropagationPhase(Gtk.PropagationPhase.Capture);
+        HeldPress held = new(() => _ = drag.SetState(Gtk.EventSequenceState.Claimed), released, broken);
         drag.OnDragBegin += (gesture, args) =>
         {
             WatchWindow();
             Gdk.ModifierType state = gesture.GetCurrentEventState();
             int count = presses.Next(gesture.GetCurrentEventTime(), args.StartX, InWindow(widget, args.StartX, args.StartY), (uint)widget.GetSettings().GtkDoubleClickTime);
-            (held, taken) = (false, false);
-            if (IsOnScrollBar(widget, args.StartX, args.StartY))
-            {
-                return;
-            }
-
-            PressTaken press = pressed(args.StartX, args.StartY, InWindow(widget, args.StartX, args.StartY), state.HasFlag(Gdk.ModifierType.ShiftMask), count);
-            held = press != PressTaken.No;
-            if (press == PressTaken.Now)
-            {
-                Take();
-            }
+            held.Begin(IsOnScrollBar(widget, args.StartX, args.StartY)
+                ? PressTaken.No
+                : pressed(args.StartX, args.StartY, InWindow(widget, args.StartX, args.StartY), state.HasFlag(Gdk.ModifierType.ShiftMask), count));
         };
         drag.OnDragUpdate += (gesture, args) =>
         {
-            if (!held || !gesture.GetStartPoint(out double startX, out double startY))
+            if (!gesture.GetStartPoint(out double startX, out double startY))
             {
                 return;
             }
 
-            // The button is up, and nobody was told.
             Gdk.ModifierType state = gesture.GetCurrentEventState();
-            if (!state.HasFlag(Gdk.ModifierType.Button1Mask))
-            {
-                Break();
-                return;
-            }
-
             (double x, double y) = (startX + args.OffsetX, startY + args.OffsetY);
-            if (moved(x, y, InWindow(widget, x, y), state.HasFlag(Gdk.ModifierType.ShiftMask)) && !taken)
-            {
-                Take();
-            }
+            held.Moved(state.HasFlag(Gdk.ModifierType.Button1Mask), () => moved(x, y, InWindow(widget, x, y), state.HasFlag(Gdk.ModifierType.ShiftMask)));
         };
-        drag.OnDragEnd += (_, _) =>
-        {
-            if (held)
-            {
-                held = false;
-                released();
-            }
-        };
+        drag.OnDragEnd += (_, _) => held.End();
 
         // Told before the end of the drag, which comes for this too.
-        drag.OnCancel += (_, _) => Break();
+        drag.OnCancel += (_, _) => held.Break();
         widget.AddController(drag);
-
-        void Take()
-        {
-            taken = true;
-            _ = drag.SetState(Gtk.EventSequenceState.Claimed);
-        }
-
-        void Break()
-        {
-            if (held)
-            {
-                held = false;
-                broken();
-            }
-        }
 
         void WatchWindow()
         {
@@ -119,7 +77,7 @@ public static class APressOnTextIsTheWidgets
                 {
                     if (args.Pspec.GetName() == Gtk.Window.IsActivePropertyDefinition.UnmanagedName && !window.GetIsActive())
                     {
-                        Break();
+                        held.Break();
                     }
                 };
             }
@@ -140,6 +98,73 @@ public static class APressOnTextIsTheWidgets
         }
 
         return false;
+    }
+
+    /// <summary>One press, from the button going down to the first of its endings: each is told once, and no other after it.</summary>
+    /// <param name="claim">Takes the press from what is under it.</param>
+    internal sealed class HeldPress(Action claim, Action released, Action broken)
+    {
+        private bool _isHeld;
+        private bool _isTaken;
+
+        public void Begin(PressTaken press)
+        {
+            (_isHeld, _isTaken) = (press != PressTaken.No, false);
+            if (press == PressTaken.Now)
+            {
+                Take();
+            }
+        }
+
+        public void Moved(bool isButtonDown, Func<bool> takes)
+        {
+            if (!_isHeld)
+            {
+                return;
+            }
+
+            // The button is up, and nobody was told.
+            if (!isButtonDown)
+            {
+                Break();
+            }
+            else if (takes() && !_isTaken)
+            {
+                Take();
+            }
+        }
+
+        public void End()
+        {
+            if (_isHeld)
+            {
+                _isHeld = false;
+                released();
+            }
+        }
+
+        /// <summary>It is nobody's press any more, also not what is under it: a release that comes yet, as the user is back from another window, would press a link or open a row.</summary>
+        public void Break()
+        {
+            if (!_isHeld)
+            {
+                return;
+            }
+
+            _isHeld = false;
+            if (!_isTaken)
+            {
+                Take();
+            }
+
+            broken();
+        }
+
+        private void Take()
+        {
+            _isTaken = true;
+            claim();
+        }
     }
 
     /// <summary>Counts presses made soon after each other at one place in the window, as a gesture that isn't a click's isn't told.</summary>
