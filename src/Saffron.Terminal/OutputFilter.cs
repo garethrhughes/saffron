@@ -93,6 +93,9 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
     /// <summary>A program turned bracketed paste on or off, in the order it did.</summary>
     public event Action<bool>? BracketedPasteSet;
 
+    /// <summary>A program said that a prompt begins, or a command (OSC 133). Only that is told: nothing of it is passed, and the command's text in it isn't kept.</summary>
+    public event Action<ShellMark>? Marked;
+
     /// <summary>A program reset the terminal: every line is blanked where it is.</summary>
     public event Action? Reset;
 
@@ -453,6 +456,13 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
     private void EndString(State kind)
     {
         _state = State.Text;
+        if (kind == State.System && MarkIn(_sequence.AsSpan(0, _length)) is ShellMark mark)
+        {
+            // However long it is: the name comes first.
+            Marked?.Invoke(mark);
+            return;
+        }
+
         if (_tooLong || kind == State.Ignored)
         {
             return;
@@ -464,6 +474,17 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
         {
             Write(Encoding.ASCII.GetBytes($"\u001b{passed}\u001b\\"));
         }
+    }
+
+    private static ShellMark? MarkIn(ReadOnlySpan<byte> body)
+    {
+        ReadOnlySpan<byte> name = "133;"u8;
+        if (!body.StartsWith(name) || body.Length == name.Length || (body.Length > name.Length + 1 && body[name.Length + 1] != (byte)';'))
+        {
+            return null;
+        }
+
+        return body[name.Length] switch { (byte)'A' => ShellMark.Prompt, (byte)'C' => ShellMark.Command, _ => null };
     }
 
     /// <summary>Only the questions for the theme's colours: a program can't change them, so none are set or put back.</summary>
@@ -522,6 +543,16 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
     private void PassControl(string body, char final) => Write(Encoding.ASCII.GetBytes($"\u001b[{body}{final}"));
 
     private void Write(ReadOnlySpan<byte> bytes) => _passed.Write(bytes);
+}
+
+/// <summary>What a shell says of its own accord with OSC 133.</summary>
+internal enum ShellMark
+{
+    /// <summary>A prompt begins.</summary>
+    Prompt,
+
+    /// <summary>The line was taken, and what it says is run.</summary>
+    Command,
 }
 
 /// <summary>

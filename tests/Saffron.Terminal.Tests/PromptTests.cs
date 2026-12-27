@@ -79,6 +79,119 @@ public sealed class PromptTests
         (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
+    /// <summary>fish 3 doesn't say that it leaves its prompt for one, as no command runs.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task A_return_on_an_empty_line_leaves_an_empty_prompt(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+
+        shell.Enter(string.Empty);
+
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>
+    /// A command given while another runs: nothing says which prompt has taken it. That the shell is known again by the next line is a test with a process of its own: here nothing says when a shell rests.
+    /// </summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task What_was_typed_ahead_leaves_no_known_prompt(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        shell.Enter(shell.Script("asks", "#!/bin/sh\necho it asks\nread answer\n"));
+        await shell.Until("it asks", Token);
+
+        shell.Enter("an answer");
+        shell.Enter("echo typed ah''ead");
+        await shell.Until("typed ahead\n" + RealShell.Prompt.TrimEnd(), Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>Infosec, M-1: a line typed ahead without its Return stands on the prompt. With the cursor before it, the wheel must not make it forgotten.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task A_line_typed_ahead_is_not_forgotten_when_the_wheel_turns(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        NamedPipe.Make(shell.Gate);
+        shell.Enter(shell.Script("waits", $"#!/bin/sh\nstty -echo\necho it waits\ncat {shell.Gate}\nstty echo\n"));
+        await shell.Until("it waits", Token);
+        shell.Terminal.SendText("touch ran");
+        await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+        await Task.Run(() => File.WriteAllText(shell.Gate, string.Empty), Token).WaitAsync(Patience.Limit, Token);
+        await shell.Until(RealShell.Prompt + "touch ran", Token);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Home));
+        await shell.Until(frame => frame.Cursor is { } cursor && cursor.Column == RealShell.Prompt.Length, Token);
+
+        shell.Terminal.SendWheel(-1, 0, 0, ShellModifiers.None);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>
+    /// The review's fourth, in the shells themselves: a key's function that ends while a command and its Return wait. The function waits for a pipe, so the command is there before it ends, and the command
+    /// waits for another, so it isn't over when the shell is asked.
+    /// </summary>
+    [Theory]
+    [InlineData("bash", "a line of its own")]
+    [InlineData("fish", "a line of its own")]
+    [InlineData("fish", "the prompt anew")]
+    public async Task A_command_typed_while_a_keys_function_runs_is_still_to_come(string which, string does)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        NamedPipe.Make(shell.Gate);
+        string gate2 = shell.Gate + "2";
+        NamedPipe.Make(gate2);
+        string waits = shell.Script("waits", $"#!/bin/sh\nstty -echo\necho it waits\ncat {shell.Gate}\nstty echo\n");
+        string last = shell.Script("last", $"#!/bin/sh\necho it has come\ncat {gate2}\n");
+        shell.Enter(which == "bash" ? $"bind '\"\\C-g\":\"{waits}\\C-m\"'" : $"function f; {waits}; commandline -f {(does == "the prompt anew" ? "repaint" : "execute")}; end; bind \\cg f");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        if (which == "fish" && does == "a line of its own")
+        {
+            shell.Terminal.SendText("echo o''wn");
+            await shell.Until("o''wn", Token);
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of("g", ShellModifiers.Control));
+        await shell.Until("it waits", Token);
+        shell.Enter(last);
+        await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+        Task<ShellPlaceOutcome> placed = shell.Place(null, Token);
+        await Task.Run(() => File.WriteAllText(shell.Gate, string.Empty), Token).WaitAsync(Patience.Limit, Token);
+        await shell.Until("it has come", Token);
+
+        (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        placed.IsCompletedSuccessfully.ShouldBeTrue();
+        (await placed).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        await Task.Run(() => File.WriteAllText(gate2, string.Empty), Token).WaitAsync(Patience.Limit, Token);
+    }
+
+    /// <summary>bash draws its prompt twice for one Ctrl+C, and the line after it is followed as any other.</summary>
+    [Fact]
+    public async Task After_an_interrupt_at_bashs_prompt_it_is_empty()
+    {
+        await using RealShell shell = new("bash");
+        await shell.Place(null, Token);
+        shell.Terminal.SendText("half");
+        await shell.Until("half", Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        shell.Enter("true");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>The same texts run once the user presses Return, so what the test above saw is a prompt that holds them.</summary>
     [Theory]
     [InlineData("bash", T)]
