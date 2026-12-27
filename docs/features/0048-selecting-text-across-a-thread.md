@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed since, the fixes not yet re-checked). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed, and re-checked at 6b2ebc56: infosec APPROVED, code review PASS WITH COMMENTS). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -235,6 +235,9 @@ on the merge.
   - Copy address in a link's dialog went round the one way to the clipboard: `A_slow_copy_does_not_take_the_place_of_a_links_address`.
   - A held Enter that chose an entry opened and closed the row under it, four times in two seconds in the drive: `The_key_that_chose_an_entry_presses_nothing_else_while_it_is_held`, the drive.
   - The two notes under "What differs from the delta".
+- **The re-checks** at 6b2ebc56 (2026-12-28): infosec APPROVED, code review PASS WITH COMMENTS. Done since:
+  - Infosec L-4 (Low): a shell's menu, placed a frame after it opens, took the keyboard from a dialog that opened in that frame: `A_menu_placed_under_a_dialog_does_not_take_the_keyboard`.
+  - Code review: `ShellHostTests` wrote its stand-in shells itself, and running one could fail with "Text file busy"; a child process writes them now.
 - **With main's round C** (0d2d5c31): a command's words were cut for a link that takes no room, with every test green; `A_commands_words_have_all_the_room_the_link_leaves_them`.
 - **A shell's menu** (features 0045 and 0047) was measured before it was laid out too: in a low drawer it opened 67 px higher and up to 39 px further left than a press beside it. It is now placed as the thread's is, after a frame unseen:
   `The_menu_is_placed_once_it_is_laid_out`, and `check-shell-page.sh` at three heights.
