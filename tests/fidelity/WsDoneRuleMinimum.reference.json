@@ -11,15 +11,15 @@
    "tag": "div",
    "label": "rule editor",
    "x": 557,
-   "y": 594,
+   "y": 280,
    "w": 387,
-   "h": 237
+   "h": 255
   },
   {
    "tag": "div",
    "label": "rule suggestion",
    "x": 557,
-   "y": 837.8,
+   "y": 541.8,
    "w": 387,
    "h": 87
   },

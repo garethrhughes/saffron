@@ -6,6 +6,7 @@
     {"id": "span:pre-push line", "above": "div:commit footer"},
     {"id": "span:commit attributes line", "above": "div:commit footer"},
     {"id": "span:commit commands line", "above": "div:commit footer"},
+    {"id": "span:commit actions line", "above": "div:commit footer"},
     {"id": "div:commit refusal", "above": "div:commit footer", "below": "div:commit body"},
     {"id": "div:commit body"},
     {"id": "div:commit status", "above": "div:commit footer", "below": "div:commit body"},
