@@ -51,6 +51,12 @@ public sealed partial class ThreadView : ContentView
 
     protected override void OnBindingContextChanged()
     {
+        // While its view is still drawn and can say whether the keyboard is in it (feature 0048, AC-6c).
+        if (!ReferenceEquals(_thread, BindingContext))
+        {
+            _thread?.TextMenu.Close();
+        }
+
         base.OnBindingContextChanged();
         if (_thread is not null)
         {
