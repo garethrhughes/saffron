@@ -510,10 +510,13 @@ internal sealed partial class ThreadEngine
     /// <summary>A start refused for no reason the store gave (DQ-149).</summary>
     private const string WorkflowNotLoaded = "The workflow couldn't be loaded.";
 
-    /// <summary>A start refused for a workflow with no agent step (feature 0016, as built): a thread's messages need an agent. PLACEHOLDER, DQ-181.</summary>
-    private const string NoAgentStep = "A workflow needs at least one agent step.";
+    /// <summary>A start refused for a workflow with no agent step (feature 0016, as built): a thread's messages need an agent. The words are DQ-284's.</summary>
+    private const string NoAgentStep = "It has no agent step, so there is nothing to start with.";
 
-    private const string SkillOfOneName = "Two of its agents carry different skills of the same name.";
+    private const string SkillOfOneName = "Its agents carry two different skills of one name.";
+
+    /// <summary>As <see cref="NothingRuns"/>, whatever the task is. PLACEHOLDER, DQ-481.</summary>
+    private const string NothingEverRuns = "None of its steps would run, whatever the task.";
 
     /// <summary>A start refused because every step would be passed over for this task (feature 0016, as built).</summary>
     private const string NothingRuns = "Nothing in this workflow runs for this task.";
@@ -577,6 +580,9 @@ internal sealed partial class ThreadEngine
     /// </summary>
     private string? NotStartedForAnyTask(LoadedWorkflow loaded) => StartProblem(loaded, string.Empty)?.Told;
 
+    /// <summary>As <see cref="NotStartedForAnyTask"/>, as the user is told it in the menu (DQ-284): by the start's own rule, so that the two can't disagree.</summary>
+    private string? NeverStarts(LoadedWorkflow loaded) => StartProblem(loaded, string.Empty) is { Told: not null } problem ? problem.Reason : null;
+
     /// <summary>Why the start refuses, and what of it an agent may be told: null when it is only so for this task.</summary>
     private (string Reason, string? Told)? StartProblem(LoadedWorkflow loaded, string text)
     {
@@ -584,7 +590,7 @@ internal sealed partial class ThreadEngine
         {
             // DQ-148: the skill is named where it is known; it always is here, but a copy refused for any other reason is not.
             // An agent is not told the name: one of the two is always from outside the project, and its skills are its file's to say.
-            return (SkillNamedTwice(loaded) is string skill ? $"Two of its agents carry different skills named {skill}." : SkillOfOneName, SkillOfOneName);
+            return (SkillNamedTwice(loaded) is string skill ? $"Its agents carry two different skills named {skill}." : SkillOfOneName, SkillOfOneName);
         }
 
         if (!loaded.Workflow.AllBlocks().OfType<AgentBlock>().Any())
@@ -593,14 +599,15 @@ internal sealed partial class ThreadEngine
         }
 
         ThreadWorkflow? started = WorkflowFrom(copy, text, WorkflowCommands(loaded), starting: true, findCommands: loaded.FindsCommands);
+        bool forThisTask = started is { TaskRead: true };
         string? reason = started switch
         {
             null => WorkflowNotLoaded,
-            { Start.Stop: WalkStop.Gate } => GateFirst,
-            { Start.Stop: not WalkStop.Step } => NothingRuns,
+            { Start.Stop: WalkStop.Gate } => forThisTask ? GateFirst : GateAtTheBeginning,
+            { Start.Stop: not WalkStop.Step } => forThisTask ? NothingRuns : NothingEverRuns,
             _ => null,
         };
-        return reason is null ? null : (reason, started is { TaskRead: true } ? null : reason);
+        return reason is null ? null : (reason, forThisTask ? null : reason);
     }
 
     /// <summary>The first skill name two of its agents carry as different skills, or null (DQ-148).</summary>

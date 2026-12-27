@@ -65,6 +65,9 @@ public sealed record AgentChoice(string Name, string? Description, AgentOrigin O
     /// shows in place of its steps' agents, such as "No check command; no tests will run.". Null for none.
     /// </summary>
     public string? Note { get; init; }
+
+    /// <summary>A workflow's steps, when it was read but can't be chosen, as it can never start (DQ-284); null otherwise.</summary>
+    public int? StepCount { get; init; }
 }
 
 /// <summary>The chosen agent could not be loaded when the thread was to start (AC-7). Nothing was created; the draft is kept.</summary>

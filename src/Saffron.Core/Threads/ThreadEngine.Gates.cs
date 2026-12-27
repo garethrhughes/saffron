@@ -18,6 +18,9 @@ namespace Saffron.Core.Threads;
 internal sealed partial class ThreadEngine
 {
     /// <summary>A start refused because the first step its walk reaches is a gate (feature 0016, as built: no step has run to sign off).</summary>
+    private const string GateAtTheBeginning = "It begins with a sign-off. Put an agent step first.";
+
+    /// <summary>As <see cref="GateAtTheBeginning"/>, where a condition on the task led to the gate.</summary>
     private const string GateFirst = "This workflow asks for your sign-off before any step has run.";
 
     /// <summary>The declared types of a gate's output, for its returned block.</summary>

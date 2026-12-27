@@ -164,6 +164,21 @@ public sealed class WorkflowChoiceTests : IDisposable
         (row.IsEnabled, row.HasDetail, row.Detail, row.Tooltip, row.AccessibleName).ShouldBe((false, true, Problem, Problem, "Release, unavailable. " + Problem));
     }
 
+    /// <summary>DQ-284 (LoopsAndStages): it was read, so its row has its count too.</summary>
+    [Fact]
+    public async Task A_workflow_that_can_never_start_says_why_with_its_step_count_and_cannot_be_chosen()
+    {
+        const string Why = "It has no agent step, so there is nothing to start with.";
+        AgentChoice never = new("tidy", null, AgentOrigin.Project, Why) { Kind = AgentChoiceKind.Workflow, Key = "workflow:tidy", Title = "Tidy up", StepCount = 1 };
+        _harness.World.Threads.Agents = [Assistant, never];
+        using NewThreadViewModel form = Create();
+
+        await _harness.Ui.RunAsync(() => OpenAsync(form));
+
+        PopoverItem row = _harness.Ui.Run(() => Row(form, "Tidy up"));
+        (row.IsEnabled, row.IsQuiet, row.Detail, row.Trailing).ShouldBe((false, true, Why, "1 step"));
+    }
+
     [Fact]
     public async Task A_workflow_whose_optional_command_is_missing_says_so_in_place_of_its_steps_and_can_be_chosen()
     {

@@ -534,5 +534,5 @@ Saffron refuses to start a workflow:
 - in which no step would run for the task;
 - two of whose agents carry different skills of the same name, as a thread's copy holds one skill per name.
 
-Such a workflow still loads, and the list of agents and workflows shows it as ready. `check_saffron_file` says so when no task
-could start it; what a condition on the task decides, it leaves out.
+Such a workflow still loads. When no task could start it, the list of agents and workflows says why and does not offer it, and
+`check_saffron_file` says so too; what a condition on the task decides, both leave out.

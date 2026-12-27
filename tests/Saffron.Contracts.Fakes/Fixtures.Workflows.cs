@@ -192,7 +192,7 @@ public static partial class Fixtures
     private static FakeWorld WithWorkflowRefused(TimeProvider? time)
     {
         FakeWorld world = WithWorkflowMenu(time);
-        world.Threads.RefuseAgentsWith = "Two of its agents carry different skills named engineering-rules.";
+        world.Threads.RefuseAgentsWith = "Its agents carry two different skills named engineering-rules.";
         return world;
     }
 
