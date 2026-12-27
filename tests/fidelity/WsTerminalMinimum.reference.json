@@ -115,15 +115,15 @@
    "tag": "button",
    "label": "npm run dev",
    "x": 316,
-   "y": 415.8,
+   "y": 415,
    "w": 130,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Close npm run dev",
    "x": 422,
-   "y": 419.5,
+   "y": 418,
    "w": 18,
    "h": 18
   },
@@ -131,15 +131,15 @@
    "tag": "button",
    "label": "npm test -- providers",
    "x": 450,
-   "y": 415.8,
+   "y": 415,
    "w": 204,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Close npm test -- providers",
    "x": 630,
-   "y": 419.5,
+   "y": 418,
    "w": 18,
    "h": 18
   },
@@ -147,9 +147,9 @@
    "tag": "button",
    "label": "Maximise terminal",
    "x": 847,
-   "y": 415.8,
+   "y": 415,
    "w": 73,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
@@ -157,15 +157,15 @@
    "x": 924,
    "y": 415,
    "w": 24,
-   "h": 27
+   "h": 24
   },
   {
    "tag": "pre",
    "label": "output",
    "x": 304,
-   "y": 472.25,
+   "y": 467.95,
    "w": 656,
-   "h": 105
+   "h": 109
   },
   {
    "tag": "button",

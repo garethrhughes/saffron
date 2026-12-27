@@ -7,7 +7,7 @@
     {"id": "button:Split", "textSized": true, "compare": ["x", "w"]},
     {"id": "button:Maximise terminal", "reference": "button:Maximise#2", "compare": ["x", "w"]},
     {"id": "button:Close terminal", "compare": ["x", "w"]},
-    {"id": "pre:shell", "reference": "pre:provider-interface feat/provider-interface> git ", "compare": ["x", "y", "w"], "anchor": "pre:output"},
+    {"id": "pre:shell", "reference": "pre:provider-interface feat/provider-interface> git ", "compare": ["x", "y", "w"], "anchor": "button:Run again in my shell"},
     {"id": "button:Run again in my shell", "compare": ["y", "w", "h"], "anchor": "button:Split"},
     {"id": "pre:output", "reference": "pre:$ npm test -- providers PASS test/providers/cont", "compare": ["x", "y", "w"], "anchor": "button:Run again in my shell"},
     {"id": "button:Send selection to thread", "compare": ["x", "w", "h"]}

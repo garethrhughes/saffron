@@ -11,23 +11,39 @@
    "tag": "div",
    "label": "dialog",
    "x": 460,
-   "y": 326.12,
+   "y": 308.125,
    "w": 520,
-   "h": 247
+   "h": 283
+  },
+  {
+   "tag": "ul",
+   "label": "dialog points",
+   "x": 481,
+   "y": 358.875,
+   "w": 478,
+   "h": 63
   },
   {
    "tag": "div",
    "label": "dialog text",
    "x": 481,
-   "y": 443.88,
+   "y": 431.875,
    "w": 478,
    "h": 62
+  },
+  {
+   "tag": "p",
+   "label": "dialog closing",
+   "x": 481,
+   "y": 503.875,
+   "w": 478,
+   "h": 20
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
    "x": 748,
-   "y": 521.88,
+   "y": 539.875,
    "w": 69,
    "h": 33
   },
@@ -35,7 +51,7 @@
    "tag": "button",
    "label": "dialog Put on my prompt",
    "x": 825,
-   "y": 521.88,
+   "y": 539.875,
    "w": 134,
    "h": 33
   }
