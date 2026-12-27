@@ -323,6 +323,7 @@ def scenario_connection():
     xinput.key("Tab")
     time.sleep(0.15)
     check("then to its Copy", focused_name() == "Copy what the tool takes as it is shown", focused_name())
+    xinput.capture(f"{OUT}/copy.png")
     check("Tab reaches Allow once", tab_to(ALLOW) >= 0)
     order = []
     for _ in range(4):
@@ -456,7 +457,8 @@ def scenario_connection_read():
         high = (end - begin) / 60
         may = "row" not in FORMS and (allows(ALLOW) or allows("Allow from now on") or allows("Allow this tool in this thread"))
         if y1 > y0:
-            reading.look((left + x0 + 2, top + y0, left + x1 - 18, top + y1), {number + 1: (top + begin + round(number * high), top + begin + round((number + 1) * high)) for number in range(60)})
+            # Where the letters are, 310 px of it: the tooltip of a button in the header can hang into the box beside them.
+            reading.look((left + x0 + 2, top + y0, left + x0 + 342, top + y1), {number + 1: (top + begin + round(number * high), top + begin + round((number + 1) * high)) for number in range(60)})
         else:
             reading.known |= set(range(1, 61))
         xinput.capture(f"{OUT}/read-{name}.png")
