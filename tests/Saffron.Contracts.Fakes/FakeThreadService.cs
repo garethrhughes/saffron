@@ -1032,7 +1032,20 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>The app is closing: a page of older rows is cancelled, as the engine's store does to every read then.</summary>
     public bool IsClosing { get; set; }
 
-    public Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    /// <summary>Done before a page of older rows is read, given the row it ends before: a test holds the read here, or has it fail.</summary>
+    public Func<long, Task>? ReadingOlder { get; set; }
+
+    public async Task<ThreadPage> ReadOlderAsync(ThreadId thread, long beforeSeq, int count, CancellationToken cancellationToken)
+    {
+        if (ReadingOlder is { } reading)
+        {
+            await reading(beforeSeq).ConfigureAwait(false);
+        }
+
+        return await OlderPageAsync(thread, beforeSeq, count).ConfigureAwait(false);
+    }
+
+    private Task<ThreadPage> OlderPageAsync(ThreadId thread, long beforeSeq, int count)
     {
         lock (_gate)
         {

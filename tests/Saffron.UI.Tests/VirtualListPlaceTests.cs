@@ -225,6 +225,39 @@ public sealed class VirtualListPlaceTests
         measured.ShouldBe([77]);
     }
 
+    /// <summary>
+    /// Feature 0048: rows that come in above the view move what it shows down, and the scroll that follows lands before anything is drawn. Where the view was is by then the new rows' place,
+    /// and views were made for them that nobody saw: most of what a page of an older thread cost.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rows_that_come_in_above_the_view_get_no_views_where_it_was(bool followsTail)
+    {
+        VirtualRows<Tall> rows = new();
+        rows.Reset(Enumerable.Range(0, 200).Select(_ => new Tall(60)));
+        List<Action> posted = [];
+        List<double> asked = [];
+        List<int> measured = [];
+        VirtualList list = new() { RowTemplate = new TallRows(), RowEstimate = 60, FollowsTail = followsTail, Source = rows, Post = posted.Add };
+        ((IScrollViewController)list).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+        ((IView)list).Arrange(new Rect(0, 0, 400, 300));
+        ((IScrollViewController)list).SetScrolledPosition(0, followsTail ? list.Extent - 300 : 6000);
+        Run(posted);
+        int shown = list.RealisedCount;
+        list.RowMeasured += measured.Add;
+
+        rows.InsertRange(0, [.. Enumerable.Range(0, 200).Select(_ => new Tall(60))]);
+        rows.InsertRange(0, [.. Enumerable.Range(0, 200).Select(_ => new Tall(60))]);
+
+        measured.ShouldBeEmpty();
+        list.RealisedCount.ShouldBe(shown);
+        Run(posted);
+        asked[^1].ShouldBe((followsTail ? 200 * 60 - 300 : 6000) + (400 * 60));
+        ((IScrollViewController)list).SetScrolledPosition(0, asked[^1]);
+        measured.ShouldBeEmpty();
+    }
+
     /// <summary>AC-14: a screen reader takes the rows as the platform has them, and a view used again was somewhere else.</summary>
     [Fact]
     public void Rows_are_read_in_order_whichever_way_they_came_into_view()

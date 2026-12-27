@@ -18,6 +18,12 @@ public static class KeyboardFocus
     /// </summary>
     public static Func<object?>? HolderInPlatform { get; set; }
 
+    /// <summary>Whether what has the keyboard is a text the user can select in by itself: a field, or a label. Set once by a head; without it none is.</summary>
+    public static Func<bool>? IsInTextInPlatform { get; set; }
+
+    /// <summary>Takes the keyboard from what has it and gives it to nothing, so that a key goes to the window. Set once by a head.</summary>
+    public static Action? LeaveInPlatform { get; set; }
+
     /// <summary>What a view that is used for one thing after another shows now, when its <c>BindingContext</c> doesn't say it all: a stop or a text, its link.</summary>
     public static readonly BindableProperty ShowsProperty = BindableProperty.CreateAttached("Shows", typeof(object), typeof(KeyboardFocus), null);
 

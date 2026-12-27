@@ -19,6 +19,7 @@ public sealed partial class ThreadView : ContentView
     // Where focus was as the panel opened, for the panel its shortcut opened (DQ-114); null when it was nowhere known.
     private View? _focusBeforePanel;
     private readonly WaitingCardReveal _reveal;
+    private readonly Selecting.ThreadSelector _selector;
 
     // How high the thread has to be for the waiting card the user asked for; 0 when none was, or the user set the drawer's height since.
     private double _cardNeeds;
@@ -27,10 +28,19 @@ public sealed partial class ThreadView : ContentView
     {
         InitializeComponent();
         _reveal = new WaitingCardReveal(Transcript);
+        _selector = new Selecting.ThreadSelector(Transcript);
+
+        // Any press beside the thread's menu closes it, and is nothing else.
+        Controls.SecondPress.SetPressed(TextMenuCover, _ =>
+        {
+            _thread?.TextMenu.Close();
+            return true;
+        });
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
         OverlayShadowBox.Shadow = OverlayShadow();
+        TextMenu.AcceptsKeyPress = () => _thread?.Keyboard.IsRepeat != true;
         ChangesPanel.LeaveRequested += LeavePanel;
         EventsPanel.LeaveRequested += LeavePanel;
         Drawer.LeaveRequested += () => Composer.FocusInput();
@@ -42,12 +52,20 @@ public sealed partial class ThreadView : ContentView
 
     protected override void OnBindingContextChanged()
     {
+        // While its view is still drawn and can say whether the keyboard is in it (feature 0048, AC-6c).
+        if (!ReferenceEquals(_thread, BindingContext))
+        {
+            _thread?.TextMenu.Close();
+        }
+
         base.OnBindingContextChanged();
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged -= OnComposerChanged;
             _thread.Dialogs.PropertyChanged -= OnDialogChanged;
             _thread.PropertyChanged -= OnThreadChanged;
+            _thread.TextMenu.PropertyChanged -= OnTextMenuChanged;
+            _thread.TextMenu.HasKeys = null;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
             _thread.StagesFocusMoves -= MoveStagesFocus;
@@ -63,11 +81,14 @@ public sealed partial class ThreadView : ContentView
         _panelWasOpen = false;
         _focusBeforePanel = null;
         LetWaitingCardGo();
+        _selector.Follow(_thread);
         if (_thread is not null)
         {
             _thread.Composer.PropertyChanged += OnComposerChanged;
             _thread.Dialogs.PropertyChanged += OnDialogChanged;
             _thread.PropertyChanged += OnThreadChanged;
+            _thread.TextMenu.PropertyChanged += OnTextMenuChanged;
+            _thread.TextMenu.HasKeys = () => Controls.KeyboardFocus.IsIn(TextMenu);
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
             _thread.StagesFocusMoves += MoveStagesFocus;
@@ -301,6 +322,40 @@ public sealed partial class ThreadView : ContentView
         EventsPanel.IsVisible = events;
         CommitPanel.IsVisible = commit;
         ShowCover();
+    }
+
+    // The thread's menu, its corner where the press was or the keys are, moved in where it has no room; the keyboard goes into it. How high it is is known once it is laid out:
+    // asked before that, GTK's rows say up to three times as much. So it is laid out unseen for a frame, where it has all the room there is.
+    private void OnTextMenuChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(Selecting.ThreadTextMenu.IsOpen) || _thread is not { TextMenu: { IsOpen: true } menu } thread)
+        {
+            return;
+        }
+
+        const double most = Metrics.PopupMenu.WindowMargin;
+        TextMenu.Opacity = 0;
+        TextMenu.Margin = new Thickness(most, most, 0, 0);
+        IReadOnlyList<Controls.PopupMenuItem> items = menu.Items;
+        thread.Keyboard.AfterPaint(() =>
+        {
+            // Closed since, or opened again.
+            if (!menu.IsOpen || !ReferenceEquals(menu.Items, items))
+            {
+                return;
+            }
+
+            (double x, double y) = (menu.At.X, menu.At.Y);
+            for (VisualElement? at = Transcript; at is not null && !ReferenceEquals(at, this); at = at.Parent as VisualElement)
+            {
+                (x, y) = (x + at.X, y + at.Y);
+            }
+
+            TextMenu.Margin = new Thickness(
+                Math.Clamp(x, most, Math.Max(most, Width - TextMenu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - TextMenu.Height - most)), 0, 0);
+            TextMenu.Opacity = 1;
+            TextMenu.FocusFirst();
+        });
     }
 
     private void OnDialogChanged(object? sender, PropertyChangedEventArgs args)

@@ -6,6 +6,7 @@ using Microsoft.Maui.Layouts;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -17,14 +18,14 @@ namespace Saffron.UI.Threads;
 /// AC-9a: a reply can't pass for Saffron's own words. Nothing here has a border, a card's fill or radius, an icon, or the warn, danger or ok
 /// colours; a quote has a bar at its left only, a table lines only, and a rule is short and has no words on it.
 /// </remarks>
-internal sealed class ReplyBlockView : Layout, IPartlyShown
+internal sealed class ReplyBlockView : Layout, IPartlyShown, IDrawsSelection
 {
     private const string Done = "Done";
     private const string NotDone = "Not done";
 
     private readonly TextBlockKind _kind;
     // An address or a path can be longer than the thread is wide: it wraps inside itself, and gains no hyphen.
-    private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+    private readonly SelectableLabel _text;
     private readonly SelectableLabel? _marker;
     private readonly SelectableLabel? _info;
     private readonly BoxView? _ground;
@@ -38,9 +39,11 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     /// <param name="headingStyle">
     /// The text style of a heading, for good: GTK takes a font given to a label in use only after the row was measured, at its new line height and its old size.
     /// </param>
-    public ReplyBlockView(TextBlockKind kind, string headingStyle = TextStyles.ThreadHeading)
+    /// <param name="inThread">Its text is part of the thread's selection; otherwise each label selects by itself (a stage's detail, until part 3 of feature 0048).</param>
+    public ReplyBlockView(TextBlockKind kind, string headingStyle = TextStyles.ThreadHeading, bool inThread = false)
     {
         _kind = kind;
+        _text = new SelectableLabel { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens], IsPartOfSelection = inThread };
         switch (kind)
         {
             case TextBlockKind.Code:
@@ -52,7 +55,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 Add(_info);
                 break;
             case TextBlockKind.ListItem:
-                _marker = Styled(new SelectableLabel(), TextStyles.ThreadText, "Color.TextPrimary");
+                _marker = Styled(new SelectableLabel { IsPartOfSelection = inThread, StyleClass = inThread ? [ControlClasses.NoStop] : [] }, TextStyles.ThreadText, "Color.TextPrimary");
                 Add(_marker);
                 break;
             case TextBlockKind.Rule:
@@ -62,7 +65,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 Add(_rule);
                 break;
             case TextBlockKind.Table:
-                _table = new ReplyTableFrame();
+                _table = new ReplyTableFrame(inThread);
                 Add(_table);
                 break;
             default:
@@ -77,7 +80,26 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
     internal ReplyTable? Table => _table?.Table;
 
     /// <summary>A long table gives views only to the rows near what is shown.</summary>
-    public void ShowPart(double top, double bottom) => _table?.ShowPart(top - Above, bottom - Above);
+    public void ShowPart(double top, double bottom)
+    {
+        if (_table is not null)
+        {
+            _table.ShowPart(top - Above, bottom - Above);
+            DrawSelection();
+        }
+    }
+
+    public IEnumerable<PartLabel> Texts => _table is { IsVisible: true } table ? table.Table.Texts : _text.IsVisible ? [PartLabel.Of(0, _text)] : [];
+
+    public IEnumerable<ISelectionBox> Boxes => _table is { IsVisible: true } table ? [table] : [];
+
+    // An item's mark is in the selection when that comes from above, as it is in what is copied.
+    private void DrawSelection()
+    {
+        RowSelection? selection = _row?.Selected;
+        this.Draw(selection);
+        _marker?.SelectedPart = selection is { ComesFromAbove: true } && _marker is { IsVisible: true, Text.Length: > 0 } ? new Contracts.Windowing.TextPart(0, _marker.Text.Length) : null;
+    }
 
     /// <summary>The space over the block, when a list ends before it.</summary>
     private double Above => _row is { EndsList: true } ? Metrics.Transcript.RowGap - Metrics.Transcript.ListItemGap : 0;
@@ -100,6 +122,7 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
             foreach (SelectableLabel label in new[] { _text, _marker, _info }.OfType<SelectableLabel>())
             {
                 ReplyText.Clear(label);
+                label.SelectedPart = null;
             }
 
             _links?.Show([], null);
@@ -115,6 +138,8 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         {
             ShowOpen();
         }
+
+        DrawSelection();
     }
 
     private static SelectableLabel Styled(SelectableLabel label, string style, string colourRole)
@@ -131,9 +156,14 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
             case nameof(AgentBlockRow.TailText) when _row is { IsClosed: false }:
                 // The one thing a streamed batch does to the view: set the tail label's text.
                 _text.Text = _row.TailText;
+                DrawSelection();
                 break;
             case nameof(AgentBlockRow.Block) when _row?.Block is { } block:
                 ShowClosed(block);
+                DrawSelection();
+                break;
+            case nameof(TranscriptRow.Selected):
+                DrawSelection();
                 break;
             case nameof(AgentBlockRow.JoinsNext):
                 // The bars go on through the space under the row; its height is the same.
@@ -193,11 +223,10 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
         if (_marker is not null)
         {
             // A task's box takes the place of its bullet; a number stays, with the box before the words. A mark in the text: nothing to press.
-            bool boxIsMarker = block.IsDone is not null && !char.IsAsciiDigit(block.Marker is { Length: > 0 } marker ? marker[0] : ' ');
-            _marker.Text = boxIsMarker ? Box(block.IsDone!.Value) : block.Marker ?? string.Empty;
+            _marker.Text = block.IsDone is { } done && !ReplyTexts.IsCounted(block) ? ReplyText.Box(done) : block.Marker ?? string.Empty;
             _marker.IsVisible = true;
             SemanticProperties.SetDescription(_marker, block.IsDone is { } isDone ? isDone ? Done : NotDone : null);
-            ShowText(block.IsDone is { } done && !boxIsMarker ? [new TextSpan(Box(done) + " "), .. block.Spans] : block.Spans);
+            ShowText(ReplyTexts.Words(block));
             return;
         }
 
@@ -232,8 +261,6 @@ internal sealed class ReplyBlockView : Layout, IPartlyShown
                 break;
         }
     }
-
-    private static string Box(bool isDone) => isDone ? "☑" : "☐";
 
     private void PutWithin(IReadOnlyList<TextContainer> within)
     {

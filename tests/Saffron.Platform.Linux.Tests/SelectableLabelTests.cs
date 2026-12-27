@@ -23,6 +23,7 @@ public sealed class SelectableLabelTests
     static SelectableLabelTests()
     {
         SpanMarkupUsesAliasAndPoints.Register(Fonts);
+        LabelIgnoresLineBreakMode.Register();
         SelectableLabelHandler.Register();
     }
 
@@ -48,6 +49,22 @@ public sealed class SelectableLabelTests
         label.FormattedText = Styled(LooksLikeALink);
         native.GetText().ShouldBe(LooksLikeALink);
         native.GetLabel().ShouldNotContain("<a ");
+    }
+
+    /// <summary>Feature 0048: a call's words became selectable, and its status stood a pixel under the command's line, as the height its style asks for was passed over.</summary>
+    [Theory]
+    [InlineData(18.4)]
+    [InlineData(20)]
+    [InlineData(-1)]
+    public void A_line_that_is_no_stop_is_as_large_as_a_plain_labels(double asked)
+    {
+        Size plain = Desired([]);
+        plain.Height.ShouldBeGreaterThan(0);
+
+        Desired([SelectableLabelHandler.NoStopClass]).ShouldBe(plain);
+
+        Size Desired(IList<string> classes) => Handler(new Label { Text = "done", FontSize = 11.5, HeightRequest = asked, LineBreakMode = LineBreakMode.NoWrap, StyleClass = classes })
+            .GetDesiredSize(double.PositiveInfinity, double.PositiveInfinity);
     }
 
     [Fact]

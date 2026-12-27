@@ -1091,6 +1091,24 @@ public static class Metrics
         public const double SidewaysStep = 60;
     }
 
+    /// <summary>Selecting text across a thread (DELTA-2026-12-27-text-selection).</summary>
+    public static class TextSelection
+    {
+        /// <summary>A pointer that moved further than this from where it was pressed is selecting; until then it is pressing.</summary>
+        public const double PressReach = 8;
+
+        /// <summary>How fast the thread moves with the pointer past its edge, in pixels a second: at the edge, more for each pixel past it, and at most.</summary>
+        public const double ScrollSpeed = 120;
+        public const double ScrollSpeedPerPixel = 16;
+        public const double ScrollSpeedMost = 4800;
+
+        /// <summary>What Saffron says of a copy, over the thread: from its bottom, and its shape.</summary>
+        public static readonly Thickness NoticeMargin = new(16, 0, 16, 12);
+        public static readonly Thickness NoticePadding = new(12, 6);
+        public const double NoticeBorder = 1;
+        public const double NoticeRadius = 8;
+    }
+
     /// <summary>
     /// The tool box (Main lines 163 to 169, WsFailed lines 88 to 90): consecutive tool calls share one box, 1px
     /// border, radius 10, term-bg, padding 10 by 14, rows 3 apart, Geist Mono 12.5 at line height 1.6. Each
@@ -2184,6 +2202,9 @@ public static class Metrics
         public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
+
+        /// <summary>The least room between a menu opened where the user pressed and the edge of what it is drawn in.</summary>
+        public const double WindowMargin = Terminal.MenuMargin;
 
         /// <summary>A menu of words and keys alone (TerminalDrawer, DQ-400).</summary>
         public const double PlainGap = 24;

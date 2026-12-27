@@ -61,6 +61,18 @@ public enum CommandActor { Assistant, Agent, RunStep }
 /// <param name="ActorName">The agent's name or the <c>run</c> step's id. Null for the assistant, and for an agent whose name the record doesn't say.</param>
 public sealed record CommandRun(string Text, CommandState State, int? ExitCode, CommandActor Actor, string? ActorName)
 {
+    /// <summary>
+    /// <see cref="Text"/> is all of the command (feature 0048, AC-4a.1): not cut, and read from the call's own input. False when that is missing, was cut or can't be read,
+    /// and what the row shows stands in for it.
+    /// </summary>
+    public bool IsWhole { get; init; }
+
+    /// <summary>A hidden character is drawn as its code, so <see cref="Text"/> isn't the command as it ran.</summary>
+    public bool HoldsCodes { get; init; }
+
+    /// <summary>It may be offered as the command: it runs or ran, and nothing of it is missing (feature 0048, AC-4a).</summary>
+    public bool CanBeCopied => IsWhole && State != CommandState.NotStarted;
+
     /// <summary>Its name alone: a log or an exception must never hold the command.</summary>
     public override string ToString() => nameof(CommandRun);
 }

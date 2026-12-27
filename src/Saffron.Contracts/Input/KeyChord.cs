@@ -35,4 +35,8 @@ public static class KeyNames
 
     /// <summary>The Delete key (not Backspace): deletes the focused side-panel thread, after asking (DQ-23).</summary>
     public const string Delete = "Delete";
+
+    /// <summary>The key that opens the menu of what the keyboard is on, and, with Shift, the one that does it where there is no such key.</summary>
+    public const string Menu = "Menu";
+    public const string F10 = "F10";
 }

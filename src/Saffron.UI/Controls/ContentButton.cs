@@ -124,6 +124,9 @@ public sealed class ContentButton : ContentView
     /// <summary>Space or Enter was pressed on the button, or an assistive technology activated it. The click comes a moment later, where the platform waits.</summary>
     public event EventHandler? KeyboardPressBegan;
 
+    /// <summary>A key press, or an assistive technology's, did nothing: <see cref="AcceptsKeyPress"/> said so.</summary>
+    public event EventHandler? KeyboardPressRefused;
+
     /// <summary>Called by the platform's native button, before <see cref="ActivateFromKeyboard"/>.</summary>
     public void BeginKeyboardPress()
     {
@@ -296,6 +299,10 @@ public sealed class ContentButton : ContentView
         if (counts)
         {
             Run();
+        }
+        else
+        {
+            KeyboardPressRefused?.Invoke(this, EventArgs.Empty);
         }
     }
 

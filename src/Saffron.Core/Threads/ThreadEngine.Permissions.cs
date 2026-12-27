@@ -159,7 +159,7 @@ internal sealed partial class ThreadEngine
 
             if (!allowed)
             {
-                entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + kept.Split('\n', 2)[0].TrimEnd('\r');
+                entry.DeniedTails[pending.CallId] = kept is null ? "Denied by you" : "Denied: " + Commands.OutputText.Plain(kept.Split('\n', 2)[0].TrimEnd('\r'));
             }
 
             ToolCallDecision decidedBy = !allowed ? ToolCallDecision.DeniedByYou

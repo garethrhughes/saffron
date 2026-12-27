@@ -262,10 +262,10 @@
             </Grid>
 
             <c:VirtualList Grid.Row="1" x:Name="ToolList" IsVisible="False" SemanticProperties.Description="{Binding ToolCallsText}"
-                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Details}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
             <c:VirtualList Grid.Row="1" x:Name="MessageList" IsVisible="False" SemanticProperties.Description="{Binding ConversationText}"
-                           RowTemplate="{x:Static t:TranscriptRowTemplate.Instance}"
+                           RowTemplate="{x:Static t:TranscriptRowTemplate.Details}"
                            TopInset="{x:Static d:Metrics+Transcript.PaddingTop}" FollowsTail="False" />
             <Label Grid.Row="1" x:Name="EmptyTab" Style="{StaticResource Text.SentenceWrap}" TextColor="{DynamicResource Color.TextSecondary}"
                    Margin="{x:Static d:Metrics+Stages.BodyPadding}" IsVisible="False" />

@@ -126,7 +126,7 @@ Copy button for a reply; the file view, which shows source on purpose (DQ-198).
 - A copied address can hold `;`, `$` or `&`, which mean something when pasted into a shell.
 - An encoded address looks like any other long one (R-096).
 - A table is a keyboard stop, and its cells' lines follow their column's alignment, on Linux only.
-- Text is selected in one cell or one block at a time, as it was in one block. Ctrl+C on a table's stop copies all of it.
+- Text is selected in one cell or one block at a time, as it was in one block; [feature 0048](0048-selecting-text-across-a-thread.md) replaces this in the thread. Ctrl+C on a table's stop copies all of it.
 - A table that wraps is measured again for each new width while the window is resized.
 - A link that wraps has its focus ring on its first line only, and a pressed one gives no sign but the dialog.
 - Where the desktop first asks which program is to open a link, closing that question reads as a failure, and the dialog comes back to say so.

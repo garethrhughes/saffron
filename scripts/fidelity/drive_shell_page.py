@@ -14,7 +14,7 @@ if os.environ.get("SAFFRON_FIDELITY_INNER") != "1":
     sys.exit("drive_shell_page: run this through scripts/fidelity/check-shell-page.sh; it sends synthetic input")
 
 import xinput  # noqa: E402
-from shell_page import (MESSAGE, Atspi, box_of, check, checks, click, comes, focused, goes, has, message, names, on_tab, settles_on, shell_view, start, tab_of,  # noqa: E402
+from shell_page import (MESSAGE, Atspi, box_of, check, checks, click, comes, focused, goes, has, message, names, on_tab, settles_on, shell_view, shown, start, tab_of,  # noqa: E402
                         type_text, wait_for)
 
 OUT = sys.argv[1]
@@ -129,6 +129,25 @@ for chord, words in ((("m", ("Control", "Shift")), "Ctrl+Shift+M"), (("Menu", ()
     goes("Select all", "Escape closes it")
     goes_nowhere(since, 1, "and the shell got none of these keys, nor what is typed after them")
     press_shell(1)
+
+# In a drawer this low the menu fits under a press at the top alone; lower down it ends at the drawer's foot, as near the press as it can be.
+shell_box = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
+window_foot = max(Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW).height for node, _, _ in shown() if node.get_role_name() in ("frame", "window"))
+opened = {}
+for part in (0.05, 0.5, 0.9):
+    x, y = shell_box.x + 200, shell_box.y + round(shell_box.height * part)
+    xinput.click(x, y, 3)
+    comes("Select all", "the right button opens the shell's menu")
+    check("its first entry that can be chosen has the keyboard", wait_for(lambda: (focused() or "").startswith(("Copy", "Paste")), 6.0), focused())
+    left, top, _, _ = box_of("Select all")
+    _, foot, _, height = box_of("Send selection to thread")
+    opened[part] = (left - x, top - y, top, foot + height)
+    xinput.key("Escape")
+    goes("Select all", "Escape closes it")
+    press_shell(1)
+check("the shell's menu opens beside the press, however high that is", len({at[0] for at in opened.values()}) == 1, opened)
+check("a press near the foot has it end there, always at one place", opened[0.5][2] == opened[0.9][2] and opened[0.9][3] <= window_foot, opened)
+check("and a press near the top has it no lower than that", opened[0.05][2] <= opened[0.9][2] and opened[0.05][1] > 0, opened)
 
 since = len(acts())
 xinput.key("grave", ("Control",))

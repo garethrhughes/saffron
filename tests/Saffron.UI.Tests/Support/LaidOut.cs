@@ -208,6 +208,18 @@ internal static class LaidOut
                 Put((View)VirtualView!, (View?)place.Next);
             }
 
+            if (command == LetterAtRequest.Command && args is LetterAtRequest letter)
+            {
+                AnswerLetter(letter);
+            }
+
+            if (command == LetterPlaceRequest.Command && args is LetterPlaceRequest asked)
+            {
+                List<(int Start, int Length)> letters = LettersOf((Label)VirtualView!);
+                int line = letters.FindLastIndex(one => one.Start <= asked.Letter);
+                asked.Place = new TextPartBox((asked.Letter - letters[line].Start) * CharacterWidth, line * LineHeight, 1, LineHeight);
+            }
+
             if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest boxes)
             {
                 // Of each part, what is on its first line.
@@ -221,6 +233,37 @@ internal static class LaidOut
                 Focused?.Invoke((VisualElement)VirtualView!);
                 request.TrySetResult(true);
             }
+        }
+
+        private void AnswerLetter(LetterAtRequest asked)
+        {
+            List<(int Start, int Length)> lines = LettersOf((Label)VirtualView!);
+            (int start, int length) = lines[Math.Clamp((int)(asked.Y / LineHeight), 0, lines.Count - 1)];
+            asked.Letter = start + (int)Math.Clamp(Math.Round(asked.X / CharacterWidth), 0, length);
+            int on = (int)Math.Floor(asked.X / CharacterWidth);
+            asked.On = on >= 0 && on < length ? start + on : -1;
+        }
+
+        // The lines of a label as wide as it is now: broken at its line ends, and at any letter where it wraps.
+        private static List<(int Start, int Length)> LettersOf(Label label)
+        {
+            int fits = label.LineBreakMode is LineBreakMode.WordWrap or LineBreakMode.CharacterWrap ? Math.Max(1, (int)(label.Width / CharacterWidth)) : int.MaxValue;
+            List<(int, int)> lines = [];
+            int start = 0;
+            foreach (string line in TextOf(label).Split('\n'))
+            {
+                int at = 0;
+                do
+                {
+                    int length = Math.Min(fits, line.Length - at);
+                    lines.Add((start + at, length));
+                    at += length;
+                }
+                while (at < line.Length);
+                start += line.Length + 1;
+            }
+
+            return lines;
         }
 
         public void DisconnectHandler() => VirtualView = null;

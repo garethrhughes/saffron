@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs a command on a display and a bus of its own, so that a test may write the clipboard and the primary selection
+# without touching the ones of the desktop it is run from.
+#
+#   scripts/fidelity/private-display.sh dotnet test <project>
+set -u
+[ $# -ge 1 ] || { echo "usage: private-display.sh <command...>" >&2; exit 1; }
+for tool in xvfb-run dbus-run-session; do
+  command -v "$tool" > /dev/null || { echo "private-display: $tool is not installed" >&2; exit 1; }
+done
+HERE="$(dirname "$(readlink -f "$0")")"
+exec env -u WAYLAND_DISPLAY SAFFRON_PRIVATE_DISPLAY=1 GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none GDK_DEBUG=no-portals \
+  xvfb-run -a -s "-screen 0 1440x900x24 -dpi 96 -nolisten tcp -extension GLX" \
+  dbus-run-session --config-file="$HERE/private-bus.conf" -- "$@"

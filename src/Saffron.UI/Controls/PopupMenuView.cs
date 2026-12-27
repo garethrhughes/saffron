@@ -127,6 +127,15 @@ public sealed class PopupMenuView : ContentView
         text.SetDynamicResource(StyleProperty, TextStyles.Body);
         text.SetDynamicResource(Label.TextColorProperty, ink);
         grid.Add(text, 2, 0);
+        if (item.DimmedBecause is { } reason)
+        {
+            Label why = new() { Text = reason, LineBreakMode = LineBreakMode.TailTruncation };
+            why.SetDynamicResource(StyleProperty, TextStyles.Caption);
+            why.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            text.Opacity = ButtonStates.DisabledOpacity;
+            grid.RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(GridLength.Auto)];
+            grid.Add(why, 2, 1);
+        }
 
         if (item.KeyCap is { } keyCap)
         {
@@ -170,7 +179,7 @@ public sealed class PopupMenuView : ContentView
             Tooltip.SetKeyShortcuts(button, spelled);
         }
 
-        SemanticProperties.SetDescription(button, item.Text);
+        SemanticProperties.SetDescription(button, item.DimmedBecause is null ? item.Text : $"{item.Text}, {item.DimmedBecause}");
         return button;
     }
 }

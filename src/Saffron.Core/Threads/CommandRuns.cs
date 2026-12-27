@@ -23,14 +23,19 @@ internal static class CommandRuns
     /// <summary>A command that was asked for and has not begun.</summary>
     /// <param name="input">The call's input, whole; null when it isn't to hand.</param>
     /// <param name="target">What the row shows, for an input that holds no command that can be read.</param>
-    public static CommandRun Asked(string? input, string target, CommandActor actor, string? actorName) =>
-        new(Shown(CommandIn(input) ?? target), CommandState.NotStarted, ExitCode: null, actor, actorName);
+    /// <param name="isInputCut">The input was too long to be kept whole, so what is read from it is no command to rely on.</param>
+    public static CommandRun Asked(string? input, string target, CommandActor actor, string? actorName, bool isInputCut = false)
+    {
+        string? command = CommandIn(input);
+        (string shown, bool isCut, bool holdsCodes) = Shown(command ?? target);
+        return new CommandRun(shown, CommandState.NotStarted, ExitCode: null, actor, actorName) { IsWhole = command is not null && !isCut && !isInputCut, HoldsCodes = holdsCodes };
+    }
 
     /// <summary>The most of a command its tab is given, as many characters as are shown of a running command's output.</summary>
     internal const int MostShownCharacters = LiveOutput.Characters;
 
     /// <summary>The command as it is drawn; a longer one is cut, never inside a character's code, and says how much was left as a cut line does.</summary>
-    private static string Shown(string command)
+    private static (string Text, bool IsCut, bool HoldsCodes) Shown(string command)
     {
         // What is drawn is never shorter than what it is drawn from, so nothing past this can be in it.
         string start = command.Length <= MostShownCharacters ? command : command[..(MostShownCharacters + 1)];
@@ -38,7 +43,7 @@ internal static class CommandRuns
         string shown = CommandRules.ForDisplay(start, shownAt);
         if (start.Length == command.Length && shown.Length <= MostShownCharacters)
         {
-            return shown;
+            return (shown, false, HoldsCodes(command, shown));
         }
 
         int kept = start.Length;
@@ -53,7 +58,10 @@ internal static class CommandRuns
             kept--;
         }
 
-        return shown[..shownAt[kept]] + OutputText.CutMarker(command.Length - kept);
+        return (shown[..shownAt[kept]] + OutputText.CutMarker(command.Length - kept), true, HoldsCodes(command[..kept], shown[..shownAt[kept]]));
+
+        // One that has a code's own letters in it is drawn as it is.
+        static bool HoldsCodes(string command, string shown) => shown.Length != command.Length;
     }
 
     /// <summary>Who runs a step's commands, from its <c>step_started</c>: a <c>run</c> step names no agent, and only the assistant has no agent file.</summary>

@@ -96,7 +96,7 @@ public static class EventProjection
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
 
                         // Feature 0044: who ran it is its step's to say, and an input in a blob is read by the engine.
-                        Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null) : null,
+                        Run = KindOf(call) == ToolKind.Command ? CommandRuns.Asked(call.Input, call.Target, CommandActor.Agent, actorName: null, call.InputTruncated) : null,
                     };
                 case EventKinds.StepFinished:
                     return ReturnedOf(stored.Seq, JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.StepFinishedPayload)!);
@@ -153,9 +153,12 @@ public static class EventProjection
         return UserItem(stored.Seq, UserWords.Read(note, message.Attachments), stored.At);
     }
 
-    /// <summary>What the user said, as the thread shows it; <paramref name="retriedAt"/> is a Retry's time.</summary>
+    /// <summary>
+    /// What the user said, as the thread shows it; <paramref name="retriedAt"/> is a Retry's time. A pasted message can hold characters no one sees, or that turn the text around them:
+    /// drawn and copied as a reply's are (feature 0048, AC-4). Its event, and what an agent is sent, have it as it was written.
+    /// </summary>
     internal static UserMessageItem UserItem(long seq, UserWords said, DateTimeOffset? retriedAt) =>
-        new(seq, said.Words, IsRetry: retriedAt is not null, retriedAt) { Attachments = said.Shown() };
+        new(seq, Text.BlockParser.Source(said.Words), IsRetry: retriedAt is not null, retriedAt) { Attachments = said.Shown() };
 
     /// <summary>A commit's row (feature 0020, AC-7): its short id, the message's first line and the branch, as the event holds them.</summary>
     public static CommitItem CommitOf(long seq, CommitMadePayload payload, DateTimeOffset at)
@@ -552,8 +555,9 @@ public static class EventProjection
         try
         {
             ToolResultPayload payload = JsonSerializer.Deserialize(result.PayloadJson, EventJson.Default.ToolResultPayload)!;
-            // Feature 0022, AC-5: a command's tail kept before its output was cleaned is cleaned as it is drawn.
-            string? tail = call.Kind == ToolKind.Command && payload.Tail is string kept ? Commands.OutputText.Clean(kept, complete: true) : payload.Tail;
+            // Feature 0022, AC-5: a command's tail kept before its output was cleaned is cleaned as it is drawn. So is any other call's (feature 0048, AC-4), but a connection's, which always was.
+            string? tail = payload.Tail is not string kept || call.Kind == ToolKind.Connection ? payload.Tail
+                : call.Kind == ToolKind.Command ? Commands.OutputText.Clean(kept, complete: true) : Commands.OutputText.Plain(kept);
             RegistryUse? registries = payload.Reached is null && payload.Refused is null
                 ? null
                 : new RegistryUse(payload.Reached ?? [], payload.ReachedMore ?? 0, payload.Refused ?? [], payload.RefusedMore ?? 0);

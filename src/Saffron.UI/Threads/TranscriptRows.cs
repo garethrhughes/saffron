@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Threads;
+using Saffron.UI.Selecting;
 
 namespace Saffron.UI.Threads;
 
@@ -15,6 +16,22 @@ public abstract class TranscriptRow(long seq) : ObservableObject
 
     /// <summary>The row takes no room (<see cref="ToolRuns"/>): it is of a reply that has no words.</summary>
     internal bool DrawsNothing { get; set; }
+
+    /// <summary>There is text in it that a selection goes through (feature 0048); one without is passed over.</summary>
+    internal virtual bool HasText => false;
+
+    /// <summary>That text never changes.</summary>
+    internal virtual bool IsTextFixed => true;
+
+    /// <summary>What it draws in a thread so wide, as it is now; null when there is no text in it.</summary>
+    internal virtual RowText? TextAt(double width) => null;
+
+    /// <summary>Which of its letters are in the thread's selection. Set by <see cref="ThreadSelection"/> alone; a view draws it.</summary>
+    internal RowSelection? Selected
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 }
 
 public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
@@ -24,7 +41,9 @@ public sealed class UserMessageRow(long seq, string text) : TranscriptRow(seq)
     /// <summary>The terminal lines that went with the words (feature 0044, AC-16).</summary>
     public IReadOnlyList<Terminal.SentAttachmentChip> Attachments { get; init; } = [];
 
-    public bool HasText => Text.Length > 0;
+    internal override bool HasText => Text.Length > 0;
+
+    internal override RowText? TextAt(double width) => HasText ? ReplyTexts.OfMessage(Text) : null;
 }
 
 /// <summary>
@@ -94,6 +113,13 @@ public sealed partial class AgentBlockRow : TranscriptRow
 
     /// <summary>What a table's view worked out for it, kept while the row is: no cell is measured again as the row comes and goes.</summary>
     internal ReplyTableLayout? TableLayout { get; set; }
+
+    // A block with no words yet takes no room of its own (ToolRuns).
+    internal override bool HasText => !DrawsNothing && (Block is { } block ? block.Kind != TextBlockKind.Rule : TailText.Length > 0);
+
+    internal override bool IsTextFixed => IsClosed;
+
+    internal override RowText? TextAt(double width) => !HasText ? null : Block is { } block ? ReplyTexts.Of(block, OpenLink is not null) : ReplyTexts.OfTail(Kind, TailText);
 
     /// <summary>Appends streamed text. A closed block ignores it.</summary>
     public void Append(string text)

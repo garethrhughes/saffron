@@ -222,6 +222,7 @@ public sealed partial class TranscriptRowTemplate
             View[] asked = [_connectionPlace, _commandBox, _startFolder, _source, _lead, _body, _ruleLine, _allowanceNote];
             View[] titled = [heading, .. asked];
             _watch = new CardWatch(this, () => _row is { Card.Connection: not null } ? titled : asked, _buttons, () => _connection?.Boxes ?? []);
+            _allowing.ForEach(_watch.ShowsCard);
 
             _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
@@ -331,7 +332,7 @@ public sealed partial class TranscriptRowTemplate
             foreach (ContentButton button in _allowing)
             {
                 button.AcceptsPointerPress = row.AllowsPointerPress;
-                button.AcceptsKeyPress = row.AllowsKeyPress;
+                button.AcceptsKeyPress = _watch.InView(button, row.AllowsKeyPress);
                 button.FocusGiven = row.Restart;
             }
 
@@ -399,6 +400,7 @@ public sealed partial class TranscriptRowTemplate
                 _unfilledAllowOnce = RaisedButton(RunSentences.AllowOnce, _unfilledSpinner);
                 _buttons.Insert(_buttons.IndexOf(_allowOnce) + 1, _unfilledAllowOnce);
                 _allowing.Add(_unfilledAllowOnce);
+                _watch.ShowsCard(_unfilledAllowOnce);
             }
         }
 

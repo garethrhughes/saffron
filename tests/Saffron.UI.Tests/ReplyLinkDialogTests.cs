@@ -39,7 +39,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
     /// <summary>Presses the link; what comes back ends when its dialog is answered and the answer carried out.</summary>
     private Task Press(TextLink link, string text = "the guide")
     {
-        Task done = new ReplyLinkDialog(_harness.Services).OpenAsync(link, text);
+        Task done = new ReplyLinkDialog(_harness.Services, _harness.Copied.Add).OpenAsync(link, text);
         LayOut();
         return done;
     }
@@ -210,7 +210,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
     [Fact]
     public async Task A_press_from_before_the_dialog_could_be_seen_does_not_open()
     {
-        Task done = new ReplyLinkDialog(_harness.Services).OpenAsync(Plain, "the guide");
+        Task done = new ReplyLinkDialog(_harness.Services, _harness.Copied.Add).OpenAsync(Plain, "the guide");
         Click("Open in browser");
         ManualDispatch.Pump();
         _harness.Time.Advance(CardPointerGuard.Length - TimeSpan.FromMilliseconds(1));
@@ -441,7 +441,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
     public void Time_before_the_dialog_was_drawn_does_not_count()
     {
         _harness.Keyboard.HoldsFrames = true;
-        _ = new ReplyLinkDialog(_harness.Services).OpenAsync(Plain, "the guide");
+        _ = new ReplyLinkDialog(_harness.Services, _harness.Copied.Add).OpenAsync(Plain, "the guide");
         LayOut();
         Wait();
         _harness.Keyboard.Paint();
@@ -493,9 +493,9 @@ public sealed class ReplyLinkDialogTests : IDisposable
     [InlineData(false, true, false)]
     public void Links_can_be_pressed_only_where_they_can_be_copied_and_opened(bool copies, bool opens, bool expected)
     {
-        ThreadServices services = _harness.Services with { Clipboard = copies ? _harness.Services.Clipboard : null, LinkOpener = opens ? _harness.Links : null };
+        ThreadServices services = _harness.Services with { LinkOpener = opens ? _harness.Links : null };
 
-        new ReplyLinkDialog(services).CanOpen.ShouldBe(expected);
+        new ReplyLinkDialog(services, copies ? _harness.Copied.Add : null).CanOpen.ShouldBe(expected);
     }
 
     [Fact]

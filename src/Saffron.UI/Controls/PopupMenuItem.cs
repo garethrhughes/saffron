@@ -9,6 +9,12 @@ namespace Saffron.UI.Controls;
 /// </summary>
 public sealed record PopupMenuItem(string Text, ICommand Command, string? IconData = null, string? KeyCap = null, bool IsDanger = false, bool StartsGroup = false)
 {
+    /// <summary>
+    /// Why it can't be chosen now; null when it can. It is drawn dimmed with this under its words, keeps its place among the keys, and has this in its name: a disabled button
+    /// couldn't be reached to hear it (feature 0048, AC-8c).
+    /// </summary>
+    public string? DimmedBecause { get; init; }
+
     /// <summary>The keys that do the same, in plain words beside it (TerminalDrawer, DQ-400), where <see cref="KeyCap"/> draws a cap.</summary>
     public string? Keys { get; init; }
 

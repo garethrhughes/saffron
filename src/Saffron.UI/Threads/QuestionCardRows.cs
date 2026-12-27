@@ -67,6 +67,9 @@ public abstract partial class QuestionCardRow : TranscriptRow
     /// <summary>Whether <paramref name="button"/> allows what <see cref="OutOfView"/> is about.</summary>
     internal bool Allows(QuestionButton button) => OutOfView is not null && button.Word == GateAnswers.Accept;
 
+    /// <summary>Whether something goes on with <paramref name="button"/>: every answer but Stop and Not now. Taking over in the terminal is none.</summary>
+    internal static bool GoesOn(QuestionButton button) => button.Word is not (GateAnswers.Stop or GateAnswers.NotNow or nameof(RoundsAnswer.Stop) or RoundsCardRow.TakeOverWord);
+
     public abstract string Title { get; }
 
     /// <summary>The engine's request this card answers: a new one is brought into view once (feature 0027).</summary>
@@ -123,10 +126,10 @@ public abstract partial class QuestionCardRow : TranscriptRow
     }
 
     /// <summary>False while the card has only just moved under the pointer.</summary>
-    public bool AcceptsPointerPress() => !Sight.IsSettling && _guard.AcceptsPointerPress();
+    public bool AcceptsPointerPress() => !Sight.MayMove && _guard.AcceptsPointerPress();
 
     /// <summary>False for a key that is held, and while the card has only just moved or got the keyboard: it was pressed for something else.</summary>
-    public bool AcceptsKeyPress() => !Sight.IsSettling && _guard.AcceptsKeyPress();
+    public bool AcceptsKeyPress() => !Sight.MayMove && _guard.AcceptsKeyPress();
 
     /// <summary>As <see cref="AcceptsPointerPress"/>, for a button that allows: nothing does before the user has had all of it in view (infosec M-4).</summary>
     public bool AllowsPointerPress() => Sight.IsWhole && AcceptsPointerPress();

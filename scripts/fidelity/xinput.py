@@ -26,6 +26,7 @@ _x.XDefaultRootWindow.restype = ctypes.c_ulong
 _x.XDisplayWidth.argtypes = _x.XDisplayHeight.argtypes = [ctypes.c_void_p, ctypes.c_int]
 _x.XClearArea.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_int]
 _x.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+_x.XSetInputFocus.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
 _x.XFree.argtypes = [ctypes.c_void_p]
 # An input-only window can't be cleared, and a window can go away while the tree is read: neither ends the drive.
 _ignore = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)(lambda _display, _error: 0)
@@ -35,7 +36,7 @@ _d = _x.XOpenDisplay(None)
 if not _d:
     raise SystemExit("cannot open X display")
 
-KEYSYMS = {"Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF, "space": 0x20}
+KEYSYMS = {"Menu": 0xFF67, "F10": 0xFFC7, "Return": 0xFF0D, "Shift": 0xFFE1, "Control": 0xFFE3, "Tab": 0xFF09, "Escape": 0xFF1B, "Right": 0xFF53, "Left": 0xFF51, "Up": 0xFF52, "Down": 0xFF54, "End": 0xFF57, "BackSpace": 0xFF08, "Prior": 0xFF55, "Next": 0xFF56, "Home": 0xFF50, "Delete": 0xFFFF, "space": 0x20}
 
 
 def _sync():
@@ -108,6 +109,12 @@ def key(name, modifiers=(), pause=0.12):
         _t.XTestFakeKeyEvent(_d, m, 0, 0)
     _sync()
     time.sleep(pause)
+
+
+def unfocus():
+    """Takes the keyboard from whichever window has it, as when the desktop gives it to another program."""
+    _x.XSetInputFocus(_d, _x.XDefaultRootWindow(_d), 0, 0)
+    _sync()
 
 
 def expose():

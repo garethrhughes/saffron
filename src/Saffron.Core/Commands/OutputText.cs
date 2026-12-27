@@ -114,7 +114,7 @@ public static class OutputText
         }
 
         string tail = string.Join('\n', lines);
-        return tail.Length <= TailCharacters ? tail : tail[..TailCharacters];
+        return tail.Length <= TailCharacters ? tail : tail[..(char.IsHighSurrogate(tail[TailCharacters - 1]) ? TailCharacters - 1 : TailCharacters)];
     }
 
     /// <summary>Cleaned output as its lines: the empty line after a last line end is not one.</summary>

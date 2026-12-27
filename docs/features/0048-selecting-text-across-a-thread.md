@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built and reviewed (2026-12-28, at e6551ae3: code review PASS WITH COMMENTS, infosec REQUIRES CHANGES with 1 Medium and 3 Low; all fixed since, the fixes not yet re-checked). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -37,11 +37,224 @@ Each part is built, reviewed and merged by itself.
 - **AC-9.** The delta's "To check" list passes, with Ctrl+A in a thread of 5,000 items measured. Nothing but view-state deltas runs on the UI thread.
 - **AC-10.** The look: `accent` at 28% behind the text only, and one ink, `title-ink` (DQ-343). A screen reader hears how much is selected, and "Copied".
 
+### Part 2's own (infosec, 2026-12-27, with part 1's approval at 7a22b0e2)
+
+**Copy command**
+
+- **AC-4a.1.** Core says whether `CommandRun.Text` is the whole command, in a field of its own. It is not whole when it was cut, when the call's input is missing or can't be read, or when the row's target stands in for it. Copy command is then dimmed and says why. The UI never works this out from the text.
+- **AC-4a.2.** Tests: a command whose input is in a blob, live and after a restart; one cut at the blob's cap; one over the shown limit; one with a damaged input; one denied; one refused; one that still waits for an answer. Only the whole text of a command that began is ever copied.
+- **AC-4a.3.** A command that holds a hidden character is copied with its code, and the notice says that the copy holds codes and isn't the command as it ran.
+
+**Copy as Markdown**
+
+- **AC-4c.1.** What was drawn as plain text stays plain text when the copy is read as Markdown: characters that would begin a mark, a link, an image, HTML or an autolink are escaped. This holds too for a partly selected block and for the user's message.
+- **AC-4c.2.** A call, its output and a connection's result are put in a code block whose fence is longer than any run of the fence's character inside it. Nothing in them can close it.
+- **AC-4c.3.** The copy never holds a Markdown image or raw HTML of its own making. An image in a reply is copied as the text that is drawn, or as a link to the address that Saffron would open.
+- **AC-4c.4.** A link's text, title and address are escaped so that none can end the link early or add another. A code block's language is one word of letters, digits and `+ - # . _`, or is left out.
+- **AC-4c.5.** A test reads the copy again with Saffron's own parser: it has the same drawn text, and no link or image that the original didn't have. It includes hostile replies, outputs with fences and backticks, and table cells with `|` and line ends.
+
+**All the menu's copies**
+
+- **AC-4e.** Every entry goes through the one path that Ctrl+C uses: the size limit, the last copy wins, the notice when more is copied than was shown, "Couldn't copy. The clipboard is unchanged.", and the log of a type name only. Nothing calls `SetText` around it.
+- **AC-4f.** An entry acts on what the menu was opened on, by its item and not by its place on the screen. If that has gone or its selected text has changed by the press, nothing is copied and Saffron says so. For a running command, Copy output takes what is held at the press.
+- **AC-4g.** Copy output gives what the opened row would show, cleaned the same way, with its notes and cut markers. If it was cut, the notice says so too. Reading it opens no row.
+
+**The menu itself**
+
+- **AC-6b.** While the menu is open the thread counts as covered: no card is seen and no card takes a press or a key. When it closes, the 250 ms and the 400 ms begin anew. A press that closes the menu presses nothing under it.
+- **AC-6c.** A right-click never presses, opens, answers or starts a drag, and gives no card's button the focus. When the menu closes, focus goes back where it was; if that has gone, to the thread and never to a card's button.
+- **AC-6d.** Escape with the menu open only closes the menu: the selection stays, no card is denied and no thread stops. A held Escape does nothing more.
+- **AC-6e.** The menu closes, and does nothing, when the thread is switched or hidden or a dialog opens.
+- **AC-7a.** In part 2 the menu opens only on the thread's own text and rows. On a card, a dialog, a password field or the terminal, this menu doesn't open.
+- **AC-8b.** Opening the menu or choosing an entry never writes the primary selection, and Select all here is the same as Ctrl+A. A right-click outside the selection lets go of it, which clears the primary selection if it is Saffron's; one on the selection changes nothing.
+- **AC-8c.** The entries' names, tooltips and accessible names are fixed words and never hold the text, the command or an address. Why an entry is dimmed is told to a screen reader too. The canary test covers the menu, its notices and the log.
+
 ## Known limits
 
 - Every program that can read the desktop's primary selection can read what is selected, without a copy. A clipboard manager may keep what is copied.
 - Saffron doesn't look for passwords or keys in what is selected.
 - Output pasted into the message box is sent as the user's own words, without the marker lines an attachment has (R-098).
+- What a reply or the user's message keeps for emoji and some scripts is copied with it: joiners, variation selectors and soft hyphens in its prose. They draw as nothing by themselves.
+- Where the desktop changes the keyboard's layout with Alt and Shift, Shift may come up unseen while it moves a selection. The thread then goes on counting nothing as read, and no card takes a press, until Shift is
+  pressed and let go of again, the button is pressed, or the window is left. It fails closed.
+
+## Part 1, as built
+
+2026-12-27, on 16e93406. The code review and infosec over a6c0f7fe asked for one round of fixes, which this describes too.
+
+**How it is drawn, and why.** A label that is part of the selection is a subclass of GtkLabel (`Corrections/SelectionEndsWithItsLabel.cs`) that selects nothing itself. It is told which of its letters are
+selected, draws the accent at 28% behind each run of them on each line, at whole pixels and as high as the line, and draws its own layout twice: in its own colours outside those boxes, in `title-ink` inside. The letter
+under the pointer and the boxes come from the label's own Pango layout, so wrapped lines, right-to-left words, wide characters, emoji and joined letters are where they are drawn. Tried in a real window and left:
+
+- GTK's own selection (`gtk_label_select_region`): one label has it at a time, it is in GTK's colours, and **GTK puts it on the primary selection by itself** (infosec's question: yes, confirmed).
+- Pango background attributes: the text is shaped again for each step of a drag (6 ms for a block of 200 lines, 300 ms for one of 2,000; drawing it twice takes 2.6 and 26 ms), and a run's colour can't end inside a joined letter.
+
+**How it works**
+
+- **The selection** (`Saffron.UI/Selecting`): `ThreadSelection` holds two places (row, part, letter). `RowText` says what a row draws as parts, and is what the labels are given too, so what is copied is what is drawn (AC-4). A row
+  that is cut is cut by reckoning with Geist Mono's width, a wide character as two, never by the label; so a tool's name of wide characters is cut earlier than before.
+- **What the text is held against (AC-5).** For a row whose text can change, what it drew is kept while it is selected and compared at each change. A start that only grows is kept; anything else in the selected letters lets go.
+  A change of the window's width that cuts a selected line lets go too.
+- **The pointer.** A gesture in GTK's capture phase is told of a press first and takes it once it moved past 8 px (`Input/APressOnTextIsTheWidgets.cs`); from then no button, row or link hears that it ended. A press on
+  a card, or on a button inside a row, is never its business. It ends without selecting further when the grab breaks, the window is no longer the active one, or a move comes with the button up; the press is then taken
+  from what is under it, so that a release that comes later opens no row and asks about no link.
+- **Cards (AC-6).** `VirtualList.IsSelecting` is on from the first selected letter until the button is up, and through a scroll made by a key. While it is, no card is watched and none takes a press; when it ends, the 250 ms and
+  the 400 ms begin anew.
+- **Keys** are the thread's only where no text field, dialog, menu or other stop has the keyboard; Ctrl+C and Escape also from the message box, as long as nothing is selected in it.
+- **Copying** reads the rows' text on the UI thread, as references, and puts it together off it. A copy that is overtaken by another is dropped. The limit is 10 million characters; above it nothing is copied, and Saffron says so,
+  as it is selected ("That is more than 10 million characters, too much to copy. Select less of it.") and as it is copied.
+- **What fails is said.** When an older page can't be read, all of the thread isn't there: Ctrl+A says "Couldn't load the whole thread, so not all of it is selected.", Ctrl+C copies nothing and says "Couldn't copy. The
+  clipboard is unchanged.", and the next try asks for the page again. The same is said when the clipboard refuses. The log has the exception's type and nothing else (event 2106).
+- **Ctrl+A and the primary selection.** What began as all of the thread is never put there, also after Shift has changed it, until a new selection begins.
+- **Hidden characters (AC-4).** The user's own message is drawn by the reply's rule from here on, and the last lines of a failed or denied call as codes, live and read again; the message is stored and sent as it was written.
+- **"Copied 12 lines, more than the screen shows."** stands over the message box for 6 s when some of the copy wasn't on the screen, or a cut line or an opened output held more.
+
+**Measured** (this machine, a Debug build, Xvfb, cairo; the UI thread's longest absence is from a 1 ms timer):
+
+| | |
+|---|---|
+| Ctrl+A in 4,998 items, 206 of them loaded | What is loaded is marked at once; 0.21 s until all older pages are in and "17,548 words selected" is said; 0.47 s with the machine at a load of 20 |
+| The UI thread in that time | 24 turns of about 17 ms, one for each page of 200, as when scrolling up; the selection's own part is 0.4 to 2 ms of each. The longest is 29 to 34 ms over three runs |
+| Ctrl+C of it (125,207 characters) | 70 to 85 ms until "Copied"; at most 14 ms of it on the UI thread |
+| Drawing one block with a selection | 2.6 ms for 200 lines, 26 ms for 2,000; the boxes alone 0.15 and 1 ms |
+
+The first figures here were 0.93 s and a longest turn of 150 to 170 ms, which this brief put down to the runtime collecting its oldest objects. That was wrong, as the reviewer measured. For each page the list also made and
+measured views for the rows at the old scroll offset, to keep what is still on the screen; but a page that comes in above pushes that down with its rows, so those were new rows nobody sees. An insertion above the view now
+leaves them out. The long drive fails when a turn of the UI thread is longer than 100 ms.
+
+**Until part 3**
+
+- Text in cards, dividers, step headers, returned blocks, Stages, Changes, files and dialogs still selects by itself, one label at a time, with GTK's own menu and Ctrl+C. Taking one lets go of the thread's selection, and the other way round.
+- A press on a card leaves the thread's selection as it is. A selection passes over cards.
+- The Copy buttons, and Ctrl+C on a table's stop, are as they were; since part 2 they have the size limit and the "Couldn't copy" of any other copy.
+
+**What differs from the delta**
+
+- A drag after a double press goes on by words, after a triple press by paragraphs, as in other apps. The delta doesn't say.
+- A press on the empty part of a row with text counts as a press on that text.
+- A call whose status changes inside the selection lets go of it: "running" is then no longer what is drawn.
+- An opened call gives its last line and then all lines, as both are drawn.
+- In a word of Geist Mono only the characters of paths, options and addresses go together: `s/^/x/` is two.
+
+**Open questions for the designer** (built as said here)
+
+- Copying
+  - DQ-460: A bullet is copied as "- ", a task as its box as it is drawn (`☐ `, `☑ `), an inner item two spaces further in. A quote has no mark. Is that right?
+  - DQ-461: A code block's language, the headings of an opened call's boxes ("Input", "Result") and an attachment's chip are passed over. "network" on a call is copied. Is that right?
+  - DQ-462: An opened call has its last line twice, as it is drawn twice. Should the line in the row go while it is open?
+- The look
+  - DQ-463: The notice of a copy stands over the message box, at the bottom of the thread, for 6 s. No frame draws it.
+  - DQ-464: The notice also says what failed, and that a selection is too large, in the words under "How it works". Are they right?
+  - DQ-465: The notice counts lines. Is that what the user needs after Ctrl+A?
+  - DQ-466: A selection shows on two texts of one line at two heights, as the status is smaller than the command. Is that right?
+- Behaviour
+  - DQ-467: With the keyboard alone, part of a reply can no longer be selected: Shift with an arrow moves the end of a selection, and starts none. Before, a paragraph in focus took it. Should it begin one there, and what shows where?
+  - DQ-468: A press on text takes the focus from what is outside the thread, the message box too, as before; Tab then begins at the window's first stop. Is there a better place?
+  - DQ-469: Ctrl+C with a paragraph in focus and nothing selected does nothing.
+  - DQ-470: A selection in the terminal stays drawn beside the thread's, as features 0044 and 0045 say, though the delta gives the window one at a time.
+  - DQ-471: A change of width lets go of the selection where a line of it is cut elsewhere than before. Is that felt?
+
+**Review record**
+
+- Infosec: APPROVED at 7a22b0e2 (2026-12-27), with the criteria for part 2 above. Code review: one round of findings, fixed at 7a22b0e2; then PASS WITH COMMENTS, taken up with part 2:
+  - Shift with an arrow or a press while Ctrl+A was still loading stopped the loading, and Ctrl+C then copied from the oldest row that was there and said "Copied". The older rows are now wanted for as long as the selection begins
+    where the thread does. This holds for the menu's Select all too.
+  - A page is put in only once what it leaves behind is noted, so that a fault while it is shown doesn't have it put in twice.
+  - The drive's `copied()` gives what is on the clipboard when its time runs out, not the mark it had put there.
+- Semgrep 1.164.0, run locally with metrics off; packs `p/owasp-top-ten`, `p/secrets`, `p/csharp` and `p/github-actions`; the files under `src`, `tests`, `scripts` and `.github` that differ from main (73191a0a), so part 1's
+  and part 2's together. ERROR: 104 rules on 99 files, 0 findings. WARNING: 129 rules on 99 files, 0 findings, so none was left out or waived.
+
+## Part 2, as built
+
+2026-12-27, on part 1 at 7a22b0e2 with main at 73191a0a.
+
+**How it works**
+
+- **What opens it.** `ThreadSelector` (`Selecting/ThreadSelector.Menu.cs`) alone: a press of the second button (GTK's click gesture in the capture phase, `Input/ASecondPressIsTheWidgets.cs`, which takes the press from what is
+  under it), the Menu key, or Shift+F10. On a selected letter the selection stays and the menu is the selection's; beside it, it is let go of first. On a card, a divider, a header or empty room no menu opens and the press goes on.
+- **With the keys** it is the selection's, below the end that was moved last; else that of the row with the keyboard, below that row; with the keyboard nowhere, that of the newest text in view.
+- **What is in it** (`ThreadTextMenu`, drawn by the app's own `PopupMenuView`). On a selection: Copy, Copy as Markdown, Select all. On a command: Copy command, Copy output, Select all. On a reply: Copy reply, Copy reply as
+  Markdown, Select all. On the user's message: Copy message, Select all. On another call: Copy call, Select all.
+- **An entry that can't be used** is dimmed, with why under its words and in its accessible name. It keeps its place among the keys, as a disabled button couldn't be reached to hear it; pressed, it says why again and does nothing.
+  "The command hasn't run." for one that waits, was denied or was refused; "The whole command isn't kept." when it was cut, or its input is missing or can't be read.
+- **What an entry copies** (`ThreadCopies`) is looked up by its item as it is pressed. If that is gone or is another text: "Not copied: the text has changed." All of it goes through one path in `ThreadSelection` (AC-4e), the
+  Copy buttons too.
+- **The command** is `CommandRun.Text`, and Core says in `IsWhole` and `HoldsCodes` what is known of it (AC-4a.1). Said after a copy: "Copied 12 lines, more than the row shows.", "Copied the whole command, more than the row shows."
+  and "It holds codes for hidden characters, so it isn't the command as it ran."
+- **The output** is what the opened row shows or would show. A finished command's is read and laid out off the UI thread. When some was cut: "The output was cut: some of it isn't in the copy." With none: "Not copied. No output."
+- **Markdown** is written in Core (`Text/MarkdownWriter.cs`) from the blocks as they were parsed. Each block is read again with Saffron's own parser as it is written; if it isn't the same text with the same links, it is
+  written more plainly, in the end as escaped text. Calls are in a code block whose fence is longer than any in it.
+- **Cards (AC-6b).** The list itself is told that its menu is open, not the view, so it counts as covered whoever draws the menu. No card is watched or takes a press or a key; both waits begin anew when it closes.
+- **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. When the user has taken it elsewhere, as to the side panel, it stays there. The thread stays where it is, also when what had
+  the keyboard was scrolled past; a dialog that closes does the same from here on. Escape closes it alone, and a held one does nothing more. It closes too when the thread is
+  switched or hidden, or a dialog opens. Enter or Space still held from choosing an entry presses nothing else.
+- **A card out of view.** As nothing scrolls then, a button of a card can have the keyboard while nobody sees it. A key on a button that lets something go on counts only while that button itself is in view, on
+  the approval card and on the question cards; otherwise it answers nothing and brings the card into view, whose wait begins again. Deny, Not now and Stop answer from anywhere, as before.
+
+**What differs from the delta**
+
+- Calls are in a code block when copied as Markdown; the delta says "the same as in Copy". Infosec's AC-4c.2 asks for it: as plain lines, a command's output could become headings, links and images where it is pasted.
+- Copy message and Copy call are extra: without them a right-click there would offer only Select all, less than GTK's small menu gave.
+- The menu is the app's own, 240 wide with key caps, where the sheet draws 236.
+- A dimmed entry says why on a second line; the delta only dims it.
+- AC-6c says that focus goes to the thread when its place has gone. As built nothing has it then: the thread's list is no stop of its own, and a key goes to the window, as Ctrl+C and Escape need.
+- The size of a call's copy is asked before its parts are joined (`ThreadCopies.cs`) only to save memory: the one way to the clipboard asks again, so no test turns red without it.
+
+**Where each criterion is held** (`tests/Saffron.UI.Tests/Selecting/ThreadTextMenuTests.cs` unless named)
+
+| Criterion | Test |
+|---|---|
+| AC-4a, 4a.1 to 4a.3 | `CommandTabTests` (Engine: blob live and after a restart, cut, damaged, lost, denied, refused, waiting); `Copy_command_is_the_whole_command_...`, `Copy_command_is_dimmed_...`, `A_copied_command_with_codes_...` |
+| AC-4c, 4c.1 to 4c.5 | `MarkdownWriterTests` (Core), `MarkdownPartsTests` |
+| AC-4e | `The_last_copy_wins`, `Too_much_is_not_copied`, `MarkdownPartsTests.A_boxs_text_goes_the_same_way`, `ThreadSelectionTests` |
+| AC-4f, 4g | `An_entry_is_for_what_the_menu_was_opened_on`, `Copy_output_reads_a_closed_rows_output_and_opens_nothing`, `Copy_output_of_a_running_command_...` |
+| AC-6b | `A_card_under_the_menu_is_not_seen_and_waits_again`, `A_card_that_comes_under_the_menu_is_not_read`, the drive |
+| AC-6c | `A_right_press_during_a_drag_is_nobodys`, `The_keyboard_goes_back_where_it_was`, `The_keyboard_isnt_given_to_a_view_that_shows_another_row`, the drive |
+| AC-6d, 6e | `Escape_closes_the_menu_alone_...`, `It_closes_when_the_thread_goes_or_a_dialog_comes` |
+| AC-7a, 8b, 8c | `It_opens_on_text_alone`, `A_right_press_on_the_selection_keeps_it_...`, `Select_all_is_Ctrl_A_...`, `Nothing_of_the_menu_says_the_text` |
+
+**Checked** at 9586cefc (2026-12-28): the solution's tests (20,243 passed, 29 skipped, none failed); the drive at 1440x900 and 960x640 in the three themes; 4,998 items: Ctrl+A 233 ms, copy 81 ms, the UI thread away 32 ms at most;
+the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). Found by the drive and fixed: a menu with a dimmed entry opened far above the press, and the thread moved as the keyboard went back to a row that was
+scrolled past.
+
+**Checked again** after the reviews' points and the merge of round B (2026-12-28): the UI, Core, Engine, Platform.Linux, Terminal and Architecture tests, none failed; the drive as above, with 4,998 items: Ctrl+A 203 ms, copy 81 ms, the
+UI thread away 18 ms at most; `check-tool-rows.sh` at two sizes, three themes and three scales; `check-shell-page.sh`; the geometry of the thread's frames (87 comparisons, 0 outside, 0 missing). The whole solution's tests were not run
+on the merge.
+
+**Review record**
+
+- **Infosec** at e6551ae3 (2026-12-28): REQUIRES CHANGES. All four are done, each with its test:
+  - M-1: where a reply's styles couldn't be written, `<` at the end of one span and `img src=...` at the start of the next were copied as an image tag. It was real, as were a split `www.` and a split entity name.
+    `A_copy_holds_no_image_no_html_and_no_bare_address` now runs on every reply, also those with code, and
+    `A_made_up_reply_is_copied_with_no_image_no_html_and_no_bare_address` on 8,000 more.
+  - L-1: Enter on a card's button that was out of view allowed. `A_key_on_a_button_out_of_view_shows_the_card_and_answers_nothing`, `A_button_out_of_view_beside_one_in_view_takes_no_key`,
+    `A_key_on_a_button_that_refuses_answers_also_out_of_view`, and the drive with a real Enter.
+  - L-2: the colon of `ftp://` is escaped, in any letter case (the tests of M-1). L-3: the known limit below, and the words of PIA 0001 and the inventory, which wait for the owner.
+- **Code review** at e6551ae3 (2026-12-28): PASS WITH COMMENTS. Done:
+  - On a switch of thread the view forgot how to tell where the keyboard is before the menu closed: `The_menu_of_a_thread_that_is_left_takes_the_keyboard_from_itself_alone`.
+  - Copy address in a link's dialog went round the one way to the clipboard: `A_slow_copy_does_not_take_the_place_of_a_links_address`.
+  - A held Enter that chose an entry opened and closed the row under it, four times in two seconds in the drive: `The_key_that_chose_an_entry_presses_nothing_else_while_it_is_held`, the drive.
+  - The two notes under "What differs from the delta".
+- **With main's round C** (0d2d5c31): a command's words were cut for a link that takes no room, with every test green; `A_commands_words_have_all_the_room_the_link_leaves_them`.
+- **A shell's menu** (features 0045 and 0047) was measured before it was laid out too: in a low drawer it opened 67 px higher and up to 39 px further left than a press beside it. It is now placed as the thread's is, after a frame unseen:
+  `The_menu_is_placed_once_it_is_laid_out`, and `check-shell-page.sh` at three heights.
+- **A call's status** stood a pixel under the command's line since part 1, as a label that is no stop passed over the height its style asks for: `A_line_that_is_no_stop_is_as_large_as_a_plain_labels`, and `check-tool-rows.sh`.
+- **With main's round B** (1dbeae95): only the changelog conflicted. Commit and push rows are passed over, so their new marks change no copy; the thread stays put for its own scroller alone, so the Commit panel still brings a refusal into view.
+
+**Known limits of the copies**
+
+- Markdown is checked with Saffron's own parser. Another program may read more into plain text, such as a link in a bare e-mail address;
+  `mailto:` and `xmpp:` addresses, and on GitHub `@name`, `#123` and `$math$`, in prose; commands and their output are always in a code block.
+- Copy reply is the text between two calls, as each such text is a reply of its own in the thread.
+
+**Open questions for the designer** (part 2; built as said here)
+
+- DQ-472: Are Copy message and Copy call wanted, and are they named right?
+- DQ-473: With the Menu key and nothing in focus, the menu is that of the newest text in view. Is that expected, or should it do nothing?
+- DQ-474: "Copy reply": is it the text between two calls, or everything the agent said since the user's message?
+- DQ-475: The reason under a dimmed entry, and the words of the notices above: are they right?
+- DQ-476: Calls as a code block in Copy as Markdown: does that need saying anywhere?
+- DQ-477: The menu is the app's own, 240 wide, where the sheet draws 236. Is that right?
 
 ## Privacy screening
 
