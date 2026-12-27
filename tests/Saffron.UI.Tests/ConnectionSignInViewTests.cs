@@ -177,6 +177,41 @@ public sealed class ConnectionSignInViewTests : IDisposable
         asked.ShouldBe(isThere ? 1 : 0);
     }
 
+    /// <summary>While a Sign out waits the sign-in has no button (DQ-389): another holds the keyboard, and gives it back when the user left it there.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_keyboard_comes_back_to_the_sign_in_once_it_has_a_button_again(bool isLeftThere)
+    {
+        ManualDispatch.Begin();
+        await ShowAsync(SignInRows.All["signed in"]);
+        Button signOut = Button("Sign out");
+        VisualElement standIn = _ui.Run(() => _view.TargetOf(ConnectionsFocus.StartButton, null)).ShouldNotBeNull();
+        Button signIn = Button("Sign in");
+        List<string> asked = [];
+#pragma warning disable CS0618 // As in ConnectionsViewTests: what a view asks for when it is given the keyboard, with no platform behind it.
+        signIn.FocusChangeRequested += (_, _) => asked.Add("sign in");
+        standIn.FocusChangeRequested += (_, _) => asked.Add("stand-in");
+#pragma warning restore CS0618
+        Focused(signOut, true);
+
+        ConnectionSignInRow none = new(ConnectionSignInState.NotAskedFor);
+        _settings.PublishRow(_page.Detail!.Row with { SignIn = none });
+        await _ui.Until(() => !_page.Detail!.SignIn.HasButtons);
+        _ui.Post(ManualDispatch.Pump);
+        Focused(signOut, false);
+        Focused(standIn, isLeftThere);
+
+        _settings.PublishRow(_page.Detail!.Row with { SignIn = SignInRows.All["needed"] });
+        await _ui.Until(() => _page.Detail!.SignIn.CanSignIn);
+        _ui.Post(ManualDispatch.Pump);
+
+        _ui.Run(() => asked.ToArray()).ShouldBe(isLeftThere ? ["stand-in", "sign in"] : ["stand-in"]);
+
+        Button Button(string text) => _ui.Run(() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<Button>().First(each => each.Text == text || (text == "Sign in" && each.Text == "Sign in again")));
+        void Focused(VisualElement part, bool isFocused) => _ui.Post(() => ((IElementController)part).SetValueFromRenderer(VisualElement.IsFocusedPropertyKey, isFocused));
+    }
+
     /// <summary>The sign-in ends while the user types an id: its field goes, and the keyboard must go elsewhere.</summary>
     [Fact]
     public async Task The_keyboard_in_the_field_counts_as_in_the_sign_in()

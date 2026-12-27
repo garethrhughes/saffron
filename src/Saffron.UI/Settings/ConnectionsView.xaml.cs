@@ -48,6 +48,9 @@ public sealed partial class ConnectionsView : ContentView
     // The keyboard was in the connection's sign-in as its buttons were about to change.
     private bool _wasInSignIn;
 
+    // What has it meanwhile, while the sign-in has no button, as a Sign out waits: it goes back once there is one, if the user left it there.
+    private VisualElement? _standIn;
+
     // Once the bindings have drawn what the focus goes to.
     private void OnFocusAsked(ConnectionsFocus focus, object? item)
     {
@@ -116,7 +119,8 @@ public sealed partial class ConnectionsView : ContentView
 
         if (focus == ConnectionsFocus.SignInChanging)
         {
-            _wasInSignIn = DetailView.IsInSignIn;
+            _wasInSignIn = DetailView.IsInSignIn || (_standIn is { } standIn && KeyboardFocus.IsIn(standIn));
+            _standIn = null;
             return;
         }
 
@@ -128,7 +132,13 @@ public sealed partial class ConnectionsView : ContentView
             }
 
             _wasInSignIn = false;
-            focus = ConnectionsFocus.SignIn;
+            Dispatcher.Dispatch(() =>
+            {
+                VisualElement? target = TargetOf(ConnectionsFocus.SignIn, item);
+                _standIn = _connections?.Detail?.SignIn is { HasButtons: false, IsEntering: false } ? target : null;
+                target?.Focus();
+            });
+            return;
         }
 
         if (focus == ConnectionsFocus.ProjectGone)
