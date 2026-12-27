@@ -81,7 +81,10 @@ public static class ShellDialogs
 
     /// <summary>AC-5: the window waits for what is ended. Closing this changes nothing of that.</summary>
     public static DialogRequest Ending() => new(
-        ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0);
+        ShellSentences.EndingTitle, [new DialogRun(ShellSentences.EndingText)], [], [new DialogButton(ShellSentences.EndingHide, DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)
+    {
+        IsWorking = true,
+    };
 
     /// <summary>AC-5b, where there is no drawer to say it in: Saffron opens it by itself.</summary>
     public static DialogRequest StillRunning(string sentence, string title = ShellSentences.StillRunningTitle) => new(

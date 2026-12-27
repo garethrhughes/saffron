@@ -553,6 +553,22 @@ public sealed class ShellQuestionTests : IDisposable
         Dialogs.FocusIndex.ShouldBe(0);
     }
 
+    /// <summary>DQ-408: a spinner turns while the shells are being ended, and before nothing else that is said.</summary>
+    [Fact]
+    public void A_spinner_turns_before_what_is_under_way()
+    {
+        SpinnersOf(ShellDialogs.Ending()).ShouldBe(1);
+        SpinnersOf(ShellDialogs.Quit(ShellSentences.QuitUnknownText)).ShouldBe(0);
+
+        int SpinnersOf(DialogRequest request) => _harness.Ui.Run(() =>
+        {
+            DialogPresenter presenter = new(_harness.Keyboard);
+            DialogHost host = new() { Presenter = presenter };
+            _ = presenter.ShowAsync(request);
+            return Elements(host).Count(element => Spinning.GetIsOn(element));
+        });
+    }
+
     private static IEnumerable<Element> Elements(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
 
     /// <summary>Each title says which shell it is about.</summary>

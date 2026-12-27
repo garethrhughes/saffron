@@ -279,12 +279,18 @@ public sealed class DialogHost : ContentView
         {
             if (request.Body.Count > 0)
             {
-                _parts.Add(Paragraph(request.Body));
+                _parts.Add(request.IsWorking ? Working(Paragraph(request.Body)) : Paragraph(request.Body));
             }
 
-            foreach (string point in request.Points)
+            if (request.Points.Count > 0)
             {
-                _parts.Add(PointRow(point));
+                VerticalStackLayout points = new() { Spacing = 0 };
+                foreach (string point in request.Points)
+                {
+                    points.Add(PointRow(point));
+                }
+
+                _parts.Add(points);
             }
 
             AddWarnings(request);
@@ -346,6 +352,23 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Grid Working(Label words)
+    {
+        Microsoft.Maui.Controls.Shapes.Path spinner = new() { VerticalOptions = LayoutOptions.Center };
+        Icon.SetViewBox(spinner, Metrics.Providers.CheckingSpinnerViewBox);
+        Icon.SetSize(spinner, Metrics.Dialog.WorkingIconSize);
+        Icon.SetStrokeWidth(spinner, Metrics.Providers.CheckingSpinnerStroke);
+        Icon.SetData(spinner, IconPaths.CheckingSpinner);
+        spinner.SetDynamicResource(Shape.StrokeProperty, "Color.TextPrimary");
+        AutomationProperties.SetIsInAccessibleTree(spinner, false);
+        Spinning.SetIsOn(spinner, true);
+        words.VerticalOptions = LayoutOptions.Center;
+        Grid row = new() { ColumnSpacing = Metrics.Dialog.WorkingGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+        row.Add(spinner);
+        row.Add(words, 1);
+        return row;
     }
 
     private static Grid PointRow(string words)
