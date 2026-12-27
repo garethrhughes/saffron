@@ -79,6 +79,12 @@ def still(seconds=20.0):
 
 def clip(text, selection="clipboard"):
     subprocess.run(["xclip", "-selection", selection, "-in"], input=text.encode(), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # xclip is back before the text is its own: on a busy machine it then took the clipboard after the app had copied.
+    end = time.time() + 20
+    while clipped(selection) != text:
+        if time.time() > end:
+            sys.exit(f"drive_text_selection: xclip never had the {selection} selection")
+        time.sleep(0.02)
 
 
 def clipped(selection="clipboard"):
@@ -95,7 +101,8 @@ def copied():
     end = time.time() + 3
     while time.time() < end:
         text = clipped()
-        if text != MARK:
+        # Nothing at all is the moment between two owners.
+        if text and text != MARK:
             return text
         time.sleep(0.05)
     return MARK

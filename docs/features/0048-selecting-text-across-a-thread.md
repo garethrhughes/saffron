@@ -81,9 +81,9 @@ under the pointer and the boxes come from the label's own Pango layout, so wrapp
 
 | | |
 |---|---|
-| Ctrl+A in 4,998 items, 206 of them loaded | What is loaded is marked at once; 0.21 s until all older pages are in and "17,548 words selected" is said |
-| The UI thread in that time | 24 turns of about 17 ms, one for each page of 200, as when scrolling up; the selection's own part is 0.4 to 2 ms of each. The longest is 29 ms |
-| Ctrl+C of it (125,207 characters) | 70 to 80 ms until "Copied"; at most 11 ms of it on the UI thread |
+| Ctrl+A in 4,998 items, 206 of them loaded | What is loaded is marked at once; 0.21 s until all older pages are in and "17,548 words selected" is said; 0.47 s with the machine at a load of 20 |
+| The UI thread in that time | 24 turns of about 17 ms, one for each page of 200, as when scrolling up; the selection's own part is 0.4 to 2 ms of each. The longest is 29 to 34 ms over three runs |
+| Ctrl+C of it (125,207 characters) | 70 to 85 ms until "Copied"; at most 14 ms of it on the UI thread |
 | Drawing one block with a selection | 2.6 ms for 200 lines, 26 ms for 2,000; the boxes alone 0.15 and 1 ms |
 
 The first figures here were 0.93 s and a longest turn of 150 to 170 ms, which this brief put down to the runtime collecting its oldest objects. That was wrong, as the reviewer measured. For each page the list also made and
