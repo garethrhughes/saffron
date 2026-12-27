@@ -19,6 +19,9 @@ provider's small model, which allows it, refuses it or passes it to them. The qu
 | What the provider's program adds to each call by itself: the path of the call's own folder, which holds the user's account name; the operating system; the date; the model's name | pii (the account name), otherwise internal | the computer | the program's own context; Saffron doesn't use it | the provider (processor), under the user's own credential | Anthropic, `unverified` region | Saffron keeps no copy; at the provider `unverified` | TLS by the CLI; no project path is in it |
 | Whether the switch is on | internal | the user | to know whom to ask | the user | `saffron.db`, with the thread | until the thread is deleted | none needed |
 
+The provider's program adds the account's email address to each message when it uses a login folder. Saffron gives it a token and a fresh folder, and then it adds neither the address nor the account's id (seen on 2.1.355
+with a made-up account and a local stand-in for the service, 2026-12-27; other versions `unverified`).
+
 ## Necessity and proportionality
 
 - **Why this data:** a command can only be judged against what the user asked for.
