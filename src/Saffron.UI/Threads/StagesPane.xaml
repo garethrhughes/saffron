@@ -49,10 +49,23 @@
                                     </DataTrigger>
                                 </Label.Triggers>
                             </Label>
-                            <!-- The Done row's headline under its name, wrapping, never cut (review of 3206997, Major 2; provisional). -->
-                            <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Note}" d:DesignId.Id="{Binding NoteDesignId}"
-                                   Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="WordWrap"
-                                   Margin="{x:Static d:Metrics+Stages.RowNoteMargin}" IsVisible="{Binding HasNote}" />
+                            <!-- The Done row's headline under its name, wrapping, never cut (LoopsAndStages, DQ-207): with the warn triangle when the review
+                                 ended against the change. The row keeps its tick, as the workflow did end. -->
+                            <Grid Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*" ColumnSpacing="0" d:DesignId.Id="{Binding NoteDesignId}"
+                                  Margin="{x:Static d:Metrics+Stages.RowNoteMargin}" IsVisible="{Binding HasNote}">
+                                <Path Grid.Column="0" VerticalOptions="Start" Margin="{x:Static d:Metrics+Stages.NoteIconMargin}"
+                                      c:Icon.Data="{x:Static c:IconPaths.Warn}" c:Icon.Size="{x:Static d:Metrics+Stages.NoteIcon}"
+                                      c:Icon.StrokeWidth="{x:Static d:Metrics+Stages.NoteIconStroke}" Stroke="{DynamicResource Color.Warn}"
+                                      IsVisible="{Binding NoteWarns}" />
+                                <Label Grid.Column="1" Text="{Binding Note}" Style="{StaticResource Text.CaptionWrap}"
+                                       TextColor="{DynamicResource Color.TextSecondary}" LineBreakMode="WordWrap">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding NoteWarns}" Value="True">
+                                            <Setter Property="TextColor" Value="{DynamicResource Color.TextPrimary}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Grid>
                         </Grid>
                     </Border>
                     <!-- The keyboard highlight while the list has focus: the focus ring of the designer's button states, drawn on

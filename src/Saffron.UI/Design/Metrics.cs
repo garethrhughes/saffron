@@ -2321,10 +2321,14 @@ public static class Metrics
         public const double GivenRadius = 8;
 
         /// <summary>
-        /// The Done row's headline, a line under its name (review of 3206997, Major 2): this far below the name. Provisional,
-        /// with the designer; RunView draws no such line.
+        /// The Done row's headline, a line under its name (review of 3206997, Major 2; DQ-207, as built): this far below the name.
         /// </summary>
         public const double RowNoteGap = 2;
+
+        /// <summary>A headline against the change (LoopsAndStages, DQ-207): the warn triangle at 12, stroke 2.2, 3 lower than the line, and 6 to its words.</summary>
+        public const double NoteIcon = 12;
+        public const double NoteIconStroke = 2.2;
+        public static readonly Thickness NoteIconMargin = new(0, 3, 6, 0);
 
         /// <summary>What happened next's condition and result: Geist Mono 12 (DQ-192).</summary>
         public const double MonoSize = 12;

@@ -1,8 +1,12 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Design.Generated;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -100,6 +104,38 @@ public sealed class StagesViewModelTests
             harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last() is var done
                 ? (done.Name, done.RightLabel, done.Note, done.HasNote, done.AccessibleName)
                 : default).ShouldBe(("Done", "ready to commit", Fixtures.HeadlineNote, true, "Done, done, ready to commit, " + Fixtures.HeadlineNote + ", open"));
+        }
+    }
+
+    /// <summary>DQ-207: "requires changes" is beside the warn triangle in the primary ink; the row keeps its tick, as the workflow did end.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_done_rows_headline_has_the_triangle_only_when_it_warns(bool warns)
+    {
+        StageSection finish = Fixtures.HeadlinedStages.Sections[^1];
+        (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages with
+        {
+            Sections = [.. Fixtures.HeadlinedStages.Sections.SkipLast(1), finish with { Rows = [.. finish.Rows.Select(row => row with { NoteWarns = warns })] }],
+        });
+        using (harness)
+        using (thread)
+        {
+            harness.Ui.Post(() => thread.OpenStages(null));
+            StageRowEntry done = harness.Ui.Run(() => thread.Stages.Entries.OfType<StageRowEntry>().Last());
+
+            PopoverHeightTests.Prepare();
+            Grid host = [];
+            Themes.Apply(host.Resources, SaffronPalette.Dark);
+            (Label note, VisualElement mark) = harness.Ui.Run(() =>
+            {
+                host.Add(new StagesPane { BindingContext = thread.Stages });
+                Label line = ((IVisualTreeElement)host).GetVisualTreeDescendants().OfType<Label>().Single(label => label.Text == done.Note);
+                return (line, ((Grid)line.Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Single());
+            });
+
+            (done.Mark, mark.IsVisible).ShouldBe((StatusMarkKind.Done, warns));
+            note.TextColor.ShouldBe((Color)host.Resources[warns ? "Color.TextPrimary" : "Color.TextSecondary"]);
         }
     }
 

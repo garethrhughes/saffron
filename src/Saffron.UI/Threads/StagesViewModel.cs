@@ -54,6 +54,9 @@ public sealed partial class StageRowEntry : StageListEntry
 
     public bool HasNote => Note.Length > 0;
 
+    /// <summary>The headline says the review ended against the change (DQ-207): the warn triangle beside it, and the primary ink.</summary>
+    public bool NoteWarns => _row.NoteWarns;
+
     /// <summary>The id the fidelity check knows the note by; null for a row with none.</summary>
     public string? NoteDesignId => HasNote ? "div:" + Name + " note" : null;
 

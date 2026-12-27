@@ -104,7 +104,7 @@ public static partial class Fixtures
             .. RunViewStages.Sections.Take(RunViewStages.Sections.Count - 1),
             RunViewStages.Sections[^1] with
             {
-                Rows = [RunViewStages.Sections[^1].Rows[0], RunViewStages.Sections[^1].Rows[1] with { Note = HeadlineNote }],
+                Rows = [RunViewStages.Sections[^1].Rows[0], RunViewStages.Sections[^1].Rows[1] with { Note = HeadlineNote, NoteWarns = true }],
             },
         ],
     };

@@ -1042,6 +1042,26 @@ public sealed class StagesProjectionTests
             """)).ShouldBe(headline);
     }
 
+    /// <summary>DQ-207: a review that ended against the change has the warn triangle on the Done row, whatever word says so; one that approved has none.</summary>
+    [Theory]
+    [InlineData("requires_changes", true, true)]
+    [InlineData("changes_requested", true, true)]
+    [InlineData("block", false, true)]
+    [InlineData("block", true, false)]
+    [InlineData("approved", true, false)]
+    public void The_done_rows_headline_warns_when_the_review_ended_against_the_change(string verdict, bool met, bool warns)
+    {
+        Log log = new();
+        log.Step("i1", "infosec", [new(0, Round: 1), new(0)], begins: true, round: 1);
+        log.End("i1", "infosec", $$"""{"verdict":"{{verdict}}"}""", InfosecTypes);
+        log.Condition("i1", [new(0, Round: 1)], "until", result: met, round: 1);
+        log.State("done");
+
+        StageRow done = StagesProjection.Build(log.Events, Parse(InfosecLoop)).Sections[^1].Rows[^1];
+
+        (done.Kind, done.Mark, done.NoteWarns).ShouldBe((StageKind.Done, StageMark.Done, warns));
+    }
+
     private const string InfosecLoop = """
         name: Infosec loop
         steps:
