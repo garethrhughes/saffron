@@ -1163,26 +1163,41 @@ public sealed class ShellPageTests : IDisposable
         (Jump.IsVisible, _keys).ShouldBe((false, Pane("LeftPane").Bar));
     }
 
-    /// <summary>IS-2, IS-3: neither the keys that scroll nor those that open the menu say that the user read the command: a Return that comes too early is still dropped.</summary>
+    /// <summary>IS-3: Ctrl+Shift+M opens the menu and is no Return, however long the command has been there: a Return made at once when the keys come back is still held back.</summary>
     [Fact]
-    public async Task Scrolling_and_the_menu_leave_the_early_return_held_back()
+    public async Task The_menus_key_leaves_the_early_return_held_back()
     {
         ShellTerminal terminal = await PlacedAsync();
-        ShellKey enter = ShellKey.Of(ShellKeyName.Enter);
+        _harness.Time.Advance(CardPointerGuard.Length);
 
-        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.PageUp, ShellModifiers.Shift)));
         Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
         Tabs.IsMenuOpen.ShouldBeTrue();
         Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
-        Ui(() => terminal.Pressed(enter));
-        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+        Ui(() => terminal.SetKeys(false));
+        Ui(() => terminal.SetKeys(true));
+        ReturnCountsOnlyAfterTheWait(terminal);
+    }
 
+    /// <summary>IS-2: a key that scrolls says nothing of whether the user read the command: the first picture after it can still be the one that shows it.</summary>
+    [Fact]
+    public async Task A_scrolling_key_leaves_the_early_return_held_back()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
         _harness.Time.Advance(CardPointerGuard.Length);
-        Ui(() => terminal.Pressed(ShellKey.Of("m", ShellModifiers.Control | ShellModifiers.Shift)));
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.PageUp, ShellModifiers.Shift)));
+        await PaintAsync(terminal, "$ npm test");
+        ReturnCountsOnlyAfterTheWait(terminal);
+    }
+
+    private void ReturnCountsOnlyAfterTheWait(ShellTerminal terminal)
+    {
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
         Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
-        Ui(() => terminal.Pressed(enter));
-        Ui(() => terminal.Pressed(enter));
-        ReturnsSent().ShouldBe(2);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+        ReturnsSent().ShouldBe(1);
     }
 
     /// <summary>IS-13: with the prompt out of view a Return brings it back and runs nothing; the next one runs what is seen there.</summary>
