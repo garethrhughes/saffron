@@ -120,7 +120,10 @@ internal sealed class LiveRun : IAsyncDisposable
     {
         CheckerRunResult run = await CheckerRun.RunAsync(
             asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, stop) => AskAsync(pin, token, instructions, question, stop), TimeProvider.System, cancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(report, "report.md"), token.Clean(CheckerReport.Write(run, source)), cancellationToken);
+        string text = token.Clean(CheckerReport.Write(run, source));
+
+        // The folder is the one the person who started the run named.
+        await File.WriteAllTextAsync(Path.Combine(report, "report.md"), text, cancellationToken); // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
         return CheckerReport.Failures(run, source);
     }
 
