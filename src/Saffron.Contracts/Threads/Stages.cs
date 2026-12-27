@@ -64,8 +64,8 @@ public sealed record StageSection(StageSectionKind Kind, string? Title, IReadOnl
 /// <param name="IsCurrent">The step the workflow is at: the accent pill.</param>
 /// <param name="LatestKey">The row of its latest execution, which a click opens Stages at; null before it has run.</param>
 /// <param name="Note">
-/// Why its latest execution was skipped when no condition did it, such as "No check command; no tests ran." (ADR 0064): its
-/// tooltip and part of its name, so it is told apart from a branch not taken. Null for none.
+/// Why its latest execution was skipped, such as "Skipped: no check command, so no tests ran." (ADR 0064) or "Skipped: its branch wasn't taken." (DQ-209): its
+/// tooltip and part of its name. Null for a step that was not skipped.
 /// </param>
 public sealed record StripPill(string Step, StageKind Kind, string Label, StageMark Mark, bool IsCurrent, string? LatestKey, string? Note = null);
 

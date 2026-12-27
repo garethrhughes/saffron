@@ -327,7 +327,7 @@ public sealed class StagesFold
         {
             StageExecution? last = _lastByStep.GetValueOrDefault(block.Id!);
             pills.Add(new StripPill(block.Id!, KindOf(block, agent: null), NameOf(block, block.Id!, agent: null), last is null ? StageMark.NotYet : MarkOf(last),
-                block.Id == currentStep, last?.Key, last?.SkipLine));
+                block.Id == currentStep, last?.Key, last is { IsSkip: true } ? SkipReasons.PillLine(last.SkipReason, block) : null));
         }
 
         return new StagesView(IsWorkflow: true, pills, finished ? null : LoopNow(latest, pending), Sections(finished), currentKey, finished, _reportPath);

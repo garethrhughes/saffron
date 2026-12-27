@@ -388,14 +388,16 @@ public sealed class StagesViewModelTests
     }
 
     [Fact]
-    public void A_pill_skipped_for_want_of_a_command_says_its_line_in_its_tooltip_and_name_and_a_branch_skip_does_not()
+    public void A_skipped_pill_says_why_in_its_tooltip_and_its_name()
     {
         // Infosec of 697f054, L-1: told apart from a branch not taken.
-        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "No check command; no tests ran."), true, _ => { });
-        StripPillViewModel branch = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9"), true, _ => { });
+        StripPillViewModel noCommand = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: no check command, so no tests ran."), true, _ => { });
+        StripPillViewModel branch = new(new StripPill("check", StageKind.Skipped, "check", StageMark.Skipped, false, "skipped:9", Note: "Skipped: its branch wasn't taken."), true, _ => { });
 
-        (noCommand.Tooltip, noCommand.AccessibleName.EndsWith(". No check command; no tests ran.", StringComparison.Ordinal), branch.Tooltip, branch.AccessibleName.Contains("No check", StringComparison.Ordinal))
-            .ShouldBe(("No check command; no tests ran.", true, string.Empty, false));
+        (noCommand.Tooltip, noCommand.AccessibleName).ShouldBe(("Skipped: no check command, so no tests ran.", "check. Skipped: no check command, so no tests ran."));
+
+        // DQ-209. The sentence says "skipped" itself, so the name doesn't say it twice.
+        (branch.Tooltip, branch.AccessibleName).ShouldBe(("Skipped: its branch wasn't taken.", "check. Skipped: its branch wasn't taken."));
     }
 
     [Fact]

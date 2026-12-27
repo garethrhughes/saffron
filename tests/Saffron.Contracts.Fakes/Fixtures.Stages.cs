@@ -64,7 +64,7 @@ public static partial class Fixtures
             new StripPill("plan", StageKind.Agent, "Architect", StageMark.Done, IsCurrent: false, "s4"),
             new StripPill("build", StageKind.Agent, "Developer", StageMark.Done, IsCurrent: false, "s20"),
             new StripPill("review", StageKind.Agent, "Reviewer", StageMark.Done, IsCurrent: false, "s24"),
-            new StripPill("security", StageKind.Agent, "Infosec", StageMark.Skipped, IsCurrent: false, "skipped:27"),
+            new StripPill("security", StageKind.Agent, "Infosec", StageMark.Skipped, IsCurrent: false, "skipped:27", "Skipped: its branch wasn't taken."),
         ],
         Loop: null,
         [

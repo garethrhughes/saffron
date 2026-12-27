@@ -170,6 +170,7 @@ public sealed class StagesProjectionTests
         StageRow row = StagesProjection.Build(log.Events, Parse(Published)).Sections.SelectMany(section => section.Rows).Single(row => row.Step == "publish");
 
         (row.Kind, row.Mark, row.RightLabel, row.Note).ShouldBe((StageKind.Skipped, StageMark.Skipped, "skipped, nothing to publish", "Nothing to commit or push."));
+        SkipReasons.PillLine(SkipReasons.NothingToPublish, Parse(Published).AllBlocks().OfType<PublishBlock>().Single()).ShouldBe("Nothing to commit or push.");
     }
 
     [Fact]
@@ -251,13 +252,57 @@ public sealed class StagesProjectionTests
     }
 
     [Fact]
-    public void The_strip_pill_of_a_check_skipped_for_want_of_a_command_carries_its_line_and_a_branch_skip_does_not()
+    public void The_pill_of_another_missing_command_says_that_it_did_not_run()
+    {
+        SkipReasons.PillLine(SkipReasons.NoCommand, new RunBlock("lint", 3, RunBlock.ProjectCommandsPrefix + "lint", [])).ShouldBe("Skipped: no lint command, so it did not run.");
+    }
+
+    /// <summary>Infosec of round E: an else is passed over because its condition was true, and an if inside a branch not taken without its condition being read.</summary>
+    [Theory]
+    [InlineData("else")]
+    [InlineData("nested")]
+    public void A_step_of_a_branch_not_taken_is_never_said_to_have_had_a_false_condition(string step)
+    {
+        WorkflowDefinition workflow = Parse("""
+            name: Branches
+            inputs:
+              x: { default: "y" }
+            steps:
+              - agent: developer
+              - if: inputs.x == "y"
+                steps:
+                  - agent: reviewer
+                else:
+                  - id: else
+                    agent: infosec
+                  - if: inputs.x == "z"
+                    steps:
+                      - id: nested
+                        agent: infosec
+            """);
+        Log log = new();
+        log.State("working");
+        log.Step("e1", "developer", [new(0)], begins: true);
+        log.End("e1", "developer", Developer, DeveloperTypes);
+        log.Condition("e1", [new(1)], "if", result: true, round: null);
+        log.Skip("e1", "else", [new(1, Branch: "else"), new(0)]);
+        log.Skip("e1", "nested", [new(1, Branch: "else"), new(1, Branch: "then"), new(0)]);
+
+        StagesView view = StagesProjection.Build(log.Events, workflow);
+
+        view.Pills.Single(pill => pill.Step == step).Note.ShouldBe("Skipped: its branch wasn't taken.");
+    }
+
+    [Fact]
+    public void The_strip_pill_of_a_check_skipped_for_want_of_a_command_carries_its_line_and_every_other_skip_its_own()
     {
         // Infosec of 697f054, L-1: a no-command skip is told apart from a branch not taken.
         StripPill skipped = StagesProjection.Build(NoCheckCommand().Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
         StripPill branch = StagesProjection.Build(NoCheckCommand(reason: null).Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
 
-        (skipped.Note, branch.Note).ShouldBe(("No check command; no tests ran.", (string?)null));
+        // DQ-209: every pill that is skipped says why; a reason this build doesn't know is not said to be a condition.
+        StripPill unknown = StagesProjection.Build(NoCheckCommand(reason: "of_a_later_build").Events, Parse(OptionalCheck)).Pills.Single(pill => pill.Step == "check");
+        (skipped.Note, branch.Note, unknown.Note).ShouldBe(("Skipped: no check command, so no tests ran.", "Skipped: its branch wasn't taken.", "Skipped."));
     }
 
     [Theory]

@@ -125,10 +125,12 @@ public static class StageSentences
     public static string PillName(StripPill pill)
     {
         ArgumentNullException.ThrowIfNull(pill);
-        string name = $"{pill.Label}, {MarkWord(pill.Mark)}";
+
+        // DQ-209: a skip's own sentence begins with the word.
+        string name = pill.Note?.StartsWith("Skipped", StringComparison.Ordinal) == true ? pill.Label : $"{pill.Label}, {MarkWord(pill.Mark)}";
         name = pill.IsCurrent ? $"{name}, {CurrentStep}" : name;
 
-        // ADR 0064 (review of 697f054, Major 4): a skip for want of a command says so, unlike a branch not taken.
+        // ADR 0064 (review of 697f054, Major 4): a skip says why.
         return pill.Note is { Length: > 0 } note ? $"{name}. {note}" : name;
     }
 
