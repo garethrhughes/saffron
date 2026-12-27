@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drives the drawer's shells (feature 0045, stream C) on the fake engine, whose shells write what reaches them into <out-dir>/acts and act on what is typed after a slash.
 
-Run by check-shell-page.sh, never directly. In order: Take over; Ctrl+` out and in; a held Return and a draft; the paste question; a dialog and a card that come by themselves; a tab that goes; the
+Run by check-shell-page.sh, never directly. In order: Take over; scrolling back and the menu by their keys; Ctrl+` out and in; a held Return and a draft; the paste question; a dialog and a card that come by themselves; a tab that goes; the
 folder's question; Run again with Return held; Split; closing the drawer; lines for the thread; closing tabs; the window's close.
 Each step waits for what is shown or written to say so. "Nothing reached the shell" is judged after a key of the drive's own arrived where it should, as that one was typed later.
 """
@@ -23,7 +23,7 @@ TAKE_OVER, NEW, SPLIT = "Take over in the terminal", "New shell", "Split"
 PASTE, RUN_AGAIN, PUT = "Paste this text into Shell 1?", "Run again in my shell", "Put on my prompt"
 ACCENT = (0x61, 0xAF, 0xEF)
 subprocess.run(["setxkbmap", "us"], check=True)
-xinput.KEYSYMS.update({"/": 0x2F, "grave": 0x60})
+xinput.KEYSYMS.update({"/": 0x2F, "grave": 0x60, "Menu": 0xFF67})
 start(OUT)
 
 
@@ -94,6 +94,41 @@ type_text("hi")
 arrives("1 key i", 0, "what is typed reaches it")
 check("each once and in order", typed_in(0, 1) == "hi", acts())
 xinput.capture(os.path.join(OUT, "one.png"))
+OPEN_BELOW, OPEN_CLOSED = "Your shell is open below. The workflow waits for your choice here.", "Your shell is open."
+comes(OPEN_BELOW, "the card says where the shell is (DQ-411)")
+
+# ---- The oldest line, a page back, the end (DQ-399) ----
+
+JUMP = "Jump to the end"
+xinput.key("Return")
+say(1, "/long")
+check("at the end there is no Jump to the end", not has(JUMP))
+xinput.key("Prior", ("Shift",))
+comes(JUMP, "Shift+Page Up goes back, and Jump to the end shows")
+xinput.capture(os.path.join(OUT, "scrolled-back.png"))
+xinput.key("End", ("Shift",))
+goes(JUMP, "Shift+End goes to the end")
+xinput.key("Home", ("Shift",))
+comes(JUMP, "Shift+Home goes to the oldest line")
+since = len(acts())
+click(JUMP, "Jump to the end is pressed")
+goes(JUMP, "and the end is in view")
+type_text("k")
+arrives("1 key k", since, "with the keys in the shell still")
+xinput.key("Return")
+
+# ---- The menu by its keys (DQ-400) ----
+
+for chord, words in ((("m", ("Control", "Shift")), "Ctrl+Shift+M"), (("Menu", ()), "the Menu key")):
+    since = len(acts())
+    xinput.key(*chord)
+    comes("Select all", f"{words} opens the menu")
+    check("with all of its items", all(any(name.startswith(item) for name in names()) for item in ("Copy", "Paste", "Send selection to thread")), names()[-30:])
+    xinput.capture(os.path.join(OUT, "menu.png"))
+    xinput.key("Escape")
+    goes("Select all", "Escape closes it")
+    goes_nowhere(since, 1, "and the shell got none of these keys, nor what is typed after them")
+    press_shell(1)
 
 since = len(acts())
 xinput.key("grave", ("Control",))
@@ -243,7 +278,7 @@ extents = Atspi.Component.get_extents(shell_view(1), Atspi.CoordType.WINDOW)
 xinput.drag(extents.x + 20, extents.y + 50, extents.x + 200, extents.y + 90)
 comes("Send selection to thread", "lines are selected in the shell")
 click("Send selection to thread", "and sent to the thread")
-check("they are a chip that says whose they are", wait_for(lambda: any(name.startswith("Remove ") and "from your shell" in name for name in names())), names()[-40:])
+check("they are a chip that says whose they are", wait_for(lambda: any(name.startswith("Remove ") and "Selected in Shell 1, " in name and "from your shell" in name for name in names())), names()[-40:])
 check("with where they go", any(name.startswith("This goes to ") for name in names()))
 settles_on(MESSAGE, "and the message has the keyboard")
 xinput.capture(os.path.join(OUT, "chip.png"))
@@ -251,6 +286,7 @@ xinput.capture(os.path.join(OUT, "chip.png"))
 press_shell(1)
 xinput.key("t", ("Control", "Shift"))
 goes("Close terminal", "Ctrl+Shift+T closes the drawer from inside a shell")
+comes(OPEN_CLOSED, "the card says that the shell is open")
 settles_on(MESSAGE, "and the message has the keyboard")
 since = len(acts())
 reaches_message("z", since, "what is typed is the message's")

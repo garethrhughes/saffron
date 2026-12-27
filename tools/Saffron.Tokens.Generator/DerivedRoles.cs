@@ -44,15 +44,20 @@ public static class DerivedRoles
     ];
 
     /// <summary>
-    /// A role mixed with the title ink until it can be read as text on <c>term-bg</c>: danger is 3.97 to 1 there in flexoki-dark, and a
-    /// command's red has to reach 4.5 (feature 0044, AC-10). PLACEHOLDER (DQ-396): the share is ours.
+    /// A role mixed with another at a share the frames use.
     /// </summary>
     public static IReadOnlyList<(string CssName, string BaseRole, int Percent, string InkRole)> Inked { get; } =
     [
-        ("term-danger", "danger", 85, "title-ink"),
-
         // The border of a box that warns (WsApproval, ThreadCards, the connections' sheets): color-mix(in srgb, warn 55%, border-color).
         ("warn-border", "warn", 55, "border-color"),
+
+        // DQ-401 (TerminalDrawer): a terminal's bright colour, 80% of its plain role over the title ink.
+        ("term-danger-bright", "term-danger", 80, "title-ink"),
+        ("ok-bright", "ok", 80, "title-ink"),
+        ("warn-bright", "warn", 80, "title-ink"),
+        ("accent-bright", "accent", 80, "title-ink"),
+        ("tag-3-bright", "tag-3", 80, "title-ink"),
+        ("tag-1-bright", "tag-1", 80, "title-ink"),
     ];
 
     /// <summary>

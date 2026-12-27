@@ -26,7 +26,10 @@ public interface IShellScreens
     /// <summary>The view got or lost the keys. The program is told only if it asked.</summary>
     void SetFocus(ShellId shell, bool focused);
 
-    /// <summary>A key, and the view goes to the end. Ctrl+Shift+letter and Ctrl+` are Saffron's and never come here (AC-10).</summary>
+    /// <summary>
+    /// A key, and the view goes to the end. Ctrl+Shift+letter, Ctrl+` and the Menu key are Saffron's and never come here (AC-10). One that <see cref="ShellKey.Scrolls"/> scrolls the view instead,
+    /// and the program is told nothing, unless it has the alternate screen when the key's turn comes.
+    /// </summary>
     void SendKey(ShellId shell, ShellKey key);
 
     /// <summary>Text an input method or a dead key made, whole: typed, not pasted. Control characters in it are dropped.</summary>

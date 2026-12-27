@@ -14,13 +14,20 @@ public enum ShellKeyUse
     /// <summary>To the composer.</summary>
     Leave,
 
+    /// <summary>The terminal's menu, at the cursor (DQ-400).</summary>
+    Menu,
+
     /// <summary>Another of Saffron's, or none: never the program's.</summary>
     Saffron,
 }
 
-/// <summary>Which keys a shell doesn't get (feature 0045, AC-10; DQ-6): Ctrl+Shift with a letter, and Ctrl+`. Every other one it does.</summary>
+/// <summary>Which keys a shell doesn't get (feature 0045, AC-10; DQ-6): Ctrl+Shift with a letter, Ctrl+` and the Menu key. Every other one it does; but one that <see cref="ShellKey.Scrolls"/> only while a program has the whole screen.</summary>
 public static class ShellKeys
 {
+    /// <summary>As the menu names them.</summary>
+    public static readonly KeyChord CopyChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "C");
+    public static readonly KeyChord PasteChord = new(KeyModifiers.Primary | KeyModifiers.Shift, "V");
+
     private const ShellModifiers SaffronModifiers = ShellModifiers.Control | ShellModifiers.Shift;
 
     /// <param name="key">Its text is the letter of the layout, in either case; from a layout with no Latin letters, that of the Latin one.</param>
@@ -40,6 +47,7 @@ public static class ShellKeys
         {
             "C" => ShellKeyUse.Copy,
             "V" => ShellKeyUse.Paste,
+            "M" => ShellKeyUse.Menu,
             _ => ShellKeyUse.Saffron,
         };
     }

@@ -205,6 +205,9 @@ public sealed partial class ShellTerminalTests : IDisposable
     {
         { "C", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Copy },
         { "v", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Paste },
+        { "M", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Menu },
+        { "m", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Menu },
+        { "m", ShellModifiers.Control, ShellKeyUse.Shell },
         { "D", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Saffron },
         { "`", ShellModifiers.Control, ShellKeyUse.Leave },
         { "c", ShellModifiers.Control, ShellKeyUse.Shell },
@@ -778,7 +781,7 @@ public sealed partial class ShellTerminalTests : IDisposable
         ShellFrame frame = FakeUserShells.FrameOf(Size, "secret");
         ShellLook look = new([], [], 0, 0, 0, 0, 0, 0);
 
-        new ShellPicture(frame, look, null).ToString().ShouldNotContain("secret");
+        new ShellPicture(frame, look, null, 10).ToString().ShouldNotContain("secret");
     }
 
     /// <summary>The platform: it keeps what it is given, and draws when a test says so.</summary>

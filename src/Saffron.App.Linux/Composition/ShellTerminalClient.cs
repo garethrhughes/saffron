@@ -10,7 +10,7 @@ internal sealed class ShellTerminalClient(ShellTerminal view) : ITerminalClient
 {
     public static TerminalAdapter<ShellTerminal> Adapter { get; } = new(
         new TerminalMetrics(
-            Fonts.Face(Fonts.GeistMono400).Family, Metrics.Terminal.FontSize, Metrics.Terminal.TextPadding.Left, Metrics.Terminal.TextPadding.Top, ShellGrid.ColumnWidth, Metrics.Terminal.LineHeight,
+            Fonts.Face(Fonts.GeistMono400).Family, Metrics.Terminal.FontSize, Metrics.Terminal.TextPadding.Left, ShellGrid.ColumnWidth, Metrics.Terminal.LineHeight,
             ShellGrid.RowTop, Metrics.Terminal.ShellCursorWidth, Metrics.Terminal.ShellCursorHeight, Metrics.Terminal.ShellCursorLine, Metrics.Terminal.ShellCursorRing, Metrics.Terminal.ShellLine,
             Metrics.Composer.ScrollBarRadius),
         view => new ShellTerminalClient(view));
@@ -55,7 +55,7 @@ internal sealed class ShellTerminalClient(ShellTerminal view) : ITerminalClient
                 _drawnIn = new TerminalLook(look.Inks, look.Grounds, look.Foreground, look.Background, look.Cursor, look.Selection, look.SelectedText, look.ScrollThumb);
             }
 
-            widget.Show(new TerminalPicture(picture.Frame, _drawnIn, picture.Thumb));
+            widget.Show(new TerminalPicture(picture.Frame, _drawnIn, picture.Thumb, picture.Top));
         }
 
         public void Clear() => widget.Clear();

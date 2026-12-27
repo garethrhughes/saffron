@@ -14,7 +14,8 @@ public enum ShellClipboard
 
 /// <summary>What a shell's view shows now.</summary>
 /// <param name="Thumb">The scroll bar's thumb, in the view's own space; null for none.</param>
-public sealed record ShellPicture(ShellFrame Frame, ShellLook Look, Rect? Thumb)
+/// <param name="Top">The space over the first row.</param>
+public sealed record ShellPicture(ShellFrame Frame, ShellLook Look, Rect? Thumb, double Top)
 {
     /// <summary>Its name alone: a log or an exception must never hold what is on the screen.</summary>
     public override string ToString() => nameof(ShellPicture);

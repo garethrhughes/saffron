@@ -318,8 +318,8 @@ judge_of() {
     ConnectionsQuestion|ConnectionsQuestionMinimum|ConnectionsQuestionUnclear|ConnectionsQuestionUnclearMinimum|ConnectionsQuestionChanged|ConnectionsQuestionChangedMinimum|ConnectionsProject|ConnectionsProjectMinimum) echo " (REGRESSION GUARD: a project's connections file and connection in Settings, feature 0040 stream C, DQ-331 to DQ-338 answered in feature 0047; not a designer frame)" ;;
     StagesHeadline|StagesHeadlineMinimum) echo " (REGRESSION GUARD: the Done row's headline line, provisional until the designer answers; not a designer frame)" ;;
     StagesGiven|StagesGivenMinimum|StagesGivenLong|StagesGivenLongMinimum) echo " (REGRESSION GUARD written from RunView's body padding; not a designer frame)" ;;
-    WsTerminalMinimum|TerminalEmpty|TerminalEmptyMinimum|TerminalWaiting|TerminalWaitingMinimum) echo " (REGRESSION GUARD: the terminal drawer at the minimum window, with no command, and maximised while the thread waits, feature 0044, DQ-392, DQ-393 and DQ-397 provisional; not a designer frame)" ;;
-    WsTerminalShellMinimum|ShellAlone|ShellAloneMinimum|ShellRunAgain|ShellRunAgainMinimum) echo " (REGRESSION GUARD: the user's shell alone, beside a command at the minimum window, and the question before a command is put on its prompt, feature 0045, provisional; not a designer frame)" ;;
+    WsTerminalMinimum|TerminalEmpty|TerminalEmptyMinimum|TerminalWaiting|TerminalWaitingMinimum) echo " (REGRESSION GUARD: the terminal drawer at the minimum window, with no command, and maximised while the thread waits, feature 0044; not a designer frame)" ;;
+    WsTerminalShellMinimum|ShellAlone|ShellAloneMinimum|ShellRunAgain|ShellRunAgainMinimum) echo " (REGRESSION GUARD: the user's shell alone, beside a command at the minimum window, and the question before a command is put on its prompt, feature 0045; not a designer frame)" ;;
     *) echo "" ;;
   esac
   return 0

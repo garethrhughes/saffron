@@ -5,7 +5,7 @@ using Saffron.UI.Threads;
 namespace Saffron.UI.Terminal;
 
 /// <summary>
-/// The words about the user's own shell (feature 0045). Those the feature brief writes are the brief's; the rest are PLACEHOLDERS for the designer. A program's name and a folder in
+/// The words about the user's own shell (feature 0045). The designer has seen them (TerminalMessages, TerminalDrawer; 2026-12-27). A program's name and a folder in
 /// them come cleaned from the engine.
 /// </summary>
 public static class ShellSentences
@@ -15,7 +15,7 @@ public static class ShellSentences
 
     public const string OpenShell = "Open a shell";
 
-    /// <summary>The frame's, at the bar's right.</summary>
+    /// <summary>The frame's, at the heading's right, after the folder.</summary>
     public const string TypeHere = "you type here";
 
     /// <summary>"+", for a screen reader and its tooltip (the frame's).</summary>
@@ -23,6 +23,9 @@ public static class ShellSentences
 
     /// <summary>The frame's; the button beside the drawer's Maximise.</summary>
     public const string Split = "Split";
+
+    /// <summary>The tooltip of a Split that can't be pressed (DQ-403).</summary>
+    public const string SplitNeedsShell = "Open a shell to split";
 
     /// <summary>For a screen reader, while two are shown: the button reads "Split" then too, as in the frame.</summary>
     public const string SplitOn = "Split, selected";
@@ -33,6 +36,11 @@ public static class ShellSentences
     /// <summary>The frame's (WsRounds), on the rounds card.</summary>
     public const string TakeOver = "Take over in the terminal";
 
+    /// <summary>On the rounds card after that press, while a shell of the thread runs in the open drawer (DQ-411); with the drawer closed, <see cref="TakenOverClosed"/>.</summary>
+    public const string TakenOver = "Your shell is open below. The workflow waits for your choice here.";
+
+    public const string TakenOverClosed = "Your shell is open.";
+
     /// <summary>In a drawer with no tab (AC-1).</summary>
     public const string Empty = "Commands that agents run in this thread show here. You can open a shell of your own too.";
 
@@ -40,7 +48,8 @@ public static class ShellSentences
 
     public const string SelectAll = "Select all";
 
-    public const string Dismiss = "Dismiss";
+    /// <summary>A notice's × (TerminalDrawer).</summary>
+    public const string CloseNotice = "Close this notice";
 
     /// <summary>The composer's chip and a sent message's (AC-18).</summary>
     public const string FromYourShell = "from your shell";
@@ -63,13 +72,13 @@ public static class ShellSentences
 
     public const string Failed = "That didn't work. Try again.";
 
-    /// <summary>AC-21, in the bar.</summary>
+    /// <summary>AC-21, in the heading, before the folder.</summary>
     public const string AgentWorking = "An agent is working in this folder";
 
     /// <summary>AC-21, once in the Changes panel.</summary>
     public const string ChangesToo = "Changes you make in your shell are shown here too.";
 
-    /// <summary>In the bar; it hasn't ended.</summary>
+    /// <summary>A row under the heading, with no ×; the shell hasn't ended.</summary>
     public const string Lost = "Saffron can't show this shell any more. Close the tab to end it.";
 
     /// <summary>AC-7a: all shells together keep at most 512 MiB.</summary>
@@ -118,7 +127,7 @@ public static class ShellSentences
     public static string GoesTo(string provider) => $"This goes to {provider} when you send. Check it for passwords and keys.";
 
     /// <summary>A chip's words: "3 lines from your shell".</summary>
-    public static string LinesFromShell(int count) => string.Create(CultureInfo.InvariantCulture, $"{count} {(count == 1 ? "line" : "lines")} {FromYourShell}");
+    public static string LinesFromShell(int count) => $"{TerminalSentences.LineCount(count)} {FromYourShell}";
 
     /// <summary>"Shell 1": never named by a program (AC-13a).</summary>
     public static string Tab(int number) => string.Create(CultureInfo.InvariantCulture, $"Shell {number}");
@@ -162,6 +171,10 @@ public static class ShellSentences
         ShellRefusal.EnvironmentUnreadable => "Saffron couldn't read the environment it was started with, which your shell needs.",
         _ => "The shell couldn't be started.",
     };
+
+    /// <summary>A shell can't be started where the user expects one; otherwise it is a limit, or Saffron or the thread is ending.</summary>
+    public static bool Warns(ShellRefusal reason) => reason is not (ShellRefusal.NotSupported or ShellRefusal.ThreadNotFound or ShellRefusal.ThreadEnding or ShellRefusal.SaffronClosing
+        or ShellRefusal.TooManyInThread or ShellRefusal.TooManyInAll);
 
     /// <summary>Why a command isn't on the prompt; Copy stands beside it when there is a text.</summary>
     public static string Refused(RunAgainRefused refused)

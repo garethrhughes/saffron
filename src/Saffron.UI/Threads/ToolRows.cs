@@ -116,17 +116,20 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Feature 0044: for a command, how it was run; null for any other call.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersTerminal), nameof(TerminalWidth))]
+    [NotifyPropertyChangedFor(nameof(OffersTerminal), nameof(TerminalWidth), nameof(KeepsTerminal))]
     public partial CommandRun? Run { get; private set; }
 
-    /// <summary>"open in terminal" after the status word (AC-7; WsTerminal): once the command has begun.</summary>
+    /// <summary>"open in terminal" before the status word (AC-7; ToolRows, DQ-394): once the command has begun.</summary>
     public bool OffersTerminal => _offersTerminal && Run is { State: not CommandState.NotStarted };
 
     /// <summary>The words' width, as <see cref="StatusWidth"/> is reckoned; 0 without them.</summary>
     public double TerminalWidth => !OffersTerminal ? 0
         : Math.Ceiling(TerminalText.Length * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1;
 
-    public static string TerminalText { get; } = " · " + Terminal.TerminalSentences.OpenInTerminal;
+    public const string TerminalText = Terminal.TerminalSentences.OpenInTerminal;
+
+    /// <summary>It always shows, and has room of its own: on a command that runs or failed. On the others it shows under the pointer or the focus, over the command's end.</summary>
+    public bool KeepsTerminal => OffersTerminal && Status is (ToolCallStatus.Running or ToolCallStatus.Failed);
 
     public string TerminalName => $"{Target}, {Terminal.TerminalSentences.OpenInTerminal}";
 

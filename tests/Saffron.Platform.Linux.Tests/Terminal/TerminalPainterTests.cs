@@ -38,7 +38,7 @@ public sealed partial class TerminalPainterTests : IDisposable
         }
 
         nint snapshot = NodeTree.NewSnapshot();
-        bool isWhole = _painter!.Draw(snapshot, new TerminalPicture(frame, look ?? TerminalDrawingTests.Look, null), overlay ?? new TerminalOverlay(true, true, string.Empty), Width, Height);
+        bool isWhole = _painter!.Draw(snapshot, new TerminalPicture(frame, look ?? TerminalDrawingTests.Look, null, 10), overlay ?? new TerminalOverlay(true, true, string.Empty), Width, Height);
 
         // Drawn after the terminal, and where it isn't: in no clip when the terminal has popped what it pushed.
         Mark(snapshot);

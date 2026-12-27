@@ -148,7 +148,7 @@ internal sealed unsafe partial class TerminalPainter
         gtk_snapshot_push_clip(snapshot, &all);
         Fill(snapshot, new Box(0, 0, width, height), look.Background);
         gtk_snapshot_save(snapshot);
-        Move(snapshot, _metrics.Left, _metrics.Top);
+        Move(snapshot, _metrics.Left, picture.Top);
         long began = _time.GetTimestamp();
         int made = RowsMade;
         for (int row = 0; row < frame.Rows.Length; row++)
@@ -225,8 +225,9 @@ internal sealed unsafe partial class TerminalPainter
     }
 
     /// <summary>The cursor's place in the widget, for an input method's window.</summary>
-    public Rect CursorIn(ShellCursor cursor) => new(
-        _metrics.Left + (cursor.Column * _metrics.ColumnWidth), _metrics.Top + _metrics.RowTop(cursor.Row), _metrics.CursorWidth, _metrics.RowTop(cursor.Row + 1) - _metrics.RowTop(cursor.Row));
+    /// <param name="top">The picture's space over the first row.</param>
+    public Rect CursorIn(ShellCursor cursor, double top) => new(
+        _metrics.Left + (cursor.Column * _metrics.ColumnWidth), top + _metrics.RowTop(cursor.Row), _metrics.CursorWidth, _metrics.RowTop(cursor.Row + 1) - _metrics.RowTop(cursor.Row));
 
     private static bool HasSameColours(TerminalLook one, TerminalLook other) => ReferenceEquals(one, other)
         || (one.Foreground == other.Foreground && one.Background == other.Background && one.Cursor == other.Cursor && one.Selection == other.Selection && one.SelectedText == other.SelectedText

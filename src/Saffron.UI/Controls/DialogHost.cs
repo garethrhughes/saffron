@@ -271,6 +271,11 @@ public sealed class DialogHost : ContentView
         _parts.Spacing = Metrics.Dialog.Gap;
         Label title = TitleFor(request);
         _parts.Add(title);
+        if (request.Caption is { } caption)
+        {
+            _parts.Add(Quiet(caption, TextStyles.Mono11));
+        }
+
         if (request.Link is { } link)
         {
             AddLink(request, link);
@@ -279,7 +284,19 @@ public sealed class DialogHost : ContentView
         {
             if (request.Body.Count > 0)
             {
-                _parts.Add(Paragraph(request.Body));
+                _parts.Add(request.IsWorking ? Working(Paragraph(request.Body)) : Paragraph(request.Body));
+            }
+
+            if (request.Points.Count > 0)
+            {
+                VerticalStackLayout points = new() { Spacing = 0 };
+                DesignId.SetId(points, "ul:dialog points");
+                foreach (string point in request.Points)
+                {
+                    points.Add(PointRow(point));
+                }
+
+                _parts.Add(points);
             }
 
             AddWarnings(request);
@@ -293,6 +310,20 @@ public sealed class DialogHost : ContentView
         if (request.Text is { } text)
         {
             AddText(text);
+        }
+
+        if (request.Closing is { } closing)
+        {
+            Label last = new() { Text = closing };
+            last.SetDynamicResource(StyleProperty, TextStyles.BodyLoose);
+            last.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            DesignId.SetId(last, "p:dialog closing");
+            _parts.Add(last);
+        }
+
+        if (request.Reminder is { } reminder)
+        {
+            _parts.Add(Quiet(reminder, TextStyles.CaptionWrap));
         }
 
         if (request.Field is { } field)
@@ -336,6 +367,51 @@ public sealed class DialogHost : ContentView
         }
 
         _parts.Add(row);
+    }
+
+    private static Label Quiet(string words, string style)
+    {
+        Label label = new() { Text = words };
+        label.SetDynamicResource(StyleProperty, style);
+        label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+        return label;
+    }
+
+    private static Grid Working(Label words)
+    {
+        Microsoft.Maui.Controls.Shapes.Path spinner = new() { VerticalOptions = LayoutOptions.Center };
+        Icon.SetViewBox(spinner, Metrics.Providers.CheckingSpinnerViewBox);
+        Icon.SetSize(spinner, Metrics.Dialog.WorkingIconSize);
+        Icon.SetStrokeWidth(spinner, Metrics.Providers.CheckingSpinnerStroke);
+        Icon.SetData(spinner, IconPaths.CheckingSpinner);
+        spinner.SetDynamicResource(Shape.StrokeProperty, "Color.TextPrimary");
+        AutomationProperties.SetIsInAccessibleTree(spinner, false);
+        Spinning.SetIsOn(spinner, true);
+        words.VerticalOptions = LayoutOptions.Center;
+        Grid row = new() { ColumnSpacing = Metrics.Dialog.WorkingGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+        row.Add(spinner);
+        row.Add(words, 1);
+        return row;
+    }
+
+    private static Grid PointRow(string words)
+    {
+        Label mark = Words("\u2022"), text = Words(words);
+        mark.HorizontalOptions = LayoutOptions.End;
+        mark.Margin = Metrics.Dialog.PointMarkMargin;
+        AutomationProperties.SetIsInAccessibleTree(mark, false);
+        Grid row = new() { ColumnSpacing = 0, ColumnDefinitions = [new ColumnDefinition(Metrics.Dialog.PointIndent), new ColumnDefinition(GridLength.Star)] };
+        row.Add(mark);
+        row.Add(text, 1);
+        return row;
+
+        static Label Words(string words)
+        {
+            Label label = new() { Text = words };
+            label.SetDynamicResource(StyleProperty, TextStyles.DialogPoint);
+            label.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+            return label;
+        }
     }
 
     private void AddWarnings(DialogRequest request)

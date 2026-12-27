@@ -1,6 +1,6 @@
 {
  "frame": "TerminalWaiting (no frame)",
- "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer maximised while the thread waits for the user. (DQ-391 to DQ-397, provisional).",
+ "title": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer maximised while the thread waits for the user. (DQ-391 to DQ-397, answered 2026-12-27.)",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -67,33 +67,33 @@
    "tag": "button",
    "label": "npm test -- providers",
    "x": 316,
-   "y": 108.8,
+   "y": 108,
    "w": 204,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Close npm test -- providers",
    "x": 496,
-   "y": 112.5,
+   "y": 111,
    "w": 18,
    "h": 18
   },
   {
    "tag": "button",
    "label": "Waiting for you",
-   "x": 1228,
-   "y": 108.8,
-   "w": 105,
-   "h": 25
+   "x": 1158,
+   "y": 108,
+   "w": 125,
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise terminal",
    "x": 1337,
-   "y": 108.8,
+   "y": 108,
    "w": 63,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
@@ -101,15 +101,15 @@
    "x": 1404,
    "y": 108,
    "w": 24,
-   "h": 27
+   "h": 24
   },
   {
    "tag": "pre",
    "label": "output",
    "x": 304,
-   "y": 165.25,
+   "y": 160.95,
    "w": 1136,
-   "h": 707
+   "h": 712
   },
   {
    "tag": "span",

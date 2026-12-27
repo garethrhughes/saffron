@@ -8,7 +8,7 @@ namespace Saffron.UI.Terminal;
 
 /// <summary>
 /// Terminal lines as a chip (WsTerminal, the composer): the command in Geist Mono, "3 lines from the terminal" in the secondary ink, and on the composer a ×.
-/// In a sent message (PLACEHOLDER, DQ-395) the whole chip is a button that opens the text; a damaged one is not.
+/// In a sent message (TerminalMessages, DQ-395) the whole chip is a button that opens the text; a damaged one is not.
 /// </summary>
 public sealed class AttachmentChipView : ContentView
 {
@@ -73,8 +73,10 @@ public sealed class AttachmentChipView : ContentView
                 _button.Command = chip.RemoveCommand;
                 if (chip.OpenCommand is not null)
                 {
-                    _lines.IsVisible = false;
-                    _shellLines!.Text = chip.Lines;
+                    // The quiet word beside the first one; alone, it is the button.
+                    _shellLines!.Text = chip.Command.Length > 0 ? chip.Command : chip.Lines;
+                    _command.IsVisible = false;
+                    _lines.IsVisible = chip.Command.Length > 0;
                     _open!.IsVisible = true;
                     _open.Command = chip.OpenCommand;
                     SemanticProperties.SetDescription(_open, chip.AccessibleName);

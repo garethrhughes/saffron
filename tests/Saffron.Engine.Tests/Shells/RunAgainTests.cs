@@ -121,6 +121,7 @@ public sealed class RunAgainTests : IDisposable
         RunAgainAsksText asks = (await _world.RunAgainAsync(shown)).ShouldBeOfType<RunAgainAsksText>();
         (asks.Shell, asks.Drawn).ShouldBe((shown, "echo caf\u00E9\\u{00E9}!"));
         asks.Reasons.ShouldBe(RunAgainReasons.Cleaned | RunAgainReasons.NotAscii | RunAgainReasons.HistoryExpansion);
+        asks.Codes.Select(code => asks.Drawn.Substring(code.Start, code.Length)).ShouldBe(["\\u{00E9}"]);
         NothingWasWritten();
 
         // Another shell is shown by now: yes was said of the first.

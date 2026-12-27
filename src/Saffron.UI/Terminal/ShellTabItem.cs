@@ -34,7 +34,16 @@ public sealed partial class ShellTabItem : ObservableObject
 
     public string CloseName => $"Close {Label}";
 
-    /// <summary>At the bar's right: how it ended, what an agent does in its folder, what was let go of, or where the user types.</summary>
+    /// <summary>At the heading's right, the longest first: a place shows the first it has room for. The folder is in each of them (AC-13a).</summary>
+    public IReadOnlyList<string> Headings => this switch
+    {
+        { Tab.End: not null } => [$"{Tab.Folder} · {State}", Tab.Folder],
+        { IsLost: true } => [Tab.Folder],
+        { Tab: { AgentWorking: true } or { ScrollbackCut: true } } => [$"{State} · {Tab.Folder} · {ShellSentences.TypeHere}", $"{State} · {Tab.Folder}", Tab.Folder],
+        _ => [$"{Tab.Folder} · {ShellSentences.TypeHere}", Tab.Folder],
+    };
+
+    /// <summary>For a screen reader: how it ended, what an agent does in its folder, what was let go of, or where the user types.</summary>
     public string State => Tab switch
     {
         { End: { } end } => ShellSentences.Ended(end, _zone),

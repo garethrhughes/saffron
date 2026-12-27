@@ -130,6 +130,13 @@ internal sealed class ShellTerminal : IShellTerminal
 
     public void SendKey(ShellKey key) => Do(() =>
     {
+        // On the ordinary screen it is never the program's, also with nothing to scroll.
+        if (key.Scrolls && !_screen.IsAlternate)
+        {
+            _screen.Scroll(key.Name);
+            return;
+        }
+
         _screen.ScrollToEnd();
         Type(_screen.KeyBytes(key));
     });
@@ -584,7 +591,15 @@ internal sealed class ShellTerminal : IShellTerminal
         LookAtPrompt();
         if (_prompt.WantsRest(bytes) && IsResting())
         {
-            _prompt.SawRest();
+            // It may have come to rest since the look above: this one says as much of the prompt, so an empty line isn't taken for one with something on it.
+            if (_prompt.WantsLook && IsFirstPrompt())
+            {
+                _prompt.Saw();
+            }
+            else
+            {
+                _prompt.SawRest();
+            }
         }
 
         // The system is asked for a Ctrl+C only, not at each key. In another mode than the line editor's the terminal makes a signal of it, and fish never reads it.

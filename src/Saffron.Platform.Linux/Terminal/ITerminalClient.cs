@@ -5,7 +5,8 @@ namespace Saffron.Platform.Linux.Terminal;
 
 /// <summary>What a terminal's widget shows now.</summary>
 /// <param name="Thumb">The scroll bar's thumb, in the widget's space; null for none.</param>
-public sealed record TerminalPicture(ShellFrame Frame, TerminalLook Look, Rect? Thumb)
+/// <param name="Top">The space over the first row.</param>
+public sealed record TerminalPicture(ShellFrame Frame, TerminalLook Look, Rect? Thumb, double Top)
 {
     /// <summary>Its name alone: never what is on the screen.</summary>
     public override string ToString() => nameof(TerminalPicture);

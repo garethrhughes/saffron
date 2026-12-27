@@ -246,8 +246,9 @@ def a_shell_that_comes_late(thread):
     # At once: the prompt is waited for no longer than 10 s, and each look at the window takes long.
     xinput.click(x + width / 2, y + height / 2)
     type_text("tool")
-    # Its settings read this to its end.
-    open(HOLD, "w", encoding="utf-8").close()
+    # Its settings read this to its end. With no shell nothing ever does, and a plain open would wait for good, with the display and whoever waits for it.
+    if not check("the new shell reads its settings", wait_for(let_go)):
+        raise SystemExit(1)
     os.remove(HOLD)
     check("the command comes on the shell's prompt", wait_for(lambda: last_line(2).rstrip() == PROMPT + COMMAND), text_of(2))
     type_text("call")
@@ -260,6 +261,15 @@ def a_shell_that_comes_late(thread):
     xinput.move(*on_tab(2))
     click("Close Shell 2", "the shell is closed")
     check("its tab is gone", wait_for(lambda: shell_view(2) is None))
+
+
+def let_go():
+    """Ends what the shell's settings read, once they read it."""
+    try:
+        os.close(os.open(HOLD, os.O_WRONLY | os.O_NONBLOCK))
+        return True
+    except OSError:
+        return False
 
 
 def filter_text():
