@@ -169,7 +169,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await commit;
 
-        (asked.Title, string.Concat(asked.Body.Select(run => run.Text))).ShouldBe((CommitSentences.WithoutReviewTitle, CommitSentences.WithoutReviewBody));
+        (asked.Title, string.Concat(asked.Body.Select(run => run.Text)), asked.Width).ShouldBe((CommitSentences.WithoutReviewTitle, CommitSentences.WithoutReviewBody, DialogWidth.Review));
         _harness.World.Commits.Requests.ShouldBeEmpty();
     }
 

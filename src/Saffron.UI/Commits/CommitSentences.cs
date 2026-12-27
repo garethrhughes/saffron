@@ -502,9 +502,14 @@ public static class CommitSentences
 
     public const string ReplaceTokenTitle = "Replace the GitHub token";
 
-    /// <summary>Provisional (DQ-253): the four permissions, and an expiry.</summary>
-    public const string TokenBody =
-        "Make a fine-grained personal access token for this repository with Pull requests (read and write), Checks (read), Commit statuses (read) and Metadata (read). An expiry of 90 days or less is a good choice. Saffron keeps it only in your keychain, and never shows it again.";
+    /// <summary>DQ-253: the four permissions, as a list, and an expiry.</summary>
+    public const string TokenBody = "Make a fine-grained personal access token for this repository, with:";
+
+    public static readonly DialogFacts TokenAllows = new(
+        [("Pull requests", "read and write"), ("Checks", "read"), ("Commit statuses", "read"), ("Metadata", "read")],
+        "An expiry of 90 days or less is a good choice.");
+
+    public const string TokenHint = "Saffron keeps it only in your keychain, and never shows it again.";
 
     /// <summary>Provisional (DQ-253): why the dialog asks, when the host refused the token Saffron had.</summary>
     public const string TokenAskedAgain = "GitHub didn't accept the token Saffron had.";

@@ -90,7 +90,7 @@ In progress (2026-12-27). What is done, so that the work can be taken up again:
 - [x] The workflow strip at 46 and WsDone's geometry (delta 13).
 - [x] The warnings' strip and the waiting strip (delta 5, 6).
 - [x] The switches, the pull request's fields, the saved token's line (delta 7, 8).
-- [ ] The token dialog, and the width of Commit without review? (delta 11).
+- [x] The token dialog, and the width of Commit without review? (delta 11).
 - [x] "This branch", the publish stop's strip, the progress in the footer (delta 9, 10).
 - [ ] The review rule in rows, and in Settings › Projects; Add it / Don't add (delta 3, 4).
 - [ ] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).

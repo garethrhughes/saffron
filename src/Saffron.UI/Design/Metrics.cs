@@ -1883,6 +1883,10 @@ public static class Metrics
     {
         public const double Width = 440;
         public const double WideWidth = 520;
+
+        /// <summary>CommitMessages: the GitHub token (DQ-253), and Commit without review? (DQ-203).</summary>
+        public const double TokenWidth = 480;
+        public const double ReviewWidth = 460;
         public const double Radius = 12;
         public const double Border = 1;
         public const double PaddingVertical = 18;
@@ -1906,11 +1910,17 @@ public static class Metrics
         public const double WindowMargin = 16;
 
         /// <summary>
-        /// Provisional (DQ-253, feature 0036): a field's label over its box, 6 apart, the commit message's gap; the box the Providers
-        /// page's field, 34 high.
+        /// DQ-253: a field's label over its box, 6 apart, then its hint and why the last one was not taken; the box the Providers page's field, 34 high. Before it,
+        /// what the token has to allow: a box padded 9 by 12, its rows 3 apart, their two parts 10.
         /// </summary>
         public const double FieldGap = 6;
         public const double FieldHeight = 34;
+        public const double ProblemIconSize = 13;
+        public const double ProblemIconStroke = 2.2;
+        public const double FactsRadius = 8;
+        public const double FactsGap = 3;
+        public const double FactGap = 10;
+        public static readonly Thickness FactsPadding = new(12, 9);
 
         public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
         public static readonly Thickness ButtonsMargin = new(0, ButtonsTopMargin, 0, 0);

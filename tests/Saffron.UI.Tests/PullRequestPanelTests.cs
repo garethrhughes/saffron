@@ -695,14 +695,36 @@ public sealed class PullRequestPanelTests : IDisposable
             _harness.Dialogs.SetFieldText("github_pat_refused");
             _harness.Dialogs.Choose(1);
         });
-        await _harness.Ui.Until(() => _harness.Dialogs.Current is { Warnings.Count: > 0 });
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is { Field.Problem: not null });
         DialogRequest again = _harness.Ui.Run(() => _harness.Dialogs.Current!);
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await open.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
-        string shown = string.Join("\n", again.Body.Concat(again.Warnings.SelectMany(warning => warning)).Select(run => run.Text));
-        (shown.Contains("GitHub didn't accept that token. Nothing was saved.", StringComparison.Ordinal), shown.Contains("github_pat_refused", StringComparison.Ordinal), _harness.Dialogs.FieldIsEmpty)
+        string shown = string.Join("\n", again.Body.Select(run => run.Text).Append(again.Field?.Problem));
+        (again.Field?.Problem == "GitHub didn't accept that token. Nothing was saved.", shown.Contains("github_pat_refused", StringComparison.Ordinal), _harness.Dialogs.FieldIsEmpty)
             .ShouldBe((true, false, true));
+    }
+
+    // Feature 0047, round B (DQ-253): what the token has to allow as a list, not in a sentence.
+    [Fact]
+    public async Task The_token_dialog_lists_what_the_token_has_to_allow()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub, somethingToPush: false));
+        await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
+        _harness.World.PullRequests.NextOpen = new PullRequestRefused(PullRequestRefusal.TokenRefused);
+
+        Task open = _harness.Ui.RunAsync(() => _panel.OpenPullRequestCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+        DialogRequest asked = _harness.Ui.Run(() => _harness.Dialogs.Current!);
+        _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
+        await open.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        (asked.Width, string.Join("; ", asked.Facts!.Rows.Select(row => $"{row.What}: {row.Allows}")), asked.Facts.Note, asked.Field!.Hint, asked.Field.Problem).ShouldBe((
+            DialogWidth.Token,
+            "Pull requests: read and write; Checks: read; Commit statuses: read; Metadata: read",
+            "An expiry of 90 days or less is a good choice.",
+            "Saffron keeps it only in your keychain, and never shows it again.",
+            "GitHub didn't accept the token Saffron had."));
     }
 
     [Theory]

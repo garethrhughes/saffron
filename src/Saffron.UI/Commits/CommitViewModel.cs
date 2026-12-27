@@ -2105,7 +2105,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private Task ReplaceTokenAsync()
     {
         AllowDrafts();
-        return AskForTokenAsync(CommitSentences.ReplaceTokenTitle, []);
+        return AskForTokenAsync(CommitSentences.ReplaceTokenTitle, null);
     }
 
     /// <summary>The saved token's Remove (AC-3).</summary>
@@ -2138,21 +2138,21 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>An opening refused for want of a token (AC-3): the paste is asked for, saying first when the host refused the one Saffron had.</summary>
     private Task AskForTokenIfNeededAsync(PullRequestRefused? refused) => refused is { NeedsToken: true }
-        ? AskForTokenAsync(CommitSentences.TokenTitle, refused.Reason == PullRequestRefusal.TokenRefused ? [CommitSentences.TokenAskedAgain] : [])
+        ? AskForTokenAsync(CommitSentences.TokenTitle, refused.Reason == PullRequestRefusal.TokenRefused ? CommitSentences.TokenAskedAgain : null)
         : Task.CompletedTask;
 
     /// <summary>
     /// The token dialog (AC-3; DQ-253): a password field, Save and Cancel. A token not kept asks again with the reason, the field empty;
     /// the token is never shown back, and is handed only to the engine.
     /// </summary>
-    private async Task AskForTokenAsync(string title, IReadOnlyList<string> warnings)
+    private async Task AskForTokenAsync(string title, string? problem)
     {
         if (PullRequests is not { } pullRequests)
         {
             return;
         }
 
-        IReadOnlyList<string> said = warnings;
+        string? said = problem;
         while (!_disposed)
         {
             DialogAnswer answer = await _dialogs.AskFromAnyThreadAsync(_ui, TokenDialog(title, said)).ConfigureAwait(false);
@@ -2174,21 +2174,22 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            said = [CommitSentences.TokenNotSaved(result)];
+            said = CommitSentences.TokenNotSaved(result);
         }
     }
 
     private const int TokenSaveButton = 1;
 
-    private static DialogRequest TokenDialog(string title, IReadOnlyList<string> warnings) => new(
+    private static DialogRequest TokenDialog(string title, string? problem) => new(
         title,
         [new DialogRun(CommitSentences.TokenBody)],
-        [.. warnings.Select(warning => (IReadOnlyList<DialogRun>)[new DialogRun(warning)])],
+        [],
         [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.SaveToken, DialogButtonKind.Filled)],
         FocusedButton: 0,
         CancelButton: 0,
-        DialogWidth.Wide,
-        Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton));
+        DialogWidth.Token,
+        Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton, CommitSentences.TokenHint, problem),
+        Facts: CommitSentences.TokenAllows);
 
     private static DialogRequest HooksDialog() => new(
         CommitSentences.HooksQuestion,
@@ -2209,7 +2210,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         state.HooksWillRun && state.Hooks == HooksAnswer.Run ? [[new DialogRun(CommitWarnings.HooksRun)]] : [],
         [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.CommitWithoutReview, DialogButtonKind.Danger)],
         FocusedButton: 0,
-        CancelButton: 0);
+        CancelButton: 0,
+        DialogWidth.Review);
 
     /// <summary>The rule section's Change: the box holds the rule as text (DQ-218).</summary>
     [RelayCommand]
