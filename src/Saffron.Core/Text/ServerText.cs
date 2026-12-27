@@ -17,6 +17,8 @@ internal static partial class ServerText
     /// <summary>The most characters of a schema laid out in lines: past it the indentation is most of it.</summary>
     private const int LongestLaidOut = 64 * 1024;
 
+    private const int LongestToolName = 64;
+
     // Every horizontal white space character, and the empty Braille pattern, which is drawn as one: what looks empty is folded as empty.
     private const string Blank = @"[\t\p{Zs}\u2800]";
 
@@ -44,6 +46,9 @@ internal static partial class ServerText
         string shown = CommandRules.ForDisplay(Spaces().Replace(text, spaces => string.Create(CultureInfo.InvariantCulture, $" [{spaces.Length:N0} spaces] ")));
         return shown.Replace("\n", "\\u{A}", StringComparison.Ordinal).Replace("\t", "\\u{9}", StringComparison.Ordinal);
     }
+
+    /// <summary>The name of a call's tool as a row and the event log show it: a tool there is none of has the name the agent wrote. Nothing is decided by it.</summary>
+    public static string ToolName(string name) => CommandRules.Cut(OnOneLine(name), LongestToolName);
 
     /// <summary>A tool's schema, laid out in lines unless that would make it far longer than it is.</summary>
     public static string Schema(JsonElement schema)

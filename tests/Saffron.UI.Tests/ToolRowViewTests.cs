@@ -258,6 +258,37 @@ public sealed class ToolRowViewTests
         LineOf(view).ColumnDefinitions[2].Width.ShouldBe(new GridLength(longer.StatusWidth));
     }
 
+    /// <summary>A name longer than the frames' column has room of its own, up to the longest of Saffron's own; past that it is cut, and whole in its tooltip (infosec over e79b6919, L-3).</summary>
+    [Theory]
+    [InlineData("Write", "Write", 1136)]
+    [InlineData("WebFetch", "WebFetch", 1136)]
+    [InlineData("NotebookEdit", "NotebookEdit", 420)]
+    [InlineData("a_name_the_agent_made_up", "a_name_the_…", 1136)]
+    [InlineData("a_name_the_agent_made_up", "a_name_the_…", 420)]
+    public void A_tools_name_never_runs_over_what_the_call_was_for(string tool, string drawn, double rowWidth)
+    {
+        ToolCallRow row = new(new ToolCallItem(1, tool, ToolKind.Other, "notes.md", ToolCallStatus.Denied, null), GroupPosition.Only);
+        View view = Bound(new ToolCallRow(new ToolCallItem(2, "Read", ToolKind.Other, "a.txt", ToolCallStatus.Denied, null), GroupPosition.Only));
+
+        view.BindingContext = row;
+        LaidOut.Attach(view);
+        ((IView)view).Measure(rowWidth, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, rowWidth, row.Height));
+
+        Label name = Tree(view).OfType<Label>().Single(label => label.Text == drawn);
+        Label target = Tree(view).OfType<Label>().Single(label => label.Text == "notes.md");
+        double wide = drawn.Length * Metrics.ToolBox.TargetFontSize * Metrics.ToolBox.MonoAdvanceEm;
+        (LaidOut.RightIn(target, view) - target.Frame.Width - (LaidOut.RightIn(name, view) - name.Frame.Width)).ShouldBeGreaterThanOrEqualTo(wide + Metrics.ToolBox.ColumnGap);
+        target.Frame.Width.ShouldBeGreaterThan(0);
+        ToolTipProperties.GetText(name).ShouldBe(drawn == tool ? null : tool);
+        SemanticProperties.GetDescription(view).ShouldBe(tool + " notes.md, denied");
+
+        // A name that fits has the frames' column, also in a view that had a longer one.
+        view.BindingContext = new ToolCallRow(new ToolCallItem(3, "Write", ToolKind.File, "a.txt", ToolCallStatus.Denied, null), GroupPosition.Only);
+        LineOf(view).ColumnDefinitions[0].Width.ShouldBe(new GridLength(Metrics.ToolBox.NameColumn));
+        ToolTipProperties.GetText(name).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(1136)]
     [InlineData(420)]

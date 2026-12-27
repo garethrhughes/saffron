@@ -218,8 +218,9 @@ public static class TextStyles
     /// <summary>The Commit panel's message box (WsDone): Geist Mono 12.</summary>
     public const string CommitEditor = "Control.CommitEditor";
 
-    /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     private const double ToolTailSize = 11.5;
+
+    /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
     public const double CommitEditorLineHeight = 1.6;
 
     /// <summary>A line of a connection's arguments: 16 px, so that one line's box is as high as the field beside it.</summary>

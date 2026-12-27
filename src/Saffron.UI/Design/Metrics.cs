@@ -961,6 +961,9 @@ public static class Metrics
         /// <summary>12.5px at line height 1.6.</summary>
         public const double LineHeight = 20;
         public const double NameColumn = 40;
+
+        /// <summary>The most characters of a tool's name that are drawn: the longest of the CLI's own (infosec over e79b6919, L-3). One of over five makes its row's column wider.</summary>
+        public const int LongestName = 12;
         public const double ColumnGap = 12;
 
         /// <summary>From the box's outer edge to its text: the border and the padding.</summary>

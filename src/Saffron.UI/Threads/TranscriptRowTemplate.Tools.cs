@@ -234,7 +234,17 @@ public sealed partial class TranscriptRowTemplate
                 _button.Command = _row.ToggleCommand;
             }
 
-            _name.Text = _row.Tool;
+            _name.Text = _row.ShownTool;
+            _lines.ColumnDefinitions[0].Width = _row.NameWidth;
+            if (_row.ShownTool == _row.Tool)
+            {
+                _name.ClearValue(ToolTipProperties.TextProperty);
+            }
+            else
+            {
+                ToolTipProperties.SetText(_name, _row.Tool);
+            }
+
             _name.SetDynamicResource(Label.TextColorProperty, _row.NameColourRole);
 
             // DQ-30: a path keeps its file name when even its shortest cut is too long; a command is cut at its end.

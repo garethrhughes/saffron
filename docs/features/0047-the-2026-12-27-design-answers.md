@@ -102,6 +102,12 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
   `exe.pdf`. Core now makes every row's target with the approval cards' escaping (`ServerText.OnOneLine`), so the thread, Stages, the tooltip and the spoken name have the same text. The event keeps it as it
   came.
 - **A turn's model line is always drawn.** Every agent turn begins with a drawn row (the message, "Retried", a step's header or "asked again"), so its first reply never follows a call.
+- **A tool's name (infosec over e79b6919, L-3; older than this work).** A tool there is none of has the name the agent wrote. The row and the event log show it on one line with the same escaping, at most
+  64 characters; the event keeps it whole, and everything that decides by a name reads that one. In the row a name of over 5 characters makes its own column wider than the frames' 40, up to 12 characters,
+  the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
+- **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
+  `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
+- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right?
 - **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
 
 ## Privacy screening

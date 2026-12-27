@@ -75,6 +75,18 @@ public sealed class EventProjectionTests
         call.Target.ShouldBe("a\\u{A}b\\u{000D}\\u{202E}c\\u{200D} d");
     }
 
+    /// <summary>Infosec over e79b6919, L-3.</summary>
+    [Theory]
+    [InlineData(EventKinds.ToolCall, """{"call_id":"c1","tool":"$","effect":"other","target":"x","verdict":"not_granted","input_chars":2,"input":"{}","truncated":false}""")]
+    [InlineData(EventKinds.Request, """{"call_id":"c1","tool":"$","reason":"approval","rule":"ask","offer":"none"}""")]
+    public void The_event_log_shows_a_tools_name_short_on_one_line(string kind, string payload)
+    {
+        string Logged(string tool) => EventProjection.ToRow(Event(kind, payload.Replace("$", tool, StringComparison.Ordinal))).Fields.Single(field => field.Name == "tool").Value;
+
+        Logged("a\\n\\u202E" + new string('x', 300)).ShouldBe(@"a\u{A}\u{202E}" + new string('x', 49) + "…");
+        Logged("mcp__saffron__notes__find").ShouldBe("mcp__saffron__notes__find");
+    }
+
     [Theory]
     [InlineData("approved", ReturnedMeaning.Ok)]
     [InlineData("done", ReturnedMeaning.Ok)]

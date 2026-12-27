@@ -266,6 +266,81 @@ public sealed class ToolRunTests : IDisposable
         ]);
     }
 
+    /// <summary>A row of no height at the very top is above the first row of the view's range: it still gets a view when it is to be drawn.</summary>
+    [Fact]
+    public void A_model_line_at_the_top_is_drawn_once_the_call_above_it_has_gone()
+    {
+        Load(Call(1), Said(2, " ") with { Model = "sonnet" }, User(3));
+        _thread.Rows.Rows.Select(row => row.DrawsNothing).ShouldBe([false, true, true, false]);
+
+        Do(() => _thread.Rows.RemoveRange(0, 1));
+
+        _thread.Rows.Rows.Select(row => row.DrawsNothing).ShouldBe([false, true, false]);
+        ShouldBeDrawn(2, 0);
+    }
+
+    [Fact]
+    public void A_blank_block_after_words_of_the_same_reply_is_not_a_reply_without_words()
+    {
+        NotShown();
+        Load(User(1), Call(2), Said(3) with { IsStreaming = true });
+        Apply(new BlockOpened(3, 0, TextBlockKind.Paragraph), new TailTextAppended(3, 0, "So"), new BlockClosed(3, 0, Block("So")));
+        Apply(new BlockOpened(3, 1, TextBlockKind.Paragraph), new BlockClosed(3, 1, Block(" ")));
+
+        Apply(new MessageClosed(3, WasInterrupted: false));
+
+        _thread.Rows.Rows.ShouldAllBe(row => !row.DrawsNothing);
+    }
+
+    [Fact]
+    public void A_whole_reply_of_white_space_that_follows_no_call_takes_no_room()
+    {
+        Load(User(1));
+        double before = _list.Extent;
+
+        Apply(new ItemsAppended([Said(2, " ")]));
+
+        _list.Extent.ShouldBe(before);
+        _list.RealisedViewAt(1).ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_table_and_a_bullet_with_no_words_end_a_box()
+    {
+        TextTable table = new([ColumnAlignment.None], [new TableCell([])], []);
+        Load(
+            User(1), Call(2), new AgentMessageItem(3, [new TextBlock(TextBlockKind.Table, []) { Table = table }], IsStreaming: false, WasInterrupted: false),
+            Call(4), new AgentMessageItem(5, [new TextBlock(TextBlockKind.ListItem, [], Marker: "•")], IsStreaming: false, WasInterrupted: false), Call(6));
+
+        ShouldBeBoxes(1, 1, 1);
+        ShouldBeDrawn(3);
+        ShouldBeDrawn(5);
+    }
+
+    [Fact]
+    public void A_reply_without_words_takes_no_room_in_a_steps_conversation_in_Stages()
+    {
+        StageRow run = new("a1", StageKind.Agent, "developer", "Developer", 2, null, StageMark.Done, null);
+        StageDetailViewModel detail = new(
+            new StageDetail(run, null, null, [], [User(1), Said(2, " "), Said(3, "Done.")], null),
+            item => item is AgentMessageItem said ? [new AgentBlockRow(said.Seq, 0, said.Blocks[0])] : [new UserMessageRow(item.Seq, "Go on.")]);
+
+        Do(() => _list.Source = detail.ConversationRows);
+
+        detail.ConversationRows.Rows.Select(row => row.DrawsNothing).ShouldBe([false, true, false]);
+        _list.RealisedViewAt(1).ShouldBeNull();
+        _list.RealisedViewAt(2)!.Frame.Top.ShouldBe(_list.RealisedViewAt(0)!.Frame.Bottom);
+    }
+
+    /// <summary>The list would else hold room for it until it is in view, and the scroll bar would be wrong.</summary>
+    [Fact]
+    public void A_row_that_draws_nothing_is_guessed_to_have_no_height()
+    {
+        Load(User(1), Call(2), Said(3, " "));
+
+        _thread.Rows.Rows.Select(TranscriptRowTemplate.Instance.GuessHeight).ShouldBe([null, null, 0]);
+    }
+
     // The dots' pulse needs a platform.
     private void NotShown() => _harness.Ui.Run(() => _list.Source = null);
 
@@ -291,9 +366,9 @@ public sealed class ToolRunTests : IDisposable
         return true;
     });
 
-    private void ShouldBeDrawn(long seq)
+    private void ShouldBeDrawn(long seq, params int[] at)
     {
-        int[] rows = [.. Enumerable.Range(0, _thread.Rows.Count).Where(index => _thread.Rows[index].Seq == seq)];
+        int[] rows = at.Length > 0 ? at : [.. Enumerable.Range(0, _thread.Rows.Count).Where(index => _thread.Rows[index].Seq == seq)];
         rows.ShouldNotBeEmpty();
         rows.ShouldAllBe(index => !_thread.Rows[index].DrawsNothing && _list.RealisedViewAt(index)!.Frame.Height > 0);
     }

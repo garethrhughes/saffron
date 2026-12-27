@@ -90,7 +90,7 @@ public static class EventProjection
                         error.RetryAfter is long at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null);
                 case EventKinds.ToolCall:
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
-                    return new ToolCallItem(stored.Seq, call.Tool, KindOf(call), Text.ServerText.OnOneLine(call.Target), ToolCallStatus.Running, Tail: null)
+                    return new ToolCallItem(stored.Seq, Text.ServerText.ToolName(call.Tool), KindOf(call), Text.ServerText.OnOneLine(call.Target), ToolCallStatus.Running, Tail: null)
                     {
                         // Feature 0034, AC-9: a run step's project command's source, as its call recorded it.
                         CommandOrigin = Projects.ProjectCommandSets.OriginNamed(call.Source),
@@ -642,7 +642,7 @@ public static class EventProjection
                     // Never the target, the input or a path (section 4.5).
                     ToolCallPayload call = JsonSerializer.Deserialize(stored.PayloadJson, EventJson.Default.ToolCallPayload)!;
                     // Feature 0039, AC-20: nor a server's name for its tool.
-                    fields.Add(new EventLogField("tool", call.Connection is null ? call.Tool : Permissions.PermissionRules.ConnectionAllowanceName));
+                    fields.Add(new EventLogField("tool", call.Connection is null ? Text.ServerText.ToolName(call.Tool) : Permissions.PermissionRules.ConnectionAllowanceName));
                     fields.Add(new EventLogField("effect", call.Effect));
                     fields.Add(new EventLogField("verdict", call.Verdict));
                     fields.Add(Number("input_chars", call.InputChars));
@@ -666,7 +666,7 @@ public static class EventProjection
                         break;
                     }
 
-                    fields.Add(new EventLogField("tool", request.Tool));
+                    fields.Add(new EventLogField("tool", Text.ServerText.ToolName(request.Tool)));
                     fields.Add(new EventLogField("rule", request.Rule));
                     fields.Add(new EventLogField("offer", request.Offer));
                     if (request.Allowance is string offered)
