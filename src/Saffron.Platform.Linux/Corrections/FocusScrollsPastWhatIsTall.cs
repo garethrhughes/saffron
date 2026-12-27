@@ -23,6 +23,26 @@ public static class FocusScrollsPastWhatIsTall
         }
     });
 
+    private static bool _staysPut;
+
+    /// <summary>
+    /// Gives the keyboard back to what had it before a dialog or a menu took it, and the thread stays where the user has it: they were reading there, and the keyboard was on
+    /// something they had scrolled past (feature 0048, AC-6c). On the UI thread.
+    /// </summary>
+    public static bool StayingPut(Func<bool> givesBack)
+    {
+        ArgumentNullException.ThrowIfNull(givesBack);
+        _staysPut = true;
+        try
+        {
+            return givesBack();
+        }
+        finally
+        {
+            _staysPut = false;
+        }
+    }
+
     /// <summary>Where the view scrolls to. <paramref name="at"/> is where the top of what has the keyboard is in the view, <paramref name="size"/> its height.</summary>
     internal static double ValueFor(double value, double page, double at, double size)
     {
@@ -46,7 +66,7 @@ public static class FocusScrollsPastWhatIsTall
         viewport.SetScrollToFocus(false);
         window.OnNotify += (_, args) =>
         {
-            if (args.Pspec.GetName() == Gtk.Window.FocusWidgetPropertyDefinition.UnmanagedName
+            if (!_staysPut && args.Pspec.GetName() == Gtk.Window.FocusWidgetPropertyDefinition.UnmanagedName
                 && window.GetFocus() is { } focused && focused.IsAncestor(viewport) && scroller.GetVadjustment() is { } adjustment
                 && viewport.GetChild() is { } content && focused.ComputeBounds(content, out Graphene.Rect place))
             {

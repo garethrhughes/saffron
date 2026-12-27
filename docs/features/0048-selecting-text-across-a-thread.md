@@ -185,7 +185,8 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - **Markdown** is written in Core (`Text/MarkdownWriter.cs`) from the blocks as they were parsed. Each block is read again with Saffron's own parser as it is written; if it isn't the same text with the same links, it is
   written more plainly, in the end as escaped text. Calls are in a code block whose fence is longer than any in it.
 - **Cards (AC-6b).** The list itself is told that its menu is open, not the view, so it counts as covered whoever draws the menu. No card is watched or takes a press or a key; both waits begin anew when it closes.
-- **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. Escape closes it alone, and a held one does nothing more. It closes too when the thread is
+- **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. The thread stays where it is, also when what had
+  the keyboard was scrolled past; a dialog that closes does the same from here on. Escape closes it alone, and a held one does nothing more. It closes too when the thread is
   switched or hidden, or a dialog opens.
 
 **What differs from the delta**
