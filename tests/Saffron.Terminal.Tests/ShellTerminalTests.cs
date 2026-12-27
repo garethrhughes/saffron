@@ -1296,6 +1296,121 @@ public sealed class ShellTerminalTests
     }
 
     /// <summary>
+    /// What was typed into a program (<c>q</c> in less) went to it, not to fish: at the empty prompt after it, the user's empty Return is one, and fish 4 marks no command for it. But only if the prompt is seen
+    /// empty and at rest at that Return: a letter typed ahead may be on its way, or on the line.
+    /// </summary>
+    [Theory]
+    [InlineData("nothing", ShellPlaceOutcome.Passed)]
+    [InlineData("a letter, not taken by the system", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a letter, not read by fish", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a letter, not drawn yet", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a letter, drawn but not read here", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a letter, on the line", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a letter, right of the cursor", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a space, on the line", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData("a function that runs", ShellPlaceOutcome.NotAtPrompt)]
+    public async Task After_a_program_that_was_typed_into_an_empty_return_in_fish_4_is_one(string isTypedAhead, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        ShellPromptFacts all = process.Prompt;
+        await RunsAProgramInFish4(process, shell);
+        if (isTypedAhead == "a letter, not taken by the system")
+        {
+            process.MakeRoom(0);
+        }
+
+        shell.Terminal.SendText("q");
+        await shell.Settled(Token);
+        process.Prompt = isTypedAhead switch
+        {
+            "a letter, not read by fish" => all with { HasUnreadInput = true },
+            "a letter, not drawn yet" => all with { IsBusy = true },
+            _ => all,
+        };
+        process.Print(Fish4("done on prompt") + isTypedAhead switch
+        {
+            "a letter, on the line" => "q",
+            "a letter, right of the cursor" => "q\b",
+            "a space, on the line" => " ",
+            "a function that runs" => $"{E}[?2004l",
+            _ => string.Empty,
+        });
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        if (isTypedAhead == "a letter, drawn but not read here")
+        {
+            process.Asked = () =>
+            {
+                process.Asked = null;
+                process.Print("q");
+            };
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.MakeRoom(int.MaxValue);
+        process.Prompt = all;
+        process.Print(Fish4("off on prompt"));
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+    }
+
+    /// <summary>What was typed ahead of the prompt and stands on it is a command once Return is pressed: it is waited for until fish says that it began, and the prompt after it.</summary>
+    [Fact]
+    public async Task A_line_typed_ahead_in_a_program_is_waited_for_as_the_command_it_is()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        await BackFromAProgramInFish4(process, shell);
+        process.Print("make");
+        await shell.ScreenUntil("make", Token);
+
+        await ShouldWaitForACommand(process, shell);
+    }
+
+    /// <summary>The prompt was seen empty before it was given, but what is given there counts, also where the picture doesn't tell it: a key's function may put anything on the line.</summary>
+    [Theory]
+    [InlineData("a letter")]
+    [InlineData("a letter, drawn")]
+    [InlineData("a space, and Home")]
+    [InlineData("a key of a function")]
+    [InlineData("a paste")]
+    public async Task What_is_given_at_the_prompt_after_a_program_is_waited_for(string given)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        await BackFromAProgramInFish4(process, shell);
+
+        switch (given)
+        {
+            case "a space, and Home":
+                shell.Terminal.SendText(" ");
+                shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Home));
+                break;
+            case "a key of a function":
+                shell.Terminal.SendKey(ShellKey.Of("g", ShellModifiers.Control));
+                break;
+            case "a paste":
+                (await shell.Terminal.PasteAsync("x", Token)).ShouldBeOfType<ShellPasted>();
+                break;
+            default:
+                shell.Terminal.SendText("x");
+                break;
+        }
+
+        await shell.Settled(Token);
+        if (given == "a letter, drawn")
+        {
+            process.Print("x");
+            await shell.Settled(Token);
+        }
+
+        await ShouldWaitForACommand(process, shell);
+    }
+
+    /// <summary>
     /// A key's function in fish 4 can run a line of its own, with all the marks. So the Return of a line with such a key is followed only if fish rests as it is pressed: its marks are off while a function runs.
     /// </summary>
     [Theory]
@@ -2094,6 +2209,43 @@ public sealed class ShellTerminalTests
         process.Print(Fish4("on prompt"));
         await shell.ScreenUntil("$", Token);
         return shell;
+    }
+
+    /// <summary>From fish 4's prompt, a program that goes on and has the terminal.</summary>
+    private static async Task RunsAProgramInFish4(ScriptedProcess process, TerminalHarness shell)
+    {
+        shell.Terminal.SendText("less");
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { ShellHasTerminal = false };
+        process.Print($"less{E}[?2004l\r\n{E}]133;C;cmdline_url=less{E}\\");
+        await shell.Settled(Token);
+    }
+
+    /// <summary>Such a program, a key typed into it, and fish 4's prompt after it.</summary>
+    private static async Task BackFromAProgramInFish4(ScriptedProcess process, TerminalHarness shell)
+    {
+        ShellPromptFacts all = process.Prompt;
+        await RunsAProgramInFish4(process, shell);
+        shell.Terminal.SendText("q");
+        await shell.Settled(Token);
+        process.Prompt = all;
+        process.Print(Fish4("done on prompt"));
+        await shell.Settled(Token);
+    }
+
+    /// <summary>Not at its prompt now, nor after a Return with no more than a prompt drawn anew; only once a command began and the prompt came after it.</summary>
+    private static async Task ShouldWaitForACommand(ScriptedProcess process, TerminalHarness shell)
+    {
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        foreach ((string marks, ShellPlaceOutcome outcome) in new[] { ("off on prompt", ShellPlaceOutcome.NotAtPrompt), ("off command done on prompt", ShellPlaceOutcome.Passed) })
+        {
+            process.Print(Fish4(marks));
+            await shell.Settled(Token);
+            (await Try(shell)).ShouldBe(outcome, marks);
+        }
     }
 
     /// <summary>What fish 4 prints, by name: the paste's marks, its command's beginning and end, and its prompt with its mark; without that, a prompt drawn anew.</summary>

@@ -146,6 +146,31 @@ public sealed class PromptTests
         (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
+    /// <summary>In the shells themselves: a letter typed ahead in a program stands on the prompt after it. It is a line of the user's, and stays one until it has run.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task A_letter_typed_ahead_in_a_program_is_no_empty_line(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        NamedPipe.Make(shell.Gate);
+        shell.Enter(shell.Script("waits", $"#!/bin/sh\nstty -echo\necho it waits\ncat {shell.Gate}\nstty echo\n"));
+        await shell.Until("it waits", Token);
+        shell.Terminal.SendText("q");
+        await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+        await Task.Run(() => File.WriteAllText(shell.Gate, string.Empty), Token).WaitAsync(Patience.Limit, Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        await shell.Until(RealShell.Prompt + "q", Token);
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        shell.Terminal.SendText("x");
+        await shell.Until(RealShell.Prompt + "qx", Token);
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        shell.HasRun.ShouldBeFalse();
+    }
+
     /// <summary>Infosec, M-1: a line typed ahead without its Return stands on the prompt. With the cursor before it, the wheel must not make it forgotten.</summary>
     [Theory]
     [InlineData("bash")]

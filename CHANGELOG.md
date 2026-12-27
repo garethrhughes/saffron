@@ -96,6 +96,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **Run again uses your fish shell after less or vim.** Once you had typed into a program, an empty Return at fish 4's prompt didn't count, and Run again opened a new shell until another command had run. Now that Return is enough, as in bash.
 - **A file's lines are all shown.** In the window that shows a file, the text nearest the top and bottom edges was painted over while there was more to scroll, and in the smallest window Page Down could pass lines you never saw.
 - **What a tool call was for is always one line.** A search pattern with a line break was drawn over the rows beside it, and a hidden character could turn a file name round. Both now show as codes, as on approval cards, and a long tool name no longer covers it.
 - **Tool calls that follow each other are one box.** There were lines and empty gaps between them, and a reply without words could split them. Code inside a sentence is no longer blue: blue is for links.
