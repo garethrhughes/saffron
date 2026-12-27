@@ -349,6 +349,32 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Dialogs.Current.ShouldBeNull();
     }
 
+    /// <summary>The changes the panel shows by then are others: the engine is asked for the ones that were refused, and says so when the folder holds no such tree now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Commit_without_hooks_asks_for_the_tree_that_was_refused_and_not_for_the_one_read_since(bool withoutReview)
+    {
+        CommitState state = State(met: !withoutReview, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, withoutReview ? ReviewerStatus.NotReviewed : ReviewerStatus.Passed, null));
+        await ShowAsync(state);
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        Task commit = _harness.Ui.RunAsync(() => (withoutReview ? _panel.CommitWithoutReviewCommand : _panel.CommitCommand).ExecuteAsync(null));
+        if (withoutReview)
+        {
+            await _harness.Ui.Until(() => _harness.Dialogs.Current is not null);
+            _harness.Ui.Post(() => _harness.Dialogs.Choose(1));
+        }
+
+        await commit;
+        await ShowAsync(state with { Tree = "tree-read-since" });
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+
+        _harness.World.Commits.Requests.Select(asked => (asked.WithoutReview, asked.Request.WithoutHooks, asked.Request.Tree)).ShouldBe([(withoutReview, false, Tree), (withoutReview, true, Tree)]);
+        await _harness.Ui.Until(() => _panel.RefusalLine.StartsWith("The files changed", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Without_hooks_is_offered_by_no_other_refusal_nor_where_a_hook_cannot_be_left_out()
     {

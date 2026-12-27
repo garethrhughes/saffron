@@ -816,10 +816,23 @@ public sealed class PublishTests : IAsyncDisposable
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
     }
 
+    /// <summary>ADR 0075, amendment 8: the engine holds it too, whatever the panel asks for.</summary>
     [Fact]
-    public async Task Commit_without_hooks_never_pushes_and_the_stop_waits_until_the_push_without_hooks_is_made()
+    public async Task A_push_without_hooks_opens_no_pull_request_though_one_is_asked_for()
     {
-        // ADR 0075, amendment 8 (issue #72): each press is for its one commit or push.
+        ThreadId thread = await HeldWithChangedHooksAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+
+        BranchPushed pushed = (await Commits.PushAsync(
+            new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true, PullRequest = new PullRequestEdit("Title", "Body", Draft: false) }, Token)).ShouldBeOfType<BranchPushed>();
+
+        (pushed.Push.WithoutHooks, pushed.PullRequest, RemoteTip(committed.Commit.Branch)).ShouldBe((true, null, committed.Commit.Commit));
+        Fixture.PullRequestHost.Calls.ShouldBeEmpty();
+    }
+
+    private async Task<ThreadId> HeldWithChangedHooksAsync()
+    {
         _world.MakeRepository();
         _world.MarkerScript("tracked-pre-push", Path.Combine(_world.Repository, ".githooks", "pre-push"));
         _world.Commit("hooks");
@@ -836,6 +849,14 @@ public sealed class PublishTests : IAsyncDisposable
         }
 
         await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        return thread;
+    }
+
+    /// <summary>ADR 0075, amendment 8 (issue #72): each press is for its one commit or push.</summary>
+    [Fact]
+    public async Task Commit_without_hooks_never_pushes_and_the_stop_waits_until_the_push_without_hooks_is_made()
+    {
+        ThreadId thread = await HeldWithChangedHooksAsync();
         CommitState state = await Commits.ReadStateAsync(thread, Token);
 
         Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();

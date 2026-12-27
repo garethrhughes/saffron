@@ -35,8 +35,9 @@ internal sealed partial class ThreadEngine
         PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, request.WithoutHooks, cancellationToken).ConfigureAwait(false);
         if (result is BranchPushed pushed)
         {
-            // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to.
-            if (request.PullRequest is PullRequestEdit edit)
+            // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to. "Push without hooks" opens none (ADR 0075,
+            // amendment 8).
+            if (request.PullRequest is PullRequestEdit edit && !request.WithoutHooks)
             {
                 result = pushed with { PullRequest = await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false) };
             }

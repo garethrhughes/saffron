@@ -95,6 +95,22 @@ public sealed class PullRequestPanelTests : IDisposable
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting && !_panel.IsDraftingPullRequest);
     }
 
+    /// <summary>ADR 0075, amendment 8: "Push without hooks" says push and no more, whatever the switch under it.</summary>
+    [Fact]
+    public async Task Push_without_hooks_opens_no_pull_request_though_the_switch_is_on()
+    {
+        await ShowAsync(NothingToCommit(OnGitHub with { On = true }, somethingToPush: true));
+        _harness.World.Commits.NextPushRefusal = new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true };
+        await _harness.Ui.RunAsync(() => _panel.PushCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.WithoutHooksText.Length > 0 && _panel.CanGoWithoutHooks);
+        _harness.Time.Advance(Saffron.UI.Threads.CardPointerGuard.Length);
+
+        await _harness.Ui.RunAsync(() => _panel.GoWithoutHooksCommand.ExecuteAsync(null));
+        await _harness.Ui.Until(() => _panel.PushedLine.Length > 0);
+
+        _harness.World.Commits.Pushes.Select(push => (push.WithoutHooks, Opens: push.PullRequest is not null)).ShouldBe([(false, true), (true, false)]);
+    }
+
     /// <summary>Infosec over feature 0037's stream C, L-3: the pull request's text is drafted from the diff too, so it is held as the message is.</summary>
     [Theory]
     [InlineData(true)]
