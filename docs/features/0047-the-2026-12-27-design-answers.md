@@ -11,7 +11,7 @@
 | B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27; code review BLOCK (three Majors) and infosec REQUIRES CHANGES (words), both of c4c4ba53, fixed; both again of f9d986f6, 2026-12-28: PASS WITH COMMENTS, APPROVED WITH COMMENTS, infosec's three points fixed: see "Round B: as built" below |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, both of 66cef7d1, their points fixed: see "As built" below |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
-| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; both reviews wait: see "As built" |
+| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Built 2026-12-28; code review PASS WITH COMMENTS, infosec APPROVED (499b2b46) |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
@@ -224,7 +224,7 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 - [x] A workflow that can't be chosen: name and step count quiet, the reason at full strength after the triangle, no 55% (DQ-208).
 - [x] A workflow that can never start says so in the menu (DQ-284, E-2).
 - [x] The answers marked "As built" beside the sheet (AC-2). One differed: "· loop stopped: no change" had the outcome's colour; it is in `text-secondary` now.
-- [ ] Code review and infosec.
+- [x] Code review of 499b2b46: PASS WITH COMMENTS (DQ-485; one line that is hard to read). Infosec: APPROVED. A blocked agent's text need not have been scrolled to its end before an answer counts, as before: these answers approve no command (infosec).
 
 - **"What it said" is at most 188 high and scrolls in itself.** At 960x640 a long text would otherwise put Saffron's sentence and the buttons out of view. Infosec made this a condition of the card
   (`A_long_text_of_a_blocked_agent_scrolls_in_its_box_and_never_pushes_the_buttons_away`, guard `RoundsBlockedLong`). Hidden characters are codes, and the text is kept to 2,000 characters.
@@ -245,16 +245,21 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 | No check command; no tests ran. | Skipped: no check command, so no tests ran. | confirmed; the other places keep theirs |
 | No lint command; it did not run. | Skipped: no lint command, so it did not run. | confirmed |
 | skipped, condition false | "Skipped: its branch wasn't taken."; in Stages "skipped, branch not taken" | "its condition was false" was refused: untrue for an `else` and for an `if` in an `if` |
+| A workflow needs at least one agent step. | It has no agent step, so there is nothing to start with. | confirmed |
+| This workflow asks for your sign-off before any step has run. | It begins with a sign-off. Put an agent step first. (The old one stays where the task led there.) | confirmed |
+| Two of its agents carry different skills named {name}. | Its agents carry two different skills named {name}. (An agent is told "of one name", without the name.) | confirmed |
+| Nothing in this workflow runs for this task. | None of its steps would run, whatever the task. (The old one stays where the task led there.) | confirmed |
 
-**Open questions for the designer, DQ-478 to DQ-484** (built as said here):
+**Open questions for the designer, DQ-478 to DQ-485** (built as said here):
 
-- **DQ-478.** The headline's triangle stands for "Requires changes", a value marked as danger, and rounds that ran out. Should a skipped review, or one with no value, have it too? Built: no.
+- **DQ-478.** The headline's triangle stands for "Requires changes", a value marked as danger, and rounds that ran out. Should a skipped review, one that never ran, or one with no value, have it too? Built: no. Infosec would mark them: a security review that never happened deserves at least the notice of one that asked for changes.
 - **DQ-479.** "What it said" is at most 188 high and scrolls. Is that right at 1440x900 too, or only in a small window?
 - **DQ-480.** RunView and StagesDetails still draw "skipped, condition false". The app says "skipped, branch not taken". Please redraw them.
 - **DQ-481.** A workflow whose steps never run, whatever the task, has no sentence on the sheet. Built: "None of its steps would run, whatever the task."
 - **DQ-482.** A workflow with a mistake in its file has no step count, as it wasn't read to its end; the sheet draws a count on every row. Is none right?
 - **DQ-483.** The sheet writes "It needs a check, and this project has no command for it."; the app names the file, the line and the command, as answered in DQ-145. Is the app's right?
 - **DQ-484.** The sheet's step headers say "Changes requested" and "Blocked"; the app knows Handed off, Done and Failed. Are the two new ones wanted?
+- **DQ-485.** A skipped publish step's tooltip says "Nothing to commit or push."; every other skip begins with "Skipped". Should it be "Skipped: nothing to commit or push."?
 
 ## Round F: many threads
 
