@@ -58,7 +58,7 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
         }
     }
 
-    /// <summary>Whether the shell gets the key: every one but a Return that comes too early, or while the user has scrolled the prompt out of view (infosec, IS-13).</summary>
+    /// <summary>Whether the shell gets the key: every one but a Return that comes too early, or while the prompt is out of view, as the user has scrolled (infosec, IS-13).</summary>
     public bool Takes(ShellKey key, bool isAtEnd)
     {
         if (!_isArmed)
@@ -75,7 +75,8 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
             return true;
         }
 
-        if (!isAtEnd)
+        // The picture with the prompt may have come and not be on the screen yet: the last one painted counts too (infosec, L-3).
+        if (!isAtEnd || !_wasAtEnd)
         {
             _guard.Restart();
             return false;

@@ -100,7 +100,7 @@
 - [x] 9, the line on the rounds card (DQ-411)
 - [x] the notice under its own shell's heading, and the lost shell's row without × (DQ-404, 410)
 - [x] Code review of 66cef7d1: PASS WITH COMMENTS, its eight points fixed. However the user comes back to the prompt, a Return waits as for a command just seen; with every entry of the menu dimmed the keys wait on the bar; the rest are tests that held too little, and the bar's height above.
-- [x] Infosec over 66cef7d1: APPROVED WITH COMMENTS, both points fixed. Select all in a shell is no longer on the primary selection (L-1), and a line of a dialog says nothing of its text by name (L-2).
+- [x] Infosec over 66cef7d1: APPROVED WITH COMMENTS, both points fixed. Select all in a shell is no longer on the primary selection (L-1), and a line of a dialog says nothing of its text by name (L-2). Closed on 9bbc6b1f. Then L-3 (Low), fixed: a Return between the arrival of the picture with the prompt and its painting is dropped too.
 - [ ] "In the terminal" in Settings › Keyboard: that page isn't built, so its three rows wait for it
 
 What the "as built" answers' frames had and the build lacked was added too: a spinner before "Ending what runs in your shells…" (DQ-408), "Selected in Shell 1" on a chip, and the reminder in the dialog of its lines (DQ-407).

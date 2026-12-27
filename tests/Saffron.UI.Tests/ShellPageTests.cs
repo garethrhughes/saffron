@@ -1227,6 +1227,24 @@ public sealed class ShellPageTests : IDisposable
         ReturnCountsOnlyAfterTheWait(terminal);
     }
 
+    /// <summary>Infosec, L-3: the picture with the prompt has come, but isn't on the screen yet. A Return then is for what the user saw before it.</summary>
+    [Fact]
+    public async Task A_return_before_the_prompt_is_painted_again_does_not_count()
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        await ScrolledAsync(terminal, top: 90);
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+        Ui(terminal.ScrollToEnd);
+        await TurnsUntil(() => terminal.Session!.Frame is { IsAtEnd: true });
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
+
+        ReturnsSent().ShouldBe(0);
+        Ui(terminal.Drawn);
+        ReturnCountsOnlyAfterTheWait(terminal);
+    }
+
     private void ReturnCountsOnlyAfterTheWait(ShellTerminal terminal)
     {
         Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
