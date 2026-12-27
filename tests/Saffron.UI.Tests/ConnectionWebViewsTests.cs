@@ -164,6 +164,9 @@ public sealed class ConnectionWebViewsTests : IDisposable
         _time.Advance(CardPointerGuard.Length * 2);
         _ui.Post(((IButtonController)button).SendClicked);
         await _ui.Until(() => _said.Count > 0);
+
+        // It says so before it is done, and until then another press is the same one.
+        await ((IAsyncRelayCommand)button.Command).ExecutionTask.ShouldNotBeNull().WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
         await _ui.RunAsync(() => _page.ChangeAsync(_page.See(), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
         _settings.Calls.ShouldBeEmpty();
 

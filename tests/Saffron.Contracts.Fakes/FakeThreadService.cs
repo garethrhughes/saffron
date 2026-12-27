@@ -39,6 +39,9 @@ public sealed class FakeThreadService : IThreadService
     /// <summary>Why a start is refused. <see cref="SendBlock.None"/> lets it through.</summary>
     public SendBlock StartBlock { get; set; } = SendBlock.None;
 
+    /// <summary>With <see cref="StartBlock"/>: the git setting it names.</summary>
+    public string? StartSetting { get; set; }
+
     /// <summary>The composer a started thread gets.</summary>
     public ComposerState StartedComposer { get; set; } = new(SendBlock.None, []);
 
@@ -185,7 +188,7 @@ public sealed class FakeThreadService : IThreadService
             _starts.Add(new StartCall(source, text));
             if (StartBlock != SendBlock.None)
             {
-                return Task.FromResult<StartThreadResult>(new ThreadRefused(StartBlock));
+                return Task.FromResult<StartThreadResult>(new ThreadRefused(StartBlock) { Setting = StartSetting });
             }
 
             ThreadId id = new($"fake-{++_nextId:D4}");

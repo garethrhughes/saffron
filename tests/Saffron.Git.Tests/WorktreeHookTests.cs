@@ -63,7 +63,7 @@ public sealed class WorktreeHookTests : IDisposable
 
         GitOperationException refused = await Should.ThrowAsync<GitOperationException>(() => tool.AddWorktreeAsync(facts, "t1", path, Branch, "refs/heads/main", Token));
 
-        refused.Code.ShouldBe(WorktreeCodes.HooksReachTree);
+        (refused.Code, refused.Setting).ShouldBe((WorktreeCodes.HooksReachTree, "hook.tx.command"));
         (Directory.Exists(path), Directory.Exists(Path.Combine(facts.CommonDirectory, "worktrees")), ListedBranches(facts.TopLevel)).ShouldBe((false, false, ""));
         _started.Select(call => call.Subcommand).ShouldNotContain(subcommand => Changing.Contains(subcommand));
     }
@@ -143,7 +143,8 @@ public sealed class WorktreeHookTests : IDisposable
         (File.Exists(Path.Combine(made.Path, "build.log")), ListedBranches(repository)).ShouldBe((true, Branch));
         _sandbox.Git(repository, "worktree", "list", "--porcelain").ShouldContain("locked " + GitCommands.LockReason);
         _started.Select(call => call.Subcommand).ShouldNotContain(subcommand => Changing.Contains(subcommand));
-        (await tool.InspectAsync(made, Token)).RemovalRefused.ShouldBeTrue();
+        WorktreeFacts looked = await tool.InspectAsync(made, Token);
+        (looked.RemovalRefused, looked.RefusedSetting).ShouldBe((true, "hook.tx.command"));
     }
 
     // A hook that only one of the two configurations read shows, and one that comes between them.

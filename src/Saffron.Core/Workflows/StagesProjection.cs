@@ -119,6 +119,9 @@ public sealed class StagesFold
 
     public const string NotPublishedLabel = "not published";
 
+    /// <summary>After a publish step's label when the commit or the push left the hooks out (ADR 0075, amendment 8).</summary>
+    public const string WithoutHooksLabel = ", without hooks";
+
     /// <summary>Feature 0036 (DQ-259, provisional): a publish step that opened a pull request, "opened #12", after what it published.</summary>
     public const string OpenedLabel = "opened #";
 
@@ -663,7 +666,7 @@ public sealed class StagesFold
         return kind switch
         {
             StageKind.Report => WrittenLabel,
-            StageKind.Publish => PublishLabel(output),
+            StageKind.Publish => PublishLabel(output) + (IsTrue(output, PublishOutput.WithoutHooks) ? WithoutHooksLabel : string.Empty),
             StageKind.Gate => output.TryGetProperty(DecisionField, out JsonElement decision) && decision.ValueKind == JsonValueKind.String ? Spaced(decision.GetString()!) : null,
             StageKind.Run => output.TryGetProperty(ExitCodeField, out JsonElement code) && code.ValueKind == JsonValueKind.Number ? ExitLabel + code.GetRawText() : TimedOutLabel,
             StageKind.Agent => FirstOneOf(output, execution.Finished.Types),
@@ -677,8 +680,8 @@ public sealed class StagesFold
     /// </summary>
     private static string PublishLabel(JsonElement output)
     {
-        bool committed = output.TryGetProperty(PublishOutput.Committed, out JsonElement c) && c.ValueKind == JsonValueKind.True;
-        bool pushed = output.TryGetProperty(PublishOutput.Pushed, out JsonElement p) && p.ValueKind == JsonValueKind.True;
+        bool committed = IsTrue(output, PublishOutput.Committed);
+        bool pushed = IsTrue(output, PublishOutput.Pushed);
         if (OpenedNumber(output) is { } number)
         {
             string opened = OpenedLabel + number.ToString(CultureInfo.InvariantCulture);
@@ -696,9 +699,11 @@ public sealed class StagesFold
         };
     }
 
+    private static bool IsTrue(JsonElement output, string field) => output.TryGetProperty(field, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
     // The pull request's number when the step opened or took one; null otherwise.
     private static long? OpenedNumber(JsonElement output) =>
-        output.TryGetProperty(PublishOutput.Opened, out JsonElement opened) && opened.ValueKind == JsonValueKind.True
+        IsTrue(output, PublishOutput.Opened)
         && output.TryGetProperty(PublishOutput.PullRequest, out JsonElement pullRequest) && pullRequest.ValueKind == JsonValueKind.Object
         && pullRequest.TryGetProperty("number", out JsonElement number) && number.TryGetInt64(out long value)
             ? value

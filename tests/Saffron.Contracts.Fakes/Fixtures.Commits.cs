@@ -36,9 +36,12 @@ public static partial class Fixtures
 
     /// <summary>
     /// The publish stop at its fullest (final review of stream C): nine files, so the list shows eight and "and 1 more", the rule met,
-    /// and a commit the app makes as the fixture opens refused with git's longest reason, 300 characters, under the warnings.
+    /// every warning, GitHub Actions' too, and a commit the app makes as the fixture opens refused with git's longest reason, 300 characters, under them.
     /// </summary>
     public const string WsDoneWarningsStopFull = "changes-ws-done-warnings-stop-full";
+
+    /// <summary>The same stop refused because the hooks changed, which has Commit without hooks: driven at the smallest window, where its strips scroll (feature 0047, round B).</summary>
+    public const string WsDoneWarningsStopHooks = "changes-ws-done-warnings-stop-hooks";
 
     /// <summary>Git's reason for <see cref="WsDoneWarningsStopFull"/>'s refused commit: 300 characters, the most the engine keeps.</summary>
     public static readonly string LongestGitReason =
@@ -74,6 +77,18 @@ public static partial class Fixtures
     /// worktree. Every line stays over the footer.
     /// </summary>
     public const string WsDonePullRequestFull = "changes-ws-done-pull-request-full";
+
+    /// <summary>
+    /// Feature 0047, round B (DQ-201, DQ-218; CommitMessages, "The review rule"): the rule's rows open, which the app does as the fixture opens, one of its reviewers
+    /// the project's own agent, and under them a reviewer that the repository suggests.
+    /// </summary>
+    public const string WsDoneRule = "changes-ws-done-rule";
+
+    /// <summary>
+    /// ADR 0075, amendment 8 (issue #72; CommitMessages, "The hooks changed"): a commit the app makes as the fixture opens is refused because the project's hooks
+    /// changed since the thread started, so the refusal offers Commit without hooks. The next press is let through.
+    /// </summary>
+    public const string WsDoneHooks = "changes-ws-done-hooks";
 
     /// <summary>The pull request the open fixtures show.</summary>
     public const int WsDonePullRequestNumber = 12;
@@ -121,14 +136,14 @@ public static partial class Fixtures
     public const string WsDoneHead = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c";
 
     /// <summary>
-    /// WsDone's push (feature 0035, AC-5 and AC-9; lines 132 and 138): the switch on, "To origin, as feat/provider-interface", so the
+    /// WsDone's push (feature 0035, AC-5 and AC-9; lines 132 and 138): the switch on, "To origin (github.com), as feat/provider-interface", so the
     /// footer reads Commit and push.
     /// </summary>
     private static CommitState DoneState(IReadOnlyList<ChangedFile> files, ReviewCheck review) =>
         new(MainThread, CommitUnavailable.None, WsDoneTree, files, MoreFiles: 0, review, LastCommit: null)
         {
             ProjectId = ProjectSaffron,
-            Push = new PushFacts(PushUnavailable.None, "origin", WorktreeBranch, WorktreeBranch, WsDoneHead, SomethingToPush: true, UpstreamSet: false),
+            Push = new PushFacts(PushUnavailable.None, "origin", WorktreeBranch, WorktreeBranch, WsDoneHead, SomethingToPush: true, UpstreamSet: false) { Host = GitHubHost },
             PushOn = true,
 
             // Feature 0036 (WsDone lines 133 and 134): the push destination is a repository on GitHub, the PR switch as the project
@@ -139,7 +154,7 @@ public static partial class Fixtures
     private const string GitHubHost = "github.com";
 
     /// <summary>The repository the PR switch's caption names (infosec over feature 0036, H-1).</summary>
-    private const string GitHubRepository = "octo-org/saffron";
+    private const string GitHubRepository = "saffron-app/saffron";
 
     private static readonly CommitMade WsDoneCommit =
         new(WsDoneHead, WsDoneHead[..7], WorktreeBranch, "Put model calls behind a Provider interface", WithoutReview: false, [], DateTimeOffset.UnixEpoch);
@@ -214,6 +229,34 @@ public static partial class Fixtures
         return world;
     }
 
+    private static FakeWorld DoneWithHooksChanged(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(DoneState(DoneFiles, WsDoneReview(time)) with { HooksWillRun = true, Hooks = HooksAnswer.Run });
+        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        return world;
+    }
+
+    private static FakeWorld DoneWithRuleOpen(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(DoneState(DoneFiles, new ReviewCheck(Met: false,
+        [
+            new ReviewerCheck(ReviewRuleView.DefaultAgent, "verdict == \"pass\"", ReviewerStatus.NotReviewed, null),
+            new ReviewerCheck("triage", "findings == 0", ReviewerStatus.NotReviewed, null),
+        ])));
+        world.ReviewRules.Set(ProjectSaffron, [new(ReviewRuleView.DefaultAgent, "verdict == \"pass\""), new("triage", "findings == 0", FromProject: true)]);
+        world.ReviewRules.Suggest(ProjectSaffron, new RuleSuggestion("suggestion", [new("infosec", "approved == true")], Problem: null));
+        world.Threads.Agents =
+        [
+            new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null),
+            new AgentChoice("triage", "Sorts what the checks found", AgentOrigin.Project, null),
+            new AgentChoice("infosec", "Audits a change", AgentOrigin.EveryProject, null),
+            new AgentChoice("reviewer", "Reviews a change", AgentOrigin.Saffron, null),
+        ];
+        return world;
+    }
+
     private static CommitState WarningsState(TimeProvider? time) =>
         DoneState(DoneFiles, ReviewCheck.NotChecked) with
         {
@@ -251,8 +294,16 @@ public static partial class Fixtures
     {
         FakeWorld world = DoneWithWarningsAtPublish(time);
         ChangedFile[] files = [.. DoneFiles, .. Enumerable.Range(0, 4).Select(n => new ChangedFile(FileId(10 + n), ChangeKind.Added, $"src/providers/contract/case-{n + 1}.test.ts"))];
-        world.Commits.Set(PushWarningsState(time) with { Files = files, Review = WsDoneReview(time), PublishStep = "publish" });
+        CommitState state = PushWarningsState(time);
+        world.Commits.Set(state with { Files = files, Review = WsDoneReview(time), PublishStep = "publish", PullRequest = state.PullRequest with { TouchesActions = true } });
         world.Commits.NextRefusal = new CommitRefused(CommitRefusal.Failed, LongestGitReason);
+        return world;
+    }
+
+    private static FakeWorld DoneWithHooksChangedAtPublish(TimeProvider? time)
+    {
+        FakeWorld world = DoneWithEverythingAtPublish(time);
+        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
         return world;
     }
 

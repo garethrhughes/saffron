@@ -127,6 +127,17 @@ public sealed partial class GitTool
 
         // As for the commit: hooks an agent can write run only as they were at the start.
         AgentTrees trees = found!;
+        if (options is { RunHooks: true, WithoutChangedHooks: true })
+        {
+            // ADR 0075, amendment 8: as for the commit.
+            if (await Task.Run(() => HooksRefused(config!.HooksPath, place, trees, runHooks: true, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is null)
+            {
+                return (PushRefused(PushCodes.HooksNotChanged), false);
+            }
+
+            options = options with { RunHooks = false };
+        }
+
         if (ConfigHooksRefused(config!, options.RunHooks, trees))
         {
             return (PushRefused(PushCodes.RepositoryUnsupported), false);
@@ -134,7 +145,7 @@ public sealed partial class GitTool
 
         if (await Task.Run(() => HooksRefused(config!.HooksPath, place, trees, options.RunHooks, options.HooksBaseline), cancellationToken).ConfigureAwait(false) is string hooksRefused)
         {
-            return (PushRefused(hooksRefused == CommitCodes.HooksChanged ? PushCodes.HooksChanged : PushCodes.RepositoryUnsupported), false);
+            return (PushRefused(hooksRefused == CommitCodes.HooksChanged ? PushCodes.HooksChanged : PushCodes.RepositoryUnsupported) with { CanLeaveHooksOut = CanLeaveOut(hooksRefused, config!) }, false);
         }
 
         // Git-lfs sends large files from the pre-push hook alone.

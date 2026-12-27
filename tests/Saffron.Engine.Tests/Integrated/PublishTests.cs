@@ -27,7 +27,7 @@ public sealed class PublishTests : IAsyncDisposable
     private const string Built = """{"summary":"Made it."}""";
     private const string Passed = """{"verdict":"pass","summary":"Fine."}""";
     private const string Message = "Change a\n\nWhy it changed.";
-    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""";
+    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"without_hooks":false,"opened":false,"pull_request":null}""";
 
     private readonly RealGitWorld _world;
 
@@ -811,9 +811,93 @@ public sealed class PublishTests : IAsyncDisposable
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
 
-        pushed.ShouldBe(new PushRefused(PushRefusal.HooksChanged));
+        pushed.ShouldBe(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true });
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
+    }
+
+    /// <summary>ADR 0075, amendment 8: the engine holds it too, whatever the panel asks for.</summary>
+    [Fact]
+    public async Task A_push_without_hooks_opens_no_pull_request_though_one_is_asked_for()
+    {
+        ThreadId thread = await HeldWithChangedHooksAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+
+        BranchPushed pushed = (await Commits.PushAsync(
+            new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true, PullRequest = new PullRequestEdit("Title", "Body", Draft: false) }, Token)).ShouldBeOfType<BranchPushed>();
+
+        (pushed.Push.WithoutHooks, pushed.PullRequest, RemoteTip(committed.Commit.Branch)).ShouldBe((true, null, committed.Commit.Commit));
+        Fixture.PullRequestHost.Calls.ShouldBeEmpty();
+    }
+
+    private async Task<ThreadId> HeldWithChangedHooksAsync()
+    {
+        _world.MakeRepository();
+        _world.MarkerScript("tracked-pre-push", Path.Combine(_world.Repository, ".githooks", "pre-push"));
+        _world.Commit("hooks");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => _world.MarkerScript("planted-pre-push", Path.Combine(folder, ".githooks", "pre-push")))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView held = Fixture.Observe(thread))
+        {
+            await held.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        }
+
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        return thread;
+    }
+
+    /// <summary>ADR 0075, amendment 8 (issue #72): each press is for its one commit or push.</summary>
+    [Fact]
+    public async Task Commit_without_hooks_never_pushes_and_the_stop_waits_until_the_push_without_hooks_is_made()
+    {
+        ThreadId thread = await HeldWithChangedHooksAsync();
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeNull();
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Push.CanPush, after.PublishStep).ShouldBe((true, state.PublishStep));
+        after.PublishStep.ShouldNotBeNull();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBe(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true });
+
+        PushMade pushed = (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true }, Token)).ShouldBeOfType<BranchPushed>().Push;
+
+        (pushed.WithoutHooks, pushed.HooksRan, RemoteTip(committed.Commit.Branch)).ShouldBe((true, false, committed.Commit.Commit));
+        Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.Items.OfType<PushItem>().Single().WithoutHooks.ShouldBeTrue();
+        JsonElement.Parse(PublishOutputOf()).GetProperty("without_hooks").GetBoolean().ShouldBeTrue();
+        CommitState done = await Commits.ReadStateAsync(thread, Token);
+        (after.PushedWithoutHooks, done.PushedWithoutHooks, done.LastCommit!.WithoutHooks).ShouldBe((false, true, true));
+    }
+
+    /// <summary>Infosec of round B, N-1: the hooks ran on the newest commit, and the one before it still counts.</summary>
+    [Fact]
+    public async Task The_output_says_so_when_only_the_first_of_two_commits_left_the_hooks_out()
+    {
+        ThreadId thread = await HeldWithChangedHooksAsync();
+        CommitState first = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        // The user puts the project's hook back as it was: from here on it runs.
+        _world.PlainGit(_world.WorkingDirectory(thread), "restore", "--source=HEAD~1", "--worktree", "--", ".githooks");
+        CommitState second = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, second.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        committed.Commit.WithoutHooks.ShouldBeFalse();
+        await WaitForStateAsync(thread, ThreadState.Done);
+        JsonElement output = JsonElement.Parse(PublishOutputOf());
+        (output.GetProperty("commit").GetString(), output.GetProperty("without_hooks").GetBoolean()).ShouldBe((committed.Commit.Commit, true));
     }
 
     [Fact]

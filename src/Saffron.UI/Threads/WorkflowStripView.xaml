@@ -16,6 +16,7 @@
              AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding AccessibleName}">
     <Grid RowDefinitions="Auto,Auto" RowSpacing="0" BackgroundColor="{DynamicResource Color.SurfaceAlt}">
         <Grid Grid.Row="0" x:Name="Row" d:DesignId.Id="div:Workflow" Padding="{x:Static d:Metrics+WorkflowStrip.Padding}"
+              HeightRequest="{x:Static d:Metrics+WorkflowStrip.RowHeight}"
               ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="0">
             <Label Grid.Column="0" x:Name="WorkflowLabel" Text="{Binding WorkflowLabel}" Style="{StaticResource Text.SectionLabel}"
                    TextColor="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />

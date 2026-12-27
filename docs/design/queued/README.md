@@ -6,8 +6,4 @@ until their round of [feature 0047](../../features/0047-the-2026-12-27-design-an
 
 The round's first commit moves its files to the same path under `docs/design/` and deletes its folder here.
 
-| Folder | Files | Why they wait |
-|---|---|---|
-| `round-b/` | `WsDone` | The strip, the switches and the button moved; `check-geometry.sh` compares the built screen with it |
-
-`docs/design/README.md` and the deltas already describe these files as corrected.
+Nothing is queued now: rounds B, C and F have moved theirs, and rounds D, E and G have none here.

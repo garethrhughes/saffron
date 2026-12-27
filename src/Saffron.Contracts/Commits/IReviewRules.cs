@@ -16,6 +16,11 @@ public interface IReviewRules
     /// </summary>
     Task<ReviewRuleView> SetAsync(string projectId, IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// What <see cref="SetAsync"/> would say is wrong with each of <paramref name="reviewers"/>, in order; null for one it would take. It reads and changes nothing.
+    /// </summary>
+    Task<IReadOnlyList<string?>> CheckAsync(IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken);
+
     /// <summary>Adds the suggestion's reviewers to the rule. Refused, with a problem, when the file changed since <paramref name="suggestionId"/> was read.</summary>
     Task<ReviewRuleView> AcceptSuggestionAsync(string projectId, string suggestionId, CancellationToken cancellationToken);
 

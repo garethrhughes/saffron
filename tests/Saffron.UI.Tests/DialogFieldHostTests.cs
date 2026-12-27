@@ -1,3 +1,4 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Saffron.UI.Controls;
 using Saffron.UI.Tests.Support;
@@ -49,6 +50,24 @@ public sealed class DialogFieldHostTests : IDisposable
         Entry entry = Shown(host);
 
         _harness.Ui.Run(() => (entry.IsPassword, SemanticProperties.GetDescription(entry))).ShouldBe((true, Label));
+    }
+
+    // Feature 0047, round B (DQ-253): the list before the field, and what is said under it, are in the dialog as drawn.
+    [Fact]
+    public void The_facts_the_hint_and_the_problem_are_drawn()
+    {
+        DialogHost host = _harness.Ui.Run(() => new DialogHost { Presenter = _harness.Dialogs });
+        DialogRequest asked = TokenDialog() with
+        {
+            Width = DialogWidth.Medium,
+            Facts = new DialogFacts([("Checks", "read")], "A note."),
+            Field = new DialogField(Label, IsPassword: true, SubmitButton: 1, Hint: "A hint.", Problem: "A problem."),
+        };
+
+        _ = _harness.Ui.Run(() => _harness.Dialogs.AskAsync(asked));
+
+        IReadOnlyList<string?> words = _harness.Ui.Run(() => host.GetVisualTreeDescendants().OfType<Label>().Select(label => label.Text).ToList());
+        words.SkipWhile(word => word != "Checks").Take(6).ShouldBe(["Checks", "read", "A note.", Label, "A hint.", "A problem."]);
     }
 
     [Fact]

@@ -15,6 +15,9 @@ public enum DialogRunStyle
 
     /// <summary>A name or a path the sentence is about, in Geist Mono 12.5 in the title ink (the import dialog, DQ-87).</summary>
     Literal,
+
+    /// <summary>What was left out, in the warn ink: "without review", "without hooks" (infosec of 0047 round B, L-4).</summary>
+    Warn,
 }
 
 /// <summary>A run of a dialog's text (frame Dialogs: "<b>Compare embedding models</b>. Its messages…").</summary>
@@ -44,7 +47,7 @@ public sealed record DialogButton(string Text, DialogButtonKind Kind, string? Hi
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
-/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional).
+/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional), 480 for the GitHub token and a worktree that stays (DQ-253, DQ-279), 460 for a commit without a review (DQ-203).
 /// </summary>
 public enum DialogWidth
 {
@@ -53,6 +56,8 @@ public enum DialogWidth
     Import,
     File,
     Link,
+    Medium,
+    Review,
 }
 
 /// <summary>
@@ -105,7 +110,13 @@ public sealed record DialogCheck(string Text, string Detail, bool IsChecked = tr
 /// A text field in a dialog (feature 0036, the token dialog; DQ-253): its label and, for a secret, a password field that never shows
 /// what was typed. It is the first keyboard stop, and Enter there chooses <paramref name="SubmitButton"/>.
 /// </summary>
-public sealed record DialogField(string Label, bool IsPassword, int SubmitButton);
+/// <param name="Hint">What becomes of what is typed, under the box.</param>
+/// <param name="Problem">Why the last one was not taken, under the hint; in Saffron's words, never what was typed.</param>
+public sealed record DialogField(string Label, bool IsPassword, int SubmitButton, string? Hint = null, string? Problem = null);
+
+/// <summary>What an answer has to hold, one thing on a line in a box of its own (feature 0047, round B; DQ-253): the token's permissions.</summary>
+/// <param name="Note">Under the box.</param>
+public sealed record DialogFacts(IReadOnlyList<(string What, string Allows)> Rows, string? Note = null);
 
 /// <summary>
 /// A link of a reply before it is opened (feature 0041, AC-11): its host on a line of its own, then the whole address, never shortened, which scrolls in its
@@ -260,7 +271,8 @@ public sealed record DialogRequest(
     DialogField? Field = null,
     DialogLink? Link = null,
     DialogDetails? Details = null,
-    DialogText? Text = null)
+    DialogText? Text = null,
+    DialogFacts? Facts = null)
 {
     /// <summary>
     /// The user's own press or key asked for it at this moment, so it takes the keys even from a shell. Any other dialog that opens while they are in a shell shows and waits without

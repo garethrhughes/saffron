@@ -97,6 +97,9 @@ public sealed record WorktreeFacts(bool Present, int UncommittedChanges, int Com
 
     /// <summary><see cref="WorktreeCodes.SettingsInProject"/>: the changes were not checked, and a removal deletes the folder without git and leaves the branch.</summary>
     public bool SettingsInProject { get; init; }
+
+    /// <summary>With <see cref="RemovalRefused"/>, the hook's setting, as <see cref="GitOperationException.Setting"/>.</summary>
+    public string? RefusedSetting { get; init; }
 }
 
 /// <summary>What removing a worktree did (feature 0004, section 4.5).</summary>
@@ -322,6 +325,9 @@ public sealed class GitOperationException : Exception
         : base(code, innerException) => Code = code;
 
     public string Code { get; }
+
+    /// <summary>The git setting it is about, by its name, for the user's eyes: never in the message and never logged. Null for most.</summary>
+    public string? Setting { get; init; }
 }
 
 /// <summary>

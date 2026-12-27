@@ -310,6 +310,84 @@ public sealed class CommitTests : IDisposable
         Head(repository).ShouldBe(before);
     }
 
+    // ADR 0075, amendment 8 (issue #72): "Commit without hooks".
+
+    [Fact]
+    public async Task Changed_hooks_are_left_out_of_the_one_commit_asked_for_and_the_next_is_refused_again()
+    {
+        (string repository, GitTool tool, CommitOptions options) = await ChangedHooksAsync();
+
+        GitCommitOutcome refused = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options, Token);
+        GitCommitOutcome made = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options with { WithoutChangedHooks = true }, Token);
+        GitCommitOutcome next = await tool.CommitAsync(Checkout(repository), Paths("b.txt"), Message, options, Token);
+
+        refused.ShouldBe(new GitCommitRefused(CommitCodes.HooksChanged, Reason: null) { CanLeaveHooksOut = true });
+        made.ShouldBeOfType<GitCommitMade>().HooksRan.ShouldBeFalse();
+        next.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.HooksChanged);
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Hooks_as_they_were_are_never_left_out()
+    {
+        (string repository, GitTool tool, _) = await ChangedHooksAsync();
+        HooksFacts now = await tool.ReadHooksAsync(Checkout(repository), Token);
+        string before = Head(repository);
+
+        GitCommitOutcome outcome = await tool.CommitAsync(
+            Checkout(repository), Paths("a.txt"), Message, new CommitOptions(RunHooks: true, now.Fingerprint) { WithoutChangedHooks = true }, Token);
+
+        outcome.ShouldBe(new GitCommitRefused(CommitCodes.HooksNotChanged, Reason: null));
+        (Head(repository) == before, _sandbox.MarkersLeft().Count).ShouldBe((true, 0));
+    }
+
+    [Fact]
+    public async Task A_hook_in_the_configuration_cannot_be_left_out_so_it_is_not_offered_and_refuses()
+    {
+        (string repository, GitTool tool, CommitOptions options) = await ChangedHooksAsync();
+        _sandbox.MarkerScript("configured", _sandbox.Combine("configured-hook"));
+        _sandbox.Git(repository, "config", "hook.mark.command", _sandbox.Combine("configured-hook"));
+        _sandbox.Git(repository, "config", "hook.mark.event", "pre-commit");
+
+        GitCommitOutcome refused = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options, Token);
+        GitCommitOutcome asked = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options with { WithoutChangedHooks = true }, Token);
+
+        refused.ShouldBe(new GitCommitRefused(CommitCodes.HooksChanged, Reason: null));
+        asked.ShouldBeOfType<GitCommitRefused>().Code.ShouldBe(CommitCodes.RepositoryUnsupported);
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_changed_hooks_a_program_an_agent_could_change_still_refuses_the_commit()
+    {
+        (string repository, GitTool tool, CommitOptions options) = await ChangedHooksAsync();
+        _sandbox.Git(repository, "config", "--file", _sandbox.Combine("home", ".gitconfig"), "filter.x.clean", Path.Combine(repository, "clean.sh"));
+
+        GitCommitOutcome outcome = await tool.CommitAsync(Checkout(repository), Paths("a.txt"), Message, options with { WithoutChangedHooks = true }, Token);
+
+        GitCommitRefused refused = outcome.ShouldBeOfType<GitCommitRefused>();
+        (refused.Code, refused.Setting, refused.CanLeaveHooksOut).ShouldBe((CommitCodes.ProgramInTree, "filter.x.clean", false));
+    }
+
+    /// <summary>A repository with its own hooks folder, a hook planted there since the options' fingerprint, and two files changed.</summary>
+    private async Task<(string Repository, GitTool Tool, CommitOptions Options)> ChangedHooksAsync()
+    {
+        UserConfig();
+        string repository = Repository();
+        _sandbox.MarkerScript("tracked-hook", Path.Combine(repository, ".githooks", "pre-commit"));
+        _sandbox.Commit(repository, "hooks");
+        _sandbox.Git(repository, "config", "core.hooksPath", ".githooks");
+        GitTool tool = await _sandbox.ToolAsync();
+        HooksFacts started = await tool.ReadHooksAsync(Checkout(repository), Token);
+        foreach (string name in new[] { "commit-msg", "post-index-change", "reference-transaction", "post-commit" })
+        {
+            _sandbox.MarkerScript("planted-" + name, Path.Combine(repository, ".githooks", name));
+        }
+
+        Change(repository);
+        return (repository, tool, new CommitOptions(RunHooks: true, started.Fingerprint));
+    }
+
     [Fact]
     public async Task Huskys_ignored_hook_folder_as_it_was_when_the_thread_started_runs()
     {

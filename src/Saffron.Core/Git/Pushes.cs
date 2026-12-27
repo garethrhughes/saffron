@@ -165,6 +165,9 @@ public sealed record PushOptions(bool RunHooks, string? HooksBaseline = null)
     /// where large files go must be as it was then. Null when not known: one that chooses refuses the push.
     /// </summary>
     public ConfigBaseline? LfsBaseline { get; init; }
+
+    /// <inheritdoc cref="CommitOptions.WithoutChangedHooks"/>
+    public bool WithoutChangedHooks { get; init; }
 }
 
 /// <summary>A commit to read a file of the project from, and the git folder that holds it: the repository's or a thread's snapshot store.</summary>
@@ -205,6 +208,9 @@ public sealed record GitPushRefused(string Code, string? Reason) : GitPushOutcom
 {
     /// <summary>For <see cref="PushCodes.LfsAddressChanged"/>: the host alone; null when it has none to name. Never logged.</summary>
     public string? LfsHost { get; init; }
+
+    /// <inheritdoc cref="GitCommitRefused.CanLeaveHooksOut"/>
+    public bool CanLeaveHooksOut { get; init; }
 
     /// <inheritdoc cref="PushDestinationUnavailable.Setting"/>
     public string? Setting { get; init; }
@@ -260,6 +266,9 @@ public static class PushCodes
 
     /// <summary>A hooks folder inside the work tree differs from the thread's start, with hooks set to run (as <see cref="CommitCodes.HooksChanged"/>).</summary>
     public const string HooksChanged = "hooks_changed";
+
+    /// <summary>As <see cref="CommitCodes.HooksNotChanged"/>.</summary>
+    public const string HooksNotChanged = "hooks_not_changed";
 
     /// <summary>Git is missing, was refused, or changed since it was pinned; or the program that starts it in a session of its own (<c>/usr/bin/setsid</c>) is missing.</summary>
     public const string GitUnavailable = "git_unavailable";

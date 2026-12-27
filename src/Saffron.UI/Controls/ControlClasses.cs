@@ -29,6 +29,9 @@ public static class ControlClasses
     /// </summary>
     public const string NoStop = "no-stop";
 
+    /// <summary>A part read by itself (<see cref="KeyboardStop.IsReadProperty"/>) that reaches the window's edge: its focus ring is inside its own. On Linux, ContainersAreNotKeyboardStops.</summary>
+    public const string RingInside = "ring-inside";
+
     /// <summary>A small raised text button, 12 px in 5 by 10: a connection's Restart (Connections).</summary>
     public const string TextSmallRaised = "text-small-raised";
 
@@ -70,6 +73,9 @@ public static class ControlClasses
 
     /// <summary>A connection's field (Connections): Geist Mono 12 on surface-alt, 8 by 10, radius 8.</summary>
     public const string ConnectionField = "connection-field";
+
+    /// <summary>What counts as passing for a reviewer (CommitMessages, DQ-218): Geist Mono 12 on surface-alt, 6 by 10, radius 8.</summary>
+    public const string RuleField = "rule-field";
 
     /// <summary>A connection's arguments, one on each line: no frame of its own, inside its bordered box.</summary>
     public const string ConnectionArguments = "connection-arguments";

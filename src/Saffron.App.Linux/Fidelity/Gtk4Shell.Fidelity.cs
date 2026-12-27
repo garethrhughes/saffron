@@ -175,8 +175,9 @@ public sealed partial class Gtk4Shell
                 });
             }
 
-            // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git.
-            if (world is not null && options.FidelityFixture == Fixtures.WsDoneWarningsStopFull && shell.Workspace is { } fullWorkspace)
+            // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git; and
+            // the same with hooks that changed (ADR 0075, amendment 8).
+            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneWarningsStopHooks or Fixtures.WsDoneHooks && shell.Workspace is { } fullWorkspace)
             {
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
             }
@@ -185,6 +186,12 @@ public sealed partial class Gtk4Shell
             if (world is not null && options.FidelityFixture == Fixtures.WsDonePullRequestToken && shell.Workspace is { } tokenWorkspace)
             {
                 WhenOpenThread(tokenWorkspace, thread => WhenCanOpen(thread.Commit, () => thread.Commit.OpenPullRequestCommand.Execute(null)));
+            }
+
+            // Feature 0047, round B (DQ-218): the review rule's rows, opened by Change once the panel has arrived.
+            if (world is not null && options.FidelityFixture == Fixtures.WsDoneRule && shell.Workspace is { } ruleWorkspace)
+            {
+                WhenOpenThread(ruleWorkspace, thread => WhenRuleShows(thread.Commit, () => thread.Commit.EditRuleCommand.Execute(null)));
             }
 
             // WorkflowCards' file view (DQ-193, DQ-194): the sign-off card's plan link opened, as a click would.
@@ -429,6 +436,26 @@ public sealed partial class Gtk4Shell
     }
 
     // The Open offer with its title drafted, as a person would press it.
+    private static void WhenRuleShows(CommitViewModel panel, Action action)
+    {
+        if (panel.ShowsSuggestion)
+        {
+            action();
+            return;
+        }
+
+        void OnChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (panel.ShowsSuggestion)
+            {
+                panel.PropertyChanged -= OnChanged;
+                action();
+            }
+        }
+
+        panel.PropertyChanged += OnChanged;
+    }
+
     private static void WhenCanOpen(CommitViewModel panel, Action action)
     {
         bool Ready() => panel.ShowsOpenOffer && panel.CanSendPullRequest && !panel.IsDraftingPullRequest && panel.PullRequestTitle.Length > 0;

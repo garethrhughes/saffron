@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The saved GitHub token, with Replace and Remove. The token is never shown. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:m="clr-namespace:Saffron.UI.Commits"
+             x:Class="Saffron.UI.Commits.TokenLine"
+             x:DataType="m:CommitViewModel">
+    <!-- CommitPanel, "Everything is committed" (DQ-253; feature 0036, AC-3). -->
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+CommitPanel.SectionButtonsGap}">
+        <Label Text="{x:Static m:CommitSentences.TokenSaved}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}"
+               VerticalOptions="Center" />
+        <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding ReplaceTokenCommand}" VerticalOptions="Center"
+                         SemanticProperties.Description="{x:Static m:CommitSentences.ReplaceTokenName}">
+            <Label Text="{x:Static m:CommitSentences.ReplaceToken}" Style="{StaticResource Text.CaptionMedium}"
+                   TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+        </c:ContentButton>
+        <c:ContentButton Grid.Column="2" Variant="Link" Command="{Binding RemoveTokenCommand}" VerticalOptions="Center"
+                         SemanticProperties.Description="{x:Static m:CommitSentences.RemoveTokenName}">
+            <Label Text="{x:Static m:CommitSentences.RemoveToken}" Style="{StaticResource Text.CaptionMedium}"
+                   TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+        </c:ContentButton>
+    </Grid>
+</ContentView>

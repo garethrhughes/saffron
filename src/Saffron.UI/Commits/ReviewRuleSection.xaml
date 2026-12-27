@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The review rule in the Commit panel (CommitPanel, "Waiting for a review"): where each of its reviewers stands (DQ-211), the steps that ran (DQ-223),
+     Change, and what the repository suggests (DQ-201, DQ-218). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:m="clr-namespace:Saffron.UI.Commits"
+             x:Class="Saffron.UI.Commits.ReviewRuleSection"
+             x:DataType="m:CommitViewModel">
+    <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasRule}">
+            <Label Text="{x:Static m:CommitSentences.Rule}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+            <c:ContentButton Grid.Column="1" Variant="Link" Command="{Binding EditRuleCommand}" VerticalOptions="Center"
+                             SemanticProperties.Description="{x:Static m:CommitSentences.ChangeRuleName}">
+                <Label Text="{x:Static m:CommitSentences.ChangeRule}" Style="{StaticResource Text.Caption}"
+                       TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+            </c:ContentButton>
+        </Grid>
+        <VerticalStackLayout BindableLayout.ItemsSource="{Binding Reviewers}" Spacing="{x:Static d:Metrics+CommitPanel.SectionGap}">
+            <BindableLayout.ItemTemplate>
+                <DataTemplate x:DataType="m:ReviewerLine">
+                    <c:StatusLine Mark="{Binding Mark}" Text="{Binding Text}" />
+                </DataTemplate>
+            </BindableLayout.ItemTemplate>
+        </VerticalStackLayout>
+        <Label Text="{Binding StepsLine}" IsVisible="{Binding ShowsStepsLine}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+        <m:ReviewRuleEditorView x:Name="EditorView" BindingContext="{Binding RuleEditor}" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type m:CommitViewModel}}, Path=IsEditingRule, x:DataType=m:CommitViewModel}" />
+        <Label Text="{Binding RuleProblem}" IsVisible="{Binding ShowsRuleProblem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
+        <Grid IsVisible="{Binding ShowsSuggestion}" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+RuleEditor.InfoGap}" RowSpacing="{x:Static d:Metrics+RuleEditor.Gap}"
+              RowDefinitions="Auto,Auto,Auto" d:DesignId.Id="div:rule suggestion">
+            <Path c:Icon.Data="{x:Static c:IconPaths.Info}" c:Icon.Size="{x:Static d:Metrics+RuleEditor.InfoSize}" c:Icon.StrokeWidth="{x:Static d:Metrics+RuleEditor.InfoStroke}"
+                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Start" Margin="{x:Static d:Metrics+RuleEditor.InfoMargin}" AutomationProperties.IsInAccessibleTree="False" />
+            <c:RunsSentence Grid.Column="1" Runs="{Binding SuggestionLine}" />
+            <Label Grid.Row="1" Grid.Column="1" Text="{Binding SuggestedConditions}" IsVisible="{Binding CanAcceptSuggestion}" Style="{StaticResource Text.Mono12Wrap}"
+                   TextColor="{DynamicResource Color.TextSecondary}" />
+            <HorizontalStackLayout Grid.Row="2" Grid.ColumnSpan="2" Spacing="{x:Static d:Metrics+RuleEditor.RowGap}" IsVisible="{Binding CanAcceptSuggestion}">
+                <Button Text="{x:Static m:CommitSentences.Accept}" Command="{Binding AcceptSuggestionCommand}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" />
+                <Button Text="{x:Static m:CommitSentences.Refuse}" Command="{Binding RefuseSuggestionCommand}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" />
+            </HorizontalStackLayout>
+        </Grid>
+    </VerticalStackLayout>
+</ContentView>

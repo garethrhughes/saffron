@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- The review rule in rows (CommitMessages, "The review rule"; DQ-218): each reviewer's agent, what counts as passing, and Remove; what is wrong with a condition under
+     its own row; Add a reviewer at the left, Cancel and Save at the right. The list of agents opens over the page it stands in, which places it (IRuleMenuHost). -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:m="clr-namespace:Saffron.UI.Commits"
+             x:Class="Saffron.UI.Commits.ReviewRuleEditorView"
+             x:DataType="m:ReviewRuleEditor">
+    <Border StrokeThickness="{x:Static d:Metrics+RuleEditor.Border}" Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.Surface}"
+            Padding="{x:Static d:Metrics+RuleEditor.Padding}" d:DesignId.Id="div:rule editor">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="{x:Static d:Metrics+RuleEditor.Radius}" />
+        </Border.StrokeShape>
+        <VerticalStackLayout Spacing="{x:Static d:Metrics+RuleEditor.Gap}">
+            <Label Text="{x:Static m:CommitSentences.Rule}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+            <Label Text="{x:Static m:CommitSentences.RuleSays}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+            <VerticalStackLayout Spacing="{x:Static d:Metrics+RuleEditor.Gap}" BindableLayout.ItemsSource="{Binding Rows}">
+                <BindableLayout.ItemTemplate>
+                    <DataTemplate x:DataType="m:ReviewerRow">
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+RuleEditor.ProblemGap}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+RuleEditor.RowGap}">
+                                <c:ContentButton Variant="CardGhost" WidthRequest="{x:Static d:Metrics+RuleEditor.AgentWidth}" Clicked="OnChoose" Command="{Binding ChooseCommand}"
+                                                 VerticalOptions="Center" SemanticProperties.Description="{Binding ChooseName}">
+                                    <Border StrokeThickness="{x:Static d:Metrics+RuleEditor.Border}" Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceAlt}"
+                                            Padding="{x:Static d:Metrics+RuleEditor.AgentPadding}" HeightRequest="{x:Static d:Metrics+RuleEditor.FieldHeight}">
+                                        <Border.StrokeShape>
+                                            <RoundRectangle CornerRadius="{x:Static d:Metrics+RuleEditor.FieldRadius}" />
+                                        </Border.StrokeShape>
+                                        <Grid WidthRequest="{x:Static d:Metrics+RuleEditor.AgentInside}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+RuleEditor.AgentGap}">
+                                            <Label Text="{Binding AgentText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}"
+                                                   MaximumWidthRequest="{Binding NameWidth}" LineBreakMode="TailTruncation" VerticalOptions="Center" />
+                                            <Label Grid.Column="1" Text="{x:Static m:CommitSentences.ProjectMark}" IsVisible="{Binding FromProject}" Style="{StaticResource Text.Caption}"
+                                                   TextColor="{DynamicResource Color.Warn}" VerticalOptions="Center" />
+                                            <Path Grid.Column="3" c:Icon.Data="{x:Static c:IconPaths.Chevron}" c:Icon.Size="{x:Static d:Metrics+RuleEditor.ChevronSize}"
+                                                  c:Icon.StrokeWidth="{x:Static d:Metrics+RuleEditor.ChevronStroke}" Stroke="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                                        </Grid>
+                                    </Border>
+                                </c:ContentButton>
+                                <Grid Grid.Column="1" HeightRequest="{x:Static d:Metrics+RuleEditor.FieldHeight}">
+                                    <Entry Text="{Binding Condition, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}"
+                                           SemanticProperties.Description="{Binding ConditionName}" />
+                                </Grid>
+                                <c:ContentButton Grid.Column="2" Variant="Segment" Command="{Binding RemoveCommand}" SemanticProperties.Description="{Binding RemoveName}"
+                                                 WidthRequest="{x:Static d:Metrics+RuleEditor.RemoveSize}" HeightRequest="{x:Static d:Metrics+RuleEditor.RemoveSize}" VerticalOptions="Center">
+                                    <Path c:Icon.Data="{x:Static c:IconPaths.Cross}" c:Icon.Size="{x:Static d:Metrics+RuleEditor.RemoveIcon}"
+                                          c:Icon.StrokeWidth="{x:Static d:Metrics+RuleEditor.RemoveStroke}" Stroke="{DynamicResource Color.TextSecondary}"
+                                          HorizontalOptions="Center" VerticalOptions="Center" />
+                                </c:ContentButton>
+                            </Grid>
+                            <Label Text="{Binding Problem}" IsVisible="{Binding ShowsProblem}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.Danger}" />
+                        </VerticalStackLayout>
+                    </DataTemplate>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
+            <Label Text="{Binding ProjectNote}" IsVisible="{Binding ShowsProjectNote}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+            <Label Text="{Binding Problem}" IsVisible="{Binding ShowsProblem}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.Danger}" />
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="{x:Static d:Metrics+RuleEditor.RowGap}">
+                <c:ContentButton Variant="Link" Command="{Binding AddCommand}" IsVisible="{Binding CanAdd}" VerticalOptions="Center"
+                                 SemanticProperties.Description="{x:Static m:CommitSentences.AddReviewer}">
+                    <Label Text="{x:Static m:CommitSentences.AddReviewer}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                </c:ContentButton>
+                <Button Grid.Column="2" Text="{x:Static m:CommitSentences.CancelRule}" Command="{Binding CancelCommand}" Style="{StaticResource Control.SmallTextButton}"
+                        c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" />
+                <Button Grid.Column="3" Text="{x:Static m:CommitSentences.SaveRule}" Command="{Binding SaveCommand}" Style="{StaticResource Control.SmallTextButton}"
+                        SemanticProperties.Description="{x:Static m:CommitSentences.SaveRuleName}" c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallFilled}" />
+            </Grid>
+        </VerticalStackLayout>
+    </Border>
+</ContentView>
