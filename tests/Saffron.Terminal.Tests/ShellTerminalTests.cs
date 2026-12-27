@@ -1478,6 +1478,45 @@ public sealed class ShellTerminalTests
         isAsked.ShouldBeFalse();
     }
 
+    /// <summary>
+    /// The first thing a shell shows can be a question of its start-up files, and the first line its answer. fish 4 has a mark for every command it runs, and none for an answer: what was read at the first key is then
+    /// not the prompt, and the same question later isn't either. A first line that is a command, or empty, leaves it known, and so does any answer after a command.
+    /// </summary>
+    [Theory]
+    [InlineData(ShellKind.Fish, "answer", "off on prompt", ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData(ShellKind.Fish, "true", "off command done on prompt", ShellPlaceOutcome.Passed)]
+    [InlineData(ShellKind.Fish, "", "off on prompt", ShellPlaceOutcome.Passed)]
+    [InlineData(ShellKind.Fish, "read", "off command on prompt", ShellPlaceOutcome.Passed, "answer")]
+    [InlineData(ShellKind.Bash, "true", "off on prompt", ShellPlaceOutcome.Passed)]
+    public async Task What_fish_4_took_an_answer_at_is_not_its_prompt(ShellKind kind, string line, string marks, ShellPlaceOutcome outcome, string? answer = null)
+    {
+        ScriptedProcess process = new() { Kind = kind };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        await Enters(line, marks);
+        if (answer is not null)
+        {
+            await Enters(answer, "off on prompt");
+        }
+
+        await Enters("next", "off command done on prompt");
+
+        (await Try(shell)).ShouldBe(outcome);
+
+        async Task Enters(string text, string says)
+        {
+            if (text.Length > 0)
+            {
+                shell.Terminal.SendText(text);
+                await shell.Settled(Token);
+            }
+
+            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+            await shell.Settled(Token);
+            process.Print("\r\n" + Fish4(says));
+            await shell.Settled(Token);
+        }
+    }
+
     /// <summary>A line that isn't whole costs fish 4 a Return that nothing comes back for. The next one is followed, with no key of a function anywhere, as fish rests when it is pressed.</summary>
     [Fact]
     public async Task Fish_4_that_asks_for_the_rest_of_a_line_is_followed_from_the_return_that_ends_it()
@@ -1652,25 +1691,28 @@ public sealed class ShellTerminalTests
     }
 
     /// <summary>
-    /// fish itself has the terminal just after a Return, and as a function of its own runs: a Ctrl+C then may be read only at the next prompt, and clears what is on it by then. One to a program never gets there.
+    /// fish itself has the terminal just after a Return, in its line editor's mode still or again: a Ctrl+C then may be read only at the next prompt, and clears what is on it by then. One to a program never gets
+    /// there, nor one while fish waits for something of its own (<c>echo (sleep 100)</c>), as the terminal makes a signal of it.
     /// </summary>
     [Theory]
-    [InlineData(true, ShellPlaceOutcome.NotAtPrompt)]
-    [InlineData(false, ShellPlaceOutcome.Passed)]
-    public async Task An_interrupt_that_fish_may_still_read_leaves_no_empty_prompt(bool hasTerminal, ShellPlaceOutcome outcome)
+    [InlineData(true, true, ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData(true, false, ShellPlaceOutcome.Passed)]
+    [InlineData(false, false, ShellPlaceOutcome.Passed)]
+    [InlineData(false, true, ShellPlaceOutcome.Passed)]
+    public async Task An_interrupt_that_fish_may_still_read_leaves_no_empty_prompt(bool hasTerminal, bool isLineEditor, ShellPlaceOutcome outcome)
     {
         ScriptedProcess process = new() { Kind = ShellKind.Fish };
         await using TerminalHarness shell = await AtPrompt(process);
         shell.Terminal.SendText("say");
         shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
         await shell.Settled(Token);
-        process.Prompt = process.Prompt with { ShellHasTerminal = hasTerminal };
+        process.Prompt = process.Prompt with { ShellHasTerminal = hasTerminal, IsLineEditor = isLineEditor };
         process.Print($"say{E}[?2004l\r\n");
         await shell.Settled(Token);
 
         shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
         await shell.Settled(Token);
-        process.Prompt = process.Prompt with { ShellHasTerminal = true };
+        process.Prompt = process.Prompt with { ShellHasTerminal = true, IsLineEditor = true };
         process.Print($"{E}[?2004h$ ");
         await shell.Settled(Token);
         (await Try(shell)).ShouldBe(outcome);

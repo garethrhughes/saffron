@@ -83,9 +83,21 @@ internal sealed class ShellTerminal : IShellTerminal
         {
             _marksAreOf = isOn ? _process.ForegroundGroup : 0;
             _prompt.BracketedPasteSet(isOn);
-            ForgetPrompt();
+            if (!_isUsed)
+            {
+                // It leaves its line's editor, or begins there anew, which a new size alone never makes it do: what was read may have been a question that is gone.
+                ForgetPrompt();
+            }
         };
-        _screen.Marked += _prompt.Marked;
+        _screen.Marked += mark =>
+        {
+            if (_prompt.IsAfterAnswer(mark))
+            {
+                ForgetPrompt();
+            }
+
+            _prompt.Marked(mark);
+        };
         _running = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
@@ -587,7 +599,9 @@ internal sealed class ShellTerminal : IShellTerminal
             _prompt.SawRest();
         }
 
-        _prompt.Given(bytes, _process.Kind == ShellKind.Fish && bytes is [PromptWatch.Interrupt] && _process.ReadPrompt().ShellHasTerminal);
+
+        // The system is asked for a Ctrl+C only, not at each key. In another mode than the line editor's the terminal makes a signal of it, and fish never reads it.
+        _prompt.Given(bytes, _process.Kind == ShellKind.Fish && bytes is [PromptWatch.Interrupt] && _process.ReadPrompt() is { ShellHasTerminal: true, IsLineEditor: true });
     }
 
     /// <summary>The shell waits at its line's editor, nothing is on its way to it, and it doesn't run a function of a key that turned the marks off. Asked first, then read: what it drew before it slept counts.</summary>
@@ -621,16 +635,11 @@ internal sealed class ShellTerminal : IShellTerminal
         }
     }
 
-    /// <summary>
-    /// The shell leaves its line's editor, or begins there anew, which a new size alone never makes it do. Before the first key, what was read there may so have been a question that is gone, not the prompt.
-    /// </summary>
+    /// <summary>What was read may have been a question, not the prompt. Once the shell was used, no other is read, and it isn't used again.</summary>
     private void ForgetPrompt()
     {
-        if (!_isUsed)
-        {
-            _firstPrompt = null;
-            _keptPrompt = null;
-        }
+        _firstPrompt = null;
+        _keptPrompt = null;
     }
 
     /// <summary>

@@ -79,6 +79,72 @@ public sealed class PromptTests
         (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
+    /// <summary>fish has the terminal itself while it waits for these, but not in its line editor's mode: the Ctrl+C is a signal, and never comes to the next prompt.</summary>
+    [Theory]
+    [InlineData("echo (sh -c 'echo up\"\"now >&2; exec sleep 1000')")]
+    [InlineData("echo up''now; while true; true; end")]
+    public async Task What_fish_waits_for_itself_can_be_stopped_and_its_prompt_is_empty(string line)
+    {
+        await using RealShell shell = new("fish");
+        await shell.Place(null, Token);
+        shell.Enter(line);
+        await shell.Until("upnow", Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>A question of config.fish is the first thing fish shows, and the same one later is no prompt. fish 3 says nothing that tells the answer from a command.</summary>
+    [Fact]
+    public async Task The_question_that_fish_4_began_with_is_not_its_prompt()
+    {
+        Assert.SkipUnless(await RealShell.IsFish4(Token), "Only fish 4 marks its commands.");
+        await using RealShell shell = new("fish", isUsual: true, config: "read -P 'Q> ' x\n");
+        await shell.Place(null, Token);
+        shell.Enter("an answer");
+        await shell.Until(RealShell.Prompt.TrimEnd(), Token);
+
+        shell.Terminal.SendText("echo as''ks; read -P 'Q> ' x; cat");
+        await shell.Until("; cat", Token);
+        shell.Enter(string.Empty);
+        await shell.Until("\nasks\nQ>", Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>What a user may well give first doesn't make fish forget its prompt.</summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("# a comment")]
+    [InlineData("short")]
+    [InlineData("other")]
+    [InlineData("nosuchcommand")]
+    [InlineData("set x 1")]
+    public async Task After_an_ordinary_first_line_fishs_prompt_is_known(string line)
+    {
+        await using RealShell shell = new("fish", isUsual: true, config: "abbr -a short 'echo hello'\nalias other 'echo there'\nfunction fish_command_not_found; end\n");
+        await shell.Place(null, Token);
+
+        shell.Enter(line);
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        shell.Enter("true");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    [Fact]
+    public async Task After_an_interrupt_as_the_first_thing_fishs_prompt_is_known_from_the_next_line()
+    {
+        await using RealShell shell = new("fish", isUsual: true);
+        await shell.Place(null, Token);
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+
+        shell.Enter("true");
+
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>fish 3 doesn't say that it leaves its prompt for one, as no command runs.</summary>
     [Theory]
     [InlineData("bash")]

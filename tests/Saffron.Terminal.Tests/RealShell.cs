@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Saffron.Contracts.Shells;
 using Saffron.Core.Diagnostics;
@@ -29,7 +30,8 @@ internal sealed class RealShell : IAsyncDisposable
     /// <param name="waits">The prompt is drawn only once <see cref="Gate"/> was written to: a program the prompt runs reads it.</param>
     /// <param name="isUsual">Started as Saffron starts the user's, with the system's start-up files and the ones the "user" of this home has, which only set the prompt.</param>
     /// <param name="right">fish's prompt on the right.</param>
-    public RealShell(string shell, bool waits = false, string? prompt = null, bool isUsual = false, string? right = null)
+    /// <param name="config">More of what the "user's" config.fish does, for <paramref name="isUsual"/>.</param>
+    public RealShell(string shell, bool waits = false, string? prompt = null, bool isUsual = false, string? right = null, string config = "")
     {
         // Without it fish 3 makes its completions of the manual's pages, in a program beside the shell.
         _home.Folder("fish/generated_completions");
@@ -45,7 +47,7 @@ internal sealed class RealShell : IAsyncDisposable
         string[] arguments = shell == "fish" ? ["--no-config", "-C", FishsOwnStart + $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end" + (right is null ? string.Empty : $"; function fish_right_prompt; echo -n {right}; end")] : ["--norc", "--noprofile"];
         if (isUsual)
         {
-            File.WriteAllText(_home.File("fish/config.fish"), $"function fish_greeting; end\nfunction fish_prompt; echo -n '{Prompt}'; end\n");
+            File.WriteAllText(_home.File("fish/config.fish"), $"function fish_greeting; end\nfunction fish_prompt; echo -n '{Prompt}'; end\n{config}");
             File.WriteAllText(_home.File(".bash_profile"), $"PS1='{Prompt}'\n");
             arguments = [];
         }
@@ -62,6 +64,14 @@ internal sealed class RealShell : IAsyncDisposable
     public ShellTerminal Terminal => _harness.Terminal;
 
     public bool HasRun => File.Exists(_home.File("ran"));
+
+    public static async Task<bool> IsFish4(CancellationToken token)
+    {
+        using Process fish = Process.Start(new ProcessStartInfo("/usr/bin/fish", ["--version"]) { RedirectStandardOutput = true }) ?? throw new InvalidOperationException("No fish.");
+        string version = await fish.StandardOutput.ReadToEndAsync(token);
+        await fish.WaitForExitAsync(token);
+        return version.Contains(" 4.", StringComparison.Ordinal);
+    }
 
     /// <summary>As Core asks it.</summary>
     public static FolderId Id(string folder) =>
