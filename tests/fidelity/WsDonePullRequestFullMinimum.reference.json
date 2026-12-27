@@ -11,17 +11,17 @@
    "tag": "aside",
    "label": "Commit",
    "x": 540,
-   "y": 144.4,
+   "y": 146,
    "w": 420,
-   "h": 495
+   "h": 494
   },
   {
    "tag": "span",
    "label": "commit hooks line",
    "x": 557,
-   "y": 251.6,
+   "y": 389,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "div",
@@ -35,73 +35,73 @@
    "tag": "div",
    "label": "commit body",
    "x": 541,
-   "y": 194.4,
+   "y": 196,
    "w": 419,
-   "h": 49
+   "h": 182
   },
   {
    "tag": "span",
    "label": "pre-push line",
    "x": 557,
-   "y": 273.6,
+   "y": 413,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "span",
    "label": "commit attributes line",
    "x": 557,
-   "y": 295.6,
+   "y": 437,
    "w": 387,
-   "h": 35
+   "h": 37
   },
   {
    "tag": "span",
    "label": "commit commands line",
    "x": 557,
-   "y": 334.6,
+   "y": 479,
    "w": 387,
-   "h": 35
+   "h": 55
   },
   {
    "tag": "span",
    "label": "commit actions line",
    "x": 557,
-   "y": 373.6,
+   "y": 539,
    "w": 387,
-   "h": 35
+   "h": 37
   },
   {
    "tag": "div",
    "label": "pull request link line",
    "x": 557,
-   "y": 412.6,
-   "w": 387,
-   "h": 17
-  },
-  {
-   "tag": "div",
-   "label": "checks line",
-   "x": 557,
-   "y": 434,
-   "w": 387,
-   "h": 122
-  },
-  {
-   "tag": "span",
-   "label": "merge watch line",
-   "x": 557,
-   "y": 560,
+   "y": 683.05,
    "w": 387,
    "h": 18
   },
   {
    "tag": "div",
+   "label": "checks line",
+   "x": 557,
+   "y": 715.175,
+   "w": 387,
+   "h": 168
+  },
+  {
+   "tag": "span",
+   "label": "merge watch line",
+   "x": 557,
+   "y": 897.575,
+   "w": 387,
+   "h": 37
+  },
+  {
+   "tag": "div",
    "label": "commit status",
    "x": 541,
-   "y": 243.6,
+   "y": 378,
    "w": 419,
-   "h": 342
+   "h": 208
   },
   {
    "tag": "button",

@@ -70,9 +70,10 @@
 #     card arrives and must be wholly in view at the bottom;
 #     WsDonePullRequest, WsDonePullRequestOpen and WsDonePullRequestToken, each with its Minimum, and WsDonePullRequestFullMinimum,
 #     on the changes-ws-done-pull-request(-open, -token, -full) fixtures, tests/fidelity/<Frame>.feature0036.json against
-#     tests/fidelity/<Frame>.reference.json, guards from feature 0036: the pull request's editor and switches in order, the link,
-#     checks and merge watch lines and the GitHub Actions warning wholly over the footer, and the token dialog, DQ-249 to DQ-258
-#     provisional;
+#     tests/fidelity/<Frame>.reference.json, guards from feature 0036: the pull request's editor and switches in order, the list of
+#     what was done, the GitHub Actions warning wholly over the footer, and the token dialog, DQ-249 to DQ-258 answered in feature 0047;
+#     WsDoneRule and WsDoneHooks, each with its Minimum, on the changes-ws-done-rule and -hooks fixtures, tests/fidelity/<Frame>.feature0047.json
+#     against tests/fidelity/<Frame>.reference.json, guards from feature 0047, round B: the review rule in rows, and Commit without hooks;
 #     WsAll on the WsAll fixture and SettingsGeneral on the SettingsGeneral fixture, tests/fidelity/<Frame>.feature0037.json
 #     against their own references (feature 0037; the rows of General that are not built are not drawn); WsAllMinimum on the
 #     WsAll fixture, AllThreadsEmpty on the all-threads-empty fixture (the Done filter with nothing in it) and ThreadQueued on
@@ -294,8 +295,8 @@ judge_of() {
     FileViewMinimum) echo " (REGRESSION GUARD written from DQ-193's width and 80% cap; not a designer frame)" ;;
     WsDoneMinimum) echo " (REGRESSION GUARD written from DQ-71, DQ-81 and DQ-91 for WsDone's panel; not a designer frame)" ;;
     WsDoneWarnings|WsDoneWarningsMinimum) echo " (REGRESSION GUARD: the Commit panel's warnings over the footer, review of stream B; not a designer frame)" ;;
-    WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo " (REGRESSION GUARD: the warnings and the pre-push line over Commit and push, and at a publish stop, DQ-247 and DQ-248 provisional; not a designer frame)" ;;
-    WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo " (REGRESSION GUARD: the pull request's editor, token dialog, link, checks and merge watch lines, feature 0036, DQ-249 to DQ-258 provisional; not a designer frame)" ;;
+    WsDoneWarningsPush|WsDoneWarningsPushMinimum|WsDoneWarningsStop|WsDoneWarningsStopMinimum|WsDoneWarningsStopFull|WsDoneWarningsStopFullMinimum) echo " (REGRESSION GUARD: the warnings and the pre-push line over Commit and push, and at a publish stop, DQ-247 and DQ-248 answered in feature 0047; not a designer frame)" ;;
+    WsDonePullRequest|WsDonePullRequestMinimum|WsDonePullRequestOpen|WsDonePullRequestOpenMinimum|WsDonePullRequestToken|WsDonePullRequestTokenMinimum|WsDonePullRequestFullMinimum) echo " (REGRESSION GUARD: the pull request's editor, token dialog, link, checks and merge watch lines, feature 0036, DQ-249 to DQ-258 answered in feature 0047; not a designer frame)" ;;
     CommitRowLong|CommitRowLongMinimum) echo " (REGRESSION GUARD: a commit row with its longest content, DQ-217 provisional; not a designer frame)" ;;
     WsDoneHooks|WsDoneHooksMinimum) echo " (REGRESSION GUARD: hooks that changed refuse a commit, with Commit without hooks, ADR 0075 amendment 8, after CommitMessages.dc.html, a sheet; not a designer frame)" ;;
     WsDoneRule|WsDoneRuleMinimum) echo " (REGRESSION GUARD: the review rule in rows and a suggested reviewer in the Commit panel, after CommitMessages.dc.html, a sheet; not a designer frame)" ;;

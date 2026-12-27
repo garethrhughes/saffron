@@ -3,3 +3,5 @@
 # scripts/fidelity/check-geometry.sh reports these by name as known design defects and does not fail on
 # them. It fails on every other miss, and on a line here whose box has started to pass (delete the line).
 # A line is added only with the designer's question recorded; it is never a way to widen the tolerance.
+WorkflowStrip	div:Workflow	DQ-221: the strip is 46 high everywhere, as in Main; StagesDetails still draws 43.5
+StagesStrip	div:Workflow	DQ-221: the strip is 46 high everywhere, as in Main; StagesDetails still draws 43.5

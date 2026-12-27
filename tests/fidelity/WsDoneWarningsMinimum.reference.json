@@ -11,63 +11,63 @@
    "tag": "aside",
    "label": "Commit",
    "x": 540,
-   "y": 144.4,
+   "y": 146,
    "w": 420,
-   "h": 495
+   "h": 494
   },
   {
    "tag": "span",
    "label": "commit rule line",
    "x": 557,
-   "y": 423,
+   "y": 557,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "span",
    "label": "commit hooks line",
    "x": 557,
-   "y": 445,
+   "y": 415,
    "w": 387,
-   "h": 18
+   "h": 19
   },
   {
    "tag": "span",
    "label": "commit attributes line",
    "x": 557,
-   "y": 467,
+   "y": 439,
    "w": 387,
-   "h": 35
+   "h": 37
   },
   {
    "tag": "span",
    "label": "commit commands line",
    "x": 557,
-   "y": 506,
+   "y": 481,
    "w": 387,
-   "h": 35
+   "h": 55
   },
   {
    "tag": "div",
    "label": "commit body",
    "x": 541,
-   "y": 194.4,
+   "y": 196,
    "w": 419,
-   "h": 220
+   "h": 208
   },
   {
    "tag": "div",
    "label": "commit footer",
    "x": 541,
-   "y": 550,
+   "y": 587,
    "w": 419,
-   "h": 90
+   "h": 53
   },
   {
    "tag": "button",
    "label": "Commit primary",
    "x": 811,
-   "y": 578.5,
+   "y": 597,
    "w": 133,
    "h": 33
   }
