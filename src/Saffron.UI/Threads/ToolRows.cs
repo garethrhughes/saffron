@@ -482,7 +482,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
         if (_readOutput is null)
         {
-            ShowWhole([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]);
+            ShowWhole(SaidWhoAllowed([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]));
             return;
         }
 
@@ -517,10 +517,13 @@ public sealed partial class ToolCallRow : TranscriptRow
             return;
         }
 
-        ShowWhole(output.Lines);
+        ShowWhole(SaidWhoAllowed(output.Lines));
     }
 
     /// <summary>The kept output, or a note: the rows set whole, read from their top.</summary>
+    /// <summary>Lines without boxes over which it would stand: who let a connection's call through is known even where nothing of it was kept.</summary>
+    private OutputLine[] SaidWhoAllowed(OutputLine[] lines) => AllowedBy.Length == 0 ? lines : [new OutputLine(AllowedBy, IsNote: true), .. lines];
+
     private void ShowWhole(OutputLine[] lines)
     {
         _showsLive = false;

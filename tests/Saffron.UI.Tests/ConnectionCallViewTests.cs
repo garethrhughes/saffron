@@ -537,6 +537,26 @@ public sealed class ConnectionCallViewTests : IDisposable
         }
     }
 
+    /// <summary>Infosec L-1 again, where nothing of the call was kept: who allowed it is known all the same, as Saffron's own note.</summary>
+    [Theory]
+    [InlineData(ToolKind.Connection, ToolCallDecision.AllowedOnce, "You allowed this call once.|No output kept.")]
+    [InlineData(ToolKind.Connection, ToolCallDecision.None, "No output kept.")]
+    [InlineData(ToolKind.Command, ToolCallDecision.AllowedOnce, "No output kept.")]
+    public void An_opened_row_with_nothing_kept_says_who_allowed_the_call_too(ToolKind kind, ToolCallDecision decision, string shown)
+    {
+        ToolCallItem item = new(1, "mail__send", kind, "mail \u00b7 send", ToolCallStatus.Interrupted, null, decision);
+        foreach (ToolOutputReader? read in new ToolOutputReader?[] { null, (_, show) => show(ToolCallRow.Kept(null)) })
+        {
+            ToolCallRow row = new(item, GroupPosition.Only, read);
+
+            row.ToggleCommand.Execute(null);
+
+            OutputLine[] lines = [.. row.OutputRows.Rows];
+            string.Join('|', lines.Select(line => line.Text)).ShouldBe(shown);
+            lines.ShouldAllBe(line => line.IsNote);
+        }
+    }
+
     [Theory]
     [InlineData("", false, "No output.", "No output.")]
     [InlineData("one", true, "one\nCut here. There was more.", "Cut here. There was more.")]
