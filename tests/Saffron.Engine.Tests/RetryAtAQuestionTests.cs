@@ -308,7 +308,7 @@ public sealed class RetryAtAQuestionTests : WorkflowQuestionWorld
 
         await using ThreadView again = Fixture.Observe(thread);
         await again.WaitForAsync(seen => seen.Rounds is not null);
-        (again.Rounds!.Reason, again.Rounds.Agent, again.Rounds.Blocked).ShouldBe((LoopEndReason.Blocked, "developer", "Which colours?"));
+        (again.Rounds!.Reason, again.Rounds.Agent, again.Rounds.Blocked?.Text).ShouldBe((LoopEndReason.Blocked, "developer", "Which colours?"));
         Sent().Length.ShouldBe(1);
     }
 

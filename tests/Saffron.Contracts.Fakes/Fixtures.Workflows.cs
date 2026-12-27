@@ -145,7 +145,7 @@ public static partial class Fixtures
     private static RoundsCard BlockedCard { get; } = new(10, 1, "developer")
     {
         Reason = LoopEndReason.Blocked,
-        Blocked = "The three failing tests are in the payments module, which this task does not touch.\nThey failed before the change too: see the baseline.",
+        Blocked = new MarkedText("The three failing tests are in the payments module, which this task does not touch.\nThey failed before the change too: see the baseline.", []),
     };
 
     /// <summary>ThreadCards' gate: the architect handed off to the gate "design review", which shows its plan and file.</summary>

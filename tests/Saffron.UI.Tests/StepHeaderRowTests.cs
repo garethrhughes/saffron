@@ -64,7 +64,7 @@ public sealed class StepHeaderRowTests : IDisposable
     [Fact]
     public void A_header_whose_loop_stopped_says_why_after_its_outcome()
     {
-        // Feature 0028, AC-6: placeholder words, DQ-236.
+        // Feature 0028, AC-6; DQ-236, as built.
         StepHeaderRow row = new(Plan with { Outcome = StepOutcome.Done });
 
         row.Update(Plan with { Outcome = StepOutcome.Done, LoopEnd = LoopEndReason.Unchanged }).ShouldBeTrue();

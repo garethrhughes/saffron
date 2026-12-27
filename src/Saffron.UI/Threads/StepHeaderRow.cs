@@ -159,7 +159,7 @@ public static class WorkflowSentences
 
     /// <summary>
     /// Feature 0028, AC-6: the outcome and, when the step's loop stopped without its condition met, why: "Done · loop
-    /// stopped: no change". PLACEHOLDER words (DQ-236).
+    /// stopped: no change". The words are DQ-236's, as built.
     /// </summary>
     public static string Outcome(StepOutcome outcome, LoopEndReason? loopEnd)
     {

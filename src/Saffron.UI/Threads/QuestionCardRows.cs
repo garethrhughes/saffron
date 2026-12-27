@@ -187,11 +187,6 @@ public sealed partial class RoundsCardRow : QuestionCardRow
         : base(answer, presses, time)
     {
         Card = card;
-
-        // Feature 0028, AC-6: a blocked agent's own words are a field, drawn as data, never as Saffron's sentence.
-        Fields = card.Blocked is string blocked
-            ? [new ReturnedFieldRow(new ReturnedField(BlockedFieldName, ReturnedValueKind.Text, blocked.Split('\n')))]
-            : [];
         SetButtons(
         [
             // DQ-235, DQ-236: filled only when the rounds ran out. After a round that changed nothing, or a blocked agent, another is not what Saffron suggests.
@@ -222,9 +217,6 @@ public sealed partial class RoundsCardRow : QuestionCardRow
     /// <summary>The label of the button for another round, whose note the composer takes (issue #36).</summary>
     public string NextRoundLabel => Card.OutsideLoop ? RunSentences.TryAgain : RunSentences.OneMoreRound;
 
-    /// <summary>The name the blocked agent's words are drawn under: the field it returned them in.</summary>
-    public const string BlockedFieldName = "blocked";
-
     public override long RequestSeq => Card.RequestSeq;
 
     public override string Title => Card.Reason switch
@@ -243,7 +235,8 @@ public sealed partial class RoundsCardRow : QuestionCardRow
         _ => RunSentences.RoundsBody,
     };
 
-    public override IReadOnlyList<ReturnedFieldRow> Fields { get; }
+    /// <summary>A blocked agent's own words (feature 0028, AC-6): drawn as data, never in a sentence of Saffron's.</summary>
+    public MarkedText? Said => Card.Blocked;
 
     /// <summary>The answer a button's word stands for.</summary>
     public static RoundsAnswer AnswerOf(string word) => Enum.Parse<RoundsAnswer>(word);

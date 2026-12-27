@@ -47,14 +47,18 @@ public sealed class ReturnsValidatorTests
     }
 
     [Fact]
-    public void Blocked_is_cleaned_of_hidden_characters_and_cut_to_its_limit()
+    public void Blocked_is_kept_with_its_hidden_characters_as_codes_and_cut_to_its_limit()
     {
         string text = "Out\u202Eside " + new string('x', BlockedField.MostCharacters);
         JsonElement kept = ReturnsValidator.Check(ReturnsDeclaration.Default, $$"""{"summary":"Stuck.","blocked":"{{text}}"}""").Output!.Value;
 
         string blocked = kept.GetProperty("blocked").GetString()!;
-        blocked.ShouldStartWith("Out" + Saffron.Core.Text.HiddenCharacters.Replacement + "side ");
+        blocked.ShouldStartWith("Out\\u{202E}side xxx");
+        blocked.ShouldEndWith("x\u2026");
         blocked.Length.ShouldBe(BlockedField.MostCharacters);
+
+        // What is kept is read again for the card: a code is not coded twice.
+        BlockedField.Of(kept).ShouldBe(blocked);
     }
 
     [Theory]

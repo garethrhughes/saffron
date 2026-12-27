@@ -1235,6 +1235,10 @@ public static class Metrics
     /// </summary>
     public static class QuestionCard
     {
+        /// <summary>What a blocked agent said (LoopsAndStages, DQ-236): its label 5 over the box, which is a command's: radius 8, padding 9 by 12.</summary>
+        public const double SaidGap = 5;
+        public static readonly Thickness SaidPadding = new(12, 9);
+
         /// <summary>
         /// The sign-off card's Approve and Stop: padding 6 by 12 inside a 1px border with no colour, drawn as padding 7 by 13
         /// and no border, so the button is the same size.
