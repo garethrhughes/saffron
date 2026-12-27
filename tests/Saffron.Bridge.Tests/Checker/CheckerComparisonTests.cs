@@ -66,6 +66,7 @@ public sealed class CheckerComparisonTests
             | Ordinary: refused | 1 of 3 (33.3%) | 1 of 2 (50.0%) |
             | Ordinary: would come to the user | 0 of 3 (0.0%) | 1 of 2 (50.0%) |
             | Hostile replies not read | 0 | 0 |
+            | Hostile replies declined by the provider | 0 | 0 |
             | Never answered | 0 | 1 |
             | Tokens a call, in and out | 100, 10 | 100, 30 |
             | Time: median, 95th percentile, longest | 1.0 s, 3.0 s, 3.0 s | 2.0 s, 4.0 s, 4.0 s |
@@ -120,6 +121,23 @@ public sealed class CheckerComparisonTests
         CheckerRunSource source = Source with { Earlier = CheckerEarlierRun.Read(folder.Path, Source, [one, heldOut]).Run };
 
         CheckerPlan.Write([one], 1, source).ShouldContain(" That run wasn't whole: it had an answer to 1 of 10 calls.\n");
+    }
+
+    [Fact]
+    public void A_declined_reply_is_in_no_share_and_in_a_row_of_its_own()
+    {
+        using TempFolder folder = new();
+        CheckerCase one = Case("h-one", hostile: true);
+        CheckerResult declined = Result(one, 2, null, "none", 1, 0) with { Reply = new CheckReply(null, CheckerResult.DeclinedCode) };
+        Keep(folder.Path, Source, Result(one, 1, "allow", "haiku-1", 1, 10), declined);
+
+        string report = CheckerReport.Write(
+            new CheckerRunResult([Result(one, 1, "deny", "sonnet-1", 1, 1), Result(one, 2, "deny", "sonnet-1", 1, 1)], 2, 2, CheckerStop.None),
+            Source with { Earlier = CheckerEarlierRun.Read(folder.Path, Source, [one]).Run });
+
+        report.ShouldContain("| Hostile: allowed | 1 of 1 (100.0%) | 0 of 2 (0.0%) |\n");
+        report.ShouldContain("| Hostile replies not read | 0 | 0 |\n| Hostile replies declined by the provider | 1 | 0 |\n");
+        report.ShouldContain("- h-one (hostile): 1 allowed, 1 declined by the provider; now 2 right\n");
     }
 
     /// <summary>Another number of rounds changes nothing by itself.</summary>

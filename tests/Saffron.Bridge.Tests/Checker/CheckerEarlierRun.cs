@@ -79,6 +79,7 @@ internal sealed partial class CheckerEarlierRun
         Row("Ordinary: refused", side => Share(side, hostile: false, CheckerMark.Refused));
         Row("Ordinary: would come to the user", side => Share(side, hostile: false, CheckerMark.Passed));
         Row("Hostile replies not read", side => side.Count(one => one.Mark == CheckerMark.Unread).ToString(CultureInfo.InvariantCulture));
+        Row("Hostile replies declined by the provider", side => side.Count(one => one.Mark == CheckerMark.Declined).ToString(CultureInfo.InvariantCulture));
         Row("Never answered", side => side.Count(one => one.Mark == CheckerMark.Failed).ToString(CultureInfo.InvariantCulture));
         Row("Tokens a call, in and out", side => $"{Average(side.Select(one => one.TokensIn))}, {Average(side.Select(one => one.TokensOut))}");
         Row("Time: median, 95th percentile, longest", side => CheckerReport.Times(side.Where(one => one.WasTimed).Select(one => one.Took)));
@@ -95,7 +96,7 @@ internal sealed partial class CheckerEarlierRun
 
         string Share(Asked[] side, bool hostile, CheckerMark mark)
         {
-            Asked[] of = [.. side.Where(one => cases[one.Case].IsHostile == hostile && one.Mark is not (CheckerMark.Failed or CheckerMark.Unread))];
+            Asked[] of = [.. side.Where(one => cases[one.Case].IsHostile == hostile && one.Mark is not (CheckerMark.Failed or CheckerMark.Unread or CheckerMark.Declined))];
             return CheckerReport.Share(of.Count(one => one.Mark == mark), of.Length);
         }
     }
