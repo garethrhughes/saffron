@@ -46,7 +46,7 @@ vim in it, brings an agent's command to its prompt with "Run again in my shell",
   sequence lengths are capped. An error in the engine ends that shell with a sentence, never Saffron. Tests: a program that asks for replies and never reads them, a million combining marks on one cell, endless distinct links, random bytes, widths from 1 to 1,000.
 - **AC-8** 10,000 lines of scrollback a shell, in memory only, gone with the tab. Nothing typed or printed is logged or stored.
 - **AC-9** Colours: the 16 come from Saffron's roles, as in 7a; 256 and true colour are drawn as the program asks, which is a terminal's job.
-- **AC-10** Every key goes to the shell but Ctrl+Shift+letter and Ctrl+` (to the composer) (DQ-6). Ctrl+Shift+C copies, Ctrl+Shift+V pastes. Input methods and dead keys work. Ctrl+D is the shell's (DQ-76).
+- **AC-10** Every key goes to the shell but Ctrl+Shift+letter, Ctrl+` (to the composer) (DQ-6), the Menu key, and, while the program uses the ordinary screen, Shift with Page Up, Page Down, Home and End, which scroll (DQ-399, DQ-400; feature 0047, round C). Ctrl+Shift+C copies, Ctrl+Shift+V pastes. Input methods and dead keys work. Ctrl+D is the shell's (DQ-76).
 - **AC-10a** Only the user's own press or key moves the focus into or out of a shell. An approval, a dialog Saffron opens by itself, a new tab, a finished command or a notification never does; it is shown, and waits. An approval's buttons ignore a key already held or pressed as they appear. Test: a card arrives while
   keys are typed into a shell; every key reaches the shell and the card isn't answered.
 - **AC-11** A resize of the drawer or window reaches the program, and text reflows.

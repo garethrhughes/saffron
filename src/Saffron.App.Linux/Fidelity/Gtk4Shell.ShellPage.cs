@@ -103,7 +103,11 @@ public sealed partial class Gtk4Shell
         public override void SendKey(ShellId shell, ShellKey key)
         {
             Write(shell, key.Name == ShellKeyName.Character ? $"key {key.Text}" : $"key {key.Name}");
-            if (key.Name == ShellKeyName.Character)
+            if (key.Scrolls)
+            {
+                base.SendKey(shell, key);
+            }
+            else if (key.Name == ShellKeyName.Character)
             {
                 _typed += key.Text;
             }
@@ -150,6 +154,9 @@ public sealed partial class Gtk4Shell
                     break;
                 case "/blind":
                     Shells.LookTakes = new TaskCompletionSource().Task;
+                    break;
+                case "/long":
+                    Shells.Show(shell, frame => frame with { EndLine = frame.TopLine + 200, TopLine = frame.TopLine + 200 - frame.Size.Rows });
                     break;
                 case "/exit":
                     Shells.End(shell);

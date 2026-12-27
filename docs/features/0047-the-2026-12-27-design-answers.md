@@ -87,6 +87,43 @@
 - **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
 - **C-5.** No key, selection, clipboard text or shell output is logged.
 
+**As built** (2026-12-27). Done, each with its tests:
+
+- [x] C-1, the files and `term-danger` (now a role of `tokens.css`, the same values)
+- [x] 1 and 2, the bar 36 high with its line and the × in its own box; Split's look when on, and dimmed with "Open a shell to split" (DQ-402, 403)
+- [x] 3, "Waiting for you" as a pill left of Split (DQ-393)
+- [x] 4, scrolling back by key, the thumb and Jump to the end in a shell (DQ-399)
+- [x] 5, the shell's menu by right click, the Menu key and Ctrl+Shift+M (DQ-400)
+- [x] 6, the bright colours (DQ-401)
+- [x] 7, "open in terminal" before the outcome (DQ-394), and 10, "… 2 more lines"
+- [x] 8, several reasons as points, and codes in `warn` (DQ-405, 406)
+- [x] 9, the line on the rounds card (DQ-411)
+- [x] the notice under its own shell's heading, and the lost shell's row without × (DQ-404, 410)
+- [ ] "In the terminal" in Settings › Keyboard: that page isn't built, so its three rows wait for it
+
+What the "as built" answers' frames had and the build lacked was added too: a spinner before "Ending what runs in your shells…" (DQ-408), "Selected in Shell 1" on a chip, and the reminder in the dialog of its lines (DQ-407).
+
+- **The keys that no longer reach a shell** are Shift with Page Up, Page Down, Home and End while its program uses the ordinary screen, Ctrl+Shift+M, and the Menu key. A full-screen program still gets the first four. The engine, which knows
+  the screen, decides at the moment the key is handled, not the view (infosec, IS-1).
+- **A code's place comes from what puts it there**: `ShellText` in Core, `SeenText` in the UI. The places go along with each insertion, line end and row cut. A place that holds no code colours nothing, and never costs a character (IS-8).
+- **In Run again only the command scrolls.** The reasons, "It runs only when you press Return there." and the buttons are in view at 960 by 640 with every reason and the longest text (IS-7).
+- **The rounds card's line** shows while a shell runs that the card's button opened or showed. It goes for good when the last one ends, and isn't on the next card (IS-11).
+- **"Selected in Shell 1" isn't sent or kept.** The agent is told what it was told before.
+- The words that carry a security fact are the build's, all of them (AC-5).
+
+**Open questions for the designer** (built as said here):
+
+- A control in the drawer's bar is 24 high in `TerminalDrawer` and 25.5 in `WsTerminal`; 24 is built.
+- "The oldest lines were let go: …" is long. It stands in the heading before the folder, and goes first where there is no room. Is a notice better?
+- The heading of an ended shell is its folder, then "Ended with code 1 at 14:02.". In a narrow place "you type here" goes first, then the state, never the folder. A screen reader always has all of it.
+- With Split on, one shell and no command, the other place offers to open a shell.
+- The foot has "shell: fish" in the sheet. No program's name is shown (feature 0045, AC-13a), so it isn't built.
+- The delta says that the lowest bright colour has 5.0 to 1; it is 5.8.
+- At 140 high only a shell's text gets less room above it. A command's tab is as it was.
+- "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
+- The menu names its keys "Ctrl+Shift+C", as the rest of the build does; the sheet has "Ctrl Shift C".
+- The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
+
 ## Round D: commands, the sandbox and the network
 
 - **D-1.** The twelve changes of the delta. `SettingsProjectCommands` and `SettingsSandbox` are new screens, compared by `check-geometry.sh`.
