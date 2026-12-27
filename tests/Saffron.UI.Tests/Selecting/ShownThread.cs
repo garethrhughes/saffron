@@ -151,6 +151,12 @@ internal sealed class ShownThread : IDisposable
         return selects;
     }
 
+    /// <summary>The list shows another thread, or none.</summary>
+    public void Leave() => Do(() => _selector.Follow(null));
+
+    /// <summary>Gives the list this height, as when the terminal takes the room.</summary>
+    public void Resize(double height) => Do(() => ((IView)List).Arrange(new Rect(0, 0, Width, height)));
+
     public Task ReleaseAsync()
     {
         int said = Said.Count;

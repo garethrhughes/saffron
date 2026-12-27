@@ -447,4 +447,204 @@ public sealed class ThreadSelectorTests : IDisposable
 
         (left, focused.Count).ShouldBe((1, 0));
     }
+
+    /// <summary>AC-2: 8 px is the way of a hand that presses, whichever way it goes.</summary>
+    [Theory]
+    [InlineData(0, 8, false)]
+    [InlineData(0, 9, true)]
+    [InlineData(0, -9, true)]
+    [InlineData(-9, 0, true)]
+    public void A_press_that_goes_further_than_eight_pixels_selects(double x, double y, bool selects)
+    {
+        using ShownThread thread = new(High, Message(1, "one line\nand another\nand a third"));
+        Point at = thread.PointOf(0, 13);
+        thread.Press(at);
+
+        thread.Move(new Point(at.X + x, at.Y + y)).ShouldBe(selects);
+        thread.List.IsSelecting.ShouldBe(selects);
+    }
+
+    /// <summary>AC-6: with the keys as with the pointer, what is on the screen while a selection moves isn't read.</summary>
+    [Fact]
+    public void Nothing_of_a_card_is_seen_while_Shift_moves_a_selection()
+    {
+        using ShownThread thread = new(High, Message(1, "before"));
+        thread.Apply(new ApprovalChanged(Card(5)));
+        thread.Settle();
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+        thread.Do(() => thread.Selection.Select(At(thread.Row(0), 0), At(thread.Row(0), 3)));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+        thread.List.IsSelecting.ShouldBeTrue();
+        thread.Settle();
+        thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
+        thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
+
+        thread.Do(thread.Harness.Keyboard.ReleaseShift);
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Settle();
+        thread.Harness.Time.Advance(CardPointerGuard.Length);
+        thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
+    }
+
+    /// <summary>A row that waits for the user isn't brought from under the pointer that holds a selection, and is once they let go.</summary>
+    [Fact]
+    public async Task The_end_that_is_revealed_waits_until_the_selection_is_let_go_of()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 60).Select(seq => Message(seq, "message " + seq))]);
+        thread.Do(() => thread.ScrollTo(300));
+        thread.Settle();
+        double at = thread.List.ScrollY;
+        int row = Enumerable.Range(0, 60).First(index => thread.List.ShownTopOf(index) > 40);
+        thread.Press(thread.PointOf(row, 0));
+        thread.Move(thread.PointOf(row, 5));
+
+        thread.Do(thread.Thread.Rows.RevealEnd);
+        thread.Settle();
+        thread.List.ScrollY.ShouldBe(at);
+
+        await thread.ReleaseAsync();
+        thread.Settle();
+        thread.List.ScrollY.ShouldBe(thread.List.Extent - thread.List.Height);
+    }
+
+    /// <summary>Who scrolled away from the end with a selection is left where they are, though the thread was followed as they began.</summary>
+    [Fact]
+    public async Task A_selection_that_scrolled_away_from_the_end_stays_there_when_let_go_of()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 60).Select(seq => Message(seq, "message " + seq))]);
+        double end = thread.List.ScrollY;
+        thread.Press(thread.PointOf(58, 3));
+        thread.Move(new Point(0, -40));
+        Enumerable.Range(0, 20).ToList().ForEach(_ => thread.Frame());
+        thread.Move(new Point(0, 200));
+        thread.Settle();
+        double at = thread.List.ScrollY;
+        at.ShouldBeLessThan(end - 20);
+
+        await thread.ReleaseAsync();
+        thread.Settle();
+
+        thread.List.ScrollY.ShouldBe(at);
+    }
+
+    /// <summary>AC-6: a text that a press gave the keyboard keeps its view, or GTK would give the keyboard to what comes next: a card's button.</summary>
+    [Fact]
+    public void The_row_whose_text_has_the_keyboard_is_kept_as_the_view_moves_away()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 100).Select(seq => Message(seq, "message " + seq))]);
+        TranscriptRow row = thread.Row(99);
+        try
+        {
+            KeyboardFocus.IsInPlatform = view => ReferenceEquals(view.BindingContext, row);
+            thread.Do(() => thread.ScrollTo(200));
+            thread.Settle();
+
+            View[] shown = [.. ((Layout)thread.List.Content!).Children.OfType<View>().Where(view => view is { IsVisible: true, BindingContext: TranscriptRow })];
+            shown.ShouldContain(view => ReferenceEquals(view.BindingContext, row));
+            shown.Length.ShouldBeLessThan(60);
+        }
+        finally
+        {
+            KeyboardFocus.IsInPlatform = null;
+        }
+    }
+
+    /// <summary>AC-1: another thread in the list lets go of this one's, also while the button is down.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_thread_in_the_list_lets_go_of_it(bool isHeld)
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 0));
+        thread.Move(thread.PointOf(0, 4));
+        if (!isHeld)
+        {
+            await thread.ReleaseAsync();
+        }
+
+        thread.Leave();
+
+        (thread.Selection.Exists, thread.List.IsSelecting, thread.Row(0).Selected).ShouldBe((false, false, null));
+    }
+
+    /// <summary>A list or a table's row elsewhere that has the keyboard copies its own.</summary>
+    [Fact]
+    public async Task Keys_belong_to_a_stop_elsewhere_that_has_the_keyboard()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+        ContentView stop = new();
+        KeyboardStop.SetKeys(stop, _ => false);
+        thread.Do(() => KeyboardStop.SetFocused(stop, true));
+
+        thread.Key(KeyModifiers.Primary, "C").ShouldBeFalse();
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeFalse();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeFalse();
+        thread.Harness.Copied.ShouldBeEmpty();
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
+
+        thread.Do(() => KeyboardStop.SetFocused(stop, false));
+        (await thread.CopyAsync()).ShouldBe("some");
+    }
+
+    [Fact]
+    public async Task Under_an_open_menu_or_list_the_keys_are_its_own()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+
+        thread.Do(() => thread.Thread.ToggleMoreMenuCommand.Execute(null));
+        thread.Thread.IsMoreMenuOpen.ShouldBeTrue();
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeFalse();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeFalse();
+        thread.Do(() => thread.Thread.ToggleMoreMenuCommand.Execute(null));
+
+        thread.Apply(new ComposerChanged(new ComposerState(SendBlock.None, []) { Allowances = [ThreadAllowance.Reading] }));
+        thread.Do(() => thread.Thread.Composer.ToggleAllowanceListCommand.Execute(null));
+        thread.Thread.Composer.IsAllowanceListOpen.ShouldBeTrue();
+        thread.Key(KeyModifiers.Primary, "A").ShouldBeFalse();
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeFalse();
+        Drawn(thread.Row(0)).ShouldBe(new TextPart(0, 4));
+        thread.Do(() => thread.Thread.Composer.ToggleAllowanceListCommand.Execute(null));
+
+        thread.Key(KeyModifiers.Shift, KeyboardStop.Right).ShouldBeTrue();
+    }
+
+    /// <summary>With the terminal over all of the thread, Escape and Ctrl+C are the terminal's, and the selection is there when the thread is.</summary>
+    [Fact]
+    public async Task Escape_and_copy_are_the_threads_only_while_it_is_shown()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+        thread.Resize(0);
+
+        thread.Key(KeyModifiers.None, KeyNames.Escape).ShouldBeFalse();
+        thread.Key(KeyModifiers.Primary, "C").ShouldBeFalse();
+        thread.Selection.Exists.ShouldBeTrue();
+
+        thread.Resize(High);
+        thread.Key(KeyModifiers.None, KeyNames.Escape).ShouldBeTrue();
+        thread.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>Escape in the middle of a drag ends it, also one that has come back to where it began.</summary>
+    [Fact]
+    public void Escape_ends_a_drag_that_has_selected_nothing_yet()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        thread.Press(thread.PointOf(0, 2));
+        thread.Move(thread.PointOf(0, 6));
+        thread.Move(thread.PointOf(0, 2));
+        thread.Selection.Exists.ShouldBeFalse();
+
+        thread.Key(KeyModifiers.None, KeyNames.Escape).ShouldBeTrue();
+
+        thread.List.IsSelecting.ShouldBeFalse();
+        thread.Move(thread.PointOf(0, 7)).ShouldBeFalse();
+        thread.Selection.Exists.ShouldBeFalse();
+    }
 }
