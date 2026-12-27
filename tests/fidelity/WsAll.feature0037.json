@@ -1,6 +1,6 @@
 {
   "frame": "WsAll.dc.html",
-  "note": "Feature 0037, AC-12, on the WsAll fixture. The frame's group boxes (section) are not compared: the groups are lines of one virtual list, so no element is a group; each group's heading, marks and buttons are. The side panel's two marks: y and size only. This frame, as WsApproval and WsRounds, draws them 2 px left of where WsNew and ThreadSingle do, and the panel is built to those. The filter, its buttons and the title beside them are as wide as the words in the header (textSized, DQ-111).",
+  "note": "Feature 0037, AC-12, on the WsAll fixture. The frame's group boxes (section) are not compared: the groups are lines of one virtual list, so no element is a group; each group's heading, marks and buttons are. The side panel's two marks: y and size only. This frame, as WsApproval and WsRounds, draws them 2 px left of where WsNew and ThreadSingle do, and the panel is built to those. The filter, its buttons and the title beside them are as wide as the words in the header (textSized, DQ-111), and so is the link in the footer, after two other texts (DQ-267).",
   "elements": [
     {
       "id": "header:top-bar",
@@ -162,6 +162,10 @@
     },
     {
       "id": "h2:Done"
+    },
+    {
+      "id": "button:Settings, General",
+      "textSized": true
     }
   ]
 }

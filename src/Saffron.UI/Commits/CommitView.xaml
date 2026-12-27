@@ -92,7 +92,23 @@
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.CommitMessage}"
                                         SemanticProperties.Description="{x:Static m:CommitSentences.MessageLabel}" />
                             </Border>
-                            <Label Text="{Binding DraftLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <Label Text="{Binding DraftLine}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding ShowsDraftOffer}" Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                            <!-- ManyThreads.dc.html, DQ-268: a draft that is held until the user acts. -->
+                            <HorizontalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.DraftOfferGap}" IsVisible="{Binding ShowsDraftOffer}"
+                                                   d:DesignId.Id="div:draft offer">
+                                <Label Text="{x:Static m:CommitSentences.DraftWaits}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                <c:ContentButton Variant="Link" d:DesignId.Id="button:Draft a message" Command="{Binding DraftMessageCommand}" VerticalOptions="Center"
+                                                 SemanticProperties.Description="{x:Static m:CommitSentences.DraftNow}">
+                                    <Label Text="{x:Static m:CommitSentences.DraftNow}" Style="{StaticResource Text.CaptionMedium}"
+                                           TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+                                </c:ContentButton>
+                            </HorizontalStackLayout>
                         </VerticalStackLayout>
 
                         <!-- DQ-211: who the commit waits for, over the switches while it does. -->

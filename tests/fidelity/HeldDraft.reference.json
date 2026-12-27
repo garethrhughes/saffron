@@ -1,0 +1,91 @@
+{
+ "frame": "HeldDraft (no frame)",
+ "title": "Feature 0047. Regression guard measured from the app; ManyThreads.dc.html, which draws this line, is an answer sheet. The Commit panel of a thread opened from a notification, while its draft waits for the user (DQ-268): \"Not drafted yet.\" and the link Draft a message under the empty box, in the place of the line that says who drafted it.",
+ "viewport": {
+  "w": 1440,
+  "h": 900
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 1020,
+   "y": 144,
+   "w": 420,
+   "h": 755
+  },
+  {
+   "tag": "h2",
+   "label": "Commit",
+   "x": 1037,
+   "y": 156.325,
+   "w": 260,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 1307,
+   "y": 156,
+   "w": 117,
+   "h": 19
+  },
+  {
+   "tag": "textarea",
+   "label": "#cm-msg",
+   "x": 1037,
+   "y": 353,
+   "w": 387,
+   "h": 122
+  },
+  {
+   "tag": "div",
+   "label": "draft offer",
+   "x": 1037,
+   "y": 480.4,
+   "w": 387,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "Draft a message",
+   "x": 1132,
+   "y": 480.4,
+   "w": 93,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "push caption",
+   "x": 1037,
+   "y": 531.65,
+   "w": 341,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "switch 1",
+   "x": 1390,
+   "y": 511.8,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 1021,
+   "y": 846.6,
+   "w": 419,
+   "h": 53
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 1291,
+   "y": 856.6,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 {
  "frame": "AllThreadsPausedMinimum (no frame)",
- "title": "Feature 0037. Regression guard measured from the app, not a designer frame. AllThreadsPaused at the minimum window (960x640): Resume keeps its place and the rows' titles and sentences give way (AC-18; DQ-269, provisional).",
+ "title": "Feature 0037. Regression guard measured from the app, not a designer frame. AllThreadsPaused at the minimum window (960x640): Resume keeps its place and the rows' titles and sentences give way (AC-18; DQ-269).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -427,63 +427,63 @@
    "tag": "h2",
    "label": "Queued",
    "x": 316,
-   "y": 418.45,
-   "w": 552,
+   "y": 412.5,
+   "w": 574,
    "h": 14
   },
   {
    "tag": "button",
    "label": "Resume queued threads",
-   "x": 868,
-   "y": 412,
-   "w": 68,
-   "h": 27
-  },
-  {
-   "tag": "row",
-   "label": "Sort the export menu by last use",
-   "x": 316,
-   "y": 447,
-   "w": 632,
-   "h": 47
-  },
-  {
-   "tag": "mark",
-   "label": "Sort the export menu by last use",
-   "x": 330,
-   "y": 469.5,
-   "w": 8,
-   "h": 2
-  },
-  {
-   "tag": "sentence",
-   "label": "Sort the export menu by last use",
-   "x": 672.556,
-   "y": 461.8,
-   "w": 174,
+   "x": 890,
+   "y": 411,
+   "w": 46,
    "h": 17
   },
   {
-   "tag": "action",
-   "label": "Sort the export menu by last use",
-   "x": 859,
-   "y": 457,
-   "w": 77,
-   "h": 27
-  },
-  {
    "tag": "row",
-   "label": "Infosec sweep of the provider layer",
+   "label": "Sort the export menu by last use",
    "x": 316,
-   "y": 495,
+   "y": 434,
    "w": 632,
    "h": 48
   },
   {
    "tag": "mark",
+   "label": "Sort the export menu by last use",
+   "x": 330,
+   "y": 457,
+   "w": 8,
+   "h": 2
+  },
+  {
+   "tag": "sentence",
+   "label": "Sort the export menu by last use",
+   "x": 672.556,
+   "y": 449.3,
+   "w": 174,
+   "h": 17
+  },
+  {
+   "tag": "action",
+   "label": "Sort the export menu by last use",
+   "x": 859,
+   "y": 445,
+   "w": 77,
+   "h": 27
+  },
+  {
+   "tag": "row",
+   "label": "Infosec sweep of the provider layer",
+   "x": 316,
+   "y": 483,
+   "w": 632,
+   "h": 47
+  },
+  {
+   "tag": "mark",
    "label": "Infosec sweep of the provider layer",
    "x": 330,
-   "y": 518,
+   "y": 505.5,
    "w": 8,
    "h": 2
   },
@@ -491,7 +491,7 @@
    "tag": "sentence",
    "label": "Infosec sweep of the provider layer",
    "x": 672.556,
-   "y": 510.3,
+   "y": 497.8,
    "w": 174,
    "h": 17
   },
@@ -499,7 +499,7 @@
    "tag": "action",
    "label": "Infosec sweep of the provider layer",
    "x": 859,
-   "y": 506,
+   "y": 493,
    "w": 77,
    "h": 27
   },
@@ -507,7 +507,7 @@
    "tag": "row",
    "label": "Plan the autumn issue",
    "x": 316,
-   "y": 544,
+   "y": 531,
    "w": 632,
    "h": 47
   },
@@ -515,7 +515,7 @@
    "tag": "mark",
    "label": "Plan the autumn issue",
    "x": 330,
-   "y": 566.5,
+   "y": 553.5,
    "w": 8,
    "h": 2
   },
@@ -523,7 +523,7 @@
    "tag": "sentence",
    "label": "Plan the autumn issue",
    "x": 672.556,
-   "y": 558.8,
+   "y": 545.8,
    "w": 174,
    "h": 17
   },
@@ -531,7 +531,7 @@
    "tag": "action",
    "label": "Plan the autumn issue",
    "x": 859,
-   "y": 554,
+   "y": 541,
    "w": 77,
    "h": 27
   },
@@ -539,9 +539,41 @@
    "tag": "h2",
    "label": "Done",
    "x": 316,
-   "y": 615.5,
+   "y": 602.5,
    "w": 632,
    "h": 14
+  },
+  {
+   "tag": "row",
+   "label": "Rename the export menu",
+   "x": 316,
+   "y": 624,
+   "w": 632,
+   "h": 47
+  },
+  {
+   "tag": "mark",
+   "label": "Rename the export menu",
+   "x": 330,
+   "y": 643.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "sentence",
+   "label": "Rename the export menu",
+   "x": 687.667,
+   "y": 638.8,
+   "w": 183,
+   "h": 17
+  },
+  {
+   "tag": "action",
+   "label": "Rename the export menu",
+   "x": 883,
+   "y": 634,
+   "w": 53,
+   "h": 27
   },
   {
    "tag": "p",
@@ -550,6 +582,14 @@
    "y": 602.6,
    "w": 656,
    "h": 37
+  },
+  {
+   "tag": "button",
+   "label": "Settings, General",
+   "x": 592,
+   "y": 612.6,
+   "w": 96,
+   "h": 17
   }
  ]
 }

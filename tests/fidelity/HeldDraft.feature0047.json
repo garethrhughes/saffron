@@ -1,0 +1,36 @@
+{
+ "frame": "HeldDraft",
+ "note": "Feature 0047. Regression guard measured from the app; ManyThreads.dc.html, which draws this line, is an answer sheet. The Commit panel of a thread opened from a notification, while its draft waits for the user (DQ-268): \"Not drafted yet.\" and the link Draft a message under the empty box, in the place of the line that says who drafted it.",
+ "elements": [
+  {
+   "id": "aside:Commit"
+  },
+  {
+   "id": "h2:Commit"
+  },
+  {
+   "id": "button:View the whole diff"
+  },
+  {
+   "id": "textarea:#cm-msg"
+  },
+  {
+   "id": "div:draft offer"
+  },
+  {
+   "id": "button:Draft a message"
+  },
+  {
+   "id": "span:push caption"
+  },
+  {
+   "id": "button:switch 1"
+  },
+  {
+   "id": "div:commit footer"
+  },
+  {
+   "id": "button:Commit primary"
+  }
+ ]
+}

@@ -67,10 +67,10 @@ public static class RunSentences
         // Feature 0036, AC-12. Provisional (DQ-257): no frame draws a thread whose worktree went when its pull request merged.
         SendBlock.WorktreeRemoved => WorktreeRemoved,
 
-        // Feature 0037, AC-13. Provisional (DQ-264): no frame draws a queued thread's own view.
+        // Feature 0037, AC-13. DQ-264: no frame draws a queued thread's own view.
         SendBlock.Queued => QueuedThread,
 
-        // Feature 0037, AC-18. Provisional (DQ-269).
+        // Feature 0037, AC-18. DQ-269.
         SendBlock.PausedSinceReopened => PausedThread,
         _ => null,
     };
@@ -83,11 +83,11 @@ public static class RunSentences
         or SendBlock.ProjectMissing or SendBlock.WorktreeFailed or SendBlock.WorktreeHooks or SendBlock.WorktreeFilters or SendBlock.WorktreeSettings or SendBlock.WorktreeProgramLeftOut or SendBlock.BaseBranchGone or SendBlock.NotSaved
         or SendBlock.RetryOwnStep or SendBlock.RunOwnStepAgain or SendBlock.WorktreeRemoved or SendBlock.Queued or SendBlock.PausedSinceReopened);
 
-    /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the line above a queued thread's composer, beside <see cref="StartNow"/>.</summary>
+    /// <summary>Feature 0037, AC-13. DQ-264: the line above a queued thread's composer, beside <see cref="StartNow"/>.</summary>
     public const string QueuedThread = "This thread is queued. It starts when a running thread finishes.";
 
     /// <summary>
-    /// The same line with the reason the provider holds the whole queue, in All threads' own words; provisional (DQ-264). No running
+    /// The same line with the reason the provider holds the whole queue, in All threads' own words (DQ-264). No running
     /// thread's end starts it then.
     /// </summary>
     public static string ForQueuedThread(SendBlock queueBlock, ProviderWords words) =>
@@ -96,18 +96,18 @@ public static class RunSentences
         : $"This thread is queued. {AllThreadsSentences.ForQueue(queueBlock, words)}.";
 
     /// <summary>
-    /// Feature 0037, AC-18. Provisional (DQ-269): the line of a thread that was queued when Saffron last closed, beside
+    /// Feature 0037, AC-18. DQ-269: the line of a thread that was queued when Saffron last closed, beside
     /// <see cref="StartNow"/> and <see cref="ResumeQueue"/>.
     /// </summary>
     public const string PausedThread = "This thread is paused. It was queued when Saffron closed.";
 
-    /// <summary>Feature 0037, AC-18. Provisional (DQ-269): lets every paused thread go, from one paused thread's own view.</summary>
+    /// <summary>Feature 0037, AC-18. DQ-269: lets every paused thread go, from one paused thread's own view.</summary>
     public const string ResumeQueue = "Resume queue";
 
     /// <summary>Feature 0037 (WsAll): begins a queued thread now, over the cap.</summary>
     public const string StartNow = "Start now";
 
-    /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the header's word while a thread waits in the queue.</summary>
+    /// <summary>Feature 0037, AC-13. DQ-264: the header's word while a thread waits in the queue.</summary>
     public const string Queued = "Queued";
 
     /// <summary>Feature 0036, AC-12 (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>

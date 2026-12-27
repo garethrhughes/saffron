@@ -187,6 +187,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Agents = workspace.Agents;
         workspace.Agents.OpensWorkspace += (_, _) => SelectedDestination = RailDestination.Workspace;
         workspace.OpensAgents += (_, _) => Go(RailDestination.AgentsAndSkills);
+        workspace.AllThreads.OpensGeneral += OpenGeneral;
         workspace.PropertyChanged += (_, args) =>
         {
             switch (args.PropertyName)
@@ -296,6 +297,13 @@ public sealed partial class ShellViewModel : ObservableObject
         Go(RailDestination.Settings);
     }
 
+    /// <summary>Opens Settings on General: where the footer of All threads says how many threads run at once can be changed (feature 0047, DQ-267).</summary>
+    private void OpenGeneral()
+    {
+        Settings?.Select(SettingsViewModel.GeneralSection);
+        Go(RailDestination.Settings);
+    }
+
     /// <summary>
     /// Opens Settings on Connections, at <paramref name="connection"/> or at the file of the project <paramref name="projectId"/>: where the row of one that was left out
     /// sends the user (feature 0047, item 7). It starts and accepts nothing.
@@ -309,7 +317,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     /// <summary>
     /// A destination pressed in the rail. The way back to All threads (feature 0037, ADR 0077 point 11): Workspace pressed while
-    /// already in the Workspace. Provisional (DQ-263), and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
+    /// already in the Workspace. DQ-263, and only here: another way in calls <see cref="WorkspaceViewModel.ShowAllThreadsAsync"/>.
     /// </summary>
     private void PressRail(RailDestination destination)
     {

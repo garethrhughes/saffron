@@ -454,6 +454,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
             _draftsHeld = false;
             DraftsAllowed?.Invoke();
             _typed = value.Trim().Length > 0;
+            ShowsDraftOffer = false;
             if (_typed && DraftLine != CommitSentences.Drafting)
             {
                 DraftLine = CommitSentences.OwnMessage;
@@ -476,6 +477,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// <summary>The line under the box: drafted, drafting, or why there is no draft.</summary>
     [ObservableProperty]
     public partial string DraftLine { get; private set; } = string.Empty;
+
+    /// <summary>A draft would be asked for, but it is held until the user acts (feature 0037, AC-15): the box is empty, and the panel says so (DQ-268).</summary>
+    [ObservableProperty]
+    public partial bool ShowsDraftOffer { get; private set; }
+
+    /// <summary>Draft a message: the user's press, which lets the held draft go as any other act in the window does.</summary>
+    [RelayCommand]
+    private void DraftMessage() => AllowDrafts();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsWarnings))]
@@ -949,7 +958,11 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// The thread was opened by something that may not be the user (feature 0037, AC-15): neither the diff nor the message is sent
     /// for a draft, even with the panel shown, until <see cref="AllowDrafts"/>. On the UI thread.
     /// </summary>
-    public void HoldDrafts() => _draftsHeld = true;
+    public void HoldDrafts()
+    {
+        _draftsHeld = true;
+        StartDraftIfWanted();
+    }
 
     /// <summary>The user acted, held or not: the window holds no draft of a thread opened after this either. On the UI thread.</summary>
     public event Action? DraftsAllowed;
@@ -1005,6 +1018,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
         _draftAsked = false;
         _draftTree = null;
+        ShowsDraftOffer = false;
         IsDrafting = false;
         if (_typed)
         {
@@ -1028,7 +1042,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     private void StartDraftIfWanted()
     {
-        if (!_shown || _draftsHeld || _disposed || _awaitsRead || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        if (!_shown || _disposed || _awaitsRead || !HasChanges || _typed || _draftAsked || _drafts is null || _state?.Tree is not { } tree)
+        {
+            ShowsDraftOffer = false;
+            return;
+        }
+
+        ShowsDraftOffer = _draftsHeld;
+        if (_draftsHeld)
         {
             return;
         }

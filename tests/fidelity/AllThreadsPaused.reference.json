@@ -1,6 +1,6 @@
 {
  "frame": "AllThreadsPaused (no frame)",
- "title": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads as Saffron opens with threads that were queued when it closed (AC-18; DQ-269, provisional): Resume at the right of the Queued heading's line, over the rows' own buttons, and a thread started since that is not paused.",
+ "title": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads as Saffron opens with threads that were queued when it closed (AC-18; DQ-269): Resume at the right of the Queued heading's line, a link over the rows' own buttons that leaves the heading as high as any other, and a thread started since that is not paused. Under Done, a thread the user stopped, with its square (feature 0047, DQ-261).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -435,63 +435,63 @@
    "tag": "h2",
    "label": "Queued",
    "x": 316,
-   "y": 418.45,
-   "w": 960,
+   "y": 412.5,
+   "w": 982,
    "h": 14
   },
   {
    "tag": "button",
    "label": "Resume queued threads",
-   "x": 1276,
-   "y": 412,
-   "w": 68,
-   "h": 27
-  },
-  {
-   "tag": "row",
-   "label": "Sort the export menu by last use",
-   "x": 316,
-   "y": 447,
-   "w": 1040,
-   "h": 47
-  },
-  {
-   "tag": "mark",
-   "label": "Sort the export menu by last use",
-   "x": 330,
-   "y": 469.5,
-   "w": 8,
-   "h": 2
-  },
-  {
-   "tag": "sentence",
-   "label": "Sort the export menu by last use",
-   "x": 919.4,
-   "y": 461.8,
-   "w": 335,
+   "x": 1298,
+   "y": 411,
+   "w": 46,
    "h": 17
   },
   {
-   "tag": "action",
-   "label": "Sort the export menu by last use",
-   "x": 1267,
-   "y": 457,
-   "w": 77,
-   "h": 27
-  },
-  {
    "tag": "row",
-   "label": "Infosec sweep of the provider layer",
+   "label": "Sort the export menu by last use",
    "x": 316,
-   "y": 495,
+   "y": 434,
    "w": 1040,
    "h": 48
   },
   {
    "tag": "mark",
+   "label": "Sort the export menu by last use",
+   "x": 330,
+   "y": 457,
+   "w": 8,
+   "h": 2
+  },
+  {
+   "tag": "sentence",
+   "label": "Sort the export menu by last use",
+   "x": 919.4,
+   "y": 449.3,
+   "w": 335,
+   "h": 17
+  },
+  {
+   "tag": "action",
+   "label": "Sort the export menu by last use",
+   "x": 1267,
+   "y": 445,
+   "w": 77,
+   "h": 27
+  },
+  {
+   "tag": "row",
+   "label": "Infosec sweep of the provider layer",
+   "x": 316,
+   "y": 483,
+   "w": 1040,
+   "h": 47
+  },
+  {
+   "tag": "mark",
    "label": "Infosec sweep of the provider layer",
    "x": 330,
-   "y": 518,
+   "y": 505.5,
    "w": 8,
    "h": 2
   },
@@ -499,7 +499,7 @@
    "tag": "sentence",
    "label": "Infosec sweep of the provider layer",
    "x": 919.4,
-   "y": 510.3,
+   "y": 497.8,
    "w": 335,
    "h": 17
   },
@@ -507,7 +507,7 @@
    "tag": "action",
    "label": "Infosec sweep of the provider layer",
    "x": 1267,
-   "y": 506,
+   "y": 493,
    "w": 77,
    "h": 27
   },
@@ -515,7 +515,7 @@
    "tag": "row",
    "label": "Plan the autumn issue",
    "x": 316,
-   "y": 544,
+   "y": 531,
    "w": 1040,
    "h": 47
   },
@@ -523,7 +523,7 @@
    "tag": "mark",
    "label": "Plan the autumn issue",
    "x": 330,
-   "y": 566.5,
+   "y": 553.5,
    "w": 8,
    "h": 2
   },
@@ -531,7 +531,7 @@
    "tag": "sentence",
    "label": "Plan the autumn issue",
    "x": 919.4,
-   "y": 558.8,
+   "y": 545.8,
    "w": 335,
    "h": 17
   },
@@ -539,7 +539,7 @@
    "tag": "action",
    "label": "Plan the autumn issue",
    "x": 1267,
-   "y": 554,
+   "y": 541,
    "w": 77,
    "h": 27
   },
@@ -547,23 +547,55 @@
    "tag": "h2",
    "label": "Done",
    "x": 316,
-   "y": 615.5,
+   "y": 602.5,
    "w": 1040,
    "h": 14
   },
   {
    "tag": "row",
-   "label": "Print order question",
+   "label": "Rename the export menu",
    "x": 316,
-   "y": 637,
+   "y": 624,
    "w": 1040,
    "h": 47
   },
   {
    "tag": "mark",
+   "label": "Rename the export menu",
+   "x": 330,
+   "y": 643.5,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "sentence",
+   "label": "Rename the export menu",
+   "x": 933.8,
+   "y": 638.8,
+   "w": 345,
+   "h": 17
+  },
+  {
+   "tag": "action",
+   "label": "Rename the export menu",
+   "x": 1291,
+   "y": 634,
+   "w": 53,
+   "h": 27
+  },
+  {
+   "tag": "row",
+   "label": "Print order question",
+   "x": 316,
+   "y": 672,
+   "w": 1040,
+   "h": 48
+  },
+  {
+   "tag": "mark",
    "label": "Print order question",
    "x": 328,
-   "y": 654.5,
+   "y": 690,
    "w": 12,
    "h": 12
   },
@@ -571,7 +603,7 @@
    "tag": "sentence",
    "label": "Print order question",
    "x": 933.8,
-   "y": 651.8,
+   "y": 687.3,
    "w": 345,
    "h": 17
   },
@@ -579,7 +611,7 @@
    "tag": "action",
    "label": "Print order question",
    "x": 1291,
-   "y": 647,
+   "y": 683,
    "w": 53,
    "h": 27
   },
@@ -590,6 +622,14 @@
    "y": 862.6,
    "w": 1136,
    "h": 37
+  },
+  {
+   "tag": "button",
+   "label": "Settings, General",
+   "x": 592,
+   "y": 872.6,
+   "w": 96,
+   "h": 17
   }
  ]
 }

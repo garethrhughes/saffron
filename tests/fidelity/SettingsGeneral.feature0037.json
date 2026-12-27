@@ -69,14 +69,14 @@
     },
     {
       "id": "button:Fewer",
-      "anchor": "h2:When a thread needs you"
+      "anchor": "h2:Notifications"
     },
     {
       "id": "button:More",
-      "anchor": "h2:When a thread needs you"
+      "anchor": "h2:Notifications"
     },
     {
-      "id": "h2:When a thread needs you",
+      "id": "h2:Notifications",
       "compare": [
         "x",
         "w",
@@ -86,7 +86,7 @@
     {
       "id": "span:notify switch",
       "reference": "span:#3",
-      "anchor": "h2:When a thread needs you"
+      "anchor": "h2:Notifications"
     }
   ]
 }
