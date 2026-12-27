@@ -138,6 +138,39 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.Move(new Point(at.Center.X, at.Center.Y + 60)).ShouldBeFalse();
     }
 
+    /// <summary>A link's stop for the keyboard lies over its letters and lets the pointer through (found in the real window).</summary>
+    [Fact]
+    public async Task A_drag_that_begins_on_a_link_selects_its_letters()
+    {
+        TextLink link = new("https://example.test/a", "example.test");
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("see "), new TextSpan("this one", Link: link), new TextSpan(" now")])], IsStreaming: false, WasInterrupted: false));
+
+        thread.Press(thread.PointOf(0, 6)).ShouldBe(TextPress.MayBecome);
+        thread.Move(thread.PointOf(0, 14)).ShouldBeTrue();
+        await thread.ReleaseAsync();
+
+        (await thread.CopyAsync()).ShouldBe("is one n");
+    }
+
+    /// <summary>Found in the real window: the first frame came so soon that the thread had less than a pixel to go, and it stopped for good.</summary>
+    [Fact]
+    public void A_frame_that_comes_too_soon_to_move_a_pixel_is_not_the_end_of_the_way()
+    {
+        using ShownThread thread = new(400, [.. Enumerable.Range(1, 60).Select(seq => Message(seq, "message " + seq))]);
+        thread.Harness.Keyboard.FramePassed = () => thread.Harness.Time.Advance(TimeSpan.FromMilliseconds(1));
+        double end = thread.List.ScrollY;
+        thread.Press(thread.PointOf(59, 0));
+        thread.Move(new Point(0, -10));
+
+        for (int frame = 0; frame < 20; frame++)
+        {
+            thread.Frame().ShouldBeTrue("the next frame is waited for");
+        }
+
+        thread.List.ScrollY.ShouldBeLessThan(end - 3);
+        thread.Break();
+    }
+
     [Fact]
     public async Task A_press_on_a_card_changes_nothing_and_a_selection_passes_over_it()
     {
@@ -220,6 +253,25 @@ public sealed class ThreadSelectorTests : IDisposable
         thread.List.ScrollY.ShouldBe(before);
         (await thread.CopyAsync()).ShouldBe(string.Join('\n', lines));
         thread.Selection.HasNotice.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_drag_that_begins_in_a_wide_table_stays_in_it_and_scrolls_it_sideways()
+    {
+        string[] names = [.. Enumerable.Range(1, 12).Select(column => $"a column with a long name {column}")];
+        TextTable table = new([.. names.Select(_ => ColumnAlignment.None)], [.. names.Select(name => new TableCell([new TextSpan(name)]))], [[.. names.Select(name => new TableCell([new TextSpan("cell of " + name)]))]]);
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Table, [new TextSpan("source")]) { Table = table }], IsStreaming: false, WasInterrupted: false), Message(2, "under it"));
+        ScrollView scroller = ((IVisualTreeElement)thread.ViewOf(0)).GetVisualTreeDescendants().OfType<ScrollView>().First();
+        ((IScrollViewController)scroller).ScrollToRequested += (_, args) => ((IScrollViewController)scroller).SetScrolledPosition(args.ScrollX, 0);
+
+        thread.Press(thread.PointOf(0, 2)).ShouldBe(TextPress.MayBecome);
+        thread.Move(new Point(ShownThread.Width + 200, thread.PointOf(1, 0).Y)).ShouldBeTrue();
+        thread.Settle();
+        await thread.ReleaseAsync();
+
+        scroller.ScrollX.ShouldBeGreaterThan(0);
+        thread.Row(1).Selected.ShouldBeNull();
+        (await thread.CopyAsync()).ShouldBe(string.Join('\t', names)[2..] + "\n" + string.Join('\t', names.Select(name => "cell of " + name)));
     }
 
     [Fact]

@@ -249,9 +249,16 @@ internal sealed class ThreadSelector
         // A window that stood still for a while doesn't jump.
         double seconds = Math.Min(thread.Time.GetElapsedTime(_movedAt).TotalSeconds, 0.1);
         (double x, double y) = Step(seconds);
-        bool moved = _box is { } within ? within.Box.ScrollBy(x, y) : y != 0 && _list.ScrollBySelection(y);
+        bool isSoon = (x, y) != default && Math.Abs(x) < 1 && Math.Abs(y) < 1;
+        bool moved = !isSoon && (_box is { } within ? within.Box.ScrollBy(x, y) : y != 0 && _list.ScrollBySelection(y));
         Reach();
-        if (moved)
+        if (isSoon)
+        {
+            // Less than a pixel to go: what passed of the time counts for the next frame.
+            _isMoving = true;
+            thread.Frames.AfterPaint(MoveOn);
+        }
+        else if (moved)
         {
             FollowPointer();
         }
@@ -316,9 +323,9 @@ internal sealed class ThreadSelector
         _row = null;
     }
 
-    // A press on one is the button's, also when it can't be pressed; the one that is all of a command's row is text as well.
+    // A press on one is the button's, also when it can't be pressed; the one that is all of a command's row is text as well, and a link's stop lets the pointer through.
     private bool IsOnButton(View view, IDrawsSelection drawn, Point point) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>()
-        .Any(button => !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
+        .Any(button => !button.InputTransparent && !ReferenceEquals(button, drawn.RowButton) && IsShownIn(button, view) && _screen.BoundsOf(button).Contains(point));
 
     private static bool IsShownIn(VisualElement part, VisualElement view)
     {
