@@ -185,9 +185,11 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - **Markdown** is written in Core (`Text/MarkdownWriter.cs`) from the blocks as they were parsed. Each block is read again with Saffron's own parser as it is written; if it isn't the same text with the same links, it is
   written more plainly, in the end as escaped text. Calls are in a code block whose fence is longer than any in it.
 - **Cards (AC-6b).** The list itself is told that its menu is open, not the view, so it counts as covered whoever draws the menu. No card is watched or takes a press or a key; both waits begin anew when it closes.
-- **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. The thread stays where it is, also when what had
+- **As it closes** the keyboard goes back where it was before the menu is hidden, as with a dialog; if that is gone, nothing has it. When the user has taken it elsewhere, as to the side panel, it stays there. The thread stays where it is, also when what had
   the keyboard was scrolled past; a dialog that closes does the same from here on. Escape closes it alone, and a held one does nothing more. It closes too when the thread is
   switched or hidden, or a dialog opens.
+- **A card out of view.** As nothing scrolls then, a button of a card can have the keyboard while nobody sees it. A key on a button that lets something go on counts only while that button itself is in view, on
+  the approval card and on the question cards; otherwise it answers nothing and brings the card into view, whose wait begins again. Deny, Not now and Stop answer from anywhere, as before.
 
 **What differs from the delta**
 
@@ -195,6 +197,8 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - Copy message and Copy call are extra: without them a right-click there would offer only Select all, less than GTK's small menu gave.
 - The menu is the app's own, 240 wide with key caps, where the sheet draws 236.
 - A dimmed entry says why on a second line; the delta only dims it.
+- AC-6c says that focus goes to the thread when its place has gone. As built nothing has it then: the thread's list is no stop of its own, and a key goes to the window, as Ctrl+C and Escape need.
+- The size of a call's copy is asked before its parts are joined (`ThreadCopies.cs`) only to save memory: the one way to the clipboard asks again, so no test turns red without it.
 
 **Where each criterion is held** (`tests/Saffron.UI.Tests/Selecting/ThreadTextMenuTests.cs` unless named)
 
@@ -215,7 +219,8 @@ scrolled past.
 
 **Known limits of the copies**
 
-- Markdown is checked with Saffron's own parser. Another program may read more into plain text, such as a link in a bare e-mail address.
+- Markdown is checked with Saffron's own parser. Another program may read more into plain text, such as a link in a bare e-mail address;
+  `mailto:` and `xmpp:` addresses, and on GitHub `@name`, `#123` and `$math$`, in prose; commands and their output are always in a code block.
 - Copy reply is the text between two calls, as each such text is a reply of its own in the thread.
 
 **Open questions for the designer** (part 2; built as said here)
