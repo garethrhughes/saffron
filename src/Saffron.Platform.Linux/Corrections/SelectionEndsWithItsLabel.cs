@@ -12,7 +12,7 @@ namespace Saffron.Platform.Linux.Corrections;
 /// terminal's is. A label that isn't selectable can't be a keyboard stop in GTK, and holds the keyboard up all the same; this one can be one.
 /// Stays until GTK has a selection over several widgets. No exception passes from here to GTK, and nothing here writes a label's text anywhere.
 /// </summary>
-internal static unsafe partial class SelectionEndsWithItsLabel
+public static unsafe partial class SelectionEndsWithItsLabel
 {
     /// <summary>Where these are in GtkWidgetClass (gtkwidget.h); a test compares them with GirCore's own layout.</summary>
     internal const int GrabFocusOffset = 248;

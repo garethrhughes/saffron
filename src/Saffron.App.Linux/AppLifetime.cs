@@ -125,6 +125,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             ReviewRules = services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),
             PullRequests = services.GetService<Saffron.Contracts.Commits.IPullRequestService>(),
             Clipboard = services.GetRequiredService<IClipboardWriter>(),
+            PrimarySelection = services.GetService<IPrimarySelection>(),
             WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
             Shells = services.GetService<IUserShells>(),

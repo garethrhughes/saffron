@@ -14,6 +14,8 @@ namespace Saffron.Platform.Linux.Input;
 public sealed class Gtk4KeyboardService : IKeyboardService
 {
     private readonly Dictionary<KeyChord, List<Func<bool>>> _handlers = [];
+    private readonly Dictionary<KeyChord, List<Func<bool>>> _first = [];
+    private readonly List<Action> _shiftUp = [];
 
     // The keys that are down, by where they are on the keyboard: GTK 4 doesn't say that a press is a repeat.
     private readonly HashSet<uint> _held = [];
@@ -51,13 +53,19 @@ public sealed class Gtk4KeyboardService : IKeyboardService
 
     public void AfterPaint(Action painted) => _frames.After(painted);
 
-    public IDisposable Register(KeyChord chord, Func<bool> handler)
+    public IDisposable Register(KeyChord chord, Func<bool> handler) => Register(_handlers, chord, handler);
+
+    public IDisposable RegisterFirst(KeyChord chord, Func<bool> handler) => Register(_first, chord, handler);
+
+    public void WhenShiftIsUp(Action released) => _shiftUp.Add(released);
+
+    private static Registration Register(Dictionary<KeyChord, List<Func<bool>>> all, KeyChord chord, Func<bool> handler)
     {
         chord = KeyCapText.Resolve(chord, KeyCapStyle.Words);
-        if (!_handlers.TryGetValue(chord, out List<Func<bool>>? handlers))
+        if (!all.TryGetValue(chord, out List<Func<bool>>? handlers))
         {
             handlers = [];
-            _handlers.Add(chord, handlers);
+            all.Add(chord, handlers);
         }
 
         handlers.Add(handler);
@@ -96,7 +104,14 @@ public sealed class Gtk4KeyboardService : IKeyboardService
                 args.State.HasFlag(Gdk.ModifierType.AltMask));
             return DispatchFrom(chord, TerminalArea.IsTerminal(window.GetFocus()));
         };
-        controller.OnKeyReleased += (_, args) => Released(args.Keycode);
+        controller.OnKeyReleased += (_, args) =>
+        {
+            Released(args.Keycode);
+            if (args.Keyval is Gdk.Constants.KEY_Shift_L or Gdk.Constants.KEY_Shift_R)
+            {
+                ShiftIsUp();
+            }
+        };
         window.AddController(controller);
 
         // A key let go of in another window is never told of here: it must not look held at its next press.
@@ -159,21 +174,27 @@ public sealed class Gtk4KeyboardService : IKeyboardService
     {
         _held.Clear();
         IsRepeat = false;
+        ShiftIsUp();
+    }
+
+    internal void ShiftIsUp()
+    {
+        Action[] waiting = [.. _shiftUp];
+        _shiftUp.Clear();
+        foreach (Action released in waiting)
+        {
+            released();
+        }
     }
 
     /// <summary>
-    /// Offers the chord to its handlers, newest first, until one consumes it. Returns true when consumed.
+    /// Offers the chord to its handlers, those registered to be first before the others and the newest first, until one consumes it. Returns true when consumed.
     /// </summary>
-    public bool Dispatch(KeyChord? chord)
-    {
-        if (chord is null || !_handlers.TryGetValue(chord, out List<Func<bool>>? handlers))
-        {
-            return false;
-        }
+    public bool Dispatch(KeyChord? chord) => chord is not null && (Offer(_first, chord) || Offer(_handlers, chord));
 
-        // A handler may dispose its own registration, so iterate a copy.
-        return handlers.AsEnumerable().Reverse().ToArray().Any(handler => handler());
-    }
+    // A handler may dispose its own registration, so iterate a copy.
+    private static bool Offer(Dictionary<KeyChord, List<Func<bool>>> all, KeyChord chord) =>
+        all.TryGetValue(chord, out List<Func<bool>>? handlers) && handlers.AsEnumerable().Reverse().ToArray().Any(handler => handler());
 
     /// <summary>Offers a chord that was pressed with the keys in a terminal, or not.</summary>
     internal bool DispatchFrom(KeyChord? chord, bool isInTerminal) => !(isInTerminal && chord is not null && IsWindowsInTerminal?.Invoke(chord) == false) && Dispatch(chord);

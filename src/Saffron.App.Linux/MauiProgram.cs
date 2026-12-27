@@ -67,6 +67,7 @@ public static partial class MauiProgram
         builder.Services.AddSingleton<Gtk4FolderPicker>();
         builder.Services.AddSingleton<IFolderPicker>(services => services.GetRequiredService<Gtk4FolderPicker>());
         builder.Services.AddSingleton<IClipboardWriter, Gtk4Clipboard>();
+        builder.Services.AddSingleton<IPrimarySelection, Gtk4PrimarySelection>();
         builder.Services.AddSingleton(services => new Gtk4FileOpener(services.GetService<IFileIdentityReader>() ?? new StatxFileIdentityReader(), services.GetRequiredService<ILogger<Gtk4FileOpener>>()));
         builder.Services.AddSingleton<IFileOpener>(services => services.GetRequiredService<Gtk4FileOpener>());
         builder.Services.AddSingleton<Gtk4ReplyLinkOpener>();

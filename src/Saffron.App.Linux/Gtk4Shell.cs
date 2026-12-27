@@ -104,6 +104,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         RegisterListKeys();
         AttachKeyboardStops(page);
         AttachPointerDrags(page);
+        SelectionEndsWithItsLabel.SetColours(Rgba(palette.SelectionBg), Rgba(palette.TitleInk));
+        AttachTextDrags(page);
         AttachDialogs(window);
         AttachDragRegions(page, window);
         if (options.FidelityOutputDirectory is not null && !HasFidelityHooks)
@@ -311,6 +313,28 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         }
     }
 
+    // A thread's selection is made over many labels, and over what can be pressed (feature 0048).
+    private static void AttachTextDrags(Page page)
+    {
+        foreach (IVisualTreeElement element in ((IVisualTreeElement)page).GetVisualTreeDescendants())
+        {
+            if (element is View view && TextDrag.GetDrag(view) is { } drag && view.Handler?.PlatformView is Gtk.Widget widget)
+            {
+                APressOnTextIsTheWidgets.Attach(
+                    widget,
+                    (x, y, windowY, shift, count) => drag.Pressed(new PointerSpot(x, y, windowY, shift), count) switch
+                    {
+                        TextPress.Selects => PressTaken.Now,
+                        TextPress.MayBecome => PressTaken.Later,
+                        _ => PressTaken.No,
+                    },
+                    (x, y, windowY, shift) => drag.Moved(new PointerSpot(x, y, windowY, shift)),
+                    drag.Released,
+                    drag.Broken);
+            }
+        }
+    }
+
     // A view that takes away what has the keyboard asks where it is (feature 0040).
     // A dialog drawn in the window gives keyboard focus back to the widget that had it (frame Dialogs), and Delete on a
     // focused side-panel row deletes its thread after asking (DQ-23).
@@ -320,6 +344,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
         KeyboardFocus.IsInPlatform = view => view.Handler?.PlatformView is Gtk.Widget widget && window.GetFocus() is { } focused
             && (focused.Handle.DangerousGetHandle() == widget.Handle.DangerousGetHandle() || focused.IsAncestor(widget));
         KeyboardFocus.HolderInPlatform = window.GetFocus;
+        KeyboardFocus.LeaveInPlatform = () => window.SetFocus(null);
+        KeyboardFocus.IsInTextInPlatform = () => window.GetFocus() is Gtk.Text or Gtk.TextView or Gtk.Label { Selectable: true };
         KeyChord delete = new(KeyModifiers.None, KeyNames.Delete);
         keyboard.Register(delete, () => ContentButton.OfferDelete() || KeyboardStop.Offer(delete));
     }
@@ -327,7 +353,7 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
     // GTK selects all of a label's text as it is given the focus: after a link's dialog the whole paragraph was marked. What was selected before is again.
     private static bool GiveFocusBack(Gtk.Widget widget)
     {
-        if (widget is not Gtk.Label label)
+        if (widget is not Gtk.Label { Selectable: true } label)
         {
             return widget.GrabFocus();
         }
@@ -360,6 +386,8 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
             Gtk4WindowDragRegion.Attach(region, window, widgets[WindowRegionKind.Interactive].Contains);
         }
     }
+
+    private static Gdk.RGBA Rgba(Color color) => new() { Red = color.Red, Green = color.Green, Blue = color.Blue, Alpha = color.Alpha };
 
     private static string Hex(Color color) => string.Create(
         CultureInfo.InvariantCulture,
