@@ -99,16 +99,17 @@ internal static class ReplyLinkSentences
 /// Opens a link of a reply, after the user has seen where it goes (feature 0041, AC-11 to AC-13b; R-096). The link is the one that was pressed: whatever the
 /// reply streams after that, its one address is shown, copied and opened. This is the only place that asks the opener.
 /// </summary>
-internal sealed class ReplyLinkDialog(ThreadServices services)
+/// <param name="copy">Puts a text on the clipboard, in the thread's one way (feature 0048, AC-4e); null without a clipboard.</param>
+internal sealed class ReplyLinkDialog(ThreadServices services, Action<string>? copy)
 {
     /// <summary>Without a browser to open or a clipboard to copy to, a link is its text and its address, and nothing presses.</summary>
-    public bool CanOpen => services.LinkOpener is not null && services.Clipboard is not null;
+    public bool CanOpen => services.LinkOpener is not null && copy is not null;
 
     /// <summary>Shows the dialog and does what is answered. Call on the UI thread; one asked for while another dialog shows is not shown.</summary>
     /// <param name="text">The link's words, as they are shown.</param>
     public async Task OpenAsync(TextLink link, string text)
     {
-        if (services.LinkOpener is not { } opener || services.Clipboard is not { } clipboard)
+        if (services.LinkOpener is not { } opener || copy is null)
         {
             return;
         }
@@ -122,7 +123,7 @@ internal sealed class ReplyLinkDialog(ThreadServices services)
             switch (await answer.ConfigureAwait(false))
             {
                 case ReplyLinkSentences.CopyButton:
-                    services.Ui.Post(() => clipboard.SetText(link.Address));
+                    services.Ui.Post(() => copy(link.Address));
                     return;
                 case ReplyLinkSentences.OpenButton when !await opener.OpenAsync(link.Address, CancellationToken.None).ConfigureAwait(false):
                     failed = true;

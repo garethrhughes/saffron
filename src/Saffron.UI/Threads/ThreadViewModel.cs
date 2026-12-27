@@ -177,7 +177,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         _stagesKeyCap = services.Keyboard.Describe(StagesChord);
         _stagesFromMenu = new RelayCommand(StagesFromMenu);
         _files = new FileViewer(services, id, _filesStopped.Token);
-        ReplyLinkDialog links = new(services);
+        ReplyLinkDialog links = new(services, CopyText);
         _openLink = links.CanOpen ? (link, text) => _ = links.OpenAsync(link, text) : null;
         Strip = new WorkflowStripViewModel(OpenStages, ShowConversation, _files.Open);
         Stages = new StagesViewModel(services.Stages, services.Ui, id, DetailRowsFor, LeaveStages, _files.Open);

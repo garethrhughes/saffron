@@ -593,6 +593,29 @@ public sealed class ThreadTextMenuTests : IDisposable
         new ThreadCopy(Canary).ToString().ShouldNotContain(Canary);
     }
 
+    /// <summary>AC-4e: a link's address goes the one way too, so a copy still being put together doesn't take its place.</summary>
+    [Fact]
+    public async Task A_slow_copy_does_not_take_the_place_of_a_links_address()
+    {
+        const string address = "https://example.test/p";
+        using ShownThread thread = new(High, new AgentMessageItem(1, [new TextBlock(TextBlockKind.Paragraph, [new TextSpan("a link", Link: new TextLink(address, "example.test"))])], IsStreaming: false, WasInterrupted: false));
+        TaskCompletionSource<ThreadCopy> made = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task slow = thread.Harness.Ui.Run(() => thread.Selection.CopyAsync(() => made.Task));
+
+        thread.Do(() =>
+        {
+            AgentBlockRow row = (AgentBlockRow)thread.Row(0);
+            row.OpenLink!(row.Block!.Spans[0].Link!, "a link");
+        });
+        thread.Do(() => thread.Harness.Dialogs.Choose(ReplyLinkSentences.CopyButton));
+        await thread.Harness.Ui.Until(() => thread.Harness.Copied.Count > 0);
+        made.SetResult(new ThreadCopy("the slow one"));
+        await slow;
+
+        thread.Harness.Copied.ShouldBe([address]);
+        thread.Said.ShouldContain("Copied");
+    }
+
     private static void AskSomething(ShownThread thread) =>
         _ = thread.Harness.Dialogs.AskAsync(new DialogRequest("Delete it?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0));
 
