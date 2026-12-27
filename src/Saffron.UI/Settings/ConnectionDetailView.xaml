@@ -422,7 +422,7 @@
 
                         <!-- A value being entered. What can read it stands under the field and over the press, whole (AC-13; ConnectionsAdd, DQ-315, DQ-322). -->
                         <Border x:Name="ValueEntryBox" d:DesignId.Id="div:value entry" Style="{StaticResource Part}" IsVisible="{Binding IsEnteringValue}">
-                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}" BindingContext="{Binding ValueEntry}" x:DataType="s:ConnectionValueEntry">
+                            <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.PartGap}" BindingContext="{Binding ValueEntry}" x:DataType="s:ConnectionValueEntry">
                                 <Label Text="{Binding Title}" Style="{StaticResource Text.CaptionMedium}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level3" />
                                 <s:FieldRow x:Name="ValueFields">
                                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}" IsVisible="{Binding AsksName}">
@@ -451,7 +451,7 @@
                                     <Button Text="{x:Static s:ConnectionSentences.Save}" Command="{Binding SaveCommand}" Style="{StaticResource Control.SmallTextButton}"
                                             c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallFilled}" SemanticProperties.Description="{Binding SaveName}" />
                                 </HorizontalStackLayout>
-                            </VerticalStackLayout>
+                            </c:WholePixelColumn>
                         </Border>
                     </VerticalStackLayout>
 

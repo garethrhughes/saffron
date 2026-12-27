@@ -39,6 +39,22 @@ public sealed class ConnectionReviewedWordsTests
             Saffron can't tell who runs a site, or notice if that changes.
             """.ReplaceLineEndings("\n"));
 
+    /// <summary>Rows 6 to 9 and 25.</summary>
+    [Fact]
+    public void What_the_add_form_and_what_is_left_over_say() =>
+        ((string[])[
+            ConnectionSentences.SettingInFront, ConnectionSentences.SettingFound, ConnectionSentences.RefusedSetting(canLeave: true), ConnectionSentences.RefusedSetting(canLeave: false),
+            ConnectionSentences.AddWebText, ConnectionSentences.LeftOverText,
+        ]).ShouldBe(
+        [
+            "Looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it.",
+            "Looks like a setting. Left as an argument, it is saved in your connections file as plain text. If it is a key, keep it in the keychain.",
+            "A name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. Left as an argument, it is saved in your connections file as plain text. If it is a key, take it out.",
+            "A name that can change how programs load or whom they talk to, so Saffron gives a server no value of it. Take it out.",
+            "Saffron connects to this server now, so that its tools can be listed. No agent has it until you pick one. The site sees your IP address and when Saffron connects.",
+            "Their connection is gone, or Saffron couldn't delete them. They are given to nothing.",
+        ]);
+
     /// <summary>Row 12.</summary>
     [Fact]
     public void What_another_command_does() =>

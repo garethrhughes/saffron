@@ -6,8 +6,8 @@ using Saffron.UI.Design;
 
 namespace Saffron.UI.Settings;
 
-/// <summary>One fact on each line, after a dot, or after its number where the lines are steps (DQ-315, DQ-353, DQ-373, DQ-374).</summary>
-public sealed class PointList : VerticalStackLayout
+/// <summary>One fact on each line, after a dot, or after its number where the lines are steps (DQ-315, DQ-353, DQ-373, DQ-374). On whole pixels: the tails of its letters were left out beside a field otherwise.</summary>
+public sealed class PointList : WholePixelColumn
 {
     public static readonly BindableProperty PointsProperty =
         BindableProperty.Create(nameof(Points), typeof(IReadOnlyList<string>), typeof(PointList), Array.Empty<string>(), propertyChanged: (list, _, _) => ((PointList)list).Rebuild());
