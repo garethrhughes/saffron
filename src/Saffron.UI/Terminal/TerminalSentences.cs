@@ -53,8 +53,8 @@ public static class TerminalSentences
         string more = lines.Length switch
         {
             1 => string.Empty,
-            2 => "… +1 line",
-            _ => string.Create(CultureInfo.InvariantCulture, $"… +{lines.Length - 1} lines"),
+            2 => " … 1 more line",
+            _ => string.Create(CultureInfo.InvariantCulture, $" … {lines.Length - 1} more lines"),
         };
         string first = lines[0].TrimEnd();
         if (first.Length + more.Length <= LabelCharacters)
