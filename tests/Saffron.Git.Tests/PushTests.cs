@@ -474,9 +474,42 @@ public sealed class PushTests : IDisposable
 
         GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), new PushOptions(RunHooks: true, started.Fingerprint), Token);
 
-        outcome.ShouldBe(new GitPushRefused(PushCodes.HooksChanged, Reason: null));
+        outcome.ShouldBe(new GitPushRefused(PushCodes.HooksChanged, Reason: null) { CanLeaveHooksOut = true });
         _sandbox.MarkersLeft().ShouldBeEmpty();
         RemoteTip(bare, "main").ShouldBeNull();
+    }
+
+    // ADR 0075, amendment 8 (issue #72): "Push without hooks".
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Changed_hooks_are_left_out_of_the_push_asked_for_and_hooks_as_they_were_never_are(bool changed)
+    {
+        string repository = _sandbox.Repository();
+        string bare = Bare("origin");
+        _sandbox.Git(repository, "remote", "add", "origin", bare);
+        _sandbox.Git(repository, "config", "core.hooksPath", ".githooks");
+        GitTool tool = await _sandbox.ToolAsync();
+        string? before = (await tool.ReadHooksAsync(Checkout(repository), Token)).Fingerprint;
+        _sandbox.MarkerScript("planted-hook", Path.Combine(repository, ".githooks", "pre-push"));
+        _sandbox.MarkerScript("planted-transaction", Path.Combine(repository, ".githooks", "reference-transaction"));
+        string? baseline = changed ? before : (await tool.ReadHooksAsync(Checkout(repository), Token)).Fingerprint;
+        PushOptions options = new(RunHooks: true, baseline) { WithoutChangedHooks = true };
+
+        GitPushOutcome outcome = await tool.PushAsync(Checkout(repository), await DestinationAsync(tool, Checkout(repository)), options, Token);
+
+        _sandbox.MarkersLeft().ShouldBeEmpty();
+        if (changed)
+        {
+            outcome.ShouldBeOfType<GitPushed>().HooksRan.ShouldBeFalse();
+            RemoteTip(bare, "main").ShouldNotBeNull();
+        }
+        else
+        {
+            outcome.ShouldBe(new GitPushRefused(PushCodes.HooksNotChanged, Reason: null));
+            RemoteTip(bare, "main").ShouldBeNull();
+        }
     }
 
     // The limit and cancelling.

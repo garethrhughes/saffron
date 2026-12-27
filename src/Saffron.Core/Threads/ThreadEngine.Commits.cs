@@ -111,14 +111,16 @@ internal sealed partial class ThreadEngine : ICommitService
             return result;
         }
 
-        // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says.
-        PushResult? push = request.Push && !waived ? await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, cancellationToken).ConfigureAwait(false) : null;
+        // Infosec over feature 0035, L-3: Commit without review never pushes, whatever the request says. Nor does Commit without hooks (ADR 0075,
+        // amendment 8): its press is for the one commit, and the push is judged afresh when the user asks for it.
+        PushResult? push = request.Push && !waived && !request.WithoutHooks ? await PushCoreAsync(entry, committed.Commit.Commit, request.PushShown, request.PullRequest, withoutHooks: false, cancellationToken).ConfigureAwait(false) : null;
 
         // Feature 0036, AC-7: "Commit, push and open PR" opens it once the push is made; each part stands.
         PullRequestResult? opened = push is BranchPushed && request.PullRequest is PullRequestEdit edit
             ? await OpenAfterPushAsync(entry, edit, cancellationToken).ConfigureAwait(false)
             : null;
-        if (push is null or BranchPushed)
+        bool pushStillWanted = request is { Push: true, WithoutHooks: true } && !waived;
+        if (push is BranchPushed || (push is null && !pushStillWanted))
         {
             await CompleteHeldPublishAsync(entry, (push as BranchPushed)?.Push).ConfigureAwait(false);
         }
@@ -225,8 +227,15 @@ internal sealed partial class ThreadEngine : ICommitService
 
             SnapshotPlace snapshots = looked.Place!;
             string tree = state.Tree!;
+            if (request.WithoutHooks && state.Hooks != HooksAnswer.Run)
+            {
+                // The project's answer changed since the refusal: nothing is left out that was not refused.
+                return Refused(CommitRefusal.HooksNotChanged);
+            }
+
             CommitOptions options = new(RunHooks: state.Hooks == HooksAnswer.Run, prepared.HooksBaseline)
             {
+                WithoutChangedHooks = request.WithoutHooks,
                 StillTheTree = async token =>
                 {
                     if (BeforeSecondLook.Value is { } window)
@@ -243,11 +252,11 @@ internal sealed partial class ThreadEngine : ICommitService
             {
                 GitCommitRefused refused = (GitCommitRefused)outcome;
                 CommitNotMade(logger, refused.Code);
-                return new CommitRefused(RefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause };
+                return new CommitRefused(RefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, OffersWithoutHooks = refused.CanLeaveHooksOut };
             }
 
-            CommitMade recorded = await RecordCommitAsync(entry, made, state, message, waived ? null : prepared.Covering).ConfigureAwait(false);
-            CommitWritten(logger, prepared.Paths.Count, waived);
+            CommitMade recorded = await RecordCommitAsync(entry, made, state, message, waived ? null : prepared.Covering, request.WithoutHooks).ConfigureAwait(false);
+            CommitWritten(logger, prepared.Paths.Count, waived, request.WithoutHooks);
             return new Committed(recorded);
         }
         finally
@@ -296,14 +305,14 @@ internal sealed partial class ThreadEngine : ICommitService
             && string.Equals(Path.TrimEndingDirectorySeparator(place.WorkTree), Path.TrimEndingDirectorySeparator(workTree), StringComparison.Ordinal));
 
     /// <summary>Writes <c>review_waived</c> (without review) and <c>commit_made</c> in one flushed command, after git made the commit.</summary>
-    private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, CommitState state, string message, IReadOnlyList<ReviewerExecution>? covering)
+    private async Task<CommitMade> RecordCommitAsync(ThreadEntry entry, GitCommitMade made, CommitState state, string message, IReadOnlyList<ReviewerExecution>? covering, bool withoutHooks)
     {
         string tree = state.Tree!;
         CommitMadePayload payload = new(
             made.Commit, made.Tree ?? tree, made.Branch, message,
             covering is null ? null : [.. covering.Select(review => new CommitReviewPayload(review.Agent, review.Id, review.Step))],
             WithoutReview: covering is null ? true : null, HooksRan: made.HooksRan, ChangedByHooks: made.ChangedByHooks ? true : null, ReviewedTree: tree,
-            Steps: state.Steps.Count == 0 ? null : [.. state.Steps.Select(step => new CommitStepPayload(step.Name, step.Status))]);
+            Steps: state.Steps.Count == 0 ? null : [.. state.Steps.Select(step => new CommitStepPayload(step.Name, step.Status))], WithoutHooks: withoutHooks ? true : null);
         ValueTask stored;
         DateTimeOffset at;
         using (entry.Enter())
@@ -646,6 +655,7 @@ internal sealed partial class ThreadEngine : ICommitService
         {
             HooksRan = payload.HooksRan == true,
             ChangedByHooks = payload.ChangedByHooks == true,
+            WithoutHooks = payload.WithoutHooks == true,
         };
     }
 
@@ -664,6 +674,7 @@ internal sealed partial class ThreadEngine : ICommitService
         CommitCodes.NotOnBranch => CommitRefusal.NotOnBranch,
         CommitCodes.NoCommits => CommitRefusal.NoCommits,
         CommitCodes.HooksChanged => CommitRefusal.HooksChanged,
+        CommitCodes.HooksNotChanged => CommitRefusal.HooksNotChanged,
         CommitCodes.TreeChanged => CommitRefusal.TreeChanged,
         CommitCodes.SigningFailed => CommitRefusal.SigningFailed,
         CommitCodes.RepositoryUnsupported => CommitRefusal.RepositoryUnsupported,
@@ -676,8 +687,8 @@ internal sealed partial class ThreadEngine : ICommitService
     };
 
     // Codes and counts: never the message, a path, a branch, a reviewer's output or git's words.
-    [LoggerMessage(EventId = 1240, Level = LogLevel.Information, Message = "Commit made: {Paths} paths, without review {WithoutReview}")]
-    private static partial void CommitWritten(ILogger logger, int paths, bool withoutReview);
+    [LoggerMessage(EventId = 1240, Level = LogLevel.Information, Message = "Commit made: {Paths} paths, without review {WithoutReview}, without hooks {WithoutHooks}")]
+    private static partial void CommitWritten(ILogger logger, int paths, bool withoutReview, bool withoutHooks);
 
     [LoggerMessage(EventId = 1241, Level = LogLevel.Warning, Message = "Commit not made: {Code}")]
     private static partial void CommitNotMade(ILogger logger, string code);

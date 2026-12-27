@@ -788,9 +788,50 @@ public sealed class PublishTests : IAsyncDisposable
 
         PushResult pushed = await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token);
 
-        pushed.ShouldBe(new PushRefused(PushRefusal.HooksChanged));
+        pushed.ShouldBe(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true });
         Directory.GetFiles(_world.Markers).ShouldBeEmpty();
         RemoteTip(committed.Commit.Branch).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Commit_without_hooks_never_pushes_and_the_stop_waits_until_the_push_without_hooks_is_made()
+    {
+        // ADR 0075, amendment 8 (issue #72): each press is for its one commit or push.
+        _world.MakeRepository();
+        _world.MarkerScript("tracked-pre-push", Path.Combine(_world.Repository, ".githooks", "pre-push"));
+        _world.Commit("hooks");
+        _world.PlainGit(_world.Repository, "config", "core.hooksPath", ".githooks");
+        AddRemote();
+        await _world.StartAsync();
+        Fixture.Provider.Enqueue(_world.Acting(folder => _world.MarkerScript("planted-pre-push", Path.Combine(folder, ".githooks", "pre-push")))
+            .Emit(new OutputReturned(Built)).Emit(new TurnCompleted()));
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        ThreadId thread = await StartAsync();
+        await using (ThreadView held = Fixture.Observe(thread))
+        {
+            await held.WaitForAsync(seen => seen.Header?.PublishStep is not null);
+        }
+
+        await Commits.SetHooksAnswerAsync(thread, runHooks: true, Token);
+        CommitState state = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitAsync(new CommitRequest(thread, state.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+
+        committed.Push.ShouldBeNull();
+        RemoteTip(committed.Commit.Branch).ShouldBeNull();
+        CommitState after = await Commits.ReadStateAsync(thread, Token);
+        (after.Push.CanPush, after.PublishStep).ShouldBe((true, state.PublishStep));
+        after.PublishStep.ShouldNotBeNull();
+        Fixture.Provider.Enqueue(FakeTurn.Returning(Passed));
+        (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit), Token)).ShouldBe(new PushRefused(PushRefusal.HooksChanged) { OffersWithoutHooks = true });
+
+        PushMade pushed = (await Commits.PushAsync(new PushRequest(thread, committed.Commit.Commit) { WithoutHooks = true }, Token)).ShouldBeOfType<BranchPushed>().Push;
+
+        (pushed.WithoutHooks, pushed.HooksRan, RemoteTip(committed.Commit.Branch)).ShouldBe((true, false, committed.Commit.Commit));
+        Directory.GetFiles(_world.Markers).ShouldBeEmpty();
+        await using ThreadView view = Fixture.Observe(thread);
+        await view.WaitForStateAsync(ThreadState.Done);
+        view.Items.OfType<PushItem>().Single().WithoutHooks.ShouldBeTrue();
     }
 
     [Fact]

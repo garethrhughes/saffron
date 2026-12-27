@@ -102,6 +102,14 @@ public sealed record CommitRequest(ThreadId Thread, string Tree, string Message)
     /// </summary>
     public PullRequestEdit? PullRequest { get; init; }
 
+    /// <summary>
+    /// "Commit without hooks" (ADR 0075, amendment 8; issue #72): the user's press after <see cref="CommitRefusal.HooksChanged"/>, for this one commit.
+    /// No hook runs, everything else is checked as ever, and the project's answer stays as it is. It never pushes, whatever <see cref="Push"/> says; at a
+    /// <c>publish</c> stop with <see cref="Push"/>, the step waits for the push. Refused with <see cref="CommitRefusal.HooksNotChanged"/> when the hooks are as
+    /// they were. Only the Commit panel sets it.
+    /// </summary>
+    public bool WithoutHooks { get; init; }
+
     /// <summary>The longest message Saffron commits: 64 KiB of text.</summary>
     public const int MostMessageCharacters = 64 * 1024;
 }
@@ -262,6 +270,9 @@ public sealed record CommitMade(string Commit, string ShortCommit, string Branch
 
     /// <summary>The commit holds other than what was staged for it: a hook changed or staged files (risk R-073).</summary>
     public bool ChangedByHooks { get; init; }
+
+    /// <summary>The user pressed "Commit without hooks" (ADR 0075, amendment 8); not set for a project whose answer is to skip them.</summary>
+    public bool WithoutHooks { get; init; }
 }
 
 /// <summary>What a commit came to.</summary>
@@ -289,6 +300,12 @@ public sealed record CommitRefused(CommitRefusal Reason, string? GitReason = nul
 
     /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
     public ProgramCause Cause { get; init; }
+
+    /// <summary>
+    /// For <see cref="CommitRefusal.HooksChanged"/>: the panel offers "Commit without hooks" (<see cref="CommitRequest.WithoutHooks"/>). False when a hook
+    /// could not be left out.
+    /// </summary>
+    public bool OffersWithoutHooks { get; init; }
 }
 
 /// <summary>Why a program of the user's git configuration is refused.</summary>
@@ -343,6 +360,9 @@ public enum CommitRefusal
 
     /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
     HooksChanged,
+
+    /// <summary>Asked to leave changed hooks out, and they are as they were when the thread started: nothing was done.</summary>
+    HooksNotChanged,
 
     /// <summary>The user's hooks would run and the project's answer has not been given: ask, then commit again.</summary>
     HooksNotAnswered,
@@ -415,6 +435,9 @@ public sealed record PushRequest(ThreadId Thread, string Commit)
     /// nothing, when it would now go elsewhere. Null compares nothing: only for a caller that showed no destination.
     /// </summary>
     public PushShown? Shown { get; init; }
+
+    /// <summary>"Push without hooks" (ADR 0075, amendment 8): as <see cref="CommitRequest.WithoutHooks"/>, for this one push after <see cref="PushRefusal.HooksChanged"/>.</summary>
+    public bool WithoutHooks { get; init; }
 
     /// <summary>"Push and open PR" (feature 0036, AC-7): once pushed, the pull request is opened from exactly this text.</summary>
     public PullRequestEdit? PullRequest { get; init; }
@@ -540,6 +563,9 @@ public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, P
     /// <summary>With <see cref="Setting"/>: why, for the way out the panel gives.</summary>
     public ProgramCause Cause { get; init; }
 
+    /// <summary>For <see cref="PushRefusal.HooksChanged"/>: the panel offers "Push without hooks" (<see cref="PushRequest.WithoutHooks"/>).</summary>
+    public bool OffersWithoutHooks { get; init; }
+
     /// <summary>For <see cref="PushRefusal.LfsAddressChanged"/>: the host the large files would go to, alone; null when there is none to name. Safe to draw.</summary>
     public string? LfsHost { get; init; }
 }
@@ -550,7 +576,11 @@ public sealed record PushRefused(PushRefusal Reason, string? GitReason = null, P
 /// <param name="HooksRan">The user's <c>pre-push</c> hooks were allowed to run.</param>
 /// <param name="SetUpstream">The push set the branch's upstream (its first push).</param>
 public sealed record PushMade(
-    string Remote, string Branch, string DestinationBranch, string Commit, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At);
+    string Remote, string Branch, string DestinationBranch, string Commit, string ShortCommit, bool HooksRan, bool SetUpstream, DateTimeOffset At)
+{
+    /// <summary>The user pressed "Push without hooks" (ADR 0075, amendment 8).</summary>
+    public bool WithoutHooks { get; init; }
+}
 
 /// <summary>Why a push was refused (feature 0035, AC-6; DQ-246 gives each its sentence). <see cref="PushRefused.GitReason"/> adds git's own.</summary>
 public enum PushRefusal
@@ -590,6 +620,9 @@ public enum PushRefusal
 
     /// <summary>The hooks folder inside the work tree differs from when the thread started, so its hooks are not run.</summary>
     HooksChanged,
+
+    /// <summary>Asked to leave changed hooks out, and they are as they were when the thread started: nothing was done.</summary>
+    HooksNotChanged,
 
     GitUnavailable,
 

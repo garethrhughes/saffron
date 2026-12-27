@@ -35,6 +35,13 @@ public sealed record CommitOptions(bool RunHooks, string? HooksBaseline = null)
     /// (it changed while it was staged). The commit is then refused with <see cref="CommitCodes.TreeChanged"/> and unstaged.
     /// </summary>
     public Func<CancellationToken, Task<bool>>? StillTheTree { get; init; }
+
+    /// <summary>
+    /// The user's press on "Commit without hooks" or "Push without hooks", for this one call (ADR 0075, amendment 8): with <c>RunHooks</c>, hooks that
+    /// changed since the thread started are left out, every one of them, in place of the refusal. Refused with <see cref="CommitCodes.HooksNotChanged"/>
+    /// when they did not change. Everything else is checked as without it.
+    /// </summary>
+    public bool WithoutChangedHooks { get; init; }
 }
 
 /// <summary>A place's commit and push hooks (ADR 0063, point 9; ADR 0075, point 6: one answer covers both).</summary>
@@ -95,6 +102,12 @@ public sealed record GitCommitRefused(string Code, string? Reason) : GitCommitOu
 
     /// <inheritdoc cref="PushDestinationUnavailable.Cause"/>
     public ProgramCause Cause { get; init; }
+
+    /// <summary>
+    /// For <see cref="CommitCodes.HooksChanged"/>: every hook can be left out, so the user can be offered that (ADR 0075, amendment 8). False with a
+    /// hook in the configuration, which git offers no way to skip.
+    /// </summary>
+    public bool CanLeaveHooksOut { get; init; }
 }
 
 /// <summary>Why a commit was refused (feature 0020, AC-6). A fixed code: for the log, the event log and the panel's sentence.</summary>
@@ -122,6 +135,9 @@ public static class CommitCodes
 
     /// <summary><c>core.hooksPath</c> names a folder inside the work tree and something there differs from when the thread started: an agent could have written it.</summary>
     public const string HooksChanged = "hooks_changed";
+
+    /// <summary>Asked to leave changed hooks out (<see cref="CommitOptions.WithoutChangedHooks"/>), and they are as they were: nothing is left out unasked.</summary>
+    public const string HooksNotChanged = "hooks_not_changed";
 
     /// <summary>A detached <c>HEAD</c>, or a worktree whose checked-out branch is not the thread's.</summary>
     public const string NotOnBranch = "not_on_branch";

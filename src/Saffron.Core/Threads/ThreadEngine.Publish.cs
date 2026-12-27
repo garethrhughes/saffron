@@ -32,7 +32,7 @@ internal sealed partial class ThreadEngine
             return new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.NoCommitPlace);
         }
 
-        PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, cancellationToken).ConfigureAwait(false);
+        PushResult result = await PushCoreAsync(entry, request.Commit, request.Shown, request.PullRequest, request.WithoutHooks, cancellationToken).ConfigureAwait(false);
         if (result is BranchPushed pushed)
         {
             // Feature 0036, AC-7: "Push and open PR" opens it once the push is made; the push stands whatever the opening comes to.
@@ -124,7 +124,7 @@ internal sealed partial class ThreadEngine
     /// there is nothing to push, or a <c>pre-push</c> hook would run unanswered (AC-8). On success, <c>branch_pushed</c> is
     /// written in one flushed write (AC-11).
     /// </summary>
-    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, PushShown? shown, PullRequestEdit? opens, CancellationToken cancellationToken)
+    private async Task<PushResult> PushCoreAsync(ThreadEntry entry, string expectedCommit, PushShown? shown, PullRequestEdit? opens, bool withoutHooks, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate = entry.PushGate;
         if (!await gate.WaitAsync(0, CancellationToken.None).ConfigureAwait(false))
@@ -187,18 +187,24 @@ internal sealed partial class ThreadEngine
                 return RefusedBefore(PushRefusal.HooksNotAnswered);
             }
 
+            if (withoutHooks && answer != HooksAnswer.Run)
+            {
+                // As for the commit: the project's answer changed since the refusal.
+                return RefusedBefore(PushRefusal.HooksNotChanged);
+            }
+
             string remote = HiddenCharacters.Replace(destination.Remote);
-            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked) };
+            PushOptions options = new(answer == HooksAnswer.Run, looked.History?.HooksBaseline) { LfsBaseline = StartOf(entry, looked), WithoutChangedHooks = withoutHooks };
             GitPushOutcome outcome = await git.PushAsync(place, destination, options, cancellationToken).ConfigureAwait(false);
             long milliseconds = (long)time.GetElapsedTime(started).TotalMilliseconds;
             if (outcome is not GitPushed pushed)
             {
                 GitPushRefused refused = (GitPushRefused)outcome;
                 PushNotMade(logger, refused.Code, remote, answer == HooksAnswer.Run, milliseconds);
-                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, LfsHost = refused.LfsHost };
+                return new PushRefused(PushRefusalOf(refused.Code), refused.Reason) { Setting = refused.Setting, Cause = refused.Cause, LfsHost = refused.LfsHost, OffersWithoutHooks = refused.CanLeaveHooksOut };
             }
 
-            PushMade made = await RecordPushAsync(entry, pushed).ConfigureAwait(false);
+            PushMade made = await RecordPushAsync(entry, pushed, withoutHooks).ConfigureAwait(false);
             PushWritten(logger, made.Remote, pushed.HooksRan, pushed.SetUpstream, milliseconds);
             return new BranchPushed(made);
         }
@@ -238,9 +244,9 @@ internal sealed partial class ThreadEngine
     /// Writes <c>branch_pushed</c> in one flushed command, after git reported success (AC-11), and shows its row once the store
     /// holds it.
     /// </summary>
-    private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed)
+    private async Task<PushMade> RecordPushAsync(ThreadEntry entry, GitPushed pushed, bool withoutHooks)
     {
-        BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream);
+        BranchPushedPayload payload = new(pushed.Remote, pushed.Branch, pushed.DestinationBranch, pushed.Commit, pushed.HooksRan, pushed.SetUpstream, withoutHooks ? true : null);
         ValueTask stored;
         StoredEvent push;
         using (entry.Enter())
@@ -274,7 +280,7 @@ internal sealed partial class ThreadEngine
         }
 
         PushItem row = EventProjection.PushOf(0, payload, at);
-        return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at);
+        return new PushMade(row.Remote, row.Branch, row.Destination, pushed.Commit, row.ShortCommit, pushed.HooksRan, pushed.SetUpstream, at) { WithoutHooks = withoutHooks };
     }
 
     /// <summary>
@@ -582,6 +588,7 @@ internal sealed partial class ThreadEngine
         PushCodes.NoDestination => PushRefusal.Unavailable,
         PushCodes.BranchMoved => PushRefusal.BranchMoved,
         PushCodes.HooksChanged => PushRefusal.HooksChanged,
+        PushCodes.HooksNotChanged => PushRefusal.HooksNotChanged,
         PushCodes.GitUnavailable => PushRefusal.GitUnavailable,
         PushCodes.RepositoryUnsupported => PushRefusal.RepositoryUnsupported,
         PushCodes.ConfigurationInTree => PushRefusal.ConfigurationInTree,
@@ -599,6 +606,7 @@ internal sealed partial class ThreadEngine
         PushRefusal.NothingToPush => "nothing_to_push",
         PushRefusal.ThreadWorking => "thread_working",
         PushRefusal.HooksNotAnswered => "hooks_not_answered",
+        PushRefusal.HooksNotChanged => PushCodes.HooksNotChanged,
         PushRefusal.BranchMoved => PushCodes.BranchMoved,
         PushRefusal.DestinationChanged => PushCodes.DestinationChanged,
         PushRefusal.Cancelled => PushCodes.Cancelled,
