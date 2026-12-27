@@ -485,6 +485,15 @@ public sealed class ShellQuestionTests : IDisposable
         paste.Rows[0].Codes.ShouldBe([new TextMark(11, 8)]);
     }
 
+    /// <summary>Of the engine's question to the dialog's rows: the places go along, and a code the command wrote itself has none.</summary>
+    [Fact]
+    public void The_question_of_run_again_has_the_codes_the_engine_gave()
+    {
+        RunAgainAsksText asks = new("t", "\\u{0430}\u0430\\u{0430}", RunAgainReasons.NotAscii, default) { Codes = [new TextMark(9, 8)] };
+
+        ShellDialogs.RunAgain("Shell 1", asks).Text!.Rows.Single().Codes.ShouldBe([new TextMark(9, 8)]);
+    }
+
     /// <summary>Infosec L-2: a line of a command or of a file is never in a log by its name.</summary>
     [Fact]
     public void A_line_says_nothing_of_its_text() => new FileLine("s3cret", 3) { Codes = [new TextMark(1, 2)] }.ToString().ShouldBe(nameof(FileLine));
