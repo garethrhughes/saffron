@@ -154,12 +154,12 @@ public static class RunSentences
     public static string UnchangedBodyFor(string? agent, string? gate) => (agent, gate) switch
     {
         (_, not null) => "Your sign-off hasn't been given. " + UnchangedBody,
-        (not null, _) => $"The {agent} still hasn't met the loop's condition. " + UnchangedBody,
+        (not null, _) => $"The {agent} agent still hasn't met the loop's condition. " + UnchangedBody,
         _ => UnchangedBody,
     };
 
     /// <summary>Feature 0028: the rounds card when an agent said it is blocked. PLACEHOLDER (DQ-236).</summary>
-    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} says it is blocked";
+    public static string BlockedTitle(string? agent) => agent is null ? "An agent says it is blocked" : $"The {agent} agent says it is blocked";
 
     /// <summary>Feature 0028: under <see cref="BlockedTitle"/> in a loop. PLACEHOLDER (DQ-236).</summary>
     public const string BlockedBody = "The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.";
@@ -195,7 +195,7 @@ public static class RunSentences
 
         return agent is null
             ? $"{used}, and the loop's condition still isn't met"
-            : $"{used}, and the {agent} still hasn't met the loop's condition";
+            : $"{used}, and the {agent} agent still hasn't met the loop's condition";
     }
 
     /// <summary>The sign-off card's title (ThreadCards, DQ-10): "Your sign-off: " and the gate's id.</summary>

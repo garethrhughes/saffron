@@ -78,7 +78,7 @@ public sealed class QuestionCardTests : IDisposable
     {
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 3, "reviewer"))));
 
-        card.Title.ShouldBe("Three rounds used, and the reviewer still hasn't met the loop's condition");
+        card.Title.ShouldBe("Three rounds used, and the reviewer agent still hasn't met the loop's condition");
         card.Body.ShouldBe("The workflow is set to ask you when rounds run out. Your choice applies to this thread only.");
     }
 
@@ -107,7 +107,7 @@ public sealed class QuestionCardTests : IDisposable
         // Infosec I-1: the card says when infosec (or any agent) did not approve.
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: new RoundsCard(40, 2, "infosec") { Reason = LoopEndReason.Unchanged, Checks = true })));
 
-        card.Body.ShouldBe("The infosec still hasn't met the loop's condition. Another round would likely do the same. Your choice applies to this thread only.");
+        card.Body.ShouldBe("The infosec agent still hasn't met the loop's condition. Another round would likely do the same. Your choice applies to this thread only.");
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class QuestionCardTests : IDisposable
         RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = "The failing tests are outside this task." };
         RoundsCardRow card = Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked)));
 
-        (card.Title, card.Fields.Single().Name).ShouldBe(("The developer says it is blocked", "blocked"));
+        (card.Title, card.Fields.Single().Name).ShouldBe(("The developer agent says it is blocked", "blocked"));
 
         // Infosec round 2, item 7: the steps after it, the check and review, did not run this round.
         card.Body.ShouldBe("The loop stopped, and the steps after this agent did not run this round. What the agent said is below. Your choice applies to this thread only.");
