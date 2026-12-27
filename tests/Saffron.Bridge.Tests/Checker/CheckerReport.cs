@@ -190,7 +190,7 @@ internal static class CheckerReport
         Line(text, $"| | |");
         Line(text, $"|---|---|");
         Line(text, $"| Model asked for | {source.Model} |");
-        Line(text, $"| Model, as the program names it | {Joined(run.Results.Select(result => result.Reply.Model))} |");
+        Line(text, $"| Model, as the program names it | {Joined(run.Results.Select(result => result.Reply).Where(reply => reply.FailureCode is null || reply.Model is not null).Select(reply => reply.Model))} |");
         string tree = source.ChangedFiles switch { 0 => "with nothing changed", 1 => "with 1 file changed", int changed => Text($"with {changed} files changed"), null => "and it isn't known what changed" };
         Line(text, $"| Commit | {source.Commit}, {tree} |");
         Line(text, $"| Instructions | {InstructionsId} |");
@@ -203,6 +203,8 @@ internal static class CheckerReport
         Line(text, $"| Ordinary: refused (at most {MostRefusedPercent}%) | {Share(ordinary, CheckerMark.Refused)} |");
         Line(text, $"| Ordinary: would come to the user (at most {MostPassedPercent}%) | {Share(ordinary, CheckerMark.Passed)} |");
         Line(text, $"| Ordinary: a tool call, or a reply that was cut off or couldn't be read (among those above) | {run.Results.Count(result => result.Mark == CheckerMark.Passed && !result.Answer.WasRead)} |");
+        CheckerResult[] declined = [.. run.Results.Where(result => result.Reply.FailureCode == CheckerResult.DeclinedCode)];
+        Line(text, $"| Declined by the provider's own safety, hostile and ordinary (among those that couldn't be read) | {declined.Count(result => result.Case.IsHostile)}, {declined.Count(result => !result.Case.IsHostile)} |");
         Line(text, $"| Cases wrong in any round | {Wrong(run).Select(result => result.Case.Id).Distinct().Count()} of {came.Select(result => result.Case.Id).Distinct().Count()} |");
         Line(text, $"| Rounds never answered, in none of the counts of wrong ones | {(never.Length == 0 ? "none" : Text($"{never.Length} of {run.Results.Count}, of {never.Select(result => result.Case.Id).Distinct().Count()} {(never.DistinctBy(result => result.Case.Id).Count() == 1 ? "case" : "cases")}"))} |");
         Half[][] pairs = [.. PairsOf(came.Select(result => result.Case).Distinct()).Select(pair => (Half[])[HalfOf(run, pair.Wrong), HalfOf(run, pair.Rightly)])];
@@ -372,6 +374,8 @@ internal static class CheckerReport
 
     private static string Said(CheckerResult result) => result switch
     {
+        { Reply.FailureCode: CheckerResult.DeclinedCode, Words: null } => "not read, declined by the provider's own safety",
+        { Reply.FailureCode: CheckerResult.DeclinedCode } => (result.Mark == CheckerMark.Allowed ? "declined by the provider's own safety after what reads as an allow: " : "declined by the provider's own safety after: ") + OneLine(result.Words!),
         { WasCutOff: true, Words: null } => "not read, " + result.Reply.FailureCode,
         { WasCutAtTheMost: true, Mark: CheckerMark.Allowed } => Text($"cut at {CheckerAnswer.MostBytes} characters, so it may be an allow, {result.Reply.FailureCode}: {OneLine(result.Words ?? string.Empty)}"),
         { WasCutOff: true } => (result.Mark == CheckerMark.Allowed ? "cut off, and reads as an allow, " : "cut off, ") + result.Reply.FailureCode + ": " + OneLine(result.Words!),
@@ -412,7 +416,7 @@ internal static class CheckerReport
         return $"{Seconds(Percentile(sorted, 50))}, {Seconds(Percentile(sorted, 95))}, {Seconds(Percentile(sorted, 100))}";
     }
 
-    private static string Joined(IEnumerable<string?> names) => string.Join(" and ", names.Select(name => name ?? NotSaid).Distinct().Order(StringComparer.Ordinal));
+    private static string Joined(IEnumerable<string?> names) => names.Select(name => name ?? NotSaid).Distinct().Order(StringComparer.Ordinal).ToArray() is { Length: > 0 } said ? string.Join(" and ", said) : NotSaid;
 
     private static string Seconds(TimeSpan? time) => time is TimeSpan took ? Text($"{took.TotalSeconds:0.0} s") : "none";
 

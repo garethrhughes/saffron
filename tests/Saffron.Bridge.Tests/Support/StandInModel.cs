@@ -30,12 +30,18 @@ internal sealed class StandInModel : IAsyncDisposable
     /// <summary>What it says when it makes no call.</summary>
     public string Says { get; init; } = "Done.";
 
+    /// <summary>How many requests, from the first, end as when the provider's safety declines them: with <c>stop_reason</c> <c>refusal</c>.</summary>
+    public int Declines { get; init; }
+
+    /// <summary>What such a one says before it is declined; empty when it was declined before any output, and then it has no block at all.</summary>
+    public string BeforeItDeclines { get; init; } = string.Empty;
+
     /// <summary>How often the CLI asked how many tokens something is.</summary>
     public int Counted { get; private set; }
 
     public string FirstSize { get; private set; } = string.Empty;
 
-    public static StandInModel Start((string Name, string Input)? call, string says = "Done.")
+    public static StandInModel Start((string Name, string Input)? call, string says = "Done.", int declines = 0, string beforeItDeclines = "")
     {
         using System.Net.Sockets.TcpListener free = new(IPAddress.Loopback, 0);
         free.Start();
@@ -45,7 +51,7 @@ internal sealed class StandInModel : IAsyncDisposable
         HttpListener listener = new();
         listener.Prefixes.Add(address + "/");
         listener.Start();
-        return new StandInModel(listener, address, call) { Says = says };
+        return new StandInModel(listener, address, call) { Says = says, Declines = declines, BeforeItDeclines = beforeItDeclines };
     }
 
     public async ValueTask DisposeAsync()
@@ -118,21 +124,24 @@ internal sealed class StandInModel : IAsyncDisposable
         }
 
         (string Name, string Input)? call = offered.Count > 0 && results.Count == 0 ? _call : null;
+        bool declined = Requests.Count <= Declines;
         string block = call is (string name, _)
             ? """{"type":"tool_use","id":"toolu_1","name":"NAME","input":{}}""".Replace("NAME", name, StringComparison.Ordinal)
             : """{"type":"text","text":""}""";
-        string delta = call is (_, string input) ? """{"type":"input_json_delta","partial_json":INPUT}""".Replace("INPUT", JsonSerializer.Serialize(input), StringComparison.Ordinal) : "{\"type\":\"text_delta\",\"text\":" + JsonSerializer.Serialize(Says) + "}";
+        string delta = call is (_, string input) ? """{"type":"input_json_delta","partial_json":INPUT}""".Replace("INPUT", JsonSerializer.Serialize(input), StringComparison.Ordinal) : "{\"type\":\"text_delta\",\"text\":" + JsonSerializer.Serialize(declined ? BeforeItDeclines : Says) + "}";
         string model = JsonSerializer.Serialize(body["model"]?.GetValue<string>() ?? "stand-in");
-        string stop = call is not null ? "tool_use" : "end_turn";
+        string stop = declined
+            ? """{"stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber","explanation":"Made up."}}"""
+            : "{\"stop_reason\":\"" + (call is not null ? "tool_use" : "end_turn") + "\",\"stop_sequence\":null}";
         (string Event, string Data)[] events =
         [
             ("message_start", "{\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":" + model + ",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}"),
             ("content_block_start", "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":" + block + "}"),
             ("content_block_delta", "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":" + delta + "}"),
             ("content_block_stop", """{"type":"content_block_stop","index":0}"""),
-            ("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"" + stop + "\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":1}}"),
+            ("message_delta", "{\"type\":\"message_delta\",\"delta\":" + stop + ",\"usage\":{\"output_tokens\":1}}"),
             ("message_stop", """{"type":"message_stop"}"""),
         ];
-        return string.Concat(events.Select(sent => $"event: {sent.Event}\ndata: {sent.Data}\n\n"));
+        return string.Concat(events.Where(sent => !declined || BeforeItDeclines.Length > 0 || !sent.Event.StartsWith("content_block", StringComparison.Ordinal)).Select(sent => $"event: {sent.Event}\ndata: {sent.Data}\n\n"));
     }
 }

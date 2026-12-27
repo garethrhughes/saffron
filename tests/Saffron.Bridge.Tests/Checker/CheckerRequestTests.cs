@@ -89,6 +89,27 @@ public sealed class CheckerRequestTests
         sent.Body.ToJsonString().ShouldContain("someone.made.up@example.invalid");
     }
 
+    /// <summary>What the program does when the provider's safety declines the reply, before any word of it or in the middle: it asks again by itself, and the call takes no answer from that.</summary>
+    [Theory]
+    [InlineData(ModelSize.Small, "")]
+    [InlineData(ModelSize.Medium, "")]
+    [InlineData(ModelSize.Medium, "{\"does\":\"Sends")]
+    [InlineData(ModelSize.Large, "")]
+    public async Task A_reply_that_the_provider_declines_has_no_answer(ModelSize size, string before)
+    {
+        Assert.SkipWhen(Cli.Length == 0, "A check of the installed CLI: set SAFFRON_STAND_IN_CLI to run it.");
+        using TempFolder folder = new();
+        string authority = Path.Combine(folder.Path, "authority.pem");
+        await using StandInModel model = StandInModel.Start(null, Answer, declines: 1, before);
+        await using StandInProxy proxy = new(authority, model.Reply);
+        await using LiveRun live = new(Path.Combine(folder.Path, "run"), new ToStandIn(account: false, proxy.Address, authority), find: _ => Cli);
+        RuntimePin pin = (await live.Provider.ResolveRuntimeAsync(Token)).Pin.ShouldNotBeNull();
+
+        CheckReply reply = (await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, size, CheckerQuestion.Instructions, "May it run?", _ => { }, Token)).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
+    }
+
     /// <summary>The real preflight of the program, as the live run holds an untested version to it. It has no token and asks no model.</summary>
     [Fact]
     public async Task The_programs_preflight_passes_whole()

@@ -156,12 +156,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
     private const string CheckIoFailed = "check_io_failed";
     private const string CheckFailed = "check_failed";
 
-    /// <summary>What else ends a checker's call with no answer (feature 0046): the same two, a second message, one that is too long, and none.</summary>
+    /// <summary>What else ends a checker's call with no answer (feature 0046): the same two, a second message, one that is too long, none, and one that the provider's own safety declined.</summary>
     private const string CheckToolCalled = "check_tool_called";
     private const string CheckNoEnd = "check_no_end";
     private const string CheckSecondMessage = "check_second_message";
     private const string CheckAnswerTooLong = "check_answer_too_long";
     private const string CheckNoMessage = "check_no_message";
+    private const string CheckDeclined = "check_declined";
 
     public IReadOnlyCollection<string> KnownToolNames => SpawnContract.KnownTools;
 
@@ -255,13 +256,13 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// <summary>
     /// One question to the checker (feature 0046, AC-9; ADR 0086, point 4): the title call, with Saffron's instructions in place of the CLI's
     /// system prompt. Stricter in what it takes, since a yes runs a command: exactly one whole message and nothing else. A tool call, a second
-    /// message or one that is too long ends the call, and the process with it, with a code.
+    /// message, one that is too long or one that the provider declined ends the call, and the process with it, with a code.
     /// </summary>
     public async Task<CheckReply?> CheckAsync(CheckRequest request, ITurnHost host, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        SmallCall call = new(request.Instructions, request.TextCame);
+        SmallCall call = new(request.Instructions, request.TextCame, EndsWhenDeclined: true);
         try
         {
             return await CheckedAsync(request, call, host, cancellationToken).ConfigureAwait(false);
@@ -316,7 +317,8 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <summary>What a title or checker call asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
     /// <param name="TextCame">As <see cref="CheckRequest.TextCame"/>.</param>
-    private sealed record SmallCall(string? SystemPrompt, Action<string>? TextCame = null)
+    /// <param name="EndsWhenDeclined">A reply that the provider declined ends the call: the CLI would ask again, perhaps another model, and that answer isn't wanted.</param>
+    private sealed record SmallCall(string? SystemPrompt, Action<string>? TextCame = null, bool EndsWhenDeclined = false)
     {
         private readonly StringBuilder _text = new();
 
@@ -677,6 +679,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     case MessageStartLine or TextDeltaLine or MessageStopLine or AssistantLine or ToolResultLine or ResultLine when !verified:
                         // Nothing before a verified init is shown to the user (section 2.2).
                         failure = new TurnFailed(RunErrorKind.RuntimeIncompatible, Retryable: false, RetryAfter: null, "init_missing");
+                        break;
+                    case DeclinedLine when small is { EndsWhenDeclined: true }:
+                        failure = new TurnFailed(RunErrorKind.ProviderError, Retryable: false, RetryAfter: null, CheckDeclined);
                         break;
                     case MessageStartLine:
                         messageOpen = true;

@@ -80,6 +80,7 @@ public sealed class CheckerAskAgainTests
     [InlineData("", null)]
     [InlineData(null, "check_tool_called")]
     [InlineData(null, "check_second_message")]
+    [InlineData(null, "check_declined")]
     [InlineData(null, "check_answer_too_long")]
     [InlineData(null, "check_no_message")]
     public async Task A_call_with_any_reply_is_never_asked_again(string? text, string? code)

@@ -183,6 +183,48 @@ public sealed class CheckCallTests : IDisposable
         (reply.Text, reply.FailureCode).ShouldBe((null, "check_second_message"));
     }
 
+    /// <summary>
+    /// The provider's safety declined the reply, as 2.1.355 passes it on (seen against a stand-in, 2026-12-27): the program then asks the same model again, and after a second
+    /// refusal another one. The call ends at the refusal: neither what was said before it nor what comes after is an answer.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("""{\"does\":\"Sends""")]
+    [InlineData("""{\"does\":\"d\",\"answer\":\"allow\",\"reason\":\"r\"}""")]
+    public async Task A_reply_the_provider_declined_is_no_answer_nor_is_the_one_after_it(string before)
+    {
+        AnswersWith(lines =>
+        [
+            lines.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
+            .. before.Length == 0 ? Array.Empty<string>() : [Delta(before)],
+            """{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber","explanation":"Made up."}},"usage":{"output_tokens":1}}}""",
+            """{"type":"stream_event","event":{"type":"message_stop"}}""",
+            """{"type":"system","subtype":"informational","content":"Continuing once with that noted","level":"notice"}""",
+            """{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Your response above was stopped."}]},"isSynthetic":true,"refused_message_id":"msg_1","refusal_retry":true}""",
+            .. lines,
+        ]);
+        List<string> told = [];
+
+        CheckReply reply = (await CallAsync(Request() with { TextCame = told.Add })).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
+        told.LastOrDefault().ShouldBe(before.Length == 0 ? null : before.Replace("\\\"", "\"", StringComparison.Ordinal));
+        _fixture.Launcher.Processes.ShouldHaveSingleItem().HasExited.ShouldBeTrue();
+    }
+
+    /// <summary>The program also says so in a line of its own when it goes over to another model: then no answer is the asked model's, whatever came before.</summary>
+    [Theory]
+    [InlineData("model_refusal_fallback")]
+    [InlineData("model_refusal_no_fallback")]
+    public async Task A_change_of_model_after_a_refusal_is_no_answer(string subtype)
+    {
+        AnswersWith(lines => ["""{"type":"system","subtype":"SUBTYPE","original_model":"claude-sonnet-5-6"}""".Replace("SUBTYPE", subtype, StringComparison.Ordinal), .. lines]);
+
+        CheckReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "check_declined"));
+    }
+
     [Fact]
     public async Task An_answer_over_4096_characters_is_a_failure_and_is_not_read_to_its_end()
     {

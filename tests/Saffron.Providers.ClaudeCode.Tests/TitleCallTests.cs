@@ -75,6 +75,29 @@ public sealed class TitleCallTests : IDisposable
         Guid.TryParse(SessionOf(start), out _).ShouldBeTrue();
     }
 
+    /// <summary>Only a check stops at the provider's refusal: a title runs nothing, so the one the program goes on to give will do.</summary>
+    [Fact]
+    public async Task A_refusal_by_the_provider_does_not_end_a_title_call()
+    {
+        _fixture.Launcher.EnqueueFor(start =>
+        {
+            string session = SessionOf(start);
+            string[] lines = Recorded.Lines("completed", session, start.WorkingDirectory);
+            return
+            [
+                Recorded.Init(session, start.WorkingDirectory),
+                lines.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
+                """{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"refusal"}}}""",
+                .. lines,
+            ];
+        });
+
+        TitleReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        reply.FailureCode.ShouldBeNull();
+        reply.Text.ShouldNotBeNullOrEmpty();
+    }
+
     [Fact]
     public async Task There_is_no_bridge_no_tool_no_resume_and_no_project()
     {

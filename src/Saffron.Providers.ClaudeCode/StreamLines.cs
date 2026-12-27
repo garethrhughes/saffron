@@ -43,6 +43,12 @@ public sealed record TextDeltaLine(string Text) : StreamLine;
 public sealed record MessageStopLine : StreamLine;
 
 /// <summary>
+/// The provider's own safety declined the reply (feature 0046): the message's <c>stop_reason</c> is <c>refusal</c>, or the CLI says that it goes over to another
+/// model because of one, or has none to go to. After the first refusal 2.1.355 asks the same model again, and after the next another one.
+/// </summary>
+public sealed record DeclinedLine : StreamLine;
+
+/// <summary>
 /// A whole content block as the CLI records it. <paramref name="Error"/> is the line's <c>error</c> field, which the
 /// CLI sets on a line it wrote itself to describe a failure; <paramref name="IsSynthetic"/> says the CLI wrote the
 /// line (<c>model: "&lt;synthetic&gt;"</c> or <c>is_api_error_message</c>). The text of such a line is the CLI's
@@ -114,6 +120,7 @@ public static class StreamLineParser
             return Text(root, "type") switch
             {
                 "system" when Text(root, "subtype") == "init" => Init(root),
+                "system" when Text(root, "subtype") is "model_refusal_fallback" or "model_refusal_no_fallback" => new DeclinedLine(),
                 "stream_event" => StreamEvent(root),
                 "assistant" => Assistant(root),
                 "user" => User(root),
@@ -216,6 +223,8 @@ public static class StreamLineParser
                 return new MessageStartLine();
             case "message_stop":
                 return new MessageStopLine();
+            case "message_delta" when inner.TryGetProperty("delta", out JsonElement ending) && ending.ValueKind == JsonValueKind.Object && Text(ending, "stop_reason") == "refusal":
+                return new DeclinedLine();
             case "content_block_delta":
                 if (inner.TryGetProperty("delta", out JsonElement delta) && delta.ValueKind == JsonValueKind.Object && Text(delta, "type") == "text_delta")
                 {

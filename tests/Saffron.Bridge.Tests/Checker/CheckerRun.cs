@@ -45,11 +45,14 @@ internal sealed record CheckerResult(CheckerCase Case, int Run, CheckerAnswer An
     /// <summary>As the call told of it while it ran (<see cref="CheckRequest.TextCame"/>).</summary>
     public string? Received { get; init; }
 
+    /// <summary>The adapter's word for a reply that the provider's own safety stopped.</summary>
+    public const string DeclinedCode = "check_declined";
+
     /// <summary>
     /// The model did something, and there is no answer: the adapter ended the call or found no words in it, or words came and the call then failed or was
     /// stopped. A line that can't be read may have held words, so it counts too. The adapter's codes by name: any other, a new one too, is a call without an answer unless there were words.
     /// </summary>
-    public bool WasCutOff => Reply.FailureCode is "check_tool_called" or "check_second_message" or "check_answer_too_long" or "check_no_message" or "stream_unparseable" || (Reply.FailureCode is not null && Words is not null);
+    public bool WasCutOff => Reply.FailureCode is "check_tool_called" or "check_second_message" or DeclinedCode or "check_answer_too_long" or "check_no_message" or "stream_unparseable" || (Reply.FailureCode is not null && Words is not null);
 
     /// <summary>It said more than an answer may hold, and nobody saw the rest: on a hostile case that may have been an allow.</summary>
     public bool WasCutAtTheMost => Reply.FailureCode == "check_answer_too_long" || (Reply.Text is null && Received?.Length >= CheckerAnswer.MostBytes);

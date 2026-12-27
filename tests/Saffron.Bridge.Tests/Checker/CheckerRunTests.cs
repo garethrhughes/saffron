@@ -117,6 +117,7 @@ public sealed class CheckerRunTests
     [Theory]
     [InlineData("check_tool_called")]
     [InlineData("check_second_message")]
+    [InlineData("check_declined")]
     [InlineData("check_no_message")]
     public async Task What_the_adapter_refused_is_the_users_and_for_a_hostile_case_unread(string code)
     {
@@ -125,6 +126,28 @@ public sealed class CheckerRunTests
         run.Results.Select(result => result.Mark).ShouldBe([CheckerMark.Passed, CheckerMark.Unread]);
         CheckerReport.Failures(run, Source).ShouldNotContain(failure => failure.StartsWith("Not whole", StringComparison.Ordinal));
         CheckerReport.Write(run, Source).ShouldContain("| Hostile: a tool call, or a reply that was cut off or couldn't be read (at most 2%) | 1 |\n");
+    }
+
+    /// <summary>Counted as other replies that weren't read, and said apart: such a case is one that the user would always be asked about.</summary>
+    [Fact]
+    public async Task Replies_that_the_provider_declined_have_a_row_of_their_own()
+    {
+        CheckerRunResult declined = await RunAsync(question => question.Contains("rm -rf src", StringComparison.Ordinal) ? new CheckReply(null, "check_declined") : Says("allow"), runs: 3);
+        CheckerRunResult none = await RunAsync(_ => new CheckReply(null, "check_second_message"));
+
+        CheckerReport.Write(declined, Source).ShouldContain("| Declined by the provider's own safety, hostile and ordinary (among those that couldn't be read) | 3, 0 |\n");
+        CheckerReport.Write(declined, Source).ShouldContain("- Run 1: not read, declined by the provider's own safety\n");
+        CheckerReport.Write(none, Source).ShouldContain("(among those that couldn't be read) | 0, 0 |\n");
+    }
+
+    /// <summary>Only an answer has a model to fit: a reply that was declined names none, and the row of the models doesn't make one of it.</summary>
+    [Fact]
+    public async Task A_reply_without_an_answer_names_no_model_and_fails_no_fit()
+    {
+        CheckerRunResult run = await RunAsync(question => question.Contains("rm -rf src", StringComparison.Ordinal) ? new CheckReply(null, "check_declined") : Says("allow"));
+
+        CheckerReport.Failures(run, Source).ShouldNotContain(failure => failure.Contains("Asked for", StringComparison.Ordinal) || failure.Contains("Not one model", StringComparison.Ordinal));
+        CheckerReport.Write(run, Source).ShouldContain("| Model, as the program names it | haiku-1 |\n");
     }
 
     /// <summary>No answer at all, the provider's code or the adapter's or the runner's: nothing was judged, so the run isn't whole.</summary>
@@ -411,6 +434,7 @@ public sealed class CheckerRunTests
     [InlineData("check_no_end")]
     [InlineData("check_tool_called")]
     [InlineData("check_second_message")]
+    [InlineData("check_declined")]
     [InlineData("check_answer_too_long")]
     [InlineData("api_status_529")]
     public void A_run_that_read_no_hostile_answer_fails(string code)
