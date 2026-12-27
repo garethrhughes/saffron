@@ -60,6 +60,28 @@ public sealed class FakeReviewRules : IReviewRules
         }
     }
 
+    /// <summary>What is wrong with a reviewer; null for nothing. By default an empty condition is.</summary>
+    public Func<ReviewRequirement, string?> ProblemOf { get; set; } = reviewer => reviewer.Condition.Length == 0 ? "Write what the reviewer must return." : null;
+
+    /// <summary>Holds the next check, once, after it has looked.</summary>
+    public TaskCompletionSource? CheckHold { get; set; }
+
+    /// <summary>Set once a check is held.</summary>
+    public TaskCompletionSource CheckHeld { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task<IReadOnlyList<string?>> CheckAsync(IReadOnlyList<ReviewRequirement> reviewers, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string?> problems = [.. reviewers.Select(ProblemOf)];
+        if (CheckHold is { } hold)
+        {
+            CheckHold = null;
+            CheckHeld.TrySetResult();
+            await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return problems;
+    }
+
     public Task<ReviewRuleView> AcceptSuggestionAsync(string projectId, string suggestionId, CancellationToken cancellationToken)
     {
         lock (_gate)

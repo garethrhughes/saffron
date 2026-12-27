@@ -752,11 +752,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     public bool HasRule => RuleSummary.Length > 0;
 
+    /// <summary>The rule's rows while it is being changed (DQ-218); null otherwise.</summary>
     [ObservableProperty]
-    public partial bool IsEditingRule { get; private set; }
+    [NotifyPropertyChangedFor(nameof(IsEditingRule))]
+    public partial ReviewRuleEditor? RuleEditor { get; private set; }
 
-    [ObservableProperty]
-    public partial string RuleDraft { get; set; } = string.Empty;
+    public bool IsEditingRule => RuleEditor is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsRuleProblem))]
@@ -766,9 +767,13 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsSuggestion))]
-    public partial string SuggestionLine { get; private set; } = string.Empty;
+    public partial IReadOnlyList<DialogRun> SuggestionLine { get; private set; } = [];
 
-    public bool ShowsSuggestion => SuggestionLine.Length > 0;
+    public bool ShowsSuggestion => SuggestionLine.Count > 0;
+
+    /// <summary>What the reviewers it adds must return; empty with nothing to add.</summary>
+    [ObservableProperty]
+    public partial string SuggestedConditions { get; private set; } = string.Empty;
 
     [ObservableProperty]
     public partial bool CanAcceptSuggestion { get; private set; }
@@ -1150,7 +1155,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         }
 
         _suggestionId = rule.Suggestion?.Id;
-        SuggestionLine = rule.Suggestion is { } suggestion ? CommitSentences.Suggestion(suggestion) : string.Empty;
+        SuggestionLine = rule.Suggestion is { } suggestion ? CommitSentences.Suggestion(suggestion) : [];
+        SuggestedConditions = rule.Suggestion is { Problem: null } readable ? CommitSentences.SuggestedConditions(readable) : string.Empty;
         CanAcceptSuggestion = rule.Suggestion is { Problem: null, Adds.Count: > 0 };
     }
 
@@ -1162,10 +1168,14 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     {
         _ruleChanges.Changed();
         ApplyRule(rule);
-        RuleProblem = rule.Problem ?? string.Empty;
+        RuleProblem = !IsEditingRule ? rule.Problem ?? string.Empty : string.Empty;
         if (rule.Problem is null)
         {
-            IsEditingRule = false;
+            RuleEditor = null;
+        }
+        else
+        {
+            RuleEditor?.Refuse(rule.Problem);
         }
     }
 
@@ -2219,50 +2229,41 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         CancelButton: 0,
         DialogWidth.Review);
 
-    /// <summary>The rule section's Change: the box holds the rule as text (DQ-218).</summary>
+    /// <summary>The agents of a project, for the rule's list of them (DQ-218); null: only those the rule names.</summary>
+    public Func<string, CancellationToken, Task<IReadOnlyList<AgentChoice>>>? Agents { get; init; }
+
+    /// <summary>The rule section's Change: the rule in rows (DQ-218).</summary>
     [RelayCommand]
     private async Task EditRuleAsync()
     {
         AllowDrafts();
-        if (Rules is null || _state?.ProjectId is not { } project)
+        if (Rules is not { } rules || _state?.ProjectId is not { } project)
         {
             return;
         }
 
-        ReviewRuleView view = await Task.Run(() => Rules.ReadAsync(project, CancellationToken.None)).ConfigureAwait(false);
+        ReviewRuleView view = await Task.Run(() => rules.ReadAsync(project, CancellationToken.None)).ConfigureAwait(false);
         _ui.Post(() =>
         {
-            RuleDraft = CommitSentences.RuleText(view.Reviewers);
             RuleProblem = string.Empty;
-            IsEditingRule = true;
+            RuleEditor = new ReviewRuleEditor(
+                rules, _ui, view.Reviewers, stop => Agents?.Invoke(project, stop) ?? Task.FromResult<IReadOnlyList<AgentChoice>>([]),
+                reviewers => SaveRuleAsync(rules, project, reviewers), CancelRule);
         });
     }
 
-    [RelayCommand]
     private void CancelRule()
     {
         AllowDrafts();
-        IsEditingRule = false;
+        RuleEditor = null;
         RuleProblem = string.Empty;
     }
 
-    /// <summary>Sets the rule from the box; a refusal leaves the box open with the engine's reason.</summary>
-    [RelayCommand]
-    private async Task SaveRuleAsync()
+    /// <summary>Sets the rule from the rows; a refusal leaves them open with the engine's reason.</summary>
+    private async Task SaveRuleAsync(IReviewRules rules, string project, IReadOnlyList<ReviewRequirement> reviewers)
     {
         AllowDrafts();
-        if (Rules is null || _state?.ProjectId is not { } project)
-        {
-            return;
-        }
-
-        if (CommitSentences.ParseRule(RuleDraft) is not { Count: > 0 } reviewers)
-        {
-            RuleProblem = CommitSentences.RuleHint;
-            return;
-        }
-
-        ReviewRuleView view = await Task.Run(() => Rules.SetAsync(project, reviewers, CancellationToken.None)).ConfigureAwait(false);
+        ReviewRuleView view = await Task.Run(() => rules.SetAsync(project, reviewers, CancellationToken.None)).ConfigureAwait(false);
         _ui.Post(() => ApplyRuleAnswer(view));
         if (view.Problem is null)
         {

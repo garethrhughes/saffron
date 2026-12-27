@@ -4,7 +4,7 @@ using Saffron.UI.Design;
 
 namespace Saffron.UI.Commits;
 
-public sealed partial class CommitView : ContentView
+public sealed partial class CommitView : ContentView, IRuleMenuHost
 {
     private CommitViewModel? _panel;
 
@@ -29,6 +29,9 @@ public sealed partial class CommitView : ContentView
             CommitButton.AcceptsPointerPress = PushButton.AcceptsPointerPress = OpenPullRequestButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
         }
     }
+
+    /// <summary>The rule's list of agents opens under the button that asked for it.</summary>
+    public void PlaceRuleMenu(VisualElement beside) => RuleMenu.Anchor = beside;
 
     private void FocusCancelPush() => CancelPushButton.Focus();
 

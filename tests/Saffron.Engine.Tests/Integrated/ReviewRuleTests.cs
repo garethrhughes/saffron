@@ -55,6 +55,27 @@ public sealed class ReviewRuleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_check_says_what_set_would_say_of_each_reviewer_and_sets_nothing()
+    {
+        await StartAsync();
+        ReviewRequirement good = new("reviewer", " ok == true ");
+        ReviewRequirement[] bad = [new("Mine Own", "ok == true"), new("reviewer", "ok ="), new("reviewer", new string('a', 1025)), new(string.Empty, "ok == true")];
+
+        IReadOnlyList<string?> problems = await Rules.CheckAsync([good, .. bad], Token);
+
+        problems[0].ShouldBeNull();
+        List<string?> refusals = [];
+        foreach (ReviewRequirement reviewer in bad)
+        {
+            refusals.Add((await Rules.SetAsync(_world.ProjectId, [reviewer], Token)).Problem);
+        }
+
+        problems.Skip(1).ShouldBe(refusals);
+        refusals.ShouldAllBe(problem => problem != null);
+        (await Rules.ReadAsync(_world.ProjectId, Token)).IsDefault.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task A_set_rule_is_kept_in_saffrons_settings_across_a_restart()
     {
         await StartAsync();

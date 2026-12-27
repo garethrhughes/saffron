@@ -390,5 +390,9 @@
             </Grid>
             </VerticalStackLayout>
         </Grid>
+
+        <!-- The review rule's list of agents (DQ-218), over the panel beside its row's button. -->
+        <c:Popover x:Name="RuleMenu" Grid.ColumnSpan="2" Side="Below" x:DataType="m:ReviewRuleEditor" BindingContext="{Binding RuleEditor, x:DataType=m:CommitViewModel}"
+                   List="{Binding Menu}" IsOpen="{Binding IsMenuOpen, FallbackValue=False, TargetNullValue=False}" DismissCommand="{Binding CloseMenuCommand}" />
     </Grid>
 </ContentView>

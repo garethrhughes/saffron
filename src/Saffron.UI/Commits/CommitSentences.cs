@@ -578,14 +578,38 @@ public static class CommitSentences
 
     public const string SaveRule = "Save";
 
+    /// <summary>What a screen reader says for the rule's Save.</summary>
+    public const string SaveRuleName = "Save the review rule";
+
     public const string CancelRule = "Cancel";
 
-    /// <summary>Provisional (DQ-218): how the rule is written in its box.</summary>
-    public const string RuleHint = "One reviewer a line: agent: condition. Start a line with \"project \" to trust this project's own agent.";
+    /// <summary>The rule's rows (DQ-218; CommitMessages).</summary>
+    public const string RuleSays = "A commit waits until each of these has passed exactly these changes.";
 
-    public const string Accept = "Accept";
+    public const string AddReviewer = "Add a reviewer";
 
-    public const string Refuse = "Refuse";
+    public const string ReviewerList = "Reviewers";
+
+    public const string ChooseReviewer = "Choose an agent";
+
+    public const string TheReviewer = "this reviewer";
+
+    public const string ProjectMark = "· project";
+
+    public const string OneReviewer = "A rule names one reviewer at least.";
+
+    /// <summary>The list of reviewers when the project has no agent but the assistant, which reviews nothing.</summary>
+    public const string NoReviewers = "No agents here yet.";
+
+    /// <summary>What it means that a reviewer is the project's own agent (DQ-218; ADR 0063, point 11): as the text box said it, and as the frame (<see cref="SecurityWords"/>).</summary>
+    internal static string ProjectsOwn(string agent, bool framesWords) => framesWords
+        ? $"{Visible(agent)} is this project's own agent: whoever can change the project can change what it lets through."
+        : $"This rule trusts this project's own agent, {Visible(agent)}.";
+
+    /// <summary>The answers to what a repository suggests (DQ-201).</summary>
+    public const string Accept = "Add it";
+
+    public const string Refuse = "Don't add";
 
     /// <summary>The report's save row (DQ-219): its title and button, and the names they have for a screen reader.</summary>
     public const string Report = "Report";
@@ -595,9 +619,6 @@ public static class CommitSentences
     public const string SaveReportName = "Save the report";
 
     public const string ReportFolderLabel = "Report folder in the project";
-
-    /// <summary>The prefix that marks a project's own agent in the rule's box (DQ-218).</summary>
-    public const string ProjectPrefix = "project ";
 
     /// <summary>
     /// Provisional (AC-7; proposal 0003, C): which steps ran on these changes, a rule's reviewer that never ran first. "Steps: infosec
@@ -740,53 +761,37 @@ public static class CommitSentences
     internal static string WithGit(string sentence, string? reason) => reason is { Length: > 0 } ? $"{sentence} Git: {reason}" : sentence;
 
     /// <summary>
-    /// The rule's box as text (DQ-218): one reviewer a line, <c>agent: condition</c>, a project's own agent marked with
-    /// <see cref="ProjectPrefix"/>.
+    /// "This repository suggests adding infosec to the review rule." (DQ-201), or why its suggestion can't be read. The engine refuses a suggestion with a hidden
+    /// character; one that reached here would still be drawn as U+FFFD.
     /// </summary>
-    public static string RuleText(IReadOnlyList<ReviewRequirement> reviewers)
-    {
-        ArgumentNullException.ThrowIfNull(reviewers);
-        return string.Join('\n', reviewers.Select(reviewer => (reviewer.FromProject ? ProjectPrefix : string.Empty) + reviewer.Agent + ": " + reviewer.Condition));
-    }
-
-    /// <summary>The box read back: null when a line has no <c>:</c>; the engine checks the names and conditions.</summary>
-    public static IReadOnlyList<ReviewRequirement>? ParseRule(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        List<ReviewRequirement> reviewers = [];
-        foreach (string raw in text.Split('\n'))
-        {
-            string line = raw.Trim();
-            if (line.Length == 0)
-            {
-                continue;
-            }
-
-            bool fromProject = line.StartsWith(ProjectPrefix, StringComparison.Ordinal);
-            string rest = fromProject ? line[ProjectPrefix.Length..] : line;
-            int colon = rest.IndexOf(':', StringComparison.Ordinal);
-            if (colon <= 0)
-            {
-                return null;
-            }
-
-            reviewers.Add(new ReviewRequirement(rest[..colon].Trim(), rest[(colon + 1)..].Trim(), fromProject));
-        }
-
-        return reviewers;
-    }
-
-    /// <summary>
-    /// Provisional (DQ-218): "The repository suggests adding infosec: verdict == "approved"." Each reviewer with its condition, so
-    /// what accepting binds is read before it is accepted (AC-1). The engine refuses a suggestion with a hidden character; one that
-    /// reached here would still be drawn as U+FFFD.
-    /// </summary>
-    public static string Suggestion(RuleSuggestion suggestion)
+    public static IReadOnlyList<DialogRun> Suggestion(RuleSuggestion suggestion)
     {
         ArgumentNullException.ThrowIfNull(suggestion);
-        return suggestion.Problem is { } problem
-            ? "The repository's review suggestion can't be read: " + Visible(problem)
-            : "The repository suggests adding " + string.Join("; ", suggestion.Adds.Select(add => Visible(add.Agent) + ": " + Visible(add.Condition))) + ".";
+        if (suggestion.Problem is { } problem)
+        {
+            return [new("The repository's review suggestion can't be read: " + Visible(problem))];
+        }
+
+        List<DialogRun> runs = [new("This repository suggests adding ")];
+        for (int index = 0; index < suggestion.Adds.Count; index++)
+        {
+            if (index > 0)
+            {
+                runs.Add(new(index == suggestion.Adds.Count - 1 ? " and " : ", "));
+            }
+
+            runs.Add(new(Visible(suggestion.Adds[index].Agent), DialogRunStyle.Strong));
+        }
+
+        runs.Add(new(" to the review rule."));
+        return runs;
+    }
+
+    /// <summary>What each reviewer it adds must return, read before it is accepted (AC-1): one on a line, with its agent when there are several.</summary>
+    public static string SuggestedConditions(RuleSuggestion suggestion)
+    {
+        ArgumentNullException.ThrowIfNull(suggestion);
+        return string.Join('\n', suggestion.Adds.Select(add => (suggestion.Adds.Count > 1 ? Visible(add.Agent) + ": " : string.Empty) + Visible(add.Condition)));
     }
 
     /// <summary>Each character that draws as nothing or moves its neighbours as U+FFFD; a pair of surrogates is kept.</summary>

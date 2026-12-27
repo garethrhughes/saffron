@@ -69,6 +69,30 @@ public sealed class StatusLine : ContentView
     }
 }
 
+/// <summary>A sentence at 12.5 with names in it that stand out (CommitMessages, what a repository suggests; DQ-201).</summary>
+public sealed class RunsSentence : ContentView
+{
+    public static readonly BindableProperty RunsProperty =
+        BindableProperty.Create(nameof(Runs), typeof(IReadOnlyList<DialogRun>), typeof(RunsSentence), propertyChanged: (sentence, _, _) => ((RunsSentence)sentence).Show());
+
+    public RunsSentence()
+    {
+        Words.SetDynamicResource(StyleProperty, TextStyles.SaidWrap);
+        Words.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
+        Content = Words;
+    }
+
+    public Label Words { get; } = new() { TextType = TextType.Text, StyleClass = [ControlClasses.NoHyphens] };
+
+    public IReadOnlyList<DialogRun>? Runs
+    {
+        get => (IReadOnlyList<DialogRun>?)GetValue(RunsProperty);
+        set => SetValue(RunsProperty, value);
+    }
+
+    private void Show() => RunsText.Show(Words, Runs ?? [], Metrics.StatusLine.LiteralSize, "Color.TitleInk");
+}
+
 /// <summary>A caption that can hold a command (CommitPanel, the push switch's reason): the caption's ink, the literal at 11.5 in text-primary.</summary>
 public sealed class RunsCaption : ContentView
 {

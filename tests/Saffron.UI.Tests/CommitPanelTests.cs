@@ -574,68 +574,66 @@ public sealed class CommitPanelTests : IDisposable
     // The rule section (AC-1, DQ-218).
 
     [Fact]
-    public async Task Change_puts_the_rule_in_the_box_as_text()
+    public async Task Change_shows_the_rule_in_rows()
     {
         CommitViewModel panel = WithRules();
         await _harness.World.ReviewRules.SetAsync(Project, [new("reviewer", "verdict == \"pass\""), new("mine", "ok == true", FromProject: true)], CancellationToken.None);
-        await ShowAsync(panel, State(met: true));
 
-        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.IsEditingRule);
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
 
-        _harness.Ui.Run(() => panel.RuleDraft).ShouldBe("reviewer: verdict == \"pass\"\nproject mine: ok == true");
+        _harness.Ui.Run(() => editor.Rows.Select(row => (row.Agent, row.Condition, row.FromProject)).ToArray())
+            .ShouldBe([("reviewer", "verdict == \"pass\"", false), ("mine", "ok == true", true)]);
     }
 
     [Fact]
-    public async Task Save_rule_sets_the_rule_the_box_says()
+    public async Task Save_sets_the_rule_the_rows_say_and_closes_them()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        _harness.Ui.Post(() => panel.RuleDraft = "infosec: verdict == \"approved\"\nproject mine: ok == true\n");
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "verdict == \"approved\"");
+        await CheckedAsync(editor);
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
 
-        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers
-            .ShouldBe([new("infosec", "verdict == \"approved\""), new("mine", "ok == true", FromProject: true)]);
+        (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).Reviewers.ShouldBe([new("reviewer", "verdict == \"approved\"")]);
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task A_rule_box_with_a_line_that_is_not_a_reviewer_says_how_to_write_one_and_sets_nothing()
+    public async Task Cancel_closes_the_rows_and_sets_nothing()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        _harness.Ui.Post(() => panel.RuleDraft = "infosec approved");
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
+        _harness.Ui.Run(() => editor.Rows[0].Condition = "ok == true");
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
+        _harness.Ui.Post(() => editor.CancelCommand.Execute(null));
 
-        _harness.Ui.Run(() => panel.RuleProblem).ShouldBe(CommitSentences.RuleHint);
+        _harness.Ui.Run(() => panel.IsEditingRule).ShouldBeFalse();
         (await _harness.World.ReviewRules.ReadAsync(Project, CancellationToken.None)).IsDefault.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task A_rule_the_engine_refuses_keeps_the_box_open_with_its_reason()
+    public async Task A_rule_the_engine_refuses_keeps_the_rows_open_with_its_reason()
     {
         CommitViewModel panel = WithRules();
-        await ShowAsync(panel, State(met: true));
-        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.IsEditingRule);
+        ReviewRuleEditor editor = await EditRuleAsync(panel);
         _harness.World.ReviewRules.RefuseNextSet = "Mine is not an agent's name.";
-        _harness.Ui.Post(() => panel.RuleDraft = "Mine: ok == true");
 
-        await _harness.Ui.RunAsync(() => panel.SaveRuleCommand.ExecuteAsync(null));
-        await _harness.Ui.Until(() => panel.RuleProblem.Length > 0);
+        await _harness.Ui.RunAsync(() => editor.SaveCommand.ExecuteAsync(null));
 
-        _harness.Ui.Run(() => (panel.RuleProblem, panel.IsEditingRule)).ShouldBe(("Mine is not an agent's name.", true));
+        _harness.Ui.Run(() => (editor.Problem, ReferenceEquals(panel.RuleEditor, editor), panel.RuleProblem)).ShouldBe(("Mine is not an agent's name.", true, string.Empty));
     }
 
-    [Fact]
-    public void The_rule_box_is_read_one_reviewer_a_line_with_the_project_mark() =>
-        CommitSentences.ParseRule(" reviewer : verdict == \"pass\" \n\nproject mine: ok == true").ShouldBe(
-            [new ReviewRequirement("reviewer", "verdict == \"pass\""), new ReviewRequirement("mine", "ok == true", FromProject: true)]);
+    private async Task<ReviewRuleEditor> EditRuleAsync(CommitViewModel panel)
+    {
+        await ShowAsync(panel, State(met: true));
+        await _harness.Ui.RunAsync(() => panel.EditRuleCommand.ExecuteAsync(null));
+        ReviewRuleEditor editor = _harness.Ui.Run(() => panel.RuleEditor).ShouldNotBeNull();
+        await CheckedAsync(editor);
+        return editor;
+    }
 
-    [Fact]
-    public void A_rule_line_with_no_agent_is_not_read() =>
-        CommitSentences.ParseRule("reviewer: ok\n: ok == true").ShouldBeNull();
+    private Task CheckedAsync(ReviewRuleEditor editor) => _harness.Ui.RunAsync(() => editor.Checking);
 
     [Fact]
     public async Task The_suggestion_says_each_reviewer_with_its_condition_and_accepting_adds_them()
@@ -643,7 +641,8 @@ public sealed class CommitPanelTests : IDisposable
         CommitViewModel panel = WithRules();
         _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [new("infosec", "verdict == \"approved\"")], Problem: null));
         await ShowAsync(panel, State(met: true));
-        _harness.Ui.Run(() => panel.SuggestionLine).ShouldBe("The repository suggests adding infosec: verdict == \"approved\".");
+        _harness.Ui.Run(() => (string.Concat(panel.SuggestionLine.Select(run => run.Text)), panel.SuggestedConditions))
+            .ShouldBe(("This repository suggests adding infosec to the review rule.", "verdict == \"approved\""));
 
         await _harness.Ui.RunAsync(() => panel.AcceptSuggestionCommand.ExecuteAsync(null));
         await _harness.Ui.Until(() => !panel.ShowsSuggestion);
@@ -666,8 +665,28 @@ public sealed class CommitPanelTests : IDisposable
 
     [Fact]
     public void A_suggestion_draws_a_hidden_character_as_a_replacement() =>
-        CommitSentences.Suggestion(new RuleSuggestion("s1", [new("infosec", "verdict == \"a\u202Eb\"")], Problem: null))
-            .ShouldBe("The repository suggests adding infosec: verdict == \"a\uFFFDb\".");
+        CommitSentences.SuggestedConditions(new RuleSuggestion("s1", [new("infosec", "verdict == \"a\u202Eb\"")], Problem: null)).ShouldBe("verdict == \"a\uFFFDb\"");
+
+    [Fact]
+    public void Two_suggested_reviewers_are_named_and_each_condition_says_whose_it_is()
+    {
+        RuleSuggestion suggestion = new("s1", [new("infosec", "ok == true"), new("triage", "findings == 0")], Problem: null);
+
+        CommitSentences.Suggestion(suggestion).ShouldBe(
+            [new("This repository suggests adding "), new("infosec", DialogRunStyle.Strong), new(" and "), new("triage", DialogRunStyle.Strong), new(" to the review rule.")]);
+        CommitSentences.SuggestedConditions(suggestion).ShouldBe("infosec: ok == true\ntriage: findings == 0");
+    }
+
+    [Fact]
+    public async Task A_suggestion_that_cannot_be_read_says_why_and_offers_nothing()
+    {
+        CommitViewModel panel = WithRules();
+        _harness.World.ReviewRules.Suggest(Project, new RuleSuggestion("s1", [], Problem: "It has no reviewers."));
+        await ShowAsync(panel, State(met: true));
+
+        _harness.Ui.Run(() => (string.Concat(panel.SuggestionLine.Select(run => run.Text)), panel.SuggestedConditions, panel.CanAcceptSuggestion))
+            .ShouldBe(("The repository's review suggestion can't be read: It has no reviewers.", string.Empty, false));
+    }
 
     // Saving the workflow's report (AC-13).
 

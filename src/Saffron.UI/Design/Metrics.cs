@@ -769,6 +769,42 @@ public static class Metrics
     }
 
     /// <summary>
+    /// CommitMessages, "The review rule" (DQ-201, DQ-218): the box at radius 10 and padding 12 14, its parts 10 apart; a reviewer's agent, 150 wide, its condition and
+    /// Remove, 8 apart; the info mark, 13 at stroke 2.2, 8 before its words.
+    /// </summary>
+    public static class RuleEditor
+    {
+        public const double Border = 1;
+        public const double Radius = 10;
+        public static readonly Thickness Padding = new(14, 12);
+        public const double Gap = 10;
+        public const double RowGap = 8;
+        public const double ProblemGap = 4;
+        public const double AgentWidth = 150;
+
+        /// <summary>A name before "· project": what is left of 150 after the padding, the mark and the chevron. A longer one is cut short.</summary>
+        public const double NameWidth = 62;
+
+        /// <summary>A name alone: what is left of 150 after the padding and the chevron.</summary>
+        public const double NameAloneWidth = 110;
+        public static readonly Thickness AgentPadding = new(10, 0);
+        public const double AgentGap = 4;
+        public const double FieldRadius = 8;
+
+        /// <summary>A 12 px line in padding 6 and the border, as the browser draws the frame's field.</summary>
+        public const double FieldHeight = 30;
+        public const double ChevronSize = 10;
+        public const double ChevronStroke = 3;
+        public const double RemoveSize = 26;
+        public const double RemoveIcon = 12;
+        public const double RemoveStroke = 2.2;
+        public const double InfoSize = 13;
+        public const double InfoStroke = 2.2;
+        public const double InfoGap = 8;
+        public static readonly Thickness InfoMargin = new(0, 3, 0, 0);
+    }
+
+    /// <summary>
     /// The popover a chevron chip opens (DQ-48, DQ-61; Projects.dc.html): <c>panel-bg</c>, a 1 px border, radius 10,
     /// <c>pop-shadow</c> at 0 12 32, 4 px padding, 240 to 360 wide (delta 2026-12-07: past that, second lines wrap) and
     /// at most 360 tall; rows 32 px, radius 7, padding 7 9, a 13 px check column.
@@ -2351,7 +2387,6 @@ public static class Metrics
         public const double ProgressMark = 12;
         public const double ProgressStroke = 2.4;
         public const double ProgressGap = 8;
-        public const double RuleEditorHeight = 90;
         public const double SectionButtonsGap = 8;
 
         /// <summary>
