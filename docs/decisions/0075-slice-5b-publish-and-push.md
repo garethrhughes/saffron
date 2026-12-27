@@ -337,4 +337,5 @@ since the hooks question is asked only while it is unanswered.
 
 Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md); infosec has yet to confirm the words. As built, decided on record: a commit without
 hooks is never pushed by the same press, whatever the push switch says, as for Commit without review, and at a `publish` stop the step then waits for the push. A push without
-hooks opens no pull request. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one.
+hooks opens no pull request. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one. git-lfs uploads
+large files from its own `pre-push` hook, so a push without hooks sends their pointers and not the files; the panel doesn't say so yet (a question for the designer in feature 0047).

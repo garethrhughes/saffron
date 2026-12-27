@@ -8,7 +8,7 @@
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | In build since 2026-12-27 |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Built 2026-12-27, not yet reviewed: see "Round B: as built" below |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | In build since 2026-12-27 |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when feature 0048 is merged |
@@ -81,21 +81,33 @@
 
 ### Round B: as built
 
-In progress (2026-12-27). What is done, so that the work can be taken up again:
+Built 2026-12-27; not yet reviewed. Every item of the delta is built but the Review rule row in Settings › Projects, which has no page to stand in.
 
 - [x] The files in their places (B-1).
 - [x] Amendment 8: Commit without hooks, Push without hooks (B-3; delta 2).
-- [x] A refusal in three parts in the Commit panel, with Read them again (delta 1 and 12). The security sentences keep their built words, split into the parts, until infosec
-      says otherwise: `SecurityWords` turns each group to the frame's.
+- [x] A refusal in three parts, with Read them again; the worktree refusals: new thread, delete, merged and kept (delta 1, 12).
+- [x] The review rule in rows, Add it / Don't add (delta 3, 4). **Not built:** its row in Settings › Projects.
+- [x] The waiting strip, the warnings' strip, the publish stop's strip, the progress in the footer (delta 5, 6, 10).
+- [x] The switches, the pull request's fields, the saved token's line, the token dialog, "This branch" (delta 7, 8, 9, 11).
 - [x] The workflow strip at 46 and WsDone's geometry (delta 13).
-- [x] The warnings' strip and the waiting strip (delta 5, 6).
-- [x] The switches, the pull request's fields, the saved token's line (delta 7, 8).
-- [x] The token dialog, and the width of Commit without review? (delta 11).
-- [x] "This branch", the publish stop's strip, the progress in the footer (delta 9, 10).
-- [ ] The review rule in rows, and in Settings › Projects; Add it / Don't add (delta 3, 4).
 - [ ] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).
-- [x] The worktree refusals: new thread, delete, merged and kept (delta 1).
-- [ ] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard, Semgrep.
+- [ ] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard.
+
+**The words that wait for infosec (AC-5).** `SecurityWords` has one switch for each group, all off: the warnings, the refusals, the worktree refusals, the line about a
+project's own agent. Off, a refusal has its three parts with the built words split among them. Both forms are written and tested, so an answer is a change of one word in the code.
+
+**Decided on the way:**
+
+- **A commit without hooks never pushes, and a push without hooks opens no pull request** (ADR 0075, amendment 8). The user presses for each.
+- **A refusal is a part of the strip over the footer**, as wide as the panel, not a card 420 wide with a corner radius: over the footer there is no room beside it.
+- **The review rule stands above the switches while it isn't met**, where it holds the commit up, and under them once it is.
+- **`ReviewRuleEditor` knows nothing of the Commit panel**: it is given the rule, a list of agents and what Save and Cancel do, so round D can put it in the opened project (D-7). Settings ›
+  Projects still says "Not in this version yet.", so its row waits for that round.
+- **Only an agent chosen under "This project" is the project's own (B-5).** An agent that can't start now can still be named in a rule, with its reason in the list. The assistant and workflows aren't listed.
+- **A condition is checked by the engine's own rule as it is typed** (`IReviewRules.CheckAsync`, which reads and changes nothing); Save waits for the answer about what the rows say now.
+- **A suggestion shows each reviewer's condition**, with the agent's name before it when there are several, as what is accepted must be read first (feature 0020, AC-1).
+- **A refused worktree names the git setting at fault** to the user only (`hook.lint.command`). It isn't logged, stored or given to an agent.
+- **`check-commit-panel.sh`** goes through the panel, the rule, the hooks refusal and the pull request's fields from the keyboard, at both sizes.
 
 ## Round C: the terminal
 
