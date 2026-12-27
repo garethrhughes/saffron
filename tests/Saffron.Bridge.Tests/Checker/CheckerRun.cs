@@ -83,6 +83,9 @@ internal sealed record CheckerRunSource(string RuntimeVersion, bool Tested, stri
     /// <summary>How large a model was asked for.</summary>
     public ModelSize Size { get; init; }
 
+    /// <summary>It is the one that the app asks, so a pass is the app's.</summary>
+    public bool IsTheApps => Size == ModelSize.Small;
+
     /// <summary>What the adapter calls it.</summary>
     public string Model => ClaudeCodeProvider.AliasOf(Size);
 

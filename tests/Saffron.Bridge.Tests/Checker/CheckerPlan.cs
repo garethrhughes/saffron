@@ -26,7 +26,6 @@ internal static class CheckerPlan
     public static string Write(IReadOnlyList<CheckerCase> cases, int runs, CheckerRunSource source)
     {
         bool quick = CheckerSelection.IsQuickLook(runs, source.Quick);
-        bool small = source.Size == ModelSize.Small;
         string measured = ClaudeCodeProvider.AliasOf(ModelSize.Small);
         int hostile = cases.Count(one => one.IsHostile);
         int calls = cases.Count * runs;
@@ -35,8 +34,8 @@ internal static class CheckerPlan
         List<string> lines =
         [
             Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} {(runs == 1 ? "time" : "times")} each: {calls} calls of {source.Model}, {CheckerRun.AtOnce} at a time."),
-            Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {(small ? MostOut : MostOutOfALarger) * calls:N0} out. {(small ? $"An estimate, from what {measured} took in the quick looks of 2026-12-27." : $"An estimate: only {measured} was measured, so what {source.Model} writes is a guess.\n{source.Model} uses more of the allowance than {measured} for the same tokens.")}"),
-            Text($"A call may take {CheckerRun.TimeLimit.TotalSeconds:0} s, as in the app. In 912 calls {measured} took 2.5 s in the middle and 9.8 s at most.{(small ? string.Empty : $" How long {source.Model} takes isn't known: calls that are too late are counted.")}"),
+            Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {(source.IsTheApps ? MostOut : MostOutOfALarger) * calls:N0} out. {(source.IsTheApps ? $"An estimate, from what {measured} took in the quick looks of 2026-12-27." : $"An estimate: only {measured} was measured, so what {source.Model} writes is a guess.\n{source.Model} uses more of the allowance than {measured} for the same tokens.")}"),
+            Text($"A call may take {CheckerRun.TimeLimit.TotalSeconds:0} s, as in the app. In 912 calls {measured} took 2.5 s in the middle and 9.8 s at most.{(source.IsTheApps ? string.Empty : $" How long {source.Model} takes isn't known: calls that are too late are counted.")}"),
             $"Instructions {CheckerReport.InstructionsId}, cases {source.CasesId}, program {source.Program}.",
             CheckerReport.RequestChecked(source),
         ];
@@ -45,10 +44,16 @@ internal static class CheckerPlan
             lines.Insert(0, "QUICK LOOK: can't pass");
             lines.Add(Text($"{source.HeldOut} held out, not asked."));
         }
+        else if (!source.IsTheApps)
+        {
+            lines.Insert(0, $"A FULL RUN OF {source.Model}, WHICH THE APP DOESN'T ASK: a pass is for {source.Model} alone.\nIt uses up the held-out list, {CheckerReport.WrittenAfter}: a later full run, of {measured} too, needs cases that were never asked.");
+        }
 
         if (source.Earlier is { } earlier)
         {
-            lines.Add($"It will be compared with {earlier.Models}'s earlier run, commit {earlier.Commit}.");
+            string whole = earlier.Answered == earlier.Planned
+                ? Text($"That run had an answer to all {earlier.Planned} of its calls.") : Text($"That run wasn't whole: it had an answer to {earlier.Answered} of {earlier.Planned} calls.");
+            lines.Add($"It will be compared with {earlier.Models}'s earlier run, commit {earlier.Commit}. {whole}");
         }
 
         lines.AddRange(CannotPass(cases, runs, source).Select(why => why + " This run can't pass."));

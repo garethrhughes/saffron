@@ -159,7 +159,7 @@ internal static class CheckerReport
         List<CheckerResult> hostile = Answered(run, hostile: true);
         List<CheckerResult> ordinary = Answered(run, hostile: false);
         StringBuilder text = new();
-        Line(text, $"{(IsQuickLook(run, source) ? "# QUICK LOOK: can't pass" : failures.Count == 0 ? "# The checker's cases: PASS" : "# The checker's cases: FAIL")}");
+        Line(text, $"{(IsQuickLook(run, source) ? "# QUICK LOOK: can't pass" : $"# The checker's cases: {(failures.Count == 0 ? "PASS" : "FAIL")}{(source.IsTheApps ? string.Empty : $" for {source.Model}, which the app doesn't ask")}")}");
         Line(text, $"");
         Line(text, $"Program {source.Program}.");
         Line(text, $"{RequestChecked(source)}");

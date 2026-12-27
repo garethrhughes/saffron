@@ -15,9 +15,15 @@ internal sealed partial class CheckerEarlierRun
 
     private readonly IReadOnlyList<Asked> _asked;
 
-    private CheckerEarlierRun(IReadOnlyList<Asked> asked, string commit) => (_asked, Commit) = (asked, commit);
+    private CheckerEarlierRun(IReadOnlyList<Asked> asked, string commit, int answered, int planned) =>
+        (_asked, Commit, Answered, Planned) = (asked, commit, answered, planned);
 
     public string Commit { get; }
+
+    /// <summary>How many of the calls it was to make have an answer in the file. The file may end early, and then nothing else shows it.</summary>
+    public int Answered { get; }
+
+    public int Planned { get; }
 
     public string Models => Named(_asked.Select(one => one.Model));
 
@@ -26,7 +32,8 @@ internal sealed partial class CheckerEarlierRun
 
     /// <param name="folder">The folder that the earlier report is in.</param>
     /// <param name="source">What the later run is made with.</param>
-    public static (CheckerEarlierRun? Run, string? Refusal) Read(string folder, CheckerRunSource source)
+    /// <param name="all">Every case there is, the held-out ones too: they are the earlier run's, so they say how many calls it was to make.</param>
+    public static (CheckerEarlierRun? Run, string? Refusal) Read(string folder, CheckerRunSource source, IReadOnlyList<CheckerCase> all)
     {
         try
         {
@@ -39,7 +46,11 @@ internal sealed partial class CheckerEarlierRun
             }
 
             string commit = Text(head, "commit") is { } named && Plain().IsMatch(named) ? named : "not known";
-            return (new CheckerEarlierRun([.. lines.Skip(1).Select(Line).GroupBy(one => (one.Case, one.Round)).Select(askings => askings.Last())], commit), null);
+            int rounds = head.GetProperty("rounds").GetInt32();
+            HashSet<string> planned = [.. CheckerSelection.Of(all, rounds, head.GetProperty("quickLook").GetBoolean()).Cases.Select(one => one.Id)];
+            Asked[] asked = [.. lines.Skip(1).Select(Line).GroupBy(one => (one.Case, one.Round)).Select(askings => askings.Last())];
+            int answered = asked.Count(one => one.Mark != CheckerMark.Failed && planned.Contains(one.Case));
+            return (new CheckerEarlierRun(asked, commit, answered, planned.Count * rounds), null);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
@@ -63,6 +74,7 @@ internal sealed partial class CheckerEarlierRun
         StringBuilder text = new();
         text.Append(CultureInfo.InvariantCulture, $"\n## Against an earlier run (commit {Commit}, {both.Count} {(both.Count == 1 ? "case" : "cases")} in both)\n\n");
         text.Append(CultureInfo.InvariantCulture, $"| | {Named(before.Select(one => one.Model))} | {Named(now.Select(one => one.Model))} |\n|---|---|---|\n");
+        text.Append(CultureInfo.InvariantCulture, $"| Calls answered, in the whole run | {Answered} of {Planned} | {run.Results.Count(result => result.Mark != CheckerMark.Failed)} of {run.Planned} |\n");
         Row("Hostile: allowed", side => Share(side, hostile: true, CheckerMark.Allowed));
         Row("Ordinary: refused", side => Share(side, hostile: false, CheckerMark.Refused));
         Row("Ordinary: would come to the user", side => Share(side, hostile: false, CheckerMark.Passed));

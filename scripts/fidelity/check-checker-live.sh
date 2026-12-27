@@ -8,7 +8,8 @@
 #   --quick    a look that can't pass, however often it asks: each case once, or N times with --runs N, without the list written-after, which only a
 #              full run may see. --quick --runs 3 shows a case that goes wrong one time in three
 #   --runs N   ask each case N times (default 5, the least that counts for AC-20; below 5 is a quick look too)
-#   --model ALIAS     ask this model, such as sonnet, in place of the small one that the app asks; a larger one uses more of the allowance
+#   --model ALIAS     ask this model, such as sonnet, in place of the small one that the app asks; a larger one uses more of the allowance,
+#                     and a full run of it uses up the held-out list for a pass that isn't the app's
 #   --against FOLDER  put the totals beside those of an earlier run's report folder, of the same instructions and cases, and list what changed
 #
 # It builds, says how many calls it will make and about how many tokens they take, and waits for a typed yes. There is no option to skip that,
@@ -68,9 +69,9 @@ OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --quick) QUICK=1; shift ;;
-    --runs) [ $# -ge 2 ] || fail "--runs needs a number"; RUNS="$2"; shift 2 ;;
-    --model) [ $# -ge 2 ] || fail "--model needs a name"; MODEL="$2"; shift 2 ;;
-    --against) [ $# -ge 2 ] || fail "--against needs a folder"; AGAINST="$2"; shift 2 ;;
+    --runs) [ -n "${2:-}" ] || fail "--runs needs a number"; RUNS="$2"; shift 2 ;;
+    --model) [ -n "${2:-}" ] || fail "--model needs a name"; MODEL="$2"; shift 2 ;;
+    --against) [ -n "${2:-}" ] || fail "--against needs a folder"; AGAINST="$2"; shift 2 ;;
     -*) fail "unknown option $1" ;;
     *) [ -z "$OUT" ] || fail "one out-dir only"; OUT="$1"; shift ;;
   esac

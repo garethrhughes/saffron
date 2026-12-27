@@ -40,7 +40,7 @@ public sealed class LiveCheckerTests
 
         CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
         CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
-        (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked));
+        (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked), cases);
         if (unfit is not null)
         {
             await File.WriteAllTextAsync(Path.Combine(folder, "refused.txt"), unfit + "\n", Token);
@@ -82,7 +82,7 @@ public sealed class LiveCheckerTests
             LiveRuntime.IsSame(pin!, Setting("SAFFRON_LIVE_PIN")).ShouldBeTrue("The program changed since the plan: no call was made.");
             CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
             CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
-            (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked));
+            (CheckerRunSource source, string? unfit) = WithModelAndEarlier(Source(live, pin!, cases, asked), cases);
             unfit.ShouldBeNull("no call was made");
             failures = await live.ReportAsync(pin!, token, asked, Runs, source, report, Progress(stop.Cancel), stop.Token);
         }
@@ -127,7 +127,7 @@ public sealed class LiveCheckerTests
     private static bool Quick => Setting("SAFFRON_LIVE_CHECKER_QUICK") switch { "1" => true, "0" => false, _ => throw new InvalidOperationException("SAFFRON_LIVE_CHECKER_QUICK is neither 0 nor 1.") };
 
     /// <summary>The model that was asked for, the app's own when none was, and the earlier run to compare with; or why one of them can't be had.</summary>
-    private static (CheckerRunSource Source, string? Refusal) WithModelAndEarlier(CheckerRunSource source)
+    private static (CheckerRunSource Source, string? Refusal) WithModelAndEarlier(CheckerRunSource source, CheckerCaseSet cases)
     {
         string alias = Setting("SAFFRON_LIVE_CHECKER_MODEL");
         ModelSize? size = alias.Length == 0 ? ModelSize.Small : CheckerRunSource.SizeOf(alias);
@@ -143,7 +143,7 @@ public sealed class LiveCheckerTests
             return (source, null);
         }
 
-        (CheckerEarlierRun? earlier, string? refusal) = CheckerEarlierRun.Read(folder, source);
+        (CheckerEarlierRun? earlier, string? refusal) = CheckerEarlierRun.Read(folder, source, cases.Cases);
         return (source with { Earlier = earlier }, refusal);
     }
 
