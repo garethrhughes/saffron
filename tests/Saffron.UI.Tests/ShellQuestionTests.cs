@@ -485,6 +485,10 @@ public sealed class ShellQuestionTests : IDisposable
         paste.Rows[0].Codes.ShouldBe([new TextMark(11, 8)]);
     }
 
+    /// <summary>Infosec L-2: a line of a command or of a file is never in a log by its name.</summary>
+    [Fact]
+    public void A_line_says_nothing_of_its_text() => new FileLine("s3cret", 3) { Codes = [new TextMark(1, 2)] }.ToString().ShouldBe(nameof(FileLine));
+
     /// <summary>A place that is wrong costs the colour, never a character.</summary>
     [Theory]
     [InlineData(-3, 8)]
