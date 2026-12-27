@@ -42,10 +42,13 @@ Each part is built, reviewed and merged by itself.
 - Every program that can read the desktop's primary selection can read what is selected, without a copy. A clipboard manager may keep what is copied.
 - Saffron doesn't look for passwords or keys in what is selected.
 - Output pasted into the message box is sent as the user's own words, without the marker lines an attachment has (R-098).
+- What a reply or the user's message keeps for emoji and some scripts is copied with it: joiners, variation selectors and soft hyphens in its prose. They draw as nothing by themselves.
+- Where the desktop changes the keyboard's layout with Alt and Shift, Shift may come up unseen while it moves a selection. The thread then goes on counting nothing as read, and no card takes a press, until Shift is
+  pressed and let go of again, the button is pressed, or the window is left. It fails closed.
 
 ## Part 1, as built
 
-2026-12-27, on 16e93406.
+2026-12-27, on 16e93406. The code review and infosec over a6c0f7fe asked for one round of fixes, which this describes too.
 
 **How it is drawn, and why.** A label that is part of the selection is a subclass of GtkLabel (`Corrections/SelectionEndsWithItsLabel.cs`) that selects nothing itself. It is told which of its letters are
 selected, draws the accent at 28% behind each run of them on each line, at whole pixels and as high as the line, and draws its own layout twice: in its own colours outside those boxes, in `title-ink` inside. The letter
@@ -61,21 +64,31 @@ under the pointer and the boxes come from the label's own Pango layout, so wrapp
 - **What the text is held against (AC-5).** For a row whose text can change, what it drew is kept while it is selected and compared at each change. A start that only grows is kept; anything else in the selected letters lets go.
   A change of the window's width that cuts a selected line lets go too.
 - **The pointer.** A gesture in GTK's capture phase is told of a press first and takes it once it moved past 8 px (`Input/APressOnTextIsTheWidgets.cs`); from then no button, row or link hears that it ended. A press on
-  a card, or on a button inside a row, is never its business. It ends without selecting further when the grab breaks, the window is no longer the active one, or a move comes with the button up.
+  a card, or on a button inside a row, is never its business. It ends without selecting further when the grab breaks, the window is no longer the active one, or a move comes with the button up; the press is then taken
+  from what is under it, so that a release that comes later opens no row and asks about no link.
 - **Cards (AC-6).** `VirtualList.IsSelecting` is on from the first selected letter until the button is up, and through a scroll made by a key. While it is, no card is watched and none takes a press; when it ends, the 250 ms and
   the 400 ms begin anew.
 - **Keys** are the thread's only where no text field, dialog, menu or other stop has the keyboard; Ctrl+C and Escape also from the message box, as long as nothing is selected in it.
-- **Copying** reads the rows' text on the UI thread, as references, and puts it together off it. A copy that is overtaken by another is dropped. The limit is 10 million characters; above it nothing is copied, and Saffron says so.
+- **Copying** reads the rows' text on the UI thread, as references, and puts it together off it. A copy that is overtaken by another is dropped. The limit is 10 million characters; above it nothing is copied, and Saffron says so,
+  as it is selected ("That is more than 10 million characters, too much to copy. Select less of it.") and as it is copied.
+- **What fails is said.** When an older page can't be read, all of the thread isn't there: Ctrl+A says "Couldn't load the whole thread, so not all of it is selected.", Ctrl+C copies nothing and says "Couldn't copy. The
+  clipboard is unchanged.", and the next try asks for the page again. The same is said when the clipboard refuses. The log has the exception's type and nothing else (event 2106).
+- **Ctrl+A and the primary selection.** What began as all of the thread is never put there, also after Shift has changed it, until a new selection begins.
+- **Hidden characters (AC-4).** The user's own message is drawn by the reply's rule from here on, and the last lines of a failed or denied call as codes, live and read again; the message is stored and sent as it was written.
 - **"Copied 12 lines, more than the screen shows."** stands over the message box for 6 s when some of the copy wasn't on the screen, or a cut line or an opened output held more.
 
 **Measured** (this machine, a Debug build, Xvfb, cairo; the UI thread's longest absence is from a 1 ms timer):
 
 | | |
 |---|---|
-| Ctrl+A in 4,998 items, 206 of them loaded | What is loaded is marked at once; 0.93 s until all older pages are in and "17,548 words selected" is said |
-| The UI thread in that time | 24 turns of about 17 ms, one for each page of 200, as when scrolling up; the selection's own part is 0.4 to 2 ms of each. The longest was 150 to 170 ms, in a page during which the runtime collected its oldest objects |
+| Ctrl+A in 4,998 items, 206 of them loaded | What is loaded is marked at once; 0.21 s until all older pages are in and "17,548 words selected" is said |
+| The UI thread in that time | 24 turns of about 17 ms, one for each page of 200, as when scrolling up; the selection's own part is 0.4 to 2 ms of each. The longest is 29 ms |
 | Ctrl+C of it (125,207 characters) | 70 to 80 ms until "Copied"; at most 11 ms of it on the UI thread |
 | Drawing one block with a selection | 2.6 ms for 200 lines, 26 ms for 2,000; the boxes alone 0.15 and 1 ms |
+
+The first figures here were 0.93 s and a longest turn of 150 to 170 ms, which this brief put down to the runtime collecting its oldest objects. That was wrong, as the reviewer measured. For each page the list also made and
+measured views for the rows at the old scroll offset, to keep what is still on the screen; but a page that comes in above pushes that down with its rows, so those were new rows nobody sees. An insertion above the view now
+leaves them out. The long drive fails when a turn of the UI thread is longer than 100 ms.
 
 **Until parts 2 and 3**
 
@@ -99,9 +112,11 @@ under the pointer and the boxes come from the label's own Pango layout, so wrapp
   - An opened call has its last line twice, as it is drawn twice. Should the line in the row go while it is open?
 - The look
   - The notice of a copy stands over the message box, at the bottom of the thread, for 6 s. No frame draws it.
+  - The notice also says what failed, and that a selection is too large, in the words under "How it works". Are they right?
   - The notice counts lines. Is that what the user needs after Ctrl+A?
   - A selection shows on two texts of one line at two heights, as the status is smaller than the command. Is that right?
 - Behaviour
+  - With the keyboard alone, part of a reply can no longer be selected: Shift with an arrow moves the end of a selection, and starts none. Before, a paragraph in focus took it. Should it begin one there, and what shows where?
   - A press on text takes the focus from what is outside the thread, the message box too, as before; Tab then begins at the window's first stop. Is there a better place?
   - Ctrl+C with a paragraph in focus and nothing selected does nothing.
   - A selection in the terminal stays drawn beside the thread's, as features 0044 and 0045 say, though the delta gives the window one at a time.
