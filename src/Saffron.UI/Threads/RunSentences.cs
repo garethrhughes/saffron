@@ -424,7 +424,7 @@ public static class RunSentences
     };
 
     /// <summary>
-    /// Feature 0038, AC-10 (PLACEHOLDER words): a finished check of one of Saffron's own files says what it found in place of "done".
+    /// Feature 0038, AC-10 (words: DQ-283): a finished check of one of Saffron's own files says what it found in place of "done".
     /// </summary>
     public static string ToolStatus(ToolCallStatus status, ToolCallDecision decision, FileCheckResult check) => (status, check) switch
     {

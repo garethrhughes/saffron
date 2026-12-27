@@ -307,7 +307,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     public string StatusText => Kind == ToolKind.Connection ? RunSentences.ConnectionCallStatus(Status, Decision, CallEnd) : RunSentences.ToolStatus(Status, Decision, FileCheck);
 
-    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, PLACEHOLDER).</summary>
+    /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, DQ-283).</summary>
     public string StatusColourRole => Status switch
     {
         _ when CallEnd != ConnectionCallEnd.None => "Color.Warn",

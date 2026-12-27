@@ -93,7 +93,7 @@ public sealed class StagesViewModelTests
     [Fact]
     public async Task The_done_row_keeps_ready_to_commit_at_its_right_and_says_its_headline_under_its_name()
     {
-        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (provisional, with the designer).
+        // Review of 3206997, Major 2: the headline is a second line under "Done", never the right label (DQ-207).
         (Harness harness, ThreadViewModel thread) = await OpenAsync(Fixtures.HeadlinedStages);
         using (harness)
         using (thread)

@@ -129,7 +129,7 @@ public sealed partial class Gtk4Shell
             }
 
             // WorkflowRows' Workflows section is the agent chip's list, drawn open (AC-8, AC-12; stream B review, finding 2).
-            if (world is not null && (options.FidelityFixture == Fixtures.WorkflowMenu || options.FidelityFixture == Fixtures.AgentMenu) && shell.Workspace is { } menuWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.WorkflowMenu or Fixtures.AgentMenu or Fixtures.WorkflowNeverStarts && shell.Workspace is { } menuWorkspace)
             {
                 WhenNewThread(menuWorkspace, form => form.ShowAgentsAgain());
             }

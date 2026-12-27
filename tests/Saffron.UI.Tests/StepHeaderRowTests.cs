@@ -72,6 +72,19 @@ public sealed class StepHeaderRowTests : IDisposable
         row.OutcomeText.ShouldBe("Done · loop stopped: no change");
     }
 
+    /// <summary>DQ-236 (LoopsAndStages): the outcome keeps its colour, and why the loop stopped is after it in the secondary ink.</summary>
+    [Fact]
+    public void Why_a_loop_stopped_is_drawn_quietly_after_the_outcome_and_only_when_it_did()
+    {
+        View stopped = Bound(new StepHeaderRow(Plan with { Outcome = StepOutcome.Done, LoopEnd = LoopEndReason.Blocked }));
+        View went = Bound(new StepHeaderRow(Plan with { Outcome = StepOutcome.Done }));
+
+        ResourceDictionary dark = [];
+        Themes.Apply(dark, SaffronPalette.Dark);
+        (LabelOf(stopped, "Done").TextColor, LabelOf(stopped, "· loop stopped: blocked").TextColor).ShouldBe(((Color)dark["Color.Ok"], (Color)dark["Color.TextSecondary"]));
+        All<Label>(went).Where(label => label.IsVisible && label.Text.StartsWith('·')).ShouldBeEmpty();
+    }
+
     [Fact]
     public void A_steps_header_is_drawn_before_its_message_with_its_number_agent_and_model()
     {
