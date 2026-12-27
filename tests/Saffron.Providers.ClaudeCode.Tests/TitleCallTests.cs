@@ -229,6 +229,25 @@ public sealed class TitleCallTests : IDisposable
     }
 
     [Fact]
+    public async Task Any_other_failure_is_a_code_too()
+    {
+        _fixture.Launcher.EnqueueFor(_ => throw new InvalidOperationException("not foreseen"));
+
+        (await CallAsync()).ShouldNotBeNull().FailureCode.ShouldBe("title_failed");
+    }
+
+    /// <summary>Infosec N-13: only the caller cancels a call. Something inside that is cancelled by itself is a failure like any other.</summary>
+    [Fact]
+    public async Task A_cancellation_the_caller_did_not_ask_for_is_a_code()
+    {
+        _fixture.Launcher.EnqueueFor(_ => throw new OperationCanceledException("not the caller's"));
+
+        TitleReply reply = (await CallAsync()).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "title_failed"));
+    }
+
+    [Fact]
     public async Task Cancelling_stops_the_call_and_its_process()
     {
         FakeChildProcess process = new() { AnswerToInterrupt = Recorded.Lines("interrupted") };

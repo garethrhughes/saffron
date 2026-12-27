@@ -143,6 +143,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
     /// <summary>A file or folder of the call's own couldn't be made, read or written: a full disk, a folder that isn't writable.</summary>
     private const string TitleIoFailed = "title_io_failed";
+    private const string TitleFailed = "title_failed";
     private const string CheckIoFailed = "check_io_failed";
     private const string CheckFailed = "check_failed";
 
@@ -208,6 +209,10 @@ public sealed partial class ClaudeCodeProvider : IProvider
         {
             return new TitleReply(null, TitleIoFailed);
         }
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return new TitleReply(null, TitleFailed);
+        }
     }
 
     private async Task<TitleReply> TitledAsync(TitleRequest request, ITurnHost host, CancellationToken cancellationToken)
@@ -255,9 +260,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
         {
             return new CheckReply(null, CheckIoFailed);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException)
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            // The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
+            // Only the caller cancels (infosec N-13). The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
             return new CheckReply(null, CheckFailed);
         }
     }
