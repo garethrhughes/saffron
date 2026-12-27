@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Saffron.Contracts.Threads;
 using Saffron.Core.Text;
 using Shouldly;
@@ -9,7 +10,7 @@ namespace Saffron.Core.Tests.Text;
 /// <summary>
 /// Feature 0048, AC-4c: what is copied as Markdown, read again with Saffron's own parser, has the same drawn text, and no link or image that wasn't there.
 /// </summary>
-public sealed class MarkdownWriterTests
+public sealed partial class MarkdownWriterTests
 {
     private const int Most = 1_000_000;
 
@@ -50,7 +51,20 @@ public sealed class MarkdownWriterTests
         "zero\u200Bwidth \u202Ertl \uFEFF e\u0301 \U0001F468\u200D\U0001F469",
         "a\\\nb  \nc",
         "https://example.test/a_b?c=1&copy=2. (https://example.test/d)",
+
+        // A sign at a span's end beside what the next one begins with (infosec M-1), where the styles can't be written.
+        "<**img src=//evil.test/i.png>** **x&#32;**",
+        "| a |\n|---|\n| <**img src=//evil.test/i.png>** **x&#32;** |",
+        "**www**.evil.test **x&#32;**",
+        "| a |\n|---|\n| **www**.evil.test **x&#32;** |",
+        "&amp;**notin;** &amp;no*tin;* **x&#32;**",
+        "&amp;**lt;img** &amp;l*t;* &amp;**#60;b** **x&#32;**",
+        "ht**tp://evil.test/** **x&#32;**",
     ];
+
+    /// <summary>Pieces that say something else to a reader of Markdown once nothing stands between them.</summary>
+    private static readonly string[] Splits =
+        ["<", "**", "*", "~~", "_", "**x&#32;**", "&amp;", "img src=//evil.test/i.png>", "/b>", "!--", "lt;", "#60;", "notin;", "www", ".evil.test", "h", "ttp", "://evil.test/", "ftp", "FTP", "!", "[a](https://example.test/p)", "`c`", " ", "x", "\n", "\n\n", "- ", "|"];
 
     [Theory]
     [MemberData(nameof(Forms))]
@@ -58,14 +72,18 @@ public sealed class MarkdownWriterTests
     public void A_reply_reads_the_same_again(string message) => Again(message).ShouldBe(Drawn(BlockParser.ParseMessage(message)), Copy(message));
 
     [Theory]
+    [MemberData(nameof(Forms))]
     [MemberData(nameof(Hostile))]
-    public void A_copy_holds_no_image_and_no_html(string message)
+    public void A_copy_holds_no_image_no_html_and_no_bare_address(string message) => HoldsNothingLive(message);
+
+    [Fact]
+    public void A_made_up_reply_is_copied_with_no_image_no_html_and_no_bare_address()
     {
-        string copy = Copy(message);
-        foreach (string line in OutsideCode(copy))
+        Random random = new(1228);
+        for (int reply = 0; reply < 4000; reply++)
         {
-            Unescaped(line).ShouldNotContain("![");
-            System.Text.RegularExpressions.Regex.IsMatch(Unescaped(line), "<(?!https?://)[a-zA-Z/!?]").ShouldBeFalse(line);
+            HoldsNothingLive(ReplyPropertyTests.MadeUp(random));
+            HoldsNothingLive(string.Concat(Enumerable.Range(0, random.Next(2, 16)).Select(_ => Splits[random.Next(Splits.Length)])));
         }
     }
 
@@ -118,6 +136,7 @@ public sealed class MarkdownWriterTests
     [InlineData("a\n\n***\n\nb", "a\n\n---\n\nb")]
     [InlineData("some_name is 5 < 6 & ok", "some_name is 5 < 6 & ok")]
     [InlineData("![a cat](https://example.test/cat.png)", "[a cat (https\\://example.test/cat.png)](https://example.test/cat.png)")]
+    [InlineData("1 <**b** &amp;*c;* 2 < 3 & 4", "1 \\<**b** \\&*c;* 2 < 3 & 4")]
     public void What_a_reply_comes_to(string message, string copy) => Copy(message).ShouldBe(copy);
 
     [Fact]
@@ -200,8 +219,46 @@ public sealed class MarkdownWriterTests
 
     private static string WithoutBlanks(string text) => string.Concat(text.Where(letter => !char.IsWhiteSpace(letter)));
 
-    private static IEnumerable<string> OutsideCode(string copy) =>
-        BlockParser.ParseMessage(copy).Any(block => block.Kind == TextBlockKind.Code) ? [] : copy.Split('\n').Select(line => System.Text.RegularExpressions.Regex.Replace(line, "(`+)(?!`).*?(?<!`)\\1(?!`)", string.Empty));
+    private static void HoldsNothingLive(string message)
+    {
+        string copy = Copy(message);
+        Match live = Live().Match(OutsideCode(copy));
+        live.Success.ShouldBeFalse($"{message}\n===== is copied as\n{copy}\n===== with\n{live.Value}");
+    }
 
-    private static string Unescaped(string line) => System.Text.RegularExpressions.Regex.Replace(line, @"\\.", string.Empty);
+    /// <summary>What is left of a copy without its code, its links' addresses and every sign with a backslash; a blank is where each was.</summary>
+    private static string OutsideCode(string copy)
+    {
+        StringBuilder text = new();
+        string? fence = null;
+        foreach (string line in copy.Split('\n'))
+        {
+            Match mark = Fence().Match(line);
+            if (fence is null && mark.Success)
+            {
+                fence = mark.Groups[1].Value;
+            }
+            else if (fence is null)
+            {
+                text.Append(line).Append('\n');
+            }
+            else if (mark.Success && mark.Groups[1].Length >= fence.Length && mark.Groups[2].Length == 0)
+            {
+                fence = null;
+            }
+        }
+
+        return Quiet().Replace(text.ToString(), " ");
+    }
+
+    [GeneratedRegex(@"^(?:[ >]|[-*+] |\d+[.)] )*(`{3,})([^`]*)$")]
+    private static partial Regex Fence();
+
+    /// <summary>A sign with a backslash, code in a line, an address in angle brackets, and a link's address and title.</summary>
+    [GeneratedRegex(@"\\.|(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<https?://[^<>\s]*>|\]\((?:\\.|[^\\()\s])*(?: ""(?:\\.|[^""\\])*"")?\)")]
+    private static partial Regex Quiet();
+
+    /// <summary>What a reader of Markdown would fetch, run or make a link of. The writer's own entity is a blank.</summary>
+    [GeneratedRegex(@"!\[|<[a-z/!?]|&(?!#32;)#?[a-z0-9]+;|(?<![a-z0-9])www\.|https?://", RegexOptions.IgnoreCase)]
+    private static partial Regex Live();
 }

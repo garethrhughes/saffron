@@ -327,9 +327,30 @@ public sealed class MarkdownWriter : IReplyMarkdown
     private static string Inline(IReadOnlyList<TextSpan> spans, Form form, bool isCell = false)
     {
         StringBuilder text = new();
-        TextSpan[] written = [.. (form == Form.Words ? Bare(spans) : form == Form.Links ? [.. spans.Select(span => span with { Style = span.Style & SpanStyle.Code })] : spans)];
-        AddSpans(text, written, SpanStyle.None, isInLink: false, form, isCell);
+        AddSpans(text, Merged(form == Form.Words ? Bare(spans) : form == Form.Links ? [.. spans.Select(span => span with { Style = span.Style & SpanStyle.Code })] : spans), SpanStyle.None, isInLink: false, form, isCell);
         return text.ToString();
+    }
+
+    /// <summary>
+    /// Neighbours that nothing would be written between are one: which signs of a text need a backslash is told from what follows them (infosec M-1). Two pieces of code stay
+    /// two.
+    /// </summary>
+    private static TextSpan[] Merged(IReadOnlyList<TextSpan> spans)
+    {
+        List<TextSpan> merged = [];
+        foreach (TextSpan span in spans)
+        {
+            if (merged.Count > 0 && merged[^1] is var last && last.Style == span.Style && !span.Style.HasFlag(SpanStyle.Code) && last.Link?.Address == span.Link?.Address && last.Link?.Title == span.Link?.Title)
+            {
+                merged[^1] = last with { Text = last.Text + span.Text };
+            }
+            else
+            {
+                merged.Add(span);
+            }
+        }
+
+        return [.. merged];
     }
 
     /// <summary>The longest stretch of one style or one link is the outermost: marks that were read stand one in the other.</summary>
@@ -449,7 +470,7 @@ public sealed class MarkdownWriter : IReplyMarkdown
         return false;
     }
 
-    /// <summary>Words with a backslash before each sign that would begin a mark, a link, an image, HTML, an entity or an address (AC-4c.1).</summary>
+    /// <summary>Words with a backslash before each sign that would begin a mark, a link, an image, HTML, an entity or an address (AC-4c.1). At the end, where what follows isn't known, a sign is taken to begin one.</summary>
     private static void AddWords(StringBuilder text, string words, bool isCell, bool isLineStart)
     {
         for (int at = 0; at < words.Length; at++)
@@ -488,8 +509,8 @@ public sealed class MarkdownWriter : IReplyMarkdown
                 '\\' or '`' or '*' or '[' or ']' or '~' => true,
                 '_' => at == 0 || !char.IsLetterOrDigit(words[at - 1]) || !char.IsLetterOrDigit(next),
                 '!' => next is '[' or '\0',
-                '<' => next is '/' or '!' or '?' || char.IsAsciiLetter(next),
-                '&' => IsEntity(words, at),
+                '<' => next is '\0' or '/' or '!' or '?' || char.IsAsciiLetter(next),
+                '&' => next == '\0' || IsEntity(words, at),
                 '|' => isCell,
                 '.' => IsWww(words, at),
                 _ => false,
