@@ -484,8 +484,7 @@ picture("menu-reply")
 xinput.key("Down")
 check("Down goes on to the next", ask()["menu"][1]["keys"])
 xinput.key("Up")
-xinput.key("Up")
-check("Up from the first to the last", ask()["menu"][-1]["keys"])
+check("and Up back", ask()["menu"][0]["keys"])
 closes_menu("Escape closes it")
 got, heard = chosen(opens_menu(lambda: xinput.click(*on, 3)), "Copy reply")
 reply = KINDS[KINDS.index("Kinds of text"):KINDS.index("\n\nBash  seq 60")]
@@ -499,7 +498,6 @@ An emoji \U0001F469\u200D\U0001F469\u200D\U0001F467 joined, e\u0301 combined, ש
 
 - a first item
   - an inner one
-
 2. a numbered one
 
 ```ts
@@ -571,7 +569,10 @@ same("a command of two lines is copied as it was approved", got, "printf canary\
 check("with what the row doesn't say of it", heard[-1:] == ["Copied 2 lines, more than the row shows. It holds codes for hidden characters, so it isn't the command as it ran."], heard)
 xinput.move(5, 5)
 picture("menu-notice")
-xinput.click(*middle(ask()["ids"]["header:thread"]))
+told = ask()
+xinput.click(*middle(told["ids"]["header:thread"]))
+xinput.move(told["list"][0] + 8, told["list"][1] + 100)
+xinput.scroll(60)
 
 # ---- While a reply streams (AC-5) ----
 
@@ -610,6 +611,8 @@ check("Escape lets go of the selection and leaves the card", told["answers"] == 
 drag(middle(allow), at(told, "piece-000", "piece-000"))
 told = ask()
 check("a drag that begins on the button selects nothing and presses nothing", told["answers"] == 0 and all(t["length"] == 0 for t in told["texts"]), told["answers"])
+# The drag above began on the button, which has the keyboard since.
+xinput.click(*middle(told["ids"]["header:thread"]))
 told = opens_menu(lambda: xinput.click(*at(told, "piece-000", "piece-000", 3), 3))
 check("the menu opens over a card", names(told)[:1] == ["Copy reply"], names(told))
 picture("menu-card")
@@ -622,7 +625,16 @@ xinput.click(*middle(allow), 3)
 time.sleep(0.4)
 told = ask()
 check("a right press on the card opens nothing and presses nothing", told["answers"] == 0 and not told["menu"] and not told["cardHasKeys"], (told["answers"], names(told)))
+told = opens_menu(lambda: xinput.click(*at(told, "npm install", "install"), 3))
+check("a command that waits has its entries dimmed, with why", names(told) == ["Copy command, The command hasn't run.", "Copy output, The command hasn't run.", "Select all"], names(told))
+picture("menu-dimmed")
 clip(MARK)
+xinput.click(*middle(told["menu"][0]["box"]))
+time.sleep(0.4)
+told = ask()
+check("pressed, one says why, copies nothing and leaves the menu", told["heard"][-1:] == ["The command hasn't run."] and clipped() == MARK and len(told["menu"]) == 3, told["heard"][-1:])
+closes_menu("Escape closes the menu")
+check("and denies nothing", ask()["answers"] == 0)
 time.sleep(0.8)
 xinput.click(*middle(allow))
 told = wait_for(lambda t: t["answers"] == 1, 5)

@@ -129,7 +129,7 @@ internal sealed partial class ThreadSelector
             : row is null ? [all]
             : [.. OfRow(thread.Copies, row), all];
 
-        // A repeated opening has its own keyboard already; and nothing of the list is seen from before the menu is drawn until after it has gone.
+        // Where the keyboard is, before the menu takes it; and nothing of the list is seen from before the menu is drawn until after it has gone.
         _giveKeysBack = DialogHost.CaptureFocus?.Invoke();
         _keysWere = KeyboardPlace.Around(_list);
         _list.HasMenu = true;
