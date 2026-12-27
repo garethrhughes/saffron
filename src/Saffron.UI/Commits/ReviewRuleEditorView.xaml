@@ -28,7 +28,7 @@
                                         <Border.StrokeShape>
                                             <RoundRectangle CornerRadius="{x:Static d:Metrics+RuleEditor.FieldRadius}" />
                                         </Border.StrokeShape>
-                                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+RuleEditor.AgentGap}">
+                                        <Grid WidthRequest="{x:Static d:Metrics+RuleEditor.AgentInside}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+RuleEditor.AgentGap}">
                                             <Label Text="{Binding AgentText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}"
                                                    MaximumWidthRequest="{Binding NameWidth}" LineBreakMode="TailTruncation" VerticalOptions="Center" />
                                             <Label Grid.Column="1" Text="{x:Static m:CommitSentences.ProjectMark}" IsVisible="{Binding FromProject}" Style="{StaticResource Text.Caption}"
@@ -40,7 +40,7 @@
                                 </c:ContentButton>
                                 <Grid Grid.Column="1" HeightRequest="{x:Static d:Metrics+RuleEditor.FieldHeight}">
                                     <Entry Text="{Binding Condition, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
-                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.Field}"
+                                           IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.RuleField}"
                                            SemanticProperties.Description="{Binding ConditionName}" />
                                 </Grid>
                                 <c:ContentButton Grid.Column="2" Variant="Segment" Command="{Binding RemoveCommand}" SemanticProperties.Description="{Binding RemoveName}"

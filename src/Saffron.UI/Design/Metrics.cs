@@ -787,7 +787,12 @@ public static class Metrics
 
         /// <summary>A name alone: what is left of 150 after the padding and the chevron.</summary>
         public const double NameAloneWidth = 110;
-        public static readonly Thickness AgentPadding = new(10, 0);
+        public const double FieldPaddingVertical = 6;
+        public const double FieldPaddingHorizontal = 10;
+        public static readonly Thickness AgentPadding = new(FieldPaddingHorizontal, 0);
+
+        /// <summary>The width is given to what is in the border: the backend's border sizes to its content (Saffron.Platform.Linux, gap 1).</summary>
+        public const double AgentInside = AgentWidth - (2 * (FieldPaddingHorizontal + Border));
         public const double AgentGap = 4;
         public const double FieldRadius = 8;
 
