@@ -431,6 +431,105 @@
       "w": 1440,
       "x": 3040,
       "y": 0
+    },
+    "CommitPanel.dc.html": {
+      "h": 1710,
+      "page": "answers7",
+      "title": "The Commit panel, state by state",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "CommitMessages.dc.html": {
+      "h": 2260,
+      "page": "answers7",
+      "title": "Committing: refusals, questions and the review rule",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
+    },
+    "TerminalDrawer.dc.html": {
+      "h": 2060,
+      "page": "answers8",
+      "title": "The terminal drawer",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "TerminalMessages.dc.html": {
+      "h": 1770,
+      "page": "answers8",
+      "title": "The terminal: questions, chips and rows",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
+    },
+    "SettingsProjectCommands.dc.html": {
+      "h": 900,
+      "page": "answers9",
+      "title": "Settings: Projects, a project opened",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "SettingsSandbox.dc.html": {
+      "h": 900,
+      "page": "answers9",
+      "title": "Settings: Sandbox",
+      "w": 1440,
+      "x": 1560,
+      "y": 0,
+      "expand": "fill"
+    },
+    "CommandRows.dc.html": {
+      "h": 1760,
+      "page": "answers9",
+      "title": "Command rows: output, network and refusals",
+      "w": 1440,
+      "x": 0,
+      "y": 1020,
+      "expand": "fill"
+    },
+    "CommandCards.dc.html": {
+      "h": 1440,
+      "page": "answers9",
+      "title": "Command cards",
+      "w": 1440,
+      "x": 1560,
+      "y": 1020,
+      "expand": "fill"
+    },
+    "LoopsAndStages.dc.html": {
+      "h": 1870,
+      "page": "answers10",
+      "title": "Loops, stages and workflows",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "ManyThreads.dc.html": {
+      "h": 1750,
+      "page": "answers11",
+      "title": "Many threads: rows, the queue and notifications",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
+    },
+    "ReplyMarkdown.dc.html": {
+      "h": 1580,
+      "page": "answers12",
+      "title": "Replies as Markdown, links and selected text",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -493,7 +592,19 @@
     "answers5-heading",
     "a5-0",
     "answers6-heading",
-    "a6-0"
+    "a6-0",
+    "answers7-heading",
+    "a7-0",
+    "answers8-heading",
+    "a8-0",
+    "answers9-heading",
+    "a9-0",
+    "answers10-heading",
+    "a10-0",
+    "answers11-heading",
+    "a11-0",
+    "answers12-heading",
+    "a12-0"
   ],
   "notes": {
     "a-0": {
@@ -908,6 +1019,108 @@
       "w": 440,
       "x": 4560,
       "y": 0
+    },
+    "answers7-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers7",
+      "text": "Commit and pull requests: DQ-200 to DQ-288",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a7-0": {
+      "fill": "blue",
+      "page": "answers7",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-commit-answers.md by question number. Both are answer sheets. WsDone, on the Workspace page, is corrected and its geometry is a spec. The delta lists the words infosec should confirm before they are built.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
+    },
+    "answers8-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers8",
+      "text": "The terminal: DQ-391 to DQ-411",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a8-0": {
+      "fill": "blue",
+      "page": "answers8",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-terminal-answers.md by question number. Both are answer sheets; the drawers are drawn at their real heights. WsTerminal, on the Workspace page, is corrected and its geometry is a spec, except for its background command, which isn't planned.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
+    },
+    "answers9-heading": {
+      "kind": "title1",
+      "maxW": 3000,
+      "page": "answers9",
+      "text": "Commands, the sandbox and the network: DQ-226 to DQ-286",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a9-0": {
+      "fill": "blue",
+      "page": "answers9",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-commands-answers.md by question number. The two Settings frames are screens, so their geometry is a spec; the other two are answer sheets. The delta lists the words infosec should confirm before they are built.",
+      "w": 440,
+      "x": 3120,
+      "y": 0
+    },
+    "answers10-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers10",
+      "text": "Loops, stages and workflows: DQ-207 to DQ-287",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a10-0": {
+      "fill": "blue",
+      "page": "answers10",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-loops-answers.md by question number. An answer sheet.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
+    },
+    "answers11-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers11",
+      "text": "Many threads: DQ-260 to DQ-269",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a11-0": {
+      "fill": "blue",
+      "page": "answers11",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-threads-answers.md by question number. An answer sheet. WsAll and SettingsGeneral, on their own pages, are corrected.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
+    },
+    "answers12-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "answers12",
+      "text": "Markdown replies: DQ-343, DQ-344, DQ-360 to DQ-371",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "a12-0": {
+      "fill": "blue",
+      "page": "answers12",
+      "text": "Build note: Every answer is in docs/design/DELTA-2026-12-27-markdown-answers.md by question number. An answer sheet.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
     }
   },
   "order": [
@@ -961,7 +1174,18 @@
     "ConnectionsServers.dc.html",
     "ConnectionsAdd.dc.html",
     "ConnectionsTrust.dc.html",
-    "ConnectionsUse.dc.html"
+    "ConnectionsUse.dc.html",
+    "CommitPanel.dc.html",
+    "CommitMessages.dc.html",
+    "TerminalDrawer.dc.html",
+    "TerminalMessages.dc.html",
+    "SettingsProjectCommands.dc.html",
+    "SettingsSandbox.dc.html",
+    "CommandRows.dc.html",
+    "CommandCards.dc.html",
+    "LoopsAndStages.dc.html",
+    "ManyThreads.dc.html",
+    "ReplyMarkdown.dc.html"
   ],
   "pages": [
     {
@@ -1003,6 +1227,30 @@
     {
       "id": "answers6",
       "name": "Answers 2026-12-27: connections"
+    },
+    {
+      "id": "answers7",
+      "name": "Answers 2026-12-27: commit and pull requests"
+    },
+    {
+      "id": "answers8",
+      "name": "Answers 2026-12-27: terminal"
+    },
+    {
+      "id": "answers9",
+      "name": "Answers 2026-12-27: commands"
+    },
+    {
+      "id": "answers10",
+      "name": "Answers 2026-12-27: loops and stages"
+    },
+    {
+      "id": "answers11",
+      "name": "Answers 2026-12-27: many threads"
+    },
+    {
+      "id": "answers12",
+      "name": "Answers 2026-12-27: Markdown replies"
     }
   ],
   "title": "Saffron: agent workbench"

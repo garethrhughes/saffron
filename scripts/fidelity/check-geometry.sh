@@ -345,6 +345,12 @@ for FRAME in ${FRAMES:-WsNew Main MainMinimum Providers WsFailed WsApproval Agen
       STATUS=1
     fi
 
+    if [ -e "$RUN/coloured-scrollers" ]; then
+      # Feature 0047: GTK gives a scroller's colour to the 40 px at each of its ends that lie over the content.
+      echo "$FRAME $THEME: a scroll view has a colour of its own, which paints over what it scrolls: $(paste -sd, "$RUN/coloured-scrollers")"
+      STATUS=1
+    fi
+
     "$DOTNET" "$COMPARE" "$REFERENCE" "$RUN/geometry.json" "$EXPECTATIONS" > "$RUN/geometry.md"
     COMPARED=$?
     echo "$FRAME $THEME geometry$(judge_of "$FRAME"): $(tail -n 1 "$RUN/geometry.md")"

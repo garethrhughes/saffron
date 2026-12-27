@@ -122,9 +122,9 @@ public static partial class Fixtures
         Text([], T("The end.")),
     ];
 
-    // Two thousand and forty-eight characters, the most Core lets through; names as long as names can be.
+    // Two thousand and forty-eight characters, the most Core lets through, numbered, so that each part can be looked for; names as long as names can be.
     private static TextLink EveryWarning { get; } = new(
-        ("http://" + LongHost + "/" + string.Concat(Enumerable.Repeat("0123456789abcdef", 128)))[..2048], LongHost, string.Concat(Enumerable.Repeat("m\u00fcnchen", 28)), string.Concat(Enumerable.Repeat("A title the agent wrote. ", 40)))
+        ("http://" + LongHost + "/" + string.Concat(Enumerable.Range(1, 200).Select(number => $"part-{number:000}/")))[..2048], LongHost, string.Concat(Enumerable.Repeat("m\u00fcnchen", 28)), string.Concat(Enumerable.Repeat("A title the agent wrote. ", 40)))
     {
         IsLocal = true,
         OtherHost = "www." + string.Concat(Enumerable.Repeat("bank", 60)) + ".example",

@@ -1,0 +1,331 @@
+{
+ "frame": "ManyThreads.dc.html",
+ "title": "Many threads: rows, the queue and notifications",
+ "viewport": {
+  "w": 1440,
+  "h": 1750
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Many threads: rows, the queue and notificationsA",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Many threads: rows, the queue and notifications",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "DQ-260 · DQ-261 · DQ-269All threadsRows WsAll do",
+   "x": 48,
+   "y": 129,
+   "w": 1344,
+   "h": 687
+  },
+  {
+   "tag": "h2",
+   "label": "All threads",
+   "x": 216.5,
+   "y": 129,
+   "w": 73,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Needs you",
+   "x": 82,
+   "y": 217.5,
+   "w": 1276,
+   "h": 14.5
+  },
+  {
+   "tag": "button",
+   "label": "Review",
+   "x": 1295.5,
+   "y": 248,
+   "w": 62.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Review",
+   "x": 1295.5,
+   "y": 296,
+   "w": 62.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Review",
+   "x": 1295.5,
+   "y": 344.5,
+   "w": 62.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Retry",
+   "x": 1305.5,
+   "y": 393,
+   "w": 52.5,
+   "h": 27.5
+  },
+  {
+   "tag": "h3",
+   "label": "Queued",
+   "x": 82,
+   "y": 453,
+   "w": 1230.5,
+   "h": 14.5
+  },
+  {
+   "tag": "button",
+   "label": "Resume",
+   "x": 1312.5,
+   "y": 451.5,
+   "w": 45.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Start now",
+   "x": 1281,
+   "y": 483.5,
+   "w": 77,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Start now",
+   "x": 1281,
+   "y": 531.5,
+   "w": 77,
+   "h": 27.5
+  },
+  {
+   "tag": "h3",
+   "label": "Done",
+   "x": 82,
+   "y": 592,
+   "w": 1276,
+   "h": 14.5
+  },
+  {
+   "tag": "button",
+   "label": "Open",
+   "x": 1306,
+   "y": 622,
+   "w": 52,
+   "h": 27.5
+  },
+  {
+   "tag": "span",
+   "label": "Stopped",
+   "x": 84,
+   "y": 680,
+   "w": 8,
+   "h": 8
+  },
+  {
+   "tag": "button",
+   "label": "Open",
+   "x": 1306,
+   "y": 670.5,
+   "w": 52,
+   "h": 27.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-262Nothing in a filterAll threadsAllNeeds you",
+   "x": 48,
+   "y": 844,
+   "w": 656,
+   "h": 262.5
+  },
+  {
+   "tag": "h2",
+   "label": "Nothing in a filter",
+   "x": 97.5,
+   "y": 844,
+   "w": 116,
+   "h": 20.5
+  },
+  {
+   "tag": "div",
+   "label": "Filter",
+   "x": 426.5,
+   "y": 914.5,
+   "w": 239.5,
+   "h": 29.5
+  },
+  {
+   "tag": "button",
+   "label": "All",
+   "x": 428.5,
+   "y": 916.5,
+   "w": 34.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Needs you",
+   "x": 465,
+   "y": 916.5,
+   "w": 79,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Working",
+   "x": 546,
+   "y": 916.5,
+   "w": 66.5,
+   "h": 25.5
+  },
+  {
+   "tag": "button",
+   "label": "Done",
+   "x": 614.5,
+   "y": 916.5,
+   "w": 49.5,
+   "h": 25.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-264 · DQ-265 · DQ-269Queued and paused, in th",
+   "x": 48,
+   "y": 1134.5,
+   "w": 656,
+   "h": 353.5
+  },
+  {
+   "tag": "h2",
+   "label": "Queued and paused, in the thread",
+   "x": 216.5,
+   "y": 1134.5,
+   "w": 224.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Start now",
+   "x": 602,
+   "y": 1207,
+   "w": 77,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Resume queue",
+   "x": 487,
+   "y": 1302.5,
+   "w": 105.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Start now",
+   "x": 602,
+   "y": 1302.5,
+   "w": 77,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Start",
+   "x": 626.5,
+   "y": 1398.5,
+   "w": 56.5,
+   "h": 33
+  },
+  {
+   "tag": "section",
+   "label": "DQ-266The notificationsThe thread's title, and o",
+   "x": 736,
+   "y": 844,
+   "w": 656,
+   "h": 259
+  },
+  {
+   "tag": "h2",
+   "label": "The notifications",
+   "x": 785.5,
+   "y": 844,
+   "w": 111.5,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-267Settings, and the way thereNotificationsSe",
+   "x": 736,
+   "y": 1131,
+   "w": 656,
+   "h": 291.5
+  },
+  {
+   "tag": "h2",
+   "label": "Settings, and the way there",
+   "x": 785.5,
+   "y": 1131,
+   "w": 182.5,
+   "h": 20.5
+  },
+  {
+   "tag": "h3",
+   "label": "Notifications",
+   "x": 757,
+   "y": 1186.5,
+   "w": 614,
+   "h": 16
+  },
+  {
+   "tag": "button",
+   "label": "Send a notification",
+   "x": 1318,
+   "y": 1241,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Settings, General",
+   "x": 1019.5,
+   "y": 1306,
+   "w": 96,
+   "h": 17.5
+  },
+  {
+   "tag": "section",
+   "label": "DQ-268A draft that waits for youIn the Commit pa",
+   "x": 736,
+   "y": 1450.5,
+   "w": 656,
+   "h": 250
+  },
+  {
+   "tag": "h2",
+   "label": "A draft that waits for you",
+   "x": 785.5,
+   "y": 1450.5,
+   "w": 167.5,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "Draft a message",
+   "x": 851,
+   "y": 1626.5,
+   "w": 92,
+   "h": 17.5
+  }
+ ]
+}

@@ -80,6 +80,10 @@ public sealed class WorkspaceTests : IAsyncDisposable
         snapshot.Footer.ShouldBe(new ProviderFooter("Fake Provider", "Fake token", ProviderConnection.Connected));
     }
 
+    /// <summary>
+    /// The workspace's row follows the thread's own view, so a row of the thread before can still come: each wait looks at one thread's rows. The turns
+    /// whose Working row is looked for are held open until it came.
+    /// </summary>
     [Fact]
     public async Task A_row_change_is_an_upsert_with_the_rows_index_after_the_change()
     {
@@ -87,23 +91,36 @@ public sealed class WorkspaceTests : IAsyncDisposable
         ThreadId older = await _fixture.RunThreadAsync("Older");
         await using IAsyncEnumerator<WorkspaceDeltaBatch> deltas = _fixture.Engine.Workspace.ObserveAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
         (await deltas.MoveNextAsync()).ShouldBeTrue();
-        deltas.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<WorkspaceReset>().Snapshot.Scratchpad.ShouldBe([new ThreadRow(older, "Older", ThreadState.Done, ThreadStateReason.None)]);
-
-        ThreadId newer = await _fixture.StartThreadAsync("Newer");
+        deltas.Current.Deltas.ShouldHaveSingleItem().ShouldBeOfType<WorkspaceReset>().Snapshot.Scratchpad.ShouldHaveSingleItem().Id.ShouldBe(older);
         List<WorkspaceDelta> seen = [];
-        while (!seen.OfType<ThreadRowChanged>().Any(change => change.Row.State == ThreadState.Done))
-        {
-            (await deltas.MoveNextAsync()).ShouldBeTrue();
-            seen.AddRange(deltas.Current.Deltas);
-        }
 
-        seen.OfType<ThreadRowChanged>().First().ShouldBe(new ThreadRowChanged(new ThreadRow(newer, "Newer", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 0));
-        seen.OfType<ThreadRowChanged>().Last().ShouldBe(new ThreadRowChanged(new ThreadRow(newer, "Newer", ThreadState.Done, ThreadStateReason.None), ProjectId: null, Index: 0));
+        TurnGate first = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(first).Emit(new Saffron.Core.Providers.TurnCompleted()));
+        ThreadId newer = await _fixture.StartThreadAsync("Newer");
+        (await RowAsync(newer, ThreadState.Working)).ShouldBe(new ThreadRowChanged(new ThreadRow(newer, "Newer", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 0));
+        first.Release();
+        (await RowAsync(newer, ThreadState.Done)).ShouldBe(new ThreadRowChanged(new ThreadRow(newer, "Newer", ThreadState.Done, ThreadStateReason.None), ProjectId: null, Index: 0));
+        seen.OfType<ThreadRowChanged>().First(change => change.Row.Id == newer).Row.State.ShouldBe(ThreadState.Working);
         seen.OfType<SelectionChanged>().ShouldHaveSingleItem().Selection.ShouldBe(new ThreadSelected(newer));
 
+        TurnGate second = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Wait(second).Emit(new Saffron.Core.Providers.TurnCompleted()));
         await _fixture.Engine.Threads.SendAsync(older, "Again", TestContext.Current.CancellationToken);
-        (await deltas.MoveNextAsync()).ShouldBeTrue();
-        deltas.Current.Deltas.OfType<ThreadRowChanged>().ShouldHaveSingleItem().ShouldBe(new ThreadRowChanged(new ThreadRow(older, "Older", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 0));
+        (await RowAsync(older, ThreadState.Working)).ShouldBe(new ThreadRowChanged(new ThreadRow(older, "Older", ThreadState.Working, ThreadStateReason.None), ProjectId: null, Index: 0));
+        second.Release();
+
+        async Task<ThreadRowChanged> RowAsync(ThreadId thread, ThreadState state)
+        {
+            while (true)
+            {
+                (await deltas.MoveNextAsync()).ShouldBeTrue();
+                seen.AddRange(deltas.Current.Deltas);
+                if (deltas.Current.Deltas.OfType<ThreadRowChanged>().LastOrDefault(change => change.Row.Id == thread && change.Row.State == state) is { } row)
+                {
+                    return row;
+                }
+            }
+        }
     }
 
     [Fact]

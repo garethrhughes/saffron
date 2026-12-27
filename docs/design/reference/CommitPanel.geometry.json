@@ -1,0 +1,403 @@
+{
+ "frame": "CommitPanel.dc.html",
+ "title": "The Commit panel, state by state",
+ "viewport": {
+  "w": 1440,
+  "h": 1710
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "The Commit panel, state by stateEach panel is dr",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 81.5
+  },
+  {
+   "tag": "h1",
+   "label": "The Commit panel, state by state",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "aside",
+   "label": "Waiting for a review, with every warning",
+   "x": 48,
+   "y": 171.5,
+   "w": 420,
+   "h": 734
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 65,
+   "y": 184.5,
+   "w": 269,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 344,
+   "y": 185,
+   "w": 107,
+   "h": 17.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#c1",
+   "x": 65,
+   "y": 333.5,
+   "w": 386,
+   "h": 122
+  },
+  {
+   "tag": "button",
+   "label": "Change",
+   "x": 407.5,
+   "y": 493.5,
+   "w": 43.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Push the branch",
+   "x": 415,
+   "y": 597.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Commit without review",
+   "x": 204.5,
+   "y": 861.5,
+   "w": 166,
+   "h": 33
+  },
+  {
+   "tag": "button",
+   "label": "Commit",
+   "x": 378.5,
+   "y": 861.5,
+   "w": 72.5,
+   "h": 33
+  },
+  {
+   "tag": "aside",
+   "label": "At a publish step",
+   "x": 48,
+   "y": 1162,
+   "w": 420,
+   "h": 439
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 65,
+   "y": 1175,
+   "w": 269,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 344,
+   "y": 1175.5,
+   "w": 107,
+   "h": 17.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#c3",
+   "x": 65,
+   "y": 1277.5,
+   "w": 386,
+   "h": 122
+  },
+  {
+   "tag": "button",
+   "label": "Push the branch",
+   "x": 415,
+   "y": 1437.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Finish without publishing",
+   "x": 244,
+   "y": 1504,
+   "w": 158.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Stop",
+   "x": 406.5,
+   "y": 1504,
+   "w": 44.5,
+   "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Commit and push",
+   "x": 318.5,
+   "y": 1557,
+   "w": 132.5,
+   "h": 33
+  },
+  {
+   "tag": "aside",
+   "label": "Ready, with a pull request",
+   "x": 510,
+   "y": 171.5,
+   "w": 420,
+   "h": 793
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 527,
+   "y": 184.5,
+   "w": 269,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 806,
+   "y": 185,
+   "w": 107,
+   "h": 17.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#c2",
+   "x": 527,
+   "y": 310.5,
+   "w": 386,
+   "h": 122
+  },
+  {
+   "tag": "button",
+   "label": "Push the branch",
+   "x": 877,
+   "y": 470.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Open a pull request",
+   "x": 877,
+   "y": 521.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "input",
+   "label": "#c-t",
+   "x": 541,
+   "y": 596,
+   "w": 372,
+   "h": 35.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#c-b",
+   "x": 541,
+   "y": 665,
+   "w": 372,
+   "h": 88
+  },
+  {
+   "tag": "button",
+   "label": "Open as a draft",
+   "x": 877,
+   "y": 805,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Remove the worktree once merged",
+   "x": 877,
+   "y": 856,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "button",
+   "label": "Commit, push and open PR",
+   "x": 723,
+   "y": 919.5,
+   "w": 190,
+   "h": 33
+  },
+  {
+   "tag": "aside",
+   "label": "Pushing",
+   "x": 510,
+   "y": 1162.5,
+   "w": 420,
+   "h": 197
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 527,
+   "y": 1175.5,
+   "w": 386,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Push the branch",
+   "x": 877,
+   "y": 1253.5,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "span",
+   "label": "Pushing to origin…",
+   "x": 527,
+   "y": 1323,
+   "w": 309.5,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Cancel",
+   "x": 844.5,
+   "y": 1315.5,
+   "w": 68.5,
+   "h": 33
+  },
+  {
+   "tag": "aside",
+   "label": "Everything is committed",
+   "x": 972,
+   "y": 171.5,
+   "w": 420,
+   "h": 410
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 989,
+   "y": 184.5,
+   "w": 269,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 1268,
+   "y": 185,
+   "w": 107,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "#12 on GitHub",
+   "x": 1009,
+   "y": 335.5,
+   "w": 78,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "Remove the worktree once merged",
+   "x": 1339,
+   "y": 423,
+   "w": 36,
+   "h": 20
+  },
+  {
+   "tag": "input",
+   "label": "Folder in the project",
+   "x": 989,
+   "y": 498,
+   "w": 328.5,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Save",
+   "x": 1325.5,
+   "y": 498,
+   "w": 49.5,
+   "h": 30
+  },
+  {
+   "tag": "button",
+   "label": "Replace",
+   "x": 1276,
+   "y": 553,
+   "w": 45.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Remove",
+   "x": 1329.5,
+   "y": 553,
+   "w": 45.5,
+   "h": 17.5
+  },
+  {
+   "tag": "button",
+   "label": "Wait again",
+   "x": 1316,
+   "y": 716.5,
+   "w": 59,
+   "h": 17.5
+  },
+  {
+   "tag": "aside",
+   "label": "No push here",
+   "x": 972,
+   "y": 1051.5,
+   "w": 420,
+   "h": 474
+  },
+  {
+   "tag": "h3",
+   "label": "Commit",
+   "x": 989,
+   "y": 1064.5,
+   "w": 269,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 1268,
+   "y": 1065.5,
+   "w": 107,
+   "h": 17.5
+  },
+  {
+   "tag": "textarea",
+   "label": "#c4",
+   "x": 989,
+   "y": 1134,
+   "w": 386,
+   "h": 122
+  },
+  {
+   "tag": "button",
+   "label": "Commit",
+   "x": 1302.5,
+   "y": 1482,
+   "w": 72.5,
+   "h": 33
+  }
+ ]
+}

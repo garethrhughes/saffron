@@ -322,3 +322,17 @@ Points 1 to 3 and 6 to 11 are places that did not hold what this record promises
     project, before and after an agent wrote a hook there, and the hook ran (seen on a commit of Saffron's with all but `%(prefix)`). Now such a hooks path refuses the commit and the push (`repository_unsupported`; `link/../x` only where the two readings differ), and
     such an include or program (`core.askPass`, `core.sshCommand`, `gpg.program`, a credential helper, a filter) is refused as one in the project,
     wherever it leads. `link/../x` is followed as the kernel does. `core.excludesFile` is handed to git as written.
+
+## Amendment 8 (accepted by the owner, 2026-12-27; not built yet): one commit or push without hooks, when the hooks changed (issue #72)
+
+Asked whether Saffron should offer "Commit without hooks" and "Push without hooks" when a repository's hooks have changed since the
+thread started, the owner (Gareth Hughes) said "Yeah". It amends point 6. Until now such a thread could commit or push only from a terminal,
+since the hooks question is asked only while it is unanswered.
+
+1. **Only the hooks-changed refusal offers it**, for the commit or push that was refused. No other refusal does.
+2. **It holds for that one commit or push**, runs no hook, and leaves the project's answer as it is. The next one is judged afresh.
+3. **Everything else is checked as before**: the review rule, what git would run besides hooks, the branch and the remote.
+4. **It is the user's press only.** No agent, workflow or setting can choose it, and nothing remembers it.
+5. **The thread says so**: the commit's or push's row has "without hooks" in the warning colour, as a skipped hook may be the user's own check, for example for secrets.
+
+Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md). Infosec confirms the words first.

@@ -1954,6 +1954,10 @@ public static class Metrics
         public const double AddressPaddingVertical = 8;
         public const double AddressPaddingHorizontal = 10;
         public const double AddressLine = 16;
+
+        /// <summary>What a page keeps of the one before: a line as it is drawn, 17.4 high, or one could be cut in both.</summary>
+        public const double AddressPageKeeps = 18;
+
         public const double AddressMost = (10 * AddressLine) + (2 * AddressPaddingVertical);
         public const double AddressLeast = (2 * AddressLine) + (2 * AddressPaddingVertical);
 

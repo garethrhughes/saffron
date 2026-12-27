@@ -1,13 +1,19 @@
 # 0047 — The design answers of 2026-12-27
 
 **Date:** 2026-12-27
-**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself.
+**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers").
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "Design answers are being dropped into the codebase, can you handle them as they come in"
 **Specification:** each round's delta in `docs/design/`, and its frames. Where the two disagree, the frame wins, except where the delta says otherwise.
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
+| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
+| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
 
 ## For every round
 
@@ -27,6 +33,50 @@
 - **A-4.** 7a's rule holds on the approval card: Allow counts only once everything that has to be read has been in view for 250 ms, inside the boxes of at most 320 too. Copy never counts as reading.
 - **A-5.** **Open it** and **Why** lead to the connection, or to the project's file, with that part in view. They change nothing by themselves.
 - **A-6.** Left over deletes nothing without the press it needs today. Its count is what is still kept, not what was.
+
+## Round B: committing, pushing and pull requests
+
+- **B-1.** First the files in [`docs/design/queued/round-b`](../design/queued/README.md) go to their place, with the workflow strip at 46 and `WsDone` as corrected, since its reference has changed; then the other changes of the delta.
+- **B-2.** The words under "Words that need a second look" wait for infosec (AC-5).
+- **B-3.** Commit without hooks and Push without hooks (item 2, issue #72): accepted by the owner, 2026-12-27 ("Yeah"). They are built as [ADR 0075, amendment 8](../decisions/0075-slice-5b-publish-and-push.md) says, its five points each with a test.
+- **B-4.** Nothing here changes when Commit, Push or a pull request is offered, what a review has to cover, or what is refused.
+- **B-5.** The review rule's editor writes what the text box wrote, in the user's own settings. A project's own agent never counts without the user's own choice, as today.
+- **B-6.** No setting's value, address, token or message is logged. A refusal shows a setting's name, and its value only where it does today.
+
+## Round C: the terminal
+
+- **C-1.** First the files in [`docs/design/queued/round-c`](../design/queued/README.md) go to their place, with `term-danger` taken out of the generator's derived roles. Its colours don't change.
+- **C-2.** The ten changes of the delta, in its order. `npm run dev`, "1 running" and Stop in `WsTerminal` are left out of the comparison (ADR 0085, point 9).
+- **C-3.** Infosec looks at the keys that no longer reach the shell (DQ-399, DQ-400) and at reasons drawn as points (DQ-405) before they are built. A full-screen program still gets the scroll keys.
+- **C-4.** Send selection to thread attaches and never sends. A code such as `\u{0430}` is coloured from positions Core gives, not by looking for it in the text.
+- **C-5.** No key, selection, clipboard text or shell output is logged.
+
+## Round D: commands, the sandbox and the network
+
+- **D-1.** The twelve changes of the delta. `SettingsProjectCommands` and `SettingsSandbox` are new screens, compared by `check-geometry.sh`.
+- **D-2.** The words under "Words that need a second look" wait for infosec (AC-5). What the agent reads of a refusal doesn't change.
+- **D-3.** A project's commands in Settings (DQ-242) follow ADR 0074: the order of the sources, nothing written into the repository, and a repository's file or an agent's set accepted only on the card at a thread's start. A command the user enters is theirs, kept in Saffron's own store.
+- **D-4.** The Sandbox page moves the registries and folders out of Providers; what they do, their checks and their deny list stay. The switch writes the setting the page writes today.
+- **D-5.** On the network card no button is filled, and Run without network comes first. The 250 ms rule for what has to be read holds, for each point of the list too.
+- **D-6.** A path in a refusal is shown to the user only, never sent to the agent or logged.
+- **D-7.** Round B's review rule editor is the one the opened project shows (DQ-200). If round B put it in the project's card, it moves into this frame's place.
+
+## Round E: loops, stages and workflows
+
+- **E-1.** The seven changes of the delta.
+- **E-2.** Whether a workflow can start (DQ-284) is worked out by the one rule the start uses; the start keeps its own check.
+- **E-3.** What a blocked agent said is drawn as data in its box, never as a sentence of Saffron's.
+
+## Round F: many threads
+
+- **F-1.** First the files in [`docs/design/queued/round-f`](../design/queued/README.md) go to their place; then the five changes of the delta.
+- **F-2.** A thread the user stopped is listed under Done and leaves the "needs you" count (DQ-261). Only where it is listed changes: its stored state, its events and what can be done with it stay (ADR 0011). One that failed, one Saffron stopped and one the user paused stay in Needs you.
+- **F-3.** Draft a message is the user's press. A notification alone still asks for no draft (DQ-268).
+
+## Round G: replies as Markdown
+
+- **G-1.** The six changes of the delta.
+- **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
 
 ## Privacy screening
 
