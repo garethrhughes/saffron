@@ -335,7 +335,8 @@ since the hooks question is asked only while it is unanswered.
 4. **It is the user's press only.** No agent, workflow or setting can choose it, and nothing remembers it.
 5. **The thread says so**: the commit's or push's row has "without hooks" in the warning colour, as a skipped hook may be the user's own check, for example for secrets.
 
-Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md); infosec has yet to confirm the words. As built, decided on record: a commit without
+Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answers.md). Infosec approved the mechanism on 2026-12-28 and settled the words, which are built. As built, decided on record: a commit without
 hooks is never pushed by the same press, whatever the push switch says, as for Commit without review, and at a `publish` stop the step then waits for the push. A push without
-hooks opens no pull request. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one. git-lfs uploads
-large files from its own `pre-push` hook, so a push without hooks sends their pointers and not the files; the panel doesn't say so yet (a question for the designer in feature 0047).
+hooks opens no pull request, which the engine holds too, and a publish step's output says `without_hooks`. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one. git-lfs uploads
+large files from its own `pre-push` hook, so a push without hooks sends their pointers and not the files: the refusal says so before the press. What is left is in the risk register,
+R-071 and R-086, still to be shown to the owner.
