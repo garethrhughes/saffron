@@ -14,6 +14,7 @@
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
+| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | In build beside round A: it isn't in the queue |
 
 ## For every round
 
@@ -77,6 +78,16 @@
 
 - **G-1.** The six changes of the delta.
 - **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
+
+## Tool rows: one box for each run
+
+A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
+
+- **T-1.** The delta's rule: one run of calls is one box, with nothing between its rows; only something drawn ends it. A reply without words takes no room and splits nothing, while it streams and when the thread is loaded again.
+- **T-2.** Each row draws only its own part (Only, First, Middle, Last), on whole device pixels, at 100, 125 and 150%.
+- **T-3.** The cause of the gaps is found and named, not covered up. A test holds it.
+- **T-4.** The delta's "To check" list, in the pixels: a column down the middle of a box has one colour but for text.
+- **T-5.** Inline code in a reply is `title-ink`. "open in terminal" before the outcome (DQ-394) stays in round C, and the new words of a refused row in round D.
 
 ## Privacy screening
 

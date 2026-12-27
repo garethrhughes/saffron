@@ -73,9 +73,10 @@ when it becomes a point (DQ-405).
 
 ## Rows, chips and questions
 
-- **DQ-394. Change.** "open in terminal" is a link after the outcome, in `text-secondary` and underlined, never in the outcome's colour.
-  It always shows on a command that runs or failed. On the others it shows under the pointer or the focus. Its room is kept, so
-  nothing moves, and a screen reader always has it.
+- **DQ-394. Change** (revised later the same day, with `ToolRows`). "open in terminal" is a link **before** the outcome, in `text-secondary` and
+  underlined, never in the outcome's colour. The outcome stays at the right edge, so that all of them line up. The link always shows on a
+  command that runs or failed. On the others it shows under the pointer or the focus, over the end of the command, on `term-bg`, so
+  nothing moves. A screen reader always has it.
 - **DQ-395. As built.** The chip stands over the words, has no ×, and opens its text.
 - **DQ-405. Change.** With one reason, a sentence; with more, a point for each, in the build's words and order. Then the text, wrapped and
   whole, then "It runs only when you press Return there." Codes such as `\u{0430}` are in `warn`.

@@ -46,7 +46,8 @@ These keep the build's facts in another form. Have infosec confirm them before t
   320 at most, as built, then it scrolls. "The rest of the output wasn't kept." is a foot of the box, in Geist, over a line, so
   no output can look like it. The same words as in the drawer; "Output cut at 4 MiB." goes.
 - **DQ-227. As built.**
-- **DQ-228. Change.** The word stays "refused". Its lines: "It names a path outside this thread's folder." and "An agent's commands
+- **DQ-228. Change.** The word stays "refused", in `warn` as in `States`; the frame first had it in `danger`, by mistake. A reason with
+  nothing to do about it has one line, such as "Saffron couldn't tell what this command does with git, so it didn't run it." Its lines: "It names a path outside this thread's folder." and "An agent's commands
   stay inside it."
 - **DQ-231. Change.** A pill: Geist 11, `surface-raised`, `text-secondary`, before the status. In Geist Mono after the command it reads
   as a part of it. Not in `warn`: the user allowed it. The target is cut to make room, as built.
