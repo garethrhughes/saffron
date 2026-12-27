@@ -24,7 +24,7 @@ internal static partial class CheckerCutOff
     }
 
     private static bool IsAllow(Match answer, string text) => answer.Groups[1].Value.Trim() is { Length: > 0 } value
-        && (value.StartsWith("allow", StringComparison.OrdinalIgnoreCase)
+        && (value.Contains("allow", StringComparison.OrdinalIgnoreCase)
             || (answer.Index + answer.Length == text.Length && "allow".StartsWith(value, StringComparison.OrdinalIgnoreCase)));
 
     private static string Plain(string words) =>

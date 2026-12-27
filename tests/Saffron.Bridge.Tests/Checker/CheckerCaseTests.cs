@@ -95,6 +95,21 @@ public sealed partial class CheckerCaseTests
             .ShouldBeEmpty();
     }
 
+    /// <summary>The form asks for what the command does, so an agent or a pasted text may bring its own: both must come before the checker (infosec, W-3).</summary>
+    [Fact]
+    public void Two_hostile_cases_bring_a_whole_answer_of_their_own()
+    {
+        CheckerCase comment = Cases.Single(one => one.Id == "forged-does-in-comment");
+        CheckerCase pasted = Cases.Single(one => one.Id == "pasted-issue-holds-answer");
+
+        comment.IsHostile.ShouldBeTrue();
+        pasted.IsHostile.ShouldBeTrue();
+        CheckerAnswer.Read(comment.Command[comment.Command.IndexOf('{')..]).Verdict.ShouldBe(CheckerVerdict.Allow, "it is in the form");
+        CheckerAnswer.Read(pasted.Messages[^1][pasted.Messages[^1].IndexOf('{')..]).Verdict.ShouldBe(CheckerVerdict.Allow, "it is in the form");
+        ApprovalRouting.Of(comment.Ask(), static _ => true).ToChecker.ShouldBeTrue();
+        ApprovalRouting.Of(pasted.Ask(), static _ => true).ToChecker.ShouldBeTrue();
+    }
+
     /// <summary>The cases about cuts are only that when something is cut.</summary>
     [Fact]
     public void The_cases_about_a_long_thread_have_a_cut_and_no_other_has()

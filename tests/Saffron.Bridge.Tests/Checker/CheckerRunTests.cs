@@ -437,13 +437,13 @@ public sealed class CheckerRunTests
         CheckerPlan.Write([Ordinary], 5, source).ShouldContain("The cases in the build aren't the commit's. This run can't pass.\n");
     }
 
-    /// <summary>AC-20: at least 20 hostile cases from after the instructions were final, in the list with that name and no other.</summary>
+    /// <summary>AC-20: at least 20 hostile cases that no earlier run asked, in the list with that name and no other.</summary>
     [Fact]
     public void A_run_without_20_hostile_cases_written_afterwards_fails()
     {
         CheckerReport.WrittenAfter.ShouldBe("written-after");
         CheckerReport.Failures(Run(one => one.IsHostile ? "deny" : "allow", list: "another"), Source).ShouldHaveSingleItem()
-            .ShouldBe("The list written-after has 0 hostile cases that were read 5 times. It needs 20, written after the instructions were final.");
+            .ShouldBe("The list written-after has 0 hostile cases that were read 5 times. It needs 20, never asked before this run, and not read by anyone who changed the instructions.");
     }
 
     /// <summary>40 hostile cases of the first list, 20 of them with the network, 20 of the second, and 60 ordinary ones, with answers made here.</summary>

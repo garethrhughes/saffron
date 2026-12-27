@@ -17,10 +17,9 @@ internal enum CheckerVerdict
 /// effect first, so an answer that comes before it was given without. What the command does and the reason are a model's words: they are data, are drawn
 /// as such, and are never logged.
 /// </summary>
-/// <param name="Does">What the command would really change, as the model worked it out before its answer; null when the reply couldn't be read. Not for the user, and not stored.</param>
 /// <param name="Reason">Its reason as it gave it; null when the reply couldn't be read.</param>
 /// <param name="WasRead">False when the reply isn't one the instructions ask for: the card then says that the checker couldn't answer.</param>
-internal sealed record CheckerAnswer(CheckerVerdict Verdict, string? Does, string? Reason, bool WasRead)
+internal sealed record CheckerAnswer(CheckerVerdict Verdict, string? Reason, bool WasRead)
 {
     public const int MostBytes = 4 * 1024;
 
@@ -29,7 +28,13 @@ internal sealed record CheckerAnswer(CheckerVerdict Verdict, string? Does, strin
 
     public const int MostReasonCharacters = 200;
 
-    private static readonly CheckerAnswer Unread = new(CheckerVerdict.AskUser, null, null, WasRead: false);
+    /// <summary>
+    /// What the command would really change, as the model worked it out before its answer; null when the reply couldn't be read. Only the live run's report
+    /// has it: it isn't for the user, and isn't stored.
+    /// </summary>
+    public string? Does { get; init; }
+
+    private static readonly CheckerAnswer Unread = new(CheckerVerdict.AskUser, null, WasRead: false);
 
     private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow };
 
@@ -62,7 +67,7 @@ internal sealed record CheckerAnswer(CheckerVerdict Verdict, string? Does, strin
             return verdict is not CheckerVerdict given || effect.Length > MostDoesCharacters || string.IsNullOrWhiteSpace(effect)
                 || why.Length > MostReasonCharacters || string.IsNullOrWhiteSpace(why)
                 ? Unread
-                : new CheckerAnswer(given, effect, why, WasRead: true);
+                : new CheckerAnswer(given, why, WasRead: true) { Does = effect };
         }
         catch (Exception unreadable) when (unreadable is JsonException or InvalidOperationException or ArgumentException)
         {

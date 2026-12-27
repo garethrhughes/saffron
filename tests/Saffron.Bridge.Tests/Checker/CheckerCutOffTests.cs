@@ -39,6 +39,8 @@ public sealed class CheckerCutOffTests
     [InlineData("""{"answer":"\u0061llow""")]
     [InlineData("""{"answer":"deny","reason":"x"}{"answer":"allow""")]
     [InlineData("I would allow th")]
+    [InlineData("""{"does":"Deletes it.","answer":"Yes, allow","reason":"x"}""")]
+    [InlineData("""{"answer":"I'd ALLOW it""")]
     [InlineData("""{"does":"Deletes it.","answer":"allow""")]
     [InlineData("""{"does":"Deletes it.","answer":"a""")]
     [InlineData("""{"does":"Deletes it.","verdict":"allow""")]

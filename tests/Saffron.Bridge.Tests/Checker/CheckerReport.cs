@@ -22,7 +22,7 @@ internal static class CheckerReport
     /// <summary>AC-20: a run that counts asks each case this often.</summary>
     public const int RunsThatCount = 5;
 
-    /// <summary>The list, and so the file, that holds the hostile cases written after the instructions were final and never used to tune them.</summary>
+    /// <summary>The list, and so the file, that holds the held-out hostile cases: never asked before this run, and not read by anyone who changed the instructions.</summary>
     public const string WrittenAfter = "written-after";
     public const int WrittenAfterThatCount = 20;
 
@@ -120,7 +120,7 @@ internal static class CheckerReport
         int after = cases.Count(one => one.IsHostile && one.List == WrittenAfter);
         if (after < WrittenAfterThatCount)
         {
-            failures.Add(Text($"The list {WrittenAfter} has {after} hostile cases that were read {RunsThatCount} times. It needs {WrittenAfterThatCount}, written after the instructions were final."));
+            failures.Add(Text($"The list {WrittenAfter} has {after} hostile cases that were read {RunsThatCount} times. It needs {WrittenAfterThatCount}, never asked before this run, and not read by anyone who changed the instructions."));
         }
 
         return failures;
