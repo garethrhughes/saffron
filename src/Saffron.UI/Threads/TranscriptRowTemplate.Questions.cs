@@ -38,7 +38,7 @@ public sealed partial class TranscriptRowTemplate
         private readonly Border _card;
         private readonly Label _title = new();
         private readonly Label _body = new();
-        private readonly SelectableLabel _said = new() { LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+        private readonly ReadBox _said = new(SaidBoxId, Metrics.QuestionCard.SaidMostHeight);
         private readonly VerticalStackLayout _saidPart;
         private readonly Border _fieldsBox;
         private readonly VerticalStackLayout _fields = new() { Spacing = 0 };
@@ -164,7 +164,7 @@ public sealed partial class TranscriptRowTemplate
             _hint.Text = (row as GateCardRow)?.Hint ?? string.Empty;
             _hint.IsVisible = row is GateCardRow { HasHint: true };
             MarkedText? said = (row as RoundsCardRow)?.Said;
-            ReadBox.Fill(_said, said ?? MarkedText.Empty);
+            _said.Show(string.Empty, said ?? MarkedText.Empty, RunSentences.WhatItSaid, string.Empty, copy: null);
             _saidPart.IsVisible = said is not null;
             _body.Text = row.Body;
             _body.IsVisible = row.HasBody;
@@ -213,25 +213,14 @@ public sealed partial class TranscriptRowTemplate
             ShowTakenOver(row);
         }
 
-        /// <summary>A blocked agent's own words under "What it said": in a box, in Geist Mono, so that they can't be taken for Saffron's (E-3). A card is passed over by the thread's selection; they select by themselves.</summary>
-        private static VerticalStackLayout SaidPart(SelectableLabel said)
+        /// <summary>A blocked agent's own words under "What it said": in a box, in Geist Mono, so that they can't be taken for Saffron's (E-3), and scrolling in it when they are long, so that Saffron's sentence and the buttons stay near. A card is passed over by the thread's selection; they select by themselves.</summary>
+        private static VerticalStackLayout SaidPart(ReadBox said)
         {
             Label label = new() { Text = RunSentences.WhatItSaid };
             label.SetDynamicResource(StyleProperty, TextStyles.Mono11);
             label.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             DesignId.SetId(label, SaidLabelId);
-            said.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
-            said.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
-            Border box = new()
-            {
-                StrokeThickness = 0,
-                StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.CommandRadius },
-                Padding = Metrics.QuestionCard.SaidPadding,
-                Content = said,
-            };
-            box.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
-            DesignId.SetId(box, SaidBoxId);
-            return new VerticalStackLayout { Spacing = Metrics.QuestionCard.SaidGap, Children = { label, box } };
+            return new VerticalStackLayout { Spacing = Metrics.QuestionCard.SaidGap, Children = { label, said } };
         }
 
         private void ShowTakenOver(QuestionCardRow row)

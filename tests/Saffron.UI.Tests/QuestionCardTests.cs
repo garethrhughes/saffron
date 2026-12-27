@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -176,6 +177,30 @@ public sealed class QuestionCardTests : IDisposable
         labels[2].ShouldBeOfType<SelectableLabel>().IsPartOfSelection.ShouldBeFalse();
         labels[2].LineBreakMode.ShouldBe(LineBreakMode.CharacterWrap);
         labels[2].FormattedText.Spans.Select(span => span.Text).ShouldBe(["No key store.\n", "[4 blank lines]", "\nApproved."]);
+    }
+
+    /// <summary>However long it is, it stays so high and scrolls in itself, so that Saffron's sentence and the buttons under it are never far away.</summary>
+    [Fact]
+    public void A_long_text_of_a_blocked_agent_scrolls_in_its_box_and_never_pushes_the_buttons_away()
+    {
+        string words = string.Join('\n', Enumerable.Range(1, 900).Select(line => "x"));
+        RoundsCard blocked = new(40, 1, "developer") { Reason = LoopEndReason.Blocked, Blocked = new MarkedText(words, []) };
+        View view = Drawn(Card<RoundsCardRow>(_harness.Ui.Run(() => Shown(rounds: blocked))));
+
+        ReadBox box = _harness.Ui.Run(() =>
+        {
+            LaidOut.Attach(view);
+            ((IView)view).Measure(600, double.PositiveInfinity);
+            ((IView)view).Arrange(new Microsoft.Maui.Graphics.Rect(0, 0, 600, view.DesiredSize.Height));
+            return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ReadBox>().Single();
+        });
+
+        (box.IsScrolling, box.Height).ShouldBe((true, Metrics.QuestionCard.SaidMostHeight));
+        box.ContentHeight.ShouldBeGreaterThan(10 * box.Height);
+
+        // The whole card, its title and its buttons, in what a 640 high window leaves a thread under its header and over the composer.
+        const double left = 420;
+        view.DesiredSize.Height.ShouldBeLessThan(left);
     }
 
     [Fact]
