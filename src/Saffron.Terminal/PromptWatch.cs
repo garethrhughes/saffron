@@ -63,9 +63,6 @@ internal sealed class PromptWatch(bool isFish = false)
     /// <summary>In fish 4: there was something on the line that is on its way, so it is run as a command, and that is said.</summary>
     private bool _isCommandAwaited;
 
-    /// <summary>The shell said that it ran a command.</summary>
-    private bool _hasRunCommand;
-
     private enum Line
     {
         /// <summary>It was seen empty at a prompt at rest, and nothing but what was typed since is on it. Or, in fish 4, all that is on it was seen to be there, with nothing on its way.</summary>
@@ -160,12 +157,6 @@ internal sealed class PromptWatch(bool isFish = false)
     }
 
     /// <summary>
-    /// Before <see cref="Marked"/>: fish 4 begins a prompt after a line with something on it that it didn't run, and it has run none before. So that line was the answer to a question of its start-up files, which
-    /// was taken for the prompt; or, seldom, a line that it refused.
-    /// </summary>
-    public bool IsAfterAnswer(ShellMark mark) => _marksPrompts && !_hasRunCommand && _isCommandAwaited && mark == ShellMark.Prompt;
-
-    /// <summary>
     /// fish 4 says what it begins. Any program can say it too, as it can turn the paste's marks on: it is asked for beside them, never instead. After a command its prompt has to come, as a function
     /// draws one too; an empty line has none.
     /// </summary>
@@ -174,7 +165,6 @@ internal sealed class PromptWatch(bool isFish = false)
         if (mark == ShellMark.Command)
         {
             _isCommandAwaited = false;
-            _hasRunCommand = true;
 
             // The prompt that is asked for is the one after it.
             _isPromptSince = false;

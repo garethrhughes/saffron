@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text;
 using Saffron.Contracts.Shells;
 using Saffron.Core.Diagnostics;
@@ -64,14 +63,6 @@ internal sealed class RealShell : IAsyncDisposable
     public ShellTerminal Terminal => _harness.Terminal;
 
     public bool HasRun => File.Exists(_home.File("ran"));
-
-    public static async Task<bool> IsFish4(CancellationToken token)
-    {
-        using Process fish = Process.Start(new ProcessStartInfo("/usr/bin/fish", ["--version"]) { RedirectStandardOutput = true }) ?? throw new InvalidOperationException("No fish.");
-        string version = await fish.StandardOutput.ReadToEndAsync(token);
-        await fish.WaitForExitAsync(token);
-        return version.Contains(" 4.", StringComparison.Ordinal);
-    }
 
     /// <summary>As Core asks it.</summary>
     public static FolderId Id(string folder) =>

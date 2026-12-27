@@ -1479,42 +1479,29 @@ public sealed class ShellTerminalTests
     }
 
     /// <summary>
-    /// The first thing a shell shows can be a question of its start-up files, and the first line its answer. fish 4 has a mark for every command it runs, and none for an answer: what was read at the first key is then
-    /// not the prompt, and the same question later isn't either. A first line that is a command, or empty, leaves it known, and so does any answer after a command.
+    /// A first line that was typed and taken back ends in a new prompt with no command's mark, as fish 4.9 prints it. That isn't followed, but the prompt stays known: the next line is. With a process of its own, as
+    /// nothing says when a real shell rests, and the next Return has to be pressed then.
     /// </summary>
-    [Theory]
-    [InlineData(ShellKind.Fish, "answer", "off on prompt", ShellPlaceOutcome.NotAtPrompt)]
-    [InlineData(ShellKind.Fish, "true", "off command done on prompt", ShellPlaceOutcome.Passed)]
-    [InlineData(ShellKind.Fish, "", "off on prompt", ShellPlaceOutcome.Passed)]
-    [InlineData(ShellKind.Fish, "read", "off command on prompt", ShellPlaceOutcome.Passed, "answer")]
-    [InlineData(ShellKind.Bash, "true", "off on prompt", ShellPlaceOutcome.Passed)]
-    public async Task What_fish_4_took_an_answer_at_is_not_its_prompt(ShellKind kind, string line, string marks, ShellPlaceOutcome outcome, string? answer = null)
+    [Fact]
+    public async Task After_a_first_line_that_was_taken_back_fish_4_is_known_from_the_next_one()
     {
-        ScriptedProcess process = new() { Kind = kind };
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
         await using TerminalHarness shell = await AtFish4sPrompt(process);
-        await Enters(line, marks);
-        if (answer is not null)
-        {
-            await Enters(answer, "off on prompt");
-        }
+        shell.Terminal.SendText("x");
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Backspace));
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print(Fish4("off on prompt"));
+        await shell.Settled(Token);
 
-        await Enters("next", "off command done on prompt");
+        shell.Terminal.SendText("next");
+        await shell.Settled(Token);
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print(Fish4("off command done on prompt"));
+        await shell.Settled(Token);
 
-        (await Try(shell)).ShouldBe(outcome);
-
-        async Task Enters(string text, string says)
-        {
-            if (text.Length > 0)
-            {
-                shell.Terminal.SendText(text);
-                await shell.Settled(Token);
-            }
-
-            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
-            await shell.Settled(Token);
-            process.Print("\r\n" + Fish4(says));
-            await shell.Settled(Token);
-        }
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
     /// <summary>A line that isn't whole costs fish 4 a Return that nothing comes back for. The next one is followed, with no key of a function anywhere, as fish rests when it is pressed.</summary>

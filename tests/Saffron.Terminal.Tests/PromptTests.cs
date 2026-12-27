@@ -95,54 +95,20 @@ public sealed class PromptTests
         (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
-    /// <summary>A question of config.fish is the first thing fish shows, and the same one later is no prompt. fish 3 says nothing that tells the answer from a command.</summary>
+    /// <summary>With a transient prompt (fish 4.1 and later) a Return first draws another prompt over the first one, with its mark, and only then runs the line. The first prompt stays the one that is known.</summary>
     [Fact]
-    public async Task The_question_that_fish_4_began_with_is_not_its_prompt()
+    public async Task After_a_first_line_with_a_transient_prompt_fishs_prompt_is_known()
     {
-        Assert.SkipUnless(await RealShell.IsFish4(Token), "Only fish 4 marks its commands.");
-        await using RealShell shell = new("fish", isUsual: true, config: "read -P 'Q> ' x\n");
-        await shell.Place(null, Token);
-        shell.Enter("an answer");
-        await shell.Until(RealShell.Prompt.TrimEnd(), Token);
-
-        shell.Terminal.SendText("echo as''ks; read -P 'Q> ' x; cat");
-        await shell.Until("; cat", Token);
-        shell.Enter(string.Empty);
-        await shell.Until("\nasks\nQ>", Token);
-
-        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
-    }
-
-    /// <summary>What a user may well give first doesn't make fish forget its prompt.</summary>
-    [Theory]
-    [InlineData("")]
-    [InlineData("# a comment")]
-    [InlineData("short")]
-    [InlineData("other")]
-    [InlineData("nosuchcommand")]
-    [InlineData("set x 1")]
-    public async Task After_an_ordinary_first_line_fishs_prompt_is_known(string line)
-    {
-        await using RealShell shell = new("fish", isUsual: true, config: "abbr -a short 'echo hello'\nalias other 'echo there'\nfunction fish_command_not_found; end\n");
+        const string Transient = "set -g fish_transient_prompt 1\nfunction fish_prompt; contains -- --final-rendering $argv; and echo -n 'RAN> '; or echo -n 'READY> '; end\n";
+        await using RealShell shell = new("fish", isUsual: true, config: Transient);
         await shell.Place(null, Token);
 
-        shell.Enter(line);
-        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
-
-        shell.Enter("true");
-        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
-    }
-
-    [Fact]
-    public async Task After_an_interrupt_as_the_first_thing_fishs_prompt_is_known_from_the_next_line()
-    {
-        await using RealShell shell = new("fish", isUsual: true);
-        await shell.Place(null, Token);
-        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
-
-        shell.Enter("true");
-
-        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        for (int round = 0; round < 2; round++)
+        {
+            shell.Enter($"echo ro''und {round}");
+            await shell.Until($"round {round}", Token);
+            (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        }
     }
 
     /// <summary>fish 3 doesn't say that it leaves its prompt for one, as no command runs.</summary>
