@@ -384,9 +384,10 @@ public sealed class ShellSession : IDisposable
         }
     }
 
+    /// <summary>For the menu's Copy and Send. Not offered for the middle button, as in a thread: the user picked nothing out, and every program of theirs can read what is offered (feature 0048, infosec L-1).</summary>
     public void SelectAll()
     {
-        (_isOfferDue, _offered) = (true, Frame?.Selection?.Id);
+        (_isOfferDue, _offered) = (false, Frame?.Selection?.Id);
         if (!_isFailed)
         {
             _screens.SelectAll(Shell);

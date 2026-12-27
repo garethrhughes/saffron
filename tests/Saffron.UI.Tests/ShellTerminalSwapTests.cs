@@ -193,16 +193,32 @@ public sealed partial class ShellTerminalTests
         screens.Uses.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task Select_all_is_the_users_and_is_offered()
+    /// <summary>Infosec L-1, as in a thread (feature 0048): all of a shell at once is nothing the user picked out, so the desktop's other programs don't get it. What was selected by hand before is there still.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Select_all_is_not_offered_to_the_desktop(bool hasSelected)
     {
         await ShownAsync();
+        if (hasSelected)
+        {
+            Do(() => _view.PressedAt(X(3), Y(2), ShellMouseButton.Left, 1, ShellModifiers.None));
+            Do(() => _view.MovedTo(X(9), Y(2), ShellModifiers.None));
+            _shells.SetSelectionText(_shell, "by hand");
+            Do(() => _view.LetGoAt(X(9), Y(2), ShellMouseButton.Left, ShellModifiers.None));
+            await SettleAsync();
+            await _ui.Until(() => _surface.Written.Count > 0);
+        }
+
         _shells.SetSelectionText(_shell, "all");
         Do(_view.SelectAll);
         await SettleAsync();
-        await _ui.Until(() => _surface.Written.Count > 0);
+        _view.HasSelection.ShouldBeTrue();
 
-        _surface.Written.ShouldBe([(ShellClipboard.Selected, "all")]);
+        // Everything is written in its order: a copy made after it is there, and no "all" for the middle button before it.
+        Do(_view.Copy);
+        await _ui.Until(() => _surface.Written.Any(written => written.Item1 == ShellClipboard.Copied));
+        _surface.Written.ShouldBe(hasSelected ? [(ShellClipboard.Selected, "by hand"), (ShellClipboard.Copied, "all")] : [(ShellClipboard.Copied, "all")]);
     }
 
     [Fact]
