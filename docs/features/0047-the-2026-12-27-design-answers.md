@@ -134,6 +134,21 @@ Behind Why: where the program or the file lies and that git would run it as the 
 - **`check-commit-panel.sh`** goes through the panel, the rule, the hooks refusal and the pull request's fields from the keyboard, at both sizes,
   and the fullest publish stop: typing in the message, the strips from the keyboard, Commit without hooks from either side.
 
+**Open questions for the designer, DQ-439 to DQ-450** (built as said here):
+
+- **DQ-439.** After "no name or email" Commit stays enabled, as Saffron can't see that it was put right. Should it be dimmed?
+- **DQ-440.** Where a changed hook sits in git's settings, no button to go without it is offered. Should the refusal say why?
+- **DQ-441.** What should it say when the hooks turn out to be as they were, so that nothing is left out?
+- **DQ-442.** The refusal is a part of the strip over the footer, as wide as the panel, not a card 420 wide. Is that right?
+- **DQ-443.** The review rule stands above the switches while it isn't met, under them once it is, and is hidden with nothing to commit. Is that right?
+- **DQ-444.** The saved token's line stays in the body when an offer button stands in the footer. Is that its place?
+- **DQ-445.** "This branch" lists only the thread's last commit. Should it list more?
+- **DQ-446.** The row Remove the worktree is hidden when there is nowhere to push. Is that right?
+- **DQ-447.** A new reviewer's row says "Choose an agent" before one is chosen.
+- **DQ-448.** Several suggested reviewers' conditions are shown as "agent: condition", one to a line.
+- **DQ-449.** At 960 by 640 with every strip shown, the body keeps the message box (134 high), and the warnings, the waiting line and the refusal scroll together above it. Is that the right thing to give way?
+- **DQ-450.** "The workflow waits for you to publish" wraps beside its two buttons at that size. Is that acceptable?
+
 ## Round C: the terminal
 
 - **C-1.** First the files in [`docs/design/queued/round-c`](../design/queued/README.md) go to their place, with `term-danger` taken out of the generator's derived roles. Its colours don't change.
@@ -168,18 +183,18 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 - **"Selected in Shell 1" isn't sent or kept.** The agent is told what it was told before.
 - The words that carry a security fact are the build's, all of them (AC-5).
 
-**Open questions for the designer** (built as said here):
+**Open questions for the designer, DQ-451 to DQ-459** (built as said here):
 
-- A control in the drawer's bar is 24 high in `TerminalDrawer` and 25.5 in `WsTerminal`; 24 is built.
-- "The oldest lines were let go: …" is long. It stands in the heading before the folder, and goes first where there is no room. Is a notice better?
-- The heading of an ended shell is its folder, then "Ended with code 1 at 14:02.". In a narrow place "you type here" goes first, then the state, never the folder. A screen reader always has all of it.
-- With Split on, one shell and no command, the other place offers to open a shell.
-- The foot has "shell: fish" in the sheet. No program's name is shown (feature 0045, AC-13a), so it isn't built.
+- **DQ-451.** A control in the drawer's bar is 24 high in `TerminalDrawer` and 25.5 in `WsTerminal`; 24 is built.
+- **DQ-452.** "The oldest lines were let go: …" is long. It stands in the heading before the folder, and goes first where there is no room. Is a notice better?
+- **DQ-453.** The heading of an ended shell is its folder, then "Ended with code 1 at 14:02.". In a narrow place "you type here" goes first, then the state, never the folder. A screen reader always has all of it.
+- **DQ-454.** With Split on, one shell and no command, the other place offers to open a shell.
+- **DQ-455.** The foot has "shell: fish" in the sheet. No program's name is shown (feature 0045, AC-13a), so it isn't built.
 - The delta says that the lowest bright colour has 5.0 to 1; it is 5.8.
-- At 140 high only a shell's text gets less room above it. A command's tab is as it was.
-- "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
-- Escape in the shell's menu puts the keys on the shell's heading, not in the shell (feature 0045, AC-13); a choice in the menu gives them back. The delta doesn't say.
-- The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
+- **DQ-456.** At 140 high only a shell's text gets less room above it. A command's tab is as it was.
+- **DQ-457.** "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
+- **DQ-458.** Escape in the shell's menu puts the keys on the shell's heading, not in the shell (feature 0045, AC-13); a choice in the menu gives them back. The delta doesn't say.
+- **DQ-459.** The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
 
 ## Round D: commands, the sandbox and the network
 
@@ -225,14 +240,14 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 - **Confirmed by infosec (AC-5):** the notification setting's line now begins "When a thread needs you, finishes or fails, while Saffron's window isn't focused." (built: "Only when Saffron's window isn't focused."). The sentence that carries
   the privacy fact, "It never includes what the agent said.", is unchanged. No other sentence of this kind changed.
 
-**Open questions for the designer** (not numbered yet; built as said here):
+**Open questions for the designer, DQ-433 to DQ-438** (built as said here):
 
-- A stopped thread's mark in the side panel, and its word in the thread's header, are as before for both kinds; the answer speaks of All threads only. Should the side panel have the square too?
-- The filter Done, and "No thread is done yet.", now cover a thread the user stopped. Is "done" the right word for that empty list?
-- In a paused thread's own view the sheet draws Resume queue without an outline and before Start now; built are two outlined buttons, Start now first. DQ-269 says "as built", so nothing was changed. Which one is meant?
-- Any key or press in the window starts a held draft (as built), so with a mouse or the keyboard "Not drafted yet." goes at the first touch, before the link is reached. The link mostly serves accessibility tools. Is that what is wanted?
-- While the pull request's draft is held too, its title and body are empty and say nothing. Should they have the same line?
-- Threads that Saffron stopped or the user paused stand under Needs you but send no notification (ADR 0077, point 13). Is that right?
+- **DQ-433.** A stopped thread's mark in the side panel, and its word in the thread's header, are as before for both kinds; the answer speaks of All threads only. Should the side panel have the square too?
+- **DQ-434.** The filter Done, and "No thread is done yet.", now cover a thread the user stopped. Is "done" the right word for that empty list?
+- **DQ-435.** In a paused thread's own view the sheet draws Resume queue without an outline and before Start now; built are two outlined buttons, Start now first. DQ-269 says "as built", so nothing was changed. Which one is meant?
+- **DQ-436.** Any key or press in the window starts a held draft (as built), so with a mouse or the keyboard "Not drafted yet." goes at the first touch, before the link is reached. The link mostly serves accessibility tools. Is that what is wanted?
+- **DQ-437.** While the pull request's draft is held too, its title and body are empty and say nothing. Should they have the same line?
+- **DQ-438.** Threads that Saffron stopped or the user paused stand under Needs you but send no notification (ADR 0077, point 13). Is that right?
 
 ## Round G: replies as Markdown
 
