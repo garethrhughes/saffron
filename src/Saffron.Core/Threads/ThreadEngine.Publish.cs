@@ -508,35 +508,55 @@ internal sealed partial class ThreadEngine
     /// <summary>
     /// The step's output (AC-2): whether a commit was made since the step began (the newest <c>commit_made</c> after its
     /// <c>step_started</c>), and the push that ends it. Read from the store, so a commit whose push was refused still counts.
+    /// <c>without_hooks</c> is of every commit and push since then, not of the newest alone: the earlier ones are published too.
     /// </summary>
     private async Task<JsonElement> PublishOutputAsync(ThreadEntry entry, PushMade? pushed, CancellationToken cancellationToken)
     {
         IReadOnlyList<StoredEvent> started = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.StepStarted], cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<StoredEvent> commits = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.CommitMade], cancellationToken).ConfigureAwait(false);
-        CommitMadePayload? made = started.Count == 1 && commits.Count == 1 && commits[0].Seq > started[0].Seq
-            ? ReadPayload(commits[0].PayloadJson, EventJson.Default.CommitMadePayload)
+        IReadOnlyList<StoredEvent> published = started.Count == 1 ? await ReadPublishedAsync(entry.Id, started[0].Seq, cancellationToken).ConfigureAwait(false) : [];
+        CommitMadePayload? made = published.LastOrDefault(stored => stored.Kind == EventKinds.CommitMade) is StoredEvent commit
+            ? ReadPayload(commit.PayloadJson, EventJson.Default.CommitMadePayload)
             : null;
 
         // Feature 0036, AC-9: a push made at the stop before an opening that was refused still counts, as does a pull request opened there.
-        if (pushed is null && started.Count == 1)
+        if (pushed is null && published.LastOrDefault(stored => stored.Kind == EventKinds.BranchPushed) is StoredEvent push
+            && ReadPayload(push.PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
         {
-            IReadOnlyList<StoredEvent> pushes = await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.BranchPushed], cancellationToken).ConfigureAwait(false);
-            if (pushes.Count == 1 && pushes[0].Seq > started[0].Seq && ReadPayload(pushes[0].PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
-            {
-                PushItem row = EventProjection.PushOf(0, payload, pushes[0].At);
-                pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, pushes[0].At) { WithoutHooks = row.WithoutHooks };
-            }
+            PushItem row = EventProjection.PushOf(0, payload, push.At);
+            pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, push.At) { WithoutHooks = row.WithoutHooks };
         }
 
         IReadOnlyList<StoredEvent> openings = started.Count == 1
             ? await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.PullRequestOpened], cancellationToken).ConfigureAwait(false)
             : [];
         PublishedPullRequest? pullRequest = PublishedOf(entry, openedAtStop: openings.Count == 1 && openings[0].Seq > started[0].Seq);
-        bool withoutHooks = made?.WithoutHooks == true || pushed?.WithoutHooks == true;
+        bool withoutHooks = pushed?.WithoutHooks == true || published.Any(LeftHooksOut);
         return pushed is null
             ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest, withoutHooks)
             : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest, withoutHooks);
     }
+
+    /// <summary>Every commit and push recorded after <paramref name="afterSeq"/>, oldest first.</summary>
+    private async Task<IReadOnlyList<StoredEvent>> ReadPublishedAsync(string threadId, long afterSeq, CancellationToken cancellationToken)
+    {
+        List<StoredEvent> found = [];
+        long before = long.MaxValue;
+        while (true)
+        {
+            IReadOnlyList<StoredEvent> page = await store.ReadEventsAsync(threadId, before, WorkflowEventPage, [EventKinds.CommitMade, EventKinds.BranchPushed], cancellationToken).ConfigureAwait(false);
+            found.InsertRange(0, page.Where(stored => stored.Seq > afterSeq));
+            if (page.Count < WorkflowEventPage || page[0].Seq <= afterSeq)
+            {
+                return found;
+            }
+
+            before = page[0].Seq;
+        }
+    }
+
+    private static bool LeftHooksOut(StoredEvent stored) => stored.Kind == EventKinds.CommitMade
+        ? ReadPayload(stored.PayloadJson, EventJson.Default.CommitMadePayload)?.WithoutHooks == true
+        : ReadPayload(stored.PayloadJson, EventJson.Default.BranchPushedPayload)?.WithoutHooks == true;
 
     /// <summary>
     /// A thread held at a publish step when the app stopped (AC-2): the step's execution again, from its <c>step_started</c>.

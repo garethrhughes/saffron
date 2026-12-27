@@ -881,6 +881,25 @@ public sealed class PublishTests : IAsyncDisposable
         (after.PushedWithoutHooks, done.PushedWithoutHooks, done.LastCommit!.WithoutHooks).ShouldBe((false, true, true));
     }
 
+    /// <summary>Infosec of round B, N-1: the hooks ran on the newest commit, and the one before it still counts.</summary>
+    [Fact]
+    public async Task The_output_says_so_when_only_the_first_of_two_commits_left_the_hooks_out()
+    {
+        ThreadId thread = await HeldWithChangedHooksAsync();
+        CommitState first = await Commits.ReadStateAsync(thread, Token);
+        (await Commits.CommitAsync(new CommitRequest(thread, first.Tree!, Message) { Push = true, WithoutHooks = true }, Token)).ShouldBeOfType<Committed>();
+        // The user puts the project's hook back as it was: from here on it runs.
+        _world.PlainGit(_world.WorkingDirectory(thread), "restore", "--source=HEAD~1", "--worktree", "--", ".githooks");
+        CommitState second = await Commits.ReadStateAsync(thread, Token);
+
+        Committed committed = (await Commits.CommitWithoutReviewAsync(new CommitRequest(thread, second.Tree!, Message), Token)).ShouldBeOfType<Committed>();
+
+        committed.Commit.WithoutHooks.ShouldBeFalse();
+        await WaitForStateAsync(thread, ThreadState.Done);
+        JsonElement output = JsonElement.Parse(PublishOutputOf());
+        (output.GetProperty("commit").GetString(), output.GetProperty("without_hooks").GetBoolean()).ShouldBe((committed.Commit.Commit, true));
+    }
+
     [Fact]
     public async Task Held_at_publish_before_any_agent_ran_a_restart_holds_it_again_and_after_Stop_it_is_run_again()
     {
