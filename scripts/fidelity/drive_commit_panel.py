@@ -2,7 +2,7 @@
 """Drives the Commit panel from the keyboard, on the fake (feature 0047, round B, AC-4). Run by check-commit-panel.sh, never directly. Scenarios:
   panel    Tab goes through the panel from top to bottom and stops once at each part, to the one filled button
   rule     the review rule in rows: an agent chosen from the list, a condition typed, a reviewer removed, Save; then the suggestion refused
-  hooks    hooks that changed refuse a commit: Commit without hooks is reached, is not where the keyboard starts, and the commit it makes says so
+  hooks    hooks that changed refuse a commit: Commit without hooks is reached, is not where the keyboard starts, and the commit it makes pushes nothing
   request  the pull request's title, body and draft switch are reached under their switch, before the footer's button
 Writes <out-dir>/drive.json and a picture of each step; exits non-zero when a check fails.
 """
@@ -65,13 +65,21 @@ def says(text):
     return any(text in name for name in names())
 
 
-def focused():
-    """The name of what has the keyboard, and its box."""
+def box_of(node):
+    box = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
+    return box.x, box.y, box.width, box.height
+
+
+def holder():
+    """What has the keyboard, and its name."""
     for node, name, role, has, _ in nodes():
         if has and role not in ("frame", "window"):
-            box = Atspi.Component.get_extents(node, Atspi.CoordType.WINDOW)
-            return name, (box.x, box.y, box.width, box.height)
+            return node, name
     return None, None
+
+
+def focused():
+    return holder()[1]
 
 
 def wait_for(condition, seconds=10.0):
@@ -86,11 +94,11 @@ def wait_for(condition, seconds=10.0):
 def tab_to(name, limit=120, back=False):
     passed = []
     for _ in range(limit):
-        passed.append(focused()[0])
+        passed.append(focused())
         if passed[-1] == name:
             return True, passed
         xinput.key("Tab", ("Shift",) if back else ())
-    return focused()[0] == name, passed
+    return focused() == name, passed
 
 
 def reach(name, back=False):
@@ -109,15 +117,20 @@ def picture(name):
 
 
 def stops(first, last):
-    """From `first` to `last`, each stop with its box; None when `last` never comes."""
+    """From `first` to `last`, the names of the stops, and each step with both its boxes as they are after it, since what scrolls moves; None when `last` never comes."""
     if not reach(first):
         return None
-    found = [focused()]
+    node, name = holder()
+    reached, steps = [name], []
     for _ in range(60):
         xinput.key("Tab")
-        found.append(focused())
-        if found[-1][0] == last:
-            return found
+        next_node, next_name = holder()
+        if node is not None and next_node is not None:
+            steps.append((name, box_of(node), next_name, box_of(next_node)))
+        node, name = next_node, next_name
+        reached.append(name)
+        if name == last:
+            return reached, steps
     return None
 
 
@@ -126,20 +139,19 @@ def panel(first="View the whole diff", last="Commit and push", within=()):
     check(f"Tab goes from {first} to {last}", walked is not None)
     if walked is None:
         return
-    reached = [name for name, _ in walked]
+    reached, steps = walked
     check("each stop has a name", all(reached), reached)
     check("and comes once", len(set(reached)) == len(reached), reached)
     for part in within:
-        check(f"{part} is one of them", part in reached, reached)
-    # What scrolls moves as the keyboard goes down it, so the places are compared where both can be: inside one row nothing goes back to the left.
-    row = [(a, b) for a, b in zip(walked, walked[1:]) if a[1] and b[1] and abs(a[1][1] - b[1][1]) < 4 and b[1][0] < a[1][0]]
+        check(f"{part} is one of them", any((name or "").startswith(part) for name in reached), reached)
+    row = [step for step in steps if abs(step[1][1] - step[3][1]) < 4 and step[3][0] < step[1][0]]
     check("nothing goes back to the left in a row", not row, row)
     print("stops: " + " | ".join(str(name) for name in reached), flush=True)
 
 
 def scenario_panel():
     check("the panel is there", wait_for(lambda: says("View the whole diff")))
-    panel(within=("Commit message", "Change the review rule"))
+    panel(within=("Message", "Change the review rule"))
     picture("at-the-button")
 
 
@@ -185,11 +197,12 @@ def scenario_rule():
 
 def scenario_hooks():
     check("the refusal is there", wait_for(lambda: "Commit without hooks" in names()))
-    check("the keyboard isn't on Commit without hooks", focused()[0] != "Commit without hooks", focused())
+    check("the keyboard isn't on Commit without hooks", focused() != "Commit without hooks", focused())
     picture("refused")
     press("Commit without hooks")
     check("the commit is made", wait_for(lambda: "Commit without hooks" not in names()), names())
-    check("and says that it went without the hooks", wait_for(lambda: says("without hooks")), names())
+    # The row that says "without hooks" is the engine's, in the thread: the fake writes none, and CommitInThreadTests has it.
+    check("the panel says so, and nothing was pushed with it: Push is offered", wait_for(lambda: says("Committed 0101010") and "Push" in names()), names())
     picture("made")
 
 
