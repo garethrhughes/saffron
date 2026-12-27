@@ -37,6 +37,38 @@ Each part is built, reviewed and merged by itself.
 - **AC-9.** The delta's "To check" list passes, with Ctrl+A in a thread of 5,000 items measured. Nothing but view-state deltas runs on the UI thread.
 - **AC-10.** The look: `accent` at 28% behind the text only, and one ink, `title-ink` (DQ-343). A screen reader hears how much is selected, and "Copied".
 
+### Part 2's own (infosec, 2026-12-27, with part 1's approval at 7a22b0e2)
+
+**Copy command**
+
+- **AC-4a.1.** Core says whether `CommandRun.Text` is the whole command, in a field of its own. It is not whole when it was cut, when the call's input is missing or can't be read, or when the row's target stands in for it. Copy command is then dimmed and says why. The UI never works this out from the text.
+- **AC-4a.2.** Tests: a command whose input is in a blob, live and after a restart; one cut at the blob's cap; one over the shown limit; one with a damaged input; one denied; one refused; one that still waits for an answer. Only the whole text of a command that began is ever copied.
+- **AC-4a.3.** A command that holds a hidden character is copied with its code, and the notice says that the copy holds codes and isn't the command as it ran.
+
+**Copy as Markdown**
+
+- **AC-4c.1.** What was drawn as plain text stays plain text when the copy is read as Markdown: characters that would begin a mark, a link, an image, HTML or an autolink are escaped. This holds too for a partly selected block and for the user's message.
+- **AC-4c.2.** A call, its output and a connection's result are put in a code block whose fence is longer than any run of the fence's character inside it. Nothing in them can close it.
+- **AC-4c.3.** The copy never holds a Markdown image or raw HTML of its own making. An image in a reply is copied as the text that is drawn, or as a link to the address that Saffron would open.
+- **AC-4c.4.** A link's text, title and address are escaped so that none can end the link early or add another. A code block's language is one word of letters, digits and `+ - # . _`, or is left out.
+- **AC-4c.5.** A test reads the copy again with Saffron's own parser: it has the same drawn text, and no link or image that the original didn't have. It includes hostile replies, outputs with fences and backticks, and table cells with `|` and line ends.
+
+**All the menu's copies**
+
+- **AC-4e.** Every entry goes through the one path that Ctrl+C uses: the size limit, the last copy wins, the notice when more is copied than was shown, "Couldn't copy. The clipboard is unchanged.", and the log of a type name only. Nothing calls `SetText` around it.
+- **AC-4f.** An entry acts on what the menu was opened on, by its item and not by its place on the screen. If that has gone or its selected text has changed by the press, nothing is copied and Saffron says so. For a running command, Copy output takes what is held at the press.
+- **AC-4g.** Copy output gives what the opened row would show, cleaned the same way, with its notes and cut markers. If it was cut, the notice says so too. Reading it opens no row.
+
+**The menu itself**
+
+- **AC-6b.** While the menu is open the thread counts as covered: no card is seen and no card takes a press or a key. When it closes, the 250 ms and the 400 ms begin anew. A press that closes the menu presses nothing under it.
+- **AC-6c.** A right-click never presses, opens, answers or starts a drag, and gives no card's button the focus. When the menu closes, focus goes back where it was; if that has gone, to the thread and never to a card's button.
+- **AC-6d.** Escape with the menu open only closes the menu: the selection stays, no card is denied and no thread stops. A held Escape does nothing more.
+- **AC-6e.** The menu closes, and does nothing, when the thread is switched or hidden or a dialog opens.
+- **AC-7a.** In part 2 the menu opens only on the thread's own text and rows. On a card, a dialog, a password field or the terminal, this menu doesn't open.
+- **AC-8b.** Opening the menu or choosing an entry never writes the primary selection, and Select all here is the same as Ctrl+A. A right-click outside the selection lets go of it, which clears the primary selection if it is Saffron's; one on the selection changes nothing.
+- **AC-8c.** The entries' names, tooltips and accessible names are fixed words and never hold the text, the command or an address. Why an entry is dimmed is told to a screen reader too. The canary test covers the menu, its notices and the log.
+
 ## Known limits
 
 - Every program that can read the desktop's primary selection can read what is selected, without a copy. A clipboard manager may keep what is copied.
