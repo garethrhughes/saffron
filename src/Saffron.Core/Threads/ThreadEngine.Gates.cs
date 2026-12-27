@@ -131,6 +131,7 @@ internal sealed partial class ThreadEngine
                     // Stop: the gate's output is written and the thread stops at the gate; a later message goes to the step
                     // that ran last, and the gate asks again when its turn ends (as built).
                     SetRestingState(entry, from, ThreadState.Stopped, ThreadStateReason.None, ops);
+                    entry.StoppedByUser = true;
                 }
                 else if (walk.Stop == WalkStop.Step)
                 {

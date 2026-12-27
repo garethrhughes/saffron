@@ -878,6 +878,19 @@ public sealed class WorkflowRunTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_thread_saffron_stopped_at_a_handoff_does_not_say_the_user_did()
+    {
+        await _fixture.StartAsync();
+        _fixture.Provider.Enqueue(new FakeTurn().Session().Emit(new MessageStarted()).Emit(new MessageCompleted("Done.")).Emit(new OutputReturned(Built))
+            .Host((_, _) => _fixture.Secrets.DeleteAsync(_fixture.Provider.CredentialKind.Key, SecretPrompt.Never, CancellationToken.None))
+            .Emit(new TurnCompleted()));
+        ThreadId thread = await StartAsync();
+        await WaitForAsync(thread, ThreadState.Stopped);
+
+        await AllThreadsRows.SaysWhoStoppedItAsync(_fixture, thread, byUser: false, Token);
+    }
+
+    [Fact]
     public async Task A_view_open_before_a_pause_lands_at_the_handoff_is_shown_the_step_handed_off()
     {
         // Third re-review of 4a, Major: the stopping handoff told no open view of the finishing step's outcome.

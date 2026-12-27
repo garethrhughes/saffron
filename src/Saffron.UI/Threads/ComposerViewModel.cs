@@ -336,7 +336,7 @@ public sealed partial class ComposerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(BlockSentence), nameof(HasBlockSentence), nameof(OffersProviders), nameof(OffersResumeQueue))]
     public partial SendBlock QueueBlock { get; private set; }
 
-    /// <summary>The thread is paused until the queue is resumed (AC-18; DQ-269, provisional).</summary>
+    /// <summary>The thread is paused until the queue is resumed (AC-18; DQ-269).</summary>
     public bool OffersResumeQueue => IsQueued && QueueBlock == SendBlock.PausedSinceReopened && ResumeQueueCommand is not null;
 
     partial void OnQueueBlockChanged(SendBlock oldValue, SendBlock newValue)
@@ -358,7 +358,7 @@ public sealed partial class ComposerViewModel : ObservableObject
 
     public string RunAgainText { get; } = RunSentences.RunItAgain;
 
-    /// <summary>Start now, on the same line of a queued thread (feature 0037, AC-13; DQ-264, provisional). Set by the thread.</summary>
+    /// <summary>Start now, on the same line of a queued thread (feature 0037, AC-13; DQ-264). Set by the thread.</summary>
     public IAsyncRelayCommand? StartNowCommand { get; init; }
 
     /// <summary>The thread waits in the queue. Its line keeps Start now whatever the block, so a refused one can be pressed again.</summary>

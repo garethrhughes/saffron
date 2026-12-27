@@ -9,6 +9,5 @@ The round's first commit moves its files to the same path under `docs/design/` a
 | Folder | Files | Why they wait |
 |---|---|---|
 | `round-b/` | `WsDone` | The strip, the switches and the button moved; `check-geometry.sh` compares the built screen with it |
-| `round-f/` | `WsAll`, `SettingsGeneral` | The footer's link and the Notifications group; `check-geometry.sh` compares the built screens with them |
 
 `docs/design/README.md` and the deltas already describe these files as corrected.

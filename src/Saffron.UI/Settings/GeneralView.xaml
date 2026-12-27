@@ -73,7 +73,7 @@
                 </VerticalStackLayout>
 
                 <VerticalStackLayout Spacing="{x:Static d:Metrics+General.LabelGap}">
-                    <Label d:DesignId.Id="h2:When a thread needs you" Text="{Binding NotifyLabel}" Style="{StaticResource Text.GroupLabel}"
+                    <Label d:DesignId.Id="h2:Notifications" Text="{Binding NotifyLabel}" Style="{StaticResource Text.GroupLabel}"
                            TextColor="{DynamicResource Color.TextSecondary}" SemanticProperties.HeadingLevel="Level2" />
                     <Border Style="{StaticResource Card}">
                         <Grid Padding="{x:Static d:Metrics+General.RowPadding}" ColumnDefinitions="*,Auto"

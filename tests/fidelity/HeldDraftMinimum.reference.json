@@ -1,0 +1,99 @@
+{
+ "frame": "HeldDraftMinimum (no frame)",
+ "title": "Feature 0047. Regression guard measured from the app; ManyThreads.dc.html, which draws this line, is an answer sheet. HeldDraft at the minimum window (960x640).",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "aside",
+   "label": "Commit",
+   "x": 540,
+   "y": 144,
+   "w": 420,
+   "h": 495
+  },
+  {
+   "tag": "h2",
+   "label": "Commit",
+   "x": 557,
+   "y": 159.575,
+   "w": 224,
+   "h": 18
+  },
+  {
+   "tag": "button",
+   "label": "View the whole diff",
+   "x": 791,
+   "y": 159.25,
+   "w": 117,
+   "h": 19
+  },
+  {
+   "tag": "button",
+   "label": "Close the panel",
+   "x": 918,
+   "y": 156,
+   "w": 26,
+   "h": 26
+  },
+  {
+   "tag": "textarea",
+   "label": "#cm-msg",
+   "x": 557,
+   "y": 359,
+   "w": 387,
+   "h": 122
+  },
+  {
+   "tag": "div",
+   "label": "draft offer",
+   "x": 557,
+   "y": 487.4,
+   "w": 387,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "Draft a message",
+   "x": 652,
+   "y": 487.4,
+   "w": 93,
+   "h": 17
+  },
+  {
+   "tag": "span",
+   "label": "push caption",
+   "x": 557,
+   "y": 538.65,
+   "w": 341,
+   "h": 17
+  },
+  {
+   "tag": "button",
+   "label": "switch 1",
+   "x": 910,
+   "y": 518.8,
+   "w": 34,
+   "h": 20
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 541,
+   "y": 586.6,
+   "w": 419,
+   "h": 53
+  },
+  {
+   "tag": "button",
+   "label": "Commit primary",
+   "x": 811,
+   "y": 596.6,
+   "w": 133,
+   "h": 33
+  }
+ ]
+}

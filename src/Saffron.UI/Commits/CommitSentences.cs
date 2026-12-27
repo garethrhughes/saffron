@@ -22,6 +22,12 @@ public static class CommitSentences
     /// <summary>WsDone's hint under the box.</summary>
     public const string Drafted = "Drafted from the diff. Edit it before you commit.";
 
+    /// <summary>DQ-268: a draft that is held until the user acts in the window, and the link that starts it.</summary>
+    public const string DraftWaits = "Not drafted yet.";
+
+    /// <inheritdoc cref="DraftWaits"/>
+    public const string DraftNow = "Draft a message";
+
     /// <summary>Provisional (DQ-212): while the draft is being made.</summary>
     public const string Drafting = "Drafting a message from the diff…";
 

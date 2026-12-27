@@ -165,6 +165,16 @@ public sealed partial class Gtk4Shell
                 }));
             }
 
+            // ManyThreads, DQ-268: the draft held before the panel is first shown, as when a notification opens the thread.
+            if (world is not null && options.FidelityFixture == Fixtures.HeldDraft && shell.Workspace is { } heldWorkspace)
+            {
+                WhenOpenThread(heldWorkspace, thread =>
+                {
+                    thread.Commit.HoldDrafts();
+                    heldWorkspace.ChangesPanel.IsOpen = true;
+                });
+            }
+
             // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git.
             if (world is not null && options.FidelityFixture == Fixtures.WsDoneWarningsStopFull && shell.Workspace is { } fullWorkspace)
             {

@@ -1,3 +1,5 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Threads;
@@ -21,6 +23,7 @@ public sealed class StatusMarkTests
     [InlineData(StatusMarkKind.NeedsYou, 10, 10)]
     [InlineData(StatusMarkKind.Done, 12, 12)]
     [InlineData(StatusMarkKind.Stopped, 12, 12)]
+    [InlineData(StatusMarkKind.StoppedByUser, 8, 8)]
     [InlineData(StatusMarkKind.None, 0, 0)]
     public void Each_mark_is_drawn_in_the_box_the_states_frame_gives_it(StatusMarkKind kind, double width, double height)
     {
@@ -34,6 +37,20 @@ public sealed class StatusMarkTests
         Metrics.Marks.Diamond.ShouldBe(7);
         Metrics.Marks.GlyphStroke.ShouldBe(3);
         (Metrics.Marks.Diamond * Math.Sqrt(2)).ShouldBe(Metrics.SidePanel.DiamondBox, 0.2);
+    }
+
+    [Fact]
+    public void A_thread_the_user_stopped_has_a_hollow_square_in_secondary_text()
+    {
+        // ManyThreads.dc.html, DQ-261: 8 px, a line of 1.5 and corners of 1, nothing inside.
+        StatusMark mark = new() { Kind = StatusMarkKind.StoppedByUser };
+        Border square = mark.Content.ShouldBeOfType<Border>();
+        mark.Resources["Color.TextSecondary"] = Colors.Navy;
+
+        (square.WidthRequest, square.HeightRequest, square.StrokeThickness).ShouldBe((8, 8, 1.5));
+        square.StrokeShape.ShouldBeOfType<Microsoft.Maui.Controls.Shapes.RoundRectangle>().CornerRadius.ShouldBe(new CornerRadius(1));
+        square.Stroke.ShouldBeAssignableTo<SolidColorBrush>()!.Color.ShouldBe(Colors.Navy);
+        square.BackgroundColor.ShouldBeNull();
     }
 
     [Fact]

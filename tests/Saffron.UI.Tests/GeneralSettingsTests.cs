@@ -194,6 +194,16 @@ public sealed class GeneralSettingsTests
     }
 
     [Fact]
+    public async Task The_switch_stands_under_notifications_and_its_line_says_all_three_cases()
+    {
+        // Feature 0047, DQ-267. What a notification never holds is said as before (PIA 0006).
+        GeneralSettingsViewModel general = await ReadAsync();
+
+        (general.NotifyLabel, general.NotifyTitle, general.NotifyDetail).ShouldBe(
+            ("NOTIFICATIONS", "Send a notification", "When a thread needs you, finishes or fails, while Saffron's window isn't focused. It never includes what the agent said."));
+    }
+
+    [Fact]
     public async Task The_page_names_its_buttons_and_says_what_they_stand_at()
     {
         ContentButton[] buttons = await ButtonsAsync();
