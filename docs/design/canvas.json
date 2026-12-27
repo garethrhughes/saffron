@@ -539,6 +539,15 @@
       "x": 0,
       "y": 0,
       "expand": "fill"
+    },
+    "TextSelection.dc.html": {
+      "h": 1340,
+      "page": "textselect",
+      "title": "Selecting and copying text",
+      "w": 1440,
+      "x": 0,
+      "y": 0,
+      "expand": "fill"
     }
   },
   "createdOnFiles": {
@@ -615,7 +624,9 @@
     "answers12-heading",
     "a12-0",
     "toolrows-heading",
-    "tr-0"
+    "tr-0",
+    "textselect-heading",
+    "ts-0"
   ],
   "notes": {
     "a-0": {
@@ -1149,6 +1160,23 @@
       "w": 440,
       "x": 1560,
       "y": 0
+    },
+    "textselect-heading": {
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "textselect",
+      "text": "Selecting and copying text",
+      "w": 240,
+      "x": 0,
+      "y": -300
+    },
+    "ts-0": {
+      "fill": "blue",
+      "page": "textselect",
+      "text": "Build note: From the owner, 2026-12-27. The rule, the keys, the menu, what is copied and how to build it are in docs/design/DELTA-2026-12-27-text-selection.md. An answer sheet.",
+      "w": 440,
+      "x": 1560,
+      "y": 0
     }
   },
   "order": [
@@ -1214,7 +1242,8 @@
     "LoopsAndStages.dc.html",
     "ManyThreads.dc.html",
     "ReplyMarkdown.dc.html",
-    "ToolRows.dc.html"
+    "ToolRows.dc.html",
+    "TextSelection.dc.html"
   ],
   "pages": [
     {
@@ -1284,6 +1313,10 @@
     {
       "id": "toolrows",
       "name": "Tool calls: one box"
+    },
+    {
+      "id": "textselect",
+      "name": "Selecting text"
     }
   ],
   "title": "Saffron: agent workbench"
