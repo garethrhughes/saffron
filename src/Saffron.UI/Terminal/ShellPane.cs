@@ -127,7 +127,7 @@ public sealed class ShellPane : ContentView
         tab.IsLost = false;
         ShellTerminal terminal = Terminal = new() { Aside = _bar, Takes = tab.Placed.Takes, TakesPointer = () => _jumped?.AcceptsPointerPress() != false };
         tab.Placed.ViewMade();
-        terminal.Painted += tab.Placed.Painted;
+        terminal.Painted += () => tab.Placed.Painted(terminal.IsAtEnd);
         terminal.Painted += ShowJump;
         terminal.LeaveRequested += () => LeaveRequested?.Invoke();
         terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, mayTakeKeys => Pasted(terminal, question, mayTakeKeys));

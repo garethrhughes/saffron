@@ -1191,6 +1191,42 @@ public sealed class ShellPageTests : IDisposable
         ReturnCountsOnlyAfterTheWait(terminal);
     }
 
+    /// <summary>IS-13, the code review's first: however the user comes back to the prompt, they see the command only then, and a Return made at once isn't for it.</summary>
+    [Theory]
+    [InlineData("Shift+End")]
+    [InlineData("Shift+Page Down")]
+    [InlineData("the wheel")]
+    [InlineData("Jump to the end")]
+    public async Task Back_at_the_prompt_the_wait_begins_again(string way)
+    {
+        ManualDispatch.Begin();
+        ShellTerminal terminal = await PlacedAsync();
+        await ScrolledAsync(terminal, top: 90);
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+
+        Ui(() =>
+        {
+            switch (way)
+            {
+                case "Shift+End":
+                    terminal.Pressed(ShellKey.Of(ShellKeyName.End, ShellModifiers.Shift));
+                    break;
+                case "Shift+Page Down":
+                    terminal.Pressed(ShellKey.Of(ShellKeyName.PageDown, ShellModifiers.Shift));
+                    break;
+                case "the wheel":
+                    terminal.Wheeled(30, 5, 5, ShellModifiers.None);
+                    Shells.ScrollToEnd(terminal.Shell!.Value);
+                    break;
+                default:
+                    terminal.ScrollToEnd();
+                    break;
+            }
+        });
+        await PictureAsync(terminal, frame => frame.IsAtEnd);
+        ReturnCountsOnlyAfterTheWait(terminal);
+    }
+
     private void ReturnCountsOnlyAfterTheWait(ShellTerminal terminal)
     {
         Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.Enter)));
