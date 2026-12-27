@@ -218,7 +218,16 @@ def names(told):
 def opens_menu(press):
     """What the menu is once `press` has opened it, with the keyboard in it."""
     press()
-    return wait_for(lambda t: any(entry["keys"] for entry in t["menu"]), 5)
+    told = wait_for(lambda t: any(entry["keys"] for entry in t["menu"]), 5)
+    # It gets its place and the keyboard in one turn, and is laid out there in the next frame.
+    end = time.time() + 5
+    while time.time() < end:
+        time.sleep(0.1)
+        now = ask()
+        if now["ids"].get("menu:Text") == told["ids"].get("menu:Text"):
+            break
+        told = now
+    return told
 
 
 def closes_menu(name):
@@ -566,6 +575,28 @@ opened_before = any(t["text"] == "line-1" for t in ask()["texts"])
 got, heard = chosen(opens_menu(lambda: xinput.click(*at(told, "seq 60", "sed"), 3)), "Copy output")
 same("Copy output is what the opened row shows", got, "\n".join(f"line-{n}" for n in range(1, 61)))
 check("and opens or closes nothing", any(t["text"] == "line-1" for t in ask()["texts"]) == opened_before)
+# Enter held on an entry goes on repeating as the keyboard is back on the row's button, which it was not pressed for.
+is_open = lambda t: any(one["text"] == "line-1" for one in t["texts"])  # noqa: E731
+xinput.click(*at(told, "seq 60", "sed"))
+time.sleep(0.8)
+told = bring("seq 60")
+before_ = is_open(told)
+told = opens_menu(lambda: xinput.key("Menu"))
+check("the Menu key opens the menu of the row with the keyboard", names(told)[:1] == ["Copy command"], names(told))
+xinput.hold("Return", True)
+states = []
+held_since = time.time()
+while time.time() < held_since + 2:
+    states.append(is_open(ask()))
+    time.sleep(0.05)
+xinput.hold("Return", False)
+time.sleep(0.4)
+states.append(is_open(ask()))
+check("a held Enter that chose an entry neither opens nor closes the row", set(states) == {before_}, (before_, [one for i, one in enumerate(states) if i == 0 or states[i - 1] != one]))
+check("and the menu has gone", not ask()["menu"])
+xinput.key("Return")
+told = wait_for(lambda t: is_open(t) != before_, 5)
+check("a new press of Enter does", is_open(told) != before_)
 # What isn't on the screen is looked for upwards: from the end.
 xinput.move(told["list"][0] + 8, told["list"][1] + 100)
 xinput.scroll(60)
@@ -645,10 +676,31 @@ told = ask()
 check("pressed, one says why, copies nothing and leaves the menu", told["heard"][-1:] == ["The command hasn't run."] and clipped() == MARK and len(told["menu"]) == 3, told["heard"][-1:])
 closes_menu("Escape closes the menu")
 check("and denies nothing", ask()["answers"] == 0)
+
+# A button that allows can have the keyboard while the thread is somewhere else: Enter on it only shows the card (infosec L-1).
+xinput.click(*middle(ask()["ids"]["input:#dr-msg"]))
+for _ in range(20):
+    xinput.key("Tab", ("Shift",))
+    told = ask()
+    if (told["button"] or "").startswith("Allow once"):
+        break
+check("Shift+Tab reaches Allow once", (told["button"] or "").startswith("Allow once"), told["button"])
+xinput.move(told["list"][0] + 8, told["list"][1] + 60)
+xinput.scroll(15, down=False)
+told = still()
+shows = lambda t: "button:Allow once" in t["ids"] and t["ids"]["button:Allow once"][1] < t["list"][1] + t["list"][3] and t["ids"]["button:Allow once"][1] >= t["list"][1]  # noqa: E731
+check("the card is scrolled out of view, and its button has the keyboard", not shows(told) and (told["button"] or "").startswith("Allow once"), (told["button"], told["ids"].get("button:Allow once")))
+time.sleep(0.6)
+xinput.key("Return")
+told = wait_for(shows, 5)
+time.sleep(0.4)
+told = still()
+check("Enter there shows the card and answers nothing", shows(told) and told["answers"] == 0, (told["answers"], told["ids"].get("button:Allow once")))
+picture("card-shown")
 time.sleep(0.8)
-xinput.click(*middle(allow))
+xinput.key("Return")
 told = wait_for(lambda t: t["answers"] == 1, 5)
-check("and a press on it answers as before", told["answers"] == 1, told["answers"])
+check("and Enter once it has been there for a while allows", told["answers"] == 1, told["answers"])
 
 print("FAILED" if failures else "all of it holds", flush=True)
 sys.exit(1 if failures else 0)

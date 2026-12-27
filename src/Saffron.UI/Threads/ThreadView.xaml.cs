@@ -40,6 +40,7 @@ public sealed partial class ThreadView : ContentView
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
         OverlayShadowBox.Shadow = OverlayShadow();
+        TextMenu.AcceptsKeyPress = () => _thread?.Keyboard.IsRepeat != true;
         ChangesPanel.LeaveRequested += LeavePanel;
         EventsPanel.LeaveRequested += LeavePanel;
         Drawer.LeaveRequested += () => Composer.FocusInput();

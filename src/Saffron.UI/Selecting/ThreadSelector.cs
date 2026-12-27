@@ -47,6 +47,9 @@ internal sealed partial class ThreadSelector
     private bool _isByKeys;
     private bool _wasEscaped;
 
+    // The menu has closed, and Enter or Space hasn't been pressed anew since.
+    private bool _wasInMenu;
+
     public ThreadSelector(VirtualList list)
     {
         _list = list;
@@ -97,6 +100,8 @@ internal sealed partial class ThreadSelector
         Listen(Escape, OnEscape);
         Listen(KeyboardStop.Menu, OnMenuKey);
         Listen(KeyboardStop.MenuAsKeys, OnMenuKey);
+        Listen(new KeyChord(KeyModifiers.None, KeyNames.Enter), OnChoosing);
+        Listen(new KeyChord(KeyModifiers.None, KeyNames.Space), OnChoosing);
         Listen(KeyboardStop.Copy, OnCopy);
         Listen(KeyboardStop.SelectAll, OnSelectAll);
         foreach (string key in new[] { KeyboardStop.Left, KeyboardStop.Right, KeyboardStop.Up, KeyboardStop.Down })
@@ -399,6 +404,13 @@ internal sealed partial class ThreadSelector
 
         _wasEscaped = false;
         return false;
+    }
+
+    // Still the press that chose an entry: what has the keyboard again, as a call's row, isn't pressed by it.
+    private bool OnChoosing()
+    {
+        _wasInMenu = _wasInMenu && _thread is { Keyboard.IsRepeat: true };
+        return _wasInMenu;
     }
 
     private bool OnCopy()

@@ -460,6 +460,25 @@ public sealed class ThreadTextMenuTests : IDisposable
         thread.Selection.Exists.ShouldBeFalse();
     }
 
+    /// <summary>AC-6c: the key that chose an entry goes on repeating as what had the keyboard has it again, such as a call's row, which would open and close.</summary>
+    [Theory]
+    [InlineData(KeyNames.Enter)]
+    [InlineData(KeyNames.Space)]
+    public void The_key_that_chose_an_entry_presses_nothing_else_while_it_is_held(string key)
+    {
+        using ShownThread thread = new(High, Ran(1, "ls"));
+        thread.PressSecond(OnRow(thread, 0));
+        thread.Key(KeyModifiers.None, key).ShouldBeFalse("it is the entry's");
+        thread.Choose("Copy command");
+
+        thread.Harness.Keyboard.IsRepeat = true;
+        thread.Key(KeyModifiers.None, key).ShouldBeTrue("nobody else has it");
+        thread.Harness.Keyboard.IsRepeat = false;
+        thread.Key(KeyModifiers.None, key).ShouldBeFalse("pressed anew it is for what has the keyboard");
+        thread.Harness.Keyboard.IsRepeat = true;
+        thread.Key(KeyModifiers.None, key).ShouldBeFalse("and so is what it goes on to do");
+    }
+
     /// <summary>AC-6e.</summary>
     [Theory]
     [InlineData("another thread")]

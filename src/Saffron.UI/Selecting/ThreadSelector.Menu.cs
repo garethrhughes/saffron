@@ -202,6 +202,7 @@ internal sealed partial class ThreadSelector
     private void OnMenuCloses(bool givesKeysBack)
     {
         _list.HasMenu = false;
+        _wasInMenu = true;
         (Func<bool>? restore, KeyboardPlace? place) = (_giveKeysBack, _keysWere);
         (_giveKeysBack, _keysWere) = (null, null);
 
