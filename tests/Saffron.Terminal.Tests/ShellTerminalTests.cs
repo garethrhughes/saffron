@@ -1357,6 +1357,34 @@ public sealed class ShellTerminalTests
         (await Try(shell)).ShouldBe(outcome);
     }
 
+    /// <summary>
+    /// fish 4 asks the terminal things as its prompt comes, and reads the answers just then: at the Return it may not rest yet as the prompt is looked at, and rest a moment later. The prompt is empty at that
+    /// sight too, or it isn't: then the line is waited for as the command it is.
+    /// </summary>
+    [Theory]
+    [InlineData("", ShellPlaceOutcome.Passed)]
+    [InlineData("q", ShellPlaceOutcome.NotAtPrompt)]
+    public async Task An_empty_return_just_as_fish_4_comes_to_rest_is_one(string line, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        await BackFromAProgramInFish4(process, shell);
+        process.Print(line);
+        await shell.Settled(Token);
+        ShellPromptFacts rests = process.Prompt;
+        int asked = 0;
+        process.Prompt = rests with { HasUnreadInput = true };
+        process.Asked = () => process.Prompt = ++asked == 1 ? process.Prompt : rests;
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        asked.ShouldBeGreaterThan(1);
+        process.Print(Fish4("off on prompt"));
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+    }
+
     /// <summary>What was typed ahead of the prompt and stands on it is a command once Return is pressed: it is waited for until fish says that it began, and the prompt after it.</summary>
     [Fact]
     public async Task A_line_typed_ahead_in_a_program_is_waited_for_as_the_command_it_is()
