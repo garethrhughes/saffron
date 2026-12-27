@@ -60,6 +60,7 @@ public sealed partial class MarkdownWriterTests
         "&amp;**notin;** &amp;no*tin;* **x&#32;**",
         "&amp;**lt;img** &amp;l*t;* &amp;**#60;b** **x&#32;**",
         "ht**tp://evil.test/** **x&#32;**",
+        "ftp://evil.test/a FTP://evil.test/ (fTp://evil.test) f*tp://evil.test/* **x&#32;**",
     ];
 
     /// <summary>Pieces that say something else to a reader of Markdown once nothing stands between them.</summary>
@@ -259,6 +260,6 @@ public sealed partial class MarkdownWriterTests
     private static partial Regex Quiet();
 
     /// <summary>What a reader of Markdown would fetch, run or make a link of. The writer's own entity is a blank.</summary>
-    [GeneratedRegex(@"!\[|<[a-z/!?]|&(?!#32;)#?[a-z0-9]+;|(?<![a-z0-9])www\.|https?://", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"!\[|<[a-z/!?]|&(?!#32;)#?[a-z0-9]+;|(?<![a-z0-9])www\.|(?:https?|ftp)://", RegexOptions.IgnoreCase)]
     private static partial Regex Live();
 }

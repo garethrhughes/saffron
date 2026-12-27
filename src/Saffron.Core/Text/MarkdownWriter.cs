@@ -15,6 +15,9 @@ public sealed class MarkdownWriter : IReplyMarkdown
     private const string Rule = "---";
     private const int LeastFence = 3;
 
+    /// <summary>No address that Saffron opens, but others make a link of it.</summary>
+    private const string Ftp = "ftp://";
+
     /// <summary>What a language is made of (AC-4c.4).</summary>
     private static readonly SearchValues<char> LanguageLetters = SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-#._");
 
@@ -495,7 +498,8 @@ public sealed class MarkdownWriter : IReplyMarkdown
                 continue;
             }
 
-            int scheme = letter is 'h' or 'H' ? LinkAddress.SchemeLength(words, at) : 0;
+            int scheme = letter is 'h' or 'H' ? LinkAddress.SchemeLength(words, at)
+                : letter is 'f' or 'F' && string.Compare(words, at, Ftp, 0, Ftp.Length, StringComparison.OrdinalIgnoreCase) == 0 ? Ftp.Length : 0;
             if (scheme > 0)
             {
                 int colon = words.IndexOf(':', at);
