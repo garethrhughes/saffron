@@ -272,6 +272,7 @@ public sealed partial class ShellTerminalTests
     [InlineData("asks", "wheel", false)]
     [InlineData("refused", "keys", true)]
     [InlineData("refused", "nothing", false)]
+    [InlineData("refused", "scroll", false)]
     [InlineData("late", "text", true)]
     public async Task What_was_typed_after_a_paste_that_is_not_made_is_said_to_be_dropped(string outcome, string after, bool isDropped)
     {
@@ -288,6 +289,9 @@ public sealed partial class ShellTerminalTests
             {
                 case "keys":
                     _view.Pressed(ShellKey.Of(ShellKeyName.Enter));
+                    break;
+                case "scroll":
+                    _view.Pressed(ShellKey.Of(ShellKeyName.PageUp, ShellModifiers.Shift));
                     break;
                 case "text":
                     _view.Typed("é");
