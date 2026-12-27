@@ -73,6 +73,12 @@ public enum TextButtonKind
 
     /// <summary>A connection's Remove: <see cref="GhostDanger"/> at 12 px (docs/design/Connections.dc.html).</summary>
     SmallGhostDanger,
+
+    /// <summary>The quiet choice beside a small raised or filled one (docs/design/ConnectionsAdd.dc.html).</summary>
+    SmallGhost,
+
+    /// <summary>Save under a field, where nothing beside it warns (docs/design/ConnectionsAdd.dc.html).</summary>
+    SmallFilled,
 }
 
 /// <summary>Where a button's pointer is: what its content's fill follows when the content draws the fill.</summary>
@@ -147,6 +153,8 @@ public static class ButtonStates
         TextButtonKind.Danger => ControlClasses.TextDanger,
         TextButtonKind.SmallRaised => ControlClasses.TextSmallRaised,
         TextButtonKind.SmallGhostDanger => ControlClasses.TextSmallGhostDanger,
+        TextButtonKind.SmallGhost => ControlClasses.TextSmallGhost,
+        TextButtonKind.SmallFilled => ControlClasses.TextSmallFilled,
         _ => ControlClasses.TextGhostDanger,
     };
 
@@ -154,8 +162,8 @@ public static class ButtonStates
     public static ButtonKind KindOf(TextButtonKind kind) => kind switch
     {
         TextButtonKind.Raised or TextButtonKind.SmallRaised => ButtonKind.Raised,
-        TextButtonKind.Ghost or TextButtonKind.GhostWarn or TextButtonKind.Plain => ButtonKind.Transparent,
-        TextButtonKind.Filled => ButtonKind.Filled,
+        TextButtonKind.Ghost or TextButtonKind.GhostWarn or TextButtonKind.Plain or TextButtonKind.SmallGhost => ButtonKind.Transparent,
+        TextButtonKind.Filled or TextButtonKind.SmallFilled => ButtonKind.Filled,
         _ => ButtonKind.Danger,
     };
 

@@ -58,7 +58,7 @@ public sealed class TextStylesTests
     {
         string[] bold = [.. TextStyles.All.Where(spec => TextStyles.Resolve(spec, TextRendering.Gtk4Pango).Bold).Select(spec => spec.Key)];
 
-        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.Badge]);
+        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.EyebrowWrap, TextStyles.Badge]);
         Fonts.Face(Spec(TextStyles.Eyebrow).FontAlias).Weight.ShouldBe(700);
     }
 
@@ -88,7 +88,7 @@ public sealed class TextStylesTests
     {
         string[] mono = [.. TextStyles.All.Where(spec => Fonts.Face(spec.FontAlias).Family == "Geist Mono").Select(spec => spec.Key)];
 
-        mono.ShouldBe([TextStyles.Mono11, TextStyles.StepperValue, TextStyles.Mono12, TextStyles.Mono12Semibold, TextStyles.Mono12Wrap, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.ToolRow, TextStyles.ReturnedMono, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.DiffLine, TextStyles.DiffMark, TextStyles.DiffDivider, TextStyles.DiffTag, TextStyles.ProposedName, TextStyles.StageJson, TextStyles.StageGiven, TextStyles.PathLink, TextStyles.FileViewTitle, TextStyles.FileViewText]);
+        mono.ShouldBe([TextStyles.Mono11, TextStyles.StepperValue, TextStyles.Mono12, TextStyles.Mono12Semibold, TextStyles.Mono12Wrap, TextStyles.MonoChip, TextStyles.KeyCap, TextStyles.TopBarShortcut, TextStyles.Code, TextStyles.WordWrap, TextStyles.ConnectionName, TextStyles.ImportedFile, TextStyles.ToolRow, TextStyles.ReturnedMono, TextStyles.ToolStatus, TextStyles.ToolTail, TextStyles.CommandBox, TextStyles.OutsideText, TextStyles.DiffLine, TextStyles.DiffMark, TextStyles.DiffDivider, TextStyles.DiffTag, TextStyles.ProposedName, TextStyles.StageJson, TextStyles.StageGiven, TextStyles.PathLink, TextStyles.FileViewTitle, TextStyles.FileViewText]);
     }
 
     [Fact]
@@ -113,14 +113,15 @@ public sealed class TextStylesTests
     }
 
     [Fact]
-    public void A_tool_rows_tail_is_mono_eleven_and_a_half_at_seventeen_and_a_quarter_a_line()
+    public void A_tool_rows_tail_is_mono_eleven_and_a_half_at_seventeen_a_line()
     {
-        // States, DQ-31/39: 11.5px at line height 1.5; the status word is 11.5px in the row's 1.6.
+        // DELTA-2026-12-27-tool-rows: 17, not the 17.25 of 11.5px at line height 1.5; the status word is 11.5px in the row's 1.6.
         ResolvedTextStyle tail = TextStyles.Resolve(Spec(TextStyles.ToolTail), TextRendering.Gtk4Pango);
         ResolvedTextStyle status = TextStyles.Resolve(Spec(TextStyles.ToolStatus), TextRendering.Gtk4Pango);
 
         (tail.FontFamily, tail.FontSize).ShouldBe(("GeistMono400", 11.5));
-        tail.HeightRequest!.Value.ShouldBe(Metrics.ToolBox.TailLineHeight, Tolerance);
+        Metrics.ToolBox.TailLineHeight.ShouldBe(17);
+        tail.HeightRequest!.Value.ShouldBe(17, Tolerance);
         (status.FontFamily, status.FontSize).ShouldBe(("GeistMono400", 11.5));
     }
 }

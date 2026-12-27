@@ -14,7 +14,7 @@ namespace Saffron.Sandbox.Tests;
 public sealed class NestedRepositoryProbeTests : IDisposable
 {
     /// <summary>A script's own git: the thread's pin taken away, as a tool that works in a nested repository does.</summary>
-    private const string OwnGit = "unset ${!GIT_@}; export GIT_CONFIG_GLOBAL=/dev/null; g() { git -c user.name=p -c user.email=p@invalid \"$@\"; }; ";
+    private const string OwnGit = "unset ${!GIT_@}; export GIT_CONFIG_GLOBAL=/dev/null; g() { git " + TestGit.NoUpkeep + " -c user.name=p -c user.email=p@invalid \"$@\"; }; ";
 
     private const string Token = "SECRETTOKEN";
 

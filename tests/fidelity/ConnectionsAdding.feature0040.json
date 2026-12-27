@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsAdding",
- "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form (DQ-316 to DQ-330, provisional).",
+ "note": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
@@ -92,6 +92,27 @@
   },
   {
    "id": "section:add"
+  },
+  {
+   "id": "div:transport"
+  },
+  {
+   "id": "button:stdio"
+  },
+  {
+   "id": "button:http"
+  },
+  {
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
+  },
+  {
+   "id": "p:what adding does"
+  },
+  {
+   "id": "button:Add it"
   }
  ]
 }

@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using Saffron.Contracts.Connections;
+using Saffron.UI.Design;
 
 namespace Saffron.UI.Settings;
 
@@ -43,6 +44,9 @@ public sealed partial class ConnectionDetailViewModel
     /// <summary>A key can be sent there: not over http (AC-17).</summary>
     private bool TakesKeys => Row.Web is not { IsEncrypted: false };
 
+    /// <summary>Nothing beside Save warns of the address (review 0003, answer 2).</summary>
+    public bool FillsSaveAddress => !AddressField.Warns;
+
     private void OnAddressChanged()
     {
         OnPropertyChanged(nameof(IsAddressChanged));
@@ -84,7 +88,7 @@ public sealed partial class ConnectionDetailViewModel
         }
 
         string text = AddressField.Text;
-        ConnectionWebRow? read = await AddressField.TellAsync().ConfigureAwait(false);
+        ConnectionWebRow? read = await AddressField.UseAsync().ConfigureAwait(false);
         await (await _page.OnUiAsync(() =>
         {
             if (_page.Moves != moves || AddressField.Text != text)
@@ -143,7 +147,7 @@ public sealed partial class ConnectionDetailViewModel
     private QuestionLine[] KeptForAddresses =>
     [
         .. Row.Values.Where(value => value.State == ConnectionValueState.ForAnotherCommand && value.EnteredFor is not null).Select(value => value.EnteredFor!).Distinct(StringComparer.Ordinal)
-            .Select(address => new QuestionLine(QuestionLineKind.Word, address) { Label = ConnectionSentences.EnteredFor }),
-        new QuestionLine(QuestionLineKind.Word, Row.Web!.Address) { Label = ConnectionSentences.Now },
+            .Select(address => new QuestionLine(QuestionLineKind.Word, address) { Label = ConnectionSentences.EnteredFor, LabelWidth = Metrics.Connections.KeptLabelWidth }),
+        new QuestionLine(QuestionLineKind.Word, Row.Web!.Address) { Label = ConnectionSentences.Now, LabelWidth = Metrics.Connections.KeptLabelWidth, Margin = Metrics.Connections.WordLineMargin },
     ];
 }

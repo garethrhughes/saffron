@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsSetting",
- "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a setting that was recognised and waits for an answer (DQ-345 to DQ-353, provisional).",
+ "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a setting that was recognised and waits for an answer (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
@@ -94,10 +94,34 @@
    "id": "section:add"
   },
   {
+   "id": "div:transport"
+  },
+  {
+   "id": "button:stdio"
+  },
+  {
+   "id": "button:http"
+  },
+  {
+   "id": "div:argument settings"
+  },
+  {
    "id": "div:setting NOTES_TOKEN"
   },
   {
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
+  },
+  {
    "id": "p:form reach"
+  },
+  {
+   "id": "p:what adding does"
+  },
+  {
+   "id": "button:Add it"
   }
  ]
 }

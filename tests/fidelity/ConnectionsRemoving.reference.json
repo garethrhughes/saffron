@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsRemoving (no frame)",
- "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: the question before a server is removed (DQ-316 to DQ-330, provisional).",
+ "title": "Feature 0040, slice 6b, stream B. Regression guard measured from the app, not a designer frame. Settings, Connections: the question before a server is removed (DQ-316 to DQ-330, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,15 +229,15 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
@@ -275,47 +275,55 @@
    "tag": "label",
    "label": "Command",
    "x": 648,
-   "y": 195,
-   "w": 314,
+   "y": 197,
+   "w": 200,
    "h": 17
   },
   {
    "tag": "input",
    "label": "command",
    "x": 648,
-   "y": 218,
-   "w": 314,
+   "y": 220,
+   "w": 200,
    "h": 34
   },
   {
    "tag": "label",
    "label": "Arguments",
-   "x": 974,
-   "y": 195,
-   "w": 314,
+   "x": 860,
+   "y": 197,
+   "w": 428,
    "h": 17
   },
   {
    "tag": "input",
    "label": "arguments",
-   "x": 974,
-   "y": 218,
-   "w": 314,
-   "h": 50
+   "x": 860,
+   "y": 220,
+   "w": 428,
+   "h": 56
   },
   {
-   "tag": "span",
+   "tag": "h3",
    "label": "Environment",
    "x": 648,
-   "y": 327.4,
-   "w": 640,
+   "y": 321.125,
+   "w": 564,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "Add a value",
+   "x": 1222,
+   "y": 320.4,
+   "w": 66,
    "h": 17
   },
   {
    "tag": "div",
    "label": "value NOTES_TOKEN",
    "x": 648,
-   "y": 350.8,
+   "y": 345.8,
    "w": 640,
    "h": 36
   },
@@ -323,7 +331,7 @@
    "tag": "h3",
    "label": "Tools it offers",
    "x": 648,
-   "y": 428.2,
+   "y": 401.8,
    "w": 640,
    "h": 15
   },
@@ -331,7 +339,7 @@
    "tag": "div",
    "label": "tool search_memory",
    "x": 648,
-   "y": 479.15,
+   "y": 465.75,
    "w": 640,
    "h": 53
   },
@@ -339,7 +347,7 @@
    "tag": "group",
    "label": "search_memory",
    "x": 1134,
-   "y": 491.95,
+   "y": 473.75,
    "w": 154,
    "h": 27
   },
@@ -347,7 +355,7 @@
    "tag": "div",
    "label": "tool get_note",
    "x": 648,
-   "y": 533.15,
+   "y": 519.75,
    "w": 640,
    "h": 53
   },
@@ -355,7 +363,7 @@
    "tag": "group",
    "label": "get_note",
    "x": 1134,
-   "y": 545.95,
+   "y": 527.75,
    "w": 154,
    "h": 27
   },
@@ -363,39 +371,39 @@
    "tag": "div",
    "label": "tool remember_memory",
    "x": 648,
-   "y": 587.15,
+   "y": 573.75,
    "w": 640,
    "h": 53
   },
   {
    "tag": "group",
    "label": "remember_memory",
-   "x": 1135,
-   "y": 599.95,
-   "w": 153,
+   "x": 1134,
+   "y": 581.75,
+   "w": 154,
    "h": 27
   },
   {
    "tag": "div",
    "label": "tool update_note",
    "x": 648,
-   "y": 641.15,
+   "y": 627.75,
    "w": 640,
    "h": 53
   },
   {
    "tag": "group",
    "label": "update_note",
-   "x": 1135,
-   "y": 653.95,
-   "w": 153,
+   "x": 1134,
+   "y": 635.75,
+   "w": 154,
    "h": 27
   },
   {
    "tag": "div",
    "label": "tool share_note",
    "x": 648,
-   "y": 695.15,
+   "y": 681.75,
    "w": 640,
    "h": 53
   },
@@ -403,7 +411,7 @@
    "tag": "group",
    "label": "share_note",
    "x": 1134,
-   "y": 707.95,
+   "y": 689.75,
    "w": 154,
    "h": 27
   },
@@ -411,7 +419,7 @@
    "tag": "h3",
    "label": "Agents that can use it",
    "x": 648,
-   "y": 766.15,
+   "y": 754.75,
    "w": 640,
    "h": 15
   },
@@ -419,7 +427,7 @@
    "tag": "span",
    "label": "architect",
    "x": 648,
-   "y": 790.1,
+   "y": 778.7,
    "w": 87,
    "h": 25
   },
@@ -427,7 +435,7 @@
    "tag": "span",
    "label": "technical-writer",
    "x": 741,
-   "y": 790.1,
+   "y": 778.7,
    "w": 126,
    "h": 25
   },
@@ -435,7 +443,7 @@
    "tag": "span",
    "label": "reader",
    "x": 873,
-   "y": 790.1,
+   "y": 778.7,
    "w": 74,
    "h": 25
   },
@@ -443,7 +451,7 @@
    "tag": "button",
    "label": "Add",
    "x": 953,
-   "y": 790.1,
+   "y": 778.7,
    "w": 44,
    "h": 25
   },

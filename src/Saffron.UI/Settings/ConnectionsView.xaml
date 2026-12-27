@@ -29,18 +29,26 @@
                             <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
                         </DataTrigger>
                     </Border.Triggers>
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}"
-                          RowDefinitions="Auto,Auto" RowSpacing="0">
-                        <Grid WidthRequest="{x:Static d:Metrics+Marks.Dot}">
-                            <c:StatusMark Kind="{Binding Mark}" HorizontalOptions="Center" VerticalOptions="Center"
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}">
+                        <Grid WidthRequest="{x:Static d:Metrics+Connections.RowMarkWidth}" HeightRequest="{x:Static d:Metrics+Connections.RowMarkHeight}" VerticalOptions="Start">
+                            <c:StatusMark Kind="{Binding Mark}" GlyphSize="{x:Static d:Metrics+Connections.RowMarkSize}" HorizontalOptions="Center" VerticalOptions="Center"
                                           AutomationProperties.IsInAccessibleTree="False" />
                         </Grid>
-                        <Label Grid.Column="1" Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}"
-                               LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TitleInk}" />
-                        <Label Grid.Column="2" Text="{Binding State}" Style="{StaticResource Text.Hint}" VerticalOptions="Center"
+                        <VerticalStackLayout Grid.Column="1" Spacing="0">
+                            <Label Text="{Binding Name}" Style="{StaticResource Text.BodyMedium}" LineBreakMode="TailTruncation" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Label Text="{Binding State}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TextSecondary}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding NeedsYou}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.Warn}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Label" Binding="{Binding CannotBeUsed}" Value="True">
+                                        <Setter Property="TextColor" Value="{DynamicResource Color.Danger}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </VerticalStackLayout>
+                        <Label Grid.Column="2" Text="{Binding Transport}" Style="{StaticResource Text.Mono11}" HeightRequest="{x:Static d:Metrics+Connections.RowMarkHeight}" VerticalTextAlignment="Center" VerticalOptions="Start"
                                TextColor="{DynamicResource Color.TextSecondary}" />
-                        <Label Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding Reason}" IsVisible="{Binding HasReason}"
-                               Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextColor="{DynamicResource Color.TextSecondary}" />
                     </Grid>
                 </Border>
             </c:ContentButton>
@@ -79,14 +87,14 @@
 
         <Grid Grid.Row="2" ColumnDefinitions="Auto,*" ColumnSpacing="0">
             <!-- The list: each file's connections under a heading. -->
-            <Grid Grid.Column="0" d:DesignId.Id="div:list" WidthRequest="{x:Static d:Metrics+Connections.ListWidth}" RowDefinitions="*,Auto">
+            <Grid Grid.Column="0" d:DesignId.Id="div:list" WidthRequest="{x:Static d:Metrics+Connections.ListWidth}" RowDefinitions="*,Auto,Auto">
                 <ScrollView Grid.Row="0">
                     <VerticalStackLayout x:Name="List" Padding="{x:Static d:Metrics+Connections.ListPadding}" Spacing="{x:Static d:Metrics+Connections.ListGap}">
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Groups}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionListGroup">
                                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}">
-                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" Style="{StaticResource Text.Eyebrow}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Style="{StaticResource Text.EyebrowWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" WidthRequest="{x:Static d:Metrics+Connections.HeadingWidth}"
                                                Margin="{x:Static d:Metrics+Connections.HeadingMargin}" TextColor="{DynamicResource Color.TextSecondary}"
                                                SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2">
                                             <Label.Triggers>
@@ -96,62 +104,46 @@
                                             </Label.Triggers>
                                         </Label>
                                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding FileRows}" BindableLayout.ItemTemplate="{StaticResource Row}" IsVisible="{Binding IsProjects}" />
-                                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Rows}" BindableLayout.ItemTemplate="{StaticResource Row}" />
+                                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}" BindableLayout.ItemsSource="{Binding Rows}" BindableLayout.ItemTemplate="{StaticResource Row}">
+                                            <VerticalStackLayout.Triggers>
+                                                <!-- Without rows it would still take the gap before it. -->
+                                                <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding Rows.Count}" Value="0">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </DataTrigger>
+                                            </VerticalStackLayout.Triggers>
+                                        </VerticalStackLayout>
                                     </VerticalStackLayout>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
                         </VerticalStackLayout>
-
-                        <!-- Values nothing uses any more (AC-12): never forgotten in silence. -->
-                        <VerticalStackLayout IsVisible="{Binding HasLeftovers}" Spacing="{x:Static d:Metrics+Connections.ListGap}" d:DesignId.Id="div:leftovers">
-                            <Label Text="{x:Static s:ConnectionSentences.LeftoversTitle}" Style="{StaticResource Text.CaptionMedium}"
-                                   Margin="{x:Static d:Metrics+Connections.LeftoversMargin}" TextColor="{DynamicResource Color.TitleInk}"
-                                   SemanticProperties.HeadingLevel="Level2" />
-                            <Label Text="{x:Static s:ConnectionSentences.LeftoversText}" Style="{StaticResource Text.CaptionWrap}"
-                                   Margin="{x:Static d:Metrics+Connections.ListInset}" TextColor="{DynamicResource Color.TextSecondary}" />
-                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Leftovers}">
-                                <BindableLayout.ItemTemplate>
-                                    <DataTemplate x:DataType="s:ConnectionLeftoverRow">
-                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}" Padding="{x:Static d:Metrics+Connections.LeftoverPadding}">
-                                            <Label Text="{Binding Text}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens"
-                                                   VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
-                                            <Button Grid.Column="1" Text="{x:Static s:ConnectionSentences.Delete}" Style="{StaticResource Control.SmallTextButton}"
-                                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" Command="{Binding DeleteCommand}" VerticalOptions="Center"
-                                                    SemanticProperties.Description="{Binding DeleteName}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </BindableLayout.ItemTemplate>
-                            </VerticalStackLayout>
-                        </VerticalStackLayout>
-
-                        <!-- What is left of sign-ins (feature 0043, AC-21): the same. -->
-                        <VerticalStackLayout IsVisible="{Binding HasSignInsLeft}" Spacing="{x:Static d:Metrics+Connections.ListGap}" d:DesignId.Id="div:sign-ins left">
-                            <Label Text="{x:Static s:SignInSentences.LeftTitle}" Style="{StaticResource Text.CaptionMedium}"
-                                   Margin="{x:Static d:Metrics+Connections.LeftoversMargin}" TextColor="{DynamicResource Color.TitleInk}"
-                                   SemanticProperties.HeadingLevel="Level2" />
-                            <Label Text="{x:Static s:SignInSentences.LeftText}" Style="{StaticResource Text.CaptionWrap}"
-                                   Margin="{x:Static d:Metrics+Connections.ListInset}" TextColor="{DynamicResource Color.TextSecondary}" />
-                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding SignInsLeft}">
-                                <BindableLayout.ItemTemplate>
-                                    <DataTemplate x:DataType="s:ConnectionSignInLeftRow">
-                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="{x:Static d:Metrics+Connections.ReasonGap}" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}" Padding="{x:Static d:Metrics+Connections.LeftoverPadding}">
-                                            <Label Text="{Binding Text}" Style="{StaticResource Text.Mono12Wrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
-                                                   VerticalOptions="Center" TextColor="{DynamicResource Color.TitleInk}" />
-                                            <Button Grid.Column="1" Text="{x:Static s:SignInSentences.SignOut}" IsVisible="{Binding CanSignOut}" Style="{StaticResource Control.SmallTextButton}"
-                                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhostDanger}" c:PressStart.Began="{Binding Began}" Clicked="OnSignOutLeft" VerticalOptions="Center"
-                                                    SemanticProperties.Description="{Binding SignOutName}" />
-                                            <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Note}" IsVisible="{Binding HasNote}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
-                                                   TextColor="{DynamicResource Color.TextSecondary}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </BindableLayout.ItemTemplate>
-                            </VerticalStackLayout>
-                        </VerticalStackLayout>
                     </VerticalStackLayout>
                 </ScrollView>
-                <Label x:Name="Footer" Grid.Row="1" d:DesignId.Id="p:footer" Text="{x:Static s:ConnectionSentences.Footer}" Style="{StaticResource Text.CaptionLoose}"
-                       Margin="{x:Static d:Metrics+Connections.FooterMargin}" TextColor="{DynamicResource Color.TextSecondary}" />
-                <BoxView Grid.RowSpan="2" WidthRequest="{x:Static d:Metrics+Connections.ListBorder}" HorizontalOptions="End" Color="{DynamicResource Color.BorderColor}" />
+                <!-- What nothing uses any more (AC-12; feature 0043, AC-21; DQ-326): never forgotten in silence. -->
+                <c:ContentButton x:Name="LeftOverRow" Grid.Row="1" Variant="SidePanelRow" d:DesignId.Id="button:Left over" IsVisible="{Binding HasLeftOver}" Margin="{x:Static d:Metrics+Connections.LeftOverMargin}"
+                                 SemanticProperties.Description="{Binding LeftOverName}" Command="{Binding OpenLeftCommand}">
+                    <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.RowPadding}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.RowRadius}" />
+                        </Border.StrokeShape>
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border" Binding="{Binding IsOnLeft}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceActive}" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.RowGap}">
+                            <Path c:Icon.Data="{x:Static c:IconPaths.Key}" c:Icon.Size="{x:Static d:Metrics+Connections.LeftOverIconSize}" c:Icon.StrokeWidth="{x:Static d:Metrics+Connections.LeftOverIconStroke}"
+                                  Stroke="{DynamicResource Color.TextSecondary}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="{x:Static s:ConnectionSentences.LeftOver}" Style="{StaticResource Text.Body}" TextColor="{DynamicResource Color.TextSecondary}" />
+                            <Label Grid.Column="2" Text="{Binding LeftOverCountText}" IsVisible="{Binding HasLeftOverCount}" Style="{StaticResource Text.Mono11}" VerticalOptions="Center" TextColor="{DynamicResource Color.TextSecondary}" />
+                        </Grid>
+                    </Border>
+                </c:ContentButton>
+                <VerticalStackLayout Grid.Row="2" d:DesignId.Id="p:footer" Spacing="0" Margin="{x:Static d:Metrics+Connections.FooterPlace}">
+                    <BoxView HeightRequest="{x:Static d:Metrics+Connections.ListBorder}" Color="{DynamicResource Color.BorderLight}" />
+                    <Label x:Name="Footer" Text="{x:Static s:ConnectionSentences.Footer}" Style="{StaticResource Text.CaptionLoose}"
+                           Margin="{x:Static d:Metrics+Connections.FooterMargin}" TextColor="{DynamicResource Color.TextSecondary}" />
+                </VerticalStackLayout>
+                <BoxView Grid.RowSpan="3" WidthRequest="{x:Static d:Metrics+Connections.ListBorder}" HorizontalOptions="End" Color="{DynamicResource Color.BorderColor}" />
             </Grid>
 
             <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="0">
@@ -172,7 +164,7 @@
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasFileProblems}" d:DesignId.Id="div:file problems">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                            <c:StatusMark Kind="Caution" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
+                            <c:StatusMark Kind="Stopped" VerticalOptions="Start" Margin="{x:Static d:Metrics+Connections.NoticeMarkMargin}" AutomationProperties.IsInAccessibleTree="False" />
                             <VerticalStackLayout Grid.Column="1" Spacing="{x:Static d:Metrics+Connections.ReasonGap}">
                                 <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ReasonGap}" BindableLayout.ItemsSource="{Binding FileProblems}">
                                     <BindableLayout.ItemTemplate>
@@ -198,7 +190,12 @@
                         </Grid>
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasImportDone}" d:DesignId.Id="div:import done">
-                        <Label Text="{Binding ImportDone}" Style="{StaticResource Text.CaptionWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
+                        <c:WholePixelColumn Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+                            <s:MarkedLine Text="{Binding ImportDoneText}" Literal="{Binding ImportDoneName}" After="{Binding ImportDoneAfter}" IsWarning="{Binding HasNeeding}" />
+                            <c:ContentButton Variant="Link" HorizontalOptions="Start" IsVisible="{Binding HasNeeding}" Command="{Binding OpenNeedingCommand}" SemanticProperties.Description="{Binding OpenNeedingText}">
+                                <Label Text="{Binding OpenNeedingText}" Style="{StaticResource Text.CaptionMedium}" TextDecorations="Underline" TextColor="{DynamicResource Color.TitleInk}" />
+                            </c:ContentButton>
+                        </c:WholePixelColumn>
                     </Border>
                     <Border Style="{StaticResource Notice}" IsVisible="{Binding HasProblem}" d:DesignId.Id="div:problem">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static d:Metrics+Connections.NoticeGap}">
@@ -221,23 +218,10 @@
                 </VerticalStackLayout>
 
                 <c:FormScroll x:Name="AddPage" Grid.Row="1" IsVisible="{Binding IsAdding}">
-                    <VerticalStackLayout x:Name="AddForm" d:DesignId.Id="section:add" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.DetailGap}"
+                    <VerticalStackLayout x:Name="AddForm" d:DesignId.Id="section:add" Padding="{x:Static d:Metrics+Connections.DetailPadding}" Spacing="{x:Static d:Metrics+Connections.FormGap}"
                                          BindingContext="{Binding Add}" x:DataType="s:ConnectionAddViewModel">
-                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
-                            <Label Text="{x:Static s:ConnectionSentences.AddTitle}" Style="{StaticResource Text.StageTitle}" TextColor="{DynamicResource Color.TitleInk}"
-                                   SemanticProperties.HeadingLevel="Level2" />
-                            <Label Text="{Binding Text}" Style="{StaticResource Text.BodyWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
-                        </VerticalStackLayout>
-                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
-                            <Label Text="{x:Static s:ConnectionSentences.NameLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
-                            <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
-                                <Entry x:Name="NameBox" Text="{Binding Name, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
-                                       IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
-                                       ReturnCommand="{Binding SaveCommand}" SemanticProperties.Description="{x:Static s:ConnectionSentences.NameField}" />
-                            </Grid>
-                            <Label Text="{x:Static s:ConnectionSentences.NameHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
-                        </VerticalStackLayout>
-                        <!-- The frame's choice of transport. What was typed for the other one stays. -->
+                        <Label Text="{x:Static s:ConnectionSentences.AddTitle}" Style="{StaticResource Text.StageTitle}" TextColor="{DynamicResource Color.TitleInk}" SemanticProperties.HeadingLevel="Level2" />
+                        <!-- Transport first (DQ-319). What was typed for the other one stays. -->
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                             <Label Text="{x:Static s:ConnectionSentences.TransportLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                             <Border d:DesignId.Id="div:transport" HorizontalOptions="Start" StrokeThickness="0" Padding="{x:Static d:Metrics+Connections.SwitchGroupPadding}" BackgroundColor="{DynamicResource Color.SurfaceRaised}">
@@ -286,13 +270,26 @@
                                 </HorizontalStackLayout>
                             </Border>
                         </VerticalStackLayout>
-                        <VerticalStackLayout IsVisible="{Binding IsProgram}" Spacing="{x:Static d:Metrics+Connections.DetailGap}">
+                        <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
+                            <Label Text="{x:Static s:ConnectionSentences.NameLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                            <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
+                                <Entry x:Name="NameBox" Placeholder="{x:Static s:ConnectionSentences.NameExample}" Text="{Binding Name, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                       IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
+                                       ReturnCommand="{Binding SaveCommand}" SemanticProperties.Description="{x:Static s:ConnectionSentences.NameField}" />
+                            </Grid>
+                            <Label Text="{x:Static s:ConnectionSentences.NameHint}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout IsVisible="{Binding IsProgram}" Spacing="{x:Static d:Metrics+Connections.FormGap}">
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
                                 <Label Text="{x:Static s:ConnectionSentences.CommandLabel}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" />
                                 <Grid HeightRequest="{x:Static d:Metrics+Connections.FieldHeight}">
-                                    <Entry x:Name="CommandBox" Text="{Binding Command, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
+                                    <Entry x:Name="CommandBox" Placeholder="{x:Static s:ConnectionSentences.CommandExample}" Text="{Binding Command, Mode=TwoWay}" Style="{StaticResource Control.Field}" TextColor="{DynamicResource Color.TitleInk}"
                                            IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionField}"
                                            ReturnCommand="{Binding SaveCommand}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CommandField}" />
+                                </Grid>
+                                <Label Text="{x:Static s:ConnectionSentences.CommandHint}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                <Grid IsVisible="{Binding Form.HasLineOrProblem}">
+                                    <s:ConnectionLineView x:Name="LineView" BindingContext="{Binding Form}" />
                                 </Grid>
                             </VerticalStackLayout>
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.FieldLabelGap}">
@@ -308,18 +305,26 @@
                                                 c:ControlClasses.Class="{x:Static c:ControlClasses.ConnectionArguments}" SemanticProperties.Description="{x:Static s:ConnectionSentences.ArgumentsField}" />
                                     </ScrollView>
                                 </Border>
-                                <Label Text="{x:Static s:ConnectionSentences.ArgumentsHint}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.TextSecondary}" />
+                                <Label Text="{x:Static s:ConnectionSentences.ArgumentsHint}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
                             </VerticalStackLayout>
                             <s:ConnectionCommandFormView x:Name="FormView" AddsValues="True" BindingContext="{Binding Form}" />
                         </VerticalStackLayout>
                         <Grid IsVisible="{Binding IsWeb}">
                             <s:ConnectionWebFormView x:Name="WebView" BindingContext="{Binding Web}" />
                         </Grid>
-                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
-                            <Button Text="{Binding SaveText}" Command="{Binding SaveCommand}" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextFilled}" SemanticProperties.Description="{Binding SaveText}" />
+                        <!-- What the press does, over the press. -->
+                        <s:MarkedLine d:DesignId.Id="p:what adding does" IsWarning="False" Text="{Binding Text}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" HorizontalOptions="End">
                             <Button Text="{x:Static s:ConnectionSentences.Cancel}" Command="{Binding CancelCommand}" Style="{StaticResource Control.TextButton}"
-                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextGhost}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CancelAdd}" />
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CancelAdd}" />
+                            <Button x:Name="AddItButton" d:DesignId.Id="button:Add it" Text="{Binding SaveText}" Command="{Binding SaveCommand}" Style="{StaticResource Control.TextButton}"
+                                    c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" SemanticProperties.Description="{Binding SaveText}">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding FillsSave}" Value="True">
+                                        <Setter Property="c:ControlClasses.Class" Value="{x:Static c:ControlClasses.TextFilled}" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
                         </HorizontalStackLayout>
                     </VerticalStackLayout>
                 </c:FormScroll>
@@ -330,6 +335,10 @@
 
                 <Grid Grid.Row="1" IsVisible="{Binding ShowsFile}">
                     <s:ConnectionFileView x:Name="FileView" BindingContext="{Binding File}" />
+                </Grid>
+
+                <Grid Grid.Row="1" IsVisible="{Binding IsOnLeft}">
+                    <s:ConnectionLeftView x:Name="LeftView" />
                 </Grid>
 
                 <Grid Grid.Row="1" IsVisible="{Binding ShowsImport}">

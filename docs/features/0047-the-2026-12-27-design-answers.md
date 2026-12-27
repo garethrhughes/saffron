@@ -7,13 +7,14 @@
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
-| A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | In build |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts when round A is merged |
+| A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts after feature 0048 (select text across a thread) |
 | C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
 | D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
 | E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
 | F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
 | G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
+| Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
 
@@ -33,6 +34,41 @@
 - **A-4.** 7a's rule holds on the approval card: Allow counts only once everything that has to be read has been in view for 250 ms, inside the boxes of at most 320 too. Copy never counts as reading.
 - **A-5.** **Open it** and **Why** lead to the connection, or to the project's file, with that part in view. They change nothing by themselves.
 - **A-6.** Left over deletes nothing without the press it needs today. Its count is what is still kept, not what was.
+
+**As built** (2026-12-27):
+
+- **The sign-in dialog** is 520 wide, as drawn, and 600 only where its details would get too little height. The warnings of who gets the access are never something to scroll to (feature 0043, infosec B-1 and B-3).
+- **A dialog's button outside the window is a defect in every frame**, listed or not: `check-geometry.sh` fails it.
+- **What counts as seen is what was drawn.** A box's scroller had a colour, which GTK painted over 40 px at each of its ends, and its height counted room GTK doesn't scroll to. The drive `connection-read` (`check-slice2b.sh`)
+  reads 60 numbered lines by Page Down, Show it and the wheel, and in an opened row, at both sizes: each line has to have been whole in the pixels before anything allows.
+- **A title has to be seen only on a connection's card**, where it names the agent and the connection. A command that is whole in view isn't held for its title.
+- **An opened call says who allowed it**, also where nothing of it was kept.
+- **A connection's opened row is as high as its boxes**, whose texts wrap; every other tool row's height is still counted, never measured.
+
+**Open questions for the designer, DQ-412 to DQ-429** (built as said here):
+
+- The page
+  - **DQ-412.** A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
+  - **DQ-413.** A list row gives its reason in its accessible name only. Is that enough?
+  - **DQ-414.** Left over's page stays open, with "Nothing is left over any more."
+  - **DQ-415.** An agent's chip keeps its cross, which the frame doesn't have.
+  - **DQ-416.** A tool's description folds at 125 characters or two lines.
+- Add, and values
+  - **DQ-417.** The keyboard begins in Name, though Transport stands first.
+  - **DQ-418.** Each refused folder has a warned card, and the reason line above them is hidden then.
+  - **DQ-419.** "Enter a key" shows only when exactly one kept key waits.
+  - **DQ-420.** The client id is entered in a second card, under the sign-in card.
+- In a thread
+  - **DQ-421.** DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
+  - **DQ-422.** "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
+  - **DQ-423.** An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
+  - **DQ-424.** "failed" and "cut off" don't say who allowed the call; the opened row does.
+  - **DQ-425.** The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
+- A project's file, and Import
+  - **DQ-426.** "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
+  - **DQ-427.** "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
+  - **DQ-428.** The room said to be left is what remains after what is chosen.
+  - **DQ-429.** Points are marked "·", and "•" in a warned box.
 
 ## Round B: committing, pushing and pull requests
 
@@ -77,6 +113,39 @@
 
 - **G-1.** The six changes of the delta.
 - **G-2.** Infosec looks at "Image:" and at the site shown for a link before they are built (DQ-344, DQ-369). The host is the one the dialog shows, from the same place, in ASCII. Nothing is fetched, on a hover either.
+
+## Tool rows: one box for each run
+
+A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive calls are drawn with lines and gaps between them.
+
+- **T-1.** The delta's rule: one run of calls is one box, with nothing between its rows; only something drawn ends it. A reply without words takes no room and splits nothing, while it streams and when the thread is loaded again.
+- **T-2.** Each row draws only its own part (Only, First, Middle, Last), on whole device pixels, at 100, 125 and 150%.
+- **T-3.** The cause of the gaps is found and named, not covered up. A test holds it.
+- **T-4.** The delta's "To check" list, in the pixels: a column down the middle of a box has one colour but for text.
+- **T-5.** Inline code in a reply is `title-ink`. "open in terminal" before the outcome (DQ-394) stays in round C, and the new words of a refused row in round D.
+
+**As built** (2026-12-27):
+
+- **The cause of the gaps (T-3).** The list was told of new rows before they had their place in the box, and it measures a row as it is told of it. So every new call was measured as a box of its own, 56 high, and
+  drawn 23 (or 34, or 45) high in the middle of that room: 16.5, 33 and 22 px of nothing between rows. A place given afterwards was measured again only for rows that were there before. A step's Tool calls
+  tab in Stages had the same fault. Now `ToolRuns` places the rows before the list hears of them (`VirtualRows.Placing`); `ToolRunTests` holds it.
+- **The cause of the lines.** Each row drew a whole outline and covered it again where rows met; a tail line of 17.25 put the cover between two pixels.
+- **A reply without words** after a call draws nothing, its model line and its dots too, until its first word. After anything else it shows both, as before. Code, a table, a rule, a bullet and "Interrupted" count as drawn.
+- **T-2 is met at 100%.** At 125 and 150% a row lies 1 px over the one before (its fill 2), instead of having its edges rounded to device pixels: which pixel an edge falls on changes with every scroll. No line shows between
+  rows; the half-covered second pixel of a side line is up to 9 of 255 off for up to 3 px where rows meet. `check-tool-rows.sh` measures it.
+- **What a call was for is one line (infosec over 8b530fac, L-1; older than this work).** A Grep pattern with a line end was drawn over the rows beside it, and U+202E turned `fdp.exe` round to read
+  `exe.pdf`. Core now makes every row's target with the approval cards' escaping (`ServerText.OnOneLine`), so the thread, Stages, the tooltip and the spoken name have the same text. The event keeps it as it
+  came.
+- **A turn's model line is always drawn.** Every agent turn begins with a drawn row (the message, "Retried", a step's header or "asked again"), so its first reply never follows a call.
+- **A tool's name (infosec over e79b6919, L-3; older than this work).** A tool there is none of has the name the agent wrote. The row and the event log show it on one line with the same escaping, at most
+  64 characters; the event keeps it whole, and everything that decides by a name reads that one. In the row a name of over 5 characters makes its own column wider than the frames' 40, up to 12 characters,
+  the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
+- **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
+  `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
+- **For the designer, DQ-430:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
+  under the target.
+- **For the designer, DQ-431:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
+- **For the designer, DQ-432:** a long search pattern is cut at its start, as a path is; the delta says that a long command ends in "…". Which is right for a pattern?
 
 ## Privacy screening
 

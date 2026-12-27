@@ -13,9 +13,9 @@ public sealed class ToolRowTests : IDisposable
     private static readonly ThreadId Id = new("t1");
     private static readonly ComposerState Free = new(SendBlock.None, []);
 
-    /// <summary>DQ-31/39 (States): the 3 between lines, 1 above the tail, 17.25 a line (11.5 at 1.5), 4 under it.</summary>
-    private const double OneTailLine = 3 + 1 + 17.25 + 4;
-    private const double TwoTailLines = 3 + 1 + 17.25 + 17.25 + 4;
+    /// <summary>DQ-31/39 (States): the 3 between lines, 1 above the tail, 17 a line (DELTA-2026-12-27-tool-rows: never a fraction), 4 under it.</summary>
+    private const double OneTailLine = 3 + 1 + 17 + 4;
+    private const double TwoTailLines = 3 + 1 + 17 + 17 + 4;
 
     private readonly Harness _harness = new();
 
@@ -68,8 +68,8 @@ public sealed class ToolRowTests : IDisposable
 
         thread.Apply(Reset(Call(1), Call(2), Call(3), Text(4), Call(5)));
 
-        // Border 1 + padding 10 at the box's top and bottom; 3 between rows; the transcript's 14 under the box.
-        ToolRows(thread).Select(row => row.Height).ShouldBe([11 + 20 + 3, 20 + 3, 20 + 11 + 14, 11 + 20 + 11 + 14]);
+        // Border 1 + padding 10 at the box's top and bottom; 3 between rows; 16 to what is under the box (DELTA-2026-12-27-tool-rows).
+        ToolRows(thread).Select(row => row.Height).ShouldBe([11 + 20 + 3, 20 + 3, 20 + 11 + 16, 11 + 20 + 11 + 16]);
         ToolRows(thread)[0].Height.ShouldBe(Metrics.ToolBox.Inset + Metrics.ToolBox.LineHeight + Metrics.ToolBox.Gap);
     }
 
@@ -183,7 +183,7 @@ public sealed class ToolRowTests : IDisposable
     [Theory]
     [InlineData(ToolKind.File, "Color.Ok")]
     [InlineData(ToolKind.Command, "Color.Warn")]
-    [InlineData(ToolKind.Connection, "Color.Warn")]
+    [InlineData(ToolKind.Connection, "Color.Ok")]
     [InlineData(ToolKind.Other, "Color.TextSecondary")]
     public void The_names_colour_comes_from_the_kind_never_the_name(ToolKind kind, string role)
     {
@@ -199,7 +199,7 @@ public sealed class ToolRowTests : IDisposable
 
         row.HasTail.ShouldBeTrue();
         row.TailText.ShouldBe("Path is outside the thread's folder. Nothing was read.");
-        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 16);
     }
 
     [Theory]
@@ -211,7 +211,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, status: status, tail: "something"), GroupPosition.Only);
 
         row.HasTail.ShouldBeFalse();
-        row.Height.ShouldBe(11 + 20 + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + 11 + 16);
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class ToolRowTests : IDisposable
         row.HasTail.ShouldBeTrue();
         row.TailLines.ShouldBe(["added 12 packages", "found 0 vulnerabilities"]);
         row.Lines.ShouldBe(3);
-        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + TwoTailLines + 11 + 16);
     }
 
     [Fact]
@@ -323,7 +323,7 @@ public sealed class ToolRowTests : IDisposable
         ToolCallRow row = new(Call(1, "Bash", ToolCallStatus.Denied, "rm -rf build", "Denied by you", ToolKind.Command), GroupPosition.Only);
 
         row.TailLines.ShouldBe(["Denied by you"]);
-        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 14);
+        row.Height.ShouldBe(11 + 20 + OneTailLine + 11 + 16);
     }
 
     [Theory]

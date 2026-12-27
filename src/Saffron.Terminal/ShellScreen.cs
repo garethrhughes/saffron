@@ -48,6 +48,7 @@ internal sealed class ShellScreen : IDisposable
             _marksAt = isOn ? _filter.Passed : null;
             BracketedPasteSet?.Invoke(isOn);
         };
+        _filter.Marked += mark => Marked?.Invoke(mark);
         _filter.Reset += () => _wasReset = true;
         _buffer = _engine.Buffer;
         _resizes = _buffer.ResizeCount;
@@ -64,6 +65,9 @@ internal sealed class ShellScreen : IDisposable
 
     /// <inheritdoc cref="OutputFilter.BracketedPasteSet"/>
     public event Action<bool>? BracketedPasteSet;
+
+    /// <inheritdoc cref="OutputFilter.Marked"/>
+    public event Action<ShellMark>? Marked;
 
     public ShellSize Size { get; private set; }
 
@@ -403,8 +407,11 @@ internal sealed class ShellScreen : IDisposable
         return (text.ToString(), caret);
     }
 
-    /// <summary>What the prompt says: its rows from where bracketed paste was turned on, the last one up to the cursor. Null when they aren't there.</summary>
-    public string? ReadPrompt()
+    /// <summary>
+    /// What the prompt says: its rows from where bracketed paste was turned on, the last one up to the cursor, and apart from them all that is on the screen after the cursor: a prompt on the right, or a
+    /// line the cursor was moved back in. Null when they aren't there.
+    /// </summary>
+    public (string Before, string After)? ReadPrompt()
     {
         (long line, int column) = Cursor;
         if (_promptStart is not long start || start < FirstLine || start > line)
@@ -432,7 +439,18 @@ internal sealed class ShellScreen : IDisposable
             }
         }
 
-        return text.ToString();
+        StringBuilder after = new();
+        for (long row = line; row < EndLine; row++)
+        {
+            if (LineAt(row) is BufferLine cells)
+            {
+                Rows.Append(after, cells, row == line ? column : 0, Size.Columns);
+                after.Append('\n');
+            }
+        }
+
+        // Where a prompt on the right stands is the window's: only what it says is compared.
+        return (text.ToString(), after.ToString().Trim());
     }
 
     public void Dispose() => _engine.Dispose();

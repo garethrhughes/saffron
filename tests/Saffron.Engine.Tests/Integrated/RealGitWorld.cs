@@ -10,6 +10,7 @@ using Saffron.Core.Storage;
 using Saffron.Engine.Testing;
 using Saffron.Git;
 using Saffron.Platform.Linux.Files;
+using Saffron.Testing;
 using Shouldly;
 using Xunit;
 
@@ -147,14 +148,10 @@ internal sealed class RealGitWorld : IAsyncDisposable
 
     public (int Exit, string Output, string Error) TryPlainGit(string folder, params string[] arguments)
     {
-        ProcessStartInfo start = new("git") { RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true, UseShellExecute = false };
-        start.ArgumentList.Add("-C");
-        start.ArgumentList.Add(folder);
-        foreach (string argument in arguments)
-        {
-            start.ArgumentList.Add(argument);
-        }
-
+        ProcessStartInfo start = TestGit.Call(["-C", folder, .. arguments]);
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        start.RedirectStandardInput = true;
         start.Environment.Clear();
         start.Environment["PATH"] = PathValue;
         start.Environment["HOME"] = Home;

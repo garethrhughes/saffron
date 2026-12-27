@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
@@ -292,6 +293,17 @@ public sealed partial class ShellViewModel : ObservableObject
     public void OpenProviders()
     {
         Settings?.Select(SettingsViewModel.ProvidersSection);
+        Go(RailDestination.Settings);
+    }
+
+    /// <summary>
+    /// Opens Settings on Connections, at <paramref name="connection"/> or at the file of the project <paramref name="projectId"/>: where the row of one that was left out
+    /// sends the user (feature 0047, item 7). It starts and accepts nothing.
+    /// </summary>
+    public void OpenConnections(ConnectionRef? connection, string? projectId)
+    {
+        Settings?.Connections?.Seek(connection, projectId);
+        Settings?.Select(SettingsViewModel.ConnectionsSection);
         Go(RailDestination.Settings);
     }
 

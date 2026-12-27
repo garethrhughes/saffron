@@ -16,7 +16,7 @@ namespace Saffron.Sandbox.Tests;
 public sealed class OwnRepositoryProbeTests : IDisposable
 {
     private const string Token = "SECRETTOKEN";
-    private const string OwnGit = "unset ${!GIT_@}; export GIT_CONFIG_GLOBAL=/dev/null; g() { git -c user.name=p -c user.email=p@invalid \"$@\"; }; ";
+    private const string OwnGit = "unset ${!GIT_@}; export GIT_CONFIG_GLOBAL=/dev/null; g() { git " + TestGit.NoUpkeep + " -c user.name=p -c user.email=p@invalid \"$@\"; }; ";
 
     /// <summary>With <c>make folder</c>: a repository made there, with a commit.</summary>
     private const string Make = OwnGit + "make() { mkdir -p \"$1\" && g init -q \"$1\" && echo a > \"$1/a.txt\" && g -C \"$1\" add . && g -C \"$1\" commit -qm first; }; ";

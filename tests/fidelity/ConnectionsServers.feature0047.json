@@ -1,0 +1,176 @@
+{
+ "frame": "ConnectionsServers.dc.html",
+ "note": "Feature 0047, round A (A-3), on the ConnectionsServers fixture: the designer's screen for the list and an MCP server's page. A chip of an agent has a cross here, and none in the frame, so where Add begins isn't compared.",
+ "elements": [
+  {
+   "id": "header:top-bar",
+   "reference": "header:Saffron Search threads, agents and commands⌘KCtr"
+  },
+  {
+   "id": "button:Toggle side panel"
+  },
+  {
+   "id": "button:Search threads, agents and commands"
+  },
+  {
+   "id": "div:Window controls"
+  },
+  {
+   "id": "button:Minimise"
+  },
+  {
+   "id": "button:Maximise"
+  },
+  {
+   "id": "button:Close"
+  },
+  {
+   "id": "nav:Destinations"
+  },
+  {
+   "id": "button:New thread"
+  },
+  {
+   "id": "button:Workspace"
+  },
+  {
+   "id": "button:Workflows"
+  },
+  {
+   "id": "button:Agents and skills"
+  },
+  {
+   "id": "button:Run history"
+  },
+  {
+   "id": "button:Settings"
+  },
+  {
+   "id": "aside:Settings sections"
+  },
+  {
+   "id": "h1:Connections"
+  },
+  {
+   "id": "button:Import a config"
+  },
+  {
+   "id": "button:Add connection"
+  },
+  {
+   "id": "button:connection context7",
+   "reference": "button:context7Connectedhttp"
+  },
+  {
+   "id": "button:connection linear",
+   "reference": "button:linearSign in neededhttp"
+  },
+  {
+   "id": "button:connection notes",
+   "reference": "button:notesRunningstdio"
+  },
+  {
+   "id": "button:connection semgrep",
+   "reference": "button:semgrepCan't be usedstdio"
+  },
+  {
+   "id": "button:Connections file of the project website",
+   "reference": "button:Connections fileNeeds your answer.saffron/"
+  },
+  {
+   "id": "button:Connections file of the project workshop",
+   "reference": "button:Connections fileIn use.saffron/"
+  },
+  {
+   "id": "button:connection metrics, from the project workshop",
+   "reference": "button:metricsNot runningstdio"
+  },
+  {
+   "id": "button:Left over",
+   "reference": "button:Left over2"
+  },
+  {
+   "id": "h2:name",
+   "reference": "h2:notes",
+   "textSized": true
+  },
+  {
+   "id": "button:Restart",
+   "textSized": true
+  },
+  {
+   "id": "button:Remove",
+   "textSized": true
+  },
+  {
+   "id": "input:command",
+   "reference": "input:#cs-cmd"
+  },
+  {
+   "id": "input:arguments",
+   "reference": "textarea:#cs-args"
+  },
+  {
+   "id": "h3:Environment",
+   "compare": [
+    "x",
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "button:Add a value",
+   "textSized": true
+  },
+  {
+   "id": "h3:Tools it offers",
+   "compare": [
+    "x",
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "group:search_memory",
+   "reference": "div:search_memory",
+   "textSized": true
+  },
+  {
+   "id": "group:get_note",
+   "reference": "div:get_note",
+   "textSized": true
+  },
+  {
+   "id": "button:fold edit_note",
+   "reference": "button:Show all 1,204 characters",
+   "textSized": true
+  },
+  {
+   "id": "group:edit_note",
+   "reference": "div:edit_note",
+   "textSized": true
+  },
+  {
+   "id": "group:delete_note",
+   "reference": "div:delete_note",
+   "textSized": true
+  },
+  {
+   "id": "h3:Agents that can use it",
+   "compare": [
+    "x",
+    "y",
+    "h"
+   ]
+  },
+  {
+   "id": "button:Add",
+   "textSized": true,
+   "compare": [
+    "y",
+    "w",
+    "h"
+   ]
+  }
+ ]
+}

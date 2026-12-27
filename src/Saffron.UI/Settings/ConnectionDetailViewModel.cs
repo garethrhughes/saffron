@@ -41,6 +41,13 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         TakeCommand(row);
         AddressField.Take(row.Web);
         AddressField.Changed += OnAddressChanged;
+        AddressField.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName == nameof(ConnectionAddressField.Warns))
+            {
+                OnPropertyChanged(nameof(FillsSaveAddress));
+            }
+        };
         Form.PropertyChanged += OnFormChanged;
         _addAgent = new ConnectionAddAgentChip(this);
         SignIn = new ConnectionSignInViewModel(this);
@@ -73,8 +80,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(
         nameof(Mark), nameof(StateMark), nameof(IsRunning), nameof(IsFailed), nameof(State), nameof(Reason), nameof(HasReason), nameof(StartText), nameof(StartName), nameof(CanStart), nameof(CanEditCommand), nameof(HoldsCommand), nameof(CommandLines),
-        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders), nameof(HasFolders),
-        nameof(IsMissingProgram), nameof(IsMissingName), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
+        nameof(IsCommandChanged), nameof(KeptForLines), nameof(OffersKeptValues), nameof(IsRefusedFolder), nameof(ShowsToolsNote), nameof(ToolsNote), nameof(ShowsFromOutside), nameof(HasAllowedFolders),
+        nameof(IsMissingProgram), nameof(IsMissingName), nameof(LookedForAfter), nameof(ShowsReason), nameof(HasUsualPlace), nameof(UsualPlace), nameof(UseProgramName), nameof(CanShowParts))]
     [NotifyCanExecuteChangedFor(nameof(StartCommand), nameof(SaveCommandCommand))]
     public partial ConnectionRow Row { get; private set; }
 
@@ -131,7 +138,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 SeenConnection asked = See();
                 _ = _page.AskAsync(
                     new DialogRequest(
-                        $"{(IsWeb ? ConnectionSentences.Reconnect : ConnectionSentences.Restart)} {Called}?",
+                        IsWeb ? $"{ConnectionSentences.Reconnect} {Called}?" : $"{ConnectionSentences.Restart} {Called} now?",
                         [new DialogRun(Called, DialogRunStyle.Strong), new DialogRun(IsWeb ? ConnectionSentences.ReconnectBody : ConnectionSentences.RestartBody)],
                         [],
                         [new DialogButton(ConnectionSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(IsWeb ? ConnectionSentences.ReconnectAnyway : ConnectionSentences.RestartAnyway, DialogButtonKind.Danger)],
@@ -307,7 +314,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <param name="answered">Run with the answer; whether the fields can be given what the file has now.</param>
     /// <param name="more">What is said after the reason when it wasn't done.</param>
     private Task ReplaceCommandAsync(
-        string command, IReadOnlyList<string> arguments, IReadOnlyList<string> kept, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Func<ConnectionChange, SeenConnection, bool> answered, Func<ConnectionChange, string> more)
+        string command, IReadOnlyList<string> arguments, IReadOnlyList<string> kept, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Func<ConnectionChange, SeenConnection, bool> answered, Func<ConnectionChange, string> more, string? thenReplace = null)
     {
         ConnectionRef connection = Ref;
         SeenConnection seen = See();
@@ -341,7 +348,16 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             if (canTake)
             {
                 TakeCommand(Row);
-                _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
+                if (thenReplace is null)
+                {
+                    _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
+                }
+                else
+                {
+                    // What there is to do next. It may come with the engine's state only, after this.
+                    _toReplace = OldValues.Any(value => value.Name == thenReplace) ? null : (thenReplace, seen);
+                    _page.AskFocus(ConnectionsFocus.ReplaceOld, thenReplace, seen);
+                }
             }
             else if (untouched)
             {
@@ -397,8 +413,14 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     /// <summary>What to do about values that were in the file until the user took them out here; empty when there are none (AC-53).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOldValue))]
+    [NotifyPropertyChangedFor(nameof(HasOldValue), nameof(OldValueText))]
     public partial string OldValue { get; private set; } = string.Empty;
+
+    /// <summary>Who could see them (DQ-353).</summary>
+    public string OldValueText => ConnectionSentences.OldValueText(_oldGone.Count);
+
+    /// <summary>Those of them that have a row here, so that the last step is a press.</summary>
+    public ObservableCollection<ConnectionValueLine> OldValues { get; } = [];
 
     public bool HasOldValue => OldValue.Length > 0;
 
@@ -515,7 +537,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
                 return !changing && !IsCommandChanged;
             },
-            _ => string.Empty);
+            _ => string.Empty,
+            thenReplace: moved[0].Name);
     }
 
     /// <summary>A change of the command is on its way: a second press on what it was made for is the same press.</summary>
@@ -535,7 +558,19 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         ShowOldValue();
     }
 
-    private void ShowOldValue() => OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
+    // The value just moved, whose Replace gets the keyboard once it is there.
+    private (string Name, SeenConnection Seen)? _toReplace;
+
+    private void ShowOldValue()
+    {
+        OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
+        Listed.Sync(OldValues, [.. Values.Where(value => _oldGone.Contains(value.Name))], (shown, now) => shown == now, now => now);
+        if (_toReplace is { } waits && OldValues.Any(value => value.Name == waits.Name))
+        {
+            _toReplace = null;
+            _page.AskFocus(ConnectionsFocus.ReplaceOld, waits.Name, waits.Seen);
+        }
+    }
 
     /// <summary>A new value was entered for the name.</summary>
     private void Replaced(string name)
@@ -554,6 +589,12 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public bool HasUsualPlace => UsualPlace.Length > 0;
 
     public string UsualPlace => CanEditCommand ? Row.MissingProgram?.UsualPlace ?? string.Empty : string.Empty;
+
+    /// <summary>What was looked for, and where when that was the PATH.</summary>
+    public string LookedForAfter => IsMissingName ? ConnectionSentences.LookedForInPath : ".";
+
+    /// <summary>Why it can't be used, where nothing else on the page says it.</summary>
+    public bool ShowsReason => HasReason && !IsMissingProgram && !IsRefusedFolder;
 
     public string UseProgramName => $"{ConnectionSentences.UseThisProgram} for {Called}: {UsualPlace}";
 
@@ -592,6 +633,9 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>The values' heading: what a program is given in its environment, a web server is sent in headers.</summary>
     public string ValuesTitle => IsWeb ? ConnectionSentences.KeysTitle : ConnectionSentences.Environment;
 
+    /// <summary>The same as the frame draws it, in capitals.</summary>
+    public string ValuesHeading => ValuesTitle.ToUpperInvariant();
+
     public string NoValuesText => IsWeb ? ConnectionSentences.NoKeys : ConnectionSentences.NoValues;
 
     public string AddValueText => IsWeb ? ConnectionSentences.AddKey : ConnectionSentences.AddValue;
@@ -610,6 +654,18 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     public bool OffersKeptValues => Row.Values.Any(value => value.State == ConnectionValueState.ForAnotherCommand);
 
     public string UseKeptName => $"{UseKept} for {Called}";
+
+    /// <summary>The one value that waits, which the user can enter anew in place of using it; several each have their own button in their rows.</summary>
+    private ConnectionValueLine? HeldBack => Values.Where(line => line.IsHeldBack).ToArray() is [var one] ? one : null;
+
+    public bool OffersNewValue => HeldBack is not null;
+
+    public string EnterNewText => IsWeb ? ConnectionSentences.EnterKey : ConnectionSentences.Enter;
+
+    public string EnterNewName => HeldBack is { } line ? $"{EnterNewText} in the place of the kept one: {line.Shown}" : EnterNewText;
+
+    [RelayCommand]
+    private void EnterNew() => HeldBack?.EnterCommand.Execute(null);
 
     [RelayCommand]
     private void AddValue() => Enter(new ConnectionValueEntry(this, null, replaces: false));
@@ -714,7 +770,6 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool HasAllowedFolders => Row.AllowedFolders.Count > 0;
 
-    public bool HasFolders => IsRefusedFolder || HasAllowedFolders;
 
     private Task AllowFolderAsync(ConnectionFolder folder)
     {
@@ -782,6 +837,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
     public bool ShowsToolsNote => ToolsNote.Length > 0;
 
+    private bool _saidWhatAllowMeans;
+
     internal Task SetToolAsync(ConnectionToolLine line, ConnectionSwitch choice)
     {
         ConnectionRef connection = Ref;
@@ -789,15 +846,11 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         string? definition = line.Row.Definition;
         line.Asked(choice);
 
-        // Said once, beside the switch that was set (AC-7): the first Allow while this connection is on the page.
-        if (choice == ConnectionSwitch.Allow && !Tools.Any(each => each.SaysWhatAllowMeans))
+        // It stands over the tools (DQ-324). To a screen reader it is said at the first Allow while this connection is on the page.
+        if (choice == ConnectionSwitch.Allow && !_saidWhatAllowMeans)
         {
-            line.SaysWhatAllowMeans = true;
+            _saidWhatAllowMeans = true;
             _page.Announce(ConnectionSentences.AllowMeans);
-        }
-        else if (choice != ConnectionSwitch.Allow)
-        {
-            line.SaysWhatAllowMeans = false;
         }
 
         return _page.ChangeAsync(See(), (settings, version) => settings.SetToolAsync(version, connection, tool, choice, definition, CancellationToken.None), line.Answered);
@@ -877,13 +930,21 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>An agent to choose, with what the engine says of it.</summary>
     private sealed record OfferedAgent(ConnectionAgentRef Agent, AgentChoice Choice);
 
+    private static int PlaceOf(ConnectionAgentRoot root) => root switch
+    {
+        ConnectionAgentRoot.Assistant => 0,
+        ConnectionAgentRoot.Saffron => 1,
+        ConnectionAgentRoot.Home => 2,
+        _ => 3,
+    };
+
     private void OpenAgentMenu(List<OfferedAgent> agents)
     {
         List<PopoverItem> items = [];
         string? section = null;
 
-        // A project's come last, so that nobody takes one of theirs for the user's.
-        foreach ((ConnectionAgentRef agent, AgentChoice choice) in agents.OrderBy(offered => offered.Agent.Root == ConnectionAgentRoot.Project))
+        // In the order of the headings. A project's come last, so that nobody takes one of theirs for the user's.
+        foreach ((ConnectionAgentRef agent, AgentChoice choice) in agents.OrderBy(offered => PlaceOf(offered.Agent.Root)))
         {
             string origin = ConnectionSentences.OriginOf(agent.Root, _page.ProjectNameOf(agent.ProjectId));
             if (section != origin)
@@ -892,17 +953,22 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
                 items.Add(PopoverItem.Section(origin));
             }
 
-            // What a project's agent says of itself is the project's to write; what matters is said in its place (AC-26).
-            string said = agent.Root == ConnectionAgentRoot.Project ? ConnectionSentences.ProjectAgentWarning : choice.Description ?? string.Empty;
+            // What a project's agent says of itself is the project's to write; what matters is said once, under them, and with each to a screen reader (AC-26, DQ-338).
+            bool isProjects = agent.Root == ConnectionAgentRoot.Project;
             bool given = Row.Agents.Contains(agent);
             items.Add(PopoverItem.Option(
                 ConnectionSentences.NameOf(agent),
                 new RelayCommand(() => _ = SetAgentAsync(agent, !given)),
                 isCurrent: given,
-                detail: choice.Unavailable ?? said,
+                detail: choice.Unavailable ?? (isProjects ? string.Empty : choice.Description ?? string.Empty),
                 detailIsWarning: !choice.CanChoose,
-                trailing: origin,
-                isEnabled: choice.CanChoose || given));
+                isEnabled: choice.CanChoose || given,
+                said: isProjects ? ConnectionSentences.ProjectAgentWarning : string.Empty));
+        }
+
+        if (agents.Any(offered => offered.Agent.Root == ConnectionAgentRoot.Project))
+        {
+            items.Add(PopoverItem.Note(ConnectionSentences.ProjectAgentWarning));
         }
 
         AgentMenu.Show(ConnectionSentences.AgentsMenu, items.Count == 0 ? [PopoverItem.Empty(ConnectionSentences.AgentsUnread)] : items, width: Design.Metrics.Connections.AgentMenuWidth);
@@ -1015,13 +1081,18 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     private void ShowLists(ConnectionRow row)
     {
         Listed.Sync(Values, row.Values, (line, value) => line.Name == value.Name, value => new ConnectionValueLine(this, value), (line, value) => line.Show(value));
-        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.Allow, AllowFolderAsync, ConnectionWords.FolderRisk));
+        ShowOldValue();
+        Listed.Sync(FoldersToAllow, row.FoldersToAllow, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.AllowFolder, AllowFolderAsync, ConnectionWords.FolderRisk));
         Listed.Sync(AllowedFolders, row.AllowedFolders, (line, folder) => line.Folder == folder, folder => new ConnectionFolderRow(this, folder, ConnectionSentences.TakeBack, TakeBackFolderAsync));
         ShowPlainSettings(row);
         ShowTools(Math.Max(Tools.Count, ToolsAtOnce));
         Listed.Sync(Agents, row.Agents, (chip, agent) => chip.Agent == agent, agent => new ConnectionAgentChip(this, agent));
         Listed.Sync<ConnectionChip, ConnectionChip>(AgentChips, [.. Agents, _addAgent], ReferenceEquals, chip => chip);
-        OnPropertyChanged(nameof(HasNoValues));
+        foreach (string changed in (string[])[nameof(HasNoValues), nameof(OffersNewValue), nameof(EnterNewText), nameof(EnterNewName)])
+        {
+            OnPropertyChanged(changed);
+        }
+
         OnPropertyChanged(nameof(HasNoAgents));
         OnPropertyChanged(nameof(HasProjectAgent));
         if (ValueEntry is { FixedName: string name } entry && row.Values.All(value => value.Name != name))
@@ -1060,11 +1131,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <summary>It leaves the page: nothing typed as a value stays, and no list stays open. What was typed as a command does.</summary>
     internal void Leave()
     {
-        foreach (ConnectionToolLine line in Tools)
-        {
-            line.SaysWhatAllowMeans = false;
-        }
-
+        _saidWhatAllowMeans = false;
         ValueEntry?.Clear();
         ValueEntry = null;
         SignIn.Leave();

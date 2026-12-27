@@ -37,7 +37,7 @@ public static class KeyboardStop
     /// </summary>
     public static IReadOnlyList<KeyChord> ChordsOffered { get; } =
     [
-        Copy, CopyAsTerminal, SelectAll,
+        Copy, CopyAsTerminal, SelectAll, new(KeyModifiers.Primary, Home), new(KeyModifiers.Primary, End),
         .. new[] { Up, Down, Home, End, PageUp, PageDown }.Select(key => new KeyChord(KeyModifiers.Shift, key)),
     ];
 

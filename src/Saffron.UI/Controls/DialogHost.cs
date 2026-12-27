@@ -30,6 +30,10 @@ public sealed class DialogHost : ContentView
     private View? _address;
     private Label? _addressCount;
     private double _addressMost;
+
+    // It has warnings that must stay in the window with its buttons, whatever their length.
+    private bool _fitsWider;
+    private Thickness _addressPadding;
     private Func<bool>? _restoreFocus;
     private KeyboardPlace? _focusPlace;
 
@@ -255,6 +259,7 @@ public sealed class DialogHost : ContentView
             DialogWidth.Link => Metrics.LinkDialog.Width,
             _ => Metrics.Dialog.Width,
         };
+        _fitsWider = request is { Width: DialogWidth.Wide, Details: not null };
 
         if (request.File is { } file)
         {
@@ -360,7 +365,7 @@ public sealed class DialogHost : ContentView
 
         AddWarnings(request);
         Border area = Scrolled(
-            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost);
+            Literal(link.Address, TextStyles.Mono12Wrap, "Color.TextPrimary"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{link.Address.Length:N0} characters"), Metrics.LinkDialog.AddressMost, Metrics.LinkDialog.AddressPadding);
         VerticalStackLayout address = Named("Address", area);
         address.Add(_addressCount);
         _parts.Add(address);
@@ -379,11 +384,13 @@ public sealed class DialogHost : ContentView
     /// <summary>The one part of the dialog that scrolls (<see cref="FitAddress"/>).</summary>
     /// <param name="beside">What is said under it while it scrolls.</param>
     /// <param name="most">The highest it gets.</param>
-    private Border Scrolled(View content, string beside, double most)
+    /// <param name="padding">Round what scrolls.</param>
+    private Border Scrolled(View content, string beside, double most, Thickness padding)
     {
         _address = content;
         _addressMost = most;
-        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = Metrics.LinkDialog.AddressPadding, Children = { content } } };
+        _addressPadding = padding;
+        AddressArea = new ScrollView { Orientation = ScrollOrientation.Vertical, Content = new Grid { Padding = padding, Children = { content } } };
         Border area = new() { StrokeThickness = Metrics.LinkDialog.AddressBorder, StrokeShape = new RoundRectangle { CornerRadius = Metrics.LinkDialog.AddressRadius }, Content = AddressArea };
         area.SetDynamicResource(Border.StrokeProperty, "Color.BorderLight");
         area.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
@@ -404,35 +411,45 @@ public sealed class DialogHost : ContentView
         {
             lines.Add(detail.Kind switch
             {
-                DialogDetailKind.Text => Paragraph([new DialogRun(detail.Words)]),
-                DialogDetailKind.Warning => WarningRow([new DialogRun(detail.Words)]),
+                DialogDetailKind.Text => Sentence(detail.Words, "Color.TextSecondary"),
+                DialogDetailKind.Heading => Sentence(detail.Words, "Color.TitleInk"),
+                DialogDetailKind.Warning => WarningRow(Sentence(detail.Words, "Color.TitleInk")),
                 _ => LiteralRow(detail),
             });
         }
 
-        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost);
+        Border area = Scrolled(lines, details.MoreBelow, Metrics.SignInDialog.DetailsMost, Metrics.SignInDialog.DetailsPadding);
+        area.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
+        area.SetDynamicResource(BackgroundColorProperty, "Color.Surface");
         DesignId.SetId(area, DetailsId);
         VerticalStackLayout part = new() { Spacing = Metrics.LinkDialog.CaptionGap, Children = { area, _addressCount! } };
         _parts.Add(part);
     }
 
+    private static Label Sentence(string words, string colour)
+    {
+        Label sentence = new() { Text = words, TextType = TextType.Text, LineBreakMode = LineBreakMode.CharacterWrap, StyleClass = [ControlClasses.NoHyphens] };
+        sentence.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
+        sentence.SetDynamicResource(Label.TextColorProperty, colour);
+        return sentence;
+    }
+
     private static View LiteralRow(DialogDetail detail)
     {
-        Label words = Literal(detail.Words, TextStyles.Mono12Wrap, "Color.TitleInk");
+        Label words = Literal(detail.Words, TextStyles.WordWrap, "Color.TitleInk");
         words.TextType = TextType.Text;
         if (detail.Label is { } label)
         {
-            return Named(label, words);
+            Label what = new() { Text = label };
+            what.SetDynamicResource(StyleProperty, TextStyles.WordLabel);
+            what.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            Grid fact = new() { ColumnSpacing = Metrics.SignInDialog.FactGap, ColumnDefinitions = [new ColumnDefinition(Metrics.SignInDialog.FactLabelWidth), new ColumnDefinition(GridLength.Star)] };
+            fact.Add(what, 0);
+            fact.Add(words, 1);
+            return fact;
         }
 
-        Grid row = new() { ColumnSpacing = Metrics.Dialog.WarningGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto)] };
-        row.Add(words, 0);
-        if (detail.Tag is { } tag)
-        {
-            row.Add(Caption(tag), 1);
-        }
-
-        return row;
+        return new WrapRow { Spacing = Metrics.Dialog.WarningGap, Children = { words, new TagPill { Text = detail.Tag ?? string.Empty } } };
     }
 
     private static VerticalStackLayout Named(string caption, View what)
@@ -480,14 +497,27 @@ public sealed class DialogHost : ContentView
             return;
         }
 
-        double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
-        double needed = HeightOf(_address, inner - Metrics.LinkDialog.AddressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + Metrics.LinkDialog.AddressPadding.VerticalThickness;
         count.IsVisible = true;
         area.HeightRequest = 0;
-        double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
-        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, _addressMost);
+        double frame = Metrics.Dialog.Padding.HorizontalThickness + (2 * Metrics.Dialog.Border);
+        if (_fitsWider)
+        {
+            // What a dialog warns of is never scrolled to, and its buttons are always in the window: where the longest hosts leave no room for both, it is wider.
+            _box.WidthRequest = Metrics.Dialog.WideWidth;
+            if (RoomAt(Metrics.Dialog.WideWidth - frame) < Metrics.LinkDialog.AddressLeast)
+            {
+                _box.WidthRequest = Metrics.LinkDialog.Width;
+            }
+        }
+
+        double inner = _box.WidthRequest - frame;
+        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + _addressPadding.VerticalThickness;
+        double room = Math.Clamp(RoomAt(inner), Metrics.LinkDialog.AddressLeast, _addressMost);
         count.IsVisible = needed > room;
         area.HeightRequest = Math.Min(needed, room);
+
+        double RoomAt(double width) => Height - (2 * Metrics.Dialog.WindowMargin) - Metrics.Dialog.Padding.VerticalThickness - (2 * Metrics.Dialog.Border)
+            - _parts.Children.Sum(part => HeightOf(part, width)) - (_parts.Spacing * (_parts.Count - 1));
 
         static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
     }
@@ -607,12 +637,14 @@ public sealed class DialogHost : ContentView
             Source = LinesOf(file),
         };
         DesignId.SetId(_fileList, FileTextId);
-        _fileList.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+        // The colour is on what the list stands in, never on the list: GTK would paint it over the text's first and last 40 px wherever there is more.
+        Grid ground = new() { Children = { _fileList } };
+        ground.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         _fileList.RowMeasured += _ => FitFileText();
 
         _parts.Add(header);
         _parts.Add(rule);
-        _parts.Add(_fileList);
+        _parts.Add(ground);
         FitFileText();
     }
 
@@ -639,7 +671,7 @@ public sealed class DialogHost : ContentView
         _ = _text?.HandleKey(move);
         if (AddressArea is { } area)
         {
-            double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
+            double page = area.HeightRequest - Metrics.LinkDialog.AddressPageKeeps;
             double most = Math.Max(0, area.ContentSize.Height - area.Height);
             double to = move switch
             {
@@ -969,7 +1001,9 @@ public sealed class DialogHost : ContentView
         return new CheckRow(button, box, tick, check.Text);
     }
 
-    private static Grid WarningRow(IReadOnlyList<DialogRun> runs)
+    private static Grid WarningRow(IReadOnlyList<DialogRun> runs) => WarningRow(Paragraph(runs));
+
+    private static Grid WarningRow(Label words)
     {
         Microsoft.Maui.Controls.Shapes.Path icon = new() { VerticalOptions = LayoutOptions.Start, Margin = Metrics.Dialog.WarningIconMargin };
         Icon.SetData(icon, IconPaths.Warn);
@@ -983,7 +1017,7 @@ public sealed class DialogHost : ContentView
             ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)],
         };
         row.Add(icon, 0, 0);
-        row.Add(Paragraph(runs), 1, 0);
+        row.Add(words, 1, 0);
         return row;
     }
 

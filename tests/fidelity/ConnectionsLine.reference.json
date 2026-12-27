@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsLine (no frame)",
- "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, provisional).",
+ "title": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: the Add form with a pasted command line and its parts (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 804,
+   "w": 805,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 804,
+   "w": 805,
    "h": 19
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 1144,
+   "x": 1145,
    "y": 70.5,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 1274,
+   "x": 1275,
    "y": 70.575,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 145,
    "w": 279,
@@ -229,15 +229,15 @@
    "x": 314,
    "y": 165.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 824,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 841,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "section",
@@ -245,15 +245,71 @@
    "x": 624,
    "y": 127,
    "w": 816,
-   "h": 776
+   "h": 816
+  },
+  {
+   "tag": "div",
+   "label": "transport",
+   "x": 648,
+   "y": 209.05,
+   "w": 120,
+   "h": 31
+  },
+  {
+   "tag": "button",
+   "label": "stdio",
+   "x": 650,
+   "y": 211.05,
+   "w": 61,
+   "h": 27
+  },
+  {
+   "tag": "button",
+   "label": "http",
+   "x": 713,
+   "y": 211.05,
+   "w": 53,
+   "h": 27
   },
   {
    "tag": "div",
    "label": "line",
    "x": 648,
-   "y": 613.8,
+   "y": 436.4,
    "w": 640,
-   "h": 196
+   "h": 206
+  },
+  {
+   "tag": "h3",
+   "label": "Environment",
+   "x": 648,
+   "y": 794.975,
+   "w": 564,
+   "h": 15
+  },
+  {
+   "tag": "button",
+   "label": "Add a value",
+   "x": 1222,
+   "y": 794.25,
+   "w": 66,
+   "h": 17
+  },
+  {
+   "tag": "p",
+   "label": "what adding does",
+   "x": 648,
+   "y": 858.5,
+   "w": 640,
+   "h": 38
+  },
+  {
+   "tag": "button",
+   "label": "Add it",
+   "x": 1179,
+   "y": 910.5,
+   "w": 109,
+   "h": 33
   }
  ]
 }

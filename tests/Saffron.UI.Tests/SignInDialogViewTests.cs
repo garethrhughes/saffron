@@ -29,14 +29,14 @@ public sealed class SignInDialogViewTests
         _host = new DialogHost { Presenter = _dialogs };
     }
 
-    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true, string called = "docs", Size? window = null)
+    private Task<int> Show(ConnectionSignInQuestion question, bool isUsers = true, string called = "docs", Size? window = null, LaidOut.Letters? letters = null)
     {
         Size size = window ?? new Size(Metrics.MinimumWindow.Width, Metrics.MinimumWindow.Height);
         Task<int> answer = _dialogs.ShowAsync(SignInDialog.For(question, called, isUsers));
         for (int pass = 0; pass < 2; pass++)
         {
             ManualDispatch.Pump();
-            LaidOut.Attach(_host);
+            LaidOut.Attach(_host, letters: letters);
             _ = ((IView)_host).Measure(size.Width, size.Height);
             ((IView)_host).Arrange(new Rect(0, 0, size.Width, size.Height));
             ManualDispatch.Pump();
@@ -87,7 +87,7 @@ public sealed class SignInDialogViewTests
         question.Server.Host.Length.ShouldBe(253 + ":65535".Length);
         question.ServiceAddress.Length.ShouldBe(2_048);
         string called = ConnectionSentences.Called(new ConnectionRef("p1", Fixtures.LongestConnection), question.ProjectName);
-        _ = Show(question, isUsers: false, called);
+        _ = Show(question, isUsers: false, called, letters: LaidOut.Letters.Geist13);
 
         ScrollView area = _host.AddressArea.ShouldNotBeNull();
         foreach (string words in (string[])[question.Server.Host, question.Service.Host, question.Page!.Host, SignInSentences.ChosenByProject])
@@ -101,6 +101,29 @@ public sealed class SignInDialogViewTests
         TextOf(Labels().First(label => IsIn(label, area))).ShouldBe(SignInSentences.ForAllOf);
         Labels().Where(label => !IsIn(label, area)).Skip(1).ShouldNotContain(label => TextOf(label).Contains(new string('W', 30), StringComparison.Ordinal), "the title apart");
         Labels().ShouldContain(label => IsIn(label, area) && TextOf(label) == called);
+    }
+
+    /// <summary>
+    /// The dialog is as wide as the frame draws it, and wider only where the hosts leave its details no room so: they are never what has to be scrolled to (review of round A,
+    /// Major 1). It is as the frame again once the window has the room.
+    /// </summary>
+    [Fact]
+    public void The_dialog_is_wider_only_where_its_warnings_do_not_fit()
+    {
+        double Wide() => ((IVisualTreeElement)_host).GetVisualTreeDescendants().OfType<Border>().First().WidthRequest;
+
+        _ = Show(SignInRows.LongQuestion, isUsers: false, letters: LaidOut.Letters.Geist13);
+        Wide().ShouldBe(Metrics.Dialog.WideWidth);
+
+        _dialogs.Choose(0);
+        _ = Show(Fixtures.LongestSignInQuestion, isUsers: false, letters: LaidOut.Letters.Geist13);
+        Wide().ShouldBe(Metrics.LinkDialog.Width);
+
+        Size large = new(1440, 1200);
+        _ = ((IView)_host).Measure(large.Width, large.Height);
+        ((IView)_host).Arrange(new Rect(0, 0, large.Width, large.Height));
+        ManualDispatch.Pump();
+        Wide().ShouldBe(Metrics.Dialog.WideWidth);
     }
 
     /// <summary>In a large window the details stop growing: the dialog stays one that is taken in at a glance.</summary>
@@ -120,7 +143,7 @@ public sealed class SignInDialogViewTests
 
         Label page = Labels().Single(label => TextOf(label) == "login.example.net");
         TextOf(((Layout)page.Parent).Children.OfType<Label>().First()).ShouldBe("Page that opens");
-        string[] RowOf(string scope) => [.. ((Layout)Labels().Single(label => TextOf(label) == scope).Parent).Children.OfType<Label>().Select(TextOf)];
+        string[] RowOf(string scope) => [.. ((Layout)Labels().Single(label => TextOf(label) == scope).Parent).GetVisualTreeDescendants().OfType<Label>().Where(label => label.Parent is not Border { Parent: TagPill { IsVisible: false } }).Select(TextOf)];
         RowOf("everything\ufffd").ShouldBe(["everything\ufffd", "new"]);
         RowOf("docs.read").ShouldBe(["docs.read"]);
         bool IsWarning(string words) => ((Layout)Labels().Single(label => TextOf(label) == words).Parent).Children.OfType<Microsoft.Maui.Controls.Shapes.Path>().Any();

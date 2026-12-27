@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Under Command (ConnectionsAdd.dc.html, DQ-345, DQ-346): a line that can't be split, or one as its parts, with the settings of it that wait. The border is the
+     accent's while it waits. A setting's value is nowhere on the page. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:c="clr-namespace:Saffron.UI.Controls"
+             xmlns:d="clr-namespace:Saffron.UI.Design"
+             xmlns:s="clr-namespace:Saffron.UI.Settings"
+             x:Class="Saffron.UI.Settings.ConnectionLineView"
+             x:DataType="s:ConnectionCommandForm">
+    <ContentView.Resources>
+        <Style x:Key="Box" TargetType="Border">
+            <Setter Property="StrokeThickness" Value="{x:Static d:Metrics+Connections.FieldBorder}" />
+            <Setter Property="Stroke" Value="{DynamicResource Color.Accent}" />
+            <Setter Property="BackgroundColor" Value="{DynamicResource Color.SurfaceAlt}" />
+            <Setter Property="Padding" Value="{x:Static d:Metrics+Connections.PartPadding}" />
+            <Setter Property="StrokeShape">
+                <RoundRectangle CornerRadius="{x:Static d:Metrics+Connections.PartRadius}" />
+            </Setter>
+        </Style>
+    </ContentView.Resources>
+
+    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+        <VerticalStackLayout IsVisible="{Binding HasLineProblem}" Spacing="{x:Static d:Metrics+Connections.NoticeGap}">
+            <s:MarkedLine d:DesignId.Id="p:line problem" Text="{Binding LineProblemWords}" Literal="{Binding LineProblemSign}" />
+            <Label Text="{x:Static s:ConnectionSentences.NotSplitWhatNow}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
+        </VerticalStackLayout>
+
+        <Border d:DesignId.Id="div:line" Style="{StaticResource Box}" IsVisible="{Binding ShowsLine}">
+            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PartGap}">
+                <VerticalStackLayout IsVisible="{Binding HasLine}" Spacing="{x:Static d:Metrics+Connections.PartGap}">
+                    <Label Text="{x:Static s:ConnectionSentences.LineFound}" Style="{StaticResource Text.BodyMedium}" TextColor="{DynamicResource Color.TitleInk}" />
+                    <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.PointGap}" BindableLayout.ItemsSource="{Binding LineParts}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="s:QuestionLine">
+                                <s:QuestionWordView />
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+                <VerticalStackLayout x:Name="OfferRows" IsVisible="{Binding HasLineOffers}" Spacing="{x:Static d:Metrics+Connections.PartGap}" BindableLayout.ItemsSource="{Binding LineOffers}">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="s:ConnectionSettingOffer">
+                            <Border d:DesignId.Id="{Binding DesignId}" StrokeThickness="0" c:KeyboardStop.IsRead="True" AutomationProperties.IsInAccessibleTree="True" SemanticProperties.Description="{Binding Said}">
+                                <s:ConnectionOfferView />
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+                <c:WrapRow IsVisible="{Binding HasLine}" Spacing="{x:Static d:Metrics+Connections.ButtonsGap}">
+                    <Button x:Name="SplitButton" Text="{x:Static s:ConnectionSentences.SplitIt}" Command="{Binding SplitCommand}" IsEnabled="{Binding CanSplit}" Style="{StaticResource Control.SmallTextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{x:Static s:ConnectionSentences.SplitName}" SemanticProperties.Hint="{Binding SplitWaitsFor}" />
+                    <Button x:Name="PutBackButton" Text="{x:Static s:ConnectionSentences.PutItBack}" Command="{Binding PutBackCommand}" IsVisible="{Binding CanPutBack}" Style="{StaticResource Control.SmallTextButton}"
+                            c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" SemanticProperties.Description="{x:Static s:ConnectionSentences.PutBackName}" />
+                    <Label d:DesignId.Id="p:split waits" Text="{Binding SplitWaitsFor}" IsVisible="{Binding SplitWaits}" Style="{StaticResource Text.CaptionLoose}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                           TextColor="{DynamicResource Color.TextSecondary}" />
+                </c:WrapRow>
+            </VerticalStackLayout>
+        </Border>
+    </VerticalStackLayout>
+</ContentView>

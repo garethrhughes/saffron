@@ -232,7 +232,7 @@ public sealed class ConnectionRealServerTests : IAsyncDisposable
         {
             await view.WaitForStateAsync(ThreadState.Done);
             string said = view.Items.OfType<ConnectionLeftOutItem>().ShouldHaveSingleItem().Text;
-            said.ShouldBe("Connection notes left out. " + ConnectionCodes.Sentence(code));
+            said.ShouldBe($"notes was left out: {ConnectionCodes.Reason(code)}.");
             said.ShouldNotContain(Mark);
         }
 

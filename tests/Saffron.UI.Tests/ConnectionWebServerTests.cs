@@ -5,6 +5,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -23,6 +24,7 @@ public sealed class ConnectionWebServerTests : IDisposable
 
     private readonly TestDispatcher _ui = new();
     private readonly TestKeyboard _keyboard = new();
+    private readonly ManualTimeProvider _time = new();
     private readonly FakeConnectionSettings _settings = new(FakeConnectionSettings.State(Row()));
     private readonly FakeWorld _world = new(TimeProvider.System);
     private readonly DialogPresenter _dialogs;
@@ -33,7 +35,7 @@ public sealed class ConnectionWebServerTests : IDisposable
     public ConnectionWebServerTests()
     {
         _dialogs = new DialogPresenter(_keyboard);
-        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui));
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, _dialogs, _keyboard, _ui) { Time = _time });
         _page.Announced += _said.Add;
         _page.FocusAsked += (focus, item) => _focus.Add((focus, item));
     }
@@ -114,6 +116,30 @@ public sealed class ConnectionWebServerTests : IDisposable
         _settings.Calls.ShouldBe([$"address v0 docs {Elsewhere}"]);
         await _ui.Until(() => _page.Detail!.Row.Web!.Address == Elsewhere && !_page.Detail!.IsAddressChanged);
         _focus[^1].Focus.ShouldBe(ConnectionsFocus.StartButton);
+    }
+
+    /// <summary>Infosec M-1: as in the Add form.</summary>
+    [Fact]
+    public async Task An_address_that_warns_is_not_saved_by_a_press_from_before_the_warning()
+    {
+        await ShowAsync();
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        _ui.Post(() => Detail.AddressField.Text = "http://localhost:3000/mcp");
+
+        Task saving = PressAsync(Detail.SaveAddressCommand);
+        held.SetResult();
+        await saving;
+
+        _settings.Calls.ShouldBeEmpty();
+        _said.ShouldBe([ConnectionSentences.OnThisComputer]);
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.FormAddress);
+        await PressAsync(Detail.SaveAddressCommand);
+        _settings.Calls.ShouldBeEmpty();
+
+        _time.Advance(CardPointerGuard.Length);
+        await PressAsync(Detail.SaveAddressCommand);
+        _settings.Calls.ShouldBe(["address v0 docs http://localhost:3000/mcp"]);
     }
 
     [Theory]

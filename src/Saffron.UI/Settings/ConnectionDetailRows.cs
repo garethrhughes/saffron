@@ -21,7 +21,7 @@ public sealed partial class ConnectionValueLine : ObservableObject
     public ConnectionDetailViewModel Connection { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(State), nameof(Shown), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
+    [NotifyPropertyChangedFor(nameof(State), nameof(IsHeldBack), nameof(Shown), nameof(EnterText), nameof(EnterName), nameof(DropText), nameof(DropName), nameof(DropsInFile), nameof(OffersDrop))]
     public partial ConnectionValueRow Row { get; set; }
 
     /// <summary>The engine's name for it.</summary>
@@ -30,11 +30,19 @@ public sealed partial class ConnectionValueLine : ObservableObject
     /// <summary>The name to draw: a header's as its file has it.</summary>
     public string Shown => Row.Shown;
 
+    /// <summary>It waits for the user: it was entered for something else.</summary>
+    public bool IsHeldBack => Row.State == ConnectionValueState.ForAnotherCommand;
+
     public string State => ConnectionSentences.ValueStateOf(Row.State, Connection.IsWeb);
 
     public string EnterText => Row.State != ConnectionValueState.Missing ? ConnectionSentences.Replace : Connection.IsWeb ? ConnectionSentences.EnterKey : ConnectionSentences.Enter;
 
     private string What => Connection.IsWeb ? "key in" : "value of";
+
+    /// <summary>The same press from where an old value is to be replaced (DQ-353), named by what it replaces.</summary>
+    public string ReplaceText => ConnectionSentences.ReplaceOld(Name);
+
+    public string ReplaceOldName => $"{ReplaceText}: the old value was in a plain file";
 
     public string EnterName => $"{(Row.State == ConnectionValueState.Missing ? "Enter" : "Replace")} the {What} {Shown} for {Connection.Called}";
 
@@ -91,6 +99,9 @@ public sealed partial class ConnectionValueEntry(ConnectionDetailViewModel conne
 
     /// <summary>What a value can reach, whole and over the field (AC-13).</summary>
     public string Reach { get; } = connection.Row.Web is { } web ? ConnectionWords.KeyReach(web.Host) : ConnectionWords.ValueReach;
+
+    /// <summary>The same, a point for each fact (DQ-315).</summary>
+    public IReadOnlyList<string> ReachPoints { get; } = ConnectionSentences.Points(connection.Row.Web is { } site ? ConnectionWords.KeyReach(site.Host) : ConnectionWords.ValueReach);
 
     public bool Replaces { get; } = replaces;
 
@@ -213,8 +224,8 @@ public sealed class ConnectionFolderRow(ConnectionDetailViewModel connection, Co
 public sealed partial class ConnectionToolLine : ObservableObject
 {
     /// <summary>A description longer than this, or of more lines than <see cref="FoldedLines"/>, is folded until the user opens it.</summary>
-    public const int FoldedCharacters = 240;
-    public const int FoldedLines = 3;
+    public const int FoldedCharacters = 125;
+    public const int FoldedLines = 2;
 
     private readonly ConnectionDetailViewModel _connection;
 
@@ -238,10 +249,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOff), nameof(IsAsk), nameof(IsAllow), nameof(OffName), nameof(AskName), nameof(AllowName))]
     public partial ConnectionSwitch Choice { get; private set; }
-
-    /// <summary>What Allow means is said under this switch.</summary>
-    [ObservableProperty]
-    public partial bool SaysWhatAllowMeans { get; internal set; }
 
     public string Name => Row.Shown;
 
@@ -270,6 +277,8 @@ public sealed partial class ConnectionToolLine : ObservableObject
 
     /// <summary>How much there is, so that nothing the server says is out of sight unsaid.</summary>
     public string FoldText => IsOpen ? ConnectionSentences.ShowLess : ConnectionSentences.ShowAll(Row.Description.Length);
+
+    public string FoldId => $"button:fold {Name}";
 
     public string FoldName => $"{FoldText} of the description of {Name}";
 
@@ -317,7 +326,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
         else if (_pending == 0)
         {
             Choice = Row.Switch;
-            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
         }
     }
 
@@ -327,7 +335,6 @@ public sealed partial class ConnectionToolLine : ObservableObject
         if (_pending == 0)
         {
             Choice = row.Switch;
-            SaysWhatAllowMeans = SaysWhatAllowMeans && IsAllow;
         }
     }
 

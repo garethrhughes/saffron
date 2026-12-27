@@ -9,7 +9,7 @@ namespace Saffron.UI.Settings;
 /// A setting that was taken out of a field and waits for the user's answer (issue #86, AC-38, AC-39). None is chosen beforehand. Its value is here and nowhere
 /// on the page.
 /// </summary>
-public sealed class ConnectionSettingOffer
+public sealed partial class ConnectionSettingOffer : ObservableObject
 {
     /// <summary>What can be between an option and its own value, which may be a key.</summary>
     private static readonly char[] OptionEnds = ['=', ' ', '\t'];
@@ -31,10 +31,10 @@ public sealed class ConnectionSettingOffer
         InPlace = Option is null ? setting.WithoutValue : [.. setting.WithoutValue.Skip(1)];
         CanKeep = !setting.IsRefused && !isListed;
         CanLeave = !isInFront;
-        Text = setting.IsRefused ? ConnectionSentences.RefusedSetting(Name)
+        Text = setting.IsRefused ? ConnectionSentences.RefusedSetting(CanLeave)
             : isListed ? ConnectionSentences.ListedSetting(Name)
-            : isInFront ? ConnectionSentences.SettingInFront(Name)
-            : ConnectionSentences.SettingFound(Name);
+            : isInFront ? ConnectionSentences.SettingInFront
+            : ConnectionSentences.SettingFound;
         Note = string.Join(' ', new[]
         {
             CanKeep && setting.IsQuoted ? ConnectionSentences.QuotesLeftOut : string.Empty,
@@ -80,6 +80,17 @@ public sealed class ConnectionSettingOffer
     internal IReadOnlyList<string> Names { get; }
 
     public string Text { get; }
+
+    /// <summary>For a reader that is told this and nothing of the row: a sentence that doesn't name the setting has its name before it.</summary>
+    public string Said => Names.Any(name => Text.Contains(name, StringComparison.Ordinal)) ? Text : ConnectionSentences.SettingSaid(Name, Text);
+
+    /// <summary>The first in its box has no rule over it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRule))]
+    public partial bool IsFirst { get; internal set; }
+
+    /// <summary>A rule stands between it and what is over it: in the line's box that is always the line.</summary>
+    public bool HasRule => IsFromLine || !IsFirst;
 
     /// <summary>What goes or stays along with it; empty when there is nothing to say.</summary>
     public string Note { get; }
@@ -151,6 +162,9 @@ public sealed partial class ConnectionFormValue : ObservableObject
     /// <summary>What the masked field holds.</summary>
     [ObservableProperty]
     public partial string ValueText { get; set; } = string.Empty;
+
+    /// <summary>The page this is on.</summary>
+    public ConnectionsViewModel Page => _form.Page;
 
     public string DesignId => $"div:form value {NameFieldName}";
 

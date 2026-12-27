@@ -17,6 +17,9 @@ public interface IVirtualRowTemplate
 
     /// <summary>How high a row will be, more or less, when its content says so without a view; null for the list's estimate.</summary>
     double? GuessHeight(object row) => null;
+
+    /// <summary>The row takes no room and gets no view, until it changes.</summary>
+    bool DrawsNothing(object row) => false;
 }
 
 /// <summary>
@@ -886,6 +889,11 @@ public sealed class VirtualList : ScrollView
     private bool Realise(IVirtualListSource source, int index)
     {
         object row = source.RowAt(index);
+        if (RowTemplate!.DrawsNothing(row))
+        {
+            return TakeNoRoom(row, index);
+        }
+
         bool isNew = !_realised.TryGetValue(row, out View? view);
         if (isNew)
         {
@@ -907,6 +915,24 @@ public sealed class VirtualList : ScrollView
         _layout.SetHeight(index, height);
         RowMeasured?.Invoke(index);
         return height != before;
+    }
+
+    private bool TakeNoRoom(object row, int index)
+    {
+        if (_realised.ContainsKey(row))
+        {
+            _pinned = ReferenceEquals(_pinned, row) ? null : _pinned;
+            Release(row);
+        }
+
+        if (!_layout.IsDirty(index))
+        {
+            return false;
+        }
+
+        bool changed = _layout.HeightOf(index) != 0;
+        _layout.SetHeight(index, 0);
+        return changed;
     }
 
     /// <summary>A view is where the row it had was: each row that has just got one goes before the next row's. A row kept only for its focus stays where it is.</summary>

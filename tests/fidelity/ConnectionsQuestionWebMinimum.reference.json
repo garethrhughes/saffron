@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsQuestionWebMinimum (no frame)",
- "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a project's file that asks for a web server whose name has a character outside plain ASCII (DQ-372 to DQ-377, provisional).",
+ "title": "Feature 0042, slice 6c. Regression guard measured from the app, not a designer frame. Settings, Connections at the minimum window: a project's file that asks for a web server whose name has a character outside plain ASCII (DQ-372 to DQ-377, answered 2026-12-27: feature 0047, round A).",
  "viewport": {
   "w": 960,
   "h": 640
@@ -180,7 +180,7 @@
    "label": "Connections",
    "x": 328,
    "y": 62,
-   "w": 324,
+   "w": 325,
    "h": 27
   },
   {
@@ -188,13 +188,13 @@
    "label": "subtitle",
    "x": 328,
    "y": 93,
-   "w": 324,
+   "w": 325,
    "h": 38
   },
   {
    "tag": "button",
    "label": "Import a config",
-   "x": 664,
+   "x": 665,
    "y": 80,
    "w": 118,
    "h": 33
@@ -202,9 +202,9 @@
   {
    "tag": "button",
    "label": "Add connection",
-   "x": 794,
+   "x": 795,
    "y": 80.075,
-   "w": 142,
+   "w": 141,
    "h": 32
   },
   {
@@ -217,7 +217,7 @@
   },
   {
    "tag": "p",
-   "label": "MCP servers",
+   "label": "Yours",
    "x": 324,
    "y": 164,
    "w": 279,
@@ -229,13 +229,13 @@
    "x": 314,
    "y": 184.5,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
-   "label": "orchard",
+   "label": "Project · orchard",
    "x": 324,
-   "y": 235.35,
+   "y": 250.75,
    "w": 279,
    "h": 14
   },
@@ -243,39 +243,47 @@
    "tag": "button",
    "label": "Connections file of the project orchard",
    "x": 314,
-   "y": 255.85,
+   "y": 271.25,
    "w": 299,
-   "h": 34
+   "h": 50
   },
   {
    "tag": "p",
    "label": "footer",
-   "x": 324,
-   "y": 564,
-   "w": 279,
-   "h": 54
+   "x": 314,
+   "y": 581,
+   "w": 299,
+   "h": 47
   },
   {
    "tag": "h2",
    "label": "file",
    "x": 648,
    "y": 166,
-   "w": 288,
-   "h": 50
+   "w": 133,
+   "h": 24
+  },
+  {
+   "tag": "span",
+   "label": "whose file",
+   "x": 648,
+   "y": 200.65,
+   "w": 134,
+   "h": 18
   },
   {
    "tag": "span",
    "label": "file state",
-   "x": 648,
-   "y": 224,
-   "w": 288,
-   "h": 18
+   "x": 814,
+   "y": 183.8,
+   "w": 122,
+   "h": 17
   },
   {
    "tag": "p",
    "label": "file path",
    "x": 648,
-   "y": 250,
+   "y": 227,
    "w": 288,
    "h": 18
   },
@@ -283,55 +291,55 @@
    "tag": "section",
    "label": "question",
    "x": 648,
-   "y": 286,
+   "y": 265,
    "w": 288,
-   "h": 746
+   "h": 927
   },
   {
    "tag": "p",
    "label": "came from",
    "x": 648,
-   "y": 286,
+   "y": 265,
    "w": 288,
-   "h": 57
+   "h": 59
   },
   {
    "tag": "p",
    "label": "commit",
    "x": 648,
-   "y": 351,
+   "y": 338,
    "w": 288,
-   "h": 38
+   "h": 36
   },
   {
-   "tag": "p",
+   "tag": "div",
    "label": "site reach",
-   "x": 668,
-   "y": 696,
-   "w": 268,
-   "h": 208
+   "x": 648,
+   "y": 727,
+   "w": 288,
+   "h": 336
   },
   {
    "tag": "p",
    "label": "counts",
    "x": 648,
-   "y": 973,
-   "w": 288,
-   "h": 18
+   "y": 1156,
+   "w": 125,
+   "h": 36
   },
   {
    "tag": "button",
    "label": "Not now",
-   "x": 648,
-   "y": 999,
+   "x": 781,
+   "y": 1157.5,
    "w": 77,
    "h": 33
   },
   {
    "tag": "button",
    "label": "Accept",
-   "x": 733,
-   "y": 999,
+   "x": 866,
+   "y": 1157.5,
    "w": 70,
    "h": 33
   }

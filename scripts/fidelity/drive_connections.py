@@ -34,8 +34,8 @@ import xinput  # noqa: E402
 
 OUT, SCENARIO = sys.argv[1], sys.argv[2]
 SERVER, SIGNALS, SECRET, HOME = (os.environ[name] for name in ("SERVER", "SIGNALS", "SECRET", "DRIVE_HOME"))
-ALLOW_MEANS = "Allow: agents that have this connection use the tool without asking you."
-REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on. If the server repeats it in an answer, it is kept in the thread and sent to your model's provider, such as Anthropic. Other programs of yours, such as your other servers, can normally read it while the server runs or your keychain is unlocked."
+ALLOW_MEANS = "Allow means agents that have this connection use the tool without asking you: better not for one that writes files, runs commands or sends things."
+REACH = "Saffron keeps it in your keychain and gives it only to this server, which can pass it on."
 PROJECT, PROJECT_SIGNALS = os.environ["PROJECT"], os.environ["PROJECT_SIGNALS"]
 SHIFTED = '_:~"{}|<>?!@#$%^&*()+'
 QUESTION_LEFT, QUESTION_TOP = 624, 128  # where the pane of a question begins: right of the list, under the page's header
@@ -315,14 +315,14 @@ def value():
 
 def tool():
     press("good: Allow", "the tool's Allow")
-    check("what Allow means is said", wait_for(lambda: says(ALLOW_MEANS)), names())
+    check("what Allow means is said over the tools", wait_for(lambda: says(ALLOW_MEANS)), names())
     check("focus stays on the switch", wait_for(lambda: focused() == "good: Allow, selected", 4.0), focused())
     check("the file says allow", wait_for(lambda: "allow" in saved()), saved())
 
 
 def agent():
     press("Give notes to an agent", "Add under the agents")
-    check("the list says where agents come from", wait_for(lambda: says("Ships with Saffron")), names())
+    check("the list says where agents come from", wait_for(lambda: says("BUILT IN")), names())
     for _ in range(12):
         if "reviewer" in (focused() or ""):
             break
@@ -330,7 +330,7 @@ def agent():
         time.sleep(0.15)
     check("the arrows reach the reviewer", "reviewer" in (focused() or ""), focused())
     xinput.key("Return")
-    chip = "Take notes away from reviewer, Ships with Saffron"
+    chip = "Take notes away from reviewer, Built in"
     check("the reviewer has it", wait_for(lambda: chip in names()), names())
     if says("Agents that can use it") and any(n.startswith("reviewer, current") for n in names()):
         xinput.key("Escape")
@@ -378,7 +378,7 @@ COMMAND, NEW_ARGUMENTS = "Command of the connection", "Arguments of the connecti
 
 def card(name):
     """What the offer about the setting `name` is called, which has the keyboard before its buttons do."""
-    return f"{name} looks like a setting for the server. As an argument it is saved in your connections file as plain text. If it is a key, keep it in the keychain."
+    return f"{name}: Looks like a setting. Left as an argument, it is saved in your connections file as plain text. If it is a key, keep it in the keychain."
 
 
 def key_does_not_come_back(field, what):
@@ -396,7 +396,7 @@ def arguments_before_command():
     press("Add connection", "Add connection, for docker")
     settles_on("Name of the connection", "focus goes to the name")
     line("box")
-    tab_to(NEW_ARGUMENTS, 4)
+    tab_to(NEW_ARGUMENTS, 14)
     for each in ("run", "NOTES_OTHER=1", f"-eNOTES_TOKEN={SECRET}", "img"):
         line(each)
         if each != "img":
@@ -404,7 +404,7 @@ def arguments_before_command():
     press("Keep NOTES_OTHER in the keychain", "Keep, for what is recognised without a command")
     settles_on(NEW_ARGUMENTS, "focus goes back to the arguments")
     check("the option isn't one yet", SECRET in (text_of(NEW_ARGUMENTS) or ""), text_of(NEW_ARGUMENTS))
-    tab_to(COMMAND, 3, back=True)
+    tab_to(COMMAND, 14, back=True)
     line("docker")
     press("Add and start", "Add and start, with a key in docker's option")
     settles_on(card("NOTES_TOKEN"), "it is asked about, and focus goes there")
@@ -420,22 +420,22 @@ def another_command():
     """A line that is emptied by hand keeps what was taken out of it to be answered; one that is pasted over takes it along."""
     press("Add connection", "Add connection, to change a line")
     settles_on("Name of the connection", "focus goes to the name")
-    tab_to(COMMAND, 3)
+    tab_to(COMMAND, 14)
     line(f"NOTES_TOKEN={SECRET} npx -y foo")
-    tab_to(NEW_ARGUMENTS, 3)
+    tab_to(NEW_ARGUMENTS, 14)
     check("the setting is asked about", wait_for(lambda: "Keep NOTES_TOKEN in the keychain" in names()), names())
-    tab_to(COMMAND, 3, back=True)
+    tab_to(COMMAND, 14, back=True)
     xinput.key("End")
     for _ in "npx -y foo":
         xinput.key("BackSpace", pause=0.03)
     check("the command is empty", wait_for(lambda: text_of(COMMAND) == ""), text_of(COMMAND))
     line("uvx foo")
-    tab_to(NEW_ARGUMENTS, 3)
+    tab_to(NEW_ARGUMENTS, 14)
     check("emptied by hand, the setting is asked about still", wait_for(lambda: says("This is a whole command line.")) and "Keep NOTES_TOKEN in the keychain" in names(), names())
     line("other -v")
     xinput.key("a", ("Control",))
     xinput.key("x", ("Control",))
-    tab_to(COMMAND, 3, back=True)
+    tab_to(COMMAND, 14, back=True)
     xinput.key("a", ("Control",))
     xinput.key("v", ("Control",))
     check("pasted over, it goes with the line", wait_for(lambda: text_of(COMMAND) == "other -v" and "Keep NOTES_TOKEN in the keychain" not in names()), (text_of(COMMAND), names()))
@@ -451,20 +451,20 @@ def scenario_form():
     press("Add connection", "Add connection")
     settles_on("Name of the connection", "focus goes to the name")
     line("notes")
-    tab_to(COMMAND, 3)
+    tab_to(COMMAND, 14)
     line(f"NOTES_TOKEN={SECRET} /usr/bin/python3 -I {SERVER} '{SIGNALS}'")
     check("typing alone changes nothing", SECRET in (text_of(COMMAND) or ""), text_of(COMMAND))
-    check("Tab reaches the arguments", tab_to(NEW_ARGUMENTS, 3), focused())
+    check("Tab reaches the arguments", tab_to(NEW_ARGUMENTS, 14), focused())
     check("the line is offered as its parts", wait_for(lambda: says("This is a whole command line.")), names())
     check("the key is out of the field and of all a screen reader reads", SECRET not in (text_of(COMMAND) or "") and not says(SECRET), text_of(COMMAND))
     check("the keyboard is where it was", focused() == NEW_ARGUMENTS, focused())
-    tab_to(COMMAND, 3, back=True)
+    tab_to(COMMAND, 14, back=True)
     key_does_not_come_back(COMMAND, "a line in Command")
     check("the line is still what it was", text_of(COMMAND) == f"/usr/bin/python3 -I {SERVER} '{SIGNALS}'", text_of(COMMAND))
     xinput.capture(os.path.join(OUT, "line.png"))
     press("Add and start", "Add and start, too early")
     check("it says to choose first", wait_for(lambda: says("Choose first what to do with each setting.")), names())
-    in_front = "NOTES_TOKEN looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it."
+    in_front = "NOTES_TOKEN: Looks like a setting for the server. Keep it in the keychain, or take it out if the server doesn't need it."
     settles_on(in_front, "focus goes to the first setting, and to none of its answers")
     for key in ("Return", " "):
         xinput.key(key)
@@ -482,7 +482,7 @@ def scenario_form():
     settles_on(COMMAND, "focus is on the command after Split it")
     check("the parts are in their fields", (text_of(COMMAND), text_of(NEW_ARGUMENTS)) == ("/usr/bin/python3", f"-I\n{SERVER}\n{SIGNALS}"), (text_of(COMMAND), text_of(NEW_ARGUMENTS)))
 
-    tab_to(NEW_ARGUMENTS, 3)
+    tab_to(NEW_ARGUMENTS, 14)
     xinput.key("End", ("Control",))
     xinput.key("Return")
     line("odd")
@@ -506,7 +506,7 @@ def scenario_form():
     xinput.key("End", ("Control",))
     xinput.key("Return")
     line(f"npx other NOTES_WHOLE={SECRET}")
-    tab_to(COMMAND, 3, back=True)
+    tab_to(COMMAND, 14, back=True)
     check("one further on in an argument is asked about, and says where a whole line goes", wait_for(lambda: says("Paste a whole command line into Command")) and "Keep NOTES_WHOLE in the keychain" not in names(), names())
     check("the whole argument is out of the field", SECRET not in (text_of(NEW_ARGUMENTS) or "") and not says(SECRET), text_of(NEW_ARGUMENTS))
     xinput.capture(os.path.join(OUT, "further.png"))
@@ -529,9 +529,9 @@ def scenario_form():
     check("the file has it as plain text", "NOTES_PLAIN=plainly" in saved())
     press("Use the kept values for notes", "Use the kept values") if "Use the kept values for notes" in names() else None
     press("Move NOTES_PLAIN of notes to the keychain", "Move it to the keychain")
-    check("the page says what to do about the old value", wait_for(lambda: says("NOTES_PLAIN is in the keychain now. Its old value was in a plain file")), names())
+    check("the page says what to do about the old value", wait_for(lambda: says("NOTES_PLAIN is in the keychain now. Replace the old one.")), names())
     check("the file has the name and not the value any more", wait_for(lambda: "plainly" not in saved() and "NOTES_PLAIN" in saved()))
-    check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+    settles_on("Replace NOTES_PLAIN: the old value was in a plain file", "focus goes to what there is to do next")
     xinput.capture(os.path.join(OUT, "moved.png"))
     press("Remove notes", "Remove")
     wait_for(lambda: says("Remove notes?"))
@@ -570,10 +570,11 @@ def scenario_second():
 
 
 FILE = "Connections file of the project orchard"
+WHOSE = "from the project orchard"  # beside the heading
 FILE_ROW = "Connections file of the project orchard, "
 THEIRS = "notes, from the project orchard"
 SHOW_NOW = f"Show what it says now: {FILE}"
-PROJECT_REACH = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections."
+PROJECT_REACH = "What you accept runs as you. It can:"
 
 
 def write_project(*words):
@@ -667,7 +668,7 @@ def scenario_project():
     drawn_whole("the answers", ring=True)
     for _ in range(6):
         xinput.key("Prior")
-    check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(FILE)[0], 4.0), in_view(FILE))
+    check("Page Up shows its beginning again, from Not now", wait_for(lambda: in_view(WHOSE)[0], 4.0), in_view(WHOSE))
     check("focus is still on Not now", focused() == f"Not now: {FILE}", focused())
     xinput.key("Return")
     settles_on(FILE_ROW + "Needs your answer", "Not now goes back to the file's row")
@@ -739,7 +740,7 @@ def scenario_project():
     check("Escape keeps it", wait_for(lambda: not says("Stop using this file?")) and FILE_ROW + "In use, selected" in names(), names())
     xinput.key("Return")
     wait_for(lambda: says("Stop using this file?"))
-    press("Stop using this file", "Stop using in the dialog", limit=4)
+    press("Stop using it", "Stop using in the dialog", limit=4)
     check("the file waits for an answer again", wait_for(lambda: FILE_ROW + "Needs your answer, selected" in names()), names())
     check("and its connection is gone", not any(name.startswith(THEIRS) for name in names()), names())
     check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
@@ -774,17 +775,24 @@ def scenario_web():
     press("Add connection", "Add connection")
     settles_on("Name of the connection", "focus goes to the name")
     line("site")
-    tab_to("http, a server on the web", 3)
+    tab_to("http, a server on the web", 3, back=True)
     xinput.key("Return")
     check("http is chosen", wait_for(lambda: "http, a server on the web, selected" in names()), names())
     settles_on("http, a server on the web, selected", "focus stays on it")
-    check("Tab reaches the address", tab_to(ADDRESS, 3), focused())
+    check("Tab reaches the address", tab_to(ADDRESS, 4), focused())
     drawn_whole("the form of a web server", buttons=True)
     line("http://example.com/mcp")
-    check("http to another computer is refused as it is typed", wait_for(lambda: says("https://") and any("http://" in name and "this computer" in name for name in names())), names())
+    xinput.key("Tab")
+    check("http to another computer is refused once the field is left", wait_for(lambda: any("http://" in name and "this computer" in name for name in names())), names())
     xinput.capture(os.path.join(OUT, "refused.png"))
+    check("Shift+Tab goes back to the address", tab_to(ADDRESS, 3, back=True), focused())
     xinput.key("a", ("Control",))
     line(plain)
+    xinput.key("Return")
+    check("the page says that the address is on this computer", wait_for(lambda: says("This address is on this computer.")), names())
+    time.sleep(1)
+    check("Enter straight after the address adds nothing, as nobody can have read that", plain not in saved() and server.seen() == [], saved())
+    check("the keyboard is in the address", focused() == ADDRESS, focused())
     check("over http it says that no key is sent", wait_for(lambda: says("A connection over http is sent no key.")), names())
     check("and offers none", "Add a key for the server" not in names(), names())
     check("nothing was asked yet", server.seen() == [], server.seen())
@@ -803,9 +811,9 @@ def scenario_web():
     press("Add connection", "Add connection again")
     settles_on("Name of the connection", "focus goes to the name again")
     line("keyed")
-    tab_to("http, a server on the web", 3)
+    tab_to("http, a server on the web", 3, back=True)
     xinput.key("Return")
-    tab_to(ADDRESS, 3)
+    tab_to(ADDRESS, 4)
     line(plain.replace("http:", "https:"))
     check("a key can be added for https", wait_for(lambda: "Add a key for the server" in names()), names())
     press("Add a key for the server", "Add a key", limit=8)
@@ -839,6 +847,8 @@ def scenario_web():
     check("Shift and Tab reach the address from there", tab_to("Address of keyed", back=True), passed)
     xinput.key("End")
     line("/other")
+    # The address is on this computer: that is to be there for a moment before it is saved.
+    time.sleep(0.6)
     press("Save the address of keyed", "Save", limit=4)
     check("the key's field closes with the new address, and that is said", wait_for(lambda: "/other" in saved() and says("so the key you were entering wasn't saved") and field not in names()), names())
     check("focus is still on the page", wait_for(lambda: focused() is not None, 4.0), focused())
@@ -916,8 +926,8 @@ def scenario_import():
     xinput.capture(os.path.join(OUT, "shown.png"))
     xinput.key("Return")
     check("and hidden again", wait_for(lambda: not says(SECRET)), "")
-    press("Keep it in the keychain: STORE_KEY of store, off", "keep it in the keychain")
-    settles_on("Keep it in the keychain: STORE_KEY of store, on", "focus stays on it")
+    press("Keep it in the keychain: STORE_KEY of store", "keep it in the keychain")
+    settles_on("Undo: Keep it in the keychain: STORE_KEY of store", "focus stays on it")
     press("Add store, off", "the tick of the second")
     settles_on("Add store, on", "focus stays on it")
     press("Add tasks, off", "the tick of the last")

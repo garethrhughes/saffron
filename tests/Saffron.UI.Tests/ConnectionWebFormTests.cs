@@ -5,6 +5,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -18,6 +19,7 @@ public sealed class ConnectionWebFormTests : IDisposable
 
     private readonly TestDispatcher _ui = new();
     private readonly TestKeyboard _keyboard = new();
+    private readonly ManualTimeProvider _time = new();
     private readonly FakeConnectionSettings _settings = new();
     private readonly FakeWorld _world = new(TimeProvider.System);
     private readonly List<string> _said = [];
@@ -26,7 +28,7 @@ public sealed class ConnectionWebFormTests : IDisposable
 
     public ConnectionWebFormTests()
     {
-        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui));
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui) { Time = _time });
         _page.Announced += _said.Add;
         _page.FocusAsked += (focus, item) => _focus.Add((focus, item));
     }
@@ -232,6 +234,7 @@ public sealed class ConnectionWebFormTests : IDisposable
         await OpenAsync(address: "http://localhost:3000/mcp", key: Key);
         await _ui.Until(() => Web.AddressField.IsHttp);
         _ui.Run(() => (Web.ShowsKeys, Web.AddressField.IsThisComputer)).ShouldBe((false, true));
+        _time.Advance(CardPointerGuard.Length);
 
         await PressAsync(Add.SaveCommand);
 
@@ -301,6 +304,75 @@ public sealed class ConnectionWebFormTests : IDisposable
         await PressAsync(Add.SaveCommand);
         _settings.Calls.Count.ShouldBe(1);
         _ui.Run(() => _page.Problem).ShouldBe(ConnectionSentences.KeyMissing);
+    }
+
+    /// <summary>Infosec M-1 (review 0003, answer 2): what warns of the address is to have been there before the press that adds it.</summary>
+    [Theory]
+    [InlineData("http://localhost:3000/mcp", false)]
+    [InlineData("http://localhost:3000/mcp", true)]
+    [InlineData("https://xn--orchrd-3ve.example.com/mcp", false)]
+    [InlineData("https://xn--orchrd-3ve.example.com/mcp", true)]
+    public async Task An_address_that_warns_is_not_added_by_a_press_from_before_the_warning(string address, bool byEnter)
+    {
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        await OpenAsync(address: address);
+        IAsyncRelayCommand press = byEnter ? (IAsyncRelayCommand)Web.AddressField.SubmitCommand : Add.SaveCommand;
+
+        Task saving = PressAsync(press);
+        held.SetResult();
+        await saving;
+
+        string warning = address.Contains("xn--", StringComparison.Ordinal) ? _ui.Run(() => Web.AddressField.ReadsAs) : ConnectionSentences.OnThisComputer;
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => (Web.AddressField.Warns, _page.IsAdding)).ShouldBe((true, true));
+        _said.ShouldBe([warning]);
+        _focus[^1].Focus.ShouldBe(ConnectionsFocus.FormAddress);
+
+        // The second half of a double click, and a key that is held.
+        await PressAsync(press);
+        _time.Advance(CardPointerGuard.Length);
+        _keyboard.IsRepeat = true;
+        await PressAsync(press);
+        _settings.Calls.ShouldBeEmpty();
+        _said.ShouldBe([warning]);
+
+        _keyboard.IsRepeat = false;
+        await PressAsync(press);
+        _settings.Calls.ShouldBe([$"add web v0 docs {address}"]);
+    }
+
+    /// <summary>While a new text is read, what is known is still of the last one: its warning isn't the new one's.</summary>
+    [Fact]
+    public async Task A_warning_of_the_last_address_is_not_one_of_the_next()
+    {
+        await OpenAsync(address: "http://localhost:3000/mcp");
+        await _ui.Until(() => Web.AddressField.Warns);
+        _time.Advance(CardPointerGuard.Length);
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        _ui.Post(() => Web.AddressField.Text = "https://xn--orchrd-3ve.example.com/mcp");
+
+        Task saving = PressAsync(Add.SaveCommand);
+        held.SetResult();
+        await saving;
+
+        _settings.Calls.ShouldBeEmpty();
+        _said.ShouldBe([_ui.Run(() => Web.AddressField.ReadsAs)]);
+    }
+
+    [Fact]
+    public async Task An_address_that_warns_of_nothing_takes_one_press_however_early()
+    {
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        await OpenAsync();
+
+        Task saving = PressAsync(Add.SaveCommand);
+        held.SetResult();
+        await saving;
+
+        _settings.Calls.ShouldBe([$"add web v0 docs {Address}"]);
     }
 
     [Fact]

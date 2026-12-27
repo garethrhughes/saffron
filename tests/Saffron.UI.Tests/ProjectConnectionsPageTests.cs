@@ -56,6 +56,72 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
     private static ProposedConnection ProposedWeb(string id = "docs", ConnectionWebRow? web = null) => new(id, string.Empty, []) { Web = web ?? Web() };
 
+    // --- where a thread's row sends the user (feature 0047, item 7; review 0003, answer 4)
+
+    /// <summary>The page opens at what the thread stored, before it is first read as after: nothing is accepted, started or restarted by that, and no button that does gets the keyboard.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_threads_row_opens_the_page_at_its_connection(bool isRead)
+    {
+        ConnectionsState state = With(Accepted(Row(new("p1", "other")), Row(Theirs)), Row(Mine));
+        if (isRead)
+        {
+            await ShowAsync(state);
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+        }
+        else
+        {
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+            await ShowAsync(state);
+        }
+
+        _ui.Run(() => (_page.Detail!.Ref, _page.ShowsFile, _page.IsOnLeft)).ShouldBe((Theirs, false, false));
+        NothingWasDone();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_threads_row_opens_the_projects_file_when_that_is_what_waits(bool isRead)
+    {
+        ConnectionsState state = With(Waiting(), Row(Mine));
+        if (isRead)
+        {
+            await ShowAsync(state);
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+        }
+        else
+        {
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+            await ShowAsync(state);
+        }
+
+        // On a page that stood there it comes by itself: a press on its way was for what was there before.
+        _ui.Run(() => (_page.ShowsFile, File.ProjectId, File.IsWithheld)).ShouldBe((true, "p1", isRead));
+        NothingWasDone();
+    }
+
+    /// <summary>It is gone since: the page is as it was, and says nothing of another in its place.</summary>
+    [Fact]
+    public async Task A_threads_row_whose_connection_is_gone_opens_the_page_as_it_is()
+    {
+        await ShowAsync(With(Accepted(), Row(Mine)));
+
+        _ui.Post(() => _page.Seek(ConnectionRef.User("removed"), null));
+        _ui.Run(() => _page.Detail!.Ref).ShouldBe(Mine);
+        _ui.Post(() => _page.Seek(null, "p9"));
+
+        _ui.Run(() => (_page.Detail!.Ref, _page.ShowsFile)).ShouldBe((Mine, false));
+        NothingWasDone();
+    }
+
+    private void NothingWasDone()
+    {
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _dialogs.Current).ShouldBeNull();
+    }
+
     // --- a web server in it (feature 0042, AC-18, AC-19)
 
     [Fact]
@@ -63,9 +129,9 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     {
         await ShowAsync(With(Waiting(Asked("d1", ProposedWeb() with { Values = ["Authorization"] }))));
 
-        Words().ShouldBe([("Address", "https://docs.example.com/mcp", ""), ("Site", "docs.example.com", ""), ("Header", "Authorization", "")]);
-        Texts(QuestionLineKind.Warning).ShouldBeEmpty("nothing is said of a program: there is none");
-        Texts(QuestionLineKind.Note).ShouldBe([ConnectionSentences.KeysAsked]);
+        Words().ShouldBe([("Address", "https://docs.example.com/mcp", ""), ("Site", "docs.example.com", "")]);
+        Texts(QuestionLineKind.Warning).ShouldBe(["It asks for a key in Authorization. The one you enter is sent to this site."]);
+        Texts(QuestionLineKind.Note).ShouldBeEmpty();
         _ui.Run(() => (File.HasPrograms, File.HasWeb, File.Origin, File.AcceptText)).ShouldBe((false, true,
             "This file came with the project website, or an agent wrote it there. It asks Saffron to connect to the web server below.", ConnectionSentences.AcceptContactsNothing));
     }
@@ -146,7 +212,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
     private ConnectionDetailViewModel Detail => _ui.Run(() => _page.Detail!);
 
-    private string[] Texts(QuestionLineKind kind) => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == kind).Select(line => line.Text).ToArray());
+    private string[] Texts(QuestionLineKind kind) => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == kind).Select(line => line.Text + line.Literal + line.After).ToArray());
 
     private (string, string, string)[] Words() => _ui.Run(() => _page.File!.Lines.Where(line => line.Kind == QuestionLineKind.Word).Select(line => (line.Label, line.Text, line.Tag)).ToArray());
 
@@ -158,7 +224,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         ConnectionsState state = With(Waiting(id: "p2", name: "Website"), Row(Mine));
         await ShowAsync(FakeConnectionSettings.WithProject(state, Waiting(id: "p1", name: "archive")));
 
-        _ui.Run(() => _page.Groups.Select(group => (group.Heading, group.HeadingName)).ToArray()).ShouldBe([("MCP SERVERS", "MCP servers"), ("archive", "From the project archive"), ("Website", "From the project Website")]);
+        _ui.Run(() => _page.Groups.Select(group => (group.Heading, group.HeadingName)).ToArray()).ShouldBe([("YOURS", "Yours"), ("PROJECT · ARCHIVE", "Project · archive"), ("PROJECT · WEBSITE", "Project · Website")]);
         _ui.Run(() => (_page.Detail!.Name, _page.ShowsFile)).ShouldBe(("mine", false), "the user's own is open first");
     }
 
@@ -166,7 +232,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     [InlineData(ProjectFileState.Waiting, false, "Needs your answer", StatusMarkKind.NeedsYou, "")]
     [InlineData(ProjectFileState.Waiting, true, "Needs your answer", StatusMarkKind.NeedsYou, "It changed since you accepted it.")]
     [InlineData(ProjectFileState.Accepted, true, "In use", StatusMarkKind.Waiting, "")]
-    [InlineData(ProjectFileState.HasProblem, false, "Can't be used", StatusMarkKind.Broken, "")]
+    [InlineData(ProjectFileState.HasProblem, false, "Can't be used", StatusMarkKind.Stopped, "")]
     [InlineData(ProjectFileState.Gone, true, "Gone", StatusMarkKind.Waiting, "")]
     public async Task A_projects_file_has_a_row_that_says_how_it_stands(ProjectFileState state, bool before, string words, StatusMarkKind mark, string reason)
     {
@@ -203,7 +269,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         (detail.CommandName, detail.AddAgentName, detail.UseKeptName).ShouldBe(("Command of notes, from the project website", "Give notes, from the project website to an agent", "Use the kept values for notes, from the project website"));
         detail.Values.Select(value => value.EnterName).ShouldBe(["Replace the value of TOKEN for notes, from the project website", "Enter the value of URL for notes, from the project website"]);
         detail.Values[0].DropName.ShouldBe("Delete the value of TOKEN for notes, from the project website");
-        detail.Agents.Single().RemoveName.ShouldBe("Take notes, from the project website away from assistant, Saffron's own");
+        detail.Agents.Single().RemoveName.ShouldBe("Take notes, from the project website away from assistant, Built in");
         _settings.PublishRow(theirs with { State = ConnectionRunState.Failed, Problem = "It stopped." });
         await _ui.Until(() => _said.Count > 0);
         _said.ShouldBe(["notes, from the project website: Can't be used. It stopped."]);
@@ -247,7 +313,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         },
         {
             new ConnectionCode { CannotTell = false, Fetches = true, Packages = ["good@1.2.3"], IsFixed = true },
-            ["It fetches this from the network when it starts, and runs it.", "This names version 1.2.3 of good. What that package fetches when it runs can still change."]
+            ["It fetches this from the network when it starts, and runs it: good, version 1.2.3. What that package fetches when it runs can still change."]
         },
         {
             new ConnectionCode { CannotTell = false, Fetches = true },
@@ -272,18 +338,18 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         await ShowAsync(With(Waiting(Asked(proposed: [Proposed() with { Code = code }]))));
 
         Texts(QuestionLineKind.Warning).ShouldBe(warnings);
-        Words().Where(word => word.Item1 == "Package").Select(word => word.Item2).ShouldBe(code.Packages);
+        Words().Where(word => word.Item1 == "Package").Select(word => word.Item2).ShouldBe(code.IsFixed ? [] : code.Packages);
     }
 
     [Theory]
-    [InlineData("good@1.2.3", "This names version 1.2.3 of good.")]
-    [InlineData("@org/good@1.2.3", "This names version 1.2.3 of @org/good.")]
-    [InlineData("good==1.2.3", "This names version 1.2.3 of good.")]
-    [InlineData("org/good@sha256:abc", "This names version sha256:abc of org/good.")]
-    [InlineData("@org/good", "This names one fixed version: @org/good.")]
-    [InlineData("good@", "This names one fixed version: good@.")]
+    [InlineData("good@1.2.3", "good, version 1.2.3")]
+    [InlineData("@org/good@1.2.3", "@org/good, version 1.2.3")]
+    [InlineData("good==1.2.3", "good, version 1.2.3")]
+    [InlineData("org/good@sha256:abc", "org/good, version sha256:abc")]
+    [InlineData("@org/good", "@org/good, one fixed version")]
+    [InlineData("good@", "good@, one fixed version")]
     public void A_fixed_version_is_named_and_nothing_more_is_promised(string package, string names) =>
-        ConnectionSentences.FixedVersion(package).ShouldBe(names + " What that package fetches when it runs can still change.");
+        string.Concat(ConnectionSentences.PartsOfFixed(package).Package, ConnectionSentences.PartsOfFixed(package).Version, ConnectionSentences.FixedVersionText).ShouldBe(names + ". What that package fetches when it runs can still change.");
 
     [Fact]
     public async Task A_name_only_says_where_it_was_found_or_that_it_was_not()
@@ -353,7 +419,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
         ConnectionFileViewModel file = File;
         (file.IsChanged, file.RemovedText, file.ShowsStop).ShouldBe((true, "No longer in the file: files, mail.", true));
         _ui.Run(() => file.Lines.Where(line => line.Kind == QuestionLineKind.Name).Select(line => (line.Text, line.Tag)).ToArray()).ShouldBe([("same", "As you accepted it"), ("notes", "Changed"), ("web", "New")]);
-        Texts(QuestionLineKind.Heading).ShouldBe(["Now", "Before, as you accepted it"]);
+        Texts(QuestionLineKind.Heading).ShouldBe(["Before, as you accepted it"]);
         Words()[1..^1].ShouldBe(
         [
             ("Command", "/usr/bin/notes-mcp", ""), ("1", "--stdio", ""), ("2", "--all", "new"), ("3", "--last", ""), ("Name", "TOKEN", ""), ("Name", "URL", "new"),
@@ -961,8 +1027,8 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
         Task stopped = PressAsync(File.StopUsingCommand);
         DialogRequest asked = _ui.Run(() => _dialogs.Current!);
-        (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Check).ShouldBe(("Stop using this file?", 0, 0, new DialogCheck("Delete its kept values too", "Otherwise they stay in your keychain, are given to nothing, and are listed on this page.", IsChecked: false)));
-        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("website: every connection of its file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.");
+        (asked.Title, asked.FocusedButton, asked.CancelButton, asked.Check).ShouldBe(("Stop using this file?", 0, 0, new DialogCheck("Delete its kept values too", "Otherwise they stay in your keychain, are given to nothing, and are listed under Left over.", IsChecked: false)));
+        string.Concat(asked.Body.Select(run => run.Text)).ShouldBe("Every connection of website's file ends, with any call that runs in it. Saffron forgets that you accepted the file, and the tools, agents and folders you set for it.");
         asked.Warnings.Single()[0].Text.ShouldBe("A call is running in it now and is cut off.");
         _settings.Calls.ShouldBeEmpty();
         if (delete)
@@ -1122,30 +1188,32 @@ public sealed class ProjectConnectionsPageTests : IDisposable
     ];
 
     [Fact]
-    public async Task The_users_connection_can_go_to_any_projects_agent_with_what_that_means_beside_it()
+    public async Task The_users_connection_can_go_to_any_projects_agent_with_what_that_means_once_under_them()
     {
         OfferAgents();
         await ShowAsync(With(Waiting(), Row(Mine)) with { Projects = [new ConnectionProject("p1", "website"), new ConnectionProject("p2", "Archive")] });
 
         await PressAsync(Detail.ToggleAgentMenuCommand);
 
-        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Detail, item.Trailing)).ToArray()).ShouldBe(
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Select(item => (item.Label, item.Detail, item.Said)).ToArray()).ShouldBe(
         [
-            ("Saffron's own", string.Empty, string.Empty),
-            ("assistant", "Saffron's own assistant", "Saffron's own"),
-            ("Yours, for every project", string.Empty, string.Empty),
-            ("researcher", "Reads", "Yours, for every project"),
-            ("From the project Archive", string.Empty, string.Empty),
-            ("builder", "The project can rewrite this agent at any time. Every call it makes asks you.", "From the project Archive"),
-            ("From the project website", string.Empty, string.Empty),
-            ("builder", "The project can rewrite this agent at any time. Every call it makes asks you.", "From the project website"),
+            ("Built in", string.Empty, string.Empty),
+            ("assistant", "Saffron's own assistant", string.Empty),
+            ("Every project", string.Empty, string.Empty),
+            ("researcher", "Reads", string.Empty),
+            ("Project · Archive", string.Empty, string.Empty),
+            ("builder", string.Empty, "The project can rewrite this agent at any time. Every call it makes asks you."),
+            ("Project · website", string.Empty, string.Empty),
+            ("builder", string.Empty, "The project can rewrite this agent at any time. Every call it makes asks you."),
+            ("The project can rewrite this agent at any time. Every call it makes asks you.", string.Empty, string.Empty),
         ]);
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown[5].AccessibleName).ShouldBe("builder. The project can rewrite this agent at any time. Every call it makes asks you.");
 
-        _ui.Post(() => _page.Detail!.AgentMenu.Shown[^1].Command!.Execute(null));
+        _ui.Post(() => _page.Detail!.AgentMenu.Shown[^2].Command!.Execute(null));
         await _ui.Until(() => _page.Detail!.Agents.Count == 1);
 
         ConnectionAgentChip chip = _ui.Run(() => _page.Detail!.Agents.Single());
-        (chip.Agent.ProjectId, chip.Origin, chip.RemoveName, Detail.HasProjectAgent).ShouldBe(("p1", "From the project website", "Take mine away from builder, From the project website", true));
+        (chip.Agent.ProjectId, chip.Origin, chip.RemoveName, Detail.HasProjectAgent).ShouldBe(("p1", "Project · website", "Take mine away from builder, Project · website", true));
     }
 
     [Fact]
@@ -1156,7 +1224,7 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
         await PressAsync(Detail.ToggleAgentMenuCommand);
 
-        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Where(item => item.Trailing.Length > 0).Select(item => item.Trailing).ToArray()).ShouldBe(["Saffron's own", "Yours, for every project", "From the project website"]);
+        _ui.Run(() => _page.Detail!.AgentMenu.Shown.Where(item => item.IsSection).Select(item => item.Label).ToArray()).ShouldBe(["Built in", "Every project", "Project · website"]);
     }
 
     /// <summary>A change by hand drops what a project's agent was given: the engine doesn't list it any more.</summary>

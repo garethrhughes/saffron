@@ -1,3 +1,5 @@
+using Saffron.Contracts.Connections;
+
 namespace Saffron.Contracts.Threads;
 
 /// <summary>
@@ -167,8 +169,18 @@ public sealed record ChangesNotRecordedItem(long Seq, DateTimeOffset At) : Threa
 /// A connection, or some of its tools, a turn went without (feature 0039, AC-6): a divider in the transcript, before what the agent says.
 /// Keyed by the seq of its <c>connection_left_out</c> event.
 /// </summary>
-/// <param name="Text">The whole sentence, Saffron's own but for the user's name for the connection; nothing a server wrote.</param>
-public sealed record ConnectionLeftOutItem(long Seq, string Text, DateTimeOffset At) : ThreadItem(Seq);
+/// <param name="Text">The whole sentence, Saffron's own but for the connection's name and its project's, cut; nothing a server wrote.</param>
+public sealed record ConnectionLeftOutItem(long Seq, string Text, DateTimeOffset At) : ThreadItem(Seq)
+{
+    /// <summary>Which connection, by what is stored and never by the text; null when it is a whole file.</summary>
+    public ConnectionRef? Connection { get; init; }
+
+    /// <summary>For a whole file, the project whose it is, by its stored id; null for the user's own.</summary>
+    public string? FileOf { get; init; }
+
+    /// <summary>The connection is used, without some of its tools.</summary>
+    public bool IsSomeTools { get; init; }
+}
 
 /// <summary>
 /// A commit Saffron made in the thread (feature 0020, AC-7): the commit row in the transcript. The message's first line is the
@@ -270,8 +282,11 @@ public enum ToolCallDecision { None, AllowedOnce, AlwaysAllowed, DeniedByYou, Al
 public enum ToolKind { File, Command, Other, Connection }
 
 /// <summary>One tool call, keyed by the seq of its <c>tool_call</c> event. Its result is not an item: it sets <paramref name="Status"/>.</summary>
-/// <param name="Tool">The tool's name as the runtime gives it; drawn in Geist Mono.</param>
-/// <param name="Target">A relative path, a pattern or a first line; drawn in Geist Mono. At most 200 characters.</param>
+/// <param name="Tool">The tool's name as the runtime gives it, to be shown and never decided by: on one line as <paramref name="Target"/> is, at most 64 characters; drawn in Geist Mono.</param>
+/// <param name="Target">
+/// A relative path, a pattern or a command, at most its first 200 characters; drawn in Geist Mono. On one line, each hidden character, line end and tab as a code
+/// (<c>\u{202E}</c>), which makes it longer.
+/// </param>
 /// <param name="Tail">Only for Failed and Denied: up to two lines that say why.</param>
 /// <param name="Decision">Who decided the call, when the user was asked or a thread rule the user made allowed it (DQ-41).</param>
 /// <param name="Network">Feature 0024, AC-6: the run had the network, which the user allowed for it.</param>
@@ -286,6 +301,9 @@ public sealed record ToolCallItem(
     /// <summary>Feature 0038, AC-10: for a check of one of Saffron's own files that ended with an answer, which; else none.</summary>
     public FileCheckResult FileCheck { get; init; }
 
+    /// <summary>For a <see cref="ToolKind.Connection"/> call that was sent and then broken off, where; none for any other.</summary>
+    public ConnectionCallEnd CallEnd { get; init; }
+
     /// <summary>
     /// Feature 0045, AC-15a: a command that ran and has ended, so "Run again in my shell" is offered on it. Never for one that was denied, or that the git guard, the folder check
     /// or the sandbox refused. The engine holds it again (<see cref="Shells.IUserShells.RunAgainAsync"/>).
@@ -297,6 +315,18 @@ public sealed record ToolCallItem(
     /// other. Its changes arrive as the row's do, with <see cref="ItemReplaced"/>.
     /// </summary>
     public CommandRun? Run { get; init; }
+}
+
+/// <summary>Where a call of a connection's tool was broken off (feature 0039, AC-18; feature 0047, item 7).</summary>
+public enum ConnectionCallEnd
+{
+    None,
+
+    /// <summary>Sent, and never answered: it may have taken effect.</summary>
+    CutOff,
+
+    /// <summary>Answered, but the agent's turn was over.</summary>
+    NotDelivered,
 }
 
 /// <summary>What Saffron answered about one of its own files (feature 0038, AC-10): the row says it in place of "done".</summary>
@@ -393,7 +423,7 @@ public sealed record ApprovalCard(
 /// The connection's tool a card asks about (feature 0039, AC-7). The names are the user's and the server's own, hidden characters drawn as
 /// codes: text from outside, never a sentence of Saffron's.
 /// </summary>
-/// <param name="Connection">As <see cref="Connections.ConnectionWords.Named"/> gives it: a project's says whose it is.</param>
+/// <param name="Connection">Its id; for a project's <see cref="Project"/> says whose it is.</param>
 /// <param name="OffersThread">
 /// "Allow this tool in this thread" is offered (<see cref="ApprovalAnswer.AllowForThread"/>): never in a project's workflow nor to a project's
 /// agent, where every call asks.
@@ -404,6 +434,33 @@ public sealed record ApprovalCard(
 /// </param>
 public sealed record ConnectionAsk(string Connection, string Tool, bool OffersThread, bool OffersAccept)
 {
+    /// <summary>
+    /// Who asks: the name of the agent whose turn it is, as drawn; one from a project can be called as one of the user's. Null for Saffron's own assistant, when none was
+    /// chosen: an agent's file can be named assistant too.
+    /// </summary>
+    public string? Agent { get; init; }
+
+    /// <summary>The name of the project the connection is from, whole and as drawn; null for the user's own.</summary>
+    public string? Project { get; init; }
+
+    /// <summary>An earlier call of the tool was cut off, and may have taken effect (AC-18).</summary>
+    public bool AfterCutOff { get; init; }
+
+    /// <summary>How the tool differs from when the user last saw it (AC-10).</summary>
+    public ConnectionAskChange Change { get; init; }
+
+    /// <summary>Whether something of the project's asks, whose calls all ask (feature 0040, AC-25).</summary>
+    public ConnectionAskOrigin Origin { get; init; }
+
+    /// <summary>Where in <see cref="ApprovalCard.Input"/> what is there is Saffron's word for a gap, not the agent's text.</summary>
+    public IReadOnlyList<TextMark> InputMarks { get; init; } = [];
+
+    /// <summary>The same in <see cref="Description"/>.</summary>
+    public IReadOnlyList<TextMark> DescriptionMarks { get; init; } = [];
+
+    /// <summary>The same in <see cref="Takes"/>.</summary>
+    public IReadOnlyList<TextMark> TakesMarks { get; init; } = [];
+
     /// <summary>
     /// With <see cref="OffersAccept"/>, how the server describes the tool now, which is what is accepted: the server's words, hidden characters
     /// drawn as codes; empty when it gives none. Null when nothing is accepted. Never stored: a card does not outlive Saffron.
@@ -418,6 +475,50 @@ public sealed record ConnectionAsk(string Connection, string Tool, bool OffersTh
 
     /// <summary>The server's description was longer than Saffron keeps, for the agent too.</summary>
     public bool DescriptionIsCut { get; init; }
+}
+
+/// <summary>How a tool on Allow differs from when it was first used so.</summary>
+public enum ConnectionAskChange
+{
+    None,
+
+    /// <summary>Its description.</summary>
+    Description,
+
+    /// <summary>What it takes.</summary>
+    Takes,
+
+    /// <summary>Both.</summary>
+    Both,
+
+    /// <summary>The user has not seen it as it is described now.</summary>
+    NotSeen,
+
+    /// <summary>In another way.</summary>
+    Other,
+}
+
+/// <summary>What of a project's asks to use a connection's tool.</summary>
+public enum ConnectionAskOrigin
+{
+    None,
+    ProjectAgent,
+    ProjectWorkflow,
+}
+
+/// <summary>
+/// A stretch of an outside text as it is drawn that Saffron put there: "[3 blank lines]". Known by its place alone, which Core gives: a server can write the same words.
+/// </summary>
+/// <param name="Start">The first character of it, in the text as drawn.</param>
+/// <param name="Length">How many characters.</param>
+public readonly record struct TextMark(int Start, int Length);
+
+/// <summary>An outside text as it is drawn, with the places of Saffron's own marks in it.</summary>
+/// <param name="Text">What is drawn, and what is copied.</param>
+/// <param name="Marks">In order, none over another.</param>
+public sealed record MarkedText(string Text, IReadOnlyList<TextMark> Marks)
+{
+    public static MarkedText Empty { get; } = new(string.Empty, []);
 }
 
 /// <summary>

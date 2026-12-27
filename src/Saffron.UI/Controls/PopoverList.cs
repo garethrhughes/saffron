@@ -6,7 +6,7 @@ namespace Saffron.UI.Controls;
 /// <summary>
 /// The rows a <see cref="Popover"/> shows and its filter (DQ-48): a list of more than <see cref="FilterThreshold"/>
 /// choices gets a filter field at its top, and an owner can ask for one always (the base list). Filtering keeps the
-/// choices whose words contain the text, ignoring case, the pinned ones, and the section labels that still head one.
+/// choices whose words contain the text, ignoring case, the pinned ones, the section labels that still head one, and a note about one of them.
 /// </summary>
 public sealed partial class PopoverList : ObservableObject
 {
@@ -83,6 +83,10 @@ public sealed partial class PopoverList : ObservableObject
             if (item.IsSection)
             {
                 section = item;
+            }
+            else if (item.IsAbout(kept))
+            {
+                kept.Add(item);
             }
             else if (item.IsOption && (item.IsPinned || item.Label.Contains(filter, StringComparison.OrdinalIgnoreCase)))
             {

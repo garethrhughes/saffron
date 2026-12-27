@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsQuestionChanged",
- "note": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections: the question about a file that changed since it was accepted, with before and now (DQ-331 to DQ-338, provisional).",
+ "note": "Feature 0040, slice 6b, stream C. Regression guard measured from the app, not a designer frame. Settings, Connections: the question about a file that changed since it was accepted, with before and now (DQ-331 to DQ-338, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,13 +82,13 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
   },
   {
-   "id": "p:orchard"
+   "id": "p:Project · orchard"
   },
   {
    "id": "button:Connections file of the project orchard"
@@ -98,6 +98,9 @@
   },
   {
    "id": "h2:file"
+  },
+  {
+   "id": "span:whose file"
   },
   {
    "id": "span:file state"
@@ -115,7 +118,7 @@
    "id": "p:commit"
   },
   {
-   "id": "p:reach"
+   "id": "div:reach"
   },
   {
    "id": "p:counts"

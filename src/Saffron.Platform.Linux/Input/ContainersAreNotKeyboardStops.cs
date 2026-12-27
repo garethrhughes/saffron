@@ -80,8 +80,15 @@ public static class ContainersAreNotKeyboardStops
                 // GTK draws a bar over what it scrolls only while the pointer is near, and nothing else says that a table goes on. This one is under
                 // the table, in room of its own, whenever the table is wider than its place.
                 handler.PlatformView?.SetOverlayScrolling(false);
-                handler.PlatformView?.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
                 handler.PlatformView?.AddCssClass(Corrections.Gtk4Stylesheet.LastingBarClass);
+                if (view is ScrollView { Orientation: ScrollOrientation.Vertical })
+                {
+                    // Beside a box of text at most so high (feature 0047): the text is as wide as the box, so nothing of it is ever to the side.
+                    handler.PlatformView?.SetPolicy(Gtk.PolicyType.Never, Gtk.PolicyType.Automatic);
+                    return;
+                }
+
+                handler.PlatformView?.SetPolicy(Gtk.PolicyType.Automatic, Gtk.PolicyType.Never);
                 LeaveTheWheel(handler.PlatformView?.GetHscrollbar());
             }
         });

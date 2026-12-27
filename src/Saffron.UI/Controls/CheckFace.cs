@@ -16,10 +16,15 @@ public sealed class CheckFace : ContentView
 
     public static readonly BindableProperty DetailProperty = BindableProperty.Create(nameof(Detail), typeof(string), typeof(CheckFace), string.Empty, propertyChanged: (face, _, now) => ((CheckFace)face).ShowDetail((string?)now ?? string.Empty));
 
+    /// <summary>The box alone, at the left of what it is for, with the edge the connections' frames draw (ConnectionsTrust, DQ-377).</summary>
+    public static readonly BindableProperty IsAloneProperty = BindableProperty.Create(nameof(IsAlone), typeof(bool), typeof(CheckFace), false, propertyChanged: (face, _, _) => ((CheckFace)face).Show());
+
     private readonly Microsoft.Maui.Controls.Shapes.Path _tick = new() { HorizontalOptions = LayoutOptions.Center, VerticalOptions = LayoutOptions.Center };
     private readonly Border _box;
     private readonly Label _words = LabelOf(TextStyles.BodyWrap, "Color.TitleInk");
     private readonly Label _detail = LabelOf(TextStyles.CaptionWrap, "Color.TitleInk");
+    private readonly Grid _face;
+    private readonly VerticalStackLayout _text = new() { Spacing = Metrics.ImportDialog.CheckLineGap };
 
     public CheckFace()
     {
@@ -40,11 +45,12 @@ public sealed class CheckFace : ContentView
         _box.SetDynamicResource(Border.StrokeProperty, "Color.BorderColor");
         AutomationProperties.SetIsInAccessibleTree(_box, false);
         _detail.IsVisible = false;
-        VerticalStackLayout text = new() { Spacing = Metrics.ImportDialog.CheckLineGap, Children = { _words, _detail } };
-        Grid face = new() { ColumnSpacing = Metrics.ImportDialog.CheckGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
-        face.Add(_box, 0, 0);
-        face.Add(text, 1, 0);
-        Content = face;
+        _text.Add(_words);
+        _text.Add(_detail);
+        _face = new Grid { ColumnSpacing = Metrics.ImportDialog.CheckGap, ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)] };
+        _face.Add(_box, 0, 0);
+        _face.Add(_text, 1, 0);
+        Content = _face;
         Show();
     }
 
@@ -52,6 +58,12 @@ public sealed class CheckFace : ContentView
     {
         get => (bool)GetValue(IsOnProperty);
         set => SetValue(IsOnProperty, value);
+    }
+
+    public bool IsAlone
+    {
+        get => (bool)GetValue(IsAloneProperty);
+        set => SetValue(IsAloneProperty, value);
     }
 
     public string Text
@@ -81,7 +93,10 @@ public sealed class CheckFace : ContentView
     private void Show()
     {
         _tick.IsVisible = IsOn;
-        _box.StrokeThickness = IsOn ? 0 : Metrics.ImportDialog.CheckEdge;
+        _text.IsVisible = !IsAlone;
+        _face.ColumnSpacing = IsAlone ? 0 : Metrics.ImportDialog.CheckGap;
+        _box.StrokeThickness = IsOn ? 0 : IsAlone ? Metrics.Connections.LineTickEdge : Metrics.ImportDialog.CheckEdge;
+        _box.SetDynamicResource(Border.StrokeProperty, IsAlone ? "Color.TextSecondary" : "Color.BorderColor");
         _box.SetDynamicResource(BackgroundColorProperty, IsOn ? "Color.Primary" : "Color.PanelBg");
     }
 

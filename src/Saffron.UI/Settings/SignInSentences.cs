@@ -21,6 +21,10 @@ public static class SignInSentences
 
     // DQ-379: its part of the connection's page.
     public const string Title = "Sign-in";
+    public const string SignedIn = "Signed in";
+
+    /// <summary>As the frame draws a section's heading, in capitals; its accessible name is <see cref="Title"/>.</summary>
+    public static string Heading { get; } = Title.ToUpperInvariant();
     public const string NeededText = "This server wants you to sign in.";
     public const string NotAskedForText = "This server hasn't asked for a sign-in.";
     public const string AgainText = "Saffron can't use that access any more.";
@@ -71,7 +75,7 @@ public static class SignInSentences
     public const string ChosenByProject = "Whoever wrote this project chose this server. It can use this access at any time, not only when an agent asks.";
     public const string Lasts = "The access lasts until you withdraw it.";
     public const string ForAllOf = "The access is for more than this connection's address. The address is below.";
-    public const string ForAllOfLabel = "The access is for all of";
+    public const string ForAllOfLabel = "For all of";
     public const string NoScopes = "The service doesn't say what the access allows.";
     public const string IsNew = "new";
     public const string MoreBelow = "There is more than fits here. Scroll down to read all of it.";
@@ -83,10 +87,10 @@ public static class SignInSentences
     public const string ClientIdMissing = "Enter a client id first.";
     public const string UseClientId = "Use this client id";
     public const string Back = "Back";
-    public const string ReturnAddressText = "Register an app with that service first. Give it exactly this return address:";
+    public const string ReturnAddressText = "Give it exactly this return address:";
+    public const string EnterIt = "Enter the client id it gives you.";
     public const string ReturnAddressPort = "Saffron adds a port to it, another one each time, so the service has to allow any port.";
-    public const string NoSecret = "Saffron can't take a client secret. Choose a kind of app that has none, often called native or desktop.";
-    public const string ClientIdKept = "It is saved in Saffron's settings, not in the connections file, and is used only for this address and this service.";
+    public const string ClientIdKept = "Saved in Saffron's settings, not in the connections file, and used only for this address and this service.";
     public const string ClientIdEmpty = "Leave it empty to use none.";
     public const string Copy = "Copy";
     public const string CopyName = "Copy the return address";
@@ -99,12 +103,8 @@ public static class SignInSentences
     public const string NotKeptButSignedIn = "The keychain didn't take the new access. You are signed in with the one from before.";
     public const string NotSavedButSignedIn = "Saffron couldn't write its own database, so the new access may not have been kept. What this page says is what counts now.";
 
-    // DQ-383: what is left of sign-ins of connections that are gone.
-    public const string LeftTitle = "Sign-ins nothing uses";
-    public const string LeftText = "Their connection is gone, or Saffron couldn't delete them. They are used for nothing.";
-
     // DQ-388. It can be an access in the keychain, or only a client id in Saffron's own settings: the engine doesn't say which.
-    public const string LeftKept = "Saffron still has something of it.";
+    public const string LeftKept = "Something of it is still kept.";
 
     /// <summary>The codes of a sign-in's end that need more than their sentence (Saffron.Core's <c>SignInCodes</c>, which this assembly can't see; a test holds them alike).</summary>
     internal const string WantsClientIdCode = "sign_in_wants_client_id";
@@ -209,16 +209,14 @@ public static class SignInSentences
     /// <summary>
     /// The most of a project's name in the warning, its ellipsis included: a folder's name can come from a repository's author, and must leave the rest in view.
     /// </summary>
-    internal const int LongestName = 30;
+    internal const int LongestName = ConnectionWords.LongestProjectName;
 
     /// <param name="project">As drawn; null when nobody knows its name. The warning does without one that no count can bound.</param>
     public static string FromProject(string? project) =>
-        project is null || !project.All(IsOfOrdinaryWidth) ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {Cut(project)}. {ChosenByProject}";
+        project is null || !project.All(IsOfOrdinaryWidth) ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {ConnectionWords.CutProject(project)}. {ChosenByProject}";
 
     /// <summary>The warning has the whole name, so the details needn't.</summary>
     internal static bool IsNamedWhole(string? project) => project is null || (project.Length <= LongestName && project.All(IsOfOrdinaryWidth));
-
-    private static string Cut(string name) => name.Length <= LongestName ? name : $"{name.AsSpan(0, LongestName - 1)}\u2026";
 
     /// <summary>Latin, Greek, Cyrillic, and the scripts whose characters are one square each. Elsewhere one can be as wide as many, and marks can stand on each other.</summary>
     private static bool IsOfOrdinaryWidth(char character) =>
@@ -236,6 +234,10 @@ public static class SignInSentences
     public static string ScopesTitle(int count) => string.Create(CultureInfo.CurrentCulture, $"It asks for {count:N0} {(count == 1 ? "thing" : "things")}, in the service's own words:");
 
     public static string ClientIdTitle(ConnectionSite service) => $"Your client id at {(service ?? throw new ArgumentNullException(nameof(service))).Host}";
+
+    /// <summary>The first of the steps. The return address and the client id are the others.</summary>
+    public static string Register(ConnectionSite service) =>
+        $"Register an app with {(service ?? throw new ArgumentNullException(nameof(service))).Host}. Choose a kind that has no client secret, often called native or desktop: Saffron can't take one.";
 
     public static string WantsClientId(ConnectionSite service) => $"{(service ?? throw new ArgumentNullException(nameof(service))).Host} doesn't take Saffron by itself. It wants a client id that you got there.";
 }

@@ -1,6 +1,6 @@
 {
  "frame": "ConnectionsPlain",
- "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: a connection with settings that stand in the file as plain text (DQ-345 to DQ-353, provisional).",
+ "note": "Feature 0040, slice 6b, issue #86. Regression guard measured from the app, not a designer frame. Settings, Connections: a connection with settings that stand in the file as plain text (DQ-345 to DQ-353, answered 2026-12-27: feature 0047, round A).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -82,7 +82,7 @@
    "id": "div:list"
   },
   {
-   "id": "p:MCP servers"
+   "id": "p:Yours"
   },
   {
    "id": "button:connection squirrel-notes"
@@ -118,7 +118,10 @@
    "id": "div:plain settings"
   },
   {
-   "id": "span:Environment"
+   "id": "h3:Environment"
+  },
+  {
+   "id": "button:Add a value"
   },
   {
    "id": "div:value NOTES_TOKEN"

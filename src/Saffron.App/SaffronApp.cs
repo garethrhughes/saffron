@@ -95,6 +95,7 @@ public sealed class SaffronApp : Application
                 _services.GetRequiredService<IThreadStages>(),
                 _services.GetRequiredService<IThreadFiles>())
             {
+                OpenConnections = shell.OpenConnections,
                 Commits = _services.GetRequiredService<Saffron.Contracts.Commits.ICommitService>(),
                 CommitDrafts = _services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
                 ReviewRules = _services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),

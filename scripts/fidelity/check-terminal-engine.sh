@@ -59,7 +59,7 @@ done
 STEPS
 echo 'told/' > "$PROJECT/.gitignore"
 git -C "$PROJECT" init -q -b main && git -C "$PROJECT" add . \
-  && git -C "$PROJECT" -c user.name=fixture -c user.email=fixture@invalid commit -qm init || fail "cannot make the project"
+  && git -C "$PROJECT" -c maintenance.auto=false -c gc.auto=0 -c user.name=fixture -c user.email=fixture@invalid commit -qm init || fail "cannot make the project"
 project_state() { git -C "$PROJECT" status --porcelain=v1 --ignored; git -C "$PROJECT" log --all --format=%H; git -C "$PROJECT" stash list; }
 BEFORE="$(project_state)"
 

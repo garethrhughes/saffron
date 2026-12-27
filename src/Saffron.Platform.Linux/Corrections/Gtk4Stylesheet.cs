@@ -277,6 +277,9 @@ public static class Gtk4Stylesheet
         string lasting = $"window.{WindowClass} scrolledwindow.{LastingBarClass} > scrollbar.horizontal";
         css.Append(invariant, $"{lasting}, {lasting} > range, {lasting} > range > trough {{ margin: 0; padding: 0; min-height: 0; }}\n");
         css.Append(invariant, $"{lasting} {{ padding-top: {bar.LastingRoom - bar.Width}px; }}\n");
+        string beside = $"window.{WindowClass} scrolledwindow.{LastingBarClass} > scrollbar.vertical";
+        css.Append(invariant, $"{beside}, {beside} > range, {beside} > range > trough {{ margin: 0; padding: 0; min-width: 0; }}\n");
+        css.Append(invariant, $"{beside} {{ padding-left: {bar.LastingRoom - bar.Width}px; }}\n");
     }
 
     /// <summary>

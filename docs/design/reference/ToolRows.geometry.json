@@ -1,0 +1,91 @@
+{
+ "frame": "ToolRows.dc.html",
+ "title": "Tool calls: one box for each run",
+ "viewport": {
+  "w": 1440,
+  "h": 1220
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "header",
+   "label": "Tool calls: one box for each runHow consecutive ",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 61
+  },
+  {
+   "tag": "h1",
+   "label": "Tool calls: one box for each run",
+   "x": 48,
+   "y": 40,
+   "w": 1344,
+   "h": 35
+  },
+  {
+   "tag": "section",
+   "label": "Owner, 2026-12-27What it should look likeThe sam",
+   "x": 48,
+   "y": 129,
+   "w": 1344,
+   "h": 629
+  },
+  {
+   "tag": "h2",
+   "label": "What it should look like",
+   "x": 170,
+   "y": 129,
+   "w": 156,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "open in terminal",
+   "x": 1078.5,
+   "y": 282,
+   "w": 110.5,
+   "h": 20
+  },
+  {
+   "tag": "section",
+   "label": "For the buildHow a row draws its partOne row at ",
+   "x": 48,
+   "y": 786.5,
+   "w": 656,
+   "h": 391
+  },
+  {
+   "tag": "h2",
+   "label": "How a row draws its part",
+   "x": 144,
+   "y": 786.5,
+   "w": 165,
+   "h": 20.5
+  },
+  {
+   "tag": "section",
+   "label": "For the buildInside a rowBashnpm testrunningPASS",
+   "x": 736,
+   "y": 786.5,
+   "w": 656,
+   "h": 398.5
+  },
+  {
+   "tag": "h2",
+   "label": "Inside a row",
+   "x": 832,
+   "y": 786.5,
+   "w": 80,
+   "h": 20.5
+  },
+  {
+   "tag": "button",
+   "label": "open in terminal",
+   "x": 1192,
+   "y": 940.5,
+   "w": 110.5,
+   "h": 20
+  }
+ ]
+}

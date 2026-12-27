@@ -12,12 +12,14 @@
 #   tables/       a reply's wide and long tables: the wheel over the bar, the order cells are read in (feature 0041)
 #   links-minimum/ that dialog at its fullest in the smallest window
 #   links-streaming/ a link's dialog left open while the reply streams on and the link's row goes far (feature 0041)
+#   links-long/   an address longer than its area, each line of it looked for in the pixels (feature 0047); links-long-minimum/ in the smallest window
+#   file-view/    a file longer than its view, in the same way; file-view-minimum/ in the smallest window
 #   links/        a reply's links: the pointer, the keyboard, the dialog, and that nothing is opened without it (feature 0041)
 #   perf/         frame time while the 5,000-item fixture streams at 100 tokens a second  (perf.json)
 #   perf-reply/   the same while a reply of 20 tables and 200 links streams at 400 tokens a second (feature 0041, AC-17)
 #   captures/     every screen and scripted state in every theme at 2x            (<fixture>.<theme>.png)
 # Needs: kwin_x11, at-spi2-core, python3 with gi (Atspi) and Pillow, xwininfo, ffmpeg.
-# Environment: PARTS narrows what runs (space-separated: drive minimise tables links perf captures).
+# Environment: PARTS narrows what runs (space-separated: drive minimise tables links reading perf captures).
 set -u
 
 fail() { echo "check-slice1: $*" >&2; exit 1; }
@@ -30,14 +32,14 @@ OUT="$(readlink -f "$1")"
 CONFIGURATION="${2:-Debug}"
 [ -z "$(ls -A "$OUT")" ] || fail "$OUT is not empty"
 export SAFFRON_APP="$REPO/src/Saffron.App.Linux/bin/$CONFIGURATION/net11.0/Saffron"
-PARTS="${PARTS:-drive minimise tables links perf captures}"
+PARTS="${PARTS:-drive minimise tables links reading perf captures}"
 PERF_SECONDS="${PERF_SECONDS:-10}"
 FRAME_BUDGET_MS="16.7"
 STATUS=0
 
 has() { case " $PARTS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 
-if has drive || has minimise || has tables || has links; then
+if has drive || has minimise || has tables || has links || has reading; then
   for tool in kwin_x11 xwininfo python3; do
     command -v "$tool" > /dev/null || fail "$tool is not installed"
   done
@@ -65,6 +67,18 @@ if has links; then
   if drive links-minimum links-minimum reply-links 960 640; then echo "links-minimum: $(tail -n 1 "$OUT/links-minimum.log")"; else echo "links-minimum: FAILED"; grep '^FAIL' "$OUT/links-minimum.log"; STATUS=1; fi
   if drive links-streaming links-streaming reply-slow; then echo "links-streaming: $(tail -n 1 "$OUT/links-streaming.log")"; else echo "links-streaming: FAILED"; grep '^FAIL' "$OUT/links-streaming.log"; STATUS=1; fi
   if drive links links reply-links; then echo "links: $(tail -n 1 "$OUT/links.log")"; else echo "links: FAILED"; grep '^FAIL' "$OUT/links.log"; STATUS=1; fi
+fi
+
+if has reading; then
+  for READ in "links-long reply-links" "file-view file-view"; do
+    read -r SCENARIO FIXTURE <<< "$READ"
+    for SIZE in "1440 900" "960 640"; do
+      FOLDER="$SCENARIO"
+      if [ "$SIZE" = "960 640" ]; then FOLDER="$SCENARIO-minimum"; fi
+      # shellcheck disable=SC2086  # SIZE is two words
+      if drive "$SCENARIO" "$FOLDER" "$FIXTURE" $SIZE; then echo "$FOLDER: $(tail -n 1 "$OUT/$FOLDER.log")"; else echo "$FOLDER: FAILED"; grep '^FAIL' "$OUT/$FOLDER.log"; STATUS=1; fi
+    done
+  done
 fi
 
 perf() { # fixture, folder

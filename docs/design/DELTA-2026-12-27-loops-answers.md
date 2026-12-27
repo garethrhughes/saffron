@@ -34,7 +34,7 @@ existing frame changed, so nothing has to be queued.
   a loop. Buttons as in DQ-235; outside a loop, Try again.
   **As built:** what the step header adds, in `text-secondary` after the outcome, and the sentences in Stages.
 - **DQ-281. As built**, the placeholder and the line over the composer.
-- **DQ-283. As built.** "loads" in `ok`, "doesn't load" in `danger`, and the reason as a tail line under it, where there is one.
+- **DQ-283. As built.** "loads" in `ok`, "doesn't load" in `warn`, and the reason as a tail line under it, where there is one.
 - **DQ-284. Answered.** Such a workflow isn't ready, so it is drawn as DQ-208's row and can't be chosen. The same triangle and line stand under
   its name in Workflows and in Agents and skills, where it can still be opened and edited. The sentences:
   - "It has no agent step, so there is nothing to start with."

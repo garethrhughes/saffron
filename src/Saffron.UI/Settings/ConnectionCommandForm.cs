@@ -47,10 +47,11 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         _page = page;
         _row = row;
         SubmitCommand = submit;
+        Offers.CollectionChanged += (_, _) => ShowOffers();
     }
 
     /// <summary>The page this is on.</summary>
-    internal ConnectionsViewModel Page => _page;
+    public ConnectionsViewModel Page => _page;
 
     [ObservableProperty]
     public partial string Command { get; set; } = string.Empty;
@@ -63,12 +64,61 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     /// <summary>The settings that wait for an answer.</summary>
     public ObservableCollection<ConnectionSettingOffer> Offers { get; } = [];
 
+    /// <summary>Those of the line in Command, or of one that stood there: under that field, in the box with its parts (DQ-345).</summary>
+    public ObservableCollection<ConnectionSettingOffer> LineOffers { get; } = [];
+
+    /// <summary>Those among the arguments, under theirs (DQ-347).</summary>
+    public ObservableCollection<ConnectionSettingOffer> ArgumentOffers { get; } = [];
+
+    public bool HasArgumentOffers => ArgumentOffers.Count > 0;
+
+    public bool HasLineOffers => LineOffers.Count > 0;
+
+    public bool HasValueRows => Values.Count > 0;
+
+    /// <summary>There is a line to split, or something of one still waits.</summary>
+    public bool ShowsLine => HasLine || LineOffers.Count > 0;
+
+    /// <summary>There is something to say of what Command holds.</summary>
+    public bool HasLineOrProblem => ShowsLine || HasLineProblem;
+
+    /// <summary>Why the line can't be split yet; empty when it can.</summary>
+    public string SplitWaitsFor => HasLine && Offers.FirstOrDefault(IsInLine) is { } first ? ConnectionSentences.ChooseBefore(first.Name) : string.Empty;
+
+    public bool SplitWaits => SplitWaitsFor.Length > 0;
+
+    /// <summary>The offers, each beside the field it came from; those that stay keep their rows.</summary>
+    private void ShowOffers()
+    {
+        Keep(LineOffers, fromLine: true);
+        Keep(ArgumentOffers, fromLine: false);
+
+        void Keep(ObservableCollection<ConnectionSettingOffer> shown, bool fromLine)
+        {
+            ConnectionSettingOffer[] now = [.. Offers.Where(offer => offer.IsFromLine == fromLine)];
+            foreach (ConnectionSettingOffer gone in shown.Except(now).ToArray())
+            {
+                shown.Remove(gone);
+            }
+
+            foreach ((int at, ConnectionSettingOffer offer) in now.Index())
+            {
+                if (at >= shown.Count || shown[at] != offer)
+                {
+                    shown.Insert(at, offer);
+                }
+
+                offer.IsFirst = at == 0;
+            }
+        }
+    }
+
     /// <summary>The values that go to the keychain with the command.</summary>
     public ObservableCollection<ConnectionFormValue> Values { get; } = [];
 
     /// <summary>The parts of the line in Command; empty when there is none.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLine), nameof(CanSplit), nameof(CanPutBack))]
+    [NotifyPropertyChangedFor(nameof(HasLine), nameof(ShowsLine), nameof(HasLineOrProblem), nameof(CanSplit), nameof(CanPutBack), nameof(SplitWaitsFor), nameof(SplitWaits))]
     public partial IReadOnlyList<QuestionLine> LineParts { get; private set; } = [];
 
     /// <summary>Command holds a line, and not the program alone.</summary>
@@ -84,8 +134,15 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
     /// <summary>Why the line in Command can't be split, with the sign; empty when there is nothing to say.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasLineProblem))]
+    [NotifyPropertyChangedFor(nameof(HasLineProblem), nameof(HasLineOrProblem), nameof(LineProblemWords))]
     public partial string LineProblem { get; private set; } = string.Empty;
+
+    /// <summary>The sign at the end of <see cref="LineProblem"/>, which is drawn as one; empty when it is about none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LineProblemWords))]
+    public partial string LineProblemSign { get; private set; } = string.Empty;
+
+    public string LineProblemWords => LineProblem[..^LineProblemSign.Length];
 
     public bool HasLineProblem => LineProblem.Length > 0;
 
@@ -97,6 +154,8 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     public bool HasValues => Offers.Count > 0 || Values.Count > 0;
 
     public string Reach { get; } = ConnectionWords.ValueReach;
+
+    public IReadOnlyList<string> ReachPoints { get; } = ConnectionSentences.Points(ConnectionWords.ValueReach);
 
     public bool CanAddValue => Values.Count < ConnectionValueNames.MostOfAConnection;
 
@@ -430,13 +489,14 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         _keptOfLine.Clear();
         _program = _refused = null;
         LineParts = [];
-        LineProblem = string.Empty;
+        LineProblemSign = LineProblem = string.Empty;
     }
 
     private void Refuse(string text, CommandLineText read)
     {
         _refused = text;
         LineProblem = ConnectionSentences.LineProblem(read.Problem, read.Sign);
+        LineProblemSign = read.Problem == CommandLineProblem.Sign ? read.Sign : string.Empty;
         Changed();
     }
 
@@ -491,7 +551,7 @@ public sealed partial class ConnectionCommandForm : ObservableObject
         else if (_line is not null)
         {
             string[] words = Words();
-            LineParts = words.Length == 0 ? [] : ConnectionQuestionLines.OfCommand(words[0], words[1..]);
+            LineParts = words.Length == 0 ? [] : ConnectionQuestionLines.OfLine(words[0], words[1..]);
             if (words.Length == 0 && !Offers.Any(IsInLine))
             {
                 // It was settings and nothing else.
@@ -502,6 +562,8 @@ public sealed partial class ConnectionCommandForm : ObservableObject
 
         OnPropertyChanged(nameof(CanSplit));
         OnPropertyChanged(nameof(CanPutBack));
+        OnPropertyChanged(nameof(SplitWaitsFor));
+        OnPropertyChanged(nameof(SplitWaits));
         Changed();
     }
 
@@ -586,7 +648,14 @@ public sealed partial class ConnectionCommandForm : ObservableObject
     private void OffersChanged()
     {
         OnPropertyChanged(nameof(HasValues));
+        OnPropertyChanged(nameof(ShowsLine));
+        OnPropertyChanged(nameof(HasLineOrProblem));
+        OnPropertyChanged(nameof(HasArgumentOffers));
+        OnPropertyChanged(nameof(HasLineOffers));
+        OnPropertyChanged(nameof(HasValueRows));
         OnPropertyChanged(nameof(CanSplit));
+        OnPropertyChanged(nameof(SplitWaitsFor));
+        OnPropertyChanged(nameof(SplitWaits));
         OnPropertyChanged(nameof(CanAddValue));
         Changed();
     }

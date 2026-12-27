@@ -173,7 +173,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         await AgainAsync(thread, FakeTurn.Reply("Again."));
 
         Offered().ShouldBe(["mail__find", "mail__find"]);
-        const string Line = "Connection notes left out. It wasn't ready in time for this turn.";
+        const string Line = "notes was left out: it wasn't ready in time.";
         (await RowsAsync(thread)).ShouldBe(["user", Line, "agent", "user", Line, "agent"]);
         Lines().ShouldBe(["""{"connection":"notes","code":"late"}""", """{"connection":"notes","code":"late"}"""]);
 
@@ -199,7 +199,7 @@ public sealed class ConnectionTurnTests : IAsyncDisposable
         await AgainAsync(thread, FakeTurn.Reply("Third."));
 
         Lines().Count.ShouldBe(2);
-        (await RowsAsync(thread))[^2].ShouldBe("Connection notes: 2 of its tools aren't offered.");
+        (await RowsAsync(thread))[^2].ShouldBe("2 of notes' tools aren't offered.");
     }
 
     /// <summary>A step whose agent has other connections says nothing about this one, so the next step that has it does not say it again.</summary>

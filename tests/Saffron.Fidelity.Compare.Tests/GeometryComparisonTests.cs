@@ -303,4 +303,21 @@ public sealed class GeometryComparisonTests
 
         judged.Verdict.ShouldBe(Verdict.Miss);
     }
+
+    /// <summary>A guard measured from the app once took a dialog whose buttons were under the window's edge for right (feature 0047, review of round A).</summary>
+    [Theory]
+    [InlineData(0, 607, true)]
+    [InlineData(0, 608, false)]
+    [InlineData(-1, 600, false)]
+    [InlineData(860, 600, false)]
+    public void A_dialogs_button_outside_the_window_is_a_defect_whatever_the_reference_says(double x, double y, bool isWithin)
+    {
+        ReferenceFile reference = new("Asked", [new ReferenceElement("div", "dialog", 0, 0, 10, 10), new ReferenceElement("button", "dialog Cancel", x, y, 101, 33)], new Viewport(960, 640));
+        DumpElement[] dump = [new("div:dialog", true, 0, 0, 10, 10), new("button:dialog Cancel", true, x, y, 101, 33)];
+
+        foreach (string expected in (string[])["div:dialog", "button:dialog Cancel"])
+        {
+            GeometryComparison.Compare(reference, dump, new ExpectationFile("Asked", [new Expectation(expected)])).Succeeded.ShouldBe(isWithin);
+        }
+    }
 }

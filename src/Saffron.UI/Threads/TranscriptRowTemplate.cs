@@ -64,9 +64,11 @@ public sealed partial class TranscriptRowTemplate : IVirtualRowTemplate
     };
 
     /// <summary>A table says how many rows it has; what was worked out for it before is as good as a measure.</summary>
-    public double? GuessHeight(object row) => row is AgentBlockRow { Block.Table: { } table } block
+    public double? GuessHeight(object row) => row is TranscriptRow { DrawsNothing: true } ? 0 : row is AgentBlockRow { Block.Table: { } table } block
         ? (block.TableLayout?.Height ?? ((table.Rows.Count + 1) * Metrics.ReplyTable.RowGuess)) + GapUnder(TextBlockKind.Table)
         : null;
+
+    public bool DrawsNothing(object row) => row is TranscriptRow { DrawsNothing: true };
 
     private static SelectableLabel Text(string style, string colourRole)
     {

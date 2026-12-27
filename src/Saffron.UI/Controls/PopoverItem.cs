@@ -98,6 +98,9 @@ public sealed class PopoverItem
 
     public bool HasIcon => Icon is not null;
 
+    /// <summary>What a screen reader is told of this choice and the list draws only once, under all it holds for.</summary>
+    public string Said { get; private init; } = string.Empty;
+
     public bool HasTrailing => Trailing.Length > 0;
 
     public bool HasKeyCap => KeyCap.Length > 0;
@@ -106,11 +109,12 @@ public sealed class PopoverItem
     public string AccessibleName => (IsCurrent ? $"{Label}, current" : Label)
         + (IsEnabled ? string.Empty : ", unavailable")
         + (HasTrailing ? $", {Trailing}" : string.Empty)
-        + (HasDetail ? $". {Detail}" : string.Empty);
+        + (HasDetail ? $". {Detail}" : string.Empty)
+        + (Said.Length > 0 ? $". {Said}" : string.Empty);
 
     public static PopoverItem Option(
         string label, ICommand command, bool isCurrent = false, bool isLiteral = false, string detail = "", bool detailIsWarning = false,
-        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false, bool isEnabled = true, bool trailingIsLiteral = false)
+        string? icon = null, string trailing = "", string keyCap = "", bool isPinned = false, bool isEnabled = true, bool trailingIsLiteral = false, string said = "")
     {
         ArgumentNullException.ThrowIfNull(command);
         return new(PopoverItemKind.Option, label, command)
@@ -125,6 +129,7 @@ public sealed class PopoverItem
             KeyCap = keyCap,
             IsPinned = isPinned,
             IsEnabled = isEnabled,
+            Said = said,
         };
     }
 
@@ -155,6 +160,9 @@ public sealed class PopoverItem
 
     /// <summary>A sentence at the list's end that cannot be chosen (DQ-118).</summary>
     public static PopoverItem Note(string sentence) => new(PopoverItemKind.Note, sentence, command: null);
+
+    /// <summary>It is the note that draws what is said of one of these (<see cref="Said"/>): it stays while the list is filtered for as long as one of them does.</summary>
+    internal bool IsAbout(IEnumerable<PopoverItem> choices) => Kind == PopoverItemKind.Note && choices.Any(choice => choice.Said == Label);
 
     public bool IsNote => Kind == PopoverItemKind.Note;
 

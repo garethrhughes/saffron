@@ -59,7 +59,7 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public void AskAnew(PendingConnection connection, string ruleSentence, long cardSeq)
     {
         Connection = connection with { AfterCutOff = true };
-        Card = Card with { RequestSeq = cardSeq, RuleSentence = ruleSentence };
+        Card = Card with { RequestSeq = cardSeq, RuleSentence = ruleSentence, Connection = Card.Connection! with { AfterCutOff = true } };
     }
 
     /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
@@ -98,6 +98,8 @@ internal sealed class ConnectionCall(long seq, Storage.ConnectionToolKey key)
 }
 
 /// <summary>A tool call whose result has not arrived: what its row shows, and when it opened.</summary>
+/// <param name="Tool">The name as its event has it, which is the one to decide by; a row shows it on one line, cut.</param>
+/// <param name="Target">What the call was for as its event has it: a row shows it on one line, with hidden characters as codes.</param>
 /// <param name="Origin">Feature 0034, AC-9: for a workflow's run of a project command, where its line came from; null otherwise.</param>
 /// <param name="Run">Feature 0044: for a command, what its tab needs; null otherwise.</param>
 internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKind Kind, string Target, long OpenedAt, ProjectCommandOrigin? Origin = null, CommandRun? Run = null)
@@ -107,7 +109,7 @@ internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKi
 
     /// <summary>The call's row with <paramref name="status"/>.</summary>
     public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
-        new(Seq, Tool, Kind, Target, status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run };
+        new(Seq, Text.ServerText.ToolName(Tool), Kind, Text.ServerText.OnOneLine(Target), status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
 }
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>

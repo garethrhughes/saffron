@@ -110,6 +110,7 @@ internal sealed class UiWorld : IAsyncDisposable
         ThreadServices threads = new(
             engine.Threads, Ui, keyboard, providers, TimeProvider.System, shell.OpenProviders, engine.Changes, new DialogPresenter(keyboard), engine.Stages, engine.Files)
         {
+            OpenConnections = shell.OpenConnections,
             Commits = engine.Commits,
             CommitDrafts = engine.CommitDrafts,
             ReviewRules = engine.ReviewRules,

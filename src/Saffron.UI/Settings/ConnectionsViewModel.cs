@@ -56,6 +56,9 @@ public enum ConnectionsFocus
     /// <summary>Start, or Restart.</summary>
     StartButton,
 
+    /// <summary>"Replace" of the value named by the item, whose old value was in the file; Start, or Restart, where it isn't there.</summary>
+    ReplaceOld,
+
     /// <summary>Delete of the kept value that is the item; with none, what is there in place of the last one.</summary>
     Leftover,
 
@@ -158,6 +161,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private ConnectionsState? _withheld;
     private ConnectionRef? _wanted;
 
+    /// <summary>The project whose file, when that isn't there.</summary>
+    private string? _wantedFile;
+
     // Counts what the user opened and left: an answer from before belongs to a page that isn't there any more.
     private int _moves;
     private readonly ReadingsOfConnections _readings = new();
@@ -202,6 +208,55 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
     public bool HasSignInsLeft => SignInsLeft.Count > 0;
 
+    /// <summary>There is a page of what is left: also for a sign-in with nothing kept here that its service can still count.</summary>
+    public bool HasLeftOver => HasLeftovers || HasSignInsLeft;
+
+    /// <summary>How many things are still kept (A-6).</summary>
+    public int LeftOverCount => Leftovers.Count + SignInsLeft.Count(left => left.CanSignOut);
+
+    public bool HasLeftOverCount => LeftOverCount > 0;
+
+    public string LeftOverCountText => LeftOverCount.ToString("N0", System.Globalization.CultureInfo.CurrentCulture);
+
+    public string LeftOverName => ConnectionSentences.LeftOver + (HasLeftOverCount ? $", {LeftOverCountText}" : string.Empty) + (IsOnLeft ? ConnectionSentences.Selected : string.Empty);
+
+    /// <summary>What is left over is on the page, in place of a connection. It stays when the last of it goes, so that nothing comes under a press on its way.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LeftOverName), nameof(ShowsDetail), nameof(ShowsFile), nameof(ShowsNone))]
+    public partial bool IsOnLeft { get; private set; }
+
+    public bool ShowsNothingLeft => !HasLeftOver;
+
+    [RelayCommand]
+    private void OpenLeft()
+    {
+        if (IsOnLeft)
+        {
+            return;
+        }
+
+        Moved();
+        LeaveAdd();
+        Say(null);
+        Detail?.Leave();
+
+        // What stands there now came under the press that opened it.
+        _leftPresses.Restart();
+        IsOnLeft = true;
+        MarkSelection();
+    }
+
+    private void LeftChanged()
+    {
+        OnPropertyChanged(nameof(HasLeftovers));
+        OnPropertyChanged(nameof(HasSignInsLeft));
+        OnPropertyChanged(nameof(HasLeftOver));
+        OnPropertyChanged(nameof(ShowsNothingLeft));
+        OnPropertyChanged(nameof(HasLeftOverCount));
+        OnPropertyChanged(nameof(LeftOverCountText));
+        OnPropertyChanged(nameof(LeftOverName));
+    }
+
     /// <summary>The connections the user signed out of whose Sign out isn't answered yet. On the UI thread.</summary>
     private readonly HashSet<ConnectionRef> _signingOut = [];
 
@@ -238,11 +293,11 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     /// <summary>What is on the page, if anything, was read before, and may be old by now.</summary>
     public bool HasStopped => IsUnread;
 
-    public bool ShowsDetail => !IsAdding && Import is null && File is null && Detail is not null;
+    public bool ShowsDetail => !IsAdding && !IsOnLeft && Import is null && File is null && Detail is not null;
 
-    public bool ShowsFile => !IsAdding && Import is null && File is not null;
+    public bool ShowsFile => !IsAdding && !IsOnLeft && Import is null && File is not null;
 
-    public bool ShowsNone => !IsAdding && Import is null && IsRead && File is null && Detail is null;
+    public bool ShowsNone => !IsAdding && !IsOnLeft && Import is null && IsRead && File is null && Detail is null;
 
     /// <summary>What the user could answer last.</summary>
     internal SeenQuestions Seen { get; } = new();
@@ -445,25 +500,25 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
         // A project that is renamed is another heading.
         ConnectionGroup[] groups = [users, .. state.Groups.Where(group => group.File is not null).OrderBy(group => group.ProjectName, StringComparer.CurrentCultureIgnoreCase).ThenBy(group => group.ShownPath, StringComparer.Ordinal)];
-        Listed.Sync(Groups, groups, (group, now) => group.ProjectId == now.ProjectId && (now.ProjectId is null || group.Heading == now.ProjectName), now => new ConnectionListGroup(now, Select, SelectFile));
+        Listed.Sync(Groups, groups, (group, now) => group.ProjectId == now.ProjectId && (now.ProjectId is null || group.ProjectName == now.ProjectName), now => new ConnectionListGroup(now, Select, SelectFile));
         foreach ((ConnectionListGroup group, ConnectionGroup now) in Groups.Zip(groups))
         {
             group.Show(now);
         }
 
         Listed.Sync(FileProblems, users.Problems, (notice, problem) => notice.Problem == problem, problem => new ConnectionFileNotice(problem, ConnectionSentences.FileProblem(users.ShownPath, problem)));
+        ConnectionLeftoverRow[] valuesWere = [.. Leftovers];
         Listed.Sync(Leftovers, state.Leftovers, (row, left) => row.Leftover == left, left => new ConnectionLeftoverRow(left, DeleteLeftoverAsync));
         OnPropertyChanged(nameof(HasFileProblems));
         OnPropertyChanged(nameof(HasNotices));
-        OnPropertyChanged(nameof(HasLeftovers));
         ConnectionSignInLeftRow[] were = [.. SignInsLeft];
         Listed.Sync(SignInsLeft, _services.SignIn is null ? [] : state.SignInsLeft, (row, left) => row.Left == left, left => new ConnectionSignInLeftRow(left, SignOutLeftAsync, _leftPresses));
-        if (!were.SequenceEqual(SignInsLeft))
+        if (!were.SequenceEqual(SignInsLeft) || !valuesWere.SequenceEqual(Leftovers))
         {
             _leftPresses.Restart();
         }
 
-        OnPropertyChanged(nameof(HasSignInsLeft));
+        LeftChanged();
 
         // A file with a mistake may list nothing for a moment: what was typed waits for it to be right again, and so does what was open.
         bool lists = users.Problems.Count == 0;
@@ -479,7 +534,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         ConnectionRow? wanted = _wanted is { } just ? rows.FirstOrDefault(row => row.Ref == just) : null;
-        ConnectionGroup? file = wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
+        ConnectionGroup? file = wanted is null && _wantedFile is { } sought && groups.FirstOrDefault(group => group.ProjectId == sought) is { File: not null } found ? found
+            : wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
         ConnectionRow? shown = wanted ?? (file is null && Detail is { } detail ? rows.FirstOrDefault(row => row.Ref == detail.Ref) : null);
 
         // What was open is gone altogether: that is said, and nothing else comes in its place under a press that is on its way.
@@ -495,11 +551,12 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         shown ??= file is null ? rows.FirstOrDefault() : null;
-        if (shown is null && file is null && !IsAdding && Import is null && !_hadSomething)
+        if (shown is null && file is null && !IsAdding && !IsOnLeft && Import is null && !_hadSomething)
         {
             file = groups.FirstOrDefault(group => group.File?.Question is not null);
         }
 
+        _wantedFile = null;
         if (wanted is not null)
         {
             _wanted = null;
@@ -603,8 +660,35 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Moved()
     {
         _moves++;
-        _wanted = null;
+        (_wanted, _wantedFile) = (null, null);
+        IsOnLeft = false;
         CloseImport();
+    }
+
+    /// <summary>
+    /// The page is to be at <paramref name="connection"/>, or at the file of <paramref name="projectId"/>, by their stored ids; at what it was at, when they are gone. Nothing
+    /// is started or accepted by it, and no button gets the keyboard.
+    /// </summary>
+    internal void Seek(ConnectionRef? connection, string? projectId)
+    {
+        Moved();
+        LeaveAdd();
+        Say(null);
+        (_wanted, _wantedFile) = (connection, projectId);
+        if (_subscription is null || _state is not { } state)
+        {
+            return;
+        }
+
+        (_wanted, _wantedFile) = (null, null);
+        if (state.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == connection) is { } there)
+        {
+            Open(there);
+        }
+        else if (projectId is not null && state.Groups.FirstOrDefault(group => group.ProjectId == projectId) is { File: not null } file)
+        {
+            OpenFile(file, byItself: true);
+        }
     }
 
     private void Select(ConnectionListRow row)
@@ -761,7 +845,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
 
             // The engine's state follows. The row goes now, so that the focus isn't given to what is about to go.
             Leftovers.Remove(row);
-            OnPropertyChanged(nameof(HasLeftovers));
+            _leftPresses.Restart();
+            LeftChanged();
             AskFocus(ConnectionsFocus.Leftover, Leftovers.Count == 0 ? null : Leftovers[Math.Clamp(at, 0, Leftovers.Count - 1)], seen);
         }), seen);
     }
@@ -843,7 +928,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     internal void Say(string? problem, bool inFile = false, ConnectionRef? about = null)
     {
         ImportDone = string.Empty;
-        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || Import is not null || Detail?.Ref != about);
+        bool named = !string.IsNullOrEmpty(problem) && about is not null && (IsAdding || IsOnLeft || Import is not null || Detail?.Ref != about);
         Problem = named ? $"{Called(about!)}: {problem}" : problem ?? string.Empty;
         ProblemIsInFile = inFile && HasProblem;
         if (HasProblem && _subscription is not null)

@@ -277,14 +277,38 @@ public sealed class TurnConnectionsTests
     }
 
     [Theory]
-    [InlineData("semgrep", ConnectionCodes.Late, 0, "Connection semgrep left out. It wasn't ready in time for this turn.")]
-    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 1, "Connection semgrep: 1 of its tools isn't offered.")]
-    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 12, "Connection semgrep: 12 of its tools aren't offered.")]
-    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 0, "Connection semgrep: some of its tools aren't offered.")]
+    [InlineData("semgrep", ConnectionCodes.Late, 0, "semgrep was left out: it wasn't ready in time.")]
+    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 1, "1 of semgrep's tools isn't offered.")]
+    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 12, "12 of semgrep's tools aren't offered.")]
+    [InlineData("semgrep", ConnectionLeftOut.SomeTools, 0, "Some of semgrep's tools aren't offered.")]
     [InlineData(null, ConnectionCodes.FileProblem, 0, "The connections file has a problem, so a connection may be missing.")]
-    [InlineData("a\u202eb", "whatever the server said", 0, "Connection a\ufffdb left out. It didn't work.")]
+    [InlineData("a\u202eb", "whatever the server said", 0, "a\ufffdb was left out: it didn't work.")]
     public void What_is_left_out_is_said_in_saffrons_words(string? connection, string code, int tools, string sentence) =>
         new ConnectionLeftOut(connection is null ? null : ConnectionRef.User(connection), code, tools).Sentence(projectName: null).ShouldBe(sentence);
+
+    /// <summary>Review 0003 of feature 0047, answer 4: Saffron's words first, and a repository's own name for itself cut.</summary>
+    [Theory]
+    [InlineData(null, ConnectionCodes.NotAccepted, 0, "website", "The connections file of the project website waits for your answer, so nothing in it is used.")]
+    [InlineData(null, ConnectionCodes.FileProblem, 0, "website", "The connections file of the project website has a problem, so its connections aren't used.")]
+    [InlineData("mail", ConnectionCodes.NeedsValues, 0, "website", "mail, from the project website, was left out: it needs a value Saffron doesn't have or can't read.")]
+    [InlineData("notes", ConnectionLeftOut.SomeTools, 2, "website", "2 tools of notes, from the project website, aren't offered.")]
+    [InlineData("notes", ConnectionLeftOut.SomeTools, 1, "website", "1 tool of notes, from the project website, isn't offered.")]
+    [InlineData("notes", ConnectionLeftOut.SomeTools, 0, "website", "Some tools of notes, from the project website, aren't offered.")]
+    [InlineData("notes", ConnectionLeftOut.SomeTools, 2, null, "2 of notes' tools aren't offered.")]
+    [InlineData("mail", ConnectionCodes.Late, 0, "a project that was given a name far too long", "mail, from the project a project that was given a na\u2026, was left out: it wasn't ready in time.")]
+    public void What_is_left_out_of_a_projects_is_said_with_whose_it_is(string? connection, string code, int tools, string? project, string sentence) =>
+        new ConnectionLeftOut(connection is null ? null : new ConnectionRef("p1", connection), code, tools).Sentence(project).ShouldBe(sentence);
+
+    /// <summary>Each code has a clause of its own, not a sentence cut short, and one nobody knows gives none of its words.</summary>
+    [Fact]
+    public void Every_code_has_a_short_reason()
+    {
+        string[] codes = [.. typeof(ConnectionCodes).GetFields().Where(field => field.IsLiteral).Select(field => (string)field.GetRawConstantValue()!)];
+        string[] ofACallAlone = [ConnectionCodes.InputRefused, ConnectionCodes.InputNotSent, ConnectionCodes.CutOff];
+
+        codes.Where(code => ConnectionCodes.Reason(code) == ConnectionCodes.Reason("the server's words")).ShouldBe(ofACallAlone, ignoreOrder: true);
+        codes.Select(ConnectionCodes.Reason).ShouldAllBe(reason => reason.Length <= 60 && !reason.EndsWith('.'));
+    }
 
     private static ConnectionDefinition Connection(string id, params ConnectionAgent[] agents) => new(id, "x", [], NoSwitches, agents, []);
 

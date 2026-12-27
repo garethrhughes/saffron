@@ -21,11 +21,18 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
         Form = new ConnectionCommandForm(page, () => null, SaveCommand);
         Form.PropertyChanged += OnFormChanged;
         Web = new ConnectionWebForm(page, SaveCommand);
+        Web.AddressField.PropertyChanged += (_, changed) =>
+        {
+            if (changed.PropertyName == nameof(ConnectionAddressField.Warns))
+            {
+                OnPropertyChanged(nameof(FillsSave));
+            }
+        };
     }
 
     /// <summary>It is a server on the web, not a program. What was typed for the other kind stays while the form is open.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsProgram), nameof(StdioName), nameof(HttpName), nameof(Text), nameof(SaveText))]
+    [NotifyPropertyChangedFor(nameof(IsProgram), nameof(StdioName), nameof(HttpName), nameof(Text), nameof(SaveText), nameof(FillsSave))]
     public partial bool IsWeb { get; private set; }
 
     public bool IsProgram => !IsWeb;
@@ -35,6 +42,9 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
     public string HttpName => ConnectionSentences.HttpName + (IsWeb ? ConnectionSentences.Selected : string.Empty);
 
     public string Text => IsWeb ? ConnectionSentences.AddWebText : ConnectionSentences.AddText;
+
+    /// <summary>Nothing beside the button warns. Known in the same step as what it warns of is drawn.</summary>
+    public bool FillsSave => !IsWeb || !Web.AddressField.Warns;
 
     public string SaveText => IsWeb ? ConnectionSentences.AddAndConnect : ConnectionSentences.AddAndStart;
 
@@ -135,7 +145,7 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
     /// <summary>Not done for a form that is another by the time its address has been read: its user goes on.</summary>
     private async Task AddWebAsync(string name, int revision, int moves)
     {
-        ConnectionWebRow? web = await Web.AddressField.TellAsync().ConfigureAwait(false);
+        ConnectionWebRow? web = await Web.AddressField.UseAsync().ConfigureAwait(false);
         await (await _page.OnUiAsync(() =>
         {
             if (Revision != revision || _page.Moves != moves)

@@ -28,11 +28,22 @@ public enum ToolStatusMark { None, Working, NeedsYou }
 /// <summary>One line of a command's opened output (feature 0022, AC-3); a note ("The rest of the output wasn't kept.") in the secondary ink.</summary>
 public sealed record OutputLine(string Text, bool IsNote = false);
 
+/// <summary>What an opened row shows: a command's lines, or for a call of a connection's tool what the agent gave it and what came back, each a text in a box of its own.</summary>
+public sealed record OpenedOutput(OutputLine[] Lines)
+{
+    public MarkedText? Input { get; init; }
+
+    public MarkedText? Result { get; init; }
+
+    /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
+    public override string ToString() => nameof(OpenedOutput);
+}
+
 /// <summary>
 /// Reads a finished command's kept output, and lays out its lines, off the UI thread, then hands them to
 /// <paramref name="show"/> on it (feature 0022, AC-3; review of c90393f, m4).
 /// </summary>
-public delegate void ToolOutputReader(long callSeq, Action<OutputLine[]> show);
+public delegate void ToolOutputReader(long callSeq, Action<OpenedOutput> show);
 
 /// <summary>
 /// One tool call: a fixed-height row of the box its consecutive calls share (feature 0002, section 6.2). Its
@@ -64,7 +75,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     private long? _liveAppended;
 
     /// <summary>A finished command's kept output once read: read once, however often the row opens.</summary>
-    private OutputLine[]? _kept;
+    private OpenedOutput? _kept;
     private bool _reading;
     private int _longestLine;
 
@@ -91,6 +102,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         Kind = item.Kind;
         Target = item.Target;
         FileCheck = item.FileCheck;
+        CallEnd = item.CallEnd;
         Status = item.Status;
         Tail = item.Tail;
         Decision = item.Decision;
@@ -121,6 +133,12 @@ public sealed partial class ToolCallRow : TranscriptRow
     public IRelayCommand OpenInTerminalCommand { get; }
 
     public string Tool { get; }
+
+    /// <summary>The name as its column draws it.</summary>
+    public string ShownTool => CodedText.Cut(Tool, Metrics.ToolBox.LongestName);
+
+    /// <summary>The name's column, as <see cref="StatusWidth"/> is reckoned: the frames', or as wide as a longer name. The label cuts one whose characters are wider than Geist Mono's, so none runs over the target.</summary>
+    public double NameWidth => Math.Max(Metrics.ToolBox.NameColumn, Math.Ceiling(ShownTool.Length * Metrics.ToolBox.TargetFontSize * Metrics.ToolBox.MonoAdvanceEm) + 1);
 
     public ToolKind Kind { get; }
 
@@ -182,7 +200,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AllowedBy), nameof(AccessibleName))]
     public partial ToolCallDecision Decision { get; private set; }
 
     /// <summary>Feature 0038, AC-10: what a finished check of one of Saffron's own files found; none for any other call.</summary>
@@ -190,9 +208,28 @@ public sealed partial class ToolCallRow : TranscriptRow
     [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(AccessibleName))]
     public partial FileCheckResult FileCheck { get; private set; }
 
+    /// <summary>For a call of a connection's tool that was sent, where it was broken off.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusColourRole), nameof(StatusWidth), nameof(TailColourRole), nameof(AccessibleName))]
+    public partial ConnectionCallEnd CallEnd { get; private set; }
+
+    /// <summary>Puts what a box shows on the clipboard; null without one.</summary>
+    internal Action<string>? CopyText { get; init; }
+
+    /// <summary>What was given and what came back, once read (feature 0047, item 7); null for a command, while it is closed, and before.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(IsMeasured))]
+    public partial OpenedOutput? Boxes { get; private set; }
+
+    /// <summary>Who let a connection's call through, said over its boxes whatever came of it; empty when that isn't known.</summary>
+    public string AllowedBy => Kind == ToolKind.Connection ? RunSentences.ConnectionCallAllowedBy(Decision) : string.Empty;
+
+    /// <summary>The row is as high as its view: its boxes hold texts that wrap.</summary>
+    public bool IsMeasured => IsOpen && Boxes is not null;
+
     /// <summary>Whether the command's output is shown under the row (feature 0022, AC-3). Per row, not stored.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(AccessibleName), nameof(IsMeasured))]
     public partial bool IsOpen { get; private set; }
 
     /// <summary>
@@ -233,7 +270,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public double OutputContentWidth => Math.Ceiling(_longestLine * Metrics.ToolBox.StatusFontSize * Metrics.ToolBox.MonoAdvanceEm) + (2 * Metrics.ToolBox.OutputPadding);
 
     /// <summary>The opened output's block: the 3 between, then its box, at most 320 high (DQ-226); nothing while closed.</summary>
-    public double OutputHeight => !IsOpen ? 0
+    public double OutputHeight => !IsOpen || Boxes is not null ? 0
         : Metrics.ToolBox.Gap + Math.Min(Metrics.ToolBox.OutputMaxHeight, (2 * (Metrics.ToolBox.OutputBorder + Metrics.ToolBox.OutputPadding)) + (OutputRows.Count * Metrics.ToolBox.TailLineHeight));
 
     /// <summary>
@@ -255,17 +292,22 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// The word at the right (DQ-34), led by who decided (DQ-41): "done", "allowed once · done", "denied by you",
     /// "refused", "waiting for you".
     /// </summary>
-    public string StatusText => RunSentences.ToolStatus(Status, Decision, FileCheck);
+    public string StatusText => Kind == ToolKind.Connection ? RunSentences.ConnectionCallStatus(Status, Decision, CallEnd) : RunSentences.ToolStatus(Status, Decision, FileCheck);
 
     /// <summary>The status word's colour role (DQ-34): done ok, failed danger, interrupted secondary, the rest warn, a checked file that doesn't load too (feature 0038, PLACEHOLDER).</summary>
     public string StatusColourRole => Status switch
     {
+        _ when CallEnd != ConnectionCallEnd.None => "Color.Warn",
+        ToolCallStatus.Succeeded when Kind == ToolKind.Connection => "Color.TextSecondary",
         ToolCallStatus.Succeeded when FileCheck == FileCheckResult.DoesNotLoad => "Color.Warn",
         ToolCallStatus.Succeeded => "Color.Ok",
         ToolCallStatus.Failed => "Color.Danger",
         ToolCallStatus.Interrupted => "Color.TextSecondary",
         _ => "Color.Warn",
     };
+
+    /// <summary>The tail's: a call that was cut off may have taken effect, which is to be looked at.</summary>
+    public string TailColourRole => CallEnd == ConnectionCallEnd.CutOff ? "Color.Warn" : "Color.TextSecondary";
 
     /// <summary>The mark drawn before the status word (States; delta 2026-12-07, Transcript).</summary>
     public ToolStatusMark StatusMark => Status switch
@@ -278,8 +320,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The frames draw reads and writes in ok and commands in warn; the kind decides, never the name (D-15).</summary>
     public string NameColourRole => Kind switch
     {
-        ToolKind.File => "Color.Ok",
-        ToolKind.Command or ToolKind.Connection => "Color.Warn",
+        ToolKind.File or ToolKind.Connection => "Color.Ok",
+        ToolKind.Command => "Color.Warn",
         _ => "Color.TextSecondary",
     };
 
@@ -321,8 +363,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>The space above the first line: the box's top edge, on its first row.</summary>
     public double Top => Position is GroupPosition.Only or GroupPosition.First ? Metrics.ToolBox.Inset : 0;
 
-    /// <summary>The space under the last line: the box's bottom edge and the transcript's gap, or the gap to the next row.</summary>
-    public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.Transcript.RowGap : Metrics.ToolBox.Gap;
+    /// <summary>The space under the last line: the box's bottom edge and the gap to what comes after it, or the gap to the next row.</summary>
+    public double Bottom => Position is GroupPosition.Only or GroupPosition.Last ? Metrics.ToolBox.Inset + Metrics.ToolBox.GapUnder : Metrics.ToolBox.Gap;
 
     /// <summary>The tail's block under the line (States, DQ-31/39): the 3 between lines, 1 above, its lines, 4 under; none without a tail.</summary>
     public double TailHeight => TailLines.Count == 0 ? 0
@@ -332,7 +374,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     public double Height => Top + Metrics.ToolBox.LineHeight + TailHeight + UnderHeight + OutputHeight + Bottom;
 
     /// <summary>"{tool} {target}, {status}", for example "Edit notes.md, denied" (section 6.2); ", output shown" while open (AC-4), or ", reason shown" (issue #31).</summary>
-    public string AccessibleName => RunSentences.ToolRowName(Tool, Target, Status, Decision, FileCheck)
+    public string AccessibleName => (Kind == ToolKind.Connection ? RunSentences.ConnectionRowNamed(Target, Status, Decision, CallEnd) : RunSentences.ToolRowName(Tool, Target, Status, Decision, FileCheck))
         + (Network ? ", " + RunSentences.WithTheNetwork : string.Empty)
         + (SourceLine.Length > 0 ? ", " + SourceLine : string.Empty)
         + string.Concat(RegistryLines.Select(line => ", " + line))
@@ -347,6 +389,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
         // Before the status, whose change is what redraws the row.
         FileCheck = item.FileCheck;
+        CallEnd = item.CallEnd;
         Run = item.Run;
         Status = item.Status;
         Tail = item.Tail;
@@ -412,6 +455,7 @@ public sealed partial class ToolCallRow : TranscriptRow
             return;
         }
 
+        Boxes = null;
         IsOpen = !IsOpen;
         if (IsOpen)
         {
@@ -438,13 +482,13 @@ public sealed partial class ToolCallRow : TranscriptRow
 
         if (_kept is not null)
         {
-            ShowWhole(_kept);
+            ShowKept(_kept);
             return;
         }
 
         if (_readOutput is null)
         {
-            ShowWhole([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]);
+            ShowWhole(SaidWhoAllowed([new OutputLine(RunSentences.NoOutputKept, IsNote: true)]));
             return;
         }
 
@@ -455,21 +499,35 @@ public sealed partial class ToolCallRow : TranscriptRow
         }
 
         _reading = true;
-        _readOutput(Seq, lines =>
+        _readOutput(Seq, output =>
         {
             _reading = false;
-            _kept = lines;
+            _kept = output;
             if (IsOpen && !FollowsOutputEnd)
             {
                 double before = Height;
-                ShowWhole(_kept);
-                if (Height != before)
+                ShowKept(_kept);
+                if (Height != before || IsMeasured)
                 {
                     _measureAgain?.Invoke(this);
                 }
             }
         });
     }
+
+    private void ShowKept(OpenedOutput output)
+    {
+        if (Kind == ToolKind.Connection && output is { Input: not null, Result: not null })
+        {
+            Boxes = output;
+            return;
+        }
+
+        ShowWhole(SaidWhoAllowed(output.Lines));
+    }
+
+    /// <summary>Lines without boxes over which it would stand: who let a connection's call through is known even where nothing of it was kept.</summary>
+    private OutputLine[] SaidWhoAllowed(OutputLine[] lines) => AllowedBy.Length == 0 ? lines : [new OutputLine(AllowedBy, IsNote: true), .. lines];
 
     /// <summary>The kept output, or a note: the rows set whole, read from their top.</summary>
     private void ShowWhole(OutputLine[] lines)
@@ -553,14 +611,22 @@ public sealed partial class ToolCallRow : TranscriptRow
     }
 
     /// <summary>A finished command's kept output as its rows: cut lines, the cut note, or what there is not. Run off the UI thread.</summary>
-    public static OutputLine[] KeptLines(ToolOutput? output) => output switch
+    public static OpenedOutput Kept(ToolOutput? output) => output is { Input: IReadOnlyList<string> input }
+        ? new OpenedOutput([]) { Input = new MarkedText(string.Join('\n', input), []), Result = ResultOf(output) }
+        : new OpenedOutput(KeptLines(output));
+
+    // Saffron's own words in it are known by their place, as on a card: a server can write the same.
+    private static MarkedText ResultOf(ToolOutput output)
+    {
+        string text = string.Join('\n', output.Lines);
+        string note = output.Truncated ? RunSentences.ResultCut : text.Length == 0 ? RunSentences.NoOutput : string.Empty;
+        string between = text.Length > 0 && note.Length > 0 ? "\n" : string.Empty;
+        return new MarkedText(text + between + note, note.Length == 0 ? [] : [new TextMark(text.Length + between.Length, note.Length)]);
+    }
+
+    private static OutputLine[] KeptLines(ToolOutput? output) => output switch
     {
         null => [new OutputLine(RunSentences.NoOutputKept, IsNote: true)],
-        { Input: IReadOnlyList<string> input } =>
-        [
-            new OutputLine(RunSentences.InputHeading, IsNote: true), .. input.Select(Line), new OutputLine(RunSentences.ResultHeading, IsNote: true),
-            .. output.Lines.Count == 0 ? [new OutputLine(RunSentences.NoOutput, IsNote: true)] : output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.ResultCut, IsNote: true)] : Array.Empty<OutputLine>(),
-        ],
         { Lines.Count: 0, Truncated: false } => [new OutputLine(RunSentences.NoOutput, IsNote: true)],
         _ => [.. output.Lines.Select(Line), .. output.Truncated ? [new OutputLine(RunSentences.OutputCut, IsNote: true)] : Array.Empty<OutputLine>()],
     };

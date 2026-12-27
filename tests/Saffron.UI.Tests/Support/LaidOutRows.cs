@@ -11,10 +11,27 @@ internal sealed class LaidOutRows : IVirtualRowTemplate
 
     public double? GuessHeight(object row) => ((IVirtualRowTemplate)TranscriptRowTemplate.Instance).GuessHeight(row);
 
+    public bool DrawsNothing(object row) => TranscriptRowTemplate.Instance.DrawsNothing(row);
+
     public View Create(object key)
     {
         View view = TranscriptRowTemplate.Instance.Create(key);
         view.BindingContextChanged += (_, _) => LaidOut.Attach(view);
+
+        // What a row makes for the first that needs it, as a platform gives it its place when it is added.
+        view.DescendantAdded += (_, args) =>
+        {
+            if (args.Element is View added)
+            {
+                LaidOut.Attach(added);
+            }
+
+            // A box that scrolls by itself goes where it is asked to.
+            if (args.Element is IScrollViewController box)
+            {
+                box.ScrollToRequested += (_, asked) => box.SetScrolledPosition(asked.ScrollX, asked.ScrollY);
+            }
+        };
         return view;
     }
 }

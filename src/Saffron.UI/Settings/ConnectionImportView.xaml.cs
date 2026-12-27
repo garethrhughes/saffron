@@ -37,8 +37,8 @@ public sealed partial class ConnectionImportView : ContentView
         if (focus == ConnectionsFocus.ImportRow && item is ConnectionImportRow row && RowOf(item) is { } there)
         {
             // The first answer about a key, when that is what is missing; else its name.
-            return (row.HasUndecided ? Buttons(there).FirstOrDefault(button => button.BindingContext is ConnectionImportMark { CanMove: true, IsMoved: false } mark && button.Command == mark.MoveCommand)
-                    ?? Buttons(there).FirstOrDefault(button => button.Command == row.AsItIsCommand) : null)
+            return (row.HasUndecided ? Answers(there).FirstOrDefault(button => button.BindingContext is ConnectionImportMark { CanMove: true, IsMoved: false } mark && button.Command == mark.MoveCommand)
+                    ?? Answers(there).FirstOrDefault(button => button.IsVisible && button.Command == row.AsItIsCommand) : null)
                 ?? (VisualElement?)there.GetVisualTreeDescendants().OfType<Entry>().FirstOrDefault() ?? CancelButton;
         }
 
@@ -61,6 +61,8 @@ public sealed partial class ConnectionImportView : ContentView
     }
 
     private View? RowOf(object? item) => ServerRows.Children.OfType<View>().FirstOrDefault(row => ReferenceEquals(row.BindingContext, item));
+
+    private static IEnumerable<Button> Answers(View row) => row.GetVisualTreeDescendants().OfType<Button>();
 
     private static IEnumerable<ContentButton> Buttons(View row) => row.GetVisualTreeDescendants().OfType<ContentButton>();
 }

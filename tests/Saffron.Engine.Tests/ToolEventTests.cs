@@ -64,6 +64,76 @@ public sealed class ToolEventTests : IAsyncDisposable
         ];
     }
 
+    /// <summary>
+    /// What a row says of a call is one line with nothing hidden in it, whatever the agent wrote (infosec over feature 0047's tool rows, L-1), while it runs and
+    /// after a restart. The event keeps it as it came.
+    /// </summary>
+    [Fact]
+    public async Task What_a_call_was_for_is_shown_on_one_line_with_hidden_characters_as_codes()
+    {
+        const string Pattern = "first\nsecond\t\u202Efdp.exe";
+        const string Path = "notes/\u202Efdp.exe";
+        const string Shown = "first\\u{A}second\\u{9}\\u{202E}fdp.exe";
+        const string ShownPath = "notes/\\u{202E}fdp.exe";
+        await _fixture.StartAsync();
+        TurnGate running = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session()
+            .Emit(new ToolCallStarted("c1", "Grep", ToolEffect.Reads, Pattern, JsonSerializer.Serialize(new Dictionary<string, string> { ["pattern"] = Pattern }), ToolVerdict.Allowed))
+            .Emit(Read("c2", Path)).Wait(running)
+            .Emit(Done("c1")).Emit(Done("c2")).Emit(new TurnCompleted()));
+
+        ThreadId thread = await _fixture.StartThreadAsync("Look for it");
+        await running.Reached.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header is not null);
+            view.ToolCalls.Select(call => call.Target).ShouldBe([Shown, ShownPath]);
+            running.Release();
+            await view.WaitForStateAsync(ThreadState.Done);
+            view.ToolCalls.Select(call => (call.Target, call.Status)).ShouldBe([(Shown, ToolCallStatus.Succeeded), (ShownPath, ToolCallStatus.Succeeded)]);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.target') FROM event WHERE kind = 'tool_call' ORDER BY seq").ShouldBe([Pattern, Path]);
+        await _fixture.RestartAsync();
+        await using ThreadView after = _fixture.Observe(thread);
+        await after.WaitForAsync(seen => seen.Header is not null);
+        after.ToolCalls.Select(call => call.Target).ShouldBe([Shown, ShownPath]);
+    }
+
+    /// <summary>
+    /// The name of a tool there is none of is the agent's to write: its row and the event log show it on one line, nothing hidden, at most 64 characters (infosec over
+    /// e79b6919, L-3). The event keeps it whole, and what is decided by a name still reads that one. A granted tool's is as it was.
+    /// </summary>
+    [Fact]
+    public async Task A_tool_name_the_agent_made_up_is_shown_short_on_one_line()
+    {
+        string made = "Read\n\u202E" + new string('x', 300);
+        string shown = @"Read\u{A}\u{202E}" + new string('x', 46) + "…";
+        await _fixture.StartAsync();
+        TurnGate running = new();
+        _fixture.Provider.Enqueue(new FakeTurn().Session()
+            .Emit(new ToolCallStarted("c1", made, ToolEffect.Other, "notes.md", "{}", ToolVerdict.NotGranted)).Emit(Read("c2")).Wait(running)
+            .Emit(new ToolResult("c1", ToolOutcome.Denied, "There is no such tool.", 0)).Emit(Done("c2")).Emit(new TurnCompleted()));
+
+        ThreadId thread = await _fixture.StartThreadAsync("Look for it");
+        await running.Reached.WaitAsync(TimeSpan.FromSeconds(20), Token);
+        await using (ThreadView view = _fixture.Observe(thread))
+        {
+            await view.WaitForAsync(seen => seen.Header is not null);
+            view.ToolCalls.Select(call => call.Tool).ShouldBe([shown, "Read"]);
+            shown.Length.ShouldBe(64);
+            running.Release();
+            await view.WaitForStateAsync(ThreadState.Done);
+            view.ToolCalls.Select(call => (call.Tool, call.Kind, call.Status)).ShouldBe([(shown, ToolKind.Other, ToolCallStatus.Denied), ("Read", ToolKind.File, ToolCallStatus.Succeeded)]);
+        }
+
+        _fixture.Column("SELECT json_extract(payload_json, '$.tool') FROM event WHERE kind = 'tool_call' ORDER BY seq").ShouldBe([made, "Read"]);
+        await _fixture.RestartAsync();
+        await using ThreadView after = _fixture.Observe(thread);
+        await after.WaitForAsync(seen => seen.Header is not null);
+        after.ToolCalls.Select(call => call.Tool).ShouldBe([shown, "Read"]);
+    }
+
     /// <summary>AC-11, the page boundary: a call on one page, its result's seq past that page's last item.</summary>
     [Fact]
     public async Task A_result_on_the_next_page_still_sets_its_calls_status()

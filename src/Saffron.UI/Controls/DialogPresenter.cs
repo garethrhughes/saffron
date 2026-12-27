@@ -120,6 +120,9 @@ public enum DialogDetailKind
     /// <summary>A sentence of Saffron's.</summary>
     Text,
 
+    /// <summary>One over what follows it, in the ink of a title.</summary>
+    Heading,
+
     /// <summary>One with the warn triangle.</summary>
     Warning,
 
@@ -134,6 +137,8 @@ public enum DialogDetailKind
 public sealed record DialogDetail(DialogDetailKind Kind, string Words, string? Label = null, string? Tag = null)
 {
     public static DialogDetail Text(string words) => new(DialogDetailKind.Text, words);
+
+    public static DialogDetail Heading(string words) => new(DialogDetailKind.Heading, words);
 
     public static DialogDetail Warning(string words) => new(DialogDetailKind.Warning, words);
 

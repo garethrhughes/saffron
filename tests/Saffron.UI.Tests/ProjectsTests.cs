@@ -511,7 +511,7 @@ public sealed class PlacementChipTests : IDisposable
         harness.World.Workspace.Selections.ShouldBe([new NewThreadSelected(new ScratchpadSource())]);
         DialogRequest said = harness.Ui.Run(() => harness.Services.Dialogs.Current!);
         said.Title.ShouldBe("The project was removed");
-        said.Body.Single().Text.ShouldBe("Saffron couldn't delete every value of its connections from your keychain. What is left is given to nothing. It is listed in Settings, under Connections, where you can delete it.");
+        said.Body.Single().Text.ShouldBe("Some of its connections' values are still in your keychain, given to nothing. You can delete them in Settings › Connections, under Left over.");
         said.Buttons.Select(button => button.Text).ShouldBe(["Close"]);
     }
 

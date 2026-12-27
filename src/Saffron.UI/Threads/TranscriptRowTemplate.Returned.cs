@@ -355,30 +355,31 @@ public sealed partial class TranscriptRowTemplate
     }
 
     /// <summary>
-    /// A connection, or some of its tools, a turn went without (feature 0039; provisional, DQ-294): as the row below, but the sentence has the
-    /// rule's room and wraps, as some say what to look at.
+    /// A connection, or some of its tools, a turn went without (ConnectionsUse, "When one is left out"): as the row below, with the link to where it is put right. A
+    /// sentence too long for the line takes the rule's room and wraps: its reason is never cut.
     /// </summary>
     private sealed class ConnectionLeftOutRowView : ContentView
     {
+        private const int TextColumn = 1;
+        private const int RuleColumn = 3;
+
         private readonly Label _text = DividerWords("Color.Warn");
-        private readonly Label _time = new() { VerticalOptions = LayoutOptions.Start };
+        private readonly LinkFace _open = new(TextStyles.CaptionMedium);
+        private readonly ContentButton _openButton;
+        private readonly Label _time = new();
+        private readonly Grid _line;
+        private readonly View _icon;
+        private double _whole;
 
         public ConnectionLeftOutRowView()
         {
-            _text.LineBreakMode = LineBreakMode.WordWrap;
-            _time.SetDynamicResource(VisualElement.StyleProperty, TextStyles.Mono11);
-            _time.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
-            Microsoft.Maui.Controls.Shapes.Path icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
+            _text.LineBreakMode = LineBreakMode.CharacterWrap;
+            _text.StyleClass = [ControlClasses.NoHyphens];
+            _openButton = new ContentButton { Variant = ButtonVariant.Link, Content = _open };
+            _icon = TranscriptIcon(IconPaths.Warn, Metrics.NotRecordedRow.IconSize, Metrics.NotRecordedRow.IconStroke, "Color.Warn");
             AutomationProperties.SetIsInAccessibleTree(this, true);
             Padding = Metrics.Transcript.RowPadding;
-            Grid line = new() { ColumnSpacing = Metrics.RetriedRow.Gap };
-            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            line.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-            line.Add(icon, 0, 0);
-            line.Add(_text, 1, 0);
-            line.Add(_time, 2, 0);
-            Content = line;
+            Content = _line = DividerLine((Microsoft.Maui.Controls.Shapes.Path)_icon, [_text, _openButton], _time);
         }
 
         protected override void OnBindingContextChanged()
@@ -387,7 +388,45 @@ public sealed partial class TranscriptRowTemplate
             ConnectionLeftOutRow? row = BindingContext as ConnectionLeftOutRow;
             _text.Text = row?.Text ?? string.Empty;
             _time.Text = row?.Time ?? string.Empty;
+            _open.Text = row?.LinkText ?? string.Empty;
+            _openButton.Command = row?.OpenCommand;
+            _openButton.IsVisible = row?.OpenCommand is not null;
+            SemanticProperties.SetDescription(_openButton, row?.LinkName);
             SemanticProperties.SetDescription(this, row?.AccessibleName);
+            _whole = 0;
+        }
+
+        protected override Size MeasureOverride(double widthConstraint, double heightConstraint)
+        {
+            if (!double.IsInfinity(widthConstraint))
+            {
+                Fit(widthConstraint - Padding.HorizontalThickness);
+            }
+
+            return base.MeasureOverride(widthConstraint, heightConstraint);
+        }
+
+        private void Fit(double width)
+        {
+            if (_whole <= 0)
+            {
+                _whole = ((View[])[_icon, _text, _openButton, _time]).Sum(part => Math.Ceiling(((IView)part).Measure(double.PositiveInfinity, double.PositiveInfinity).Width))
+                    + ((_line.ColumnDefinitions.Count - 1) * _line.ColumnSpacing);
+            }
+
+            bool wraps = _whole + Metrics.RetriedRow.RuleLeast > width;
+            GridLength text = wraps ? GridLength.Star : GridLength.Auto;
+            if (_line.ColumnDefinitions[TextColumn].Width != text)
+            {
+                _line.ColumnDefinitions[TextColumn].Width = text;
+                _line.ColumnDefinitions[RuleColumn].Width = wraps ? new GridLength(0) : GridLength.Star;
+
+                // Beside a sentence of more lines, what is of one line is beside the first.
+                foreach (View part in (View[])[_icon, _openButton, _time])
+                {
+                    part.VerticalOptions = wraps ? LayoutOptions.Start : LayoutOptions.Center;
+                }
+            }
         }
     }
 

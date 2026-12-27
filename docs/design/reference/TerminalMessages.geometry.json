@@ -138,7 +138,7 @@
   {
    "tag": "button",
    "label": "open in terminal",
-   "x": 548,
+   "x": 491,
    "y": 1040,
    "w": 120,
    "h": 20
@@ -146,16 +146,8 @@
   {
    "tag": "button",
    "label": "open in terminal",
-   "x": 548,
+   "x": 483.5,
    "y": 1063,
-   "w": 120,
-   "h": 20
-  },
-  {
-   "tag": "button",
-   "label": "open in terminal",
-   "x": 548,
-   "y": 1086,
    "w": 120,
    "h": 20
   },

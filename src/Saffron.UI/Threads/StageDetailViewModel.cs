@@ -50,9 +50,9 @@ public sealed partial class StageDetailViewModel : ObservableObject
     public string NoMessages { get; } = StageSentences.NoMessages;
 
     /// <summary>The execution's tool calls as the transcript draws them. A later value keeps the rows already drawn.</summary>
-    public VirtualRows<TranscriptRow> ToolRows { get; } = new();
+    public VirtualRows<TranscriptRow> ToolRows { get; } = ToolRuns.Follow(new());
 
-    public VirtualRows<TranscriptRow> ConversationRows { get; } = new();
+    public VirtualRows<TranscriptRow> ConversationRows { get; } = ToolRuns.Follow(new());
 
     /// <summary>Raised once after each value is taken, so the view draws once rather than per property.</summary>
     public event Action? Updated;
@@ -141,8 +141,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(NextSentence));
         OnPropertyChanged(nameof(NextName));
         FollowGiven(detail.Given, detail.DiffLine);
-        int kept = _toolItems.Follow(detail.ToolCalls);
-        Regroup(ToolRows, kept);
+        _toolItems.Follow(detail.ToolCalls);
         _conversationItems.Follow(detail.Conversation);
         HasToolCalls = ToolRows.Count > 0;
         HasConversation = ConversationRows.Count > 0;
@@ -174,40 +173,6 @@ public sealed partial class StageDetailViewModel : ObservableObject
         }
     }
 
-    // Calls side by side are one box, as the transcript draws them (feature 0002). Set in place on the rows drawn; a row
-    // already drawn whose place in its group changed is measured again, as its height follows its place (ToolRows).
-    // The rows after `kept` are new and measured anyway.
-    private static void Regroup(VirtualRows<TranscriptRow> rows, int kept)
-    {
-        for (int index = 0; index < rows.Count; index++)
-        {
-            if (rows[index] is not ToolCallRow call)
-            {
-                continue;
-            }
-
-            bool afterCall = index > 0 && rows[index - 1] is ToolCallRow;
-            bool beforeCall = index < rows.Count - 1 && rows[index + 1] is ToolCallRow;
-            GroupPosition position = (afterCall, beforeCall) switch
-            {
-                (false, false) => GroupPosition.Only,
-                (false, true) => GroupPosition.First,
-                (true, true) => GroupPosition.Middle,
-                _ => GroupPosition.Last,
-            };
-            if (call.Position == position)
-            {
-                continue;
-            }
-
-            call.Position = position;
-            if (index < kept)
-            {
-                rows.Invalidate(index);
-            }
-        }
-    }
-
     /// <summary>
     /// A list's items and the rows drawn for each. A later value keeps the rows of every item before the first that
     /// changed, and replaces only from there: a step that runs on adds rows at the end, and the list keeps its scroll.
@@ -224,8 +189,7 @@ public sealed partial class StageDetailViewModel : ObservableObject
             rows.Reset([]);
         }
 
-        // Returns how many rows were kept as they were drawn.
-        public int Follow(IReadOnlyList<ThreadItem> items)
+        public void Follow(IReadOnlyList<ThreadItem> items)
         {
             int same = 0;
             while (same < _items.Count && same < items.Count && Same(_items[same], items[same]))
@@ -250,7 +214,6 @@ public sealed partial class StageDetailViewModel : ObservableObject
                 added.AddRange(drawn);
             }
 
-            int kept = rows.Count;
             if (added.Count > 0)
             {
                 rows.AddRange(added);
@@ -268,8 +231,6 @@ public sealed partial class StageDetailViewModel : ObservableObject
                     }
                 };
             }
-
-            return kept;
         }
 
         private int IndexOf(TranscriptRow row)
