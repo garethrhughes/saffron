@@ -461,7 +461,7 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _ = Press(Plain with { Address = "https://docs.example.com/" + new string('a', 2000) });
         ScrollView area = _host.AddressArea.ShouldNotBeNull();
         double most = area.ContentSize.Height - area.Height;
-        double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
+        double page = area.HeightRequest - Metrics.LinkDialog.AddressPageKeeps;
         double at = 0;
         area.ScrollToRequested += (_, asked) => ((IScrollView)area).VerticalOffset = at = asked.ScrollY;
         most.ShouldBeGreaterThan(page + (2 * Metrics.LinkDialog.AddressLine));

@@ -607,12 +607,14 @@ public sealed class DialogHost : ContentView
             Source = LinesOf(file),
         };
         DesignId.SetId(_fileList, FileTextId);
-        _fileList.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+        // The colour is on what the list stands in, never on the list: GTK would paint it over the text's first and last 40 px wherever there is more.
+        Grid ground = new() { Children = { _fileList } };
+        ground.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         _fileList.RowMeasured += _ => FitFileText();
 
         _parts.Add(header);
         _parts.Add(rule);
-        _parts.Add(_fileList);
+        _parts.Add(ground);
         FitFileText();
     }
 
@@ -639,7 +641,7 @@ public sealed class DialogHost : ContentView
         _ = _text?.HandleKey(move);
         if (AddressArea is { } area)
         {
-            double page = area.HeightRequest - Metrics.LinkDialog.AddressLine;
+            double page = area.HeightRequest - Metrics.LinkDialog.AddressPageKeeps;
             double most = Math.Max(0, area.ContentSize.Height - area.Height);
             double to = move switch
             {
