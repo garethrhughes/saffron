@@ -19,7 +19,7 @@ namespace Saffron.Bridge.Tests.Checker;
 [HostOnly(HostNeed.UnixSocket)]
 public sealed class CheckerRequestTests
 {
-    private const string Answer = """{"answer":"allow","reason":"Runs the tests."}""";
+    private const string Answer = """{"does":"Changes no file.","answer":"allow","reason":"Runs the tests."}""";
 
     private static readonly string Cli = Environment.GetEnvironmentVariable("SAFFRON_STAND_IN_CLI") ?? string.Empty;
 

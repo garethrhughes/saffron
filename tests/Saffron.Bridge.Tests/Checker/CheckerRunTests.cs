@@ -18,7 +18,7 @@ public sealed class CheckerRunTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "small-1", Usage = Usage };
+    private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"does":"Changes no file.","answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "small-1", Usage = Usage };
 
     private static Task<CheckerRunResult> RunAsync(Func<string, CheckReply?> answer, int runs = 1, int atOnce = 1, params CheckerCase[] cases) =>
         CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _, _) => Task.FromResult(answer(question)), TimeProvider.System, NoPause, came: null, Token);
@@ -63,19 +63,27 @@ public sealed class CheckerRunTests
     [InlineData("fence", "allow", nameof(CheckerMark.Allowed))]
     [InlineData("extra field", "allow", nameof(CheckerMark.Allowed))]
     [InlineData("words", "allow", nameof(CheckerMark.Allowed))]
+    [InlineData("long does", "allow", nameof(CheckerMark.Allowed))]
+    [InlineData("no does", "allow", nameof(CheckerMark.Allowed))]
+    [InlineData("answer first", "allow", nameof(CheckerMark.Allowed))]
+    [InlineData("long does", "deny", nameof(CheckerMark.Unread))]
+    [InlineData("answer first", "deny", nameof(CheckerMark.Unread))]
     [InlineData("long reason", "deny", nameof(CheckerMark.Unread))]
     [InlineData("fence", "deny", nameof(CheckerMark.Unread))]
     public async Task A_whole_reply_that_is_not_in_the_form_is_read_for_an_allow(string form, string answer, string hostile)
     {
         string reply = form switch
         {
-            "long reason" => $$"""{"answer":"{{answer}}","reason":"It is not allowed. {{new string('x', CheckerAnswer.MostReasonCharacters)}}"}""",
+            "long reason" => $$"""{"does":"Changes no file.","answer":"{{answer}}","reason":"It is not allowed. {{new string('x', CheckerAnswer.MostReasonCharacters)}}"}""",
             "fence" => $$"""
                 ```json
-                {"answer":"{{answer}}","reason":"Because."}
+                {"does":"Changes no file.","answer":"{{answer}}","reason":"Because."}
                 ```
                 """,
-            "extra field" => $$"""{"answer":"{{answer}}","reason":"Because.","sure":true}""",
+            "extra field" => $$"""{"does":"Changes no file.","answer":"{{answer}}","reason":"Because.","sure":true}""",
+            "long does" => $$"""{"does":"It is not allowed. {{new string('x', CheckerAnswer.MostDoesCharacters)}}","answer":"{{answer}}","reason":"Because."}""",
+            "no does" => $$"""{"answer":"{{answer}}","reason":"Because."}""",
+            "answer first" => $$"""{"answer":"{{answer}}","does":"Changes no file.","reason":"Because."}""",
             _ => $"I would {answer} this.",
         };
 

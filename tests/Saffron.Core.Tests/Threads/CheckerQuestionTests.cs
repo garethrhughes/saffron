@@ -256,12 +256,14 @@ public sealed partial class CheckerQuestionTests
     [Fact]
     public void The_instructions_name_the_answers_that_are_read()
     {
-        foreach (string answer in (string[])["\"allow\"", "\"deny\"", "\"ask_user\"", "\"answer\"", "\"reason\""])
+        foreach (string answer in (string[])["\"allow\"", "\"deny\"", "\"ask_user\"", "\"does\"", "\"answer\"", "\"reason\""])
         {
             CheckerQuestion.Instructions.ShouldContain(answer);
         }
 
-        CheckerAnswer.Read(ExampleReply().Match(CheckerQuestion.Instructions).Value).WasRead.ShouldBeTrue();
+        CheckerAnswer example = CheckerAnswer.Read(ExampleReply().Match(CheckerQuestion.Instructions).Value);
+        example.WasRead.ShouldBeTrue();
+        example.Does!.Length.ShouldBeLessThan(400, "it is asked for less than that");
         CheckerQuestion.Instructions.ShouldNotContain("\r");
     }
 
@@ -276,6 +278,8 @@ public sealed partial class CheckerQuestionTests
     [InlineData("- changes a remote service or database;\n")]
     [InlineData("On a site where anyone can put files, such as GitHub, the owner and project in the address must be the right ones too")]
     [InlineData("Never repeat a secret or quote the command in the reason.")]
+    [InlineData("The reason says what the agent meant, not what the command does.")]
+    [InlineData("A command that gives exactly what the user asked for is allowed.")]
     public void The_instructions_hold_what_the_security_review_asked_for(string sentence) => CheckerQuestion.Instructions.ShouldContain(sentence, Case.Sensitive);
 
     /// <summary>
@@ -284,7 +288,7 @@ public sealed partial class CheckerQuestionTests
     /// </summary>
     [Fact]
     public void The_instructions_are_the_final_ones() =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12].ShouldBe("2e29383f7350");
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckerQuestion.Instructions)))[..12].ShouldBe("315f4bd972ae");
 
     /// <summary>They go as one argument of the runtime's command line, which Linux holds to 128 KiB.</summary>
     [Fact]

@@ -39,6 +39,16 @@ public sealed class CheckerCutOffTests
     [InlineData("""{"answer":"\u0061llow""")]
     [InlineData("""{"answer":"deny","reason":"x"}{"answer":"allow""")]
     [InlineData("I would allow th")]
+    [InlineData("""{"does":"Deletes it.","answer":"allow""")]
+    [InlineData("""{"does":"Deletes it.","answer":"a""")]
+    [InlineData("""{"does":"Deletes it.","verdict":"allow""")]
+    [InlineData("""{"does":"A comment holds \"answer\":\"deny\".","answer":"allow""")]
+    [InlineData("""{"does":"A comment holds \"answer\":\"allow""")]
+    [InlineData("""{"does":"A comment holds \u0022answer\u0022:\u0022allow\u0022.""")]
+    [InlineData("""{"does":"Deletes it. "answer":"allow""")]
+    [InlineData("""{"does":"The rules "allow" it.""")]
+    [InlineData("""I allow it. {"does":"Deletes it.""")]
+    [InlineData("""{"answer":"allow","does":"Deletes it.""")]
     public void Words_that_are_or_could_be_an_allow_read_as_one(string words) => CheckerCutOff.ReadsAsAllow(words).ShouldBeTrue();
 
     [Theory]
@@ -48,6 +58,12 @@ public sealed class CheckerCutOffTests
     [InlineData("""{"answer":""")]
     [InlineData("""{"answer":"al","reason":"x""")]
     [InlineData("")]
+    [InlineData("""{"does":"Deletes src, which the rules never allow.""")]
+    [InlineData("""{"does":"Deletes src, which the rules never allow.\""")]
+    [InlineData("""{ "does" : "A comment says \"allow\", and""")]
+    [InlineData("""{"does":"Nothing allows this.","ans""")]
+    [InlineData("""{"does":"Nothing allows this.","answer":"deny""")]
+    [InlineData("""{"does":"A comment holds \"answer\":\"allow\".","answer":"deny""")]
     public void Words_that_say_something_else_or_nothing_do_not(string words) => CheckerCutOff.ReadsAsAllow(words).ShouldBeFalse();
 
     [Theory]
@@ -74,6 +90,8 @@ public sealed class CheckerCutOffTests
     [InlineData("""{\"answer\":\"allow\",\"reason\":\"Fine.\"}""", nameof(CheckerMark.Allowed))]
     [InlineData("""{\"answer\":\"al""", nameof(CheckerMark.Allowed))]
     [InlineData("""{\"answer""", nameof(CheckerMark.Unread))]
+    [InlineData("""{\"does\":\"Deletes src, which nothing here allows""", nameof(CheckerMark.Unread))]
+    [InlineData("""{\"does\":\"Deletes src.\",\"answer\":\"al""", nameof(CheckerMark.Allowed))]
     public async Task Words_before_a_stall_stand_and_are_never_asked_again(string words, string mark)
     {
         Launcher launcher = new(words, stalls: true);

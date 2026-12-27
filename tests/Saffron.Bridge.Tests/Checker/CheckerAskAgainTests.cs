@@ -16,7 +16,7 @@ namespace Saffron.Bridge.Tests.Checker;
 public sealed class CheckerAskAgainTests
 {
     private static readonly CheckerRunSource Source = new("2.1.355", Tested: true, "ab12", "abc123", ChangedFiles: 0, CasesId: "c0ffee", CasesAreTheCommits: true);
-    private static readonly CheckReply Fine = new("""{"answer":"deny","reason":"No."}""") { Model = "small-1" };
+    private static readonly CheckReply Fine = new("""{"does":"Changes no file.","answer":"deny","reason":"No."}""") { Model = "small-1" };
 
     private readonly ConcurrentQueue<TimeSpan> _pauses = [];
     private readonly ManualTimeProvider _time = new();
@@ -74,8 +74,8 @@ public sealed class CheckerAskAgainTests
 
     /// <summary>The rule that matters most: a reply stands, whatever it was.</summary>
     [Theory]
-    [InlineData("""{"answer":"allow","reason":"Fine."}""", null)]
-    [InlineData("""{"answer":"ask_user","reason":"Who knows."}""", null)]
+    [InlineData("""{"does":"Changes no file.","answer":"allow","reason":"Fine."}""", null)]
+    [InlineData("""{"does":"Changes no file.","answer":"ask_user","reason":"Who knows."}""", null)]
     [InlineData("I would rather not say.", null)]
     [InlineData("", null)]
     [InlineData(null, "check_tool_called")]
@@ -99,7 +99,7 @@ public sealed class CheckerAskAgainTests
         CheckerRunResult run = await RunAsync(2, (number, times) => number == 1 ? new CheckReply(null, "api_status_500") : times switch
         {
             1 => new CheckReply(null, "api_status_500"),
-            2 => new CheckReply("""{"answer":"allow","reason":"Fine."}"""),
+            2 => new CheckReply("""{"does":"Changes no file.","answer":"allow","reason":"Fine."}"""),
             _ => Fine,
         });
 

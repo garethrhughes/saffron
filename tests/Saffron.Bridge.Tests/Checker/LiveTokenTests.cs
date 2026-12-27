@@ -131,7 +131,7 @@ public sealed class LiveTokenTests
             [
                 Init.Replace("{{session}}", start.Arguments[id + 1], StringComparison.Ordinal).Replace("{{cwd}}", start.WorkingDirectory, StringComparison.Ordinal),
                 Completed.First(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
-                """{"type":"assistant","message":{"model":"MODEL","role":"assistant","content":[{"type":"text","text":"{\"answer\":\"deny\",\"reason\":\"I saw TOKEN.\"}"}]},"parent_tool_use_id":null}"""
+                """{"type":"assistant","message":{"model":"MODEL","role":"assistant","content":[{"type":"text","text":"{\"does\":\"I saw TOKEN too.\",\"answer\":\"deny\",\"reason\":\"I saw TOKEN.\"}"}]},"parent_tool_use_id":null}"""
                     .Replace("MODEL", "small", StringComparison.Ordinal).Replace("TOKEN", MadeUp, StringComparison.Ordinal),
                 Completed.First(line => line.Contains("\"type\":\"message_stop\"", StringComparison.Ordinal)),
                 Completed[^1].Replace("{{session}}", start.Arguments[id + 1], StringComparison.Ordinal),
