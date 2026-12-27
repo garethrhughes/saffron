@@ -9,6 +9,14 @@ internal static class SelectionSentences
 
     public static string TooLarge { get; } = string.Create(CultureInfo.CurrentCulture, $"Not copied: that is more than {PlainText.MostCharacters / 1_000_000} million characters. Select less of it.");
 
+    /// <summary>As it is selected, before a copy is asked for.</summary>
+    public static string TooLargeToCopy { get; } = string.Create(CultureInfo.CurrentCulture, $"That is more than {PlainText.MostCharacters / 1_000_000} million characters, too much to copy. Select less of it.");
+
+    public const string NotCopied = "Couldn't copy. The clipboard is unchanged.";
+
+    /// <summary>Ctrl+A, and the thread's older rows didn't come.</summary>
+    public const string NotAllLoaded = "Couldn't load the whole thread, so not all of it is selected.";
+
     /// <summary>"42 words selected".</summary>
     public static string Selected(int words) => string.Create(CultureInfo.CurrentCulture, $"{words:N0} {(words == 1 ? "word" : "words")} selected");
 

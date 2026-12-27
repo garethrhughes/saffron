@@ -293,7 +293,7 @@ public sealed class ThreadSelectionTests
                 bench.Rows.InsertRange(0, [Paragraph(1, "old")]);
             }
 
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         };
 
         await bench.Selection.SelectAllAsync();
@@ -301,5 +301,119 @@ public sealed class ThreadSelectionTests
         (await bench.CopyAsync()).ShouldBe("old\n\nnew");
         bench.Rows.Add(Paragraph(4, "later"));
         (await bench.CopyAsync()).ShouldBe("old\n\nnew");
+    }
+
+    /// <summary>A task nobody waits for: what fails in it is said, and the log has the exception's type alone (AC-8a).</summary>
+    [Fact]
+    public async Task A_copy_the_clipboard_refuses_says_so_and_logs_nothing_of_the_text()
+    {
+        AgentBlockRow row = Paragraph(1, Canary);
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        bench.Clipboard.Throws = true;
+
+        (await bench.CopyAsync(isMoreThanShown: true)).ShouldBeNull();
+
+        bench.Selection.Notice.ShouldBe("Couldn't copy. The clipboard is unchanged.");
+        bench.Said.ShouldBe([bench.Selection.Notice]);
+        bench.Failures.ShouldBe([nameof(InvalidOperationException)]);
+    }
+
+    [Fact]
+    public async Task A_copy_that_fails_while_its_text_is_put_together_says_so()
+    {
+        AgentBlockRow row = Paragraph(1, "abc");
+        using SelectionBench bench = new(row);
+        bench.Selection.LoadAll = () => throw new InvalidOperationException(Canary);
+        await bench.Selection.SelectAllAsync();
+        bench.Said.ShouldBeEmpty("how much is selected isn't known");
+
+        (await bench.CopyAsync()).ShouldBeNull();
+
+        bench.Said.ShouldBe(["Couldn't copy. The clipboard is unchanged."]);
+        bench.Failures.ShouldBe([nameof(InvalidOperationException), nameof(InvalidOperationException)]);
+    }
+
+    [Fact]
+    public async Task A_primary_selection_that_refuses_logs_nothing_of_the_text()
+    {
+        AgentBlockRow row = Paragraph(1, Canary);
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        bench.Primary.Throws = true;
+
+        await bench.Selection.TakenAsync();
+
+        bench.Failures.ShouldBe([nameof(InvalidOperationException)]);
+        bench.Selection.Exists.ShouldBeTrue();
+    }
+
+    /// <summary>AC-4b: never a part of it, and never silence: as it is selected, and as it is copied.</summary>
+    [Fact]
+    public async Task More_than_can_be_copied_says_so_as_it_is_selected_and_as_it_is_copied()
+    {
+        AgentBlockRow row = Paragraph(1, "abcdefgh");
+        using SelectionBench bench = new(most: 5, row);
+        bench.Selection.Select(At(row, 0), At(row, 5));
+        await bench.Selection.TakenAsync();
+        bench.Primary.Taken.ShouldBe(["abcde"]);
+
+        bench.Selection.Extend(At(row, 6));
+        await bench.Selection.TakenAsync();
+
+        bench.Selection.Notice.ShouldBe("That is more than 10 million characters, too much to copy. Select less of it.");
+        bench.Said.ShouldBe(["1 word selected", bench.Selection.Notice]);
+        (bench.Primary.Taken.Count, bench.Primary.Cleared).ShouldBe((1, 1), "a middle press doesn't paste what was selected before");
+
+        (await bench.CopyAsync()).ShouldBeNull();
+        bench.Selection.Notice.ShouldBe("Not copied: that is more than 10 million characters. Select less of it.");
+        bench.Said[^1].ShouldBe(bench.Selection.Notice);
+        bench.Failures.ShouldBeEmpty();
+    }
+
+    /// <summary>AC-8: what was selected before the last change isn't the desktop's, nor is it said.</summary>
+    [Fact]
+    public async Task A_text_that_was_overtaken_is_not_taken()
+    {
+        AgentBlockRow row = Paragraph(1, "one two three");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(At(row, 0), At(row, 3));
+        Task late;
+        using (bench.Ui.Hold())
+        {
+            Task queued = bench.Ui.QueuedAsync();
+            late = bench.Selection.TakenAsync();
+            await queued;
+            bench.Selection.Extend(At(row, 7));
+        }
+
+        await late;
+        bench.Primary.Taken.ShouldBeEmpty();
+        bench.Said.ShouldBeEmpty();
+
+        await bench.Selection.TakenAsync();
+        bench.Primary.Taken.ShouldBe(["one two"]);
+    }
+
+    /// <summary>AC-8 and PIA 0001: Ctrl+A never reaches the primary selection, also once Shift has changed it; what is selected by hand after it does.</summary>
+    [Fact]
+    public async Task What_began_as_all_of_the_thread_is_never_taken()
+    {
+        AgentBlockRow row = Paragraph(1, "one two three");
+        using SelectionBench bench = new(row);
+        await bench.Selection.SelectAllAsync();
+
+        bench.Selection.Extend(At(row, 7));
+        await bench.Selection.TakenAsync();
+        bench.Selection.MoveNearer(At(row, 3));
+        await bench.Selection.TakenAsync();
+
+        bench.Primary.Taken.ShouldBeEmpty();
+        bench.Said[^1].ShouldBe("1 word selected");
+
+        bench.Selection.LetOthersGo();
+        bench.Selection.Select(At(row, 4), At(row, 7));
+        await bench.Selection.TakenAsync();
+        bench.Primary.Taken.ShouldBe(["two"]);
     }
 }

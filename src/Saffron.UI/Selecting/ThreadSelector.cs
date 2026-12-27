@@ -361,7 +361,7 @@ internal sealed class ThreadSelector
             return false;
         }
 
-        if (selection.Exists && _list.IsShown)
+        if ((selection.Exists || _isSelecting) && _list.IsShown)
         {
             LetGo();
             _wasEscaped = true;

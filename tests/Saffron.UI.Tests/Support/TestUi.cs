@@ -157,6 +157,7 @@ public sealed class Harness : IDisposable
             PullRequests = World.PullRequests,
             Clipboard = new CopiedText(Copied),
             LinkOpener = Links,
+            Failed = Failures.Add,
             WindowSizes = World.WindowSizes,
             Shells = World.Shells,
             ShellScreens = World.Shells,
@@ -181,6 +182,9 @@ public sealed class Harness : IDisposable
 
     /// <summary>What was put on the clipboard.</summary>
     public List<string> Copied { get; } = [];
+
+    /// <summary>What the head's log is told of exceptions that ended in a view.</summary>
+    public List<string> Failures { get; } = [];
 
     /// <summary>The browser: which addresses it was asked for, and whether it opens.</summary>
     public FakeReplyLinkOpener Links { get; } = new();

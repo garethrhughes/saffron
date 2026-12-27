@@ -16,11 +16,40 @@ internal sealed class PrimaryDouble : IPrimarySelection
 
     public event Action? TakenInWindow;
 
-    public void Take(string text) => Taken.Add(text);
+    /// <summary>The desktop refuses, with a message that holds the text.</summary>
+    public bool Throws { get; set; }
+
+    public void Take(string text)
+    {
+        if (Throws)
+        {
+            throw new InvalidOperationException(text);
+        }
+
+        Taken.Add(text);
+    }
 
     public void Clear() => Cleared++;
 
     public void SomethingElseIsSelected() => TakenInWindow?.Invoke();
+}
+
+internal sealed class ClipboardDouble : IClipboardWriter
+{
+    public List<string> Copied { get; } = [];
+
+    /// <summary>The desktop refuses, with a message that holds the text.</summary>
+    public bool Throws { get; set; }
+
+    public void SetText(string text)
+    {
+        if (Throws)
+        {
+            throw new InvalidOperationException(text);
+        }
+
+        Copied.Add(text);
+    }
 }
 
 /// <summary>A thread's rows and its selection, without a view.</summary>
@@ -29,10 +58,16 @@ internal sealed class SelectionBench : IDisposable
     public const double Width = 800;
 
     public SelectionBench(params TranscriptRow[] rows)
+        : this(PlainText.MostCharacters, rows)
+    {
+    }
+
+    /// <param name="most">The most characters that are copied at once.</param>
+    public SelectionBench(int most, params TranscriptRow[] rows)
     {
         Rows = ToolRuns.Follow(new VirtualRows<TranscriptRow>());
         Rows.AddRange(rows);
-        Selection = new ThreadSelection(Rows, Ui, Time, new CopiedText(Copied), Primary) { Width = Width };
+        Selection = new ThreadSelection(Rows, Ui, Time, Clipboard, Primary) { Width = Width, MostCharacters = most, Failed = Failures.Add };
         Selection.Announced += Said.Add;
     }
 
@@ -46,7 +81,12 @@ internal sealed class SelectionBench : IDisposable
 
     public PrimaryDouble Primary { get; } = new();
 
-    public List<string> Copied { get; } = [];
+    public List<string> Copied => Clipboard.Copied;
+
+    public ClipboardDouble Clipboard { get; } = new();
+
+    /// <summary>What the head's log is told.</summary>
+    public List<string> Failures { get; } = [];
 
     public List<string> Said { get; } = [];
 

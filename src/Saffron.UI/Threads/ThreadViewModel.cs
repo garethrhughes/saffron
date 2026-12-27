@@ -54,6 +54,9 @@ public sealed record ThreadServices(
     /// <summary>What a middle press puts in another program (feature 0048, AC-8); null where the desktop has no such thing.</summary>
     public IPrimarySelection? PrimarySelection { get; init; }
 
+    /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
+    public Action<string>? Failed { get; init; }
+
     /// <summary>Opens a reply's link in the browser, from its dialog alone (feature 0041, AC-13); null: links are text with their address, and nothing presses.</summary>
     public IReplyLinkOpener? LinkOpener { get; init; }
 
@@ -152,7 +155,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     {
         _services = services;
         Id = id;
-        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync };
+        Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync, Failed = services.Failed };
         Selection.Announced += OnChangesAnnounced;
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
@@ -1332,18 +1335,19 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public Task RequestDeleteAsync() => ThreadDeletion.AskAndDeleteAsync(_services, Id, Title);
 
-    /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top.</summary>
+    /// <summary>Pages older items in above the ones shown. Called when the list is scrolled near its top, and again after one that didn't come.</summary>
     [RelayCommand]
     public Task LoadOlderAsync() => HasOlder && !_isLoadingOlder ? _loadingOlder = LoadOlderPageAsync() : Task.CompletedTask;
 
-    private Task? _loadingOlder;
+    private Task<bool>? _loadingOlder;
 
-    private async Task LoadOlderPageAsync()
+    // True once the page is shown. False for one that didn't come: Saffron is closing, or it couldn't be read.
+    private async Task<bool> LoadOlderPageAsync()
     {
-
         _isLoadingOlder = true;
         long before = _oldestLoadedSeq;
-        ThreadPage page;
+        TaskCompletionSource<bool> shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ThreadPage? page = null;
         try
         {
             page = await Task.Run(() => _services.Threads.ReadOlderAsync(Id, before, PageSize, CancellationToken.None)).ConfigureAwait(false);
@@ -1351,12 +1355,40 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
             // Saffron is closing: its store reads nothing more, and this window is going too.
-            return;
+        }
+        catch (Exception failure)
+        {
+            _services.Failed?.Invoke(failure.GetType().Name);
         }
 
         _services.Ui.Post(() =>
         {
-            Selection.BeginChange();
+            try
+            {
+                if (page is not null)
+                {
+                    ShowOlder(page);
+                }
+            }
+            catch (Exception failure)
+            {
+                _services.Failed?.Invoke(failure.GetType().Name);
+                page = null;
+            }
+            finally
+            {
+                _isLoadingOlder = false;
+                shown.SetResult(page is not null);
+            }
+        });
+        return await shown.Task.ConfigureAwait(false);
+    }
+
+    private void ShowOlder(ThreadPage page)
+    {
+        Selection.BeginChange();
+        try
+        {
             Rows.InsertRange(0, [.. page.Items.SelectMany(RowsFor)]);
             if (page.Items.Count > 0)
             {
@@ -1368,30 +1400,34 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
             // Re-review of stream B, R1: older rounds paged in above a fold go into it.
             FoldRounds();
             MarkRunningStep();
-            _isLoadingOlder = false;
+        }
+        finally
+        {
             Selection.EndChange();
-        });
+        }
     }
 
-    /// <summary>Everything older, a page at a time, for as long as all of the thread is selected (feature 0048, Ctrl+A): each is read off the UI thread and shown in a turn of its own.</summary>
-    private async Task LoadAllOlderAsync()
+    /// <summary>
+    /// Everything older, a page at a time, for as long as all of the thread is selected (feature 0048, Ctrl+A): each is read off the UI thread and shown in a turn of its own.
+    /// False when some of it didn't come, or isn't wanted any more.
+    /// </summary>
+    private async Task<bool> LoadAllOlderAsync()
     {
         while (true)
         {
-            if (_loadingOlder is { IsCompleted: false } loading)
+            TaskCompletionSource<(Task<bool>? Page, bool HasAll)> next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            _services.Ui.Post(() => next.SetResult(
+                !HasOlder || !Selection.WantsAll ? (null, !HasOlder) : (_isLoadingOlder ? _loadingOlder : _loadingOlder = LoadOlderPageAsync(), false)));
+            (Task<bool>? page, bool hasAll) = await next.Task.ConfigureAwait(false);
+            if (page is null)
             {
-                await loading.ConfigureAwait(false);
+                return hasAll;
             }
 
-            // After the turn that shows that page. One that never came, as Saffron is closing, isn't asked for again.
-            TaskCompletionSource<Task?> next = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _services.Ui.Post(() => next.SetResult(HasOlder && !_isLoadingOlder && Selection.WantsAll ? LoadOlderAsync() : null));
-            if (await next.Task.ConfigureAwait(false) is not { } page)
+            if (!await page.ConfigureAwait(false))
             {
-                return;
+                return false;
             }
-
-            await page.ConfigureAwait(false);
         }
     }
 

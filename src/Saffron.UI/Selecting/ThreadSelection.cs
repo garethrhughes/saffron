@@ -37,6 +37,9 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private SelectionEnd? _anchor;
     private SelectionEnd? _moving;
     private bool _isAll;
+
+    // It began as all of the thread, whatever the keys made of it since: the user never took it by hand, so it isn't put on the primary selection.
+    private bool _isFromAll;
     private bool _areRowsChanged;
     private int _changes;
 
@@ -85,8 +88,17 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Has the older rows of the thread that aren't loaded come, all of them; null when there are none. Set by the thread.</summary>
-    internal Func<Task>? LoadAll { get; set; }
+    /// <summary>
+    /// Has the older rows of the thread that aren't loaded come, all of them; null when there are none. Set by the thread. False when some of them didn't: what there is then isn't
+    /// all of the thread, and is neither copied nor counted as if it were.
+    /// </summary>
+    internal Func<Task<bool>>? LoadAll { get; set; }
+
+    /// <summary>Told the type's name of an exception, and nothing else of it: its message may hold what is selected.</summary>
+    internal Action<string>? Failed { get; init; }
+
+    /// <summary>The most characters that are copied at once.</summary>
+    internal int MostCharacters { get; init; } = PlainText.MostCharacters;
 
     /// <summary>All of the thread is wanted, also what isn't loaded yet.</summary>
     internal bool WantsAll => _isAll;
@@ -143,12 +155,16 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         LetOthersGo();
         Select(new SelectionEnd(_rows[first], TextPlace.Start), new SelectionEnd(_rows[last], TextPlace.End));
-        _isAll = true;
+        (_isAll, _isFromAll) = (true, true);
         await SayAsync(takesPrimary: false).ConfigureAwait(false);
     }
 
     /// <summary>What else in the window is selected isn't any more: there is one selection.</summary>
-    internal void LetOthersGo() => _primary?.Clear();
+    internal void LetOthersGo()
+    {
+        _isFromAll = false;
+        _primary?.Clear();
+    }
 
     /// <summary>The user has let go of the button, or of Shift: what they took goes to the primary selection, once, and a screen reader hears how much it is.</summary>
     internal Task TakenAsync() => Taking = SayAsync(takesPrimary: true);
@@ -177,7 +193,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         int copy = ++_copies;
-        PlainSelection? made = await MakeAsync().ConfigureAwait(false);
+        (Outcome outcome, PlainSelection? made) = await MakeAsync().ConfigureAwait(false);
         _ui.Post(() =>
         {
             if (copy != _copies)
@@ -185,19 +201,29 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
                 return;
             }
 
-            if (made is null)
+            if (outcome != Outcome.Made)
             {
-                Say(SelectionSentences.TooLarge);
+                Say(outcome == Outcome.TooLarge ? SelectionSentences.TooLarge : SelectionSentences.NotCopied);
                 return;
             }
 
             // It went while it was put together.
-            if (made.Text.Length == 0)
+            if (made is not { Text.Length: > 0 })
             {
                 return;
             }
 
-            _clipboard.SetText(made.Text);
+            try
+            {
+                _clipboard.SetText(made.Text);
+            }
+            catch (Exception failure)
+            {
+                Failed?.Invoke(failure.GetType().Name);
+                Say(SelectionSentences.NotCopied);
+                return;
+            }
+
             Announced?.Invoke(SelectionSentences.Copied);
             if (isMoreThanShown)
             {
@@ -270,7 +296,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private void Drop()
     {
         _turn++;
-        _isAll = false;
+        (_isAll, _isFromAll) = (false, false);
         (_anchor, _moving) = (null, null);
         Put([], default, default);
     }
@@ -541,49 +567,110 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         }
 
         int turn = _turn;
-        PlainSelection? made = await MakeAsync().ConfigureAwait(false);
+        (Outcome outcome, PlainSelection? made) = await MakeAsync().ConfigureAwait(false);
         _ui.Post(() =>
         {
-            if (turn != _turn || made is not { Text.Length: > 0 })
+            if (turn != _turn)
             {
                 return;
             }
 
-            if (takesPrimary)
+            takesPrimary &= !_isFromAll;
+            try
             {
-                _primary?.Take(made.Text);
+                if (outcome != Outcome.Made)
+                {
+                    if (takesPrimary)
+                    {
+                        // What was there is what was selected before this.
+                        _primary?.Clear();
+                    }
+
+                    if (outcome != Outcome.Failed)
+                    {
+                        Say(outcome == Outcome.TooLarge ? SelectionSentences.TooLargeToCopy : SelectionSentences.NotAllLoaded);
+                    }
+
+                    return;
+                }
+
+                if (made is not { Text.Length: > 0 })
+                {
+                    return;
+                }
+
+                if (takesPrimary)
+                {
+                    _primary?.Take(made.Text);
+                }
+            }
+            catch (Exception failure)
+            {
+                Failed?.Invoke(failure.GetType().Name);
+                return;
             }
 
             Announced?.Invoke(SelectionSentences.Selected(made.Words));
         });
     }
 
-    // Puts the text together off the UI thread: only which rows, and what each has now, is taken on it.
-    private async Task<PlainSelection?> MakeAsync()
+    /// <summary>What came of putting the text together.</summary>
+    private enum Outcome
     {
-        if (_isAll && LoadAll is { } load)
-        {
-            // In turns of the UI thread that this comes back to.
-            TaskCompletionSource<IReadOnlyList<SelectedRow>> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            int turn = _turn;
-            await load().ConfigureAwait(false);
-            _ui.Post(() => gathered.SetResult(turn == _turn ? Gather() : []));
-            return await PutTogetherAsync(await gathered.Task.ConfigureAwait(false)).ConfigureAwait(false);
-        }
+        /// <summary>There is a text; an empty one when the selection went meanwhile.</summary>
+        Made,
+        TooLarge,
 
-        return await PutTogetherAsync(Gather()).ConfigureAwait(false);
+        /// <summary>All of the thread was wanted, and some of it didn't come.</summary>
+        NotAll,
+        Failed,
     }
 
-    private static async Task<PlainSelection?> PutTogetherAsync(IReadOnlyList<SelectedRow> rows)
+    // Puts the text together off the UI thread: only which rows, and what each has now, is taken on it. Never throws: nobody waits for it who could say so.
+    private async Task<(Outcome Outcome, PlainSelection? Text)> MakeAsync()
     {
         try
         {
-            return await Task.Run(() => PlainText.Of(rows)).ConfigureAwait(false);
+            if (!_isAll || LoadAll is not { } load)
+            {
+                return await PutTogetherAsync(Gather()).ConfigureAwait(false);
+            }
+
+            // In turns of the UI thread that this comes back to.
+            TaskCompletionSource<IReadOnlyList<SelectedRow>?> gathered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int turn = _turn;
+            bool hasAll = await load().ConfigureAwait(false);
+            _ui.Post(() =>
+            {
+                try
+                {
+                    // Another selection since is another copy's; one that is still there lacks what didn't come.
+                    gathered.SetResult(turn != _turn ? [] : hasAll ? Gather() : null);
+                }
+                catch (Exception failure)
+                {
+                    gathered.SetException(failure);
+                }
+            });
+            return await gathered.Task.ConfigureAwait(false) is { } rows ? await PutTogetherAsync(rows).ConfigureAwait(false) : (Outcome.NotAll, null);
+        }
+        catch (Exception failure)
+        {
+            Failed?.Invoke(failure.GetType().Name);
+            return (Outcome.Failed, null);
+        }
+    }
+
+    private async Task<(Outcome Outcome, PlainSelection? Text)> PutTogetherAsync(IReadOnlyList<SelectedRow> rows)
+    {
+        try
+        {
+            return await Task.Run(() => PlainText.Of(rows, MostCharacters)).ConfigureAwait(false) is { } made ? (Outcome.Made, made) : (Outcome.TooLarge, null);
         }
         catch (OutOfMemoryException)
         {
             // As any that is too large: nothing is copied, and never a part.
-            return null;
+            return (Outcome.TooLarge, null);
         }
     }
 

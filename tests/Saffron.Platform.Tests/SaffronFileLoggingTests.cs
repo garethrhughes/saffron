@@ -27,6 +27,20 @@ public sealed class SaffronFileLoggingTests : IDisposable
         line.RootElement.TryGetProperty("@t", out _).ShouldBeTrue();
     }
 
+    /// <summary>Feature 0048, AC-8a: of an exception in a thread's view the file has the type's name; there is no way to give it more.</summary>
+    [Fact]
+    public void What_fails_in_a_threads_view_is_written_as_its_type_alone()
+    {
+        const string Canary = "canary-selected-text-7741";
+        InvalidOperationException failure = new(Canary);
+
+        Log(new LoggingOptions(), logger => ThreadViewLog.Failed(logger, failure.GetType().Name));
+
+        string line = File.ReadAllLines(SingleLogFile()).ShouldHaveSingleItem();
+        line.ShouldContain(nameof(InvalidOperationException));
+        line.ShouldNotContain(Canary);
+    }
+
     [Fact]
     public void Carries_the_run_correlation_fields_of_the_enclosing_scope()
     {

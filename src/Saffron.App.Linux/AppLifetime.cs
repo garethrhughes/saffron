@@ -10,6 +10,7 @@ using Saffron.Contracts.Threads;
 using Saffron.Contracts.Windowing;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Diagnostics;
+using Saffron.Platform.Logging;
 using Saffron.UI.Controls;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Settings;
@@ -126,6 +127,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             PullRequests = services.GetService<Saffron.Contracts.Commits.IPullRequestService>(),
             Clipboard = services.GetRequiredService<IClipboardWriter>(),
             PrimarySelection = services.GetService<IPrimarySelection>(),
+            Failed = type => ThreadViewLog.Failed(logger, type),
             WindowSizes = services.GetRequiredService<IWindowSizes>(),
             LinkOpener = services.GetRequiredService<IReplyLinkOpener>(),
             Shells = services.GetService<IUserShells>(),
