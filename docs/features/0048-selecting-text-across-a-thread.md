@@ -172,7 +172,7 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 - **What is in it** (`ThreadTextMenu`, drawn by the app's own `PopupMenuView`). On a selection: Copy, Copy as Markdown, Select all. On a command: Copy command, Copy output, Select all. On a reply: Copy reply, Copy reply as
   Markdown, Select all. On the user's message: Copy message, Select all. On another call: Copy call, Select all.
 - **An entry that can't be used** is dimmed, with why under its words and in its accessible name. It keeps its place among the keys, as a disabled button couldn't be reached to hear it; pressed, it says why again and does nothing.
-  "The command hasn't run." for one that waits, was denied or was refused; "Saffron doesn't have the whole command." when it was cut, or its input is missing or can't be read.
+  "The command hasn't run." for one that waits, was denied or was refused; "The whole command isn't kept." when it was cut, or its input is missing or can't be read.
 - **What an entry copies** (`ThreadCopies`) is looked up by its item as it is pressed. If that is gone or is another text: "Not copied: the text has changed." All of it goes through one path in `ThreadSelection` (AC-4e), the
   Copy buttons too.
 - **The command** is `CommandRun.Text`, and Core says in `IsWhole` and `HoldsCodes` what is known of it (AC-4a.1). Said after a copy: "Copied 12 lines, more than the row shows.", "Copied the whole command, more than the row shows."

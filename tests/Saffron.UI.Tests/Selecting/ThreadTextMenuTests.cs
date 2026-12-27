@@ -219,8 +219,8 @@ public sealed class ThreadTextMenuTests : IDisposable
     [Theory]
     [InlineData(CommandState.NotStarted, true, "The command hasn't run.")]
     [InlineData(CommandState.NotStarted, false, "The command hasn't run.")]
-    [InlineData(CommandState.Exited, false, "Saffron doesn't have the whole command.")]
-    [InlineData(CommandState.Running, false, "Saffron doesn't have the whole command.")]
+    [InlineData(CommandState.Exited, false, "The whole command isn't kept.")]
+    [InlineData(CommandState.Running, false, "The whole command isn't kept.")]
     public void Copy_command_is_dimmed_where_there_is_no_whole_command_that_ran(CommandState state, bool isWhole, string why)
     {
         using ShownThread thread = new(High, Ran(1, "ls", state, isWhole));

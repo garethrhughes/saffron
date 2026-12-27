@@ -110,8 +110,9 @@ public sealed class PopupMenuView : ContentView
         text.SetDynamicResource(Label.TextColorProperty, ink);
         if (item.DimmedBecause is { } reason)
         {
-            Label why = new() { Text = reason, LineBreakMode = LineBreakMode.WordWrap };
-            why.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            // On one line: a label that wraps is measured far too high before it has its width, and the menu is placed by that.
+            Label why = new() { Text = reason, LineBreakMode = LineBreakMode.TailTruncation };
+            why.SetDynamicResource(StyleProperty, TextStyles.Caption);
             why.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             text.Opacity = ButtonStates.DisabledOpacity;
             grid.Add(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { text, why } }, 2, 0);

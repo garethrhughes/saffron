@@ -31,7 +31,7 @@ internal static class SelectionSentences
     public const string CommandDidNotRun = "The command hasn't run.";
 
     /// <summary>The same: it is too long, or what the agent sent can't be read.</summary>
-    public const string CommandIsNotWhole = "Saffron doesn't have the whole command.";
+    public const string CommandIsNotWhole = "The whole command isn't kept.";
 
     /// <summary>What the menu was opened on has gone, or is another text now (AC-4f).</summary>
     public const string HasChanged = "Not copied: the text has changed.";
