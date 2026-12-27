@@ -122,7 +122,7 @@ public sealed class ReviewRuleInPanelTests : IDisposable
         _harness.Ui.Post(() => _panel.SetShown(true, open: true));
         await _harness.Ui.RunAsync(_panel.RefreshAsync);
         await _harness.Ui.Until(() => _panel.HasArrived && !_panel.IsDrafting);
-        FormScroll body = _harness.Ui.Run(() => All<FormScroll>().Single());
+        FormScroll body = _harness.Ui.Run(() => All<FormScroll>().Single(scroll => DesignId.GetId(scroll) == "div:commit body"));
         _harness.Ui.Run(() => body.IsAwaitingPlace).ShouldBeFalse();
 
         await _harness.Ui.RunAsync(() => _panel.EditRuleCommand.ExecuteAsync(null));
@@ -137,6 +137,21 @@ public sealed class ReviewRuleInPanelTests : IDisposable
 
         _harness.Ui.Post(() => _panel.RuleEditor!.CancelCommand.Execute(null));
         _harness.Ui.Run(() => menu.IsOpen).ShouldBeFalse("a closed editor takes its list with it");
+    }
+
+    /// <summary>Code review of round B, Major 3: where the strips scroll, a refusal that comes is not left under the warnings.</summary>
+    [Fact]
+    public async Task A_refusal_is_brought_into_view_among_the_strips()
+    {
+        await ShowAsync(new ReviewCheck(Met: true, [new ReviewerCheck("reviewer", "ok == true", ReviewerStatus.Passed, null)]));
+        StripBox strips = _harness.Ui.Run(() => All<StripBox>().Single());
+        _harness.Ui.Run(() => (strips.IsVisible, strips.Pane.IsAwaitingPlace)).ShouldBe((false, false));
+        _harness.World.Commits.NextRefusal = new CommitRefused(CommitRefusal.Failed, "a hook said no");
+
+        await _harness.Ui.RunAsync(() => _panel.CommitCommand.ExecuteAsync(null));
+
+        await _harness.Ui.Until(() => strips.IsVisible);
+        _harness.Ui.Run(() => strips.Pane.IsAwaitingPlace).ShouldBeTrue();
     }
 
     private IEnumerable<T> All<T>() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<T>();

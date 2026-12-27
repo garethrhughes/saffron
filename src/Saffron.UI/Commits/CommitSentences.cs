@@ -16,6 +16,9 @@ public static class CommitSentences
 {
     public const string Title = "Commit";
 
+    /// <summary>What a screen reader calls the strips over the footer when the keyboard comes to them.</summary>
+    public const string StripsName = "What to know first";
+
     public const string ViewWholeDiff = "View the whole diff";
 
     public const string MessageLabel = "Message";

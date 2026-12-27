@@ -7,7 +7,7 @@ namespace Saffron.UI.Controls;
 /// The Linux head finishes a scroll of it that GTK clamped short (<see cref="VirtualList.FinishesShortScrolls"/>), since a form that has
 /// just opened makes the page longer than GTK knows.
 /// </summary>
-public sealed class FormScroll : ScrollView
+public class FormScroll : ScrollView
 {
     private VisualElement? _opened;
     private View? _watched;

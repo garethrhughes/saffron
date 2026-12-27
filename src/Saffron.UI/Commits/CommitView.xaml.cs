@@ -41,12 +41,19 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
         }
     }
 
-    /// <summary>Change opened the rule's rows: they come into view whole, as at the smallest window they would open under the fold.</summary>
+    /// <summary>
+    /// Change opened the rule's rows: they come into view whole, as at the smallest window they would open under the fold. So does a refusal, when the strips scroll.
+    /// </summary>
     private void OnPanelChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(CommitViewModel.RuleEditor) && _panel is { IsEditingRule: true } panel)
         {
             Body.Bring((panel.ShowsRuleOverSwitches ? RuleOverSwitches : RuleUnderSwitches).Editor, Metrics.RuleEditor.Gap);
+        }
+
+        if (args.PropertyName == nameof(CommitViewModel.ShowsRefusals) && _panel is { ShowsRefusals: true })
+        {
+            Strips.Bring(Refusals);
         }
     }
 

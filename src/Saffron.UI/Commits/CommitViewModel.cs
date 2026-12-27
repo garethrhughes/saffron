@@ -304,7 +304,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The changes touch GitHub Actions files (AC-17; DQ-258).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsActionsWarning), nameof(ShowsWarnings))]
+    [NotifyPropertyChangedFor(nameof(ShowsActionsWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string ActionsWarning { get; private set; } = string.Empty;
 
     public bool ShowsActionsWarning => ActionsWarning.Length > 0;
@@ -376,7 +376,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>There is something to commit.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(CommitButtonText),
+    [NotifyPropertyChangedFor(nameof(IsOffered), nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsNothingToCommit), nameof(ShowsRuleLine), nameof(ShowsStrips), nameof(CommitButtonText),
         nameof(ShowsPushRow), nameof(ShowsPushToggle), nameof(ShowsCommitButton), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
     public partial bool HasChanges { get; private set; }
 
@@ -421,7 +421,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     public partial string RuleLine { get; private set; } = string.Empty;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsRuleLine), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
+    [NotifyPropertyChangedFor(nameof(CanCommit), nameof(CanCommitWithoutReview), nameof(ShowsRuleLine), nameof(ShowsStrips), nameof(ShowsRuleOverSwitches), nameof(ShowsRuleUnderSwitches))]
     public partial bool RuleMet { get; private set; }
 
     /// <summary>The waiting sentence shows while there is something to commit and the rule is not met (DQ-211).</summary>
@@ -440,6 +440,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>The strip with why the last thing asked for was not done, or what can't be read.</summary>
     public bool ShowsRefusals => ShowsRefusal || ShowsRefusalDetail || ShowsReadFailed;
+
+    /// <summary>Any of the strips that scroll together over the footer; a publish step's answers stand under them.</summary>
+    public bool ShowsStrips => ShowsWarnings || ShowsRuleLine || ShowsRefusals;
 
     /// <summary>The message box. What the user types is never replaced by a draft.</summary>
     [ObservableProperty]
@@ -487,27 +490,27 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     private void DraftMessage() => AllowDrafts();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsWarnings))]
+    [NotifyPropertyChangedFor(nameof(ShowsHooksLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string HooksLine { get; private set; } = string.Empty;
 
     public bool ShowsHooksLine => HooksLine.Length > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning), nameof(ShowsWarnings))]
+    [NotifyPropertyChangedFor(nameof(ShowsAttributesWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string AttributesWarning { get; private set; } = string.Empty;
 
     public bool ShowsAttributesWarning => AttributesWarning.Length > 0;
 
     /// <summary>Feature 0034, AC-10 (DQ-240): the project's <c>.saffron/commands.yml</c> is among the changes.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsCommandsWarning), nameof(ShowsWarnings))]
+    [NotifyPropertyChangedFor(nameof(ShowsCommandsWarning), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string CommandsWarning { get; private set; } = string.Empty;
 
     public bool ShowsCommandsWarning => CommandsWarning.Length > 0;
 
     /// <summary>Why the last thing asked for was not done, in its parts (DQ-277); null: nothing to say.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(RefusalLine), nameof(ShowsRefusal), nameof(ShowsRefusals))]
+    [NotifyPropertyChangedFor(nameof(RefusalLine), nameof(ShowsRefusal), nameof(ShowsRefusals), nameof(ShowsStrips))]
     public partial RefusalText? Refusal { get; private set; }
 
     /// <summary><see cref="Refusal"/> as it is said to a screen reader; empty: nothing to say.</summary>
@@ -580,7 +583,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     /// most 300 characters by the engine. Shown, never logged.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsRefusalDetail), nameof(ShowsRefusals))]
+    [NotifyPropertyChangedFor(nameof(ShowsRefusalDetail), nameof(ShowsRefusals), nameof(ShowsStrips))]
     public partial string RefusalDetail { get; private set; } = string.Empty;
 
     public bool ShowsRefusalDetail => RefusalDetail.Length > 0;
@@ -704,7 +707,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>When the user's pre-push hook will run on a push, and whether it runs (AC-8, DQ-247).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsPrePushLine), nameof(ShowsWarnings))]
+    [NotifyPropertyChangedFor(nameof(ShowsPrePushLine), nameof(ShowsWarnings), nameof(ShowsStrips))]
     public partial string PrePushLine { get; private set; } = string.Empty;
 
     public bool ShowsPrePushLine => PrePushLine.Length > 0;
@@ -756,7 +759,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Why nothing can be committed after a commit: the read that would say what is left failed (issue #65). Empty otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ReadFailedLine), nameof(ShowsReadFailed), nameof(ShowsRefusals))]
+    [NotifyPropertyChangedFor(nameof(ReadFailedLine), nameof(ShowsReadFailed), nameof(ShowsRefusals), nameof(ShowsStrips))]
     public partial RefusalText? ReadFailed { get; private set; }
 
     public string ReadFailedLine => ReadFailed?.Line ?? string.Empty;

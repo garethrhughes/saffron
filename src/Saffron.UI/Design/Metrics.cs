@@ -2357,6 +2357,11 @@ public static class Metrics
         /// </summary>
         public const double MessageBoxHeight = MessageMinHeight + (2 * 8) + (2 * MessageBorder);
 
+        /// <summary>The least the body keeps when the strips under it are high: the whole message box with a gap over and under it.</summary>
+        public const double BodyMinHeight = MessageBoxHeight + (2 * MessageGap);
+
+        /// <summary>What an arrow key scrolls the strips: two lines.</summary>
+        public const double StripStep = 36;
 
         /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 36 by 20, its thumb 16, inset 2.</summary>
         public const double SwitchRowGap = 12;

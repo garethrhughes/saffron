@@ -22,6 +22,9 @@ public static class ContainersAreNotKeyboardStops
     /// <summary>The class of a stop whose ring is drawn outside its edge, as a button's is.</summary>
     public const string RingOutsideClass = "sf-ring-outside";
 
+    /// <summary>Saffron.UI's <c>ControlClasses.RingInside</c>: a part read by itself that reaches the window's edge.</summary>
+    public const string RingInsideClass = "ring-inside";
+
     /// <summary>The class of a stop with others in it (<see cref="IHoldsStops"/>): its ring is its own, and not there while one of them has the focus.</summary>
     public const string HoldsStopsClass = "sf-holds-stops";
 
@@ -63,7 +66,7 @@ public static class ContainersAreNotKeyboardStops
 
     /// <summary>
     /// Makes a border the UI marks as read by itself a stop before the buttons in it, which stay stops (issue #86): GTK gives a focusable widget the
-    /// keyboard first and what is in it after that. Its ring is outside its edge.
+    /// keyboard first and what is in it after that. Its ring is outside its edge, unless it is in the class <see cref="RingInsideClass"/>.
     /// </summary>
     /// <param name="isRead">Whether the view is such a part; asked as its handler is given its view.</param>
     /// <param name="focusChanged">Told when the focus comes to the border itself or goes from it, for one that uses keys (a reply's table); what is in it doesn't count.</param>
@@ -106,7 +109,11 @@ public static class ContainersAreNotKeyboardStops
             {
                 widget.SetFocusable(true);
                 widget.AddCssClass(CssClass);
-                widget.AddCssClass(RingOutsideClass);
+                if (view is not Border { StyleClass: { } classes } || !classes.Contains(RingInsideClass))
+                {
+                    widget.AddCssClass(RingOutsideClass);
+                }
+
                 if (view is IHoldsStops)
                 {
                     widget.AddCssClass(HoldsStopsClass);

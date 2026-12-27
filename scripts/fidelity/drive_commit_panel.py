@@ -4,6 +4,8 @@
   rule     the review rule in rows: an agent chosen from the list, a condition typed, a reviewer removed, Save; then the suggestion refused
   hooks    hooks that changed refuse a commit: Commit without hooks is reached, is not where the keyboard starts, and the commit it makes pushes nothing
   request  the pull request's title, body and draft switch are reached under their switch, before the footer's button
+  full     a publish stop with every warning and a refused commit: the message box shows whole and takes the keyboard, the strips scroll to their first and last line
+  fullhooks  the same with hooks that changed: Tab brings Commit without hooks into view from either side, a press on it works, and the stop's two answers stay
 Writes <out-dir>/drive.json and a picture of each step; exits non-zero when a check fails.
 """
 import json
@@ -206,8 +208,77 @@ def scenario_hooks():
     picture("made")
 
 
+STRIPS = "What to know first"
+
+
+def shown(name):
+    """Where the first thing whose name has this is, or None."""
+    return next((box_of(node) for node, found, _, _, _ in nodes() if name in found), None)
+
+
+def inside(name):
+    """Whether it is drawn wholly in the strips, which cut what they scroll."""
+    at, strips = shown(name), shown(STRIPS)
+    return at is not None and strips is not None and at[1] >= strips[1] - 1 and at[1] + at[3] <= strips[1] + strips[3] + 1
+
+
+def message_over_strips():
+    # The thread's own box, left of the panel, has the same name.
+    for _ in range(120):
+        node, name = holder()
+        if name == "Message" and box_of(node)[0] > shown(STRIPS)[0]:
+            break
+        xinput.key("Tab")
+    else:
+        check("Tab reaches the panel's message box", False)
+        return
+    check("Tab reaches the panel's message box", True)
+    here = lambda: box_of(holder()[0])
+    xinput.key("End", ("Control",))
+    xinput.text(" typed")
+    check("what is typed is in the message", wait_for(lambda: "typed" in (Atspi.Text.get_text(holder()[0], 0, -1) or "")))
+    check("the message box is whole, over the strips", wait_for(lambda: here()[1] >= shown("View the whole diff")[1] + shown("View the whole diff")[3] and here()[1] + here()[3] <= shown(STRIPS)[1]), (here(), shown(STRIPS)))
+    print(f"message box {here()}, strips {shown(STRIPS)}", flush=True)
+    picture("message")
+
+
+def scenario_full():
+    check("the refusal is there", wait_for(lambda: says("because a check failed")))
+    message_over_strips()
+    if reach(STRIPS):
+        xinput.key("End")
+        check("End shows the end of git's reason", wait_for(lambda: inside_end("because a check failed")), (shown("because a check failed"), shown(STRIPS)))
+        picture("end")
+        xinput.key("Home")
+        check("Home shows the first warning", wait_for(lambda: inside("hook")), (shown("hook"), shown(STRIPS)))
+        picture("home")
+    reach("Finish without publishing")
+    reach("Stop")
+
+
+def inside_end(name):
+    at, strips = shown(name), shown(STRIPS)
+    return at is not None and strips is not None and strips[1] < at[1] + at[3] <= strips[1] + strips[3] + 1
+
+
+def scenario_fullhooks():
+    check("the refusal is there", wait_for(lambda: "Commit without hooks" in names()))
+    picture("refused")
+    message_over_strips()
+    if reach("Commit without hooks"):
+        check("Commit without hooks is brought into view", wait_for(lambda: inside("Commit without hooks")), (shown("Commit without hooks"), shown(STRIPS)))
+        picture("button")
+    reach("Finish without publishing")
+    reach("Stop")
+    if reach("Commit without hooks", back=True):
+        check("and so it is from below", wait_for(lambda: inside("Commit without hooks")), (shown("Commit without hooks"), shown(STRIPS)))
+        xinput.key("space")
+        check("the commit is made", wait_for(lambda: "Commit without hooks" not in names()), names())
+    picture("made")
+
+
 Atspi.init()
-{"panel": scenario_panel, "rule": scenario_rule, "hooks": scenario_hooks, "request": scenario_request}[SCENARIO]()
+{"panel": scenario_panel, "rule": scenario_rule, "hooks": scenario_hooks, "request": scenario_request, "full": scenario_full, "fullhooks": scenario_fullhooks}[SCENARIO]()
 failed = [one for one in checks if not one["ok"]]
 json.dump(checks, open(os.path.join(OUT, "drive.json"), "w"), indent=1)
 print(f"{len(checks)} checks, " + ("ok" if not failed else f"{len(failed)} FAILED"))

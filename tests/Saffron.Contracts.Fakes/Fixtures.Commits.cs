@@ -36,9 +36,12 @@ public static partial class Fixtures
 
     /// <summary>
     /// The publish stop at its fullest (final review of stream C): nine files, so the list shows eight and "and 1 more", the rule met,
-    /// and a commit the app makes as the fixture opens refused with git's longest reason, 300 characters, under the warnings.
+    /// every warning, GitHub Actions' too, and a commit the app makes as the fixture opens refused with git's longest reason, 300 characters, under them.
     /// </summary>
     public const string WsDoneWarningsStopFull = "changes-ws-done-warnings-stop-full";
+
+    /// <summary>The same stop refused because the hooks changed, which has Commit without hooks: driven at the smallest window, where its strips scroll (feature 0047, round B).</summary>
+    public const string WsDoneWarningsStopHooks = "changes-ws-done-warnings-stop-hooks";
 
     /// <summary>Git's reason for <see cref="WsDoneWarningsStopFull"/>'s refused commit: 300 characters, the most the engine keeps.</summary>
     public static readonly string LongestGitReason =
@@ -291,8 +294,16 @@ public static partial class Fixtures
     {
         FakeWorld world = DoneWithWarningsAtPublish(time);
         ChangedFile[] files = [.. DoneFiles, .. Enumerable.Range(0, 4).Select(n => new ChangedFile(FileId(10 + n), ChangeKind.Added, $"src/providers/contract/case-{n + 1}.test.ts"))];
-        world.Commits.Set(PushWarningsState(time) with { Files = files, Review = WsDoneReview(time), PublishStep = "publish" });
+        CommitState state = PushWarningsState(time);
+        world.Commits.Set(state with { Files = files, Review = WsDoneReview(time), PublishStep = "publish", PullRequest = state.PullRequest with { TouchesActions = true } });
         world.Commits.NextRefusal = new CommitRefused(CommitRefusal.Failed, LongestGitReason);
+        return world;
+    }
+
+    private static FakeWorld DoneWithHooksChangedAtPublish(TimeProvider? time)
+    {
+        FakeWorld world = DoneWithEverythingAtPublish(time);
+        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
         return world;
     }
 

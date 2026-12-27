@@ -274,6 +274,22 @@ public sealed class SelectableLabelTests
         handler.PlatformView.GetCanFocus().ShouldBeFalse();
     }
 
+    /// <summary>A card's ring is round it; the Commit panel's strips reach the window's edge, where a ring round them was cut.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Input.ContainersAreNotKeyboardStops.RingInsideClass, false)]
+    public void The_ring_of_a_part_that_is_read_is_outside_it_unless_it_reaches_the_edge(string? styleClass, bool outside)
+    {
+        Input.ContainersAreNotKeyboardStops.Register(_ => true);
+        Border part = new() { StyleClass = styleClass is null ? [] : [styleClass] };
+        Microsoft.Maui.Platforms.Linux.Gtk4.Handlers.BorderHandler handler = new();
+        handler.SetMauiContext(new NoServices());
+        part.Handler = handler;
+
+        ((Gtk.Widget)handler.PlatformView!).HasCssClass(Input.ContainersAreNotKeyboardStops.RingOutsideClass).ShouldBe(outside);
+        ((Gtk.Widget)handler.PlatformView!).HasCssClass(Input.ContainersAreNotKeyboardStops.CssClass).ShouldBeTrue();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

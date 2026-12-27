@@ -177,7 +177,7 @@ public sealed partial class Gtk4Shell
 
             // The fullest publish stop (final review of feature 0035 stream C): Commit pressed once the panel can commit, refused by git; and
             // the same with hooks that changed (ADR 0075, amendment 8).
-            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneHooks && shell.Workspace is { } fullWorkspace)
+            if (world is not null && options.FidelityFixture is Fixtures.WsDoneWarningsStopFull or Fixtures.WsDoneWarningsStopHooks or Fixtures.WsDoneHooks && shell.Workspace is { } fullWorkspace)
             {
                 WhenOpenThread(fullWorkspace, thread => WhenCanCommit(thread.Commit, () => thread.Commit.CommitCommand.Execute(null)));
             }
