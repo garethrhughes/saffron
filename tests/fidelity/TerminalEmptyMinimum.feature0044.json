@@ -1,6 +1,6 @@
 {
  "frame": "TerminalEmptyMinimum",
- "note": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run, at the minimum window. (DQ-391 to DQ-397, provisional).",
+ "note": "Feature 0044, slice 7a. Regression guard measured from the app, not a designer frame: the drawer of a thread where no command has run, at the minimum window. (DQ-391 to DQ-397, answered 2026-12-27.)",
  "elements": [
   {
    "id": "header:thread"

@@ -67,6 +67,9 @@ public enum ButtonVariant
     /// <summary>A pill of the workflow strip: a step, which opens Stages at its latest execution (Main; StagesDetails).</summary>
     StripPill,
 
+    /// <summary>A raised button with the full radius: Jump to the end, and Waiting for you (TerminalDrawer).</summary>
+    RaisedPill,
+
     /// <summary>A row of a <see cref="Popover"/> list. One that can't be chosen dims its own words (WorkflowRows, DQ-124).</summary>
     PopoverRow,
 

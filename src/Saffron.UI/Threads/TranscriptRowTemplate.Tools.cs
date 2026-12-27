@@ -86,7 +86,8 @@ public sealed partial class TranscriptRowTemplate
         private readonly Grid _lines;
         private readonly ContentButton? _button;
         private ContentButton? _terminal;
-        private readonly Label _terminalText = new() { LineBreakMode = LineBreakMode.NoWrap, VerticalOptions = LayoutOptions.Center };
+        private Grid? _terminalFace;
+        private readonly HorizontalStackLayout _outcome;
         private readonly Border _outputBox;
         private readonly bool _inThread;
         private readonly VirtualList _output = new()
@@ -141,7 +142,6 @@ public sealed partial class TranscriptRowTemplate
             _source = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
             _reached = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
             _refused = ToolText("Color.TextSecondary", LineBreakMode.TailTruncation, inThread, TextStyles.ToolTail);
-            _terminalText.SetDynamicResource(VisualElement.StyleProperty, TextStyles.ToolStatus);
             _output.RowTemplate = inThread ? OutputLineRowTemplate.InThread : OutputLineRowTemplate.Instance;
             _output.RowsPlaced += DrawLines;
             // A named element of its own (AC-24): on GTK the platform layer makes it a group so the name is read.
@@ -188,7 +188,8 @@ public sealed partial class TranscriptRowTemplate
             _targetCell.Add(_target, 0, 0);
             _targetCell.Add(_network, 1, 0);
             _lines.Add(_targetCell, 1, 0);
-            _lines.Add(new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, TranslationY = Metrics.ToolBox.StatusDrop, Children = { _workingDot, _waitingDiamond, _status } }, 2, 0);
+            _outcome = new HorizontalStackLayout { Spacing = Metrics.ToolBox.StatusMarkGap, TranslationY = Metrics.ToolBox.StatusDrop, Children = { _workingDot, _waitingDiamond, _status } };
+            _lines.Add(_outcome, 2, 0);
             _lines.Add(_tailBlock, 0, 1);
             Grid.SetColumnSpan(_tailBlock, 3);
             DesignId.SetId(_reached, ToolReachedId);
@@ -416,7 +417,9 @@ public sealed partial class TranscriptRowTemplate
         {
             // Feature 0022, AC-7: the column is as wide as the word, set each time the word changes, so the target gives way
             // and the word is never cut, whether the row's status changed in place or a recycled view was given this row.
-            _lines.ColumnDefinitions[2].Width = row.StatusWidth + row.TerminalWidth;
+            double link = row.KeepsTerminal ? row.TerminalWidth + Metrics.ToolBox.ColumnGap : 0;
+            _lines.ColumnDefinitions[2].Width = link + row.StatusWidth;
+            _outcome.Margin = new Thickness(link, 0, 0, 0);
             ShowTerminal(row);
             _targetCell.ColumnDefinitions[1].Width = row.NetworkWidth;
             _network.IsVisible = row.Network;
@@ -463,7 +466,7 @@ public sealed partial class TranscriptRowTemplate
             }
         }
 
-        // Feature 0044, AC-7 (WsTerminal): over the end of the command's own button, whose status column leaves it the room. Made for the first command that has it.
+        // Feature 0044, AC-7 (ToolRows, DQ-394): beside the row's own button, never in it, as it is a button of its own. Made for the first command that has it.
         private void ShowTerminal(ToolCallRow row)
         {
             if (_terminal is null)
@@ -473,26 +476,65 @@ public sealed partial class TranscriptRowTemplate
                     return;
                 }
 
-                _terminalText.Text = ToolCallRow.TerminalText;
+                // A button's words, and no text of the thread to select.
+                Label words = new()
+                {
+                    Text = ToolCallRow.TerminalText,
+                    LineBreakMode = LineBreakMode.NoWrap,
+                    VerticalOptions = LayoutOptions.Center,
+                    TextDecorations = TextDecorations.Underline,
+                    TranslationY = Metrics.ToolBox.StatusDrop,
+                };
+                words.SetDynamicResource(StyleProperty, TextStyles.ToolStatus);
+                words.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
                 _terminal = new ContentButton
                 {
                     Variant = ButtonVariant.CommandRow,
                     HorizontalOptions = LayoutOptions.End,
                     VerticalOptions = LayoutOptions.Start,
                     HeightRequest = Metrics.ToolBox.LineHeight,
-                    TranslationY = Metrics.ToolBox.StatusDrop,
-                    Content = _terminalText,
+                    Content = _terminalFace = new Grid { Children = { words } },
                 };
                 DesignId.SetId(_terminal, OpenInTerminalId);
+                _terminal.PropertyChanged += OnPointedAt;
+                _button.PropertyChanged += OnPointedAt;
                 _body.Add(_terminal, 0, 0);
             }
 
             _terminal.Command = row.OpenInTerminalCommand;
             _terminal.IsVisible = row.OffersTerminal;
-            _terminal.WidthRequest = row.TerminalWidth;
-            _terminalText.SetDynamicResource(Label.TextColorProperty, row.StatusColourRole);
+
+            // Over the command's end it has a space before it, and is in front of what it covers; the network's label isn't covered.
+            double space = row.KeepsTerminal ? 0 : Metrics.ToolBox.ColumnGap;
+            _terminal.WidthRequest = space + row.TerminalWidth;
+            _terminal.Margin = new Thickness(0, 0, row.StatusWidth + Metrics.ToolBox.ColumnGap + (row.KeepsTerminal ? 0 : row.NetworkWidth), 0);
+            _terminalFace!.Padding = new Thickness(space, 0, 0, 0);
+            if (row.KeepsTerminal)
+            {
+                _terminalFace.RemoveDynamicResource(BackgroundColorProperty);
+                _terminalFace.ClearValue(BackgroundColorProperty);
+            }
+            else
+            {
+                _terminalFace.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+            }
+
             SemanticProperties.SetDescription(_terminal, row.TerminalName);
+            ShowPointed();
         }
+
+        private void OnPointedAt(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is nameof(ContentButton.PointerState) or nameof(ContentButton.KeyboardFocusVisible))
+            {
+                ShowPointed();
+            }
+        }
+
+        // Never taken away, only not drawn: a screen reader and the Tab key have it always, and it can't go from under a pointer that moves onto it.
+        private void ShowPointed() => _terminal?.Opacity = _row?.KeepsTerminal == true || IsPointedAt(_button) || IsPointedAt(_terminal) ? 1 : 0;
+
+        private static bool IsPointedAt(ContentButton? button) => button is { KeyboardFocusVisible: true } or { PointerState: not ButtonPointerState.Rest };
 
         /// <summary>The opened output (feature 0022, AC-3): shown while the row is open, its end kept in view while it runs.</summary>
         private void ShowOutput(ToolCallRow row)

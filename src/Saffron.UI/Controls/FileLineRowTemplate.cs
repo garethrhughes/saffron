@@ -1,5 +1,6 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Design;
 
 namespace Saffron.UI.Controls;
@@ -18,6 +19,38 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
     public object KeyOf(object row) => Line;
 
     public View Create(object key) => new RowView();
+
+    // Only the ink of the codes differs: the spans hold every character of the line, in its order.
+    private static FormattedString WithCodes(FileLine line)
+    {
+        FormattedString words = new();
+        int from = 0;
+        foreach (TextMark code in line.Codes)
+        {
+            Add(from, code.Start, isCode: false);
+            Add(code.Start, code.Start + code.Length, isCode: true);
+            from = code.Start + code.Length;
+        }
+
+        Add(from, line.Text.Length, isCode: false);
+        return words;
+
+        void Add(int start, int end, bool isCode)
+        {
+            if (end <= start)
+            {
+                return;
+            }
+
+            Span span = new() { Text = line.Text[start..end] };
+            if (isCode)
+            {
+                span.SetDynamicResource(Span.TextColorProperty, "Color.Warn");
+            }
+
+            words.Spans.Add(span);
+        }
+    }
 
     private sealed class RowView : ContentView
     {
@@ -39,7 +72,20 @@ public sealed class FileLineRowTemplate : IVirtualRowTemplate
             base.OnBindingContextChanged();
 
             // An empty line keeps its height: a label with no text measures to nothing on GTK.
-            _text.Text = BindingContext is FileLine { Text.Length: > 0 } line ? line.Text : " ";
+            if (BindingContext is not FileLine { Text.Length: > 0 } line)
+            {
+                _text.FormattedText = null;
+                _text.Text = " ";
+            }
+            else if (line.Codes.Count == 0)
+            {
+                _text.FormattedText = null;
+                _text.Text = line.Text;
+            }
+            else
+            {
+                _text.FormattedText = WithCodes(line);
+            }
         }
     }
 }

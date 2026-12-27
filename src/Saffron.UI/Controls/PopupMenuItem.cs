@@ -15,6 +15,12 @@ public sealed record PopupMenuItem(string Text, ICommand Command, string? IconDa
     /// </summary>
     public string? DimmedBecause { get; init; }
 
+    /// <summary>The keys that do the same, in plain words beside it (TerminalDrawer, DQ-400), where <see cref="KeyCap"/> draws a cap.</summary>
+    public string? Keys { get; init; }
+
+    /// <summary>False: there is nothing for it to act on. It is dimmed and can't be chosen.</summary>
+    public bool IsEnabled { get; init; } = true;
+
     public bool HasIcon => IconData is not null;
 
     public bool HasKeyCap => KeyCap is not null;

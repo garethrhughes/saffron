@@ -1,6 +1,6 @@
 {
  "frame": "ShellAlone",
- "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: one of the user's shells alone in the drawer, with its bar. (PLACEHOLDER words and places, for the designer.)",
+ "note": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: one of the user's shells alone in the drawer, with its bar. (Answered 2026-12-27: TerminalDrawer and TerminalMessages.)",
  "elements": [
   {
    "id": "button:Shell 1"
@@ -30,10 +30,7 @@
    "id": "div:shell-bar"
   },
   {
-   "id": "span:shell-folder"
-  },
-  {
-   "id": "span:shell-state"
+   "id": "span:shell-where"
   },
   {
    "id": "pre:shell"

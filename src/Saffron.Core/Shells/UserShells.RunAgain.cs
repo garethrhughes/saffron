@@ -1,4 +1,5 @@
 using Saffron.Contracts.Shells;
+using Saffron.Contracts.Threads;
 
 namespace Saffron.Core.Shells;
 
@@ -92,7 +93,8 @@ internal sealed partial class UserShells
                     shell.Of.Text = new TextQuestion(id, text.Cleaned, shell.Id);
                 }
 
-                return (tested.Outcome, new RunAgainAsksText(id, ShellText.Draw(text.Cleaned), reasons, shell.Id));
+                List<TextMark> codes = [];
+                return (tested.Outcome, new RunAgainAsksText(id, ShellText.Draw(text.Cleaned, codes), reasons, shell.Id) { Codes = codes });
             }
         }
 

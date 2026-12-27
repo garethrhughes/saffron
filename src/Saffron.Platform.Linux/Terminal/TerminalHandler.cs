@@ -514,9 +514,9 @@ public sealed class TerminalHandler<TView> : GtkViewHandler<TView, Gtk.DrawingAr
     /// <summary>An input method's window comes beside the cursor.</summary>
     private void PlaceMethod()
     {
-        if (_method is { } method && _painter is { } painter && _picture?.Frame.Cursor is { } cursor)
+        if (_method is { } method && _painter is { } painter && _picture is { Frame.Cursor: { } cursor } picture)
         {
-            Rect at = painter.CursorIn(cursor);
+            Rect at = painter.CursorIn(cursor, picture.Top);
             using Gdk.Rectangle rectangle = new() { X = (int)at.X, Y = (int)at.Y, Width = (int)at.Width, Height = (int)at.Height };
             method.SetCursorLocation(rectangle);
         }

@@ -146,6 +146,68 @@ public sealed class PromptTests
         (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
+    /// <summary>The user leaves less or vim, and presses Return at the empty prompt: fish 4 says of an empty line only that its prompt is back, whatever was typed into the program.</summary>
+    [Theory]
+    [InlineData("bash", "less")]
+    [InlineData("bash", "vim")]
+    [InlineData("fish", "less")]
+    [InlineData("fish", "vim")]
+    public async Task After_a_program_that_was_typed_into_an_empty_return_is_enough(string which, string program)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        shell.Script("words", "it reads\n");
+        shell.Enter(program == "less" ? "less words" : "vim -u NONE -i NONE -n words");
+        await shell.Until(frame => frame.IsAlternate && TerminalHarness.Text(frame).Contains("it reads", StringComparison.Ordinal), Token);
+        if (program == "less")
+        {
+            shell.Terminal.SendText("q");
+        }
+        else
+        {
+            shell.Enter(":q!");
+        }
+
+        ShellPlaceOutcome outcome = ShellPlaceOutcome.NotAtPrompt;
+        for (int returns = 0; returns < 5 && outcome != ShellPlaceOutcome.Passed; returns++)
+        {
+            // Nothing says when a shell rests: a Return may be pressed just before, and then the next one is the user's first at the empty prompt.
+            int prompts = 2 + returns;
+            await shell.Until(frame => !frame.IsAlternate && TerminalHarness.Text(frame).Split(RealShell.Prompt.TrimEnd()).Length - 1 == prompts, Token);
+            (await shell.PlaceNow(null, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+            shell.Enter(string.Empty);
+            outcome = await shell.Place(T, Token);
+        }
+
+        outcome.ShouldBe(ShellPlaceOutcome.Passed);
+        shell.HasRun.ShouldBeFalse();
+    }
+
+    /// <summary>In the shells themselves: a letter typed ahead in a program stands on the prompt after it. It is a line of the user's, and stays one until it has run.</summary>
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("fish")]
+    public async Task A_letter_typed_ahead_in_a_program_is_no_empty_line(string which)
+    {
+        await using RealShell shell = new(which);
+        await shell.Place(null, Token);
+        NamedPipe.Make(shell.Gate);
+        shell.Enter(shell.Script("waits", $"#!/bin/sh\nstty -echo\necho it waits\ncat {shell.Gate}\nstty echo\n"));
+        await shell.Until("it waits", Token);
+        shell.Terminal.SendText("q");
+        await shell.Terminal.ReadSelectionAsync(-1, ShellTextFor.Clipboard, Token);
+        await Task.Run(() => File.WriteAllText(shell.Gate, string.Empty), Token).WaitAsync(Patience.Limit, Token);
+
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        await shell.Until(RealShell.Prompt + "q", Token);
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+
+        shell.Terminal.SendText("x");
+        await shell.Until(RealShell.Prompt + "qx", Token);
+        (await shell.PlaceNow(T, Token)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        shell.HasRun.ShouldBeFalse();
+    }
+
     /// <summary>Infosec, M-1: a line typed ahead without its Return stands on the prompt. With the cursor before it, the wheel must not make it forgotten.</summary>
     [Theory]
     [InlineData("bash")]

@@ -1,6 +1,6 @@
 {
  "frame": "WsTerminalShellMinimum (no frame)",
- "title": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (PLACEHOLDER words and places, for the designer.)",
+ "title": "Feature 0045, stream C. Regression guard measured from the app, not a designer frame: WsTerminal's shell beside the failed command at the smallest window. (Answered 2026-12-27: TerminalDrawer and TerminalMessages.)",
  "viewport": {
   "w": 960,
   "h": 640
@@ -11,47 +11,47 @@
    "tag": "button",
    "label": "Shell 1",
    "x": 316,
-   "y": 416.45,
-   "w": 71,
-   "h": 25
+   "y": 415,
+   "w": 91,
+   "h": 24
   },
   {
    "tag": "button",
    "label": "New shell",
-   "x": 733,
+   "x": 753,
    "y": 415,
    "w": 24,
-   "h": 28
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Split",
    "x": 797,
-   "y": 416.45,
+   "y": 415,
    "w": 46,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Maximise terminal",
    "x": 847,
-   "y": 416.45,
+   "y": 415,
    "w": 73,
-   "h": 25
+   "h": 24
   },
   {
    "tag": "button",
    "label": "Close terminal",
    "x": 924,
-   "y": 415.65,
+   "y": 415,
    "w": 24,
-   "h": 27
+   "h": 24
   },
   {
    "tag": "div",
    "label": "shell-bar",
    "x": 304,
-   "y": 450.3,
+   "y": 446,
    "w": 327,
    "h": 21
   },
@@ -59,15 +59,15 @@
    "tag": "pre",
    "label": "shell",
    "x": 304,
-   "y": 472.25,
+   "y": 467,
    "w": 327,
-   "h": 140
+   "h": 145
   },
   {
    "tag": "button",
    "label": "Run again in my shell",
    "x": 809,
-   "y": 456.3,
+   "y": 452,
    "w": 135,
    "h": 23
   },
@@ -75,9 +75,9 @@
    "tag": "pre",
    "label": "output",
    "x": 632.5,
-   "y": 479.7,
+   "y": 475.4,
    "w": 327,
-   "h": 97
+   "h": 102
   },
   {
    "tag": "button",

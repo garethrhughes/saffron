@@ -2,11 +2,11 @@ namespace Saffron.Contracts.Threads;
 
 /// <summary>
 /// The colours a command's output is drawn in (ADR 0085, point 5), each of which the UI maps to a colour role; never a number from the program.
-/// Black, white, their bright forms, and 256 and true colour are <see cref="Default"/>, the plain text colour.
+/// Black, white, bright black, and 256 and true colour are <see cref="Default"/>, the plain text colour.
 /// </summary>
 public enum OutputColor
 {
-    Default, Red, Green, Yellow, Blue, Magenta, Cyan, BrightRed, BrightGreen, BrightYellow, BrightBlue, BrightMagenta, BrightCyan,
+    Default, Red, Green, Yellow, Blue, Magenta, Cyan, BrightRed, BrightGreen, BrightYellow, BrightBlue, BrightMagenta, BrightCyan, BrightWhite,
 }
 
 /// <summary>A part of a line that isn't plain: <paramref name="Length"/> characters of <see cref="StyledLine.Text"/> from <paramref name="Start"/>.</summary>

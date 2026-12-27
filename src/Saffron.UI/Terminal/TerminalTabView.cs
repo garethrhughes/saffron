@@ -9,7 +9,7 @@ namespace Saffron.UI.Terminal;
 
 /// <summary>
 /// One tab of the drawer (WsTerminal): its command's mark, the command, and the lock of a command an agent ran. While the pointer is on the tab its × is in
-/// the lock's place (PLACEHOLDER: the frame draws no ×). The strip is one keyboard stop, where Delete closes the shown tab.
+/// the lock's place (as the designer has it since 2026-12-27). The strip is one keyboard stop, where Delete closes the shown tab.
 /// </summary>
 public sealed class TerminalTabView : ContentView
 {
@@ -35,6 +35,7 @@ public sealed class TerminalTabView : ContentView
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.Terminal.TabRadius },
+            HeightRequest = Metrics.Terminal.BarControlHeight,
             Padding = Metrics.Terminal.TabPadding,
             Content = new HorizontalStackLayout { Spacing = Metrics.Terminal.TabGap, Children = { _mark, _label, _lock } },
         };

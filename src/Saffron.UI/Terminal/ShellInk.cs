@@ -5,14 +5,15 @@ namespace Saffron.UI.Terminal;
 
 /// <summary>
 /// The colour role of each of a shell's 16 colours (feature 0045, AC-9): as a command's in feature 0044, and what a command's lines have no use for. Black and white are the two inks that
-/// can be read on the terminal's ground; bright black, which programs write quiet words in, is the frame's quiet ink, where a command's lines have none. As a ground black is the terminal's own.
-/// PLACEHOLDER (DQ-396).
+/// can be read on the terminal's ground; bright black, which programs write quiet words in, is the frame's quiet ink, where a command's lines have none, and bright white the title's. The other
+/// bright ones are 80% of the plain over the title ink (DQ-401). As a ground black is the terminal's own.
 /// </summary>
 public static class ShellInk
 {
     private const int Black = 0;
     private const int BrightBlack = 8;
     private const int Bright = 8;
+    private const int BrightWhite = 15;
 
     public const string Foreground = "Color.TextPrimary";
     public const string Background = "Color.TermBg";
@@ -34,7 +35,7 @@ public static class ShellInk
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Bright * 2);
         int hue = index % Bright;
-        return hue >= 1 && hue <= Six.Length ? Six[hue - 1] : plain;
+        return hue >= 1 && hue <= Six.Length ? (index > Bright ? Six[hue - 1] + "Bright" : Six[hue - 1]) : index == BrightWhite ? "Color.TitleInk" : plain;
     }
 
     /// <summary>Every role a shell is drawn in, once.</summary>

@@ -61,6 +61,9 @@ public sealed class DrawnTextTests : IDisposable
         ["path"] = () => new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, "src/" + string.Concat(Enumerable.Repeat("folder/", 30)) + "name.ts", ToolCallStatus.Succeeded, null), GroupPosition.Only),
         ["short path"] = () => new ToolCallRow(new ToolCallItem(1, "Read", ToolKind.File, new string('d', 90) + "/name.ts", ToolCallStatus.Succeeded, null), GroupPosition.Only),
         ["network call"] = () => new ToolCallRow(Command(1, "curl " + new string('u', 200)) with { Network = true }, GroupPosition.Only),
+        ["running with the terminal's link"] = () => WithLink(CommandState.Running, ToolCallStatus.Running),
+        ["failed with the terminal's link"] = () => WithLink(CommandState.Exited, ToolCallStatus.Failed),
+        ["done with the terminal's link"] = () => WithLink(CommandState.Exited, ToolCallStatus.Succeeded),
         ["long tool"] = () => new ToolCallRow(new ToolCallItem(1, "mcp__a_very_long_server__and_tool", ToolKind.Other, "x", ToolCallStatus.Succeeded, null), GroupPosition.Only),
         ["opened"] = () => Opened(1, "ls", "a.txt", "", "b.txt"),
     };
@@ -109,6 +112,27 @@ public sealed class DrawnTextTests : IDisposable
                 (TextOf(label).Length * size * Metrics.ToolBox.MonoAdvanceEm).ShouldBeLessThanOrEqualTo(label.Label.Width + 0.01);
             }
         }
+    }
+
+    /// <summary>
+    /// The link to the terminal has room of its own only where it always shows (feature 0047, round C); over the end of any other command it takes none. All the room there is
+    /// is used, or the row would draw and copy less than it could.
+    /// </summary>
+    [Theory]
+    [InlineData("call", false, 0)]
+    [InlineData("running with the terminal's link", true, 1)]
+    [InlineData("failed with the terminal's link", true, 1)]
+    [InlineData("done with the terminal's link", true, 0)]
+    public void A_commands_words_have_all_the_room_the_link_leaves_them(string kind, bool isOffered, int room)
+    {
+        ToolCallRow row = (ToolCallRow)Makers[kind]();
+        View view = Laid(row, 900);
+
+        row.OffersTerminal.ShouldBe(isOffered);
+        double target = ((IDrawsSelection)view).Texts.Single(label => label.Part == CallTexts.Target).Label.Width;
+        target.ShouldBe(CallTexts.TargetRoom(row, 900), 0.5);
+        double without = CallTexts.LineRoom(900) - row.NameWidth - row.StatusWidth - row.NetworkWidth - (2 * Metrics.ToolBox.ColumnGap);
+        CallTexts.TargetRoom(row, 900).ShouldBe(without - (room * (row.TerminalWidth + Metrics.ToolBox.ColumnGap)), 0.5);
     }
 
     [Theory]
@@ -166,4 +190,9 @@ public sealed class DrawnTextTests : IDisposable
         // An empty line of an output is drawn as a space, for its height.
         return part.Length == 0 ? text.Trim() : text;
     }
+
+    private static ToolCallRow WithLink(CommandState state, ToolCallStatus status) => new(
+        Command(1, new string('z', 300), status) with { Run = new CommandRun(new string('z', 300), state, state == CommandState.Running ? null : 0, CommandActor.Assistant, ActorName: null) },
+        GroupPosition.Only,
+        openInTerminal: (_, _) => { });
 }

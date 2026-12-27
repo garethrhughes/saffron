@@ -21,30 +21,37 @@ public static class ShellGrid
     /// <summary>The cells a view of this size has room for, within what a shell can be.</summary>
     public static ShellSize SizeIn(double width, double height)
     {
+        double around = IsLow(height) ? Metrics.Terminal.LowTextTop : Metrics.Terminal.TextPadding.VerticalThickness;
         int columns = (int)(((width - Metrics.Terminal.TextPadding.HorizontalThickness) / ColumnWidth) + Slack);
-        int rows = (int)(((height - Metrics.Terminal.TextPadding.VerticalThickness) / Metrics.Terminal.LineHeight) + Slack);
+        int rows = (int)(((height - around) / Metrics.Terminal.LineHeight) + Slack);
         return new ShellSize(Math.Clamp(columns, ShellLimits.LeastColumns, ShellLimits.MostColumns), Math.Clamp(rows, 1, ShellLimits.MostRows));
     }
 
+    /// <summary>The space over the first row in a view of this height. In the lowest drawer there is less of it, and none under the text, so that two whole lines fit (TerminalDrawer, "At its lowest").</summary>
+    public static double TopIn(double height) => IsLow(height) ? Metrics.Terminal.LowTextTop : Metrics.Terminal.TextPadding.Top;
+
+    private static bool IsLow(double height) => height - Metrics.Terminal.TextPadding.VerticalThickness + Slack < 2 * Metrics.Terminal.LineHeight;
+
     /// <summary>The cell under a point of the view; the nearest one for a point outside the text.</summary>
-    public static (int Column, int Row) CellAt(double x, double y, ShellSize size) =>
-        (Math.Clamp((int)Math.Floor(Along(x)), 0, size.Columns - 1), Math.Clamp(RowAt(y), 0, size.Rows - 1));
+    /// <param name="height">The view's.</param>
+    public static (int Column, int Row) CellAt(double x, double y, ShellSize size, double height) =>
+        (Math.Clamp((int)Math.Floor(Along(x)), 0, size.Columns - 1), Math.Clamp(RowAt(y, height), 0, size.Rows - 1));
 
     /// <summary>The edge between two cells nearest to a point: a character is taken once the pointer is past its middle.</summary>
     public static int EdgeAt(double x, ShellSize size) => Math.Clamp((int)Math.Round(Along(x), MidpointRounding.AwayFromZero), 0, size.Columns);
 
     /// <summary>How many rows a point is above the first row (negative) or under the last (positive); 0 beside the text.</summary>
-    public static int RowsPast(double y, ShellSize size)
+    public static int RowsPast(double y, ShellSize size, double height)
     {
-        int row = RowAt(y);
+        int row = RowAt(y, height);
         return row < 0 ? row : Math.Max(0, row - size.Rows + 1);
     }
 
     private static double Along(double x) => (x - Metrics.Terminal.TextPadding.Left) / ColumnWidth;
 
-    private static int RowAt(double y)
+    private static int RowAt(double y, double height)
     {
-        double down = y - Metrics.Terminal.TextPadding.Top;
+        double down = y - TopIn(height);
         int row = (int)Math.Floor(down / Metrics.Terminal.LineHeight);
 
         // A row's top is rounded, so the pixel at an edge can be the neighbour's.

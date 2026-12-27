@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
+using Saffron.Contracts.Threads;
 
 namespace Saffron.UI.Controls;
 
@@ -12,29 +14,86 @@ public static class SeenText
     // Real letters have no more; a fifth would be drawn over the others.
     private const int MostMarks = 4;
 
-    public static string Of(string text)
+    public static string Of(string text) => Of(text, [], joinsLineEnds: false).Text;
+
+    /// <summary>The same with each line end as a line feed, and the places of all the codes in it: those that were there, moved along with it, and those put in here.</summary>
+    /// <param name="codes">In order. A place that holds no code is left out: it would colour what isn't one.</param>
+    public static (string Text, IReadOnlyList<TextMark> Codes) Of(string text, IReadOnlyList<TextMark> codes) => Of(text, codes, joinsLineEnds: true);
+
+    private static (string Text, IReadOnlyList<TextMark> Codes) Of(string text, IReadOnlyList<TextMark> codes, bool joinsLineEnds)
     {
         ArgumentNullException.ThrowIfNull(text);
-        StringBuilder? seen = null;
-        int at = 0, marks = 0;
+        ArgumentNullException.ThrowIfNull(codes);
+        StringBuilder seen = new(text.Length + 16);
+        List<TextMark> places = [];
+        TextMark[] known = [.. codes.Where(code => IsCode(text, code))];
+        int at = 0, marks = 0, next = 0;
         foreach (Rune rune in text.EnumerateRunes())
         {
-            marks = IsMark(rune) ? marks + 1 : 0;
-            if (marks > MostMarks || IsUnseen(rune, marks))
+            while (next < known.Length && known[next].Start + known[next].Length <= at)
             {
-                seen ??= new StringBuilder(text, 0, at, text.Length + 16);
+                next++;
+            }
+
+            bool isCode = next < known.Length && known[next].Start <= at;
+            int from = seen.Length;
+            marks = IsMark(rune) ? marks + 1 : 0;
+            if (joinsLineEnds && IsLineEnd(rune))
+            {
+                // Two characters that are one line end are one line feed.
+                if (rune.Value != '\n' || at == 0 || text[at - 1] != '\r')
+                {
+                    seen.Append('\n');
+                }
+            }
+            else if (marks > MostMarks || IsUnseen(rune, marks))
+            {
+                isCode = true;
                 seen.Append(CultureInfo.InvariantCulture, $"\\u{{{rune.Value:X4}}}");
             }
             else
             {
-                seen?.Append(rune);
+                seen.Append(rune);
+            }
+
+            if (isCode)
+            {
+                Add(from, seen.Length - from);
             }
 
             at += rune.Utf16SequenceLength;
         }
 
-        return seen?.ToString() ?? text;
+        return (seen.ToString(), places);
+
+        void Add(int start, int length)
+        {
+            if (places.Count > 0 && places[^1] is var last && last.Start + last.Length == start)
+            {
+                places[^1] = last with { Length = last.Length + length };
+            }
+            else
+            {
+                places.Add(new TextMark(start, length));
+            }
+        }
     }
+
+    // As string.ReplaceLineEndings has them.
+    private static bool IsLineEnd(Rune rune) => rune.Value is '\n' or '\r' or '\f' or 0x85 or 0x2028 or 0x2029;
+
+    private static bool IsCode(string text, TextMark code)
+    {
+        if (code.Start < 0 || code.Length < 5 || code.Start > text.Length - code.Length)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> held = text.AsSpan(code.Start, code.Length);
+        return held.StartsWith("\\u{", StringComparison.Ordinal) && held[^1] == '}' && !held[3..^1].ContainsAnyExcept(HexDigits);
+    }
+
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789ABCDEF");
 
     private static bool IsMark(Rune rune) => Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.SpacingCombiningMark;
 

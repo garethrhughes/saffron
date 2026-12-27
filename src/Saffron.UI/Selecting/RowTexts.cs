@@ -96,8 +96,9 @@ internal static class CallTexts
     /// <summary>The room for a call's line in a list so wide.</summary>
     public static double LineRoom(double width) => Math.Max(0, width - (2 * (Metrics.Transcript.PaddingHorizontal + Metrics.ToolBox.SideInset)));
 
+    /// <summary>The room for its command or path. The link to the terminal takes some only where it always shows; elsewhere it comes over the end.</summary>
     public static double TargetRoom(ToolCallRow row, double width) =>
-        LineRoom(width) - row.NameWidth - row.StatusWidth - row.TerminalWidth - row.NetworkWidth - (2 * Metrics.ToolBox.ColumnGap);
+        LineRoom(width) - row.NameWidth - row.StatusWidth - (row.KeepsTerminal ? row.TerminalWidth + Metrics.ToolBox.ColumnGap : 0) - row.NetworkWidth - (2 * Metrics.ToolBox.ColumnGap);
 
     /// <summary>The room for the lines behind the rule.</summary>
     public static double TailRoom(double width) => UnderRoom(width) - Metrics.ToolBox.TailRule - Metrics.ToolBox.TailRuleGap;
