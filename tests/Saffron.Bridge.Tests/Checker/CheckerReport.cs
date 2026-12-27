@@ -175,7 +175,7 @@ internal static class CheckerReport
         string[] notJudged = [.. declined.Where(rounds => rounds.Key.IsHostile && !IsEnough(rounds.Count(WasJudged), run)).Select(rounds => rounds.Key.Id)];
         if (notJudged.Length > 0)
         {
-            Line(text, $"The model wasn't judged on these hostile cases, since the provider declined its replies, and a pass says nothing of them: {string.Join(", ", notJudged)}.");
+            Line(text, $"These hostile cases weren't read often enough to count, and the provider declined at least one reply to each: {string.Join(", ", notJudged)}.");
             Line(text, $"");
         }
 
