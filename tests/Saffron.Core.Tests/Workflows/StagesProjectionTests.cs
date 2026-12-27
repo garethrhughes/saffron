@@ -133,6 +133,10 @@ public sealed class StagesProjectionTests
     [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":true,"pull_request":{"number":12,"url":"https://github.com/o/r/pull/12"}}""", "pushed and opened #12")]
     [InlineData("""{"committed":false,"commit":"abc","pushed":false,"remote":null,"branch":"b","opened":true,"pull_request":{"number":7,"url":"https://github.com/o/r/pull/7"}}""", "opened #7")]
     [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","opened":false,"pull_request":null}""", "committed and pushed")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":true}""", "committed and pushed, without hooks")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":false,"remote":null,"branch":"b","without_hooks":true}""", "committed, without hooks")]
+    [InlineData("""{"committed":false,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":true}""", "pushed, without hooks")]
+    [InlineData("""{"committed":true,"commit":"abc","pushed":true,"remote":"origin","branch":"b","without_hooks":false}""", "committed and pushed")]
     public void A_completed_publish_step_is_a_numbered_row_saying_what_it_published(string output, string label)
     {
         // Feature 0035, AC-1; feature 0036 (DQ-259) with a pull request.

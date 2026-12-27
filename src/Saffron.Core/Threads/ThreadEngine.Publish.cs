@@ -524,7 +524,7 @@ internal sealed partial class ThreadEngine
             if (pushes.Count == 1 && pushes[0].Seq > started[0].Seq && ReadPayload(pushes[0].PayloadJson, EventJson.Default.BranchPushedPayload) is BranchPushedPayload payload)
             {
                 PushItem row = EventProjection.PushOf(0, payload, pushes[0].At);
-                pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, pushes[0].At);
+                pushed = new PushMade(row.Remote, row.Branch, row.Destination, payload.Commit, row.ShortCommit, payload.HooksRan, payload.SetUpstream, pushes[0].At) { WithoutHooks = row.WithoutHooks };
             }
         }
 
@@ -532,9 +532,10 @@ internal sealed partial class ThreadEngine
             ? await store.ReadEventsAsync(entry.Id, long.MaxValue, 1, [EventKinds.PullRequestOpened], cancellationToken).ConfigureAwait(false)
             : [];
         PublishedPullRequest? pullRequest = PublishedOf(entry, openedAtStop: openings.Count == 1 && openings[0].Seq > started[0].Seq);
+        bool withoutHooks = made?.WithoutHooks == true || pushed?.WithoutHooks == true;
         return pushed is null
-            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest)
-            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest);
+            ? PublishOutput.Of(made is not null, made?.Commit, pushed: false, remote: null, made?.Branch, pullRequest, withoutHooks)
+            : PublishOutput.Of(made is not null, pushed.Commit, pushed: true, pushed.Remote, pushed.Branch, pullRequest, withoutHooks);
     }
 
     /// <summary>

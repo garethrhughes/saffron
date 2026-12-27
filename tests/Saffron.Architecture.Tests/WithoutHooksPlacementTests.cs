@@ -11,11 +11,25 @@ namespace Saffron.Architecture.Tests;
 /// </summary>
 public sealed partial class WithoutHooksPlacementTests
 {
-    [GeneratedRegex(@"\bnew\s+(Commit|Push)Request\s*\(|\b(Commit|Push)Request\s+\w+\s*=\s*new\b|\bWithoutChangedHooks\s*=|with\s*\{[^}]*\bWithoutHooks\s*=\s*true")]
+    [GeneratedRegex(@"\bnew\s+(Commit|Push)Request\s*\(|\b(Commit|Push)Request\s+\w+\s*=\s*new\b|\bWithoutChangedHooks\s*=")]
     private static partial Regex Asked();
+
+    // Any value set, a variable's too; never a comparison.
+    [GeneratedRegex(@"\bWithoutHooks\s*=(?!=)")]
+    private static partial Regex Set();
 
     [Fact]
     public void Only_the_commit_panel_asks_for_one_and_only_the_engine_hands_it_to_git()
+    {
+        Matching(Asked()).ShouldBe(["CommitViewModel.cs", "CommitViewModel.cs", "ThreadEngine.Commits.cs", "ThreadEngine.Publish.cs"]);
+    }
+
+    /// <summary>The panel's two requests, and Core's own records of what was done: a file that sets it anywhere else is a second way to ask.</summary>
+    [Fact]
+    public void Nothing_else_sets_it_whatever_the_value() =>
+        Matching(Set()).Distinct().ShouldBe(["CommitViewModel.cs", "EventPayloads.cs", "EventProjection.cs", "PublishOutput.cs", "ThreadEngine.Commits.cs", "ThreadEngine.Publish.cs"]);
+
+    private static List<string> Matching(Regex pattern)
     {
         List<string> found = [];
         foreach (string file in Directory.EnumerateFiles(RepositoryRoot.Combine("src"), "*.cs", SearchOption.AllDirectories))
@@ -23,10 +37,10 @@ public sealed partial class WithoutHooksPlacementTests
             string relative = Path.GetRelativePath(RepositoryRoot.Path, file).Replace('\\', '/');
             if (!relative.Contains("/obj/", StringComparison.Ordinal))
             {
-                found.AddRange(Asked().Matches(File.ReadAllText(file)).Select(_ => Path.GetFileName(relative)));
+                found.AddRange(pattern.Matches(File.ReadAllText(file)).Select(_ => Path.GetFileName(relative)));
             }
         }
 
-        found.Order(StringComparer.Ordinal).ShouldBe(["CommitViewModel.cs", "CommitViewModel.cs", "ThreadEngine.Commits.cs", "ThreadEngine.Publish.cs"]);
+        return [.. found.Order(StringComparer.Ordinal)];
     }
 }

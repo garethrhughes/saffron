@@ -27,7 +27,7 @@ public sealed class PublishTests : IAsyncDisposable
     private const string Built = """{"summary":"Made it."}""";
     private const string Passed = """{"verdict":"pass","summary":"Fine."}""";
     private const string Message = "Change a\n\nWhy it changed.";
-    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"opened":false,"pull_request":null}""";
+    private const string Nothing = """{"committed":false,"commit":null,"pushed":false,"remote":null,"branch":null,"without_hooks":false,"opened":false,"pull_request":null}""";
 
     private readonly RealGitWorld _world;
 
@@ -876,6 +876,7 @@ public sealed class PublishTests : IAsyncDisposable
         await using ThreadView view = Fixture.Observe(thread);
         await view.WaitForStateAsync(ThreadState.Done);
         view.Items.OfType<PushItem>().Single().WithoutHooks.ShouldBeTrue();
+        JsonElement.Parse(PublishOutputOf()).GetProperty("without_hooks").GetBoolean().ShouldBeTrue();
     }
 
     [Fact]
