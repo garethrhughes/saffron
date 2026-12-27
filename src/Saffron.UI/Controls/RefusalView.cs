@@ -119,30 +119,7 @@ public sealed class RefusalView : ContentView
     private void ShowDo(IReadOnlyList<DialogRun> runs)
     {
         Do.IsVisible = runs.Count > 0;
-        string whole = string.Concat(runs.Select(run => run.Text));
-        SemanticProperties.SetDescription(Do, whole);
-        if (runs.All(run => run.Style == DialogRunStyle.Plain))
-        {
-            Do.FormattedText = null;
-            Do.Text = whole;
-            return;
-        }
-
-        FormattedString words = new();
-        foreach (DialogRun run in runs)
-        {
-            Span span = new() { Text = run.Text };
-            if (run.Style != DialogRunStyle.Plain)
-            {
-                span.FontFamily = Fonts.GeistMono400;
-                span.FontSize = Metrics.Refusal.LiteralSize;
-                span.SetDynamicResource(Span.TextColorProperty, "Color.TitleInk");
-            }
-
-            words.Spans.Add(span);
-        }
-
-        Do.FormattedText = words;
+        RunsText.Show(Do, runs, Metrics.Refusal.LiteralSize, "Color.TitleInk");
     }
 
     private void ShowWhy(bool open)

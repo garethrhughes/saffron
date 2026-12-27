@@ -129,7 +129,7 @@ public sealed class PushPanelTests : IDisposable
 
     [Theory]
     [InlineData(PushUnavailable.NoRemote, "No remote to push to")]
-    [InlineData(PushUnavailable.SeveralRemotes, "Several remotes and none set as this branch's upstream: set one with git branch --set-upstream-to")]
+    [InlineData(PushUnavailable.SeveralRemotes, "Several remotes, and none is this branch's upstream. Set one with git branch --set-upstream-to")]
     [InlineData(PushUnavailable.Detached, "Not on a branch")]
     [InlineData(PushUnavailable.UpstreamNameDiffers, "This branch tracks a branch of another name: push it by hand")]
     public async Task Without_a_destination_the_switch_is_not_offered_and_the_row_says_why(PushUnavailable why, string caption)
@@ -317,7 +317,7 @@ public sealed class PushPanelTests : IDisposable
 
     [Fact]
     public void The_hooks_question_covers_commits_and_pushes() =>
-        CommitSentences.HooksQuestion.ShouldBe("Run my git hooks on Saffron's commits and pushes?");
+        CommitSentences.HooksQuestion.ShouldBe("Run your git hooks on Saffron's commits and pushes?");
 
     [Theory]
     [InlineData(HooksAnswer.Run, "Your pre-push hook will run, outside Saffron's sandbox.")]
@@ -327,7 +327,7 @@ public sealed class PushPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(ToOrigin with { PrePushHookWillRun = true }, pushOn: true) with { Hooks = answer });
 
-        _harness.Ui.Run(() => (_panel.PrePushLine, _panel.ShowsStatus)).ShouldBe((line, true));
+        _harness.Ui.Run(() => (_panel.PrePushLine, _panel.ShowsWarnings)).ShouldBe((line, true));
     }
 
     [Fact]
@@ -472,15 +472,14 @@ public sealed class PushPanelTests : IDisposable
             .ShouldBe((false, 0, "To origin, as saffron/provider-interface"));
     }
 
-    // Review of stream C, minor 5: the off switch says why to a screen reader.
+    // Review of stream C, minor 5, as DQ-244 has it: no switch is drawn, and the name and the reason are read as they stand.
 
     [Fact]
-    public async Task Without_a_destination_the_off_switch_says_why_to_a_screen_reader()
+    public async Task Without_a_destination_no_switch_is_drawn_and_the_reason_is_read()
     {
         await ShowAsync(WithChanges(new PushFacts(PushUnavailable.NoRemote, null, null, null, null, SomethingToPush: false, UpstreamSet: false)));
 
-        _harness.Ui.Run(() => _panel.PushSwitchName).ShouldBe("Push the branch, off. No remote to push to");
-        XamlElementAround("button:switch 1", "<m:OffSwitch").ShouldContain("SemanticProperties.Description=\"{Binding PushSwitchName}\"");
+        _harness.Ui.Run(() => (_panel.ShowsPushRow, _panel.ShowsPushToggle, _panel.PushCaption)).ShouldBe((true, false, "No remote to push to"));
     }
 
     // Review of stream C, minor 10: the stop's answers are off while a push runs, and Cancel takes the keyboard.
@@ -505,7 +504,7 @@ public sealed class PushPanelTests : IDisposable
         (before, shown.During, shown.Focus).ShouldBe((true, false, 1));
         foreach (string id in new[] { "button:Stop at publish", "button:Finish without publishing" })
         {
-            XamlElementAround(id, id.StartsWith("button:Stop", StringComparison.Ordinal) ? "<c:ContentButton" : "<Button").ShouldContain("IsEnabled=\"{Binding CanAnswerPublish}\"");
+            XamlElementAround(id, "<c:ContentButton").ShouldContain("IsEnabled=\"{Binding CanAnswerPublish}\"");
         }
     }
 

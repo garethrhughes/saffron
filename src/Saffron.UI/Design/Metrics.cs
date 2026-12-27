@@ -2085,19 +2085,20 @@ public static class Metrics
     }
 
     /// <summary>
-    /// The workflow strip under a workflow thread's header (Main; StagesDetails, DQ-188 and DQ-189): surface-alt, padding
-    /// 8 by 20 (StagesDetails, the strip that carries the switch; Main's has none and pads 10), 10 between its parts, a
-    /// 1 px border under it (Main). "Workflow" in 11 px 500 capitals; pills of 12 px with 3 by 10 padding, a 1 px border
+    /// The workflow strip under a workflow thread's header (Main; StagesDetails, DQ-188, DQ-189 and DQ-221): surface-alt, 46 high
+    /// with its border, 20 at each side, 10 between its parts, a 1 px border under it (Main). "Workflow" in 11 px 500 capitals; pills of 12 px with 3 by 10 padding, a 1 px border
     /// and the full radius, the mark 6 before the name, joined by an 18 by 1 rule; the loop's 13 px icon 6 before its
     /// sentence; the round; a 1 by 20 divider; the Conversation | Stages switch (padding 2, radius 8, 2 between its
     /// buttons, which pad 3 by 10 at radius 6); Open report, padding 4 by 10 in a 1 px border at radius 8.
     /// </summary>
     public static class WorkflowStrip
     {
-        public const double PaddingVertical = 8;
+        /// <summary>DQ-221: the strip's whole height, its border included, whatever stands in it.</summary>
+        public const double Height = 46;
         public const double PaddingHorizontal = 20;
         public const double Gap = 10;
         public const double BorderWidth = 1;
+        public const double RowHeight = Height - BorderWidth;
         public const double PillPaddingVertical = 3;
         public const double PillPaddingHorizontal = 10;
         public const double PillBorder = 1;
@@ -2124,7 +2125,7 @@ public static class Metrics
         /// <summary>DQ-189: a 24 px fade at each edge of the pills that has more, as the diff's (DQ-70).</summary>
         public const double FadeWidth = 24;
 
-        public static readonly Thickness Padding = new(PaddingHorizontal, PaddingVertical);
+        public static readonly Thickness Padding = new(PaddingHorizontal, 0);
         public static readonly Thickness PillPadding = new(PillPaddingHorizontal, PillPaddingVertical);
         public static readonly Thickness SwitchPadding = new(SwitchPaddingAll);
         public static readonly Thickness SwitchButtonPadding = new(SwitchButtonPaddingHorizontal, SwitchButtonPaddingVertical);
@@ -2252,6 +2253,16 @@ public static class Metrics
         public static readonly Thickness ActionMargin = new(0, 3, 0, 0);
     }
 
+    /// <summary>A sentence with a mark before it (CommitPanel): the mark's slot 12 by 18, 8 before the sentence; a literal in it at 12.</summary>
+    public static class StatusLine
+    {
+        public const double MarkWidth = 12;
+        public const double MarkHeight = 18;
+        public const double GlyphSize = 11;
+        public const double Gap = 8;
+        public const double LiteralSize = 12;
+    }
+
     /// <summary>
     /// The Commit panel (feature 0020; WsDone lines 113 to 139), 420 wide as the diff panel. Sizes the frame does not draw (the
     /// reviewers, the rule, the report row, the status strip) follow its body's rhythm and are provisional (DQ-210 onwards).
@@ -2290,18 +2301,23 @@ public static class Metrics
         public const double MessageBoxHeight = MessageMinHeight + (2 * 8) + (2 * MessageBorder);
 
 
-        /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 34 by 20, its thumb 16, inset 2.</summary>
+        /// <summary>A switch row: the words 1 apart, the switch 12 to their right, 36 by 20, its thumb 16, inset 2.</summary>
         public const double SwitchRowGap = 12;
         public const double SwitchWordsGap = 1;
-        public const double SwitchWidth = 34;
+        public const double SwitchWidth = 36;
         public const double SwitchHeight = 20;
         public const double SwitchThumb = 16;
         public const double SwitchRadius = SwitchHeight / 2;
         public const double SwitchThumbRadius = SwitchThumb / 2;
         public static readonly Thickness SwitchPadding = new(2);
 
-        /// <summary>DQ-216: a switch that can't be turned yet is drawn at half strength.</summary>
-        public const double OffOpacity = 0.5;
+        /// <summary>A command in a caption (CommitPanel, "No push here").</summary>
+        public const double CaptionLiteralSize = 11.5;
+
+        /// <summary>CommitPanel: what belongs to a switch hangs 12 in from a 2 px rule under it, its parts 10 apart.</summary>
+        public const double GroupRule = 2;
+        public const double GroupIndent = 12;
+        public const double GroupGap = 10;
 
         /// <summary>The footer: padding 10 16, gap 8; the primary button padding 7 12, radius 8.</summary>
         public static readonly Thickness FooterPadding = new(16, 10);
@@ -2312,19 +2328,26 @@ public static class Metrics
         public const double PrimaryHeight = 33;
         public const double ButtonRadius = 8;
 
-        /// <summary>Provisional (DQ-211): the status strip over the footer, the body's horizontal padding, 8 high.</summary>
-        public static readonly Thickness StatusPadding = new(16, 8);
+        /// <summary>CommitPanel: a strip over the footer, on surface-alt under a 1 px rule, padding 10 16, its lines 5 apart; its two answers 4 apart, padding 4 8.</summary>
+        public static readonly Thickness StripPadding = new(16, 10);
+        public const double StripGap = 5;
+        public const double StripAnswersGap = 4;
+        public static readonly Thickness StripAnswerPadding = new(8, 4);
 
-        /// <summary>Provisional (DQ-211, DQ-218, DQ-219): lines in a section 4 apart; the rule's box at least 72 high.</summary>
-        public const double SectionGap = 4;
+        /// <summary>CommitPanel: a section of the body, its title and lines 6 apart; the draft pill, padding 1 7, 8 after its link; the progress's mark, 12 at stroke 2.4.</summary>
+        public const double SectionGap = 6;
+        public const double DraftPillGap = 8;
+        public static readonly Thickness DraftPillPadding = new(7, 1);
+        public const double ProgressMark = 12;
+        public const double ProgressStroke = 2.4;
+        public const double ProgressGap = 8;
         public const double RuleEditorHeight = 90;
         public const double SectionButtonsGap = 8;
 
         /// <summary>
-        /// Provisional (DQ-250, feature 0036): the pull request's body box, as the commit message's but shorter, 80 inside its padding,
-        /// so the editor and its switches fit beside a message on the panel.
+        /// The pull request's body box (CommitPanel, "Ready, with a pull request"): as the commit message's, 70 inside its padding.
         /// </summary>
-        public const double PullRequestBodyHeight = 80 + (2 * 8) + (2 * MessageBorder);
+        public const double PullRequestBodyHeight = 70 + (2 * 8) + (2 * MessageBorder);
 
         /// <summary>Provisional (DQ-250): the pull request's title field, the Providers page's field, 34 high.</summary>
         public const double PullRequestTitleHeight = 34;

@@ -82,7 +82,7 @@ public sealed class CommitPanelTests : IDisposable
         [
             "reviewer passed these changes",
             "infosec hasn't reviewed these changes",
-            "checker passed an earlier version; the files changed since",
+            "checker passed an earlier version, and the files changed since",
             "mine reviewed them, but from this project, not trusted",
             "strict didn't pass these changes",
         ]);
@@ -132,7 +132,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));
 
-        _harness.Ui.Run(() => (_panel.CanCommit, _panel.CanCommitWithoutReview, _panel.RuleLine)).ShouldBe((false, true, CommitSentences.RuleNotMet));
+        _harness.Ui.Run(() => (_panel.CanCommit, _panel.CanCommitWithoutReview, _panel.RuleLine)).ShouldBe((false, true, "Waiting for reviewer to pass these changes."));
     }
 
     [Fact]
@@ -746,7 +746,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.Skip });
 
-        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsStatus)).ShouldBe((false, true, true));
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsWarnings)).ShouldBe((false, true, true));
     }
 
     [Fact]
@@ -754,7 +754,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
 
-        _harness.Ui.Run(() => _panel.ShowsStatus).ShouldBeTrue();
+        _harness.Ui.Run(() => _panel.ShowsWarnings).ShouldBeTrue();
     }
 
     // --- Feature 0034, AC-10: a change to the project's .saffron/commands.yml is called out beside the hooks warning (DQ-240)
@@ -780,7 +780,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
 
-        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsAttributesWarning, _panel.ShowsStatus)).ShouldBe((false, false, false, true));
+        _harness.Ui.Run(() => (_panel.ShowsRuleLine, _panel.ShowsHooksLine, _panel.ShowsAttributesWarning, _panel.ShowsWarnings)).ShouldBe((false, false, false, true));
     }
 
     private const string Project = "project-1";

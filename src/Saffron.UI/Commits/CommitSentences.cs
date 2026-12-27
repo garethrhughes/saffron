@@ -49,14 +49,23 @@ public static class CommitSentences
     /// <summary>Provisional (DQ-211): the rule is met for the tree shown.</summary>
     public const string RuleMet = "The review rule is met for these changes.";
 
-    /// <summary>Provisional (DQ-211): the waiting sentence.</summary>
+    /// <summary>The waiting sentence when nobody can be named (DQ-211).</summary>
     public const string RuleNotMet = "Commit waits for the review rule.";
+
+    /// <summary>"Waiting for reviewer and infosec to pass these changes." (DQ-202): each reviewer of the rule that hasn't yet.</summary>
+    public static string WaitingFor(IReadOnlyList<ReviewerCheck> reviewers)
+    {
+        ArgumentNullException.ThrowIfNull(reviewers);
+        string[] names = [.. reviewers.Where(check => check.Status != ReviewerStatus.Passed).Select(check => Visible(check.Agent)).Distinct(StringComparer.Ordinal)];
+        return names.Length == 0 ? RuleNotMet
+            : $"Waiting for {(names.Length == 1 ? names[0] : $"{string.Join(", ", names[..^1])} and {names[^1]}")} to pass these changes.";
+    }
 
     public const string WithoutReviewTitle = "Commit without review?";
 
-    /// <summary>Provisional (DQ-213).</summary>
+    /// <summary>CommitMessages (DQ-203): and that nothing is sent, as Commit without review never pushes.</summary>
     public const string WithoutReviewBody =
-        "The review rule isn't met for these changes. Saffron commits them anyway and records in the thread that you committed without review.";
+        "The review rule isn't met. Saffron commits these changes anyway, and the thread records that you did. They aren't pushed.";
 
     public const string Cancel = "Cancel";
 
@@ -64,7 +73,7 @@ public static class CommitSentences
     /// Provisional (DQ-214; DQ-247, feature 0035, AC-8): asked once per project, before the first commit or push whose hooks would
     /// run. One answer covers both (ADR 0075, point 6).
     /// </summary>
-    public const string HooksQuestion = "Run my git hooks on Saffron's commits and pushes?";
+    public const string HooksQuestion = "Run your git hooks on Saffron's commits and pushes?";
 
     /// <summary>Provisional (DQ-214; DQ-247).</summary>
     public const string HooksQuestionBody =
@@ -116,6 +125,9 @@ public static class CommitSentences
     /// <summary>What a screen reader says for Cancel while a push is under way.</summary>
     public const string CancelPushName = "Cancel the push";
 
+    /// <summary>The strip a workflow held at a publish step puts over the footer (DQ-248).</summary>
+    public const string WaitsToPublish = "The workflow waits for you to publish";
+
     /// <summary>Provisional (DQ-248): the publish stop's answer that sends nothing and lets the workflow go on.</summary>
     public const string FinishWithoutPublishing = "Finish without publishing";
 
@@ -155,11 +167,22 @@ public static class CommitSentences
         return $"To {Visible(push.Remote ?? string.Empty)}{bracket}, as {Visible(push.DestinationBranch ?? string.Empty)}";
     }
 
+    private const string SetUpstreamCommand = "git branch --set-upstream-to";
+
+    /// <summary>The push switch's caption with the command in it, if there is one, as a literal (CommitPanel, "No push here").</summary>
+    public static IReadOnlyList<DialogRun> CaptionRuns(string caption)
+    {
+        ArgumentNullException.ThrowIfNull(caption);
+        return caption.EndsWith(SetUpstreamCommand, StringComparison.Ordinal)
+            ? [new DialogRun(caption[..^SetUpstreamCommand.Length]), new DialogRun(SetUpstreamCommand, DialogRunStyle.Literal)]
+            : [new DialogRun(caption)];
+    }
+
     /// <summary>Provisional (DQ-244): why the branch has no push destination, in the switch's caption.</summary>
     public static string NoDestination(PushUnavailable why) => why switch
     {
         Contracts.Commits.PushUnavailable.NoRemote => "No remote to push to",
-        Contracts.Commits.PushUnavailable.SeveralRemotes => "Several remotes and none set as this branch's upstream: set one with git branch --set-upstream-to",
+        Contracts.Commits.PushUnavailable.SeveralRemotes => "Several remotes, and none is this branch's upstream. Set one with " + SetUpstreamCommand,
         Contracts.Commits.PushUnavailable.UpstreamNameDiffers => "This branch tracks a branch of another name: push it by hand",
         Contracts.Commits.PushUnavailable.Detached => "Not on a branch",
         Contracts.Commits.PushUnavailable.NotOnBranch => "The folder isn't on the thread's branch",
@@ -278,13 +301,12 @@ public static class CommitSentences
     public const string PushAndOpen = "Push and open PR";
 
     /// <summary>
-    /// Provisional (DQ-249): the PR switch's caption, in place of WsDone's "Title and body come from the plan and the reviewer's
-    /// summary": where it opens, the repository named so the user sees where the text goes before pressing (infosec over feature 0036,
-    /// H-1), and that the text is seen first.
+    /// The PR switch's caption (DQ-249): where it opens, the repository named so the user sees where the text goes before pressing (infosec over feature 0036,
+    /// H-1). The title and body, which are sent, stand under it.
     /// </summary>
     public static string PullRequestCaption(string host, string? repository) => repository is { Length: > 0 } named
-        ? $"In {Visible(named)} on {Visible(host)}: you check the title and body first"
-        : $"On {Visible(host)}: you check the title and body first";
+        ? $"In {Visible(named)} on {HostName(host)}"
+        : $"On {HostName(host)}";
 
     /// <summary>Provisional (DQ-249; AC-1): why the PR switch is not offered. With no push destination, the push switch's reason.</summary>
     public static string NoPullRequest(PullRequestUnavailable why, PushUnavailable push) => why switch
@@ -293,10 +315,14 @@ public static class CommitSentences
         PullRequestUnavailable.SeveralPushUrls => "This remote pushes to several places, so Saffron won't open a pull request",
         PullRequestUnavailable.LocalFolder => "This remote is a folder on this computer, which has no pull requests",
         PullRequestUnavailable.NoRepository => "Saffron can't tell which repository this remote is",
+        PullRequestUnavailable.NoPushDestination => NothingToPushTo,
         _ => NoDestination(push) is { Length: > 0 } reason ? reason : NoDestination(PushUnavailable.NoCommitPlace),
     };
 
-    /// <summary>What a screen reader says for the PR switch: "Open a pull request, on. On github.com: …".</summary>
+    /// <summary>The push has no destination, which its own row says why (DQ-249).</summary>
+    public const string NothingToPushTo = "Nothing to push to yet";
+
+    /// <summary>What a screen reader says for the PR switch: "Open a pull request, on. In …".</summary>
     public static string PullRequestSwitchName(bool on, string caption) => $"{OpenPullRequest}, {(on ? "on" : "off")}. {caption}";
 
     /// <summary>Provisional (DQ-251; AC-6).</summary>
@@ -308,7 +334,11 @@ public static class CommitSentences
     /// <summary>What a screen reader says for the draft switch.</summary>
     public static string DraftSwitchName(bool on) => $"{OpenAsDraft}, {(on ? "on" : "off")}. {DraftCaption}";
 
-    /// <summary>Provisional (DQ-250): the editor's labels.</summary>
+    /// <summary>The editor's labels as they are drawn under the switch (DQ-250), and the fields' accessible names.</summary>
+    public const string PullRequestTitleWord = "Title";
+
+    public const string PullRequestBodyWord = "Body";
+
     public const string PullRequestTitleLabel = "Pull request title";
 
     public const string PullRequestBodyLabel = "Pull request body";
@@ -321,11 +351,14 @@ public static class CommitSentences
 
     /// <summary>
     /// Provisional (DQ-250): the hint under the editor, naming the step output the body takes, if any, and how many lines and
-    /// characters it added (AC-5; infosec over feature 0036, M-2): "+ 42 lines (1,900 characters) from developer.pr_draft".
+    /// characters it added (AC-5; infosec over feature 0036, M-2; DQ-280): "and 42 lines (1,900 characters) from developer".
     /// </summary>
     public static string PullRequestDrafted(string? bodyFrom, int bodyFromLines = 0, int bodyFromCharacters = 0) => bodyFrom is { Length: > 0 } from && bodyFromLines > 0
-        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message + {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} ({bodyFromCharacters:N0} {(bodyFromCharacters == 1 ? "character" : "characters")}) from {Visible(from)}. Nothing is sent until you press the button.")
+        ? string.Create(CultureInfo.InvariantCulture, $"Drafted from the commit message and {bodyFromLines} {(bodyFromLines == 1 ? "line" : "lines")} ({bodyFromCharacters:N0} {(bodyFromCharacters == 1 ? "character" : "characters")}) from {Visible(StepOf(from))}. Nothing is sent until you press the button.")
         : "Drafted from the commit message. Nothing is sent until you press the button.";
+
+    /// <summary>The step of a "step.output" name.</summary>
+    private static string StepOf(string output) => output.LastIndexOf('.') is var dot and > 0 ? output[..dot] : output;
 
     /// <summary>Provisional (DQ-252): while the pull request is opened.</summary>
     public const string OpeningPullRequest = "Opening the pull request…";
@@ -493,7 +526,7 @@ public static class CommitSentences
     };
 
     /// <summary>Provisional (DQ-253): the saved token's line, with Replace and Remove.</summary>
-    public const string TokenSaved = "A GitHub token is saved in your keychain.";
+    public const string TokenSaved = "A GitHub token is saved in your keychain";
 
     public const string ReplaceToken = "Replace";
 
@@ -535,7 +568,7 @@ public static class CommitSentences
     /// <summary>What a screen reader says for the rule section's Change.</summary>
     public const string ChangeRuleName = "Change the review rule";
 
-    public const string SaveRule = "Save rule";
+    public const string SaveRule = "Save";
 
     public const string CancelRule = "Cancel";
 
@@ -546,8 +579,12 @@ public static class CommitSentences
 
     public const string Refuse = "Refuse";
 
-    /// <summary>Provisional (DQ-219): the report's save row.</summary>
-    public const string SaveReport = "Save the report";
+    /// <summary>The report's save row (DQ-219): its title and button, and the names they have for a screen reader.</summary>
+    public const string Report = "Report";
+
+    public const string SaveReport = "Save";
+
+    public const string SaveReportName = "Save the report";
 
     public const string ReportFolderLabel = "Report folder in the project";
 
@@ -599,7 +636,7 @@ public static class CommitSentences
         return check.Status switch
         {
             ReviewerStatus.Passed => $"{check.Agent} passed these changes",
-            ReviewerStatus.ChangedSinceReview => $"{check.Agent} passed an earlier version; the files changed since",
+            ReviewerStatus.ChangedSinceReview => $"{check.Agent} passed an earlier version, and the files changed since",
             ReviewerStatus.NotTrusted => $"{check.Agent} reviewed them, but from this project, not trusted",
             ReviewerStatus.DidNotPass => $"{check.Agent} didn't pass these changes",
             _ => $"{check.Agent} hasn't reviewed these changes",
@@ -611,6 +648,22 @@ public static class CommitSentences
     {
         ArgumentNullException.ThrowIfNull(made);
         return $"Committed {made.ShortCommit} on {Visible(made.Branch)}." + (made.ChangedByHooks ? " " + ChangedByHooks : string.Empty);
+    }
+
+    /// <summary>"This branch": what was done, oldest first (DQ-205, DQ-210).</summary>
+    public const string ThisBranch = "This branch";
+
+    public const string ChecksTitle = "Checks";
+
+    /// <summary>The commit made, in that list, its short id as a literal.</summary>
+    public static IReadOnlyList<DialogRun> CommittedRuns(CommitMade made)
+    {
+        ArgumentNullException.ThrowIfNull(made);
+        return
+        [
+            new DialogRun("Committed "), new DialogRun(made.ShortCommit, DialogRunStyle.Literal),
+            new DialogRun($" on {Visible(made.Branch)}" + (made.ChangedByHooks ? ". " + ChangedByHooks : string.Empty)),
+        ];
     }
 
     /// <summary>Provisional (DQ-217).</summary>

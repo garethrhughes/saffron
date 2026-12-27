@@ -156,7 +156,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub));
 
         _harness.Ui.Run(() => (_panel.ShowsPullRequestToggle, _panel.PullRequestOn, _panel.PullRequestCaption))
-            .ShouldBe((true, false, "In octo-org/hello.world on github.com: you check the title and body first"));
+            .ShouldBe((true, false, "In octo-org/hello.world on GitHub"));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { Repository = "octo-org/hello\u202E.world" }));
 
-        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("In octo-org/hello\uFFFD.world on github.com: you check the title and body first");
+        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("In octo-org/hello\uFFFD.world on GitHub");
     }
 
     [Fact]
@@ -180,22 +180,22 @@ public sealed class PullRequestPanelTests : IDisposable
     [InlineData(PullRequestUnavailable.SeveralPushUrls, "This remote pushes to several places, so Saffron won't open a pull request")]
     [InlineData(PullRequestUnavailable.LocalFolder, "This remote is a folder on this computer, which has no pull requests")]
     [InlineData(PullRequestUnavailable.NoRepository, "Saffron can't tell which repository this remote is")]
-    public async Task Without_a_repository_on_github_the_pr_switch_is_drawn_off_and_says_why(PullRequestUnavailable why, string caption)
+    public async Task Without_a_repository_on_github_no_pr_switch_is_drawn_and_the_row_says_why(PullRequestUnavailable why, string caption)
     {
         await ShowAsync(WithChanges(new PullRequestFacts(why)));
 
-        _harness.Ui.Run(() => (_panel.ShowsPullRequestToggle, _panel.ShowsPullRequestOffToggle, _panel.PullRequestCaption)).ShouldBe((false, true, caption));
+        _harness.Ui.Run(() => (_panel.ShowsPullRequestRow, _panel.ShowsPullRequestToggle, _panel.PullRequestCaption)).ShouldBe((true, false, caption));
     }
 
     [Fact]
-    public async Task With_no_push_destination_the_pr_switch_gives_the_push_switchs_reason()
+    public async Task With_no_push_destination_the_pr_row_does_not_repeat_the_push_switchs_reason()
     {
         await ShowAsync(WithChanges(new PullRequestFacts(PullRequestUnavailable.NoPushDestination)) with
         {
             Push = new PushFacts(PushUnavailable.NoRemote, null, null, null, null, SomethingToPush: false, UpstreamSet: false),
         });
 
-        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("No remote to push to");
+        _harness.Ui.Run(() => _panel.PullRequestCaption).ShouldBe("Nothing to push to yet");
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
 
-        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. In octo-org/hello.world on github.com: you check the title and body first");
+        _harness.Ui.Run(() => _panel.PullRequestSwitchName).ShouldBe("Open a pull request, on. In octo-org/hello.world on GitHub");
     }
 
     // AC-7 (DQ-252): the primary button's words.
@@ -458,7 +458,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { On = true }));
         await _harness.Ui.Until(() => _panel.PullRequestTitle.Length > 0);
 
-        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message + 42 lines (1,900 characters) from developer.pr_draft. Nothing is sent until you press the button.");
+        _harness.Ui.Run(() => _panel.PullRequestHint).ShouldBe("Drafted from the commit message and 42 lines (1,900 characters) from developer. Nothing is sent until you press the button.");
     }
 
     [Fact]
@@ -830,12 +830,12 @@ public sealed class PullRequestPanelTests : IDisposable
     }
 
     [Fact]
-    public async Task A_my_checkout_thread_draws_the_remove_switch_off_and_says_why()
+    public async Task A_my_checkout_thread_has_no_remove_switch_and_the_row_says_why()
     {
         await ShowAsync(WithChanges(OnGitHub with { RemoveWhenMergedOffered = false }));
 
-        _harness.Ui.Run(() => (_panel.ShowsRemoveToggle, _panel.ShowsRemoveOffToggle, _panel.RemoveCaption))
-            .ShouldBe((false, true, "A My checkout thread has no worktree to remove"));
+        _harness.Ui.Run(() => (_panel.ShowsRemoveRow, _panel.ShowsRemoveToggle, _panel.RemoveCaption))
+            .ShouldBe((true, false, "A My checkout thread has no worktree to remove"));
     }
 
     [Fact]
@@ -867,7 +867,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(NothingToCommit(OnGitHub with { Opened = Open12 with { Watch = new MergeWatchLine(status), RemoveWhenMerged = true } }, somethingToPush: false));
 
-        _harness.Ui.Run(() => (_panel.ShowsMergeWatchLine, _panel.MergeWatchText)).ShouldBe((true, text));
+        _harness.Ui.Run(() => (_panel.MergeWatchText, _panel.ShowsMergeWatchLine || _panel.RemoveCaption == text)).ShouldBe((text, true));
     }
 
     [Fact]
@@ -897,7 +897,7 @@ public sealed class PullRequestPanelTests : IDisposable
     {
         await ShowAsync(WithChanges(OnGitHub with { TouchesActions = true }));
 
-        _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ShowsStatus))
+        _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ShowsWarnings))
             .ShouldBe(("These changes include GitHub Actions files. Once pushed, they run on GitHub with the repository's secrets.", true));
     }
 
@@ -918,7 +918,7 @@ public sealed class PullRequestPanelTests : IDisposable
 
         _harness.Ui.Post(() => _panel.ShowPullRequest(Open12 with { Checks = new ChecksLine(ChecksStatus.Passed, 2, 2, 0, 0, []) }));
 
-        _harness.Ui.Run(() => (_panel.ChecksText, _panel.ChecksPassed)).ShouldBe(("All 2 checks passed", true));
+        _harness.Ui.Run(() => (_panel.ChecksText, _panel.ChecksMark)).ShouldBe(("All 2 checks passed", StatusMarkKind.Done));
     }
 
     // --- Issue #53, code review: what a change, a read and a switch say, when they cross.

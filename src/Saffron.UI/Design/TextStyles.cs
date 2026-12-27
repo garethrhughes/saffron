@@ -250,6 +250,9 @@ public static class TextStyles
     /// <summary>The Commit panel's message box (WsDone): Geist Mono 12.</summary>
     public const string CommitEditor = "Control.CommitEditor";
 
+    /// <summary>The pull request's body (CommitPanel): Geist 12.</summary>
+    public const string PullRequestEditor = "Control.PullRequestEditor";
+
     private const double ToolTailSize = 11.5;
 
     /// <summary>The Commit panel's message box's line height (WsDone: 1.6).</summary>
@@ -387,6 +390,7 @@ public static class TextStyles
         resources[ComposerEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, ComposerInputSize);
         resources[FilterField] = ControlStyle(typeof(Entry), Entry.FontFamilyProperty, Fonts.Geist400, Entry.FontSizeProperty, FilterFieldSize);
         resources[DefinitionEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, DefinitionEditorSize);
+        resources[PullRequestEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.Geist400, Editor.FontSizeProperty, FieldSize);
         resources[CommitEditor] = ControlStyle(typeof(Editor), Editor.FontFamilyProperty, Fonts.GeistMono400, Editor.FontSizeProperty, FieldSize);
     }
 
