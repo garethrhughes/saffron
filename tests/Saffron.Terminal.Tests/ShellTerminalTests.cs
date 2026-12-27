@@ -1351,14 +1351,16 @@ public sealed class ShellTerminalTests
     }
 
     /// <summary>
-    /// A new shell is made narrower before its first key, more than once. A prompt with a part on the right is kept as it was before: the narrower one is cut off until the shell draws the next. One without
-    /// is read as it is at the first key, as its rows may be others now.
+    /// A new shell is made narrower before its first key, more than once, and draws its prompt again without its marks, as fish does. The next prompt may be as it was before, when the narrower one was only
+    /// cut off, or as it is at the first key, when its rows are others now or its part on the right has no room.
     /// </summary>
     [Theory]
     [InlineData("$ ", "main", "$ ", "mai", "$ ")]
     [InlineData("$ ", "main", "$ ", "", "$ ")]
-    [InlineData("a long prompt $ ", "", "a long\r\nprompt $ ", "", "a long\r\nprompt $ ")]
-    public async Task A_new_shell_made_narrower_is_known_by_its_whole_prompt(string left, string right, string narrowLeft, string narrowRight, string next)
+    [InlineData("80 $ ", "", "60 $ ", "", "60 $ ")]
+    [InlineData("$ ", "a long one", "$ ", "", "$ ", "")]
+    [InlineData("80 $ ", "main", "60 $ ", "main", "60 $ ")]
+    public async Task A_new_shell_made_narrower_is_known_by_its_prompt_before_or_after(string left, string right, string narrowLeft, string narrowRight, string next, string? nextRight = null)
     {
         ScriptedProcess process = new() { Kind = ShellKind.Fish };
         await using TerminalHarness shell = new(process);
@@ -1368,13 +1370,13 @@ public sealed class ShellTerminalTests
         {
             shell.Terminal.Resize(new ShellSize(columns, 24));
             await shell.Settled(Token);
-            process.Print($"\r{E}[J{E}[?2004h{narrowLeft}{E}7{E}[30G{narrowRight}{E}8");
+            process.Print($"\r{E}[J{narrowLeft}{E}7{E}[30G{narrowRight}{E}8");
             await shell.Settled(Token);
         }
 
         shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
         await shell.Settled(Token);
-        process.Print($"\r\n{E}[?2004h{next}{E}7{E}[30G{right}{E}8");
+        process.Print($"\r\n{E}[?2004h{next}{E}7{E}[30G{nextRight ?? right}{E}8");
         await shell.Settled(Token);
 
         (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
@@ -1393,7 +1395,7 @@ public sealed class ShellTerminalTests
         shell.Terminal.Resize(new ShellSize(60, 24));
         await shell.Settled(Token);
         process.Prompt = process.Prompt with { IsBusy = false };
-        process.Print($"\r{E}[J{E}[?2004h$ ");
+        process.Print($"\r{E}[J$ ");
         await shell.Settled(Token);
 
         shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
@@ -1405,42 +1407,75 @@ public sealed class ShellTerminalTests
     }
 
     /// <summary>
-    /// Nothing else is kept as the first prompt: not one that is still being drawn, not one the window left as it was, and never what a shell shows that was given something, which can be a question.
+    /// Nothing else is kept when the window changes, so none of it is taken for the prompt when it comes later: not what is still being drawn, and never what a shell shows that was given something, or that
+    /// goes before the first key, which can be a question. The last also when the shell is awake at that key, so that only what was measured is left.
     /// </summary>
     [Theory]
-    [InlineData("half drawn", ShellPlaceOutcome.Passed)]
-    [InlineData("the same size", ShellPlaceOutcome.Passed)]
-    [InlineData("used", ShellPlaceOutcome.NotAtPrompt)]
-    public async Task Only_a_whole_first_prompt_is_kept_when_the_window_changes(string what, ShellPlaceOutcome outcome)
+    [InlineData("half drawn", "none")]
+    [InlineData("used")]
+    [InlineData("a question that went", "off on")]
+    [InlineData("a question that went", "on")]
+    [InlineData("a question that went, measured", "off on")]
+    public async Task What_is_not_the_whole_first_prompt_is_not_kept_when_the_window_changes(string what, string marks = "on")
     {
         ScriptedProcess process = new() { Kind = ShellKind.Fish };
         await using TerminalHarness shell = new(process);
-        string now = $"{E}[?2004h$ {E}7{E}[30Gma{E}8";
-        string later = $"{E}[?2004h$ {E}7{E}[30Gmain{E}8";
+        const string Asks = $"ask? {E}7{E}[30Gyes{E}8";
         if (what == "used")
         {
-            process.Print(later);
-            await shell.ScreenUntil("$", Token);
+            process.Print($"{E}[?2004h$ ");
+            await shell.Settled(Token);
             shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
             await shell.Settled(Token);
-            now = later = $"{E}[?2004hmore? {E}7{E}[30Gmain{E}8";
         }
 
-        process.Print("\r\n" + now);
+        process.Print($"\r\n{E}[?2004h{Asks}");
         await shell.Settled(Token);
+        bool isMeasured = what.EndsWith("measured", StringComparison.Ordinal);
+        if (isMeasured)
+        {
+            (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed, "a new shell: nothing was given to it");
+        }
+
         process.Prompt = process.Prompt with { IsBusy = what == "half drawn" };
-        shell.Terminal.Resize(new ShellSize(what == "the same size" ? 80 : 60, 24));
+        shell.Terminal.Resize(new ShellSize(60, 24));
+        await shell.Settled(Token);
+        process.Print(string.Concat(marks.Split(' ').Select(mark => mark switch
+        {
+            "on" => $"\r\n{E}[?2004h$ ",
+            "off" => $"{E}[?2004l",
+            _ => $"\r{E}[J$ ",
+        })));
+        await shell.Settled(Token);
+
+        process.Prompt = process.Prompt with { IsBusy = isMeasured };
+        shell.Terminal.SendText("say");
         await shell.Settled(Token);
         process.Prompt = process.Prompt with { IsBusy = false };
-        process.Print($"\r{E}[J" + later);
-        await shell.Settled(Token);
-
         shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
         await shell.Settled(Token);
-        process.Print("\r\n" + later);
+        process.Print($"say{E}[?2004l\r\n{E}[?2004h{Asks}");
         await shell.Settled(Token);
 
-        (await Try(shell)).ShouldBe(outcome);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>Its number may be another process's by now.</summary>
+    [Fact]
+    public async Task A_shell_that_ended_is_not_asked_for_its_prompt_when_the_window_changes()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        process.Finish(new ShellExit(ShellEndKind.Exited, 0));
+        await shell.Ended;
+        await shell.Settled(Token);
+        bool isAsked = false;
+        process.Asked = () => isAsked = true;
+
+        shell.Terminal.Resize(new ShellSize(60, 24));
+        await shell.Settled(Token);
+
+        isAsked.ShouldBeFalse();
     }
 
     /// <summary>A line that isn't whole costs fish 4 a Return that nothing comes back for. The next one is followed, with no key of a function anywhere, as fish rests when it is pressed.</summary>
@@ -1614,6 +1649,34 @@ public sealed class ShellTerminalTests
         process.Print($"{E}[?2004l\r\nagain\r\n{E}[?2004h$ ");
         await shell.ScreenUntil("again\n$", Token);
         (await Try(shell)).ShouldBe(outcome);
+    }
+
+    /// <summary>
+    /// fish itself has the terminal just after a Return, and as a function of its own runs: a Ctrl+C then may be read only at the next prompt, and clears what is on it by then. One to a program never gets there.
+    /// </summary>
+    [Theory]
+    [InlineData(true, ShellPlaceOutcome.NotAtPrompt)]
+    [InlineData(false, ShellPlaceOutcome.Passed)]
+    public async Task An_interrupt_that_fish_may_still_read_leaves_no_empty_prompt(bool hasTerminal, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtPrompt(process);
+        shell.Terminal.SendText("say");
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { ShellHasTerminal = hasTerminal };
+        process.Print($"say{E}[?2004l\r\n");
+        await shell.Settled(Token);
+
+        shell.Terminal.SendKey(ShellKey.Of("c", ShellModifiers.Control));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { ShellHasTerminal = true };
+        process.Print($"{E}[?2004h$ ");
+        await shell.Settled(Token);
+        (await Try(shell)).ShouldBe(outcome);
+
+        await RunsALine(process, shell, "next");
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
     }
 
     /// <summary>E-9: a prompt is the shell's own only when it reads, on all its rows, as the one the shell first showed. What else the shell asks (more of a line, <c>read -e</c>) reads otherwise.</summary>

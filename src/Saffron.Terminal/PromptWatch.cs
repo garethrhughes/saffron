@@ -51,7 +51,7 @@ internal sealed class PromptWatch(bool isFish = false)
     /// <summary>In fish 4: a key that may run a function was given since the shell was last seen at rest.</summary>
     private bool _hasFunctionKey;
 
-    /// <summary>fish was given a Ctrl+C at its prompt. The line is still the one that was followed, but whether it is cleared isn't said.</summary>
+    /// <summary>fish was given a Ctrl+C at its prompt, or may read it there. The line is still the one that was followed, but whether it is cleared isn't said.</summary>
     private bool _isInterrupted;
 
     /// <summary>The marks went off since what is on its way was given.</summary>
@@ -108,7 +108,8 @@ internal sealed class PromptWatch(bool isFish = false)
     }
 
     /// <summary>The user's key, text or mouse, or a paste without marks, as the bytes it is written as: at least one.</summary>
-    public void Given(string bytes)
+    /// <param name="mayFishRead">A Ctrl+C while fish itself has the terminal, not a program it runs.</param>
+    public void Given(string bytes, bool mayFishRead = false)
     {
         _isNew = false;
         if (bytes == Return)
@@ -119,7 +120,7 @@ internal sealed class PromptWatch(bool isFish = false)
         }
         else if (bytes is [Interrupt])
         {
-            GivenInterrupt();
+            GivenInterrupt(mayFishRead);
             _isTyped = false;
         }
         else if (bytes.AsSpan().ContainsAny(LineEnds))
@@ -198,11 +199,12 @@ internal sealed class PromptWatch(bool isFish = false)
         _isPromptSince = false;
     }
 
-    private void GivenInterrupt()
+    private void GivenInterrupt(bool mayFishRead)
     {
         if (_line == Line.IsTaken && _wasLeft)
         {
-            // To the program that runs: the next prompt is the one that comes back for the Return all the same.
+            // To the program that runs: the next prompt is the one that comes back for the Return all the same. fish itself may read it only there, and clear what is on the line by then.
+            _isInterrupted |= mayFishRead;
             return;
         }
 

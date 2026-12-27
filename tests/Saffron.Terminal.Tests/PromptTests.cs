@@ -176,11 +176,12 @@ public sealed class PromptTests
         await Task.Run(() => File.WriteAllText(gate2, string.Empty), Token).WaitAsync(Patience.Limit, Token);
     }
 
-    /// <summary>A narrower window cuts off the prompt on the right until fish draws the next one. A shell that nothing was given to yet is known by the whole of it all the same.</summary>
+    /// <summary>A narrower window cuts off the prompt on the right until fish draws the next one, or for good when there is no room for it. A shell that nothing was given to yet is known all the same.</summary>
     [Theory]
     [InlineData(79)]
     [InlineData(70)]
     [InlineData(60)]
+    [InlineData(10)]
     public async Task A_new_fish_with_a_prompt_on_the_right_is_known_after_the_window_is_made_narrower(int columns)
     {
         await using RealShell shell = new("fish", right: "main");

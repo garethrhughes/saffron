@@ -58,8 +58,8 @@ internal sealed class ShellTerminal : IShellTerminal
     /// <summary>What the shell's prompt said before anything was given to it; null when it wasn't at its prompt then. Never logged, and it leaves this thread by no way.</summary>
     private (string Before, string After)? _firstPrompt;
 
-    /// <summary>The first prompt was read before the window had another size, and stays as it is.</summary>
-    private bool _isPromptKept;
+    /// <summary>The same as it was before the window first had another size: a later prompt may read as either.</summary>
+    private (string Before, string After)? _keptPrompt;
 
     /// <summary>The group that had the terminal as bracketed paste was turned on; 0 when it is off or nobody had it.</summary>
     private int _marksAreOf;
@@ -83,6 +83,7 @@ internal sealed class ShellTerminal : IShellTerminal
         {
             _marksAreOf = isOn ? _process.ForegroundGroup : 0;
             _prompt.BracketedPasteSet(isOn);
+            ForgetPrompt();
         };
         _screen.Marked += _prompt.Marked;
         _running = Task.Factory.StartNew(Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -111,7 +112,12 @@ internal sealed class ShellTerminal : IShellTerminal
         Do(
             () =>
             {
-                KeepPrompt(() => _screen.Resize(size));
+                if (IsRunning)
+                {
+                    KeepPrompt();
+                }
+
+                _screen.Resize(size);
                 if (IsRunning)
                 {
                     _process.Resize(_screen.Size);
@@ -581,7 +587,7 @@ internal sealed class ShellTerminal : IShellTerminal
             _prompt.SawRest();
         }
 
-        _prompt.Given(bytes);
+        _prompt.Given(bytes, _process.Kind == ShellKind.Fish && bytes is [PromptWatch.Interrupt] && _process.ReadPrompt().ShellHasTerminal);
     }
 
     /// <summary>The shell waits at its line's editor, nothing is on its way to it, and it doesn't run a function of a key that turned the marks off. Asked first, then read: what it drew before it slept counts.</summary>
@@ -595,7 +601,7 @@ internal sealed class ShellTerminal : IShellTerminal
     /// <summary>The shell is at its prompt, at rest, with nothing on its line and nothing on its way.</summary>
     private void SeePrompt()
     {
-        if (!_isUsed && !_isPromptKept)
+        if (!_isUsed)
         {
             _firstPrompt = _screen.ReadPrompt();
         }
@@ -604,21 +610,26 @@ internal sealed class ShellTerminal : IShellTerminal
     }
 
     /// <summary>
-    /// A narrower window cuts off a prompt on the right, and fish draws it whole only with its next prompt. So the first prompt of a shell that nothing was given to is kept as it was before, if it has one:
-    /// it was read at rest, and the shell shows it whole again. A prompt without one is read at the first key, as its rows may be others in the new size.
+    /// The window is about to change. A narrower one cuts off a prompt on the right, and fish draws it whole only with its next prompt: so the prompt of a shell that nothing was given to is kept as it is before.
+    /// It is read at the first key too, as its rows may be others then, or have no room for that part. Awake just now, it is kept as it was measured, if it was.
     /// </summary>
-    private void KeepPrompt(Action resize)
+    private void KeepPrompt()
     {
-        bool mayKeep = !_isUsed && !_isPromptKept && IsRunning && _process.Kind != ShellKind.Other;
-
-        // Awake just now: as it was measured, if it was.
-        (string Before, string After)? before = mayKeep && IsResting() ? _screen.ReadPrompt() : _firstPrompt;
-        ShellSize size = _screen.Size;
-        resize();
-        if (mayKeep && _screen.Size != size && before is { After.Length: > 0 })
+        if (!_isUsed)
         {
-            _firstPrompt = before;
-            _isPromptKept = true;
+            _keptPrompt ??= IsResting() ? _screen.ReadPrompt() : _firstPrompt;
+        }
+    }
+
+    /// <summary>
+    /// The shell leaves its line's editor, or begins there anew, which a new size alone never makes it do. Before the first key, what was read there may so have been a question that is gone, not the prompt.
+    /// </summary>
+    private void ForgetPrompt()
+    {
+        if (!_isUsed)
+        {
+            _firstPrompt = null;
+            _keptPrompt = null;
         }
     }
 
@@ -636,7 +647,7 @@ internal sealed class ShellTerminal : IShellTerminal
     /// gets a new shell. A first prompt that is empty or ends in a row of only <c>&gt;</c> reads as bash's question for more, so it is never known again. Nothing was given to a new shell, so it asks nothing yet.
     /// </summary>
     private bool IsFirstPrompt() =>
-        !_isUsed || (_firstPrompt is { Before: string first } && first[(first.LastIndexOf('\n') + 1)..].Trim() is not ("" or ">") && _screen.ReadPrompt() == _firstPrompt);
+        !_isUsed || (_screen.ReadPrompt() is { Before: string now } prompt && now[(now.LastIndexOf('\n') + 1)..].Trim() is not ("" or ">") && (prompt == _firstPrompt || prompt == _keptPrompt));
 
     private void Place(Placing placing)
     {
