@@ -163,7 +163,7 @@
                      chosen agent or workflow gone, leads with the 12 px cross, 8 before its words in 12.5 px
                      (WorkflowRows, "A start that is refused"). -->
                 <Grid Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" ColumnDefinitions="*,Auto"
-                      ColumnSpacing="{x:Static d:Metrics+NewThreadStates.LineGap}" IsVisible="{Binding HasStatusLine}">
+                      ColumnSpacing="{x:Static d:Metrics+NewThreadStates.LineGap}" IsVisible="{Binding ShowsStatusLine}">
                     <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="0" VerticalOptions="Center">
                         <Path Grid.Column="0" VerticalOptions="Start" IsVisible="{Binding StatusIsRefusal}"
                               d:DesignId.Id="svg:refusal-cross"
@@ -189,6 +189,10 @@
                             Command="{Binding CancelStartCommand}" IsVisible="{Binding ShowsCancel}"
                             VerticalOptions="Center" />
                 </Grid>
+                <!-- A worktree Saffron won't make because of the user's git settings, in its parts (CommitMessages; DQ-279, DQ-285). -->
+                <ContentView Padding="{x:Static d:Metrics+Composer.UnderRowPadding}" IsVisible="{Binding HasRefusal}">
+                    <c:RefusalView d:DesignId.Id="div:worktree refusal" Refusal="{Binding Refusal}" />
+                </ContentView>
             </VerticalStackLayout>
         </Grid>
 

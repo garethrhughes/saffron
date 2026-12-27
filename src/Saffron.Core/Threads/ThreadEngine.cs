@@ -318,7 +318,7 @@ internal sealed partial class ThreadEngine(
         }
 
         Git.WorktreeFacts facts = await git.InspectAsync(WorktreeOf(workspace), cancellationToken).ConfigureAwait(false);
-        return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.UncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef, ChangesUnknown: !facts.ChangesChecked, facts.RemovalRefused) { SettingsInProject = facts.SettingsInProject };
+        return new DeletionPrompt(HasWorktree: true, workspace.Branch, facts.UncommittedChanges, facts.CommitsAhead, facts.RepositoryReachable, workspace.BaseRef, ChangesUnknown: !facts.ChangesChecked, facts.RemovalRefused) { SettingsInProject = facts.SettingsInProject, RefusedSetting = facts.RefusedSetting };
     }
 
     public Task<DeletionResult> DeleteAsync(ThreadId thread, WorkspaceRemoval removal, CancellationToken cancellationToken)

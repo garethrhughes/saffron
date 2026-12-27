@@ -107,7 +107,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>True from Start thread until the worktree is made, refused or cancelled (DQ-54).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(ShowsCancel))]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(ShowsStatusLine), nameof(ShowsCancel))]
     [NotifyCanExecuteChangedFor(nameof(CancelStartCommand))]
     public partial bool IsMakingWorktree { get; private set; }
 
@@ -118,20 +118,28 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Why the last worktree could not be made, said in <c>danger</c> under the chips (DQ-54); null otherwise.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger))]
-    public partial SendBlock? Failure { get; private set; }
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(ShowsStatusLine), nameof(StatusIsDanger), nameof(Refusal), nameof(HasRefusal))]
+    public partial ThreadRefused? Failure { get; private set; }
+
+    /// <summary>The same, when it is one the user has to act on in their git settings: in its parts, under the chips (DQ-279, DQ-285); null otherwise.</summary>
+    public RefusalText? Refusal => AgentProblem is null && Failure is { } failure ? WorktreeRefusals.ForStart(failure.Reason, failure.Setting, _services.Providers.Words) : null;
 
     /// <summary>
     /// The one line under the chips (DQ-53, DQ-54): why a worktree could not be made, "Making a worktree…" while one is
     /// made, or why the agent works in the project folder. Empty when there is nothing to say.
     /// </summary>
     public string StatusLine => AgentProblem is { } problem ? problem
-        : Failure is { } failure ? RunSentences.ForBlock(failure, _services.Providers.Words) ?? string.Empty
+        : Failure is { } failure ? Refusal?.Line ?? RunSentences.ForBlock(failure.Reason, _services.Providers.Words) ?? string.Empty
         : IsMakingWorktree ? (IsSlow ? $"{PlaceSentences.MakingWorktree} {PlaceSentences.LargeCheckouts}" : PlaceSentences.MakingWorktree)
         : _options?.Unavailable is { } reason && !SaidInComposersPlace(reason) ? PlaceSentences.ForUnavailable(reason, Composer.ProjectPath)
         : string.Empty;
 
+    public bool HasRefusal => Refusal is not null;
+
     public bool HasStatusLine => StatusLine.Length > 0;
+
+    /// <summary>The one line, when it is not a refusal in parts.</summary>
+    public bool ShowsStatusLine => HasStatusLine && Refusal is null;
 
     /// <summary>A missing project's reason is DQ-51's sentence, which the composer's place already says (delta 2026-12-07, DQ-53).</summary>
     private bool SaidInComposersPlace(WorktreeUnavailable reason) => reason == WorktreeUnavailable.ProjectMissing && Composer.IsProjectMissing;
@@ -153,7 +161,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>Why the chosen agent could not be loaded when the thread was to start, in <c>danger</c> under the chips (AC-7).</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(StatusIsDanger), nameof(StatusIsRefusal))]
+    [NotifyPropertyChangedFor(nameof(StatusLine), nameof(HasStatusLine), nameof(ShowsStatusLine), nameof(StatusIsDanger), nameof(StatusIsRefusal), nameof(Refusal), nameof(HasRefusal))]
     public partial string? AgentProblem { get; private set; }
 
     /// <summary>Opens or closes the agent chip's list, read afresh from the files each time it opens.</summary>
@@ -258,6 +266,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         Composer.Apply(state.Composer);
         OnPropertyChanged(nameof(StatusLine));
         OnPropertyChanged(nameof(HasStatusLine));
+        OnPropertyChanged(nameof(ShowsStatusLine));
         if (_startingUnsettled)
         {
             _arrivedWhileStarting = state.DraftText;
@@ -771,6 +780,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
 
         OnPropertyChanged(nameof(StatusLine));
         OnPropertyChanged(nameof(HasStatusLine));
+        OnPropertyChanged(nameof(ShowsStatusLine));
     }
 
     private void OnComposerChanged(object? sender, PropertyChangedEventArgs args)
@@ -932,7 +942,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
         else if (result is ThreadRefused { Reason: SendBlock.WorktreeFailed or SendBlock.WorktreeHooks or SendBlock.WorktreeFilters or SendBlock.WorktreeSettings or SendBlock.WorktreeProgramLeftOut or SendBlock.BaseBranchGone } placeRefused && placement?.Kind == WorkspaceKind.Worktree)
         {
             // DQ-54: the text comes back editable, with the reason in danger under the chips; it can be sent again.
-            _services.Ui.Post(() => Failure = placeRefused.Reason);
+            _services.Ui.Post(() => Failure = placeRefused);
         }
         else if (result is AgentRefused agentRefused)
         {

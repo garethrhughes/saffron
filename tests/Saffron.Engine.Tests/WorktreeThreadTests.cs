@@ -260,8 +260,9 @@ public sealed class WorktreeThreadTests : IAsyncDisposable
         await StartWithRepositoryAsync();
         await _fixture.Engine.Workspace.SaveDraftAsync(new ProjectSource(_projectId), "Hello", Token);
         _fixture.Git.AddFailure = WorktreeCodes.HooksReachTree;
+        _fixture.Git.AddFailureSetting = "hook.lint.command";
 
-        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeHooks));
+        (await Threads.StartAsync(new ProjectSource(_projectId), "Hello", new Placement(WorkspaceKind.Worktree, "main"), Token)).ShouldBe(new ThreadRefused(SendBlock.WorktreeHooks) { Setting = "hook.lint.command" });
 
         await _fixture.Store.FlushAsync(Token);
         _fixture.Column("SELECT count(*) FROM thread").ShouldBe(["0"]);

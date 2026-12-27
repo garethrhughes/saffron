@@ -720,7 +720,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await open.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
 
         (asked.Width, string.Join("; ", asked.Facts!.Rows.Select(row => $"{row.What}: {row.Allows}")), asked.Facts.Note, asked.Field!.Hint, asked.Field.Problem).ShouldBe((
-            DialogWidth.Token,
+            DialogWidth.Medium,
             "Pull requests: read and write; Checks: read; Commit statuses: read; Metadata: read",
             "An expiry of 90 days or less is a good choice.",
             "Saffron keeps it only in your keychain, and never shows it again.",

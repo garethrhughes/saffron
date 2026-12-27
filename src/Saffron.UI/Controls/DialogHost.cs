@@ -257,7 +257,7 @@ public sealed class DialogHost : ContentView
             DialogWidth.Import => Metrics.ImportDialog.Width,
             DialogWidth.File => Metrics.FileView.Width,
             DialogWidth.Link => Metrics.LinkDialog.Width,
-            DialogWidth.Token => Metrics.Dialog.TokenWidth,
+            DialogWidth.Medium => Metrics.Dialog.MediumWidth,
             DialogWidth.Review => Metrics.Dialog.ReviewWidth,
             _ => Metrics.Dialog.Width,
         };

@@ -224,6 +224,7 @@
                         </VerticalStackLayout>
                         <!-- Feature 0036 (AC-11; DQ-257): how the merge ended. -->
                         <c:StatusLine d:DesignId.Id="span:merge watch line" Mark="{Binding MergeWatchMark}" Text="{Binding MergeWatchLineText}" />
+                        <c:RefusalView d:DesignId.Id="div:worktree kept" Refusal="{Binding MergeKept}" />
 
                         <!-- Feature 0036 (AC-11; DQ-257): Remove the worktree once merged, for this thread only; with no
                              switch, saying why, for a thread with no worktree. While the merge is watched for, its caption says so. -->

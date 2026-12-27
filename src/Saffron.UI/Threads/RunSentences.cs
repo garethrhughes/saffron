@@ -110,8 +110,8 @@ public static class RunSentences
     /// <summary>Feature 0037, AC-13. Provisional (DQ-264): the header's word while a thread waits in the queue.</summary>
     public const string Queued = "Queued";
 
-    /// <summary>Feature 0036, AC-12. Provisional (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>
-    public const string WorktreeRemoved = "This thread's worktree was removed when its pull request merged. You can read it, but not send it more.";
+    /// <summary>Feature 0036, AC-12 (DQ-257): the composer's line once the merge watch removed the thread's worktree.</summary>
+    public const string WorktreeRemoved = "This thread's worktree was removed after the merge. Start a new thread to go on.";
 
     /// <summary>
     /// Feature 0016, stream B. PLACEHOLDER (DQ-172): what the composer or a card says when Saffron could not save the

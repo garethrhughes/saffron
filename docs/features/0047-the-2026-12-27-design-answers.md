@@ -94,7 +94,7 @@ In progress (2026-12-27). What is done, so that the work can be taken up again:
 - [x] "This branch", the publish stop's strip, the progress in the footer (delta 9, 10).
 - [ ] The review rule in rows, and in Settings › Projects; Add it / Don't add (delta 3, 4).
 - [ ] The guards of the frames that moved, pinned again (`tests/fidelity/*.reference.json`).
-- [ ] The worktree refusals: new thread, delete, merged and kept (delta 1).
+- [x] The worktree refusals: new thread, delete, merged and kept (delta 1).
 - [ ] The final checks: solution tests, geometry in three themes, 960 by 640, the keyboard, Semgrep.
 
 ## Round C: the terminal

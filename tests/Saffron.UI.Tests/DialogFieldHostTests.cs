@@ -59,7 +59,7 @@ public sealed class DialogFieldHostTests : IDisposable
         DialogHost host = _harness.Ui.Run(() => new DialogHost { Presenter = _harness.Dialogs });
         DialogRequest asked = TokenDialog() with
         {
-            Width = DialogWidth.Token,
+            Width = DialogWidth.Medium,
             Facts = new DialogFacts([("Checks", "read")], "A note."),
             Field = new DialogField(Label, IsPassword: true, SubmitButton: 1, Hint: "A hint.", Problem: "A problem."),
         };

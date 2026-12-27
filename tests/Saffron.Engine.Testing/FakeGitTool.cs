@@ -38,6 +38,9 @@ public sealed partial class FakeGitTool : IGitTool
     /// <summary>When set, the next <see cref="AddWorktreeAsync"/> fails with this code and makes nothing.</summary>
     public string? AddFailure { get; set; }
 
+    /// <summary>With <see cref="AddFailure"/>: the git setting it names.</summary>
+    public string? AddFailureSetting { get; set; }
+
     /// <summary>With <see cref="AddFailure"/>: the folder was made and could not be removed again, as when a hook refuses that too.</summary>
     public bool AddLeavesItsFolder { get; set; }
 
@@ -192,7 +195,7 @@ public sealed partial class FakeGitTool : IGitTool
                     Directory.CreateDirectory(path);
                 }
 
-                return Task.FromException<WorktreeRecord>(new GitOperationException(code));
+                return Task.FromException<WorktreeRecord>(new GitOperationException(code) { Setting = AddFailureSetting });
             }
 
             WorktreeRecord made = new(threadId, repository.CommonDirectory, path, branch, CommitOf(listedBase!.Name));

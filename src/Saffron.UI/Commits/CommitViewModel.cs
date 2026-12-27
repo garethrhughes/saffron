@@ -291,7 +291,12 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(MergeWatchLineText))]
     public partial bool ShowsMergeWatchLine { get; private set; }
 
-    public string MergeWatchLineText => ShowsMergeWatchLine ? MergeWatchText : string.Empty;
+    public string MergeWatchLineText => ShowsMergeWatchLine && MergeKept is null ? MergeWatchText : string.Empty;
+
+    /// <summary>A worktree kept for the user's git settings, with the reason behind Why (DQ-285); null when <see cref="MergeWatchLineText"/> says it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MergeWatchLineText))]
+    public partial RefusalText? MergeKept { get; private set; }
 
     /// <summary>DQ-257: ok when the worktree was removed, warn when it was kept after a merge, the open ring when closed or timed out.</summary>
     [ObservableProperty]
@@ -1765,6 +1770,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         MergeWatchStatus watch = opened?.Watch.Status ?? MergeWatchStatus.Off;
         MergeWatchText = opened is null ? string.Empty : CommitSentences.MergeWatch(opened.Watch);
         ShowsMergeWatchLine = ended || watch == MergeWatchStatus.CouldNotCheck;
+        MergeKept = WorktreeRefusals.KeptAfterMerge(watch);
         MergeWatchMark = watch switch
         {
             MergeWatchStatus.Removed => StatusMarkKind.Done,
@@ -2187,7 +2193,7 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
         [new DialogButton(CommitSentences.Cancel, DialogButtonKind.Ghost), new DialogButton(CommitSentences.SaveToken, DialogButtonKind.Filled)],
         FocusedButton: 0,
         CancelButton: 0,
-        DialogWidth.Token,
+        DialogWidth.Medium,
         Field: new DialogField(CommitSentences.TokenField, IsPassword: true, SubmitButton: TokenSaveButton, CommitSentences.TokenHint, problem),
         Facts: CommitSentences.TokenAllows);
 

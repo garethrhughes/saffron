@@ -43,7 +43,7 @@ public sealed record DialogButton(string Text, DialogButtonKind Kind, string? Hi
 
 /// <summary>
 /// The frames' widths: 440 (DQ-23 and the answers), 520 where three answers must fit on one row (DQ-50), 600 for the import
-/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional), 480 for the GitHub token (DQ-253), 460 for a commit without a review (DQ-203).
+/// (DQ-87), 720 for the file view (DQ-193), 600 for a link in a reply (feature 0041, provisional), 480 for the GitHub token and a worktree that stays (DQ-253, DQ-279), 460 for a commit without a review (DQ-203).
 /// </summary>
 public enum DialogWidth
 {
@@ -52,7 +52,7 @@ public enum DialogWidth
     Import,
     File,
     Link,
-    Token,
+    Medium,
     Review,
 }
 

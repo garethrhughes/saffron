@@ -1884,8 +1884,8 @@ public static class Metrics
         public const double Width = 440;
         public const double WideWidth = 520;
 
-        /// <summary>CommitMessages: the GitHub token (DQ-253), and Commit without review? (DQ-203).</summary>
-        public const double TokenWidth = 480;
+        /// <summary>CommitMessages: the GitHub token (DQ-253) and a worktree that stays (DQ-279), and Commit without review? (DQ-203).</summary>
+        public const double MediumWidth = 480;
         public const double ReviewWidth = 460;
         public const double Radius = 12;
         public const double Border = 1;
