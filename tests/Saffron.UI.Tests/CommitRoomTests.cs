@@ -54,6 +54,23 @@ public sealed class CommitRoomTests
         body.Frame.Height.ShouldBe(332);
     }
 
+    /// <summary>GTK leaves lines behind of what is scrolled on a fraction of a pixel (gap 31), and a footer of text can be any height.</summary>
+    [Fact]
+    public void The_strips_begin_on_a_whole_pixel_whatever_the_heights()
+    {
+        ManualDispatch.Begin();
+        StripBox strips = new() { Lines = new Part(100.2) };
+        Part body = new(900);
+        CommitRoom room = new() { Children = { body, strips } };
+
+        room.LayoutManager.Measure(419, 500.6);
+        room.LayoutManager.ArrangeChildren(new Rect(0, 50, 419, 500.6));
+
+        body.Frame.Height.ShouldBe(399);
+        strips.Frame.Y.ShouldBe(449);
+        strips.Frame.Bottom.ShouldBe(550.6, 0.001);
+    }
+
     [Fact]
     public void The_keys_scroll_the_strips_only_while_there_is_more_of_them()
     {

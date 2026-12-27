@@ -162,6 +162,11 @@ def scenario_request():
     walked, passed = tab_to("Pull request title")
     check("Tab reaches the pull request's title", walked, passed)
     picture("title")
+    if reach("Pull request body"):
+        def whole():
+            at, top, end = box_of(holder()[0]), shown("View the whole diff"), shown("Commit, push and open PR")
+            return top[1] + top[3] <= at[1] and at[1] + at[3] <= end[1]
+        check("the body's box comes into view whole", wait_for(whole), box_of(holder()[0]))
     panel(last="Commit, push and open PR", within=("Pull request title", "Pull request body", "Open as a draft"))
 
 
@@ -234,6 +239,7 @@ def message_over_strips():
         return
     check("Tab reaches the panel's message box", True)
     here = lambda: box_of(holder()[0])
+    print(f"by Tab: message box {here()}", flush=True)
     xinput.key("End", ("Control",))
     xinput.text(" typed")
     check("what is typed is in the message", wait_for(lambda: "typed" in (Atspi.Text.get_text(holder()[0], 0, -1) or "")))

@@ -1,4 +1,6 @@
+using Microsoft.Maui;
 using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Changes;
 using Saffron.Contracts.Commits;
 using Saffron.Contracts.Threads;
@@ -152,6 +154,32 @@ public sealed class ReviewRuleInPanelTests : IDisposable
 
         await _harness.Ui.Until(() => strips.IsVisible);
         _harness.Ui.Run(() => strips.Pane.IsAwaitingPlace).ShouldBeTrue();
+    }
+
+    /// <summary>At 960 by 640 a strip that came pushed the box out, and what was typed in it went where nobody saw it.</summary>
+    [Fact]
+    public async Task The_message_box_comes_into_view_whole_when_it_is_typed_in()
+    {
+        await ShowAsync(new ReviewCheck(Met: true, [new ReviewerCheck("reviewer", "ok == true", ReviewerStatus.Passed, null)]));
+        List<double> asked = _harness.Ui.Run(() =>
+        {
+            FormScroll body = All<FormScroll>().Single(scroll => DesignId.GetId(scroll) == "div:commit body");
+            Border box = All<Border>().Single(border => DesignId.GetId(border) == "textarea:#cm-msg");
+            for (Element part = box; !ReferenceEquals(part, body); part = part.Parent)
+            {
+                ((VisualElement)part).Frame = new Rect(0, 0, 400, 1000);
+            }
+
+            body.Frame = new Rect(0, 0, 400, 134);
+            box.Frame = new Rect(0, 300, 400, 122);
+            List<double> to = [];
+            body.ScrollToRequested += (_, args) => to.Add(args.ScrollY);
+            Editor editor = (Editor)box.Content!;
+            editor.Text = "drafted, typed";
+            return to;
+        });
+
+        asked.ShouldBe([294]);
     }
 
     private IEnumerable<T> All<T>() => ((IVisualTreeElement)_view).GetVisualTreeDescendants().OfType<T>();

@@ -58,8 +58,8 @@ public sealed class EditorRemeasure(int frames)
 /// and stays there (two lines showed as one, the first scrolled away).
 /// <para>
 /// So, when the editor's text changes and when it is first shown: measure its natural height through its
-/// handler at once and on each of the next three frames, and whenever the enclosing scrolled window's
-/// vertical adjustment changes, and when the editor's width changes. The head is handed the height and applies it (it clamps it and sets its
+/// handler at once and on each of the next three frames, and whenever the vertical adjustment
+/// of a scrolled window around it alone changes, and when the editor's width changes. The head is handed the height and applies it (it clamps it and sets its
 /// scroll view's height); when it says everything fits, the scroller is put back at the top, at once and again
 /// after the next dispatch.
 /// </para>
@@ -114,18 +114,12 @@ public static class EditorDoesNotGrowWithItsText
     public static bool ShouldResetAfterDispatch(double scrollValue, double upper, double pageSize) =>
         scrollValue != ScrollTop && upper <= pageSize + FitTolerance;
 
-    private static Gtk.ScrolledWindow? EnclosingScroller(Gtk.Widget widget)
-    {
-        for (Gtk.Widget? parent = widget.GetParent(); parent is not null; parent = parent.GetParent())
-        {
-            if (parent is Gtk.ScrolledWindow scroller)
-            {
-                return scroller;
-            }
-        }
-
-        return null;
-    }
+    /// <summary>
+    /// The scroller around the editor alone, which is put back at the top when all its text fits. Null for a box in a page that scrolls: the page is not the editor's, and
+    /// each key typed in the Commit panel's message sent it back to its top, the box out of view (feature 0047, round B).
+    /// </summary>
+    internal static Gtk.ScrolledWindow? OwnScroller(Gtk.Widget editor) =>
+        (editor.GetParent() is Gtk.Viewport viewport ? viewport.GetParent() : editor.GetParent()) as Gtk.ScrolledWindow;
 
     private sealed class Tracker(Gtk.Widget native, IElementHandler handler, Func<BindableObject, double, bool> applyNaturalHeight)
     {
@@ -162,7 +156,7 @@ public static class EditorDoesNotGrowWithItsText
 
             try
             {
-                Gtk.Adjustment? adjustment = Watch(EnclosingScroller(native));
+                Gtk.Adjustment? adjustment = Watch(OwnScroller(native));
 
                 WatchWidth(editor);
 

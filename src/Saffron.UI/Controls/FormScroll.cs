@@ -34,7 +34,7 @@ public class FormScroll : ScrollView
         if (ReferenceEquals(_placed, form))
         {
             // Nothing changes size for it: kept, it would take the page away at some later change.
-            ScrollTo(form);
+            ScrollTo(form, gap);
             return;
         }
 
@@ -51,6 +51,9 @@ public class FormScroll : ScrollView
         }
     }
 
+    /// <summary>Scrolls no more than is needed to show <paramref name="part"/>, which has its place, with <paramref name="gap"/> around it.</summary>
+    public void Show(VisualElement part, double gap) => ScrollTo(part, gap);
+
     /// <summary>Where to scroll to so that what is from <paramref name="top"/> to <paramref name="bottom"/> shows; its top when it can't show whole.</summary>
     internal static double ScrollFor(double top, double bottom, double scrolled, double height) =>
         Math.Max(0, Math.Min(top, Math.Max(scrolled, bottom - height)));
@@ -63,7 +66,7 @@ public class FormScroll : ScrollView
         {
             _opened = null;
             _placed = form;
-            Placing = Task.Run(() => Dispatcher.Dispatch(() => ScrollTo(form)));
+            Placing = Task.Run(() => Dispatcher.Dispatch(() => ScrollTo(form, _gap)));
         }
     }
 
@@ -90,20 +93,20 @@ public class FormScroll : ScrollView
         (_opened, _placed) = (null, null);
     }
 
-    private void ScrollTo(VisualElement form)
+    private void ScrollTo(VisualElement form, double gap)
     {
         if (!form.IsVisible)
         {
             return;
         }
 
-        double top = -_gap;
+        double top = -gap;
         for (Element? part = form; part is VisualElement visual && !ReferenceEquals(part, this); part = part.Parent)
         {
             top += visual.Y;
         }
 
-        double target = double.Round(ScrollFor(top, top + form.Height + (2 * _gap), ScrollY, Height));
+        double target = double.Round(ScrollFor(top, top + form.Height + (2 * gap), ScrollY, Height));
         if (target != ScrollY)
         {
             _ = ScrollToAsync(ScrollX, target, animated: false);

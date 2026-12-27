@@ -79,7 +79,7 @@
                             <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding HasChanges}">
                                 <Label Text="{x:Static m:CommitSentences.MessageLabel}" Style="{StaticResource Text.CaptionMedium}"
                                        TextColor="{DynamicResource Color.TitleInk}" />
-                                <Border d:DesignId.Id="textarea:#cm-msg" StrokeThickness="{x:Static d:Metrics+CommitPanel.MessageBorder}"
+                                <Border x:Name="MessageBox" d:DesignId.Id="textarea:#cm-msg" StrokeThickness="{x:Static d:Metrics+CommitPanel.MessageBorder}"
                                         Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceAlt}"
                                         Padding="{x:Static d:Metrics+CommitPanel.MessagePadding}"
                                         HeightRequest="{x:Static d:Metrics+CommitPanel.MessageBoxHeight}">

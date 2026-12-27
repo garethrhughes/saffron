@@ -26,6 +26,7 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
         if (_panel is not null)
         {
             _panel.CancelPushFocusRequested -= FocusCancelPush;
+            _panel.MessageTyped -= ShowMessageBox;
             _panel.PropertyChanged -= OnPanelChanged;
         }
 
@@ -33,6 +34,7 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
         if (_panel is not null)
         {
             _panel.CancelPushFocusRequested += FocusCancelPush;
+            _panel.MessageTyped += ShowMessageBox;
             _panel.PropertyChanged += OnPanelChanged;
             CommitButton.AcceptsPointerPress = PushButton.AcceptsPointerPress = OpenPullRequestButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
             Refused.ActionButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
@@ -64,6 +66,12 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
 
     /// <summary>The message box lost the keyboard: the pull request's title and body are drafted from what was typed (review of stream C).</summary>
     private void OnMessageUnfocused(object? sender, FocusEventArgs e) => _panel?.MessageBoxLeft();
+
+    /// <summary>
+    /// The message is typed in: its box is brought into view whole. GTK does so as a box takes the keyboard, but not when a strip that came since has pushed it out: at the
+    /// smallest window what was typed went where nobody saw it (0047 round B, code review Major 3).
+    /// </summary>
+    private void ShowMessageBox() => Body.Show(MessageBox, Metrics.CommitPanel.MessageGap);
 
     /// <summary>The pull request's title or body took the keyboard: drafted from the typed message first, if it has not been.</summary>
     private void OnPullRequestEditorFocused(object? sender, FocusEventArgs e) => _panel?.PullRequestEditorEntered();

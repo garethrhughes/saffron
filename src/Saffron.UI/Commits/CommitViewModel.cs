@@ -463,6 +463,8 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
                 DraftLine = CommitSentences.OwnMessage;
             }
 
+            MessageTyped?.Invoke();
+
             // Review of stream C (UI): a keystroke asks for no new draft, which would turn the primary button off and on as the user
             // types. What was typed is drafted from when the box loses the keyboard or the editor takes it (MessageBoxLeft,
             // PullRequestEditorEntered). What is sent is always the editor's text as shown.
@@ -721,6 +723,9 @@ public sealed partial class CommitViewModel : ObservableObject, IDisposable
 
     /// <summary>Raised on the UI thread when a push starts: the view moves the keyboard to Cancel (review of stream C, minor 10).</summary>
     public event Action? CancelPushFocusRequested;
+
+    /// <summary>The user changed the message, not a draft: the view keeps its box in view.</summary>
+    public event Action? MessageTyped;
 
     /// <summary>The thread is held at a workflow's <c>publish</c> step (AC-1): Finish without publishing and Stop are offered (DQ-248).</summary>
     [ObservableProperty]
