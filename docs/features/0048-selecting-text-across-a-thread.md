@@ -229,7 +229,7 @@ on the merge.
     `A_made_up_reply_is_copied_with_no_image_no_html_and_no_bare_address` on 8,000 more.
   - L-1: Enter on a card's button that was out of view allowed. `A_key_on_a_button_out_of_view_shows_the_card_and_answers_nothing`, `A_button_out_of_view_beside_one_in_view_takes_no_key`,
     `A_key_on_a_button_that_refuses_answers_also_out_of_view`, and the drive with a real Enter.
-  - L-2: the colon of `ftp://` is escaped, in any letter case (the tests of M-1). L-3: the known limit below, and the words of PIA 0001 and the inventory, which wait for the owner.
+  - L-2: the colon of `ftp://` is escaped, in any letter case (the tests of M-1). L-3: the known limit below, and the words of PIA 0001 and the inventory, accepted by the owner (2026-12-28: "Yes to both").
 - **Code review** at e6551ae3 (2026-12-28): PASS WITH COMMENTS. Done:
   - On a switch of thread the view forgot how to tell where the keyboard is before the menu closed: `The_menu_of_a_thread_that_is_left_takes_the_keyboard_from_itself_alone`.
   - Copy address in a link's dialog went round the one way to the clipboard: `A_slow_copy_does_not_take_the_place_of_a_links_address`.
