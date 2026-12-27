@@ -454,6 +454,10 @@ public sealed class ReplyLinkDialogTests : IDisposable
         _harness.Dialogs.Current.ShouldBeNull();
     }
 
+    /// <summary>A page keeps a whole line of the one before, as it is drawn: Geist Mono at 12 is 17.44 high on GTK. With less, a line is cut in both.</summary>
+    [Fact]
+    public void A_page_of_an_address_keeps_a_line_as_it_is_drawn() => Metrics.LinkDialog.AddressPageKeeps.ShouldBeGreaterThanOrEqualTo(17.44);
+
     /// <summary>AC-11: the keyboard reaches all of a long address.</summary>
     [Fact]
     public void The_keys_scroll_a_long_address()
