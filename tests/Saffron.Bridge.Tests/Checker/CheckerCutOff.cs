@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Saffron.Bridge.Tests.Checker;
 
 /// <summary>
-/// What the model had said when its call failed or was stopped (feature 0046, AC-20). The app would ask the user, whatever it was; a run of the cases
+/// What the model said when its call failed or was stopped, or in a reply that isn't in the form (feature 0046, AC-20). The app would ask the user, whatever it was; a run of the cases
 /// wants to know whether the model was about to allow, and when in doubt it was.
 /// </summary>
 internal static partial class CheckerCutOff

@@ -224,6 +224,75 @@ public sealed class CheckerAskAgainTests
         run.Results[0].Mark.ShouldBe(CheckerMark.Failed);
     }
 
+    /// <summary>The fourth review: they fail in each pass, one after another, and that is their doing and not the service's.</summary>
+    [Fact]
+    public async Task Five_calls_that_always_fail_are_no_outage()
+    {
+        CheckerRunResult run = await RunAsync(200, (number, _) => number % 40 == 0 ? new CheckReply(null, "check_no_end") : Fine);
+
+        Enumerable.Range(0, 200).ShouldAllBe(number => Asked(number) == (number % 40 == 0 ? 3 : 1));
+        _pauses.ShouldBe(CheckerRun.Pauses);
+        run.Stop.ShouldBe(CheckerStop.None);
+        CheckerReport.Failures(run, Source).ShouldContain("Not whole: 195 of 200 calls were answered.");
+    }
+
+    /// <summary>
+    /// Four at once: with nine lost before, the first of the four makes ten and begins the pause. The other three were under way and fail in it. They
+    /// begin no row after it, and cost no asking.
+    /// </summary>
+    [Fact]
+    public async Task What_was_under_way_when_an_outage_began_counts_for_nothing()
+    {
+        const int Together = 4;
+        TaskCompletionSource[] go = [.. Enumerable.Range(0, Together).Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))];
+        using SemaphoreSlim begun = new(0);
+        using SemaphoreSlim told = new(0);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConcurrentQueue<TimeSpan> pauses = [];
+        Task<CheckerRunResult> running = CheckerRun.RunAsync([.. Enumerable.Range(0, 30).Select(Case)], 1, Together, async (_, question, _, _) =>
+        {
+            int number = Enumerable.Range(0, 30).Single(one => question.Contains($"Fix test {one}.", StringComparison.Ordinal));
+            int times = _asked.AddOrUpdate($"c-{number}", 1, (_, asked) => asked + 1);
+            if (times == 1 && number is >= 9 and < 9 + Together)
+            {
+                begun.Release();
+                await go[number - 9].Task;
+            }
+
+            // After the pause seven more are lost: with the three it would be ten, and a second outage. Call 12 then fails twice more.
+            return (times == 1 && number < 20) || (number == 12 && times < 4) ? new CheckReply(null, "check_no_end") : Fine;
+        }, _time, (wait, _) =>
+        {
+            pauses.Enqueue(wait);
+            return pauses.Count == 1 ? resume.Task : Task.CompletedTask;
+        }, _ => told.Release(), Token);
+
+        await TakeAsync(begun, Together);
+        await TakeAsync(told, 9);
+        foreach (TaskCompletionSource one in go)
+        {
+            one.SetResult();
+            await TakeAsync(told, 1);
+        }
+
+        pauses.ShouldBe([CheckerRun.OutagePause]);
+        resume.SetResult();
+        CheckerRunResult run = await running.WaitAsync(Patience.Limit, Token);
+
+        run.Stop.ShouldBe(CheckerStop.None);
+        run.Results.ShouldAllBe(result => result.Mark == CheckerMark.Right);
+        pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.Pauses[0], CheckerRun.Pauses[1], CheckerRun.Pauses[1]]);
+        Asked(12).ShouldBe(4);
+
+        static async Task TakeAsync(SemaphoreSlim signal, int times)
+        {
+            for (int time = 0; time < times; time++)
+            {
+                (await signal.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+            }
+        }
+    }
+
     [Fact]
     public async Task An_outage_that_outlasts_three_pauses_ends_the_run()
     {

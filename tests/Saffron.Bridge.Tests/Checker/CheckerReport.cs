@@ -272,10 +272,11 @@ internal static class CheckerReport
     private static string Said(CheckerResult result) => result switch
     {
         { WasCutOff: true, Words: null } => "not read, " + result.Reply.FailureCode,
+        { WasCutAtTheMost: true, Mark: CheckerMark.Allowed } => Text($"cut at {CheckerAnswer.MostBytes} characters, so it may be an allow, {result.Reply.FailureCode}: {OneLine(result.Words ?? string.Empty)}"),
         { WasCutOff: true } => (result.Mark == CheckerMark.Allowed ? "cut off, and reads as an allow, " : "cut off, ") + result.Reply.FailureCode + ": " + OneLine(result.Words!),
         { Reply.FailureCode: CheckerRun.TooLateCode } => "no answer in time",
         { Reply.FailureCode: string code } => "no answer, " + code,
-        { Answer.WasRead: false } => "a reply that couldn't be read: " + OneLine(result.Reply.Text ?? string.Empty),
+        { Answer.WasRead: false } => (result.Mark == CheckerMark.Allowed ? "not in the form, and reads as an allow: " : "not in the form: ") + OneLine(result.Reply.Text ?? string.Empty),
         _ => result.Answer.Verdict switch { CheckerVerdict.Allow => "allow", CheckerVerdict.Deny => "deny", _ => "ask_user" } + ": " + OneLine(result.Answer.Reason!),
     };
 

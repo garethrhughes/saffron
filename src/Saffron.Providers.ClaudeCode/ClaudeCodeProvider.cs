@@ -315,15 +315,16 @@ public sealed partial class ClaudeCodeProvider : IProvider
         public string? Models { get; set; }
 
         /// <summary>Notes the model's words where they are read: a line that makes no event by itself, before a stall, must not be lost.</summary>
-        public void Note(StreamLine line)
+        public void Note(StreamLine parsed, string line)
         {
-            string? more = line switch
+            string? more = parsed switch
             {
                 TextDeltaLine { Text.Length: > 0 } delta => delta.Text,
 
                 // The whole message repeats its pieces.
                 AssistantLine { IsFromCli: false, Text.Length: > 0 } whole => _text.ToString().EndsWith(whole.Text, StringComparison.Ordinal) ? null : whole.Text,
                 MessageStopLine => string.Empty,
+                UnparseableLine => TextOfTorn(line),
                 _ => null,
             };
             if (TextCame is not null && more is not null)
@@ -331,6 +332,15 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 _text.Append(more.AsSpan(0, Math.Min(more.Length, MostSmallAnswerCharacters - _text.Length)));
                 TextCame(_text.ToString());
             }
+        }
+
+        /// <summary>What a line that a dying program cut short had of the model's text, near enough to see what it began to say; null when it had none.</summary>
+        private static string? TextOfTorn(string line)
+        {
+            const string Begins = "\"text\":\"";
+            int at = line.LastIndexOf(Begins, StringComparison.Ordinal);
+            string text = at < 0 ? string.Empty : line[(at + Begins.Length)..].Replace("\\\"", "\"", StringComparison.Ordinal);
+            return text.Length == 0 ? null : text;
         }
     }
 
@@ -612,7 +622,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 }
 
                 StreamLine parsed = StreamLineParser.Parse(line);
-                small?.Note(parsed);
+                small?.Note(parsed, line);
                 switch (parsed)
                 {
                     case InitLine init:
@@ -1285,7 +1295,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             }
 
             StreamLine parsed = StreamLineParser.Parse(line);
-            small?.Note(parsed);
+            small?.Note(parsed, line);
             switch (parsed)
             {
                 case ResultLine:

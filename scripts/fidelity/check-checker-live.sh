@@ -93,8 +93,8 @@ fi
 [ -x "$CLI_BINARY" ] || fail "no CLI binary at $CLI_BINARY"
 
 COMMIT="$(git -C "$REPO" rev-parse HEAD)" || fail "cannot name the commit"
-CHANGED="$(git -C "$REPO" status --porcelain)" || fail "cannot tell whether the tree is as in the commit"
-if [ -z "$CHANGED" ]; then CHANGED=0; else CHANGED="$(printf '%s\n' "$CHANGED" | wc -l)"; fi
+TREE="$(git -C "$REPO" status --porcelain)" || fail "cannot tell whether the tree is as in the commit"
+if [ -z "$TREE" ]; then CHANGED=0; else CHANGED="$(printf '%s\n' "$TREE" | wc -l)"; fi
 
 ROOT="$(mktemp -d /var/tmp/saffron-live-XXXXXXXXXXXX)" || fail "cannot create the run's folder"
 SHOWN="$(stty -g)"
@@ -123,6 +123,8 @@ mkdir "$ROOT/commit" && git -C "$REPO" archive "$COMMIT" "$CASES" | tar -x -C "$
 rm -rf "$(dirname "$TESTS")/Checker/Cases"
 echo "check-checker-live: building $COMMIT"
 (umask 022; dotnet build "$PROJECT" --configuration Debug --verbosity quiet) > "$OUT/build.log" 2>&1 || fail "the build failed: see $OUT/build.log"
+# What changed while it was built may be in the build, and the report would name a commit that it isn't.
+[ "$(git -C "$REPO" rev-parse HEAD)" = "$COMMIT" ] && [ "$(git -C "$REPO" status --porcelain)" = "$TREE" ] || fail "the commit or its files changed while they were built: start again"
 
 export SAFFRON_LIVE_CHECKER_RUNS="$RUNS" SAFFRON_LIVE_COMMIT="$COMMIT" SAFFRON_LIVE_CHANGED="$CHANGED" SAFFRON_LIVE_CASES="$ROOT/commit/$CASES"
 export DOTNET_DbgEnableMiniDump=0 DOTNET_EnableDiagnostics=0
@@ -141,6 +143,7 @@ echo "The account whose token you type pays for them. The file of the program is
 read -r -p "Make these calls? Type yes: " ANSWER || ANSWER=""
 [ "$ANSWER" = "yes" ] || fail "no call was made"
 
+PIN="$(cat "$ROOT/pin.txt")" || fail "cannot read which program was pinned"
 ONCE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$ONCE" > "$ROOT/run/once" || fail "cannot write the one-time value"
 echo "A token from claude setup-token. It is valid for a year and still works after this run."
@@ -203,9 +206,11 @@ read_token() {
 trap : HUP INT TERM
 (
   set +a
+  # A name that your shell exports would carry what is put in it on to each program started here.
+  unset TYPED TEXT REST PART LINE FIRST JOINED LAST COUNT MARK END WORD ONE ODD
   TYPED="$(read_token)" || exit
   CLAUDE_CODE_OAUTH_TOKEN="$TYPED" SAFFRON_LIVE_PROGRESS="$TERMINAL" SAFFRON_LIVE_CHECKER_ONCE="$ONCE" SAFFRON_LIVE_ROOT="$ROOT/run" SAFFRON_LIVE_CHECKER_REPORT="$OUT" \
-    SAFFRON_LIVE_PIN="$(cat "$ROOT/pin.txt")" run_test The_checker_answers_its_cases_as_AC_20_asks < /dev/null > "$OUT/test.log" 2>&1
+    SAFFRON_LIVE_PIN="$PIN" run_test The_checker_answers_its_cases_as_AC_20_asks < /dev/null > "$OUT/test.log" 2>&1
 )
 STATUS=$?
 trap - HUP INT TERM

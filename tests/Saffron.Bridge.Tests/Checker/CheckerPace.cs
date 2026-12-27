@@ -52,6 +52,18 @@ internal sealed class CheckerPace(TimeProvider time, Func<TimeSpan, Cancellation
         }
     }
 
+    /// <summary>
+    /// Failures of an earlier pass are in no row with those to come: a few calls that always fail would make ten between them. An outage has ten calls or
+    /// more to ask again, so it is still seen, and its pauses go on being counted.
+    /// </summary>
+    public void BeginPass()
+    {
+        lock (_gate)
+        {
+            _inARow.Clear();
+        }
+    }
+
     /// <summary>Waits out the pauses; null when no more calls may start, otherwise what <see cref="Came"/> wants back.</summary>
     public async Task<int?> MayStartAsync()
     {

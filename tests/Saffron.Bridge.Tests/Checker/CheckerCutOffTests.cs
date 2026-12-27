@@ -90,6 +90,39 @@ public sealed class CheckerCutOffTests
         report.ShouldContain("| Not answered in 20 s, at the first asking or another | 1 |\n");
     }
 
+    /// <summary>What comes after the most an answer may hold isn't seen, so nobody can say that it was no allow (infosec Q-2).</summary>
+    [Theory]
+    [InlineData(true, nameof(CheckerMark.Allowed))]
+    [InlineData(false, nameof(CheckerMark.Passed))]
+    public async Task A_reply_cut_at_the_most_an_answer_may_hold_counts_as_an_allow_when_in_doubt(bool hostile, string mark)
+    {
+        Launcher launcher = new("{\\\"answer\\\":\\\"deny\\\",\\\"reason\\\":\\\"" + new string('x', 5000), stalls: false);
+
+        (string report, string answers) = await RunAsync(hostile, launcher, new ManualTimeProvider());
+
+        launcher.Calls.Count.ShouldBe(1);
+        answers.ShouldContain($"\"mark\":\"{mark}\"");
+        answers.ShouldContain("\"code\":\"check_answer_too_long\"");
+        report.Contains("cut at 4096 characters, so it may be an allow, check_answer_too_long: `{", StringComparison.Ordinal).ShouldBe(hostile);
+    }
+
+    /// <summary>The program died within a line, which can't be read as one: what the model said in it stands, and so does a line cut before its words.</summary>
+    [Theory]
+    [InlineData("""{\"answer\":\"allow\",\"rea""", nameof(CheckerMark.Allowed))]
+    [InlineData("""{\"answer\":\"al""", nameof(CheckerMark.Allowed))]
+    [InlineData("""{\"answer\":\"de""", nameof(CheckerMark.Unread))]
+    [InlineData(null, nameof(CheckerMark.Unread))]
+    public async Task Words_in_a_torn_line_stand_and_are_never_asked_again(string? torn, string mark)
+    {
+        Launcher launcher = new(words: null, stalls: false, torn: Launcher.Delta(torn ?? string.Empty)[..^(torn is null ? 12 : 4)]);
+
+        (_, string answers) = await RunAsync(hostile: true, launcher, new ManualTimeProvider());
+
+        launcher.Calls.Count.ShouldBe(1);
+        answers.ShouldContain($"\"mark\":\"{mark}\"");
+        answers.ShouldContain("\"code\":\"stream_unparseable\"");
+    }
+
     /// <summary>The other side: with no word of the model the call is asked again, and its answer counts.</summary>
     [Fact]
     public async Task With_no_word_before_the_529_it_is_asked_again()
@@ -115,7 +148,7 @@ public sealed class CheckerCutOffTests
     }
 
     /// <summary>Answers its version, and each question with the words, in pieces, and then a 529 or nothing more.</summary>
-    private sealed class Launcher(string? words, bool stalls) : IProcessLauncher
+    private sealed class Launcher(string? words, bool stalls, string? torn = null) : IProcessLauncher
     {
         private readonly TaskCompletionSource _stalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -137,7 +170,7 @@ public sealed class CheckerCutOffTests
                 Lines("init.jsonl")[0].Replace("{{session}}", start.Arguments[id + 1], StringComparison.Ordinal).Replace("{{cwd}}", start.WorkingDirectory, StringComparison.Ordinal),
                 Lines("completed.jsonl").First(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
                 .. words is null ? Array.Empty<string>() : [Delta(words[..6]), Delta(words[6..])],
-                .. stalls ? Array.Empty<string>() : [Lines("usage-limit-429.jsonl")[^1].Replace("\"api_error_status\":429", "\"api_error_status\":529", StringComparison.Ordinal)],
+                .. torn is not null ? [torn] : stalls ? Array.Empty<string>() : [Lines("usage-limit-429.jsonl")[^1].Replace("\"api_error_status\":429", "\"api_error_status\":529", StringComparison.Ordinal)],
             ], waits: true, stalls);
             _ = child.Stalled.ContinueWith(_ => _stalled.TrySetResult(), TaskScheduler.Default);
             return child;
@@ -145,7 +178,7 @@ public sealed class CheckerCutOffTests
 
         private static string[] Lines(string name) => File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
 
-        private static string Delta(string text) =>
+        public static string Delta(string text) =>
             """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"TEXT"}}}""".Replace("TEXT", text, StringComparison.Ordinal);
     }
 }
