@@ -194,7 +194,7 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>Who decided the call (DQ-41): it leads the status word.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AccessibleName))]
+    [NotifyPropertyChangedFor(nameof(StatusText), nameof(StatusWidth), nameof(AllowedBy), nameof(AccessibleName))]
     public partial ToolCallDecision Decision { get; private set; }
 
     /// <summary>Feature 0038, AC-10: what a finished check of one of Saffron's own files found; none for any other call.</summary>
@@ -214,6 +214,9 @@ public sealed partial class ToolCallRow : TranscriptRow
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OutputHeight), nameof(Height), nameof(IsMeasured))]
     public partial OpenedOutput? Boxes { get; private set; }
+
+    /// <summary>Who let a connection's call through, said over its boxes whatever came of it; empty when that isn't known.</summary>
+    public string AllowedBy => Kind == ToolKind.Connection ? RunSentences.ConnectionCallAllowedBy(Decision) : string.Empty;
 
     /// <summary>The row is as high as its view: its boxes hold texts that wrap.</summary>
     public bool IsMeasured => IsOpen && Boxes is not null;

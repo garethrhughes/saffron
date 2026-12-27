@@ -11,6 +11,7 @@ public sealed partial class ConnectionsView : ContentView
     public ConnectionsView()
     {
         InitializeComponent();
+        ConnectionAddressView.TellPresses(AddItButton, () => _connections?.Add.Web.AddressField);
         KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
         KeyboardFocus.SetLeft(ArgumentsBox, OnFormFieldLeft);
         SizeChanged += (_, _) => FitContent();

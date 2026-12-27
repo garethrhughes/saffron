@@ -88,7 +88,7 @@ public sealed partial class ConnectionDetailViewModel
         }
 
         string text = AddressField.Text;
-        ConnectionWebRow? read = await AddressField.TellAsync().ConfigureAwait(false);
+        ConnectionWebRow? read = await AddressField.UseAsync().ConfigureAwait(false);
         await (await _page.OnUiAsync(() =>
         {
             if (_page.Moves != moves || AddressField.Text != text)

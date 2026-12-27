@@ -447,6 +447,18 @@ public static class RunSentences
         _ => ToolStatus(status, decision),
     };
 
+    /// <summary>
+    /// Feature 0047, infosec L-1: who let a connection's call through, over its input and result; the row's word leaves it out where the call didn't end well. Empty when it
+    /// isn't known, or it wasn't let through.
+    /// </summary>
+    public static string ConnectionCallAllowedBy(ToolCallDecision decision) => decision switch
+    {
+        ToolCallDecision.AllowedOnce => "You allowed this call once.",
+        ToolCallDecision.AllowedByThreadAllowance => "You allowed this tool in this thread.",
+        ToolCallDecision.AlwaysAllowed => "This tool is set to Allow.",
+        _ => string.Empty,
+    };
+
     /// <summary>The approval card's title (feature 0003, section 6.2). A Scratchpad thread has no workflow step to name (DQ-35).</summary>
     public const string ApprovalTitle = "The agent wants to run a command";
 
@@ -523,16 +535,15 @@ public static class RunSentences
     {
         ArgumentNullException.ThrowIfNull(ask);
         string whose = ask.Project is null ? string.Empty : ", from the project " + ConnectionWords.CutProject(ask.Project);
-        return $"{(ask.Agent == Assistant ? "The assistant" : ask.Agent)} wants to use {ask.Connection}{whose}";
+        return $"{ask.Agent ?? "The assistant"} wants to use {ask.Connection}{whose}";
     }
-
-    private const string Assistant = "assistant";
 
     /// <summary>Under a title that has only the beginning of a project's name (review 0003, row 27).</summary>
     public static string WholeProject(string name) => $"The project's whole name: {name}";
 
     /// <summary>The filler at the end of the card's buttons, with the agent's name as the title has it.</summary>
-    public static string NamedAgentPaused(string agent) => $"The {agent} is paused";
+    /// <param name="agent">Null for Saffron's own assistant.</param>
+    public static string NamedAgentPaused(string? agent) => $"The {agent ?? "assistant"} is paused";
 
     /// <summary>DQ-303: before the tool's name.</summary>
     public const string ToolLabel = "Tool";

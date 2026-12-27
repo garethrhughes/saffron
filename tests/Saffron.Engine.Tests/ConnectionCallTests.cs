@@ -1782,7 +1782,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         after.ToolCalls.Single().Status.ShouldBeOneOf(how == "kill" ? [ToolCallStatus.Interrupted] : [ToolCallStatus.Interrupted, ToolCallStatus.Failed]);
         _servers.Sent.Count.ShouldBe(1);
         after.ToolCalls.Single().Tail!.ShouldContain(MayHave);
-        after.ToolCalls.Single().CallEnd.ShouldBe(ConnectionCallEnd.CutOff);
+        (after.ToolCalls.Single().CallEnd, after.ToolCalls.Single().Decision).ShouldBe((ConnectionCallEnd.CutOff, ToolCallDecision.AlwaysAllowed));
 
         _servers.HoldAnswer = null;
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
@@ -1790,6 +1790,30 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await after.WaitForAsync(seen => seen.Approval is not null);
         after.Approval!.RuleSentence.ShouldContain(MayHave);
         _servers.Sent.Count.ShouldBe(1);
+    }
+
+    /// <summary>Infosec L-1 over feature 0047's round A: after a crash the row says who allowed the call from the decision that was stored before it was sent.</summary>
+    [Theory]
+    [InlineData(ApprovalAnswer.AllowOnce, ToolCallDecision.AllowedOnce)]
+    [InlineData(ApprovalAnswer.AllowForThread, ToolCallDecision.AllowedByThreadAllowance)]
+    [InlineData(null, ToolCallDecision.None)]
+    public async Task Who_allowed_a_call_is_known_after_a_crash(ApprovalAnswer? answer, ToolCallDecision decision)
+    {
+        _servers.HoldAnswer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await StartAsync("ask");
+        ThreadView view = await WaitingAsync(Turn(("c1", Find, "{}")));
+        ThreadId thread = view.Header!.Id;
+        if (answer is { } given)
+        {
+            await AnswerAsync(view, given);
+            await _servers.CallSent.Task.WaitAsync(Patience.Limit, Token);
+        }
+
+        await view.DisposeAsync();
+        await _fixture.StartAfterAKillAsync();
+
+        ToolCallItem row = await RowAsync(thread);
+        (row.Status, row.Decision).ShouldBe((ToolCallStatus.Interrupted, decision));
     }
 
     /// <summary>The server answered, but the agent never got it: the agent may ask for the same again, so the user is told first.</summary>
@@ -1805,7 +1829,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Stopped);
 
         view.ToolCalls.Single().Tail!.ShouldContain("answered");
-        view.ToolCalls.Single().CallEnd.ShouldBe(ConnectionCallEnd.NotDelivered);
+        (view.ToolCalls.Single().CallEnd, view.ToolCalls.Single().Decision).ShouldBe((ConnectionCallEnd.NotDelivered, ToolCallDecision.AlwaysAllowed));
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
 
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));

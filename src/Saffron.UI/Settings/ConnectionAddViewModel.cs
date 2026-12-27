@@ -145,7 +145,7 @@ public sealed partial class ConnectionAddViewModel : ObservableObject
     /// <summary>Not done for a form that is another by the time its address has been read: its user goes on.</summary>
     private async Task AddWebAsync(string name, int revision, int moves)
     {
-        ConnectionWebRow? web = await Web.AddressField.TellAsync().ConfigureAwait(false);
+        ConnectionWebRow? web = await Web.AddressField.UseAsync().ConfigureAwait(false);
         await (await _page.OnUiAsync(() =>
         {
             if (Revision != revision || _page.Moves != moves)

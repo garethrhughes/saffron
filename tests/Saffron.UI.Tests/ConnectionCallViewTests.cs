@@ -40,7 +40,7 @@ public sealed class ConnectionCallViewTests : IDisposable
     private static ApprovalCardRow Changed(string? description, bool cut = false, string? takes = null) =>
         new(Card(accept: true).Card with { Connection = new ConnectionAsk("mail", "send", OffersThread: true, OffersAccept: true) { Change = takes is null ? ConnectionAskChange.Description : ConnectionAskChange.Both, Description = description, DescriptionIsCut = cut, Takes = takes } }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
-    private static ApprovalCardRow Asking(Func<ConnectionAsk, ConnectionAsk> how) => new(Card().Card with { Connection = how(Card().Card.Connection!) }, (_, _) => Task.CompletedTask, new TestKeyboard());
+    private static ApprovalCardRow Asking(Func<ConnectionAsk, ConnectionAsk> how, string input = Input) => new(Card(input: input).Card with { Connection = how(Card().Card.Connection!) }, (_, _) => Task.CompletedTask, new TestKeyboard());
 
     private static SelectableLabel TextOf(ReadBox box) => Tree(box).OfType<SelectableLabel>().Single();
 
@@ -112,6 +112,17 @@ public sealed class ConnectionCallViewTests : IDisposable
         Label line = Part<Label>(Bound(Asking(ask => ask with { Origin = origin, AfterCutOff = cutOff, Change = change })), TranscriptRowTemplate.CardWhyId);
 
         (line.Text, line.IsVisible).ShouldBe((why, why.Length > 0));
+    }
+
+    /// <summary>Infosec L-2: Core says that no agent was chosen; a file's name never does.</summary>
+    [Theory]
+    [InlineData(null, "The assistant wants to use mail", "The assistant is paused")]
+    [InlineData("assistant", "assistant wants to use mail", "The assistant is paused")]
+    public void An_agent_named_assistant_is_named_as_an_agent(string? agent, string title, string paused)
+    {
+        ApprovalCardRow row = Asking(ask => ask with { Agent = agent });
+
+        (row.Title, row.FillerText).ShouldBe((title, paused));
     }
 
     [Theory]
@@ -234,6 +245,34 @@ public sealed class ConnectionCallViewTests : IDisposable
         View scrolls = Bound(Card(input: string.Join('\n', Enumerable.Repeat("a", 400))));
         Part<ReadBox>(scrolls, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
         Part<MarkedLine>(scrolls, TranscriptRowTemplate.CardInputLengthId).IsVisible.ShouldBeTrue();
+    }
+
+    /// <summary>Infosec L-3: the reckoning can be short of what is laid out, as in a narrower thread or larger letters; the box that scrolls says it then.</summary>
+    [Fact]
+    public void The_length_is_said_of_a_box_that_scrolls_though_it_was_not_reckoned_to()
+    {
+        string input = new('a', 15 * 24);
+        ApprovalCardRow row = Asking(ask => ask with { AfterCutOff = true }, input);
+        row.InputLength.ShouldBeNull();
+        int measured = 0;
+        row.HeightChanged = () => measured++;
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+        MarkedLine line = Part<MarkedLine>(view, TranscriptRowTemplate.CardInputLengthId);
+
+        SeenCard.Lay(view);
+        (Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsScrolling, line.IsVisible, measured).ShouldBe((false, false, 0));
+        SeenCard.Lay(view, 180);
+
+        Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
+        (line.IsVisible, line.Text, measured).ShouldBe((true, "The input is 360 characters on 1 line. Read all of it before you allow it.", 1));
+
+        // It stays, also in the row that takes this one's place; and goes with the input.
+        SeenCard.Lay(view);
+        view.BindingContext = new ApprovalCardRow(row.Card with { MoreWaiting = 1 }, (_, _) => Task.CompletedTask, new TestKeyboard());
+        line.IsVisible.ShouldBeTrue();
+        view.BindingContext = Asking(ask => ask with { AfterCutOff = true });
+        line.IsVisible.ShouldBeFalse();
     }
 
     /// <summary>Security, M-1: the server's words are in a box of their own under Saffron's heading, as text, and whole.</summary>
@@ -464,6 +503,32 @@ public sealed class ConnectionCallViewTests : IDisposable
         row.ToggleCommand.Execute(null);
         boxes.ShouldAllBe(box => !((View)box.Parent).IsVisible);
         Laid(view).ShouldBe(closed);
+    }
+
+    /// <summary>Infosec L-1: the row's word leaves out who allowed a call that didn't end well; opened, it says so whatever came of it.</summary>
+    [Theory]
+    [InlineData(ToolCallDecision.AllowedOnce, "You allowed this call once.")]
+    [InlineData(ToolCallDecision.AllowedByThreadAllowance, "You allowed this tool in this thread.")]
+    [InlineData(ToolCallDecision.AlwaysAllowed, "This tool is set to Allow.")]
+    [InlineData(ToolCallDecision.None, "")]
+    [InlineData(ToolCallDecision.DeniedByYou, "")]
+    public void An_opened_row_says_who_allowed_the_call(ToolCallDecision decision, string says)
+    {
+        foreach ((ToolCallStatus status, ConnectionCallEnd end) in new[]
+        {
+            (ToolCallStatus.Succeeded, ConnectionCallEnd.None), (ToolCallStatus.Failed, ConnectionCallEnd.None), (ToolCallStatus.Interrupted, ConnectionCallEnd.CutOff), (ToolCallStatus.Interrupted, ConnectionCallEnd.NotDelivered),
+        })
+        {
+            ToolCallItem item = new(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", status, "Said.", decision) { CallEnd = end };
+            ToolCallRow row = new(item, GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(new ToolOutput(["two"], Truncated: false) { Input = [Input] })));
+            View view = Bound(row);
+            Tree(view).OfType<Label>().ShouldNotContain(label => DesignId.GetId(label) == TranscriptRowTemplate.ToolAllowedById);
+
+            row.ToggleCommand.Execute(null);
+
+            Label line = Part<Label>(view, TranscriptRowTemplate.ToolAllowedById);
+            (line.Text, line.IsVisible).ShouldBe((says, says.Length > 0));
+        }
     }
 
     [Theory]

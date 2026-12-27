@@ -317,7 +317,7 @@
                         <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" HorizontalOptions="End">
                             <Button Text="{x:Static s:ConnectionSentences.Cancel}" Command="{Binding CancelCommand}" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextPlain}" SemanticProperties.Description="{x:Static s:ConnectionSentences.CancelAdd}" />
-                            <Button d:DesignId.Id="button:Add it" Text="{Binding SaveText}" Command="{Binding SaveCommand}" Style="{StaticResource Control.TextButton}"
+                            <Button x:Name="AddItButton" d:DesignId.Id="button:Add it" Text="{Binding SaveText}" Command="{Binding SaveCommand}" Style="{StaticResource Control.TextButton}"
                                     c:ControlClasses.Class="{x:Static c:ControlClasses.TextRaised}" SemanticProperties.Description="{Binding SaveText}">
                                 <Button.Triggers>
                                     <DataTrigger TargetType="Button" Binding="{Binding FillsSave}" Value="True">

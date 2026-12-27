@@ -311,6 +311,7 @@ def scenario_connection():
     check("Tab reaches the cut-off call", tab_to(cut_off) >= 0, focused_name())
     xinput.key("Return")
     check("Enter opens it", wait_for(lambda: named(f"{cut_off}, input and result shown") is not None))
+    check("and says who allowed the call", wait_for(lambda: "You allowed this call once." in labels()), labels())
     time.sleep(0.5)
     xinput.capture(f"{OUT}/opened.png")
     check("Tab goes to a box before its Copy", tab_to(named_box("What the tool takes, ")) >= 0, focused_name())

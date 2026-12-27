@@ -15,6 +15,7 @@ public sealed partial class ConnectionDetailView : ContentView
         InitializeComponent();
         KeyboardFocus.SetLeft(CommandBox, OnFormFieldLeft);
         KeyboardFocus.SetLeft(ArgumentsEditor, OnFormFieldLeft);
+        ConnectionAddressView.TellPresses(SaveAddressButton, () => _connection?.AddressField);
         Press(SignInButton, ConnectionSignInButton.SignIn);
         Press(AnswerButton, ConnectionSignInButton.Answer);
         Press(CancelSignInButton, ConnectionSignInButton.Cancel);

@@ -80,6 +80,10 @@ public sealed partial class TranscriptRowTemplate
         private readonly Label _why = Said(CardWhyId);
         private readonly Label _acceptGives = Gives(CardAcceptGivesId, RunSentences.AllowToolFromNowOn, RunSentences.ToolFromNowOnGives);
         private readonly Label _threadGives = Gives(CardThreadGivesId, RunSentences.AllowToolInThread, RunSentences.ToolInThreadGives);
+        private ApprovalCardRow? _row;
+
+        // The input whose length was said once its box was laid out: it goes on being said of that one.
+        private string? _scrolls;
 
         public ConnectionAskPart()
         {
@@ -102,6 +106,7 @@ public sealed partial class TranscriptRowTemplate
             toolLine.Add(tool, 0);
             toolLine.Add(_tool, 1);
             _tool.StyleClass = [ControlClasses.NoHyphens];
+            _input.Moved += LookAtLength;
             foreach (View part in (View[])[_project, toolLine, _cutOff, _changed, _description, _noDescription, _descriptionCut, _takes, _plainInputBox, _input, _inputLength, _serverLength, _why, _acceptGives, _threadGives])
             {
                 Add(part);
@@ -113,6 +118,8 @@ public sealed partial class TranscriptRowTemplate
 
         public void Show(ApprovalCardRow row)
         {
+            _row = row;
+            _scrolls = _scrolls == row.Command ? _scrolls : null;
             _project.Text = row.WholeProject;
             _project.IsVisible = row.WholeProject.Length > 0;
             _tool.Text = row.ToolName;
@@ -127,17 +134,37 @@ public sealed partial class TranscriptRowTemplate
             ReadBox.Fill(_plainInput, _plainInputBox.IsVisible ? row.Input : MarkedText.Empty);
             _plainInput.StyleClass = [ControlClasses.NoHyphens];
             SemanticProperties.SetDescription(_plainInputBox, RunSentences.InputName(row.Command.Length));
-            Say(_inputLength, row.InputLength);
+            Say(_inputLength, row.InputLength ?? (row.HasBoxes && _scrolls is not null ? row.LengthOfInput : null));
             Say(_serverLength, row.ServerLength);
             _why.Text = row.Why;
             _why.IsVisible = row.Why.Length > 0;
             _acceptGives.IsVisible = row.OffersAcceptTool;
             _threadGives.IsVisible = row.OffersToolInThread;
+        }
 
-            static void Say(MarkedLine line, string? sentence)
+        private static void Say(MarkedLine line, string? sentence)
+        {
+            line.Text = sentence ?? string.Empty;
+            line.IsVisible = sentence is not null;
+        }
+
+        /// <summary>
+        /// Infosec L-3: the length is reckoned before anything is laid out, and a narrower thread or larger letters can make a box scroll that wasn't reckoned to. Said with the
+        /// next frame, not in the middle of a layout; the card is higher by it, so all of it is to be in view anew before anything allows.
+        /// </summary>
+        private void LookAtLength()
+        {
+            if (_row is { HasBoxes: true } row && _scrolls is null && !_inputLength.IsVisible && _input.IsScrolling)
             {
-                line.Text = sentence ?? string.Empty;
-                line.IsVisible = sentence is not null;
+                _scrolls = row.Command;
+                row.Presses.AfterPaint(() =>
+                {
+                    if (_row is { } now && _scrolls == now.Command)
+                    {
+                        Say(_inputLength, now.LengthOfInput);
+                        now.HeightChanged?.Invoke();
+                    }
+                });
             }
         }
 

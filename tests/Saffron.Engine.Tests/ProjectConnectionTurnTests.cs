@@ -390,6 +390,22 @@ public sealed class ProjectConnectionTurnTests : IAsyncDisposable
         _fixture.Column("SELECT DISTINCT json_extract(payload_json, '$.rule') FROM event WHERE kind = 'request'").ShouldBe(["ask:connection_project_agent"]);
     }
 
+    /// <summary>Infosec L-2 over feature 0047's round A: an agent's file can be called assistant, and is named as the agent it is; only when none was chosen is there no name.</summary>
+    [Theory]
+    [InlineData("assistant", "assistant")]
+    [InlineData(null, null)]
+    public async Task An_agent_file_named_assistant_is_not_taken_for_saffrons_own(string? agent, string? named)
+    {
+        Users("  mail:\n    command: /opt/mail\n    agents: [assistant]\n    tools: { find: ask }\n");
+        ProjectAgent("assistant");
+        await StartAsync();
+        await GiveAsync(ConnectionRef.User("mail"), new ConnectionAgentRef(ConnectionAgentRoot.Project, "assistant") { ProjectId = _projectId });
+
+        await using ThreadView view = await WaitingAsync(Turn(("c1", "mail__find", "{}")), agent);
+
+        view.Approval!.Connection!.Agent.ShouldBe(named);
+    }
+
     /// <summary>An agent of the same name: another project's, or the user's own, is not the one that was given it; and no file can say it was.</summary>
     [Fact]
     public async Task What_was_given_to_one_projects_agent_is_no_others()

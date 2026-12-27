@@ -13,6 +13,12 @@ public sealed partial class ConnectionAddressField : ObservableObject
 {
     private readonly ConnectionsViewModel _page;
 
+    /// <summary>For the presses that use the address: one made for what was there before a warning isn't one that has read it.</summary>
+    private readonly PressesInPlace _presses;
+
+    /// <summary>The text whose warning a press was told of.</summary>
+    private string? _warnedOf;
+
     /// <summary>Why it is refused is told: the user has left the field, pasted into it, or pressed what needs it. Not while they type the first letters.</summary>
     private bool _tells;
     private bool _isSetting;
@@ -24,7 +30,11 @@ public sealed partial class ConnectionAddressField : ObservableObject
     private string _said = string.Empty;
 
     /// <param name="submit">What Enter does in the field.</param>
-    internal ConnectionAddressField(ConnectionsViewModel page, string fieldName, string hint, ICommand submit) => (_page, FieldName, Hint, SubmitCommand) = (page, fieldName, hint, submit);
+    internal ConnectionAddressField(ConnectionsViewModel page, string fieldName, string hint, ICommand submit)
+    {
+        (_page, FieldName, Hint, SubmitCommand) = (page, fieldName, hint, submit);
+        _presses = new PressesInPlace(page.Services.Time, page.Services.Keyboard);
+    }
 
     /// <summary>The page this is on.</summary>
     public ConnectionsViewModel Page => _page;
@@ -119,6 +129,43 @@ public sealed partial class ConnectionAddressField : ObservableObject
         return CheckAsync();
     }
 
+    /// <summary>A press of the button that uses the address begins, by the pointer or by a key.</summary>
+    public void PressBegan(bool isPointer) => _presses.Began(this, isPointer);
+
+    /// <summary>It is made, and what it does was asked for.</summary>
+    public void PressEnded() => _presses.Ended();
+
+    /// <summary>
+    /// For the press that uses the address: what the text is the address of, asked anew. Null too when something of it is to be read first and that wasn't there for a moment
+    /// before the press (infosec M-1; review 0003, answer 2): it is shown and said, and the next press, by a user who can have read it, uses the address.
+    /// </summary>
+    internal async Task<ConnectionWebRow?> UseAsync()
+    {
+        bool counts = _presses.Counts(this);
+
+        // While a new text is read, what warns is still the last one's.
+        bool wasWarned = counts && Warns && _read == Text;
+        int moves = _page.Moves;
+        ConnectionWebRow? read = await TellAsync().ConfigureAwait(false);
+        if (wasWarned || read is null or { IsThisComputer: false, ReadableHost: null })
+        {
+            return read;
+        }
+
+        return await _page.OnUiAsync<ConnectionWebRow?>(() =>
+        {
+            if (_read == Text && _warnedOf != _read && _page.Moves == moves)
+            {
+                _warnedOf = _read;
+                _page.Announce(Warning);
+            }
+
+            return null;
+        }).ConfigureAwait(false);
+    }
+
+    private string Warning => string.Join(' ', ((string[])[ReadsAs, IsThisComputer ? ConnectionSentences.OnThisComputer : string.Empty]).Where(line => line.Length > 0));
+
     private Task<ConnectionWebRow?> CheckAsync()
     {
         string text = Text;
@@ -145,8 +192,15 @@ public sealed partial class ConnectionAddressField : ObservableObject
                     return null;
                 }
 
+                bool warned = Warns && _read == text;
                 _read = text;
                 Web = check.Web;
+                if (Warns && !warned)
+                {
+                    _warnedOf = null;
+                    _presses.Restart();
+                }
+
                 OnPropertyChanged(nameof(StoredAs));
                 OnPropertyChanged(nameof(HasStoredAs));
                 string refused = check.Web is null && _tells ? check.Refused ?? ConnectionSentences.NotDone : string.Empty;

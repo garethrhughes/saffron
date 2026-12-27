@@ -151,7 +151,7 @@
                             <HorizontalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" HorizontalOptions="End">
                                 <Button Text="{x:Static s:ConnectionSentences.Cancel}" Command="{Binding CancelAddressCommand}" Style="{StaticResource Control.SmallTextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallGhost}" SemanticProperties.Description="{Binding CancelAddressName}" />
-                                <Button Text="{x:Static s:ConnectionSentences.Save}" Command="{Binding SaveAddressCommand}" Style="{StaticResource Control.SmallTextButton}"
+                                <Button x:Name="SaveAddressButton" Text="{x:Static s:ConnectionSentences.Save}" Command="{Binding SaveAddressCommand}" Style="{StaticResource Control.SmallTextButton}"
                                         c:ControlClasses.Class="{x:Static c:ControlClasses.TextSmallRaised}" SemanticProperties.Description="{Binding SaveAddressName}">
                                     <Button.Triggers>
                                         <DataTrigger TargetType="Button" Binding="{Binding FillsSaveAddress}" Value="True">

@@ -28,11 +28,11 @@ internal static class SeenCard
         return view;
     }
 
-    public static Size Lay(View view)
+    public static Size Lay(View view, double width = 600)
     {
         LaidOut.Attach(view);
-        Size size = ((IView)view).Measure(600, double.PositiveInfinity);
-        ((IView)view).Arrange(new Rect(0, 0, 600, size.Height));
+        Size size = ((IView)view).Measure(width, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, width, size.Height));
         return size;
     }
 }

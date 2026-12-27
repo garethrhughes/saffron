@@ -747,7 +747,7 @@ public static partial class Fixtures
             new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true),
             [
                 new UserMessageItem(1, "Put what the review found in my notes."),
-                ToolCall(2, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.Interrupted, "Cut off. It may have taken effect.") with { CallEnd = ConnectionCallEnd.CutOff },
+                ToolCall(2, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.Interrupted, "Cut off. It may have taken effect.") with { CallEnd = ConnectionCallEnd.CutOff, Decision = ToolCallDecision.AllowedOnce },
                 ToolCall(3, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.WaitingForYou),
             ],
             new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
@@ -789,7 +789,7 @@ public static partial class Fixtures
             new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true),
             [
                 new UserMessageItem(1, "Close the open questions in my notes."),
-                new ConnectionLeftOutItem(2, "mail was left out: it needs a value.", at) { Connection = ConnectionRef.User("mail") },
+                new ConnectionLeftOutItem(2, "mail was left out: it needs a value Saffron doesn't have or can't read.", at) { Connection = ConnectionRef.User("mail") },
                 new ConnectionLeftOutItem(3, "2 of notes' tools aren't offered.", at) { Connection = ConnectionRef.User("notes"), IsSomeTools = true },
                 ToolCall(4, "notes__search_memory", ToolKind.Connection, "notes \u00b7 search_memory") with { Decision = ToolCallDecision.AlwaysAllowed },
                 ToolCall(5, "notes__send", ToolKind.Connection, "notes \u00b7 send", ToolCallStatus.Failed, "The server says: no such recipient"),

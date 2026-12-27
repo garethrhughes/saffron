@@ -6,6 +6,7 @@ using Saffron.Contracts.Fakes;
 using Saffron.UI.Controls;
 using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
+using Saffron.UI.Threads;
 using Shouldly;
 using Xunit;
 
@@ -22,8 +23,10 @@ public sealed class ConnectionWebViewsTests : IDisposable
 
     private readonly TestDispatcher _ui = new();
     private readonly TestKeyboard _keyboard = new();
+    private readonly ManualTimeProvider _time = new();
     private readonly FakeConnectionSettings _settings = new();
     private readonly FakeWorld _world = new(TimeProvider.System);
+    private readonly List<string> _said = [];
     private readonly ConnectionsViewModel _page;
     private readonly ConnectionsView _view;
 
@@ -31,7 +34,8 @@ public sealed class ConnectionWebViewsTests : IDisposable
 
     public ConnectionWebViewsTests()
     {
-        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui));
+        _page = new ConnectionsViewModel(new ConnectionsServices(_settings, _settings, _world.Threads, new DialogPresenter(_keyboard), _keyboard, _ui) { Time = _time });
+        _page.Announced += _said.Add;
         _view = _ui.Run(() => new ConnectionsView { BindingContext = _page });
     }
 
@@ -126,6 +130,48 @@ public sealed class ConnectionWebViewsTests : IDisposable
         Shown<MarkedLine>().Count(line => line.IsWarning).ShouldBe(filled ? 0 : 1);
         _ui.Post(() => _page.Add.ChooseProgramCommand.Execute(null));
         _ui.Run(() => ControlClasses.GetClass(add)).ShouldBe(ControlClasses.TextFilled, "the address isn't what is added then");
+    }
+
+    /// <summary>Infosec M-1: a press that began before the warning was there isn't the next one, however long it is held; a new one is, by the pointer or a key.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_press_begun_before_the_warning_uses_no_address(bool adds, bool isPointer)
+    {
+        const string address = "http://localhost:3000/mcp";
+        if (adds)
+        {
+            await OpenWebFormAsync();
+            _ui.Post(() => _page.Add.Name = "docs");
+        }
+        else
+        {
+            await ShowAsync(Docs);
+        }
+
+        ConnectionAddressField field = adds ? _page.Add.Web.AddressField : _page.Detail!.AddressField;
+        TaskCompletionSource held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _settings.HoldAddress = held.Task;
+        _ui.Post(() => field.Text = address);
+        Button button = Shown<Button>().Single(each => SemanticProperties.GetDescription(each) == (adds ? "Add and connect" : "Save the address of docs"));
+        Action<bool> began = PressStart.GetBegan(button).ShouldNotBeNull();
+
+        _ui.Post(() => began(isPointer));
+        held.SetResult();
+        await _ui.Until(() => field.Warns);
+        _time.Advance(CardPointerGuard.Length * 2);
+        _ui.Post(((IButtonController)button).SendClicked);
+        await _ui.Until(() => _said.Count > 0);
+        await _ui.RunAsync(() => _page.ChangeAsync(_page.See(), (_, _) => Task.FromResult(ConnectionChange.Done), quiet: true));
+        _settings.Calls.ShouldBeEmpty();
+
+        _ui.Post(() => began(isPointer));
+        _keyboard.IsRepeat = !isPointer;
+        _ui.Post(((IButtonController)button).SendClicked);
+        await _ui.Until(() => _settings.Calls.Count > 0);
+        _settings.Calls.ShouldBe([adds ? $"add web v0 docs {address}" : $"address v0 docs {address}"]);
     }
 
     [Fact]

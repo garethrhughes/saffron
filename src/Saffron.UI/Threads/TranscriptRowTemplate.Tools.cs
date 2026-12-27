@@ -33,6 +33,9 @@ public sealed partial class TranscriptRowTemplate
     /// <summary>Feature 0034, AC-9 (DQ-238): the line under a workflow's run of a project command saying where it came from.</summary>
     public const string ToolSourceId = "span:tool-source";
 
+    /// <summary>In an opened row of a connection's call: who allowed it (feature 0047; infosec L-1).</summary>
+    public const string ToolAllowedById = "p:tool-allowed-by";
+
     /// <summary>Feature 0047, item 7: an opened call of a connection's tool.</summary>
     public const string ToolInputId = "div:tool-input";
 
@@ -108,6 +111,7 @@ public sealed partial class TranscriptRowTemplate
             IsVisible = false,
         };
         private VerticalStackLayout? _boxes;
+        private Label? _allowedBy;
         private ReadBox? _input;
         private ReadBox? _result;
         private ToolCallRow? _row;
@@ -441,16 +445,22 @@ public sealed partial class TranscriptRowTemplate
                 }
 
                 (_input, _result) = (new ReadBox(ToolInputId), new ReadBox(ToolResultId));
+                _allowedBy = new Label { TextType = TextType.Text };
+                _allowedBy.SetDynamicResource(StyleProperty, TextStyles.CaptionLoose);
+                _allowedBy.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+                DesignId.SetId(_allowedBy, ToolAllowedById);
                 _boxes = new VerticalStackLayout
                 {
                     Spacing = Metrics.ToolBox.BoxGap,
                     Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0),
-                    Children = { _input, _result },
+                    Children = { _allowedBy, _input, _result },
                 };
                 _body.Add(_boxes, 0, 1);
             }
 
             _boxes.IsVisible = row.IsMeasured;
+            _allowedBy!.Text = row.AllowedBy;
+            _allowedBy.IsVisible = row.AllowedBy.Length > 0;
             (MarkedText input, MarkedText result) = row.IsMeasured && row.Boxes is { Input: { } given, Result: { } got } ? (given, got) : (MarkedText.Empty, MarkedText.Empty);
             _input!.Show(RunSentences.InputHeading, input, RunSentences.InputName(input.Text.Length), RunSentences.CopyInput, row.CopyText);
             _result!.Show(RunSentences.ResultHeading, result, RunSentences.ResultName(result.Text.Length), RunSentences.CopyResult, row.CopyText);

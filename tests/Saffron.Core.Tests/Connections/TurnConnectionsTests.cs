@@ -290,7 +290,7 @@ public sealed class TurnConnectionsTests
     [Theory]
     [InlineData(null, ConnectionCodes.NotAccepted, 0, "website", "The connections file of the project website waits for your answer, so nothing in it is used.")]
     [InlineData(null, ConnectionCodes.FileProblem, 0, "website", "The connections file of the project website has a problem, so its connections aren't used.")]
-    [InlineData("mail", ConnectionCodes.NeedsValues, 0, "website", "mail, from the project website, was left out: it needs a value.")]
+    [InlineData("mail", ConnectionCodes.NeedsValues, 0, "website", "mail, from the project website, was left out: it needs a value Saffron doesn't have or can't read.")]
     [InlineData("notes", ConnectionLeftOut.SomeTools, 2, "website", "2 tools of notes, from the project website, aren't offered.")]
     [InlineData("notes", ConnectionLeftOut.SomeTools, 1, "website", "1 tool of notes, from the project website, isn't offered.")]
     [InlineData("notes", ConnectionLeftOut.SomeTools, 0, "website", "Some tools of notes, from the project website, aren't offered.")]

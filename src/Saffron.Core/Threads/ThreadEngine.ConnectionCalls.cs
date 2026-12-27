@@ -239,7 +239,7 @@ internal sealed partial class ThreadEngine
                     {
                         Connection = new ConnectionAsk(OnOneLine(key.Connection.Id), OnOneLine(key.Tool), OffersThread: !grant.AlwaysAsks, OffersAccept: accepts is not null)
                         {
-                            Agent = OnOneLine(AgentNameOf(entry)),
+                            Agent = ChosenAgentOf(entry) is string agent ? OnOneLine(agent) : null,
                             Project = ProjectNameOf(key.Connection.ProjectId) is string project ? OnOneLine(project) : null,
                             AfterCutOff = cutOff,
                             Change = ChangeOf(changed),

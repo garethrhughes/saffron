@@ -70,9 +70,11 @@ public sealed partial class ApprovalCardRow : TranscriptRow
 
     /// <summary>
     /// A connection's call with nothing about it to read first (review 0003, answer 2): not cut off before, not changed, and its input so short that no box of it
-    /// scrolls. Known from the request alone, so before the first paint. Only then is "Allow once" filled, and only then has the input no box with a heading.
+    /// scrolls. Known from the request alone, so before the first paint. Only then is "Allow once" filled, and only then has the input no box with a heading. A command's
+    /// card always is: it has the buttons and fills it had, however long the command (infosec M-2).
     /// </summary>
-    public bool IsPlain => Card.Connection is null or { AfterCutOff: false, Change: ConnectionAskChange.None, OffersAccept: false } && !IsLongAt(OrdinaryWidth, Card.Input);
+    public bool IsPlain => Card.Connection is null
+        || ((Card.Connection is { AfterCutOff: false, Change: ConnectionAskChange.None, OffersAccept: false }) && !IsLongAt(OrdinaryWidth, Card.Input));
 
     /// <summary>A connection's card with something to read: each text from outside in a box of its own.</summary>
     public bool HasBoxes => Card.Connection is not null && !IsPlain;
@@ -117,8 +119,11 @@ public sealed partial class ApprovalCardRow : TranscriptRow
         : ask.Origin != ConnectionAskOrigin.None ? RunSentences.AsksForProject(ask.Origin)
         : Warnings.Count == 0 ? RunSentences.ToolAsks : string.Empty;
 
-    /// <summary>How long the input is, with the warn mark, when its box can scroll (review 0003, answer 3); null otherwise.</summary>
-    public string? InputLength => HasBoxes && IsLongAt(NarrowWidth, Card.Input) ? RunSentences.LongInput(Card.Input.Length, Lines(Card.Input)) : null;
+    /// <summary>How long the input is, with the warn mark, when its box can scroll (review 0003, answer 3); null otherwise. Reckoned, so before the first paint.</summary>
+    public string? InputLength => HasBoxes && IsLongAt(NarrowWidth, Card.Input) ? LengthOfInput : null;
+
+    /// <summary>The same sentence, for a box that turns out to scroll once it is laid out (infosec L-3).</summary>
+    internal string LengthOfInput => RunSentences.LongInput(Card.Input.Length, Lines(Card.Input));
 
     /// <summary>The same of the server's text: always on a card that accepts a tool (security, L-3; row 28).</summary>
     public string? ServerLength => Card.Connection is ConnectionAsk ask ? ServerTextLength(ask) : null;

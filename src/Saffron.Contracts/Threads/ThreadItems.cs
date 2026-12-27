@@ -431,8 +431,11 @@ public sealed record ApprovalCard(
 /// </param>
 public sealed record ConnectionAsk(string Connection, string Tool, bool OffersThread, bool OffersAccept)
 {
-    /// <summary>Who asks: the agent whose turn it is, the assistant when none was chosen. Its name as drawn; one from a project can be called as one of the user's.</summary>
-    public string Agent { get; init; } = "assistant";
+    /// <summary>
+    /// Who asks: the name of the agent whose turn it is, as drawn; one from a project can be called as one of the user's. Null for Saffron's own assistant, when none was
+    /// chosen: an agent's file can be named assistant too.
+    /// </summary>
+    public string? Agent { get; init; }
 
     /// <summary>The name of the project the connection is from, whole and as drawn; null for the user's own.</summary>
     public string? Project { get; init; }
