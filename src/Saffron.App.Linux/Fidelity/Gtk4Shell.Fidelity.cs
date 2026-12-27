@@ -522,6 +522,11 @@ public sealed partial class Gtk4Shell
                 await File.WriteAllLinesAsync(Path.Combine(directory, ColouredScrollersFileName), coloured);
             }
 
+            if (world is not null && options.FidelityFixture is Fixtures.TextSelection or Fixtures.TextSelectionLong && FindTranscript(page) is { } texts)
+            {
+                AnswerTheTextDrive(page, window, texts, world, directory);
+            }
+
             await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
