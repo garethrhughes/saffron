@@ -339,4 +339,4 @@ Built with round B of [feature 0047](../features/0047-the-2026-12-27-design-answ
 hooks is never pushed by the same press, whatever the push switch says, as for Commit without review, and at a `publish` stop the step then waits for the push. A push without
 hooks opens no pull request, which the engine holds too, and a publish step's output says `without_hooks`. A hook in the git configuration (`hook.<name>.command`) can't be left out by git, so neither is offered while there is one. git-lfs uploads
 large files from its own `pre-push` hook, so a push without hooks sends their pointers and not the files: the refusal says so before the press. What is left is in the risk register,
-R-071 and R-086, still to be shown to the owner.
+R-071 and R-086, accepted by the owner (Gareth Hughes, 2026-12-28: "Yes") as a security exception.
