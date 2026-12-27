@@ -1,0 +1,10 @@
+{
+ "frame": "A commit refused because the hooks changed (CommitMessages, a sheet)",
+ "title": "The Commit panel at 960 by 640: the refusal with Commit without hooks over the footer.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": []
+}

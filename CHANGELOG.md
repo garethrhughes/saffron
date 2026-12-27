@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **The Commit panel says what to do.** A refusal says what happened, the way out and why. If the project's hooks changed, Commit without hooks or Push without hooks leaves them out for that one press. The review rule is edited in rows, and what was done is listed under This branch.
 - **Your own shell in a thread.** "+" in the terminal drawer opens bash, fish or your login shell in the thread's folder, beside the agent's commands, or next to one with Split. It runs as you, outside the sandbox. Agents don't see it; lines you select go to one only when you send them.
 - **Run an agent's command in your shell.** Run again in my shell puts it on your prompt; it runs only when you press Return. Saffron shows you anything unusual in it first, and opens a new shell if yours is busy or in another folder.
 - **A terminal drawer for what agents run.** Terminal in a thread's header, or Ctrl+Shift+T, opens a tab for each command: its output live, in colour, and how it ended. A row's "open in terminal" does the same. A stopped command's output is now kept until you delete the thread.

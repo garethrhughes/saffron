@@ -72,6 +72,18 @@ public static partial class Fixtures
     /// </summary>
     public const string WsDonePullRequestFull = "changes-ws-done-pull-request-full";
 
+    /// <summary>
+    /// Feature 0047, round B (DQ-201, DQ-218; CommitMessages, "The review rule"): the rule's rows open, which the app does as the fixture opens, one of its reviewers
+    /// the project's own agent, and under them a reviewer that the repository suggests.
+    /// </summary>
+    public const string WsDoneRule = "changes-ws-done-rule";
+
+    /// <summary>
+    /// ADR 0075, amendment 8 (issue #72; CommitMessages, "The hooks changed"): a commit the app makes as the fixture opens is refused because the project's hooks
+    /// changed since the thread started, so the refusal offers Commit without hooks. The next press is let through.
+    /// </summary>
+    public const string WsDoneHooks = "changes-ws-done-hooks";
+
     /// <summary>The pull request the open fixtures show.</summary>
     public const int WsDonePullRequestNumber = 12;
 
@@ -208,6 +220,34 @@ public static partial class Fixtures
     {
         FakeWorld world = Done(time);
         world.Commits.Set(WarningsState(time));
+        return world;
+    }
+
+    private static FakeWorld DoneWithHooksChanged(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(DoneState(DoneFiles, WsDoneReview(time)) with { HooksWillRun = true, Hooks = HooksAnswer.Run });
+        world.Commits.NextRefusal = new CommitRefused(CommitRefusal.HooksChanged) { OffersWithoutHooks = true };
+        return world;
+    }
+
+    private static FakeWorld DoneWithRuleOpen(TimeProvider? time)
+    {
+        FakeWorld world = Done(time);
+        world.Commits.Set(DoneState(DoneFiles, new ReviewCheck(Met: false,
+        [
+            new ReviewerCheck(ReviewRuleView.DefaultAgent, "verdict == \"pass\"", ReviewerStatus.NotReviewed, null),
+            new ReviewerCheck("triage", "findings == 0", ReviewerStatus.NotReviewed, null),
+        ])));
+        world.ReviewRules.Set(ProjectSaffron, [new(ReviewRuleView.DefaultAgent, "verdict == \"pass\""), new("triage", "findings == 0", FromProject: true)]);
+        world.ReviewRules.Suggest(ProjectSaffron, new RuleSuggestion("suggestion", [new("infosec", "approved == true")], Problem: null));
+        world.Threads.Agents =
+        [
+            new AgentChoice("assistant", "Saffron's own assistant", AgentOrigin.BuiltIn, null),
+            new AgentChoice("triage", "Sorts what the checks found", AgentOrigin.Project, null),
+            new AgentChoice("infosec", "Audits a change", AgentOrigin.EveryProject, null),
+            new AgentChoice("reviewer", "Reviews a change", AgentOrigin.Saffron, null),
+        ];
         return world;
     }
 

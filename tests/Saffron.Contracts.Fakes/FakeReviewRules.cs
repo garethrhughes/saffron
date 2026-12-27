@@ -16,6 +16,15 @@ public sealed class FakeReviewRules : IReviewRules
     /// <summary>The next <see cref="SetAsync"/> is refused with this problem, once.</summary>
     public string? RefuseNextSet { get; set; }
 
+    /// <summary>Puts a rule there, as a project that has set one.</summary>
+    public void Set(string projectId, IReadOnlyList<ReviewRequirement> reviewers)
+    {
+        lock (_gate)
+        {
+            _rules[projectId] = [.. reviewers];
+        }
+    }
+
     public void Suggest(string projectId, RuleSuggestion suggestion)
     {
         lock (_gate)

@@ -1,0 +1,35 @@
+{
+ "frame": "The review rule in rows (CommitMessages, a sheet)",
+ "title": "The Commit panel at 960 by 640 with the rule's rows open and a suggested reviewer under them.",
+ "viewport": {
+  "w": 960,
+  "h": 640
+ },
+ "units": "CSS px at 1x, origin top left",
+ "elements": [
+  {
+   "tag": "div",
+   "label": "rule editor",
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "h": 1
+  },
+  {
+   "tag": "div",
+   "label": "rule suggestion",
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "h": 1
+  },
+  {
+   "tag": "div",
+   "label": "commit footer",
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "h": 1
+  }
+ ]
+}

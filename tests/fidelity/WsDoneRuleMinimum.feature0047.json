@@ -1,0 +1,16 @@
+{
+  "frame": "The review rule in rows (CommitMessages, a sheet)",
+  "note": "Feature 0047, round B (DQ-201, DQ-218), on the changes-ws-done-rule fixture: Change pressed as the fixture opens, so the rule's box stands in the panel's body, a reviewer that is the project's own agent marked in it, and what the repository suggests under the box. A REGRESSION GUARD, not a designer frame.",
+  "elements": [
+    {
+      "id": "div:rule editor"
+    },
+    {
+      "id": "div:rule suggestion",
+      "below": "div:rule editor"
+    },
+    {
+      "id": "div:commit footer"
+    }
+  ]
+}
