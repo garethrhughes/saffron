@@ -176,6 +176,22 @@ public sealed class PromptTests
         await Task.Run(() => File.WriteAllText(gate2, string.Empty), Token).WaitAsync(Patience.Limit, Token);
     }
 
+    /// <summary>A narrower window cuts off the prompt on the right until fish draws the next one. A shell that nothing was given to yet is known by the whole of it all the same.</summary>
+    [Theory]
+    [InlineData(79)]
+    [InlineData(70)]
+    [InlineData(60)]
+    public async Task A_new_fish_with_a_prompt_on_the_right_is_known_after_the_window_is_made_narrower(int columns)
+    {
+        await using RealShell shell = new("fish", right: "main");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+        shell.Terminal.Resize(new ShellSize(columns, 24));
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+
+        shell.Enter("true");
+        (await shell.Place(null, Token)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
     /// <summary>bash draws its prompt twice for one Ctrl+C, and the line after it is followed as any other.</summary>
     [Fact]
     public async Task After_an_interrupt_at_bashs_prompt_it_is_empty()

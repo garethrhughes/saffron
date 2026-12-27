@@ -93,7 +93,7 @@ internal sealed class OutputFilter(UnderlineColours? underlines = null)
     /// <summary>A program turned bracketed paste on or off, in the order it did.</summary>
     public event Action<bool>? BracketedPasteSet;
 
-    /// <summary>A program said that a prompt begins, or a command (OSC 133). Only that is told: nothing of it is passed, and the command's text in it isn't kept.</summary>
+    /// <summary>A program said that a prompt begins, or a command (OSC 133). Only that is told: nothing of it is passed, and the command's text in it isn't passed on.</summary>
     public event Action<ShellMark>? Marked;
 
     /// <summary>A program reset the terminal: every line is blanked where it is.</summary>

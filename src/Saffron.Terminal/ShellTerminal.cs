@@ -58,6 +58,9 @@ internal sealed class ShellTerminal : IShellTerminal
     /// <summary>What the shell's prompt said before anything was given to it; null when it wasn't at its prompt then. Never logged, and it leaves this thread by no way.</summary>
     private (string Before, string After)? _firstPrompt;
 
+    /// <summary>The first prompt was read before the window had another size, and stays as it is.</summary>
+    private bool _isPromptKept;
+
     /// <summary>The group that had the terminal as bracketed paste was turned on; 0 when it is off or nobody had it.</summary>
     private int _marksAreOf;
     private bool _isHungUp;
@@ -108,7 +111,7 @@ internal sealed class ShellTerminal : IShellTerminal
         Do(
             () =>
             {
-                _screen.Resize(size);
+                KeepPrompt(() => _screen.Resize(size));
                 if (IsRunning)
                 {
                     _process.Resize(_screen.Size);
@@ -592,12 +595,31 @@ internal sealed class ShellTerminal : IShellTerminal
     /// <summary>The shell is at its prompt, at rest, with nothing on its line and nothing on its way.</summary>
     private void SeePrompt()
     {
-        if (!_isUsed)
+        if (!_isUsed && !_isPromptKept)
         {
             _firstPrompt = _screen.ReadPrompt();
         }
 
         _prompt.Saw();
+    }
+
+    /// <summary>
+    /// A narrower window cuts off a prompt on the right, and fish draws it whole only with its next prompt. So the first prompt of a shell that nothing was given to is kept as it was before, if it has one:
+    /// it was read at rest, and the shell shows it whole again. A prompt without one is read at the first key, as its rows may be others in the new size.
+    /// </summary>
+    private void KeepPrompt(Action resize)
+    {
+        bool mayKeep = !_isUsed && !_isPromptKept && IsRunning && _process.Kind != ShellKind.Other;
+
+        // Awake just now: as it was measured, if it was.
+        (string Before, string After)? before = mayKeep && IsResting() ? _screen.ReadPrompt() : _firstPrompt;
+        ShellSize size = _screen.Size;
+        resize();
+        if (mayKeep && _screen.Size != size && before is { After.Length: > 0 })
+        {
+            _firstPrompt = before;
+            _isPromptKept = true;
+        }
     }
 
     /// <summary>

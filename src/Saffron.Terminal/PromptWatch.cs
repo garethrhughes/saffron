@@ -44,7 +44,7 @@ internal sealed class PromptWatch(bool isFish = false)
     private Line _line = Line.IsBack;
     private bool _isNew = true;
 
-    /// <summary>fish 4: its first prompt had its mark. Then a prompt isn't one without it.</summary>
+    /// <summary>A fish that marks its prompts: its first one had its mark. Then a prompt isn't one without it.</summary>
     private bool _marksPrompts;
     private bool _isTyped;
 
@@ -93,7 +93,10 @@ internal sealed class PromptWatch(bool isFish = false)
         _hasFunctionKey = false;
     }
 
-    /// <summary>Before these bytes are given: whether it matters that the shell rests, for <see cref="SawRest"/>.</summary>
+    /// <summary>
+    /// Before these bytes are given: whether it matters that the shell rests, for <see cref="SawRest"/>. Only for a Return, as it is the one that may be followed: what is given between a sight of rest and
+    /// the Return would be on its way too.
+    /// </summary>
     public bool WantsRest(string bytes) => bytes == Return && _marksPrompts && (_line != Line.IsKnown || _hasFunctionKey);
 
     /// <summary>fish 4 was seen at rest with nothing on its way to it, and no function running: whatever is on the line, the next Return is the only thing it has to take.</summary>

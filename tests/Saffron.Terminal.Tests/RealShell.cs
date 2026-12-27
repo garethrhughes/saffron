@@ -28,7 +28,8 @@ internal sealed class RealShell : IAsyncDisposable
     /// <param name="prompt">Its prompt, as the shell's own language has it between single quotes (bash) or as arguments (fish); <see cref="Prompt"/> without one.</param>
     /// <param name="waits">The prompt is drawn only once <see cref="Gate"/> was written to: a program the prompt runs reads it.</param>
     /// <param name="isUsual">Started as Saffron starts the user's, with the system's start-up files and the ones the "user" of this home has, which only set the prompt.</param>
-    public RealShell(string shell, bool waits = false, string? prompt = null, bool isUsual = false)
+    /// <param name="right">fish's prompt on the right.</param>
+    public RealShell(string shell, bool waits = false, string? prompt = null, bool isUsual = false, string? right = null)
     {
         // Without it fish 3 makes its completions of the manual's pages, in a program beside the shell.
         _home.Folder("fish/generated_completions");
@@ -41,7 +42,7 @@ internal sealed class RealShell : IAsyncDisposable
 
         ShellEnvironment environment = ShellEnvironment.From(Encoding.UTF8.GetBytes(
             $"HOME={_home.Path}\0PATH=/usr/bin:/bin\0LANG=C.UTF-8\0PS1={before}{prompt ?? Prompt}\0EDITOR=true\0VISUAL=true\0XDG_CONFIG_HOME={_home.Path}\0XDG_DATA_HOME={_home.Path}\0XDG_CACHE_HOME={_home.Path}\0"));
-        string[] arguments = shell == "fish" ? ["--no-config", "-C", FishsOwnStart + $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end"] : ["--norc", "--noprofile"];
+        string[] arguments = shell == "fish" ? ["--no-config", "-C", FishsOwnStart + $"function fish_prompt; {before}echo -en {prompt ?? $"'{Prompt}'"}; end" + (right is null ? string.Empty : $"; function fish_right_prompt; echo -n {right}; end")] : ["--norc", "--noprofile"];
         if (isUsual)
         {
             File.WriteAllText(_home.File("fish/config.fish"), $"function fish_greeting; end\nfunction fish_prompt; echo -n '{Prompt}'; end\n");

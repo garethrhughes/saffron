@@ -1288,6 +1288,158 @@ public sealed class ShellTerminalTests
         (await placed).Outcome.ShouldBe(ShellPlaceOutcome.NotAtPrompt);
     }
 
+    /// <summary>
+    /// A new shell is made narrower before its first key, more than once. A prompt with a part on the right is kept as it was before: the narrower one is cut off until the shell draws the next. One without
+    /// is read as it is at the first key, as its rows may be others now.
+    /// </summary>
+    [Theory]
+    [InlineData("$ ", "main", "$ ", "mai", "$ ")]
+    [InlineData("$ ", "main", "$ ", "", "$ ")]
+    [InlineData("a long prompt $ ", "", "a long\r\nprompt $ ", "", "a long\r\nprompt $ ")]
+    public async Task A_new_shell_made_narrower_is_known_by_its_whole_prompt(string left, string right, string narrowLeft, string narrowRight, string next)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004h{left}{E}7{E}[30G{right}{E}8");
+        await shell.ScreenUntil("$", Token);
+        foreach (int columns in new[] { 70, 60 })
+        {
+            shell.Terminal.Resize(new ShellSize(columns, 24));
+            await shell.Settled(Token);
+            process.Print($"\r{E}[J{E}[?2004h{narrowLeft}{E}7{E}[30G{narrowRight}{E}8");
+            await shell.Settled(Token);
+        }
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print($"\r\n{E}[?2004h{next}{E}7{E}[30G{right}{E}8");
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>It is awake just as the window changes, but was measured at rest before.</summary>
+    [Fact]
+    public async Task A_prompt_measured_before_the_window_changed_is_kept_though_the_shell_is_awake()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        process.Print($"{E}[?2004h$ {E}7{E}[30Gmain{E}8");
+        await shell.ScreenUntil("$", Token);
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+        process.Prompt = process.Prompt with { IsBusy = true };
+        shell.Terminal.Resize(new ShellSize(60, 24));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = false };
+        process.Print($"\r{E}[J{E}[?2004h$ ");
+        await shell.Settled(Token);
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print($"\r\n{E}[?2004h$ {E}7{E}[30Gmain{E}8");
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>
+    /// Nothing else is kept as the first prompt: not one that is still being drawn, not one the window left as it was, and never what a shell shows that was given something, which can be a question.
+    /// </summary>
+    [Theory]
+    [InlineData("half drawn", ShellPlaceOutcome.Passed)]
+    [InlineData("the same size", ShellPlaceOutcome.Passed)]
+    [InlineData("used", ShellPlaceOutcome.NotAtPrompt)]
+    public async Task Only_a_whole_first_prompt_is_kept_when_the_window_changes(string what, ShellPlaceOutcome outcome)
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = new(process);
+        string now = $"{E}[?2004h$ {E}7{E}[30Gma{E}8";
+        string later = $"{E}[?2004h$ {E}7{E}[30Gmain{E}8";
+        if (what == "used")
+        {
+            process.Print(later);
+            await shell.ScreenUntil("$", Token);
+            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+            await shell.Settled(Token);
+            now = later = $"{E}[?2004hmore? {E}7{E}[30Gmain{E}8";
+        }
+
+        process.Print("\r\n" + now);
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = what == "half drawn" };
+        shell.Terminal.Resize(new ShellSize(what == "the same size" ? 80 : 60, 24));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { IsBusy = false };
+        process.Print($"\r{E}[J" + later);
+        await shell.Settled(Token);
+
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Print("\r\n" + later);
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(outcome);
+    }
+
+    /// <summary>A line that isn't whole costs fish 4 a Return that nothing comes back for. The next one is followed, with no key of a function anywhere, as fish rests when it is pressed.</summary>
+    [Fact]
+    public async Task Fish_4_that_asks_for_the_rest_of_a_line_is_followed_from_the_return_that_ends_it()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        foreach (string part in new[] { "echo \"a", "b\"" })
+        {
+            shell.Terminal.SendText(part);
+            await shell.Settled(Token);
+            shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+            await shell.Settled(Token);
+            (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+        }
+
+        process.Print(Fish4("off command done on prompt"));
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+    }
+
+    /// <summary>That fish 4 rested at a key before the Return isn't enough: it is asked as Return is pressed.</summary>
+    [Fact]
+    public async Task Fish_4_has_to_rest_at_the_return_itself()
+    {
+        ScriptedProcess process = new() { Kind = ShellKind.Fish };
+        await using TerminalHarness shell = await AtFish4sPrompt(process);
+        shell.Terminal.SendKey(ShellKey.Of("r", ShellModifiers.Control));
+        await shell.Settled(Token);
+        shell.Terminal.SendText("cat");
+        await shell.Settled(Token);
+
+        process.Prompt = process.Prompt with { HasUnreadInput = true };
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+        process.Prompt = process.Prompt with { HasUnreadInput = false };
+        process.Print(Fish4("off command done on prompt"));
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
+    /// <summary>A program that never let bash's marks go off prints them on, with all of fish 4's: bash hasn't come back.</summary>
+    [Fact]
+    public async Task The_marks_of_fish_4_bring_no_bash_back()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+        await RunsALine(process, shell, "one");
+        shell.Terminal.SendText("cat");
+        shell.Terminal.SendKey(ShellKey.Of(ShellKeyName.Enter));
+        await shell.Settled(Token);
+
+        process.Print("\r\n" + Fish4("command done on prompt"));
+        await shell.Settled(Token);
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.NotAtPrompt);
+    }
+
     /// <summary>One line after the other, each begun at its prompt: a command, then nothing at all, then a command.</summary>
     [Theory]
     [InlineData(ShellKind.Fish)]
