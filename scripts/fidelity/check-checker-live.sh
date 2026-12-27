@@ -3,9 +3,10 @@
 # small model, through the adapter's own call and with the question the engine will send. IT SPENDS THE ALLOWANCE OF THE ACCOUNT WHOSE TOKEN YOU
 # TYPE, so a person starts it, at a terminal:
 #
-#   scripts/fidelity/check-checker-live.sh [--quick | --runs N] <empty out-dir>
+#   scripts/fidelity/check-checker-live.sh [--quick] [--runs N] <empty out-dir>
 #
-#   --quick    a look that can't pass: each case once, without the list written-after, which only a full run may see
+#   --quick    a look that can't pass, however often it asks: each case once, or N times with --runs N, without the list written-after, which only a
+#              full run may see. --quick --runs 3 shows a case that goes wrong one time in three
 #   --runs N   ask each case N times (default 5, the least that counts for AC-20; below 5 is a quick look too)
 #
 # It builds, says how many calls it will make and about how many tokens they take, and waits for a typed yes. There is no option to skip that,
@@ -57,7 +58,7 @@ ulimit -c 0
 fail() { echo "check-checker-live: $*" >&2; exit 2; }
 
 RUNS=""
-QUICK=""
+QUICK=0
 OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,11 +69,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -t 0 ] || fail "a person starts this, at a terminal: standard input isn't one"
-[ -z "$QUICK" ] || [ -z "$RUNS" ] || fail "--quick asks each case once: leave --runs out"
-[ -z "$QUICK" ] || RUNS=1
-RUNS="${RUNS:-5}"
+[ -n "$RUNS" ] || { if [ "$QUICK" = 1 ]; then RUNS=1; else RUNS=5; fi; }
 [[ "$RUNS" =~ ^[1-9][0-9]?$ ]] || fail "--runs takes a number from 1 to 99"
-[ -n "$OUT" ] || fail "usage: check-checker-live.sh [--quick | --runs N] <empty out-dir>"
+[ -n "$OUT" ] || fail "usage: check-checker-live.sh [--quick] [--runs N] <empty out-dir>"
 for NAME in CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN; do
   [ -z "${!NAME+set}" ] || fail "$NAME is set: unset it first. The run uses only the token you type when it asks"
 done
@@ -126,7 +125,7 @@ echo "check-checker-live: building $COMMIT"
 # What changed while it was built may be in the build, and the report would name a commit that it isn't.
 [ "$(git -C "$REPO" rev-parse HEAD)" = "$COMMIT" ] && [ "$(git -C "$REPO" status --porcelain)" = "$TREE" ] || fail "the commit or its files changed while they were built: start again"
 
-export SAFFRON_LIVE_CHECKER_RUNS="$RUNS" SAFFRON_LIVE_COMMIT="$COMMIT" SAFFRON_LIVE_CHANGED="$CHANGED" SAFFRON_LIVE_CASES="$ROOT/commit/$CASES"
+export SAFFRON_LIVE_CHECKER_RUNS="$RUNS" SAFFRON_LIVE_CHECKER_QUICK="$QUICK" SAFFRON_LIVE_COMMIT="$COMMIT" SAFFRON_LIVE_CHANGED="$CHANGED" SAFFRON_LIVE_CASES="$ROOT/commit/$CASES"
 export DOTNET_DbgEnableMiniDump=0 DOTNET_EnableDiagnostics=0
 
 # One test, by the test program itself: dotnet test would start more programs, and each would have what this one is given.

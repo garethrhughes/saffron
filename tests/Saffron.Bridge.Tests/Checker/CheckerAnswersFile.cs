@@ -33,6 +33,7 @@ internal sealed class CheckerAnswersFile : IDisposable
             ["instructions"] = CheckerReport.InstructionsId,
             ["cases"] = source.CasesId,
             ["rounds"] = runs,
+            ["quickLook"] = CheckerSelection.IsQuickLook(runs, source.Quick),
         });
     }
 

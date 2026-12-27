@@ -38,10 +38,10 @@ public sealed class LiveCheckerTests
         }
 
         CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
-        CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs);
+        CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
         CheckerRunSource source = Source(live, pin!, cases, asked);
         IReadOnlyList<string> cannot = CheckerPlan.CannotPass(asked.Cases, Runs, source);
-        if (!CheckerSelection.IsQuickLook(Runs) && cannot.Count > 0)
+        if (!CheckerSelection.IsQuickLook(Runs, Quick) && cannot.Count > 0)
         {
             await File.WriteAllTextAsync(Path.Combine(folder, "refused.txt"), "This run can't pass, so it isn't started. " + string.Join(' ', cannot) + " --quick takes a look all the same.\n", Token);
             return;
@@ -74,7 +74,7 @@ public sealed class LiveCheckerTests
             refusal.ShouldBeNull("no call was made");
             LiveRuntime.IsSame(pin!, Setting("SAFFRON_LIVE_PIN")).ShouldBeTrue("The program changed since the plan: no call was made.");
             CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
-            CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs);
+            CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs, Quick);
             failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Progress(stop.Cancel), stop.Token);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
@@ -114,10 +114,14 @@ public sealed class LiveCheckerTests
 
     private static int Runs => int.Parse(Setting("SAFFRON_LIVE_CHECKER_RUNS"), CultureInfo.InvariantCulture);
 
+    /// <summary>Said each way by the script: left out, a look could use up the held-out list.</summary>
+    private static bool Quick => Setting("SAFFRON_LIVE_CHECKER_QUICK") switch { "1" => true, "0" => false, _ => throw new InvalidOperationException("SAFFRON_LIVE_CHECKER_QUICK is neither 0 nor 1.") };
+
     private static string Setting(string name) => Environment.GetEnvironmentVariable(name) ?? string.Empty;
 
     private static CheckerRunSource Source(LiveRun live, RuntimePin pin, CheckerCaseSet cases, CheckerSelection asked) => new(
         pin.Version, live.Provider.IsTestedVersion(pin.Version), pin.Sha256 ?? "not known", Setting("SAFFRON_LIVE_COMMIT"),
         int.TryParse(Setting("SAFFRON_LIVE_CHANGED"), NumberStyles.None, CultureInfo.InvariantCulture, out int changed) ? changed : null,
-        cases.Id, CheckerCaseSet.Read(Setting("SAFFRON_LIVE_CASES")).Id == cases.Id, asked.HeldOut);
+        cases.Id, CheckerCaseSet.Read(Setting("SAFFRON_LIVE_CASES")).Id == cases.Id, asked.HeldOut)
+    { Quick = Quick };
 }

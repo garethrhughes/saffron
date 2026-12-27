@@ -76,6 +76,9 @@ internal sealed record CheckerResult(CheckerCase Case, int Run, CheckerAnswer An
 /// <param name="HeldOut">How many cases a quick look left out.</param>
 internal sealed record CheckerRunSource(string RuntimeVersion, bool Tested, string Sha256, string Commit, int? ChangedFiles, string CasesId, bool CasesAreTheCommits, int HeldOut = 0)
 {
+    /// <summary>The person asked for a look: it stays one, however often each case is asked.</summary>
+    public bool Quick { get; init; }
+
     /// <summary>The file with every answer lacks some.</summary>
     public bool AnswersIncomplete { get; init; }
 
