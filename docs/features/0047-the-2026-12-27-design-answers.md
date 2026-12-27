@@ -121,7 +121,7 @@ What the "as built" answers' frames had and the build lacked was added too: a sp
 - The delta says that the lowest bright colour has 5.0 to 1; it is 5.8.
 - At 140 high only a shell's text gets less room above it. A command's tab is as it was.
 - "open in terminal" is 12.5 px in `TerminalMessages` and 11.5 in `ToolRows`; 11.5 is built.
-- The menu names its keys "Ctrl+Shift+C", as the rest of the build does; the sheet has "Ctrl Shift C".
+- Escape in the shell's menu puts the keys on the shell's heading, not in the shell (feature 0045, AC-13); a choice in the menu gives them back. The delta doesn't say.
 - The dialog of a sent shell's lines says "2 lines", as the shell's number isn't kept.
 
 ## Round D: commands, the sandbox and the network
