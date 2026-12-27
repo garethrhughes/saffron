@@ -386,7 +386,11 @@ public sealed partial class TerminalDrawer : ContentView
 
             Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - Menu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - Menu.Height - most)), 0, 0);
             Menu.Opacity = 1;
-            Menu.FocusFirst();
+            if (shells.MayHaveKeys)
+            {
+                // Not from a dialog that opened meanwhile.
+                Menu.FocusFirst();
+            }
         });
 
         void Do(Action act)

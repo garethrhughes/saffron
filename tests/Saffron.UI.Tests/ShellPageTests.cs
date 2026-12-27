@@ -39,6 +39,9 @@ public sealed class ShellPageTests : IDisposable
     /// <summary>What has the keys: a shell's view, a stop, a button or the message.</summary>
     private object? _keys;
 
+    // What asked the platform for the keyboard.
+    private readonly List<VisualElement> _askedForKeys = [];
+
     private double _width = 1136;
 
     private const string Message = "the message";
@@ -143,7 +146,7 @@ public sealed class ShellPageTests : IDisposable
     /// <summary>The next turns of the UI thread: a platform is made for each view that has none, and what was dispatched runs.</summary>
     private void Turn() => Ui(() =>
     {
-        LaidOut.Attach(_view);
+        LaidOut.Attach(_view, _askedForKeys.Add);
         foreach (ShellTerminal terminal in Terminals().Where(terminal => terminal.Session is null))
         {
             terminal.Attach(new Surface(() => Give(terminal), () => _copied, () => terminal.Shell is null));
@@ -1307,6 +1310,31 @@ public sealed class ShellPageTests : IDisposable
 
         menu.Height.ShouldBeGreaterThan(0);
         (menu.Margin.Top + menu.Height).ShouldBeLessThanOrEqualTo(_drawer.Height - Metrics.Terminal.MenuMargin);
+    }
+
+    /// <summary>Infosec L-4 of feature 0048: a dialog that opens in the frame before the menu is placed keeps the keyboard; the menu under it asks for none.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_menu_placed_under_a_dialog_does_not_take_the_keyboard(bool hasDialog)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        PopupMenuView menu = (PopupMenuView)_drawer.FindByName("Menu");
+        Ui(() => Give(terminal));
+        _harness.Keyboard.HoldsFrames = true;
+        Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
+        Turn();
+        _askedForKeys.Clear();
+
+        if (hasDialog)
+        {
+            Ui(() => _ = _harness.Dialogs.ShowAsync(new DialogRequest("Delete?", [], [], [new("Cancel", DialogButtonKind.Ghost), new("Delete", DialogButtonKind.Danger)], 0, 0)));
+        }
+
+        Ui(_harness.Keyboard.Paint);
+
+        ContentButton[] asked = [.. _askedForKeys.OfType<ContentButton>().Intersect(In<ContentButton>(menu))];
+        asked.Length.ShouldBe(hasDialog ? 0 : 1);
     }
 
     /// <summary>IS-13: with the prompt out of view a Return brings it back and runs nothing; the next one runs what is seen there.</summary>

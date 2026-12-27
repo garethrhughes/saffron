@@ -538,11 +538,16 @@ public sealed partial class ShellHostTests : IDisposable
         return path;
     }
 
+    // A child writes it, not this process: what this one has open for writing is open too in every child another test starts at that moment, until that one runs its own
+    // program, and running the file meanwhile fails with "Text file busy". As StandInExecutable in Saffron.Engine.Testing, which this project doesn't refer to.
     private string Script(string name, string content)
     {
         string path = _folder.File(name);
-        File.WriteAllText(path, content);
-        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        ProcessStartInfo start = new("/bin/sh", ["-c", "cat > \"$1\" && chmod 700 \"$1\"", "sh", path]) { RedirectStandardInput = true, UseShellExecute = false };
+        using Process writer = Process.Start(start)!;
+        writer.StandardInput.Write(content);
+        writer.StandardInput.Close();
+        (writer.WaitForExit(Guard) && writer.ExitCode == 0).ShouldBeTrue("the script is written");
         return path;
     }
 
