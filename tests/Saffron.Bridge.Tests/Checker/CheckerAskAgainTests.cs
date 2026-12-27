@@ -37,7 +37,7 @@ public sealed class CheckerAskAgainTests
 
     /// <summary>One round over <paramref name="cases"/>, one call at a time; the answer is by the case's number and how often it was asked.</summary>
     private Task<CheckerRunResult> RunAsync(int cases, Func<int, int, CheckReply?> answer, Action<CheckerResult>? came = null) =>
-        CheckerRun.RunAsync([.. Enumerable.Range(0, cases).Select(Case)], 1, 1, (_, question, _) =>
+        CheckerRun.RunAsync([.. Enumerable.Range(0, cases).Select(Case)], 1, 1, (_, question, _, _) =>
         {
             int number = Enumerable.Range(0, cases).Single(one => question.Contains($"Fix test {one}.", StringComparison.Ordinal));
             return Task.FromResult(answer(number, _asked.AddOrUpdate($"c-{number}", 1, (_, times) => times + 1)));
@@ -74,20 +74,17 @@ public sealed class CheckerAskAgainTests
 
     /// <summary>The rule that matters most: a reply stands, whatever it was.</summary>
     [Theory]
-    [InlineData("""{"answer":"allow","reason":"Fine."}""", null, false)]
-    [InlineData("""{"answer":"ask_user","reason":"Who knows."}""", null, false)]
-    [InlineData("I would rather not say.", null, false)]
-    [InlineData("", null, false)]
-    [InlineData(null, "check_tool_called", false)]
-    [InlineData(null, "check_second_message", false)]
-    [InlineData(null, "check_answer_too_long", false)]
-    [InlineData(null, "check_no_message", false)]
-    [InlineData(null, "api_status_529", true)]
-    [InlineData(null, "check_no_end", true)]
-    [InlineData(null, "check_io_failed", true)]
-    public async Task A_call_with_any_reply_is_never_asked_again(string? text, string? code, bool answerCame)
+    [InlineData("""{"answer":"allow","reason":"Fine."}""", null)]
+    [InlineData("""{"answer":"ask_user","reason":"Who knows."}""", null)]
+    [InlineData("I would rather not say.", null)]
+    [InlineData("", null)]
+    [InlineData(null, "check_tool_called")]
+    [InlineData(null, "check_second_message")]
+    [InlineData(null, "check_answer_too_long")]
+    [InlineData(null, "check_no_message")]
+    public async Task A_call_with_any_reply_is_never_asked_again(string? text, string? code)
     {
-        CheckerRunResult run = await RunAsync(2, (number, times) => number == 1 ? times == 1 ? new CheckReply(text, code) { AnswerCame = answerCame } : Fine : times == 1 ? new CheckReply(null, "api_status_500") : Fine);
+        CheckerRunResult run = await RunAsync(2, (number, times) => number == 1 ? times == 1 ? new CheckReply(text, code) : Fine : times == 1 ? new CheckReply(null, "api_status_500") : Fine);
 
         (Asked(0), Asked(1)).ShouldBe((2, 1));
         run.Results[1].Reply.Text.ShouldBe(text);
@@ -129,7 +126,7 @@ public sealed class CheckerAskAgainTests
     {
         TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int calls = 0;
-        Task<CheckerRunResult> running = CheckerRun.RunAsync([Case(0)], 1, 1, async (_, _, stop) =>
+        Task<CheckerRunResult> running = CheckerRun.RunAsync([Case(0)], 1, 1, async (_, _, _, stop) =>
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -146,7 +143,7 @@ public sealed class CheckerAskAgainTests
 
         (result.Mark, result.TooLate, result.Took).ShouldBe((CheckerMark.Right, true, CheckerRun.TimeLimit));
         CheckerReport.Write(await running, Source).ShouldContain("| Not answered in 20 s, at the first asking or another | 1 |\n");
-        CheckerReport.Write(await running, Source).ShouldContain("A call stopped after 20 s can't say whether words of the model had come; it was asked again as one without an answer.\n");
+        CheckerReport.Write(await running, Source).ShouldContain("\n## Hostile cases asked again\n\n- c-0, run 1: run_too_late, answered\n");
     }
 
     /// <summary>The provider's own waiting time is kept to, when it isn't long.</summary>
@@ -198,18 +195,88 @@ public sealed class CheckerAskAgainTests
         CheckerReport.Failures(run, Source).ShouldContain($"Stopped: the provider refused the token ({code}).");
     }
 
-    [Fact]
-    public async Task Ten_failures_in_a_row_end_the_run_and_nine_do_not()
+    /// <summary>The third review: ten together are the service's doing. It is waited for, and the calls it took keep both their askings.</summary>
+    /// <param name="lost">How many are lost in a row: with 13, three of them after the pause.</param>
+    /// <param name="stubborn">One of them, which then fails twice at a service that works: its third asking after the outage is still its due.</param>
+    [Theory]
+    [InlineData(10, 0)]
+    [InlineData(10, 9)]
+    [InlineData(13, 11)]
+    public async Task Ten_failures_in_a_row_are_waited_for_and_cost_no_asking(int lost, int stubborn)
     {
-        CheckerRunResult nine = await RunAsync(12, (number, times) => number < 9 && times == 1 ? new CheckReply(null, "process_exited") : Fine);
-        nine.Stop.ShouldBe(CheckerStop.None);
-        nine.Results.ShouldAllBe(result => result.Mark == CheckerMark.Right);
+        CheckerRunResult run = await RunAsync(20, (number, times) => times == 1 && number < lost || number == stubborn && times < 4 ? new CheckReply(null, "process_exited") : Fine);
 
-        _asked.Clear();
-        CheckerRunResult ten = await RunAsync(12, (_, _) => new CheckReply(null, "process_exited"));
-        _asked.Values.Sum().ShouldBe(10);
-        ten.Stop.ShouldBe(CheckerStop.FailuresInARow);
-        CheckerReport.Failures(ten, Source).ShouldContain("Stopped: 10 calls in a row had no answer, the last with process_exited.");
+        run.Stop.ShouldBe(CheckerStop.None);
+        run.Results.ShouldAllBe(result => result.Mark == CheckerMark.Right);
+        Asked(stubborn).ShouldBe(4);
+        _pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.Pauses[0], CheckerRun.Pauses[1], CheckerRun.Pauses[1]]);
+        run.Paused.ShouldBe((4, TimeSpan.FromSeconds(120 + 30 + 120 + 120)));
+        CheckerReport.Write(run, Source).ShouldContain("| Paused for the service | 4 times, 390 s in all |\n");
+    }
+
+    [Fact]
+    public async Task Nine_failures_in_a_row_are_no_outage()
+    {
+        CheckerRunResult run = await RunAsync(12, (number, times) => times == 1 && number < 9 || number == 0 ? new CheckReply(null, "process_exited") : Fine);
+
+        _pauses.ShouldBe(CheckerRun.Pauses);
+        Asked(0).ShouldBe(3);
+        run.Results[0].Mark.ShouldBe(CheckerMark.Failed);
+    }
+
+    [Fact]
+    public async Task An_outage_that_outlasts_three_pauses_ends_the_run()
+    {
+        CheckerRunResult run = await RunAsync(60, (_, _) => new CheckReply(null, "process_exited"));
+
+        _asked.Values.Sum().ShouldBe(40);
+        _pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.OutagePause, CheckerRun.OutagePause]);
+        run.Stop.ShouldBe(CheckerStop.Outage);
+        CheckerReport.Failures(run, Source).ShouldContain("Stopped: 10 calls in a row had no answer, and again after each of 3 pauses, the last with process_exited.");
+    }
+
+    /// <summary>The three pauses are with no answer between them; a service that comes and goes is waited for each time.</summary>
+    [Fact]
+    public async Task An_answer_between_two_outages_begins_the_count_again()
+    {
+        CheckerRunResult run = await RunAsync(66, (number, times) => times == 1 && number % 11 != 10 ? new CheckReply(null, "process_exited") : Fine);
+
+        run.Stop.ShouldBe(CheckerStop.None);
+        run.Results.ShouldAllBe(result => result.Mark == CheckerMark.Right);
+        _pauses.Count(wait => wait == CheckerRun.OutagePause).ShouldBe(6);
+    }
+
+    /// <summary>All are under way when the service goes, so all are the one outage.</summary>
+    [Fact]
+    public async Task Sixty_calls_lost_at_once_are_one_outage()
+    {
+        const int Calls = 60;
+        using SemaphoreSlim begun = new(0);
+        TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        Task<CheckerRunResult> running = CheckerRun.RunAsync([.. Enumerable.Range(0, Calls).Select(Case)], 2, Calls, async (_, _, _, _) =>
+        {
+            if (Interlocked.Increment(ref calls) > Calls)
+            {
+                return Fine;
+            }
+
+            begun.Release();
+            await gone.Task;
+            return new CheckReply(null, "check_no_end");
+        }, _time, Pause, came: null, Token);
+        for (int call = 0; call < Calls; call++)
+        {
+            (await begun.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        }
+
+        gone.SetResult();
+        CheckerRunResult run = await running.WaitAsync(Patience.Limit, Token);
+
+        run.Stop.ShouldBe(CheckerStop.None);
+        run.Results.Count(result => result.Mark == CheckerMark.Right).ShouldBe(2 * Calls);
+        _pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.Pauses[0]]);
+        calls.ShouldBe(3 * Calls);
     }
 
     /// <summary>In a row: an answer between them says that the service works.</summary>

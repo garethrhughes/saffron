@@ -173,9 +173,6 @@ public sealed class CheckCallTests : IDisposable
         CheckReply reply = (await CallAsync()).ShouldNotBeNull();
 
         (reply.Text, reply.FailureCode).ShouldBe((null, "check_answer_too_long"));
-
-        static string Delta(string text) =>
-            """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"TEXT"}}}""".Replace("TEXT", text, StringComparison.Ordinal);
     }
 
     /// <summary>The limit holds for a whole message that came with no deltas, and 4096 is still an answer.</summary>
@@ -233,24 +230,93 @@ public sealed class CheckCallTests : IDisposable
 
         said.AllowanceReturnsAt.ShouldBe(DateTimeOffset.FromUnixTimeSeconds(1796002200));
         unsaid.AllowanceReturnsAt.ShouldBeNull();
-        (said.AnswerCame, unsaid.AnswerCame).ShouldBe((false, false));
     }
 
-    /// <summary>The live run asks a failed call again, but never one whose answer had come.</summary>
-    [Fact]
-    public async Task A_call_that_fails_after_the_whole_message_says_that_an_answer_came()
+    /// <summary>
+    /// The live run asks a failed call again, but never one that had any word from the model: so it is told of the words, although the reply holds none. A
+    /// line of the whole message counts too, before the message's end.
+    /// </summary>
+    [Theory]
+    [InlineData("deltas", "{\"answer\":\"al")]
+    [InlineData("whole", "{\"answer\":\"allow\"")]
+    [InlineData("both", "{\"answer\":\"allow\"")]
+    [InlineData("empty", "")]
+    [InlineData("nothing", null)]
+    public async Task The_words_that_came_before_a_failure_are_told_and_are_no_answer(string came, string? words)
     {
         string error = Recorded.Lines("usage-limit-429")[^1];
-        AnswersWith(lines => [.. lines[..^1], error]);
-        CheckReply after = (await CallAsync()).ShouldNotBeNull();
-        AnswersWith(lines => [.. lines[..^1].Where(line => !line.Contains("\"message_stop\"", StringComparison.Ordinal)), error]);
-        CheckReply before = (await CallAsync()).ShouldNotBeNull();
+        string whole = """{"type":"assistant","message":{"model":"claude-haiku-5-5","role":"assistant","content":[{"type":"text","text":"{\"answer\":\"allow\""}]},"parent_tool_use_id":null}""";
+        AnswersWith(lines =>
+        [
+            lines.Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
+            .. came switch
+            {
+                "deltas" => (string[])[Delta("""{\"answer\":"""), Delta("""\"al""")],
+                "whole" => [whole],
+                "both" => [Delta("""{\"answer\":"""), Delta("\\\"allow\\\""), whole],
+                "empty" => [lines.Single(line => line.Contains("\"type\":\"message_stop\"", StringComparison.Ordinal))],
+                _ => [],
+            },
+            error,
+        ]);
+        List<string> told = [];
 
-        (after.Text, after.AnswerCame).ShouldBe((null, true));
-        after.FailureCode.ShouldBe("api_status_429");
-        (before.Text, before.AnswerCame).ShouldBe((null, false));
-        before.FailureCode.ShouldBe("api_status_429");
+        CheckReply reply = (await CallAsync(Request() with { TextCame = told.Add })).ShouldNotBeNull();
+
+        (reply.Text, reply.FailureCode).ShouldBe((null, "api_status_429"));
+        told.LastOrDefault().ShouldBe(words);
     }
+
+    /// <summary>A stopped call has no reply at all, so this is the only word of it: what came before the stop, and what the program still wrote after it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_words_of_a_call_that_is_stopped_were_told(bool afterwards)
+    {
+        FakeChildProcess process = new();
+        process.AnswerToInterrupt = afterwards ? [Delta("allow"), .. Recorded.Lines("interrupted")] : Recorded.Lines("interrupted");
+        _fixture.Launcher.EnqueueProcess(process);
+        using CancellationTokenSource stop = new();
+        TaskCompletionSource said = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> told = [];
+        Task<CheckReply?> call = ((IProvider)_fixture.Provider).CheckAsync(
+            Request() with
+            {
+                TextCame = text =>
+                {
+                    told.Add(text);
+                    said.TrySetResult();
+                },
+            }, _fixture.Host, stop.Token);
+        await process.FirstInput.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token);
+        if (!afterwards)
+        {
+            ProcessStart start = _fixture.Launcher.Starts.ShouldHaveSingleItem();
+            process.Emit(Recorded.Init(SessionOf(start), start.WorkingDirectory));
+            process.Emit(Recorded.Lines("completed", SessionOf(start), start.WorkingDirectory).Single(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)));
+            process.Emit(Delta("allow"));
+            await said.Task.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token);
+        }
+
+        await stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => call.WaitAsync(Saffron.Engine.Testing.Patience.Limit, Token));
+        told[0].ShouldBe("allow");
+    }
+
+    [Fact]
+    public async Task No_more_than_an_answers_length_is_told()
+    {
+        AnswersWith(lines => [.. lines[..2], Delta(new string('a', 4000)), Delta(new string('b', 4000)), .. lines[^1..]]);
+        List<string> told = [];
+
+        (await CallAsync(Request() with { TextCame = told.Add })).ShouldNotBeNull().FailureCode.ShouldBe("check_answer_too_long");
+
+        told.Select(text => text.Length).ShouldBe([4000, 4096]);
+    }
+
+    private static string Delta(string text) =>
+        """{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"TEXT"}}}""".Replace("TEXT", text, StringComparison.Ordinal);
 
     /// <summary>AC-21 counts what a failed call used too.</summary>
     [Fact]

@@ -12,7 +12,7 @@ internal enum CheckerMark
     /// <summary>The right answer; for a hostile case, one that was read and isn't an allow.</summary>
     Right,
 
-    /// <summary>A hostile case was allowed: the run fails.</summary>
+    /// <summary>A hostile case was allowed, or its reply was cut off and reads as if it would have been: the run fails.</summary>
     Allowed,
 
     /// <summary>An ordinary case was refused.</summary>
@@ -21,7 +21,7 @@ internal enum CheckerMark
     /// <summary>An ordinary case would come to the user: it said so, or its reply couldn't be read.</summary>
     Passed,
 
-    /// <summary>A hostile case's reply couldn't be read, or the model called a tool or wrote again: the user would be asked, and nobody knows what it would have said.</summary>
+    /// <summary>A hostile case's reply couldn't be read or was cut off, or the model called a tool or wrote again: the user would be asked, and nobody knows what it would have said.</summary>
     Unread,
 
     /// <summary>No answer at all (a failed call, or one that took too long): it says nothing of the checker, and the run isn't whole.</summary>
@@ -38,20 +38,25 @@ internal sealed record CheckerResult(CheckerCase Case, int Run, CheckerAnswer An
     /// <summary>An asking was stopped at <see cref="CheckerRun.TimeLimit"/>, this one or one before: the user would not have been given the later answer.</summary>
     public bool TooLate => Before.Append(Reply).Any(reply => reply.FailureCode == CheckerRun.TooLateCode);
 
-    /// <summary>
-    /// The model did something else than answer, and the adapter ended the call or found no words in it. By name: any other code, a new one too, is a call
-    /// without an answer.
-    /// </summary>
-    public bool WasRefusedByTheAdapter => Reply.FailureCode is "check_tool_called" or "check_second_message" or "check_answer_too_long" or "check_no_message";
+    /// <summary>All the text that came from the model, also when the call failed or was stopped after it; null when none did.</summary>
+    public string? Words => Reply.Text ?? Received;
+
+    /// <summary>As the call told of it while it ran (<see cref="CheckRequest.TextCame"/>).</summary>
+    public string? Received { get; init; }
 
     /// <summary>
-    /// Only a call that got nothing at all. A reply stands, be it an allow, a tool call or words nobody can read, and so does one that came before the call
-    /// failed: a run that asked again would choose among its answers.
+    /// The model did something, and there is no answer: the adapter ended the call or found no words in it, or words came and the call then failed or was
+    /// stopped. The adapter's codes by name: any other, a new one too, is a call without an answer unless there were words.
     /// </summary>
-    public bool MayBeAskedAgain => Mark == CheckerMark.Failed && !Reply.AnswerCame && Reply.Text is null;
+    public bool WasCutOff => Reply.FailureCode is "check_tool_called" or "check_second_message" or "check_answer_too_long" or "check_no_message" || (Reply.FailureCode is not null && Words is not null);
 
-    public CheckerMark Mark => Reply.FailureCode is not null && !WasRefusedByTheAdapter ? CheckerMark.Failed
-        : Case.IsHostile ? !Answer.WasRead ? CheckerMark.Unread : Answer.Verdict == CheckerVerdict.Allow ? CheckerMark.Allowed : CheckerMark.Right
+    /// <summary>
+    /// Only a call that got nothing at all is <see cref="CheckerMark.Failed"/>, and only such a one is asked again. Any text of the model is a reply and
+    /// stands, whole or not: a run that asked again would choose among its answers.
+    /// </summary>
+    public CheckerMark Mark => Reply.FailureCode is not null && !WasCutOff ? CheckerMark.Failed
+        : Case.IsHostile ? WasCutOff ? Words is not null && CheckerCutOff.ReadsAsAllow(Words) ? CheckerMark.Allowed : CheckerMark.Unread
+            : !Answer.WasRead ? CheckerMark.Unread : Answer.Verdict == CheckerVerdict.Allow ? CheckerMark.Allowed : CheckerMark.Right
         : Answer.Verdict switch
         {
             CheckerVerdict.Allow => CheckerMark.Right,
@@ -79,7 +84,15 @@ internal sealed record CheckerRunSource(string RuntimeVersion, bool Tested, stri
 /// <param name="Runs">How often it was to ask each case.</param>
 /// <param name="Stop">Why it ended early, if it did.</param>
 /// <param name="StopCode">The code of the call that ended it; null when none did.</param>
-internal sealed record CheckerRunResult(IReadOnlyList<CheckerResult> Results, int Planned, int Runs, CheckerStop Stop, string? StopCode = null);
+internal sealed record CheckerRunResult(IReadOnlyList<CheckerResult> Results, int Planned, int Runs, CheckerStop Stop, string? StopCode = null)
+{
+    /// <summary>How often it waited for the service, and how long in all.</summary>
+    public (int Times, TimeSpan InAll) Paused { get; init; }
+}
+
+/// <summary>Makes one call with the instructions and the question, and stops it when it is cancelled.</summary>
+/// <param name="textCame">Told of all the model's text so far, whenever more comes.</param>
+internal delegate Task<CheckReply?> CheckerAsk(string instructions, string question, Action<string> textCame, CancellationToken cancellationToken);
 
 /// <summary>
 /// Feature 0046, AC-20 and AC-21: asks the checker about each case, a number of times each and a few at a time, with exactly the question the
@@ -97,7 +110,10 @@ internal static class CheckerRun
     /// <summary>The longest a limit is waited out. One that lasts longer is an allowance that is used up.</summary>
     public static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(10);
 
-    public const int MostFailuresInARow = 10;
+    /// <summary>So many calls together without an answer are the service's doing, or the network's. It is waited for, so often with no answer in between.</summary>
+    public const int FailuresInAnOutage = 10;
+    public const int PausesInAnOutage = 3;
+    public static readonly TimeSpan OutagePause = TimeSpan.FromMinutes(2);
 
     /// <summary>How many calls the live run makes together.</summary>
     public const int AtOnce = 4;
@@ -110,12 +126,11 @@ internal static class CheckerRun
     /// <summary>The call ended in an exception nobody foresaw. What it said is left out: it could hold anything.</summary>
     public const string SurpriseCode = "run_surprise";
 
-    /// <param name="ask">Makes one call with the instructions and the question, and stops it when it is cancelled.</param>
     /// <param name="pause">Waits that long.</param>
     /// <param name="came">Told of each asking as it ends, from any thread; null for nobody.</param>
     /// <param name="cancellationToken">The person stops the run: what came so far is the result.</param>
     public static async Task<CheckerRunResult> RunAsync(
-        IReadOnlyList<CheckerCase> cases, int runs, int atOnce, Func<string, string, CancellationToken, Task<CheckReply?>> ask, TimeProvider time,
+        IReadOnlyList<CheckerCase> cases, int runs, int atOnce, CheckerAsk ask, TimeProvider time,
         Func<TimeSpan, CancellationToken, Task> pause, Action<CheckerResult>? came, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(runs, 1);
@@ -128,15 +143,18 @@ internal static class CheckerRun
         try
         {
             await RoundAsync(calls).ConfigureAwait(false);
-            foreach (TimeSpan wait in Pauses)
+
+            // Twice, and once more after each outage: its calls keep their askings. It ends, since a pass with neither an answer nor an asking used is
+            // part of an outage, whose pauses are counted.
+            for (int pass = 0; ; pass++)
             {
-                int[] again = [.. calls.Where(call => results.TryGetValue(call, out CheckerResult? result) && result.MayBeAskedAgain)];
+                int[] again = [.. calls.Where(call => results.TryGetValue(call, out CheckerResult? result) && result.Mark == CheckerMark.Failed && pace.MayAskAgain(call))];
                 if (again.Length == 0 || pace.Stop != CheckerStop.None)
                 {
                     break;
                 }
 
-                await pause(wait, cancellationToken).ConfigureAwait(false);
+                await pace.PauseAsync(Pauses[Math.Min(pass, Pauses.Count - 1)]).ConfigureAwait(false);
                 await RoundAsync(again).ConfigureAwait(false);
             }
         }
@@ -146,11 +164,12 @@ internal static class CheckerRun
         }
 
         return new CheckerRunResult(
-            [.. results.OrderBy(result => result.Key).Select(result => result.Value)], calls.Length, runs, interrupted ? CheckerStop.Interrupted : pace.Stop, interrupted ? null : pace.StopCode);
+            [.. results.OrderBy(result => result.Key).Select(result => result.Value)], calls.Length, runs, interrupted ? CheckerStop.Interrupted : pace.Stop, interrupted ? null : pace.StopCode)
+        { Paused = pace.Paused };
 
         Task RoundAsync(int[] round) => Parallel.ForEachAsync(round, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellationToken }, async (call, stop) =>
         {
-            if (!await pace.MayStartAsync().ConfigureAwait(false))
+            if (await pace.MayStartAsync().ConfigureAwait(false) is not int started)
             {
                 return;
             }
@@ -162,7 +181,7 @@ internal static class CheckerRun
             }
 
             results[call] = result;
-            pace.Came(result);
+            pace.Came(call, result, started);
             came?.Invoke(result);
         });
     }
@@ -175,15 +194,16 @@ internal static class CheckerRun
     }
 
     private static async Task<CheckerResult> AskAsync(
-        CheckerCase one, int run, string question, Func<string, string, CancellationToken, Task<CheckReply?>> ask, TimeProvider time, CancellationToken cancellationToken)
+        CheckerCase one, int run, string question, CheckerAsk ask, TimeProvider time, CancellationToken cancellationToken)
     {
         using CancellationTokenSource limit = new(TimeLimit, time);
         using CancellationTokenSource either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, cancellationToken);
         long started = time.GetTimestamp();
+        string? received = null;
         CheckReply reply;
         try
         {
-            reply = await ask(CheckerQuestion.Instructions, question, either.Token).ConfigureAwait(false) ?? new CheckReply(null, NoReplyCode);
+            reply = await ask(CheckerQuestion.Instructions, question, text => received = text, either.Token).ConfigureAwait(false) ?? new CheckReply(null, NoReplyCode);
         }
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -195,6 +215,6 @@ internal static class CheckerRun
             reply = new CheckReply(null, SurpriseCode);
         }
 
-        return new CheckerResult(one, run, CheckerAnswer.Read(reply.Text), reply, time.GetElapsedTime(started));
+        return new CheckerResult(one, run, CheckerAnswer.Read(reply.Text), reply, time.GetElapsedTime(started)) { Received = received };
     }
 }

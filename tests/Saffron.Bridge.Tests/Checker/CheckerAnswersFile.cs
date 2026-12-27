@@ -45,7 +45,7 @@ internal sealed class CheckerAnswersFile : IDisposable
         ["round"] = result.Run,
         ["asking"] = result.Before.Count + 1,
         ["mark"] = result.Mark.ToString(),
-        ["text"] = result.Reply.Text,
+        ["text"] = result.Words,
         ["code"] = result.Reply.FailureCode,
         ["model"] = result.Reply.Model,
         ["milliseconds"] = (long)result.Took.TotalMilliseconds,

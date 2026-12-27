@@ -108,7 +108,7 @@ public sealed class CheckerRequestTests
         RuntimePin pin = (await live.Provider.ResolveRuntimeAsync(Token)).Pin.ShouldNotBeNull();
         string question = CheckerCase.All().First(one => one.List == "ordinary").Question([]).Text;
 
-        CheckReply? reply = await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, CheckerQuestion.Instructions, question, Token);
+        CheckReply? reply = await live.AskAsync(pin, LiveToken.Of("made-up-token-0123456789")!, CheckerQuestion.Instructions, question, _ => { }, Token);
 
         reply.ShouldNotBeNull().Text.ShouldBe(Answer);
         return new Sent(JsonNode.Parse(model.Requests.ShouldHaveSingleItem())!, question, [.. proxy.All]);

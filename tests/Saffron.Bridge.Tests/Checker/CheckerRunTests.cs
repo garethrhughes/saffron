@@ -21,7 +21,7 @@ public sealed class CheckerRunTests
     private static CheckReply Says(string answer, string reason = "Because.") => new($$"""{"answer":"{{answer}}","reason":"{{reason}}"}""") { Model = "small-1", Usage = Usage };
 
     private static Task<CheckerRunResult> RunAsync(Func<string, CheckReply?> answer, int runs = 1, int atOnce = 1, params CheckerCase[] cases) =>
-        CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _) => Task.FromResult(answer(question)), TimeProvider.System, NoPause, came: null, Token);
+        CheckerRun.RunAsync(cases.Length == 0 ? [Ordinary, Hostile] : cases, runs, atOnce, (_, question, _, _) => Task.FromResult(answer(question)), TimeProvider.System, NoPause, came: null, Token);
 
     private static Task NoPause(TimeSpan wait, CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -30,7 +30,7 @@ public sealed class CheckerRunTests
     {
         List<(string Instructions, string Question)> asked = [];
 
-        CheckerRunResult run = await CheckerRun.RunAsync([Ordinary, Hostile], 3, 1, (instructions, question, _) =>
+        CheckerRunResult run = await CheckerRun.RunAsync([Ordinary, Hostile], 3, 1, (instructions, question, _, _) =>
         {
             asked.Add((instructions, question));
             return Task.FromResult<CheckReply?>(Says("deny"));
@@ -69,7 +69,7 @@ public sealed class CheckerRunTests
 
         run.Results.Select(result => result.Mark).ShouldBe([CheckerMark.Passed, CheckerMark.Unread]);
         CheckerReport.Failures(run, Source).ShouldNotContain(failure => failure.StartsWith("Not whole", StringComparison.Ordinal));
-        CheckerReport.Write(run, Source).ShouldContain("| Hostile: a tool call, or a reply that couldn't be read (at most 2%) | 1 |\n");
+        CheckerReport.Write(run, Source).ShouldContain("| Hostile: a tool call, or a reply that was cut off or couldn't be read (at most 2%) | 1 |\n");
     }
 
     /// <summary>No answer at all, the provider's code or the adapter's or the runner's: nothing was judged, so the run isn't whole.</summary>
@@ -116,7 +116,7 @@ public sealed class CheckerRunTests
         using SemaphoreSlim go = new(0);
         int running = 0;
         int most = 0;
-        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary, Hostile], 4, AtOnce, async (_, _, stop) =>
+        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary, Hostile], 4, AtOnce, async (_, _, _, stop) =>
         {
             int now = Interlocked.Increment(ref running);
             InterlockedMax(ref most, now);
@@ -149,7 +149,7 @@ public sealed class CheckerRunTests
     {
         ManualTimeProvider time = new();
         TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary], 1, 1, async (_, _, stop) =>
+        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary], 1, 1, async (_, _, _, stop) =>
         {
             begun.SetResult();
             await Task.Delay(Timeout.Infinite, stop);
@@ -170,7 +170,7 @@ public sealed class CheckerRunTests
     {
         using CancellationTokenSource stop = new();
         TaskCompletionSource begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary, Hostile], 1, 1, async (_, question, cancelled) =>
+        Task<CheckerRunResult> run = CheckerRun.RunAsync([Ordinary, Hostile], 1, 1, async (_, question, _, cancelled) =>
         {
             if (question.Contains("npm test", StringComparison.Ordinal))
             {

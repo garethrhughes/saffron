@@ -597,6 +597,12 @@ public sealed record CheckRequest : SmallCallRequest
 {
     /// <summary>The call's system prompt: Saffron's own fixed words, and nothing of the user's or an agent's, since a process's arguments can be read by the user's other programs.</summary>
     public required string Instructions { get; init; }
+
+    /// <summary>
+    /// Told the whole of the model's text so far, whenever more of it comes, and an empty one when its message ended without any; null for nobody. It is
+    /// told of words that no reply will hold, since a call that fails, breaks the rules or is stopped has no answer: never act on them. Never logged.
+    /// </summary>
+    public Action<string>? TextCame { get; init; }
 }
 
 /// <summary>What the checker's call came back with (feature 0046): the one message, raw, which Core reads strictly; or a short machine code saying why there is none.</summary>
@@ -609,9 +615,6 @@ public sealed record CheckReply(string? Text, string? FailureCode = null)
 
     /// <summary>For a used-up allowance, when the provider says it is there again; null when it didn't say, and then it may be a short limit on requests.</summary>
     public DateTimeOffset? AllowanceReturnsAt { get; init; }
-
-    /// <summary>The call failed after the model's whole message had come: asking again would choose between two answers.</summary>
-    public bool AnswerCame { get; init; }
 
     /// <summary>The model the runtime says it used, not the alias it was asked for; null when it didn't say.</summary>
     public string? Model { get; init; }

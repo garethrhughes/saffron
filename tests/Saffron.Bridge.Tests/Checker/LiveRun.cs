@@ -23,13 +23,19 @@ internal sealed class LiveRun : IAsyncDisposable
     private const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     private readonly string _root;
+    private readonly TimeProvider _time;
+    private readonly Func<TimeSpan, CancellationToken, Task> _pause;
     private readonly BridgeHub _hub;
     private readonly Saffron.Git.GitTool _git;
 
     /// <param name="root">The run's folder. Short: a socket is made in it.</param>
     /// <param name="find">Where the program is; null for the one on PATH.</param>
-    public LiveRun(string root, IProcessLauncher launcher, Func<string, string?>? find = null)
+    /// <param name="time">What the calls are timed by; null for the system's.</param>
+    /// <param name="pause">Waits before calls that come later; null for a real wait.</param>
+    public LiveRun(string root, IProcessLauncher launcher, Func<string, string?>? find = null, TimeProvider? time = null, Func<TimeSpan, CancellationToken, Task>? pause = null)
     {
+        _time = time ?? TimeProvider.System;
+        _pause = pause ?? Task.Delay;
         _root = root;
         Directory.CreateDirectory(root, Private);
         string data = Directory.CreateDirectory(Path.Combine(root, "data"), Private).FullName;
@@ -90,7 +96,7 @@ internal sealed class LiveRun : IAsyncDisposable
     }
 
     /// <summary>One question, as the engine will ask it. Its folders are gone when it ends.</summary>
-    public async Task<CheckReply?> AskAsync(RuntimePin pin, LiveToken token, string instructions, string question, CancellationToken cancellationToken)
+    public async Task<CheckReply?> AskAsync(RuntimePin pin, LiveToken token, string instructions, string question, Action<string> textCame, CancellationToken cancellationToken)
     {
         string folder = Path.Combine(_root, "calls", Guid.NewGuid().ToString("N"));
         try
@@ -99,6 +105,7 @@ internal sealed class LiveRun : IAsyncDisposable
                 new CheckRequest
                 {
                     Instructions = instructions,
+                    TextCame = text => textCame(token.Clean(text)),
                     Message = question,
                     WorkingDirectory = Path.Combine(folder, "work"),
                     ProviderStateDirectory = Path.Combine(folder, "state"),
@@ -127,8 +134,7 @@ internal sealed class LiveRun : IAsyncDisposable
         Lock counting = new();
         int answered = 0;
         CheckerRunResult run = await CheckerRun.RunAsync(
-            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, stop) => AskAsync(pin, token, instructions, question, stop), TimeProvider.System,
-            static (wait, stop) => Task.Delay(wait, stop),
+            asked.Cases, runs, CheckerRun.AtOnce, (instructions, question, textCame, stop) => AskAsync(pin, token, instructions, question, textCame, stop), _time, _pause,
             result =>
             {
                 answers.Add(result);

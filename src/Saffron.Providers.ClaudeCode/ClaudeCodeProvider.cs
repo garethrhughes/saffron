@@ -252,19 +252,19 @@ public sealed partial class ClaudeCodeProvider : IProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(host);
-        SmallCall call = new(request.Instructions);
+        SmallCall call = new(request.Instructions, request.TextCame);
         try
         {
             return await CheckedAsync(request, call, host, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
         {
-            return new CheckReply(null, CheckIoFailed) { AnswerCame = call.AnswerCame };
+            return new CheckReply(null, CheckIoFailed);
         }
         catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // Only the caller cancels (infosec N-13). The operation's contract: whatever went wrong, the user is asked, and the thread goes on.
-            return new CheckReply(null, CheckFailed) { AnswerCame = call.AnswerCame };
+            return new CheckReply(null, CheckFailed);
         }
     }
 
@@ -285,7 +285,6 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     return Failed(CheckAnswerTooLong);
                 case MessageCompleted completed:
                     answer = completed.Text;
-                    call.AnswerCame = true;
                     break;
                 case ToolCallStarted:
                     return Failed(CheckToolCalled);
@@ -303,17 +302,36 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
         return Failed(CheckNoEnd);
 
-        CheckReply Failed(string code) => new(null, code) { AnswerCame = call.AnswerCame, Model = call.Models, Usage = usage };
+        CheckReply Failed(string code) => new(null, code) { Model = call.Models, Usage = usage };
     }
 
     /// <summary>What a call of the small model asks of <see cref="RunTurnAsync"/> beside a turn: no session on disk, and, for the checker, its own system prompt.</summary>
-    private sealed record SmallCall(string? SystemPrompt)
+    /// <param name="TextCame">As <see cref="CheckRequest.TextCame"/>.</param>
+    private sealed record SmallCall(string? SystemPrompt, Action<string>? TextCame = null)
     {
+        private readonly StringBuilder _text = new();
+
         /// <summary>The models the CLI says it used, once its result line came.</summary>
         public string? Models { get; set; }
 
-        /// <summary>The model's whole message came, whatever happened next.</summary>
-        public bool AnswerCame { get; set; }
+        /// <summary>Notes the model's words where they are read: a line that makes no event by itself, before a stall, must not be lost.</summary>
+        public void Note(StreamLine line)
+        {
+            string? more = line switch
+            {
+                TextDeltaLine { Text.Length: > 0 } delta => delta.Text,
+
+                // The whole message repeats its pieces.
+                AssistantLine { IsFromCli: false, Text.Length: > 0 } whole => _text.ToString().EndsWith(whole.Text, StringComparison.Ordinal) ? null : whole.Text,
+                MessageStopLine => string.Empty,
+                _ => null,
+            };
+            if (TextCame is not null && more is not null)
+            {
+                _text.Append(more.AsSpan(0, Math.Min(more.Length, MostSmallAnswerCharacters - _text.Length)));
+                TextCame(_text.ToString());
+            }
+        }
     }
 
     /// <summary>
@@ -593,7 +611,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                     break;
                 }
 
-                switch (StreamLineParser.Parse(line))
+                StreamLine parsed = StreamLineParser.Parse(line);
+                small?.Note(parsed);
+                switch (parsed)
                 {
                     case InitLine init:
                         string? mismatch = InitVerifier.FirstMismatch(init, request.WorkingDirectory, expectedSession, SpawnContract.CliToolsFor(request.GrantedTools, request.OutputSchema is not null), connections);
@@ -834,7 +854,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
 
             // Section 7.2: what the CLI started is noted before it is reaped, so a re-parented one is found after.
             tree?.Remember();
-            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree).ConfigureAwait(false))
+            if (await StopAsync(process, read, resultSeen, interrupt, killReason, spawnedAt, new OpenCalls(open, FolderPolicy.For(request), tool), tree, small).ConfigureAwait(false))
             {
                 breached = true;
                 stop.Breached = true;
@@ -1195,7 +1215,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Whatever is still alive at the end is killed with its tree.
     /// </summary>
     /// <returns>True when a line read while the CLI answered the interrupt showed a call that ran outside the policy.</returns>
-    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null, ProcessTree? tree = null)
+    private async Task<bool> StopAsync(IChildProcess process, Task<string?>? read, bool resultSeen, bool interrupt, string killReason, long spawnedAt, OpenCalls? calls = null, ProcessTree? tree = null, SmallCall? small = null)
     {
         // Each wait's end is fixed before the act it follows, so the wait is measured from the act.
         bool graceful = resultSeen;
@@ -1206,7 +1226,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
             try
             {
                 await process.WriteLineAsync(SpawnContract.InterruptLine("saffron-stop"), CancellationToken.None).ConfigureAwait(false);
-                (graceful, breach) = await ResultWithinAsync(process, read, interruptEnds, calls).ConfigureAwait(false);
+                (graceful, breach) = await ResultWithinAsync(process, read, interruptEnds, calls, small).ConfigureAwait(false);
                 if (breach)
                 {
                     // A call ran outside the policy: killed at once, not left to exit.
@@ -1248,7 +1268,7 @@ public sealed partial class ClaudeCodeProvider : IProvider
     /// Reads on until the CLI's result for the interrupted turn, the end of its output, or the deadline. A tool
     /// result read on the way goes through the tripwire (the review): a breach ends the wait at once.
     /// </summary>
-    private async Task<(bool Graceful, bool Breach)> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline, OpenCalls? calls)
+    private async Task<(bool Graceful, bool Breach)> ResultWithinAsync(IChildProcess process, Task<string?>? read, long deadline, OpenCalls? calls, SmallCall? small)
     {
         while (true)
         {
@@ -1264,7 +1284,9 @@ public sealed partial class ClaudeCodeProvider : IProvider
                 return (true, false);
             }
 
-            switch (StreamLineParser.Parse(line))
+            StreamLine parsed = StreamLineParser.Parse(line);
+            small?.Note(parsed);
+            switch (parsed)
             {
                 case ResultLine:
                     return (true, false);

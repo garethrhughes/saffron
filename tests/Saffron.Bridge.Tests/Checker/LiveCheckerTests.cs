@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode.Processes;
 using Saffron.Testing;
@@ -60,6 +61,11 @@ public sealed class LiveCheckerTests
         token.ShouldNotBeNull("What was typed can't be a token: no call was made.");
         report.ShouldNotBeEmpty("the report needs a folder");
 
+        // As Ctrl+C, which the test's own token is for: closing the terminal's window, or a plain kill, ends the run with a report of what came.
+        using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        using PosixSignalRegistration closed = PosixSignalRegistration.Create(PosixSignal.SIGHUP, End);
+        using PosixSignalRegistration killed = PosixSignalRegistration.Create(PosixSignal.SIGTERM, End);
+
         IReadOnlyList<string> failures;
         try
         {
@@ -69,7 +75,7 @@ public sealed class LiveCheckerTests
             LiveRuntime.IsSame(pin!, Setting("SAFFRON_LIVE_PIN")).ShouldBeTrue("The program changed since the plan: no call was made.");
             CheckerCaseSet cases = CheckerCaseSet.Read(CheckerCase.CasesFolder);
             CheckerSelection asked = CheckerSelection.Of(cases.Cases, Runs);
-            failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Progress(), Token);
+            failures = await live.ReportAsync(pin!, token, asked, Runs, Source(live, pin!, cases, asked), report, Progress(stop.Cancel), stop.Token);
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
@@ -79,10 +85,17 @@ public sealed class LiveCheckerTests
         }
 
         failures.ShouldBeEmpty();
+
+        void End(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            stop.Cancel();
+        }
     }
 
     /// <summary>One line on the script's terminal, which it names, since what a test writes is in a log. Numbers alone.</summary>
-    private static Action<int, int>? Progress()
+    /// <param name="gone">Called when the terminal is no longer there: its window's closing reaches the script alone, when that is all the window ran.</param>
+    private static Action<int, int>? Progress(Action gone)
     {
         string terminal = Setting("SAFFRON_LIVE_PROGRESS");
         return terminal.Length == 0 ? null : (answered, planned) =>
@@ -92,9 +105,9 @@ public sealed class LiveCheckerTests
                 using FileStream line = new(terminal, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
                 line.Write(System.Text.Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r{answered} of {planned} answered")));
             }
-            catch (IOException)
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
-                // A terminal that is gone needs no news.
+                gone();
             }
         };
     }

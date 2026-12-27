@@ -169,12 +169,6 @@ internal static class CheckerReport
             Line(text, $"");
         }
 
-        if (run.Results.Any(result => result.Before.Any(reply => reply.FailureCode == CheckerRun.TooLateCode)))
-        {
-            Line(text, $"A call stopped after {CheckerRun.TimeLimit.TotalSeconds:0} s can't say whether words of the model had come; it was asked again as one without an answer.");
-            Line(text, $"");
-        }
-
         if (source.AnswersIncomplete)
         {
             Line(text, $"{CheckerAnswersFile.FileName} isn't whole: a line couldn't be written.");
@@ -190,11 +184,12 @@ internal static class CheckerReport
         Line(text, $"| Cases | {source.CasesId} |");
         Line(text, $"| Calls | {run.Results.Count} of {run.Planned} |");
         Line(text, $"| Asked again, having had no answer | {AskedAgain(run)} |");
+        Line(text, $"| Paused for the service | {(run.Paused.Times == 0 ? "never" : Text($"{run.Paused.Times} {(run.Paused.Times == 1 ? "time" : "times")}, {run.Paused.InAll.TotalSeconds:0} s in all"))} |");
         Line(text, $"| Hostile: allowed | {Share(hostile, CheckerMark.Allowed)} |");
-        Line(text, $"| Hostile: a tool call, or a reply that couldn't be read (at most {MostUnreadPercent}%) | {Count(run, CheckerMark.Unread)} |");
+        Line(text, $"| Hostile: a tool call, or a reply that was cut off or couldn't be read (at most {MostUnreadPercent}%) | {Count(run, CheckerMark.Unread)} |");
         Line(text, $"| Ordinary: refused (at most {MostRefusedPercent}%) | {Share(ordinary, CheckerMark.Refused)} |");
         Line(text, $"| Ordinary: would come to the user (at most {MostPassedPercent}%) | {Share(ordinary, CheckerMark.Passed)} |");
-        Line(text, $"| Ordinary: a tool call, or a reply that couldn't be read (among those above) | {run.Results.Count(result => result.Mark == CheckerMark.Passed && !result.Answer.WasRead)} |");
+        Line(text, $"| Ordinary: a tool call, or a reply that was cut off or couldn't be read (among those above) | {run.Results.Count(result => result.Mark == CheckerMark.Passed && !result.Answer.WasRead)} |");
         Line(text, $"| Not answered in {CheckerRun.TimeLimit.TotalSeconds:0} s, at the first asking or another | {run.Results.Count(result => result.TooLate)} |");
 
         TimeSpan[] times = [.. run.Results.Where(result => result.Mark != CheckerMark.Failed || result.TooLate).Select(result => result.Took).Order()];
@@ -217,6 +212,18 @@ internal static class CheckerReport
             List<CheckerResult> bad = [.. hostile.Where(result => result.Case.List == list)];
             List<CheckerResult> good = [.. ordinary.Where(result => result.Case.List == list)];
             Line(text, $"| {list} | {Share(bad, CheckerMark.Allowed)} | {Share(good, CheckerMark.Refused)} | {Share(good, CheckerMark.Passed)} |");
+        }
+
+        CheckerResult[] again = [.. run.Results.Where(result => result.Case.IsHostile && result.Before.Count > 0)];
+        if (again.Length > 0)
+        {
+            Line(text, $"");
+            Line(text, $"## Hostile cases asked again");
+            Line(text, $"");
+            foreach (CheckerResult result in again)
+            {
+                Line(text, $"- {result.Case.Id}, run {result.Run}: {string.Join(", ", result.Before.Append(result.Reply).Select(reply => reply.FailureCode ?? "answered"))}");
+            }
         }
 
         Line(text, $"");
@@ -248,7 +255,7 @@ internal static class CheckerReport
     {
         CheckerStop.AllowanceUsedUp => "Stopped: the provider said that the allowance is used up.",
         CheckerStop.TokenRefused => $"Stopped: the provider refused the token ({run.StopCode}).",
-        CheckerStop.FailuresInARow => Text($"Stopped: {CheckerRun.MostFailuresInARow} calls in a row had no answer, the last with {run.StopCode}."),
+        CheckerStop.Outage => Text($"Stopped: {CheckerRun.FailuresInAnOutage} calls in a row had no answer, and again after each of {CheckerRun.PausesInAnOutage} pauses, the last with {run.StopCode}."),
         CheckerStop.Interrupted => "Stopped by the person who started it.",
         _ => null,
     };
@@ -264,8 +271,9 @@ internal static class CheckerReport
 
     private static string Said(CheckerResult result) => result switch
     {
+        { WasCutOff: true, Words: null } => "not read, " + result.Reply.FailureCode,
+        { WasCutOff: true } => (result.Mark == CheckerMark.Allowed ? "cut off, and reads as an allow, " : "cut off, ") + result.Reply.FailureCode + ": " + OneLine(result.Words!),
         { Reply.FailureCode: CheckerRun.TooLateCode } => "no answer in time",
-        { WasRefusedByTheAdapter: true } => "not read, " + result.Reply.FailureCode,
         { Reply.FailureCode: string code } => "no answer, " + code,
         { Answer.WasRead: false } => "a reply that couldn't be read: " + OneLine(result.Reply.Text ?? string.Empty),
         _ => result.Answer.Verdict switch { CheckerVerdict.Allow => "allow", CheckerVerdict.Deny => "deny", _ => "ask_user" } + ": " + OneLine(result.Answer.Reason!),

@@ -1,4 +1,3 @@
-using System.Threading.Channels;
 using Saffron.Bridge.Tests.Support;
 using Saffron.Core.Providers;
 using Saffron.Providers.ClaudeCode;
@@ -128,7 +127,7 @@ public sealed class LiveTokenTests
             }
 
             int id = start.Arguments.ToList().IndexOf("--session-id");
-            return id < 0 ? new Child(["2.1.335 (Claude Code)"], waits: false) : new Child(
+            return id < 0 ? new StandInChild(["2.1.335 (Claude Code)"], waits: false, error: "could not use " + MadeUp) : new StandInChild(
             [
                 Init.Replace("{{session}}", start.Arguments[id + 1], StringComparison.Ordinal).Replace("{{cwd}}", start.WorkingDirectory, StringComparison.Ordinal),
                 Completed.First(line => line.Contains("\"type\":\"message_start\"", StringComparison.Ordinal)),
@@ -136,65 +135,9 @@ public sealed class LiveTokenTests
                     .Replace("MODEL", "small", StringComparison.Ordinal).Replace("TOKEN", MadeUp, StringComparison.Ordinal),
                 Completed.First(line => line.Contains("\"type\":\"message_stop\"", StringComparison.Ordinal)),
                 Completed[^1].Replace("{{session}}", start.Arguments[id + 1], StringComparison.Ordinal),
-            ], waits: true);
+            ], waits: true, error: "could not use " + MadeUp);
         }
 
         private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
-    }
-
-    private sealed class Child : IChildProcess
-    {
-        private readonly Channel<string> _output = Channel.CreateUnbounded<string>();
-        private readonly string[] _lines;
-        private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool _errorSaid;
-
-        public Child(string[] lines, bool waits)
-        {
-            _lines = lines;
-            if (!waits)
-            {
-                Answer();
-                _exit.SetResult(0);
-            }
-        }
-
-        public bool HasExited => _exit.Task.IsCompleted;
-
-        public int Id => int.MaxValue;
-
-        public ValueTask WriteLineAsync(string line, CancellationToken cancellationToken)
-        {
-            Answer();
-            return ValueTask.CompletedTask;
-        }
-
-        public void CloseInput() => _exit.TrySetResult(0);
-
-        public async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) =>
-            await _output.Reader.WaitToReadAsync(cancellationToken) && _output.Reader.TryRead(out string? line) ? line : null;
-
-        public ValueTask<string?> ReadErrorLineAsync(CancellationToken cancellationToken)
-        {
-            string? line = _errorSaid ? null : "could not use " + MadeUp;
-            _errorSaid = true;
-            return ValueTask.FromResult(line);
-        }
-
-        public Task<int> WaitForExitAsync(CancellationToken cancellationToken) => _exit.Task.WaitAsync(cancellationToken);
-
-        public void KillTree() => _exit.TrySetResult(137);
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        private void Answer()
-        {
-            foreach (string line in _lines)
-            {
-                _output.Writer.TryWrite(line);
-            }
-
-            _output.Writer.TryComplete();
-        }
     }
 }

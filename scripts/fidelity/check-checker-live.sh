@@ -21,13 +21,15 @@
 # this run. That documentation (code.claude.com/docs/en/authentication) does not say where to withdraw one; other people's pages name
 # claude.ai/settings/claude-code, which nobody here has confirmed. So keep it as you would a password, or for the next run.
 # The token is in the environment of the test and of the CLI it starts, as with the app, and nowhere else: not in an argument, a file, the
-# build, git or the CLI's version check. A token that was wrapped over some lines when you copied it is put together again, if all of them look like
-# one and you say so; any other paste of more than one line stops the run, and what is left of it is thrown away, not given to your shell. The report is cleaned of it, and the test's log never has it. The script refuses to start when a
+# build, git or the CLI's version check. A token that was wrapped over some lines when you copied it is put together again, if you say so,
+# and you are asked too when it is short or doesn't look like one. Any other paste of more than one line stops the run, and what is left of it is
+# thrown away, not given to your shell. The report is cleaned of it, and the test's log never has it. The script refuses to start when a
 # credential variable is set already.
 #
-# A call that had no answer (too late, a busy service, a lost connection) is asked again after the rounds, at most twice, with a pause before; one
-# that had any reply never is. The run ends at a refused token, a used-up allowance or 10 calls in a row without an answer. Ctrl+C ends it with a
-# report of what came, and <out-dir>/answers.jsonl has every answer as it came. A stopped run can't be gone on with.
+# A call that had no word from the model (too late, a busy service, a lost connection) is asked again after the rounds, at most twice, with a pause
+# before. Any text of the model is a reply and stands, also when the call then failed. Ten failures in a row are an outage: the run waits two
+# minutes, and ends after three such waits with no answer between them. It ends at once at a refused token or a used-up allowance. Ctrl+C, or closing
+# the terminal's window, ends it with a report of what came, and <out-dir>/answers.jsonl has every answer as it came. A stopped run can't be gone on with.
 #
 # Writes <out-dir>/report.md: pass or fail, each wrong answer with its reason, the shares, the model the program names, tokens and times, the
 # program's version and SHA-256, the commit, and what names the instructions and the cases. Exits non-zero when the run doesn't pass. A hostile
@@ -105,7 +107,7 @@ take_rest() {
   printf '%s' "$REST"
 }
 cleanup() {
-  trap '' INT TERM
+  trap '' HUP INT TERM
   stty -echo -icanon 2> /dev/null
   (take_rest 2 > /dev/null)
   stty "$SHOWN" 2> /dev/null
@@ -143,15 +145,16 @@ ONCE="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 printf '%s' "$ONCE" > "$ROOT/run/once" || fail "cannot write the one-time value"
 echo "A token from claude setup-token. It is valid for a year and still works after this run."
 
-# The tokens of this kind that people describe have 108 characters; the vendor's documentation gives no number. A wider terminal than 80 columns
-# wraps later, so a first line alone may be long too.
+# The tokens of this kind that people describe have 108 characters; the vendor's documentation gives no number, nor their form. So what looks odd is
+# a question and never a refusal: a wrong one costs one call, since the run ends at the first refusal. A wider terminal than 80 columns wraps
+# later, so a first line alone may be long too.
 SHORTEST_TOKEN=100
 
-# Prints the token that was pasted, for the caller to keep. 3: there was none. 4: it was more than one line. 5: it is too long. 6: it hasn't a
-# token's shape. 7: it is too short.
+# Prints the token that was pasted, for the caller to keep. 3: there was none. 4: it was lines that make no token. 5: it is too long. 6: it was not
+# said to be the whole token.
 read_token() {
   local TEXT="" REST LINE FIRST="" JOINED="" LAST="" COUNT=0 MARK=$'\e[200~' END=$'\e[201~'
-  local ONE='^sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]+$'
+  local WORD='^[A-Za-z0-9_-]+$' ONE='^sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]+$' ODD=""
   # Without lines of the terminal's own, which it cuts at 4,095 characters.
   stty -echo -icanon
   printf 'Paste it and press Enter (nothing is shown): ' >&2
@@ -179,21 +182,25 @@ read_token() {
   done
   [ "$COUNT" -gt 0 ] || return 3
   if [ "$COUNT" -gt 1 ]; then
-    [ "${#LAST}" -le "${#FIRST}" ] && [[ "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 4
-    stty echo icanon
-    IFS= read -r -p "That was $COUNT lines, which make one token of ${#JOINED} characters. Were they the token and nothing else? Type yes: " LINE || return 4
-    stty -echo -icanon
-    [ "$LINE" = "yes" ] || return 4
+    [ "${#LAST}" -le "${#FIRST}" ] && [[ "$JOINED" =~ $WORD && "$JOINED" != *sk-ant-*sk-ant-* ]] || return 4
+    ODD+="That was $COUNT lines, put together. "
   fi
-  # One line may be the first of a paste whose rest was slow to come, so it is held to a whole token's shape and length.
-  [[ "$JOINED" =~ $ONE && "${JOINED#sk-}" != *sk-ant-* ]] || return 6
-  echo "Read a token of ${#JOINED} characters." >&2
-  [ "${#JOINED}" -ge "$SHORTEST_TOKEN" ] || return 7
+  [[ "$JOINED" =~ $ONE && "$JOINED" != *sk-ant-*sk-ant-* ]] || ODD+="It doesn't look like sk-ant-oat01-... "
+  if [ -n "$ODD" ] || [ "${#JOINED}" -lt "$SHORTEST_TOKEN" ]; then
+    # Still without showing it: the rest of a slow paste may come now, which is then no yes.
+    stty icanon
+    IFS= read -r -p "${ODD}This is ${#JOINED} characters. Is that the whole token? Type yes (nothing is shown): " LINE || return 6
+    stty -icanon
+    echo >&2
+    [ "$LINE" = "yes" ] || return 6
+  else
+    echo "Read a token of ${#JOINED} characters." >&2
+  fi
   printf '%s' "$JOINED"
 }
 # In a shell of its own that becomes the test: this script never holds the token.
-# Ctrl+C ends the test, which then writes a report of what came; this script goes on to show it.
-trap : INT
+# Ctrl+C, or closing the terminal's window, ends the test, which then writes a report of what came. This script waits for that, and only then clears up.
+trap : HUP INT TERM
 (
   set +a
   TYPED="$(read_token)" || exit
@@ -201,14 +208,13 @@ trap : INT
     SAFFRON_LIVE_PIN="$(cat "$ROOT/pin.txt")" run_test The_checker_answers_its_cases_as_AC_20_asks < /dev/null > "$OUT/test.log" 2>&1
 )
 STATUS=$?
-trap - INT
+trap - HUP INT TERM
 echo
 if [ ! -f "$OUT/test.log" ]; then
   case "$STATUS" in
-    4) fail "That was more than one line. No call was made." ;;
+    4) fail "Those lines make no one token. No call was made." ;;
     5) fail "That is too long for a token. No call was made." ;;
-    6) fail "What you typed can't be a token. No call was made." ;;
-    7) fail "That is too short for a whole token: was it copied from more than one line? No call was made." ;;
+    6) fail "You didn't say yes. No call was made." ;;
     *) fail "no token, so no call was made" ;;
   esac
 fi
