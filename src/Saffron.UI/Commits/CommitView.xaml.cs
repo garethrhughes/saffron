@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
 using Saffron.UI.Design;
@@ -20,13 +21,24 @@ public sealed partial class CommitView : ContentView, IRuleMenuHost
         if (_panel is not null)
         {
             _panel.CancelPushFocusRequested -= FocusCancelPush;
+            _panel.PropertyChanged -= OnPanelChanged;
         }
 
         _panel = BindingContext as CommitViewModel;
         if (_panel is not null)
         {
             _panel.CancelPushFocusRequested += FocusCancelPush;
+            _panel.PropertyChanged += OnPanelChanged;
             CommitButton.AcceptsPointerPress = PushButton.AcceptsPointerPress = OpenPullRequestButton.AcceptsPointerPress = _panel.AcceptsPrimaryPress;
+        }
+    }
+
+    /// <summary>Change opened the rule's rows: they come into view whole, as at the smallest window they would open under the fold.</summary>
+    private void OnPanelChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName == nameof(CommitViewModel.RuleEditor) && _panel is { IsEditingRule: true } panel)
+        {
+            Body.Bring((panel.ShowsRuleOverSwitches ? RuleOverSwitches : RuleUnderSwitches).Editor, Metrics.RuleEditor.Gap);
         }
     }
 

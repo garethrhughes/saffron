@@ -9,4 +9,7 @@ public sealed partial class ReviewRuleSection : ContentView
     {
         InitializeComponent();
     }
+
+    /// <summary>The rule's rows, once Change is pressed.</summary>
+    internal ReviewRuleEditorView Editor => EditorView;
 }

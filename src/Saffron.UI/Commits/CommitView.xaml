@@ -39,7 +39,7 @@
 
             <!-- Lines 117 to 125: the files, the rule and the body in one scroll view, the only part of the panel that gives way on a short
                  window, so the warnings, the footer and the publish stop's answers stay whole (final review of stream C). -->
-            <ScrollView Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:commit body">
+            <c:FormScroll x:Name="Body" Grid.Row="1" Orientation="Vertical" d:DesignId.Id="div:commit body">
                 <VerticalStackLayout Spacing="0">
                     <!-- Lines 117 to 123: the files, mono 12; A in ok. -->
                     <VerticalStackLayout Padding="{x:Static d:Metrics+CommitPanel.FileListPadding}" IsVisible="{Binding HasChanges}">
@@ -96,7 +96,7 @@
                         </VerticalStackLayout>
 
                         <!-- DQ-211: who the commit waits for, over the switches while it does. -->
-                        <m:ReviewRuleSection IsVisible="{Binding ShowsRuleOverSwitches}" />
+                        <m:ReviewRuleSection x:Name="RuleOverSwitches" IsVisible="{Binding ShowsRuleOverSwitches}" />
 
                         <!-- Lines 132 to 134: the switches. Push the branch works when the branch has somewhere to push (feature 0035, AC-5
                              and AC-9), its caption naming it or saying why not (DQ-244). A switch that can't be used isn't drawn; its name and the
@@ -241,7 +241,7 @@
                         </Grid>
 
                         <!-- The rule once it is met: it holds nothing up, so it stands under what a commit does. -->
-                        <m:ReviewRuleSection IsVisible="{Binding ShowsRuleUnderSwitches}" />
+                        <m:ReviewRuleSection x:Name="RuleUnderSwitches" IsVisible="{Binding ShowsRuleUnderSwitches}" />
 
                         <!-- DQ-219: saving the workflow's report into the project. -->
                         <VerticalStackLayout Spacing="{x:Static d:Metrics+CommitPanel.MessageGap}" IsVisible="{Binding HasReport}">
@@ -259,7 +259,7 @@
                         </VerticalStackLayout>
                     </VerticalStackLayout>
                 </VerticalStackLayout>
-            </ScrollView>
+            </c:FormScroll>
 
             <!-- The strips, over the footer and never scrolled away (reviewer, Major 4). Every line keeps its full height: on a short panel the body over them
                  shrinks and scrolls (decided on record, re-review of stream C; DQ-225). First what a press would do outside the sandbox (DQ-214, DQ-215, DQ-240,

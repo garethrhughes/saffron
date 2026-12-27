@@ -25,7 +25,7 @@
             </BindableLayout.ItemTemplate>
         </VerticalStackLayout>
         <Label Text="{Binding StepsLine}" IsVisible="{Binding ShowsStepsLine}" Style="{StaticResource Text.CaptionLoose}" TextColor="{DynamicResource Color.TextSecondary}" />
-        <m:ReviewRuleEditorView BindingContext="{Binding RuleEditor}" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type m:CommitViewModel}}, Path=IsEditingRule, x:DataType=m:CommitViewModel}" />
+        <m:ReviewRuleEditorView x:Name="EditorView" BindingContext="{Binding RuleEditor}" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type m:CommitViewModel}}, Path=IsEditingRule, x:DataType=m:CommitViewModel}" />
         <Label Text="{Binding RuleProblem}" IsVisible="{Binding ShowsRuleProblem}" Style="{StaticResource Text.CaptionWrap}" TextColor="{DynamicResource Color.Danger}" />
         <Grid IsVisible="{Binding ShowsSuggestion}" ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static d:Metrics+RuleEditor.InfoGap}" RowSpacing="{x:Static d:Metrics+RuleEditor.Gap}"
               RowDefinitions="Auto,Auto,Auto" d:DesignId.Id="div:rule suggestion">
