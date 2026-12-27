@@ -112,6 +112,10 @@ public sealed class ThreadTextMenuTests : IDisposable
 
         thread.PressSecond(new Point(100, High - 1)).ShouldBeFalse();
         thread.Menu.IsOpen.ShouldBeFalse();
+
+        using ShownThread alone = new(High, Message(1, "before"));
+        alone.PressSecond(new Point(100, High - 1)).ShouldBeFalse("the room below the last text");
+        alone.Menu.IsOpen.ShouldBeFalse();
     }
 
     /// <summary>AC-6c: the main button is down; the drag goes on.</summary>
@@ -260,6 +264,20 @@ public sealed class ThreadTextMenuTests : IDisposable
         thread.Harness.Copied.Count.ShouldBe(copied);
     }
 
+    /// <summary>AC-8c: with nothing to copy the reason is one of Saffron's own sentences.</summary>
+    [Fact]
+    public async Task Copy_output_says_why_there_is_none()
+    {
+        using ShownThread thread = new(High, Ran(1, "gone"), Ran(2, "build", CommandState.Running));
+
+        thread.PressSecond(OnRow(thread, 0));
+        (await NoticeAsync(thread, "Copy output")).ShouldBe("Not copied. No output kept.");
+        thread.PressSecond(OnRow(thread, 1));
+        (await NoticeAsync(thread, "Copy output")).ShouldBe("Not copied. No output yet.");
+
+        thread.Harness.Copied.ShouldBeEmpty();
+    }
+
     /// <summary>AC-4f: what is held at the press, for a command that goes on writing.</summary>
     [Fact]
     public async Task Copy_output_of_a_running_command_is_what_is_held_at_the_press()
@@ -348,6 +366,10 @@ public sealed class ThreadTextMenuTests : IDisposable
 
         (await NoticeAsync(thread, "Copy command")).ShouldBe("Not copied: the text has changed.");
 
+        thread.PressSecond(OnRow(thread, 0));
+        thread.Apply(new ItemReplaced(Ran(1, "rm", isWhole: false)));
+        (await NoticeAsync(thread, "Copy command")).ShouldBe("Not copied: the text has changed.");
+
         await thread.DragAsync(thread.PointOf(1, 0), thread.PointOf(1, 4));
         thread.PressSecond(thread.PointOf(1, 2));
         thread.Do(thread.Selection.LetGo);
@@ -370,15 +392,16 @@ public sealed class ThreadTextMenuTests : IDisposable
         ApprovalCardRow card = (ApprovalCardRow)thread.Row(1);
         thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
 
+        // Nothing is laid out from here on: opening and closing are enough.
         thread.PressSecond(thread.PointOf(0, 2)).ShouldBeTrue();
-        thread.Settle();
+        thread.Paint();
         thread.Harness.Time.Advance(TimeSpan.FromSeconds(2));
 
         thread.Harness.TakesPress(() => card.AcceptsPointerPress()).ShouldBe((false, false));
         thread.Harness.TakesPress(() => card.AcceptsKeyPress()).ShouldBe((false, false));
 
         thread.Do(thread.Menu.Close);
-        thread.Settle();
+        thread.Paint();
         thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeFalse("its 400 ms begin now");
         thread.Harness.Time.Advance(CardPointerGuard.Length);
         thread.Harness.Ui.Run(card.AcceptsPointerPress).ShouldBeTrue();
@@ -403,6 +426,18 @@ public sealed class ThreadTextMenuTests : IDisposable
         card.Sight.IsWhole.ShouldBeFalse("its 250 ms begin now");
         thread.Settle();
         card.Sight.IsWhole.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_right_press_beside_the_menu_only_closes_it()
+    {
+        using ShownThread thread = new(High, Message(1, "some text"));
+        await thread.DragAsync(thread.PointOf(0, 0), thread.PointOf(0, 4));
+        thread.PressSecond(thread.PointOf(0, 2));
+
+        thread.PressSecond(thread.PointOf(0, 7)).ShouldBeTrue();
+
+        (thread.Menu.IsOpen, thread.Selection.Exists).ShouldBe((false, true));
     }
 
     /// <summary>AC-6d.</summary>
@@ -444,7 +479,7 @@ public sealed class ThreadTextMenuTests : IDisposable
                 thread.Do(() => thread.List.IsVisible = false);
                 break;
             default:
-                thread.Do(() => _ = thread.Harness.Dialogs.AskAsync(new DialogRequest("Delete it?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0)));
+                thread.Do(() => AskSomething(thread));
                 break;
         }
 
@@ -454,10 +489,11 @@ public sealed class ThreadTextMenuTests : IDisposable
 
     /// <summary>AC-6c: back to where it was, before the menu goes; to nothing where that has gone or a dialog takes it.</summary>
     [Theory]
-    [InlineData(true, false, "back")]
-    [InlineData(false, false, "back left")]
-    [InlineData(true, true, "left")]
-    public void The_keyboard_goes_back_where_it_was(bool isStillThere, bool dialog, string expected)
+    [InlineData("still there", "back")]
+    [InlineData("gone", "back left")]
+    [InlineData("a dialog comes", "left")]
+    [InlineData("the user took it elsewhere", "")]
+    public void The_keyboard_goes_back_where_it_was(string what, string expected)
     {
         List<string> did = [];
         using ShownThread thread = new(High, Message(1, "some text"));
@@ -465,15 +501,45 @@ public sealed class ThreadTextMenuTests : IDisposable
         {
             thread.Menu.IsOpen.ShouldBeTrue("what is hidden gives its keyboard to the next that takes it");
             did.Add("back");
-            return isStillThere;
+            return what != "gone";
         };
         KeyboardFocus.LeaveInPlatform = () => did.Add("left");
         thread.PressSecond(thread.PointOf(0, 2));
         did.Clear();
 
-        thread.Do(() => thread.Menu.Close(givesKeysBack: !dialog));
+        if (what == "a dialog comes")
+        {
+            thread.Do(() => AskSomething(thread));
+        }
+        else
+        {
+            thread.Menu.HasKeys = () => what != "the user took it elsewhere";
+            thread.Do(thread.Menu.Close);
+        }
 
         string.Join(' ', did).ShouldBe(expected);
+    }
+
+    /// <summary>AC-6c: a list uses its views again, and the one that had the keyboard may be another row's by now.</summary>
+    [Fact]
+    public void The_keyboard_isnt_given_to_a_view_that_shows_another_row()
+    {
+        List<string> did = [];
+        using ShownThread thread = new(High, Ran(1, "ls"), Ran(2, "rm"));
+        View focused = thread.ViewOf(0);
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, focused) || ReferenceEquals(view, thread.List) || ReferenceEquals(view, thread.List.Content);
+        DialogHost.CaptureFocus = () => () =>
+        {
+            did.Add("back");
+            return true;
+        };
+        KeyboardFocus.LeaveInPlatform = () => did.Add("left");
+        thread.Key(KeyModifiers.None, KeyNames.Menu).ShouldBeTrue();
+
+        thread.Do(() => focused.BindingContext = thread.Row(1));
+        thread.Do(thread.Menu.Close);
+
+        did.ShouldBe(["left"]);
     }
 
     [Fact]
@@ -506,7 +572,6 @@ public sealed class ThreadTextMenuTests : IDisposable
             thread.PressSecond(OnRow(thread, row));
             foreach (string entry in thread.Entries.Where(entry => entry != "Select all"))
             {
-                thread.PressSecond(OnRow(thread, row));
                 if (!thread.Menu.IsOpen)
                 {
                     thread.PressSecond(OnRow(thread, row));
@@ -527,6 +592,9 @@ public sealed class ThreadTextMenuTests : IDisposable
         thread.Harness.Failures.ShouldBeEmpty();
         new ThreadCopy(Canary).ToString().ShouldNotContain(Canary);
     }
+
+    private static void AskSomething(ShownThread thread) =>
+        _ = thread.Harness.Dialogs.AskAsync(new DialogRequest("Delete it?", [], [], [new DialogButton("Cancel", DialogButtonKind.Ghost)], FocusedButton: 0, CancelButton: 0));
 
     private static Dictionary<long, ToolOutput> FakeOutputs(ShownThread thread) => thread.Harness.World.Threads.ToolOutputs;
 }

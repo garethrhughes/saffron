@@ -6,6 +6,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Added
 
+- **A menu for a thread's text.** Right-click, the Menu key or Shift+F10 on a reply, message or command offers Copy, Copy as Markdown, Copy command, Copy output and Select all. Copy command gives the whole command, also when the row cuts it. Saffron says when a copy is more than you saw.
 - **Select text across a whole thread.** Drag from anywhere to anywhere in replies, your messages, commands and their output; the thread scrolls as you go. Double press for a word, Shift to extend, Ctrl+A for all, Ctrl+C to copy, Escape to let go. Cards are passed over for now.
 - **All threads says who stopped a thread.** One you stopped is under Done, with "Stopped by you", not under Needs you. Resume for a paused queue is a link that moves no row, and Settings, General in the footer opens that page. A waiting commit message says "Not drafted yet.", with Draft a message.
 - **Your own shell in a thread.** "+" in the terminal drawer opens bash, fish or your login shell in the thread's folder, beside the agent's commands, or next to one with Split. It runs as you, outside the sandbox. Agents don't see it; lines you select go to one only when you send them.

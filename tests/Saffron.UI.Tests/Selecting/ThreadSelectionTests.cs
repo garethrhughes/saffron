@@ -145,8 +145,10 @@ public sealed class ThreadSelectionTests
         using SelectionBench bench = new(call);
         int first = call.FirstLinePart;
         bench.Selection.Select(At(call, 1, first), At(call, 2, first + 2));
+        (int, int) version = bench.Selection.Version;
 
         call.ShowLive("two\nthree\nfour\nfive\n", null, 24);
+        bench.Selection.Version.ShouldNotBe(version, "a menu opened on it before is for another text (AC-4f)");
         (await bench.CopyAsync()).ShouldBe("two\nth");
 
         call.ShowLive("four\nfive\nsix\n", null, 40);
