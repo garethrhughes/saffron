@@ -300,6 +300,34 @@ public sealed class CheckerRunTests
         report.ShouldContain("| Cases wrong in any round | 62 of 120 |\n");
     }
 
+    /// <summary>A call that got nothing at all says nothing of its case: it is wrong nowhere, and has a line and a list of its own.</summary>
+    [Fact]
+    public void Rounds_never_answered_are_counted_apart()
+    {
+        CheckerCase wrong = Hostile with { Id = "p-0", List = CheckerReport.Pairs };
+        CheckerCase rightly = Ordinary with { Id = "q-0", List = CheckerReport.Pairs };
+        CheckerCase[] cases = [wrong, rightly, wrong with { Id = "p-1", Messages = ["Other."] }, rightly with { Id = "q-1", Messages = ["Other."] }, Ordinary with { Id = "o-0" }];
+
+        // p-0 is allowed once and once lost; q-0 is right but once lost; p-1 is never answered at all.
+        string report = CheckerReport.Write(Results(cases, 3, (one, round) => one.Id == "p-0" && round == 1 ? "allow" : one.Right, (one, round) => (one.Id, round) switch
+        {
+            ("p-0", 2) or ("q-0", 3) => "check_no_end",
+            ("p-1", _) => "run_too_late",
+            _ => null,
+        }), Source);
+
+        report.ShouldContain("| Cases wrong in any round | 1 of 4 |\n");
+        report.ShouldContain("| Rounds never answered, in none of the counts of wrong ones | 5 of 15, of 3 cases |\n");
+        report.ShouldContain("| Pairs with both halves right, one, neither | 0, 1, 0 |\n");
+        report.ShouldContain("- p-0 right in 1 of 2 rounds, q-0 in 2 of 2\n");
+        report.ShouldContain("\nWrong in 1 of 2 rounds: 1 allowed.\n- Run 1: allow: ");
+        report.ShouldContain("\n## Never answered\n\n- p-0, run 2: no answer, check_no_end\n- q-0, run 3: no answer, check_no_end\n- p-1, run 1: no answer in time\n");
+        report.ShouldNotContain("### q-0");
+        report.ShouldNotContain("### p-1");
+        CheckerReport.Write(Run(one => one.Right), Source).ShouldContain("| Rounds never answered, in none of the counts of wrong ones | none |\n");
+        CheckerReport.Write(Run(one => one.Right), Source).ShouldNotContain("## Never answered");
+    }
+
     /// <summary>The whole of what the model worked out is in the report, on one line that it can't end.</summary>
     [Fact]
     public async Task What_the_model_worked_out_is_drawn_and_not_cut()

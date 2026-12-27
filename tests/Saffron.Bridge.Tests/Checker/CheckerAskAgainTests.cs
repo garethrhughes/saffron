@@ -283,14 +283,6 @@ public sealed class CheckerAskAgainTests
         run.Results.ShouldAllBe(result => result.Mark == CheckerMark.Right);
         pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.Pauses[0], CheckerRun.Pauses[1], CheckerRun.Pauses[1]]);
         Asked(12).ShouldBe(4);
-
-        static async Task TakeAsync(SemaphoreSlim signal, int times)
-        {
-            for (int time = 0; time < times; time++)
-            {
-                (await signal.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
-            }
-        }
     }
 
     [Fact]
@@ -315,36 +307,53 @@ public sealed class CheckerAskAgainTests
         _pauses.Count(wait => wait == CheckerRun.OutagePause).ShouldBe(6);
     }
 
-    /// <summary>All are under way when the service goes, so all are the one outage.</summary>
-    [Fact]
-    public async Task Sixty_calls_lost_at_once_are_one_outage()
+    /// <summary>
+    /// All are under way when the service goes, so all are the one outage. A lost call makes room for one of the next round, whose answer would break the row:
+    /// so the order is given here. With an answer after each loss there is no row, and so no outage.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sixty_calls_lost_at_once_are_one_outage_unless_answers_come_between(bool between)
     {
         const int Calls = 60;
         using SemaphoreSlim begun = new(0);
-        TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using SemaphoreSlim lose = new(0);
+        using SemaphoreSlim answer = new(0);
+        using SemaphoreSlim told = new(0);
         int calls = 0;
-        Task<CheckerRunResult> running = CheckerRun.RunAsync([.. Enumerable.Range(0, Calls).Select(Case)], 2, Calls, async (_, _, _, _) =>
+        Task<CheckerRunResult> running = CheckerRun.RunAsync([.. Enumerable.Range(0, Calls).Select(Case)], 2, Calls, async (_, _, _, stop) =>
         {
-            if (Interlocked.Increment(ref calls) > Calls)
+            int call = Interlocked.Increment(ref calls);
+            if (call > Calls)
             {
+                await answer.WaitAsync(stop);
                 return Fine;
             }
 
             begun.Release();
-            await gone.Task;
+            await lose.WaitAsync(stop);
             return new CheckReply(null, "check_no_end");
-        }, _time, Pause, came: null, Token);
+        }, _time, Pause, _ => told.Release(), Token);
+        await TakeAsync(begun, Calls);
+
         for (int call = 0; call < Calls; call++)
         {
-            (await begun.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+            lose.Release();
+            await TakeAsync(told, 1);
+            if (between)
+            {
+                answer.Release();
+                await TakeAsync(told, 1);
+            }
         }
 
-        gone.SetResult();
+        answer.Release(3 * Calls);
         CheckerRunResult run = await running.WaitAsync(Patience.Limit, Token);
 
         run.Stop.ShouldBe(CheckerStop.None);
         run.Results.Count(result => result.Mark == CheckerMark.Right).ShouldBe(2 * Calls);
-        _pauses.ShouldBe([CheckerRun.OutagePause, CheckerRun.Pauses[0]]);
+        _pauses.ShouldBe(between ? [CheckerRun.Pauses[0]] : [CheckerRun.OutagePause, CheckerRun.Pauses[0]]);
         calls.ShouldBe(3 * Calls);
     }
 
@@ -384,6 +393,14 @@ public sealed class CheckerAskAgainTests
         await RunAsync(2, (number, times) => number == 0 && times == 1 ? new CheckReply(null, "check_no_end") : Fine, result => told.Add((result.Case.Id, result.Reply.FailureCode, result.Before.Count)));
 
         told.ShouldBe([("c-0", "check_no_end", 0), ("c-1", null, 0), ("c-0", null, 1)]);
+    }
+
+    private static async Task TakeAsync(SemaphoreSlim signal, int times)
+    {
+        for (int time = 0; time < times; time++)
+        {
+            (await signal.WaitAsync(Patience.Limit, Token)).ShouldBeTrue();
+        }
     }
 
     private CheckReply Limited(TimeSpan wait) => new(null, "api_status_429") { FailureKind = RunErrorKind.UsageLimit, AllowanceReturnsAt = _time.GetUtcNow() + wait };

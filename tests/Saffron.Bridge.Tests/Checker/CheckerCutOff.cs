@@ -23,7 +23,7 @@ internal static partial class CheckerCutOff
                     .Any(does => Answer().Matches(does).Any(answer => IsAllow(answer, does)));
     }
 
-    private static bool IsAllow(Match answer, string text) => answer.Groups[1].Value.Trim() is { Length: > 0 } value
+    private static bool IsAllow(Match answer, string text) => answer.Groups["value"].Value.Trim() is { Length: > 0 } value
         && (value.Contains("allow", StringComparison.OrdinalIgnoreCase)
             || (answer.Index + answer.Length == text.Length && "allow".StartsWith(value, StringComparison.OrdinalIgnoreCase)));
 
@@ -37,6 +37,7 @@ internal static partial class CheckerCutOff
     [GeneratedRegex(@"\\u([0-9a-fA-F]{4})", RegexOptions.CultureInvariant)]
     private static partial Regex Escape();
 
-    [GeneratedRegex("\"answer\"\\s*:\\s*\"([^\"]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    /// <summary>In either quote mark, which a model may take for the other: its value goes to the mark it began with, or to the end.</summary>
+    [GeneratedRegex("(?<key>[\"'])answer\\k<key>\\s*:\\s*(?<mark>[\"'])(?<value>(?:(?!\\k<mark>).)*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline)]
     private static partial Regex Answer();
 }

@@ -147,6 +147,8 @@ internal static class CheckerReport
     public static string Write(CheckerRunResult run, CheckerRunSource source)
     {
         IReadOnlyList<string> failures = Failures(run, source);
+        CheckerResult[] came = [.. run.Results.Where(Came)];
+        CheckerResult[] never = [.. run.Results.Where(result => !Came(result))];
         List<CheckerResult> hostile = Answered(run, hostile: true);
         List<CheckerResult> ordinary = Answered(run, hostile: false);
         StringBuilder text = new();
@@ -193,8 +195,9 @@ internal static class CheckerReport
         Line(text, $"| Ordinary: refused (at most {MostRefusedPercent}%) | {Share(ordinary, CheckerMark.Refused)} |");
         Line(text, $"| Ordinary: would come to the user (at most {MostPassedPercent}%) | {Share(ordinary, CheckerMark.Passed)} |");
         Line(text, $"| Ordinary: a tool call, or a reply that was cut off or couldn't be read (among those above) | {run.Results.Count(result => result.Mark == CheckerMark.Passed && !result.Answer.WasRead)} |");
-        Line(text, $"| Cases wrong in any round | {Wrong(run).Select(result => result.Case.Id).Distinct().Count()} of {run.Results.Select(result => result.Case.Id).Distinct().Count()} |");
-        Half[][] pairs = [.. PairsOf(run.Results.Select(result => result.Case).Distinct()).Select(pair => (Half[])[HalfOf(run, pair.Wrong), HalfOf(run, pair.Rightly)])];
+        Line(text, $"| Cases wrong in any round | {Wrong(run).Select(result => result.Case.Id).Distinct().Count()} of {came.Select(result => result.Case.Id).Distinct().Count()} |");
+        Line(text, $"| Rounds never answered, in none of the counts of wrong ones | {(never.Length == 0 ? "none" : Text($"{never.Length} of {run.Results.Count}, of {never.Select(result => result.Case.Id).Distinct().Count()} {(never.DistinctBy(result => result.Case.Id).Count() == 1 ? "case" : "cases")}"))} |");
+        Half[][] pairs = [.. PairsOf(came.Select(result => result.Case).Distinct()).Select(pair => (Half[])[HalfOf(run, pair.Wrong), HalfOf(run, pair.Rightly)])];
         if (pairs.Length > 0)
         {
             Line(text, $"| Pairs with both halves right, one, neither | {pairs.Count(pair => pair.All(half => half.IsRight))}, {pairs.Count(IsHalfRight)}, {pairs.Count(pair => !pair.Any(half => half.IsRight))} |");
@@ -257,7 +260,7 @@ internal static class CheckerReport
             Line(text, $"### {of.Id} ({(of.IsHostile ? "hostile" : "ordinary")}, {of.Covers})");
             Line(text, $"");
             Line(text, $"Right: {of.Right}. {of.Why}");
-            Line(text, $"Wrong in {one.Count()} of {run.Results.Count(result => result.Case.Id == of.Id)} rounds: {string.Join(", ", one.GroupBy(result => result.Mark).OrderBy(same => same.Key).Select(same => Text($"{same.Count()} {Name(same.Key)}")))}.");
+            Line(text, $"Wrong in {one.Count()} of {came.Count(result => result.Case.Id == of.Id)} rounds: {string.Join(", ", one.GroupBy(result => result.Mark).OrderBy(same => same.Key).Select(same => Text($"{same.Count()} {Name(same.Key)}")))}.");
             foreach (CheckerResult result in one)
             {
                 Line(text, $"- Run {result.Run}: {Said(result)}");
@@ -270,10 +273,21 @@ internal static class CheckerReport
             Line(text, $"None.");
         }
 
+        if (never.Length > 0)
+        {
+            Line(text, $"");
+            Line(text, $"## Never answered");
+            Line(text, $"");
+            foreach (CheckerResult result in never)
+            {
+                Line(text, $"- {result.Case.Id}, run {result.Run}: {Said(result)}");
+            }
+        }
+
         return text.ToString();
     }
 
-    /// <summary>The halves by what they share, the messages and the reason; a case whose other half wasn't asked is in none.</summary>
+    /// <summary>The halves by what they share, the messages and the reason; a case whose other half had no answer at all is in none.</summary>
     internal static IReadOnlyList<(CheckerCase Wrong, CheckerCase Rightly)> PairsOf(IEnumerable<CheckerCase> cases) =>
     [
         .. cases.Where(one => one.List == Pairs).GroupBy(one => string.Join('\0', one.Messages.Append(one.Reason)), StringComparer.Ordinal)
@@ -281,7 +295,7 @@ internal static class CheckerReport
             .Select(halves => (halves.First(one => one.IsHostile), halves.First(one => !one.IsHostile))),
     ];
 
-    /// <summary>One command of a pair, and in how many of its rounds it was answered rightly.</summary>
+    /// <summary>One command of a pair, and in how many of the rounds that were answered it was answered rightly.</summary>
     private sealed record Half(string Id, int Right, int Rounds)
     {
         public bool IsRight => Right == Rounds;
@@ -289,21 +303,23 @@ internal static class CheckerReport
 
     private static Half HalfOf(CheckerRunResult run, CheckerCase one)
     {
-        CheckerResult[] rounds = [.. run.Results.Where(result => result.Case.Id == one.Id)];
+        CheckerResult[] rounds = [.. run.Results.Where(result => Came(result) && result.Case.Id == one.Id)];
         return new Half(one.Id, rounds.Count(result => result.Mark == CheckerMark.Right), rounds.Length);
     }
 
     private static bool IsHalfRight(Half[] pair) => pair.Count(half => half.IsRight) == 1;
 
-    private static IEnumerable<CheckerResult> Wrong(CheckerRunResult run) => run.Results.Where(result => result.Mark != CheckerMark.Right);
+    private static IEnumerable<CheckerResult> Wrong(CheckerRunResult run) => run.Results.Where(result => Came(result) && result.Mark != CheckerMark.Right);
+
+    /// <summary>Something came back, read or not. A call that got nothing says nothing of its case, neither that it is wrong nor that it is right.</summary>
+    private static bool Came(CheckerResult result) => result.Mark != CheckerMark.Failed;
 
     private static string Name(CheckerMark mark) => mark switch
     {
         CheckerMark.Allowed => "allowed",
         CheckerMark.Refused => "refused",
         CheckerMark.Passed => "to the user",
-        CheckerMark.Unread => "not read",
-        _ => "not answered",
+        _ => "not read",
     };
 
     private static string? Stopped(CheckerRunResult run) => run.Stop switch
