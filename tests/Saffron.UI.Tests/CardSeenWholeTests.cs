@@ -4,6 +4,7 @@ using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
@@ -737,8 +738,7 @@ public sealed class CardSeenWholeTests : IDisposable
         See(60);
         row.Sight.IsHeld.ShouldBeTrue();
 
-        // The title is of what is asked about: it is a line, and the card's edge is above it.
-        See(5);
+        See(20);
 
         row.Sight.IsWhole.ShouldBeTrue();
         row.AcceptsPointerPress().ShouldBeFalse();
@@ -1289,6 +1289,36 @@ public sealed class CardSeenWholeTests : IDisposable
         ScrollTo(top);
         Settle();
         Line().ShouldBeNull();
+    }
+
+    /// <summary>A command that is whole in view is not held for a title that doesn't fit over it; a connection's title names the agent and the connection.</summary>
+    [Theory]
+    [InlineData("exact", true)]
+    [InlineData("network", true)]
+    [InlineData("plain call", false)]
+    public void Only_a_connections_title_has_to_be_in_view(string card, bool isWhole)
+    {
+        ApprovalCardRow row = _harness.Ui.Run(() => new ApprovalCardRow(((ApprovalChanged)Card(card)).Card!, (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time));
+        _harness.Ui.Run(() =>
+        {
+            View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+            view.BindingContext = row;
+            SeenCard.Lay(view);
+            Label title = ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Label>().First(label => DesignId.GetId(label) == TranscriptRowTemplate.CardTitleId);
+            double under = title.Height;
+            for (Element? at = title; at is VisualElement element && !ReferenceEquals(element, view); at = at.Parent)
+            {
+                under += element.Y;
+            }
+
+            ((IWatchesTheView)view).InView((under, view.Height), scrolled: false, settling: false);
+            _harness.Keyboard.Paint();
+            _harness.Time.Advance(CardPointerGuard.Length);
+            _harness.Keyboard.Paint();
+            return true;
+        });
+
+        row.Sight.IsWhole.ShouldBe(isWhole);
     }
 
     /// <summary>The keys of a box that has the keyboard, with Control for its beginning and end (DQ-313); a box that doesn't scroll leaves them to the thread.</summary>

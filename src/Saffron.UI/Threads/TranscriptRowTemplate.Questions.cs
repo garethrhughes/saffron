@@ -89,7 +89,8 @@ public sealed partial class TranscriptRowTemplate
             _filler.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
             _buttons = new WrapRow { Spacing = Metrics.ApprovalCard.ButtonGap };
 
-            _watch = new CardWatch(this, [_body, _fieldsBox, _hint], _buttons);
+            View[] questioned = [_body, _fieldsBox, _hint];
+            _watch = new CardWatch(this, () => questioned, _buttons);
             _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;

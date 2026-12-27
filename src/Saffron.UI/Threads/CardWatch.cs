@@ -11,10 +11,10 @@ namespace Saffron.UI.Threads;
 /// what showed through the box and the thread's view together (review 0003, answer 3). UI thread only.
 /// </summary>
 /// <param name="row">The card's row view.</param>
-/// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't.</param>
+/// <param name="asked">The parts of the card, from the first the user must have seen to the last, those that show and those that don't; asked each time, as what has to be seen of a title differs.</param>
 /// <param name="buttonRow">What the buttons are laid out in: it moves when anything above them in the card changes its height.</param>
 /// <param name="boxes">The parts that scroll by themselves, in <paramref name="asked"/> too; asked as a row is followed, as they are made for the first that needs them.</param>
-internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout buttonRow, Func<IReadOnlyList<ReadBox>>? boxes = null)
+internal sealed class CardWatch(View row, Func<IReadOnlyList<View>> asked, Layout buttonRow, Func<IReadOnlyList<ReadBox>>? boxes = null)
 {
     /// <summary>
     /// 250 ms: how long a part has to stay in view to count. A frame is not enough: GTK glides to where a key scrolls, about ten frames over a fifth of a second,
@@ -98,7 +98,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
     /// </summary>
     public double? ShowNextUnseen(double listHeight)
     {
-        if (_sight is not { } sight || asked.FirstOrDefault(part => part.IsVisible) is not { } first)
+        if (_sight is not { } sight || asked().FirstOrDefault(part => part.IsVisible) is not { } first)
         {
             return null;
         }
@@ -200,7 +200,7 @@ internal sealed class CardWatch(View row, IReadOnlyList<View> asked, Layout butt
 
     private Sightings? Now()
     {
-        View[] shown = [.. asked.Where(part => part.IsVisible)];
+        View[] shown = [.. asked().Where(part => part.IsVisible)];
         ReadBox[] scrolling = ShownBoxes;
         if (!IsShown || shown.Length == 0 || shown.Any(part => part.Height <= 0) || scrolling.Any(box => box.Pane.Height <= 0 || box.ContentHeight <= 0))
         {

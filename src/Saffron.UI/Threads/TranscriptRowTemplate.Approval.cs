@@ -217,8 +217,11 @@ public sealed partial class TranscriptRowTemplate
             };
 
             _allowing = [_allowOnce, _alwaysAllow, _forThread, _acceptTool, _toolInThread, _allowance, _withNetwork, _withoutNetwork];
-            View[] asked = [heading, _connectionPlace, _commandBox, _startFolder, _source, _lead, _body, _ruleLine, _allowanceNote];
-            _watch = new CardWatch(this, asked, _buttons, () => _connection?.Boxes ?? []);
+
+            // A connection's title names the agent and the connection, so it has to be seen; a command's says only that one is asked about, and never holds it.
+            View[] asked = [_connectionPlace, _commandBox, _startFolder, _source, _lead, _body, _ruleLine, _allowanceNote];
+            View[] titled = [heading, .. asked];
+            _watch = new CardWatch(this, () => _row is { Card.Connection: not null } ? titled : asked, _buttons, () => _connection?.Boxes ?? []);
 
             _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
@@ -226,7 +229,7 @@ public sealed partial class TranscriptRowTemplate
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };
             _card.Padding = Metrics.ApprovalCard.Padding;
             VerticalStackLayout parts = new() { Spacing = Metrics.ApprovalCard.Gap };
-            foreach (View part in (View[])[.. asked, _held, _buttons])
+            foreach (View part in (View[])[.. titled, _held, _buttons])
             {
                 parts.Add(part);
             }
