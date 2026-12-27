@@ -102,6 +102,91 @@ public sealed class WholeThreadTests : IDisposable
         _said.ShouldBeEmpty("it was let go of: there is nothing to say");
     }
 
+    /// <summary>
+    /// Shift moves the other end while the older rows still come, by a key or by a press: the selection still begins where the thread does, and all of that is what is copied.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_end_can_be_moved_while_the_older_rows_come(bool isByPress)
+    {
+        TaskCompletionSource asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.ReadingOlder = _ =>
+        {
+            asked.TrySetResult();
+            return goesOn.Task;
+        };
+        using ThreadViewModel thread = await OpenedAsync();
+        Task selecting = _harness.Ui.Run(() => thread.Selection.SelectAllAsync());
+        await asked.Task.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _harness.Ui.Run(() =>
+        {
+            SelectionEnd to = new(thread.Rows[^2], TextPlace.End);
+            if (isByPress)
+            {
+                thread.Selection.MoveNearer(to);
+            }
+            else
+            {
+                thread.Selection.Extend(to);
+            }
+
+            return true;
+        });
+        Task copying = _harness.Ui.Run(() => thread.Selection.CopyAsync(isMoreThanShown: true));
+        goesOn.SetResult();
+        await selecting.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await copying.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+
+        _harness.Copied.ShouldHaveSingleItem().ShouldBe(All[..All.LastIndexOf("\n\n", StringComparison.Ordinal)]);
+    }
+
+    /// <summary>Shift moves the first end: from there on it is all loaded, and nothing older is wanted.</summary>
+    [Fact]
+    public async Task Nothing_older_is_wanted_once_the_first_end_is_moved()
+    {
+        TaskCompletionSource goesOn = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.World.Threads.ReadingOlder = _ => goesOn.Task;
+        using ThreadViewModel thread = await OpenedAsync();
+        Task selecting = _harness.Ui.Run(() => thread.Selection.SelectAllAsync());
+
+        _harness.Ui.Run(() =>
+        {
+            thread.Selection.MoveNearer(new SelectionEnd(thread.Rows[1], TextPlace.Start));
+            return thread.Selection.WantsAll;
+        }).ShouldBeFalse();
+
+        goesOn.SetResult();
+        await selecting.WaitAsync(TestDispatcher.Patience, TestContext.Current.CancellationToken);
+        await _harness.Ui.RunAsync(() => thread.Selection.CopyAsync(isMoreThanShown: true));
+        _harness.Copied.ShouldHaveSingleItem().ShouldStartWith($"message {Messages - ThreadViewModel.PageSize + 2}\n");
+    }
+
+    /// <summary>What fails as a page is shown doesn't have it put in a second time.</summary>
+    [Fact]
+    public async Task A_page_whose_showing_fails_is_not_put_in_twice()
+    {
+        using ThreadViewModel thread = await OpenedAsync();
+        bool fails = true;
+        thread.Rows.Inserted += (_, _) =>
+        {
+            if (fails)
+            {
+                fails = false;
+                throw new InvalidOperationException(Canary);
+            }
+        };
+
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
+        _harness.Failures.ShouldBe([nameof(InvalidOperationException)]);
+        await _harness.Ui.RunAsync(() => thread.LoadOlderAsync());
+
+        _harness.Ui.Run(() => Enumerable.Range(0, thread.Rows.Count).Select(index => thread.Rows[index].Seq).ToArray())
+            .ShouldBe([.. Enumerable.Range(Messages - (ThreadViewModel.PageSize * 3) + 1, ThreadViewModel.PageSize * 3).Select(seq => (long)seq)]);
+    }
+
     /// <summary>The thread can be scrolled further up after a page that didn't come.</summary>
     [Fact]
     public async Task A_page_that_can_not_be_read_is_asked_for_again()

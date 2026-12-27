@@ -1400,13 +1400,15 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Selection.BeginChange();
         try
         {
-            Rows.InsertRange(0, [.. page.Items.SelectMany(RowsFor)]);
+            // Made first and put in last: whatever fails, the page is asked for again when it isn't in, and only then.
+            TranscriptRow[] rows = [.. page.Items.SelectMany(RowsFor)];
             if (page.Items.Count > 0)
             {
                 _oldestLoadedSeq = page.Items[0].Seq;
             }
 
             HasOlder = page.HasOlder;
+            Rows.InsertRange(0, rows);
 
             // Re-review of stream B, R1: older rounds paged in above a fold go into it.
             FoldRounds();

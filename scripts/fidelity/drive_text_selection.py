@@ -95,7 +95,7 @@ def clipped(selection="clipboard"):
 
 
 def copied():
-    """What Ctrl+C puts on the clipboard; the mark when it leaves it alone."""
+    """What is on the clipboard after Ctrl+C: the mark when that leaves it alone, and nothing when it empties it."""
     clip(MARK)
     xinput.key("c", ("Control",))
     end = time.time() + 3
@@ -105,7 +105,7 @@ def copied():
         if text and text != MARK:
             return text
         time.sleep(0.05)
-    return MARK
+    return clipped()
 
 
 def label(told, text):

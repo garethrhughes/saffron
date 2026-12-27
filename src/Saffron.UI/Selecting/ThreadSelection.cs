@@ -114,7 +114,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     /// <summary>The most characters that are copied at once.</summary>
     internal int MostCharacters { get; set; } = PlainText.MostCharacters;
 
-    /// <summary>All of the thread is wanted, also what isn't loaded yet.</summary>
+    /// <summary>It begins where the thread does: what isn't loaded yet is wanted too.</summary>
     internal bool WantsAll => _isAll;
 
     /// <summary>The end that a drag or a key moves.</summary>
@@ -140,7 +140,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         if (_anchor is { } anchor)
         {
-            Select(anchor, to);
+            Move(anchor, to, keepsStart: true);
         }
     }
 
@@ -154,7 +154,15 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         (SelectionEnd first, SelectionEnd last) = Compare(anchor, moving) <= 0 ? (anchor, moving) : (moving, anchor);
         bool isNearFirst = Distance(first, to) < Distance(to, last);
-        Select(isNearFirst ? last : first, to);
+        Move(isNearFirst ? last : first, to, keepsStart: !isNearFirst);
+    }
+
+    // As long as the end that stays is the thread's own start, the rows before what is loaded are still wanted: else it would begin at the oldest one that happened to be there.
+    private void Move(SelectionEnd stays, SelectionEnd to, bool keepsStart)
+    {
+        bool wantsAll = _isAll && keepsStart;
+        Select(stays, to);
+        _isAll = wantsAll && Exists;
     }
 
     /// <summary>Everything in the thread, with what isn't loaded yet: that comes in while the selection stands, above the rest of it.</summary>

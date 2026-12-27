@@ -317,7 +317,8 @@ public sealed partial class ThreadView : ContentView
         ShowCover();
     }
 
-    // The thread's menu, its corner where the press was or the keys are, moved in where it has no room; the keyboard goes into it.
+    // The thread's menu, its corner where the press was or the keys are, moved in where it has no room; the keyboard goes into it. How high it is is known once it is laid out:
+    // asked before that, GTK's rows say up to three times as much. So it is laid out unseen for a frame, where it has all the room there is.
     private void OnTextMenuChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName != nameof(Selecting.ThreadTextMenu.IsOpen) || _thread is not { TextMenu: { IsOpen: true } menu } thread)
@@ -325,21 +326,28 @@ public sealed partial class ThreadView : ContentView
             return;
         }
 
-        (double x, double y) = (menu.At.X, menu.At.Y);
-        for (VisualElement? at = Transcript; at is not null && !ReferenceEquals(at, this); at = at.Parent as VisualElement)
+        const double most = Metrics.PopupMenu.WindowMargin;
+        TextMenu.Opacity = 0;
+        TextMenu.Margin = new Thickness(most, most, 0, 0);
+        IReadOnlyList<Controls.PopupMenuItem> items = menu.Items;
+        thread.Keyboard.AfterPaint(() =>
         {
-            (x, y) = (x + at.X, y + at.Y);
-        }
-
-        Microsoft.Maui.Graphics.Size size = ((IView)TextMenu).Measure(double.PositiveInfinity, double.PositiveInfinity);
-        double most = Metrics.PopupMenu.WindowMargin;
-        TextMenu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
-        Dispatcher.Dispatch(() =>
-        {
-            if (thread.TextMenu.IsOpen)
+            // Closed since, or opened again.
+            if (!menu.IsOpen || !ReferenceEquals(menu.Items, items))
             {
-                TextMenu.FocusFirst();
+                return;
             }
+
+            (double x, double y) = (menu.At.X, menu.At.Y);
+            for (VisualElement? at = Transcript; at is not null && !ReferenceEquals(at, this); at = at.Parent as VisualElement)
+            {
+                (x, y) = (x + at.X, y + at.Y);
+            }
+
+            TextMenu.Margin = new Thickness(
+                Math.Clamp(x, most, Math.Max(most, Width - TextMenu.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - TextMenu.Height - most)), 0, 0);
+            TextMenu.Opacity = 1;
+            TextMenu.FocusFirst();
         });
     }
 

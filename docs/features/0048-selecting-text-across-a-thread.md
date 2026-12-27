@@ -1,7 +1,7 @@
 # 0048 — Selecting and copying text across a thread
 
 **Date:** 2026-12-27
-**Status:** Part 1 is built (2026-12-27; infosec APPROVED at 7a22b0e2, the code review's re-check is still out). Part 2, the menu, is built (2026-12-27; not yet reviewed). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
+**Status:** Part 1 is built and reviewed (2026-12-27, at 7a22b0e2: code review PASS WITH COMMENTS, infosec APPROVED; the comments are taken up with part 2). Part 2, the menu, is built (2026-12-27; not yet reviewed). Part 3 is planned. Built after round A of feature 0047 and its tool rows, as both change the same rows. Infosec's design review, 2026-12-27: REQUIRES CHANGES (1 High, 5 Medium, 2 Low), all taken into the criteria below.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27, to the designer): "ideally all text should be highlightable but currently only one row at a time"
 **Specification:** [DELTA-2026-12-27-text-selection](../design/DELTA-2026-12-27-text-selection.md) and its answer sheet `docs/design/TextSelection.dc.html`. It replaces feature 0041's known limit that one cell or one block is selected at a time.
 
@@ -156,7 +156,11 @@ leaves them out. The long drive fails when a turn of the UI thread is longer tha
 
 **Review record**
 
-- Infosec: APPROVED at 7a22b0e2 (2026-12-27), with the criteria for part 2 above. Code review: one round of findings, fixed at 7a22b0e2; its re-check is still out.
+- Infosec: APPROVED at 7a22b0e2 (2026-12-27), with the criteria for part 2 above. Code review: one round of findings, fixed at 7a22b0e2; then PASS WITH COMMENTS, taken up with part 2:
+  - Shift with an arrow or a press while Ctrl+A was still loading stopped the loading, and Ctrl+C then copied from the oldest row that was there and said "Copied". The older rows are now wanted for as long as the selection begins
+    where the thread does. This holds for the menu's Select all too.
+  - A page is put in only once what it leaves behind is noted, so that a fault while it is shown doesn't have it put in twice.
+  - The drive's `copied()` gives what is on the clipboard when its time runs out, not the mark it had put there.
 - Semgrep 1.164.0, run locally with metrics off; packs `p/owasp-top-ten`, `p/secrets`, `p/csharp` and `p/github-actions`; the files under `src`, `tests`, `scripts` and `.github` that differ from main (73191a0a), so part 1's
   and part 2's together. ERROR: 104 rules on 98 files, 0 findings. WARNING: 129 rules on 98 files, 0 findings, so none was left out or waived.
 
