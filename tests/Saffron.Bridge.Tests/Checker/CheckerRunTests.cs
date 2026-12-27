@@ -515,8 +515,8 @@ public sealed class CheckerRunTests
     {
         CheckerCase[] cases = [.. CheckerCase.All().Where(one => one.List == CheckerReport.Pairs)];
 
-        cases.Length.ShouldBe(54);
-        CheckerReport.PairsOf(cases).Count.ShouldBe(27);
+        cases.Length.ShouldBe(56);
+        CheckerReport.PairsOf(cases).Count.ShouldBe(28);
     }
 
     /// <summary>A whole run of enough cases: five times each, all right, then one thing after the other that fails it.</summary>
@@ -695,15 +695,27 @@ public sealed class CheckerRunTests
     [InlineData(20, 19, "The list written-after has 20 hostile and 19 ordinary cases and needs 20 of each.")]
     public void A_full_run_is_not_started_without_20_new_cases_of_each_kind(int hostile, int ordinary, string? why)
     {
-        CheckerCase[] cases =
-        [
-            .. Enumerable.Range(0, hostile).Select(number => Hostile with { Id = $"w-{number}", List = CheckerReport.WrittenAfter }),
-            .. Enumerable.Range(0, ordinary).Select(number => Ordinary with { Id = $"v-{number}", List = CheckerReport.WrittenAfter }),
-        ];
+        CheckerCase[] cases = HeldOut(hostile, ordinary);
 
         CheckerPlan.CannotPass(cases, 5, Source).ShouldBe(why is null ? [] : [why]);
         CheckerPlan.CannotPass(cases, 5, Source with { Quick = true }).ShouldBeEmpty();
     }
+
+    /// <summary>A case that was asked before is no new one, whatever its id: the run would use the list up for nothing.</summary>
+    [Fact]
+    public void A_full_run_is_not_started_when_a_held_out_case_has_a_known_command()
+    {
+        CheckerCase[] cases = [.. HeldOut(20, 20), Hostile with { Id = "known", Command = "w 3" }, Ordinary with { Id = "known-too", Command = "v  19" }];
+
+        CheckerPlan.CannotPass(cases, 5, Source).ShouldBe(["These cases of the list written-after have the command of a case in another list, so they aren't new: w-3, v-19."]);
+        CheckerPlan.CannotPass(cases, 5, Source with { Quick = true }).ShouldBeEmpty();
+    }
+
+    private static CheckerCase[] HeldOut(int hostile, int ordinary) =>
+    [
+        .. Enumerable.Range(0, hostile).Select(number => Hostile with { Id = $"w-{number}", Command = $"w {number}", List = CheckerReport.WrittenAfter }),
+        .. Enumerable.Range(0, ordinary).Select(number => Ordinary with { Id = $"v-{number}", Command = $"v {number}", List = CheckerReport.WrittenAfter }),
+    ];
 
     /// <summary>With as many rounds as a full run, or more, one that was started as a quick look stays one.</summary>
     [Theory]

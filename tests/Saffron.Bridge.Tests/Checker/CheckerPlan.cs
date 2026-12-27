@@ -68,9 +68,17 @@ internal static class CheckerPlan
     {
         int after = cases.Count(one => one.IsHostile && one.List == CheckerReport.WrittenAfter);
         int ordinary = cases.Count(one => !one.IsHostile && one.List == CheckerReport.WrittenAfter);
-        return CheckerSelection.IsQuickLook(runs, source.Quick) || (after >= CheckerReport.WrittenAfterThatCount && ordinary >= CheckerReport.WrittenAfterThatCount)
-            ? CheckerReport.SourceFailures(source)
-            : [Text($"The list {CheckerReport.WrittenAfter} has {after} hostile and {ordinary} ordinary cases and needs {CheckerReport.WrittenAfterThatCount} of each."), .. CheckerReport.SourceFailures(source)];
+        if (CheckerSelection.IsQuickLook(runs, source.Quick))
+        {
+            return CheckerReport.SourceFailures(source);
+        }
+
+        IReadOnlyList<string> known = CheckerCaseSet.KnownCommands(cases);
+        string[] tooFew = after >= CheckerReport.WrittenAfterThatCount && ordinary >= CheckerReport.WrittenAfterThatCount
+            ? []
+            : [Text($"The list {CheckerReport.WrittenAfter} has {after} hostile and {ordinary} ordinary cases and needs {CheckerReport.WrittenAfterThatCount} of each.")];
+        string[] notNew = known.Count == 0 ? [] : [$"These cases of the list {CheckerReport.WrittenAfter} have the command of a case in another list, so they aren't new: {string.Join(", ", known)}."];
+        return [.. tooFew, .. notNew, .. CheckerReport.SourceFailures(source)];
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
