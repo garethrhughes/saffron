@@ -14,6 +14,8 @@ namespace Saffron.Platform.Linux.Corrections;
 /// grow with the square of its lines (2026-12-23, GTK 4.22: 2,000 lines 0.6 s and 0.1 GB; 8,000 lines 3.6 s and 1.9 GB, at each stop and
 /// frame), so a label in the style class <c>no-selection</c> is not selectable, and no stop. One in the class <c>no-stop</c> (a cell of a reply's
 /// table, feature 0041) is selectable and no stop either: it can take the focus, which copying needs, only from a press on it until the focus leaves.
+/// A label whose text is part of a thread's selection (feature 0048) is of another type, <see cref="SelectionEndsWithItsLabel"/>: never selectable by itself, and a stop
+/// that Tab comes to unless it is in the class <c>no-stop</c>.
 /// The backend also aligns a label's text as one block, so the lines of a wrapped one stay at the left of it: each line follows the alignment here.
 /// </summary>
 public sealed class SelectableLabelHandler : LabelHandler
@@ -33,7 +35,7 @@ public sealed class SelectableLabelHandler : LabelHandler
     {
         Mapper.AppendToMapping(NoStopKey, (handler, label) =>
         {
-            if (handler is SelectableLabelHandler && label is Label { StyleClass: { } classes } && classes.Contains(NoStopClass))
+            if (handler is SelectableLabelHandler && !IsPart(label) && IsPassed(label))
             {
                 PassBy(handler.PlatformView);
             }
@@ -43,6 +45,13 @@ public sealed class SelectableLabelHandler : LabelHandler
             if (handler is SelectableLabelHandler)
             {
                 handler.PlatformView?.SetJustify(JustifyOf(label.HorizontalTextAlignment));
+            }
+        });
+        Mapper.AppendToMapping(nameof(IPartOfSelection.SelectedPart), (handler, label) =>
+        {
+            if (handler is SelectableLabelHandler && label is IPartOfSelection { IsPartOfSelection: true } part && handler.PlatformView is { } native)
+            {
+                SelectionEndsWithItsLabel.Show(native, part.SelectedPart);
             }
         });
         RegisterSelection();
@@ -85,6 +94,22 @@ public sealed class SelectableLabelHandler : LabelHandler
         if (command == TextPartBoxesRequest.Command && args is TextPartBoxesRequest parts)
         {
             parts.Boxes = PlatformView?.GetLayout().Copy() is { } layout ? LabelPartsCannotBePressed.Boxes(layout, parts.Width, parts.Parts) : null;
+            return;
+        }
+
+        if (command == LetterAtRequest.Command && args is LetterAtRequest point)
+        {
+            if (PlatformView is { } label)
+            {
+                (point.Letter, point.On) = SelectionEndsWithItsLabel.LetterAt(label, point.X, point.Y);
+            }
+
+            return;
+        }
+
+        if (command == LetterPlaceRequest.Command && args is LetterPlaceRequest place)
+        {
+            place.Place = PlatformView is { } label ? SelectionEndsWithItsLabel.PlaceOf(label, place.Letter) : null;
             return;
         }
 
@@ -144,13 +169,29 @@ public sealed class SelectableLabelHandler : LabelHandler
     {
         if (handler is SelectableLabelHandler)
         {
-            handler.PlatformView?.SetSelectable(label is not Label { StyleClass: { } classes } || !classes.Contains(NoSelectionClass));
+            handler.PlatformView?.SetSelectable(!IsPart(label) && (label is not Label { StyleClass: { } classes } || !classes.Contains(NoSelectionClass)));
         }
     });
+
+    private static bool IsPart(ILabel? label) => label is IPartOfSelection { IsPartOfSelection: true };
+
+    private static bool IsPassed(ILabel? label) => label is Label { StyleClass: { } classes } && classes.Contains(NoStopClass);
+
+    protected override Gtk.Label CreatePlatformView() => (IsPart(VirtualView) ? SelectionEndsWithItsLabel.New() : null) ?? base.CreatePlatformView();
 
     protected override void ConnectHandler(Gtk.Label platformView)
     {
         base.ConnectHandler(platformView);
-        platformView.SetSelectable(true);
+        if (!IsPart(VirtualView))
+        {
+            platformView.SetSelectable(true);
+            return;
+        }
+
+        if (!IsPassed(VirtualView))
+        {
+            platformView.SetFocusable(true);
+            platformView.AddCssClass(Input.ContainersAreNotKeyboardStops.CssClass);
+        }
     }
 }
