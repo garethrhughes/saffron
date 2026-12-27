@@ -1149,6 +1149,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             SayShellChanges();
         }
+        else if (args.PropertyName == nameof(ShellsViewModel.IsTakenOver))
+        {
+            SayTakenOver();
+        }
     }
 
     private void OnChangesAnnounced(string sentence) => Announced?.Invoke(sentence);
@@ -1239,7 +1243,24 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     private void TakeOver()
     {
         LeaveStagesForTerminal();
+        _memory.TakenOverAt = _question?.RequestSeq;
         Terminal.TakeOver();
+        SayTakenOver();
+    }
+
+    // The line under the card's buttons (DQ-411). The buttons move as it comes or goes, so a press on its way was for what was there.
+    private void SayTakenOver()
+    {
+        if (_question is RoundsCardRow card)
+        {
+            string? line = !Terminal.Shells.IsTakenOver || _memory.TakenOverAt != card.RequestSeq ? null
+                : Terminal.IsOpen ? ShellSentences.TakenOver : ShellSentences.TakenOverClosed;
+            if (card.TakenOver != line)
+            {
+                card.TakenOver = line;
+                card.Restart();
+            }
+        }
     }
 
     private bool Attach(MessageAttachment attachment)
@@ -1259,6 +1280,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ShowsTerminal));
             OnPropertyChanged(nameof(ShowsThread));
+            SayTakenOver();
 
             // The drawer came or went, so the waiting card moved: a press on its way was meant for what was there.
             CardCameIntoView();
@@ -1963,6 +1985,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
 
         row.HeightChanged = () => MeasureAgain(row);
+        SayTakenOver();
         Rows.Add(row);
         if (RevealWaiting(ref _revealedQuestion, row.RequestSeq))
         {

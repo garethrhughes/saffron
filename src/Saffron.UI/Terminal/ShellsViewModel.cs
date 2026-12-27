@@ -35,6 +35,9 @@ public sealed class ShellPlaces
     /// <summary>The shell last seen in the open drawer.</summary>
     internal ShellId? LastSeen { get; set; }
 
+    /// <summary>"Take over in the terminal" opened or showed a shell, and one has run ever since.</summary>
+    internal bool TakenOver { get; set; }
+
     /// <summary>The Changes panel has said that the user's own changes show there too (AC-21).</summary>
     internal bool ChangesNoted { get; set; }
 }
@@ -59,6 +62,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
     // Where the keys were as the user pressed for it, or where the closing of its question put them back: only from there does the shell get them.
     private object? _keysWere;
+
+    // The shell that "Take over in the terminal" opened, until its tab is there.
+    private ShellId? _takenBy;
 
     // The shell with a command on its prompt, until its tab is there to hold back a Return.
     private ShellId? _placed;
@@ -164,6 +170,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     public string SplitTooltip => OffersSplit ? string.Empty : ShellSentences.SplitNeedsShell;
 
     public string SplitName => IsSplitShown ? ShellSentences.SplitOn : OffersSplit ? ShellSentences.Split : $"{ShellSentences.Split}. {ShellSentences.SplitNeedsShell}";
+
+    /// <summary>A shell has run since "Take over in the terminal" opened or showed one (DQ-411).</summary>
+    public bool IsTakenOver => _places.TakenOver && Tabs.Any(tab => tab.Tab.IsRunning);
 
     /// <summary>What a shell's menu offers.</summary>
     [ObservableProperty]
@@ -271,11 +280,13 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
     /// <summary>"+", or "Open a shell".</summary>
     [RelayCommand]
-    public void Open()
+    public void Open() => Open(takesOver: false);
+
+    private void Open(bool takesOver)
     {
         if (_shells is { } shells)
         {
-            Ask(() => OpenAsync(shells));
+            Ask(() => OpenAsync(shells, takesOver));
         }
     }
 
@@ -284,13 +295,31 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         if (LastRunning() is { } shell)
         {
+            _takenBy = shell.Id;
+            NoteTakenOver();
             Show(shell.Id);
             KeysAsked?.Invoke();
         }
         else
         {
-            Open();
+            Open(takesOver: true);
         }
+    }
+
+    // What the rounds card says is true only while a shell runs: it isn't said again of one opened by hand later.
+    private void NoteTakenOver()
+    {
+        if (Find(_takenBy) is not null)
+        {
+            (_places.TakenOver, _takenBy) = (true, null);
+        }
+
+        if (_isLoaded && !Tabs.Any(tab => tab.Tab.IsRunning))
+        {
+            _places.TakenOver = false;
+        }
+
+        OnPropertyChanged(nameof(IsTakenOver));
     }
 
     /// <summary>Ctrl+` from elsewhere (AC-10): the shell in view, else the one seen last. False when the thread has none.</summary>
@@ -535,7 +564,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>The selection was no longer what the user saw.</summary>
     internal void SelectionGone(ShellId? shell) => Say(ShellSentences.SelectionGone, at: shell);
 
-    private async Task OpenAsync(IUserShells shells)
+    private async Task OpenAsync(IUserShells shells, bool takesOver)
     {
         ShellFolderAnswer? answer = null;
         while (true)
@@ -543,7 +572,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             switch (await shells.OpenAsync(new ShellOpenRequest(_thread, Room, answer), _stopped).ConfigureAwait(false))
             {
                 case ShellOpened opened:
-                    Post(() => ShowAsked(opened.Shell));
+                    Post(() =>
+                    {
+                        _takenBy = takesOver ? opened.Shell : null;
+                        NoteTakenOver();
+                        ShowAsked(opened.Shell);
+                    });
                     return;
 
                 case ShellFolderAsks asks:
@@ -774,6 +808,8 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             ShowAsked(due);
         }
+
+        NoteTakenOver();
     }
 
     // A tab in view goes: in Split the other one stays, alone; else the one beside it is shown.

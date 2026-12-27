@@ -1191,6 +1191,12 @@ public static class Metrics
         /// mark's 10px box is drawn in the frame's 7px slot, overhanging it by 1.5 each side.
         /// </summary>
         public static readonly Thickness GateMarkMargin = new(-SidePanel.DiamondOverhang, 0);
+
+        /// <summary>The line after "Take over in the terminal" (TerminalMessages, DQ-411): a 13px mark of stroke 2.2, 3 lower than the line, and 8 to its words.</summary>
+        public const double TakenOverGap = 8;
+        public const double TakenOverIconSize = 13;
+        public const double TakenOverIconStroke = 2.2;
+        public static readonly Thickness TakenOverIconMargin = new(0, 3, 0, 0);
     }
 
     /// <summary>

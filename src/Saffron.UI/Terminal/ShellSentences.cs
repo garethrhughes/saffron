@@ -36,6 +36,11 @@ public static class ShellSentences
     /// <summary>The frame's (WsRounds), on the rounds card.</summary>
     public const string TakeOver = "Take over in the terminal";
 
+    /// <summary>On the rounds card after that press, while a shell of the thread runs in the open drawer (DQ-411); with the drawer closed, <see cref="TakenOverClosed"/>.</summary>
+    public const string TakenOver = "Your shell is open below. The workflow waits for your choice here.";
+
+    public const string TakenOverClosed = "Your shell is open.";
+
     /// <summary>In a drawer with no tab (AC-1).</summary>
     public const string Empty = "Commands that agents run in this thread show here. You can open a shell of your own too.";
 

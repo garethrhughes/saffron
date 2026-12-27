@@ -1,8 +1,12 @@
+using Microsoft.Maui;
+using Microsoft.Maui.Controls;
+using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Fakes;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Shells;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
+using Saffron.UI.Design;
 using Saffron.UI.Infrastructure;
 using Saffron.UI.Terminal;
 using Saffron.UI.Tests.Support;
@@ -1025,6 +1029,126 @@ public sealed class ShellsViewModelTests : IDisposable
         await DoneAsync(thread.Terminal.Shells);
         Shells.Opens.Count.ShouldBe(1);
         _moves.ShouldBe([TerminalFocus.Shell, TerminalFocus.Shell]);
+    }
+
+    private async Task<(ThreadViewModel Thread, RoundsCardRow Card)> TakenOverAsync()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"), open: false);
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await DoneAsync(thread.Terminal.Shells);
+        await _harness.Ui.Until(() => thread.Terminal.Shells.Left is not null);
+        return (thread, card);
+    }
+
+    private static QuestionButton TakeOver(RoundsCardRow card) => card.Buttons.Single(button => button.Label == ShellSentences.TakeOver);
+
+    /// <summary>DQ-411, IS-11: one quiet line, true while it stands there.</summary>
+    [Fact]
+    public async Task After_take_over_the_card_says_where_the_shell_is_until_the_last_one_ends()
+    {
+        (ThreadViewModel thread, RoundsCardRow card) = await TakenOverAsync();
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        Ui(thread.Terminal.Close);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOverClosed);
+        Ui(thread.Terminal.Open);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        ShellTabItem second = await OpenAsync(thread);
+        Shells.End(thread.Terminal.Shells.Tabs[0].Id);
+        await _harness.Ui.Until(() => !thread.Terminal.Shells.Tabs[0].Tab.IsRunning);
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+        Shells.End(second.Id);
+        await _harness.Ui.Until(() => !second.Tab.IsRunning);
+        card.TakenOver.ShouldBeNull();
+
+        // One opened by hand after that wasn't opened by the card.
+        await OpenAsync(thread);
+        card.TakenOver.ShouldBeNull();
+        card.IsPending.ShouldBeTrue();
+    }
+
+    /// <summary>IS-11: it comes under the buttons, which stay where they are in the card; and as the card is another height, a press on its way is let go of.</summary>
+    [Fact]
+    public async Task The_line_stands_under_the_buttons_and_moves_none_in_the_card()
+    {
+        (ThreadViewModel thread, RoundsCardRow card) = await TakenOverAsync();
+        View view = Ui(() =>
+        {
+            View made = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(card));
+            made.BindingContext = card;
+            return made;
+        });
+        Label line = Ui(() => LaidDown(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.TakenOverId));
+        View[] buttons = Ui(() => LaidDown(view).OfType<ContentButton>().ToArray<View>());
+        (line.Text, ((View)line.Parent).IsVisible).ShouldBe((ShellSentences.TakenOver, true));
+        double[] tops = [.. buttons.Select(button => Top(button, view))];
+        Top(line, view).ShouldBeGreaterThan(tops.Max());
+
+        Ui(() => thread.Terminal.Shells.Tabs.ToList()).ForEach(tab => Shells.End(tab.Id));
+        await _harness.Ui.Until(() => card.TakenOver is null);
+
+        Ui(() => LaidDown(view).Count()).ShouldBeGreaterThan(0);
+        ((View)line.Parent).IsVisible.ShouldBeFalse();
+        buttons.Select(button => Top(button, view)).ShouldBe(tops);
+        card.AcceptsPointerPress().ShouldBeFalse();
+    }
+
+    private static IEnumerable<Element> LaidDown(View view)
+    {
+        LaidOut.Attach(view);
+        ((IView)view).Measure(700, double.PositiveInfinity);
+        ((IView)view).Arrange(new Rect(0, 0, 700, view.DesiredSize.Height));
+        return ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<Element>();
+    }
+
+    private static double Top(View view, View within) => view == within ? 0 : view.Frame.Top + Top((View)view.Parent, within);
+
+    [Fact]
+    public async Task A_shell_that_the_card_did_not_open_is_not_said_there_and_one_it_showed_is()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"));
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        await OpenAsync(thread);
+        card.TakenOver.ShouldBeNull();
+
+        Ui(() => TakeOver(card).Command.Execute(null));
+
+        card.TakenOver.ShouldBe(ShellSentences.TakenOver);
+    }
+
+    [Fact]
+    public async Task A_take_over_that_opened_no_shell_says_nothing_then_or_later()
+    {
+        ThreadViewModel thread = await ShownAsync(rounds: new RoundsCard(40, 3, "reviewer"));
+        RoundsCardRow card = thread.Rows.Rows.OfType<RoundsCardRow>().Single();
+        Shells.NextOpen = new ShellRefused(ShellRefusal.StartFailed);
+        Ui(() => TakeOver(card).Command.Execute(null));
+        await DoneAsync(thread.Terminal.Shells);
+        await _harness.Ui.Until(() => thread.Terminal.Shells.HasNotice);
+        card.TakenOver.ShouldBeNull();
+
+        await OpenAsync(thread);
+
+        card.TakenOver.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task The_line_is_there_again_when_the_user_comes_back_to_the_thread_and_not_on_the_next_card()
+    {
+        (ThreadViewModel thread, _) = await TakenOverAsync();
+        _threads.Remove(thread);
+        Ui(thread.Dispose);
+
+        ThreadViewModel back = new(_harness.Services, Id, memory: _memory);
+        _threads.Add(back);
+        Ui(back.Activate);
+        await _harness.Ui.Until(() => back.Terminal.Shells.Tabs.Count == 1 && back.Rows.Rows.OfType<RoundsCardRow>().Any());
+        back.Rows.Rows.OfType<RoundsCardRow>().Single().TakenOver.ShouldBe(ShellSentences.TakenOver);
+
+        Ui(() => back.Apply(new ThreadDeltaBatch([new RoundsCardChanged(new RoundsCard(60, 4, "reviewer"))])));
+        back.Rows.Rows.OfType<RoundsCardRow>().Single().TakenOver.ShouldBeNull();
     }
 
     // ---- AC-18, AC-18a: lines for the thread ----
