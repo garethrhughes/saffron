@@ -33,6 +33,7 @@ public sealed partial class Gtk4Shell
     private const string PerfFileName = "perf.json";
     private const string ReadyFileName = "ready";
     private const string HomeMissedFileName = "home-missed";
+    private const string ColouredScrollersFileName = "coloured-scrollers";
     private const int BoxDecimals = 3;
     private const double FrameBudgetMilliseconds = 16.7;
     private const string ChangesFixturePrefix = "changes-";
@@ -503,6 +504,14 @@ public sealed partial class Gtk4Shell
 
             Dictionary<string, Rect> boxes = WriteGeometry(page, window, Path.Combine(directory, GeometryFileName));
             WriteColours(boxes, _palette, Path.Combine(directory, ColoursFileName));
+
+            // A scroll view with a colour paints 40 px at each end over what it scrolls (feature 0047): check-geometry.sh reads this marker and fails the frame.
+            string[] coloured = [.. ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<ScrollView>().Where(scroller => scroller.BackgroundColor is not null || scroller.Background is { IsEmpty: false }).Select(scroller => $"{scroller.GetType().Name} in {scroller.Parent?.GetType().Name}")];
+            if (coloured.Length > 0)
+            {
+                await File.WriteAllLinesAsync(Path.Combine(directory, ColouredScrollersFileName), coloured);
+            }
+
             await File.WriteAllTextAsync(Path.Combine(directory, ReadyFileName), string.Empty);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
