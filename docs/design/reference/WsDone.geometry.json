@@ -1,6 +1,6 @@
 {
  "frame": "WsDone.dc.html",
- "title": "E Finished: commit and pull request",
+ "title": "Saffron commit and pull request",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -227,15 +227,15 @@
    "tag": "section",
    "label": "Thread",
    "x": 304,
-   "y": 146.5,
+   "y": 146,
    "w": 716,
-   "h": 753.5
+   "h": 754
   },
   {
    "tag": "svg",
    "label": "Handed off",
    "x": 917.5,
-   "y": 170,
+   "y": 169.5,
    "w": 12,
    "h": 12
   },
@@ -251,7 +251,7 @@
    "tag": "svg",
    "label": "Handed off",
    "x": 917.5,
-   "y": 274.5,
+   "y": 274,
    "w": 12,
    "h": 12
   },
@@ -259,7 +259,7 @@
    "tag": "svg",
    "label": "Approved",
    "x": 925.5,
-   "y": 343.5,
+   "y": 343,
    "w": 12,
    "h": 12
   },
@@ -267,7 +267,7 @@
    "tag": "svg",
    "label": "Done",
    "x": 343,
-   "y": 430,
+   "y": 429.5,
    "w": 12,
    "h": 12
   },
@@ -275,7 +275,7 @@
    "tag": "button",
    "label": "Run another workflow on this thread",
    "x": 754.5,
-   "y": 422.5,
+   "y": 422,
    "w": 226.5,
    "h": 27.5
   },
@@ -323,9 +323,9 @@
    "tag": "aside",
    "label": "Commit",
    "x": 1020,
-   "y": 146.5,
+   "y": 146,
    "w": 420,
-   "h": 753.5
+   "h": 754
   },
   {
    "tag": "h2",
@@ -339,7 +339,7 @@
    "tag": "button",
    "label": "View the whole diff",
    "x": 1307.5,
-   "y": 158.5,
+   "y": 158,
    "w": 116.5,
    "h": 19.5
   },
@@ -347,40 +347,40 @@
    "tag": "textarea",
    "label": "#cm-msg",
    "x": 1037,
-   "y": 355,
+   "y": 354.5,
    "w": 387,
    "h": 122
   },
   {
    "tag": "button",
    "label": "",
-   "x": 1390,
-   "y": 514.5,
-   "w": 34,
+   "x": 1388,
+   "y": 514,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "button",
    "label": "",
-   "x": 1390,
-   "y": 566,
-   "w": 34,
+   "x": 1388,
+   "y": 565.5,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "button",
    "label": "",
-   "x": 1390,
-   "y": 634.5,
-   "w": 34,
+   "x": 1388,
+   "y": 616.5,
+   "w": 36,
    "h": 20
   },
   {
    "tag": "button",
-   "label": "Commit, push and open PR",
-   "x": 1234,
-   "y": 856,
-   "w": 190,
+   "label": "Commit and push",
+   "x": 1291.5,
+   "y": 857,
+   "w": 132.5,
    "h": 33
   }
  ]
