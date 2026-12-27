@@ -51,13 +51,12 @@ public sealed partial class AllThreadsHeading : AllThreadsEntry
 
     /// <summary>
     /// Some of the group's threads were queued when Saffron last closed and wait for the user (feature 0037, AC-18): the heading has
-    /// Resume on its line, and the button's height. Provisional (DQ-269).
+    /// Resume on its line, which makes it no higher (DQ-269).
     /// </summary>
     [ObservableProperty]
     public partial bool IsPaused { get; internal set; }
 
-    public override double Height =>
-        (IsFirst ? 0 : Metrics.AllThreads.GroupGap) + (IsPaused ? Metrics.AllThreads.PausedHeadingHeight : Metrics.AllThreads.HeadingHeight);
+    public override double Height => (IsFirst ? 0 : Metrics.AllThreads.GroupGap) + Metrics.AllThreads.HeadingHeight;
 
     internal override void Placed()
     {
@@ -170,6 +169,7 @@ public sealed partial class AllThreadsThread : AllThreadsEntry
             ThreadState.Working => (StatusMarkKind.Working, "Working"),
             ThreadState.Queued => (StatusMarkKind.Queued, "Queued"),
             ThreadState.Done => (StatusMarkKind.Done, "Done"),
+            ThreadState.Stopped when row.StoppedByUser => (StatusMarkKind.StoppedByUser, "Stopped"),
             _ => (StatusMarkKind.Stopped, "Stopped"),
         };
         Sentence = _refusal?.Sentence ?? AllThreadsSentences.For(row, words);

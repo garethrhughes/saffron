@@ -481,6 +481,7 @@ internal sealed partial class ThreadEngine
             ops.Add(new AppendEvent(NewEvent(entry, EventKinds.StepFinished, JsonSerializer.Serialize(finished, EventJson.Default.StepFinishedPayload), execution)));
             entry.PublishExecution = null;
             SetRestingState(entry, entry.State, ThreadState.Stopped, ThreadStateReason.None, ops);
+            entry.StoppedByUser = true;
             owed = OweNotification(entry);
             written = Queue(new WriteCommand(ops, Flush: true));
         }

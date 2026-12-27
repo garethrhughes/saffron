@@ -44,10 +44,14 @@ public enum WaitingFor
 /// waits for a slot, and for every other thread.
 /// </param>
 /// <param name="Asks">For a thread that needs the user: what its oldest waiting card asks for.</param>
+/// <param name="StoppedByUser">
+/// The thread is Stopped by the user's own Stop: at a sign-off, at a loop's question, at a publish step or after a failure. False for one
+/// that was paused and for one Saffron stopped (DQ-261).
+/// </param>
 public sealed record AllThreadsRow(
     ThreadId Id, string Title, string? ProjectId, Threads.ThreadState State, ThreadStateReason Reason, DateTimeOffset LatestActivity,
     AllThreadsStep? Step = null, RunErrorKind? Failure = null, bool CanRetry = false, SendBlock QueueBlock = SendBlock.None,
-    WaitingFor Asks = WaitingFor.None);
+    WaitingFor Asks = WaitingFor.None, bool StoppedByUser = false);
 
 /// <summary>A change to what All threads shows. A closed set; the view model ignores a kind it does not know.</summary>
 public abstract record AllThreadsDelta;

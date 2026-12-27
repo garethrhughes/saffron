@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Saffron.Contracts.Threads;
 using Saffron.Contracts.Workspace;
 using Saffron.Core.Providers;
+using Saffron.Core.Storage;
 using Saffron.Core.Workflows;
 
 namespace Saffron.Core.Threads;
@@ -80,8 +81,38 @@ internal sealed partial class ThreadEngine
             FailureCard? failure = entry.State == ThreadState.Failed ? entry.Failure : null;
             return new AllThreadsRow(
                 new ThreadId(entry.Id), entry.ShownTitle, entry.ProjectId, entry.State, entry.Reason, entry.State == ThreadState.Queued ? entry.CreatedAt : entry.LatestActivity,
-                asks == WaitingFor.ProjectCommands ? null : StepOf(entry), failure?.Kind, failure?.CanRetry == true, QueueBlockOf(entry), asks);
+                asks == WaitingFor.ProjectCommands ? null : StepOf(entry), failure?.Kind, failure?.CanRetry == true, QueueBlockOf(entry), asks, entry.StoppedByUser);
         }
+    }
+
+    /// <summary>
+    /// Feature 0047, DQ-261: whether a thread stored as stopped, with no reason, was stopped by the user. The store does not say, but its
+    /// events do. The user stops a thread that failed, or one held at a question: the gate's or the publish step's end, or the answer to
+    /// a loop's question, comes right before the change of state. Saffron stops one that cannot go on to its next step: from working, or
+    /// after a publish step whose handoff comes first. Anything else reads as not the user's, which keeps the thread under Needs you.
+    /// </summary>
+    private async Task<bool> StoppedByUserAsync(string threadId, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<StoredEvent> changes = await store.ReadEventsAsync(threadId, long.MaxValue, 1, [EventKinds.StateChanged], cancellationToken).ConfigureAwait(false);
+        if (changes.Count == 0 || ReadPayload(changes[0].PayloadJson, EventJson.Default.StateChangedPayload) is not { Reason: null } change
+            || change.To != ThreadStateNames.Of(ThreadState.Stopped))
+        {
+            return false;
+        }
+
+        if (change.From == ThreadStateNames.Of(ThreadState.Failed))
+        {
+            return true;
+        }
+
+        if (change.From != ThreadStateNames.Of(ThreadState.NeedsYou))
+        {
+            return false;
+        }
+
+        IReadOnlyList<StoredEvent> before = await store.ReadEventsAsync(
+            threadId, changes[0].Seq, 1, [EventKinds.Decision, EventKinds.StepFinished, EventKinds.Handoff], cancellationToken).ConfigureAwait(false);
+        return before.Count > 0 && before[0].Kind != EventKinds.Handoff;
     }
 
     /// <summary>

@@ -438,9 +438,6 @@ public static class Metrics
         public const double ActionHeight = 17.4 + (2 * ActionPaddingVertical) + (2 * ActionBorder);
         public const double RowHeight = RowRule + (2 * RowPaddingVertical) + ActionHeight;
 
-        /// <summary>The Queued heading while its threads are paused: Resume, of a row's action's height, on its line (DQ-269, provisional).</summary>
-        public const double PausedHeadingHeight = ActionHeight + HeadingGap;
-
         /// <summary>The mark's slot: 7 px with 2 px each side for the diamond, 12 for every other (WsAll).</summary>
         public const double MarkSlot = 12;
         public const double DiamondSlot = 11;
@@ -461,7 +458,7 @@ public static class Metrics
         public static readonly Thickness ActionPadding = new(ActionPaddingHorizontal, ActionPaddingVertical);
         public static readonly Thickness FooterPadding = new(FooterPaddingHorizontal, FooterPaddingVertical);
 
-        /// <summary>The empty filter's sentence sits where the first heading would (DQ-262, provisional).</summary>
+        /// <summary>The empty filter's sentence sits where the first heading would (DQ-262).</summary>
         public static readonly Thickness EmptyMargin = new(ListPaddingHorizontal + RowPaddingHorizontal, ListPaddingVertical);
     }
 
@@ -1887,6 +1884,11 @@ public static class Metrics
         public const double Glyph = 12;
         public const double GlyphStroke = 3;
 
+        /// <summary>ManyThreads, DQ-261: a thread the user stopped, a hollow square with a line of 1.5.</summary>
+        public const double Square = 8;
+        public const double SquareStroke = 1.5;
+        public const double SquareRadius = 1;
+
         /// <summary>ProvidersCard, "Git older than 2.35.2": the warn triangle beside the status, 12 px at stroke 2.2.</summary>
         public const double Caution = 12;
         public const double CautionStroke = 2.2;
@@ -2276,6 +2278,9 @@ public static class Metrics
 
         /// <summary>The message: label, box and hint 6 apart; the box min 104 high, radius 8, padding 8 10.</summary>
         public const double MessageGap = 6;
+
+        /// <summary>ManyThreads, DQ-268: between "Not drafted yet." and its link.</summary>
+        public const double DraftOfferGap = 8;
         public const double MessageMinHeight = 104;
         public const double MessageRadius = 8;
         public const double MessageBorder = 1;

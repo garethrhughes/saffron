@@ -101,7 +101,7 @@ PROJECT="$ROOT/repo-$CANARY"
 mkdir -p "$PROJECT" && git -C "$PROJECT" init -q -b main || fail "git init failed"
 printf 'hello\n' > "$PROJECT/README.md"
 printf 'line-a\nline-b\nline-c\n' > "$PROJECT/notes.txt"
-git -C "$PROJECT" add . && git -C "$PROJECT" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+git -C "$PROJECT" add . && git -C "$PROJECT" -c maintenance.auto=false -c gc.auto=0 -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
 repo_state() {
   {
     git -C "$PROJECT" for-each-ref --format='%(refname) %(objectname)'
@@ -119,7 +119,7 @@ REPO_BEFORE="$(repo_state)"
 AGENTS="$ROOT/agents-$CANARY"
 mkdir -p "$AGENTS/.saffron/agents" "$AGENTS/.claude" && git -C "$AGENTS" init -q -b main || fail "git init failed"
 printf 'agents\n' > "$AGENTS/README.md"
-git -C "$AGENTS" add README.md && git -C "$AGENTS" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+git -C "$AGENTS" add README.md && git -C "$AGENTS" -c maintenance.auto=false -c gc.auto=0 -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
 cat > "$AGENTS/.saffron/agents/scribe.md" << SCRIBE
 ---
 name: scribe
@@ -301,7 +301,7 @@ FEATURECOMMANDS
 FEATURE_CYCLE="$REPO/tests/Saffron.Engine.Tests/FeatureCycle"
 [ -f "$FEATURE_CYCLE/workflows/feature-cycle.yml" ] || fail "no Feature cycle fixture at $FEATURE_CYCLE"
 cp -r "$FEATURE_CYCLE/agents" "$FEATURE_CYCLE/workflows" "$FEATURE/.saffron/" || fail "copying the Feature cycle fixture failed"
-git -C "$FEATURE" add . && git -C "$FEATURE" -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
+git -C "$FEATURE" add . && git -C "$FEATURE" -c maintenance.auto=false -c gc.auto=0 -c user.name=live -c user.email=live@invalid commit -qm init || fail "git commit failed"
 # Slice 6a's server: our own test server, which writes each message it is sent to the file seen in its folder. Copied, as a
 # script in this repository could be in a project's folder, which Saffron refuses (ADR 0083, amendment 1).
 mkdir -p "$ROOT/server/signals" && cp "$REPO/tests/Saffron.Mcp.Tests/Servers/server.py" "$ROOT/server/server.py" || fail "cannot copy the test server"

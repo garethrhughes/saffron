@@ -355,12 +355,10 @@ public sealed class LiveCommandTests : IAsyncLifetime
 
     private static void Git(string folder, params string[] arguments)
     {
-        ProcessStartInfo info = new("git") { UseShellExecute = false, WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
-
+        ProcessStartInfo info = TestGit.Call(arguments);
+        info.WorkingDirectory = folder;
+        info.RedirectStandardOutput = true;
+        info.RedirectStandardError = true;
         using Process process = Process.Start(info)!;
         process.WaitForExit();
         process.ExitCode.ShouldBe(0, string.Join(' ', arguments) + ": " + process.StandardError.ReadToEnd());

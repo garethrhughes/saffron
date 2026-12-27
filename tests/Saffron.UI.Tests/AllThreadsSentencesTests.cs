@@ -7,7 +7,7 @@ using Xunit;
 
 namespace Saffron.UI.Tests;
 
-/// <summary>Feature 0037, AC-12: a row's sentence. WsAll's own are the designer's; every other is provisional (DQ-260).</summary>
+/// <summary>Feature 0037, AC-12: a row's sentence. WsAll's own are the designer's; every other is DQ-260.</summary>
 public sealed class AllThreadsSentencesTests
 {
     private static readonly ProviderWords Words = new("Anthropic", "Claude token", "Claude Code", "2.1.332");
@@ -90,6 +90,15 @@ public sealed class AllThreadsSentencesTests
     public void A_stopped_thread_says_whether_it_was_paused(ThreadStateReason reason, string? step, string sentence)
     {
         Of(ThreadState.Stopped, reason, step).ShouldBe(sentence);
+    }
+
+    [Theory]
+    [InlineData(null, "Stopped by you")]
+    [InlineData("developer", "Step 2 · stopped by you")]
+    public void A_thread_the_user_stopped_says_so(string? step, string sentence)
+    {
+        AllThreadsRow row = new(new ThreadId("a"), "Title", null, ThreadState.Stopped, ThreadStateReason.None, default, step is null ? null : new AllThreadsStep(2, step), StoppedByUser: true);
+        AllThreadsSentences.For(row, Words).ShouldBe(sentence);
     }
 
     [Theory]

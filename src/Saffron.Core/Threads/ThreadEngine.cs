@@ -204,6 +204,11 @@ internal sealed partial class ThreadEngine(
                 }
             }
 
+            else if (record is { State: ThreadState.Stopped, Reason: ThreadStateReason.None })
+            {
+                entry.StoppedByUser = await StoppedByUserAsync(record.Id, cancellationToken).ConfigureAwait(false);
+            }
+
             // After the recovery, whose step_finished is the end a snapshot may still be owed for (feature 0005, section 6.1).
             await LoadSnapshotsAsync(entry, cancellationToken).ConfigureAwait(false);
 
@@ -1230,6 +1235,7 @@ internal sealed partial class ThreadEngine(
             ];
             entry.State = ThreadState.Stopped;
             entry.Reason = ThreadStateReason.None;
+            entry.StoppedByUser = true;
             notification = TakeNotification(entry);
             ClearFailure(entry);
             Post(entry, new HeaderChanged(Header(entry)));

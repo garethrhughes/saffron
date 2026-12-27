@@ -1,6 +1,6 @@
 {
  "frame": "WsAll.dc.html",
- "title": "F All threads",
+ "title": "Saffron all threads",
  "viewport": {
   "w": 1440,
   "h": 900
@@ -382,6 +382,14 @@
    "y": 537,
    "w": 52,
    "h": 27.5
+  },
+  {
+   "tag": "button",
+   "label": "Settings, General",
+   "x": 590.5,
+   "y": 872.5,
+   "w": 96,
+   "h": 17.5
   }
  ]
 }

@@ -1,19 +1,19 @@
 # 0047 — The design answers of 2026-12-27
 
 **Date:** 2026-12-27
-**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers").
+**Status:** In build. The answers come in rounds, one area at a time; each round is a part here, built, reviewed and merged by itself. Rounds are built one after the other, in the order they came (owner, 2026-12-27: "commit them but queue them up after the first set of answers"). Later that day: "Start what you can in parallel". So B, C and F are built side by side, each on its own branch; D, E and G touch the same thread rows as feature 0048 and wait for it.
 **Asked for by the owner** (Gareth Hughes, 2026-12-27): "Design answers are being dropped into the codebase, can you handle them as they come in"
 **Specification:** each round's delta in `docs/design/`, and its frames. Where the two disagree, the frame wins, except where the delta says otherwise.
 
 | Round | Delta | Questions | Status |
 |---|---|---|---|
 | A, connections | [DELTA-2026-12-27-connections-answers](../design/DELTA-2026-12-27-connections-answers.md) | DQ-289 to DQ-342, DQ-345 to DQ-353, DQ-372 to DQ-390 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of 0bdf1dd2: see "As built" below |
-| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | Queued: starts after feature 0048 (select text across a thread) |
-| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | Queued: starts when round B is merged |
-| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when round C is merged |
-| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when round D is merged |
-| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Queued: starts when round E is merged |
-| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when round F is merged |
+| B, committing, pushing and pull requests | [DELTA-2026-12-27-commit-answers](../design/DELTA-2026-12-27-commit-answers.md) | DQ-200 to DQ-206, DQ-210 to DQ-225, DQ-240, DQ-243 to DQ-259, DQ-271, DQ-277 to DQ-280, DQ-285, DQ-288 | In build since 2026-12-27 |
+| C, the terminal | [DELTA-2026-12-27-terminal-answers](../design/DELTA-2026-12-27-terminal-answers.md) | DQ-391 to DQ-411 and the unnumbered items of 0044 and 0045 | In build since 2026-12-27 |
+| D, commands, the sandbox and the network | [DELTA-2026-12-27-commands-answers](../design/DELTA-2026-12-27-commands-answers.md) | DQ-226 to DQ-234, DQ-237 to DQ-239, DQ-241, DQ-242, DQ-270, DQ-272 to DQ-276, DQ-282, DQ-286 | Queued: starts when feature 0048 is merged |
+| E, loops, stages and workflows | [DELTA-2026-12-27-loops-answers](../design/DELTA-2026-12-27-loops-answers.md) | DQ-207 to DQ-209, DQ-235, DQ-236, DQ-281, DQ-283, DQ-284, DQ-287 | Queued: starts when feature 0048 is merged |
+| F, many threads | [DELTA-2026-12-27-threads-answers](../design/DELTA-2026-12-27-threads-answers.md) | DQ-260 to DQ-269 | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED, both of c892495e: see "As built" below |
+| G, replies as Markdown | [DELTA-2026-12-27-markdown-answers](../design/DELTA-2026-12-27-markdown-answers.md) | DQ-343, DQ-344, DQ-360 to DQ-371 | Queued: starts when feature 0048 is merged |
 | Tool rows | [DELTA-2026-12-27-tool-rows](../design/DELTA-2026-12-27-tool-rows.md) | none: a fault from the owner's screenshot | Built 2026-12-27; code review PASS WITH COMMENTS, infosec APPROVED WITH COMMENTS, their points fixed: see "As built" below |
 
 ## For every round
@@ -45,30 +45,30 @@
 - **An opened call says who allowed it**, also where nothing of it was kept.
 - **A connection's opened row is as high as its boxes**, whose texts wrap; every other tool row's height is still counted, never measured.
 
-**Open questions for the designer** (built as said here; numbered when they are sent):
+**Open questions for the designer, DQ-412 to DQ-429** (built as said here):
 
 - The page
-  - A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
-  - A list row gives its reason in its accessible name only. Is that enough?
-  - Left over's page stays open, with "Nothing is left over any more."
-  - An agent's chip keeps its cross, which the frame doesn't have.
-  - A tool's description folds at 125 characters or two lines.
+  - **DQ-412.** A project's name in a list heading is in capitals, as the heading is. Is that right for a name?
+  - **DQ-413.** A list row gives its reason in its accessible name only. Is that enough?
+  - **DQ-414.** Left over's page stays open, with "Nothing is left over any more."
+  - **DQ-415.** An agent's chip keeps its cross, which the frame doesn't have.
+  - **DQ-416.** A tool's description folds at 125 characters or two lines.
 - Add, and values
-  - The keyboard begins in Name, though Transport stands first.
-  - Each refused folder has a warned card, and the reason line above them is hidden then.
-  - "Enter a key" shows only when exactly one kept key waits.
-  - The client id is entered in a second card, under the sign-in card.
+  - **DQ-417.** The keyboard begins in Name, though Transport stands first.
+  - **DQ-418.** Each refused folder has a warned card, and the reason line above them is hidden then.
+  - **DQ-419.** "Enter a key" shows only when exactly one kept key waits.
+  - **DQ-420.** The client id is entered in a second card, under the sign-in card.
 - In a thread
-  - DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
-  - "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
-  - An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
-  - "failed" and "cut off" don't say who allowed the call; the opened row does.
-  - The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
+  - **DQ-421.** DQ-313 gives each box a heading and Copy; the frame's plain card has neither on its input. Should it?
+  - **DQ-422.** "The project's whole name: …" is the build's sentence, for a name cut at 30 characters.
+  - **DQ-423.** An opened row's boxes are indented in the block. Its tail keeps the command rows' rule and 11.5; the frame has no rule and 12.5.
+  - **DQ-424.** "failed" and "cut off" don't say who allowed the call; the opened row does.
+  - **DQ-425.** The 45 short reasons (`ConnectionCodes.Reason`) are the build's words.
 - A project's file, and Import
-  - "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
-  - "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
-  - The room said to be left is what remains after what is chosen.
-  - Points are marked "·", and "•" in a warned box.
+  - **DQ-426.** "Before, as you accepted it" stands at the end of the card, and there is no "Now" heading.
+  - **DQ-427.** "Undo", "… goes to your keychain when you add this one." and "… is added as it is." are the build's words.
+  - **DQ-428.** The room said to be left is what remains after what is chosen.
+  - **DQ-429.** Points are marked "·", and "•" in a warned box.
 
 ## Round B: committing, pushing and pull requests
 
@@ -109,6 +109,37 @@
 - **F-2.** A thread the user stopped is listed under Done and leaves the "needs you" count (DQ-261). Only where it is listed changes: its stored state, its events and what can be done with it stay (ADR 0011). One that failed, one Saffron stopped and one the user paused stay in Needs you.
 - **F-3.** Draft a message is the user's press. A notification alone still asks for no draft (DQ-268).
 
+**Round F: as built** (2026-12-27):
+
+- [x] The files of `queued/round-f` in their places.
+- [x] A thread the user stopped, under Done (DQ-261).
+- [x] Resume as a link (DQ-269).
+- [x] "Settings, General" in the footer as a link; the group is Notifications (DQ-267).
+- [x] "Not drafted yet." and Draft a message (DQ-268).
+- [x] The answers marked "As built" beside the sheet (DQ-260, DQ-262 to DQ-266).
+- [x] Code review of c892495e: PASS WITH COMMENTS, its three points fixed (a message that couldn't be saved forgot who had stopped the thread; two tests that checked too little).
+- [x] Infosec over c892495e: APPROVED.
+
+- **Who stopped a thread is worked out, not stored (DQ-261).** The store has the same `stopped` for the user's Stop and for a thread Saffron couldn't take to its next step. The engine knows which as it happens, and
+  when Saffron opens reads it from the thread's events: the user stops one that failed or that waits for an answer; Saffron stops one from work, or right after a handoff. Anything unclear counts as Saffron's and
+  stays in Needs you. Only All threads reads it. To undo the answer, take out the one line of `AllThreadsGroups.Of` that names `StoppedByUser`.
+- **The top bar counted no stopped thread before either**: it counts `needs_you` only (ADR 0077, point 12).
+- **The Queued heading is as high as any other (DQ-269)**: 14.5 and 6 under it, as `WsAll` draws it; the sheet and the delta say 20. When Resume goes, no row moves, so a press on one is taken at once. A row that does move is still guarded.
+- **Resume has no warning to read first**, as before: it starts what the user queued themselves.
+- **A held draft is offered only while there is one to make (DQ-268)**: not once something is typed, with nothing to commit, or while the thread works. The line stands where the line that says who drafted the message comes.
+- **Guards:** `HeldDraft` and its Minimum are new; `AllThreadsPaused` has a thread the user stopped and was taken again, as its rows moved up. `WsAll` and `SettingsGeneral` are compared with the corrected frames.
+- **Confirmed by infosec (AC-5):** the notification setting's line now begins "When a thread needs you, finishes or fails, while Saffron's window isn't focused." (built: "Only when Saffron's window isn't focused."). The sentence that carries
+  the privacy fact, "It never includes what the agent said.", is unchanged. No other sentence of this kind changed.
+
+**Open questions for the designer** (not numbered yet; built as said here):
+
+- A stopped thread's mark in the side panel, and its word in the thread's header, are as before for both kinds; the answer speaks of All threads only. Should the side panel have the square too?
+- The filter Done, and "No thread is done yet.", now cover a thread the user stopped. Is "done" the right word for that empty list?
+- In a paused thread's own view the sheet draws Resume queue without an outline and before Start now; built are two outlined buttons, Start now first. DQ-269 says "as built", so nothing was changed. Which one is meant?
+- Any key or press in the window starts a held draft (as built), so with a mouse or the keyboard "Not drafted yet." goes at the first touch, before the link is reached. The link mostly serves accessibility tools. Is that what is wanted?
+- While the pull request's draft is held too, its title and body are empty and say nothing. Should they have the same line?
+- Threads that Saffron stopped or the user paused stand under Needs you but send no notification (ADR 0077, point 13). Is that right?
+
 ## Round G: replies as Markdown
 
 - **G-1.** The six changes of the delta.
@@ -142,9 +173,10 @@ A fault in what is built, from the owner's screenshot of 2026-12-27: consecutive
   the longest of the CLI's own; past that it is cut, whole in its tooltip. "WebFetch" ran over its target before.
 - **A hidden row at the very top (code review of 8b530fac).** With the call above it gone, a model line to be drawn got no view: rows of no height lie above the first row of the range.
   `VirtualListLayout.Range` now begins at the first of them that is to be measured. `ToolRunRandomTests` changes rows at random from fixed seeds and compares them with a plain walk.
-- **For the designer:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
+- **For the designer, DQ-430:** no frame has a name of over 5 characters: is a wider column in that row alone right? Under such a name the tail and the opened output still start at 52, not
   under the target.
-- **For the designer:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
+- **For the designer, DQ-431:** 16 are under a box, as the delta's table says, but 14 stay above one, the transcript's own gap; the frames that draw a box have 14 on both sides.
+- **For the designer, DQ-432:** a long search pattern is cut at its start, as a path is; the delta says that a long command ends in "…". Which is right for a pattern?
 
 ## Privacy screening
 

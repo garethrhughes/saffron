@@ -1,6 +1,6 @@
 {
  "frame": "AllThreadsPaused",
- "note": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads as Saffron opens with threads that were queued when it closed (AC-18; DQ-269, provisional): Resume at the right of the Queued heading's line, over the rows' own buttons, and a thread started since that is not paused.",
+ "note": "Feature 0037. Regression guard measured from the app, not a designer frame. All threads as Saffron opens with threads that were queued when it closed (AC-18; DQ-269): Resume at the right of the Queued heading's line, a link over the rows' own buttons that leaves the heading as high as any other, and a thread started since that is not paused. Under Done, a thread the user stopped, with its square (feature 0047, DQ-261).",
  "elements": [
   {
    "id": "header:top-bar"
@@ -208,6 +208,18 @@
    "id": "h2:Done"
   },
   {
+   "id": "row:Rename the export menu"
+  },
+  {
+   "id": "mark:Rename the export menu"
+  },
+  {
+   "id": "sentence:Rename the export menu"
+  },
+  {
+   "id": "action:Rename the export menu"
+  },
+  {
    "id": "row:Print order question"
   },
   {
@@ -221,6 +233,9 @@
   },
   {
    "id": "p:cap"
+  },
+  {
+   "id": "button:Settings, General"
   }
  ]
 }

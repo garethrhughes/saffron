@@ -149,7 +149,7 @@ public sealed partial class GioNotifications : IUserNotifier
         LogClosed(_logger, up.Count);
     }
 
-    /// <summary>The fixed sentences (ADR 0077 point 13); provisional until the designer answers DQ-266.</summary>
+    /// <summary>The fixed sentences (ADR 0077 point 13), DQ-266.</summary>
     private static string Sentence(NotificationKind kind) => kind switch
     {
         NotificationKind.NeedsYou => "Needs you",

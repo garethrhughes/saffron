@@ -128,6 +128,55 @@ public sealed class CommitPanelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_held_draft_says_it_is_not_drafted_and_draft_a_message_starts_it()
+    {
+        // Feature 0047, DQ-268.
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(State(met: true));
+        _harness.Ui.Run(() => (_panel.ShowsDraftOffer, _panel.IsDrafting, _panel.DraftLine, _panel.Message)).ShouldBe((true, false, string.Empty, string.Empty));
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+
+        _harness.Ui.Post(() => _panel.DraftMessageCommand.Execute(null));
+
+        _harness.Ui.Run(() => _panel.ShowsDraftOffer).ShouldBeFalse();
+        await _harness.Ui.Until(() => _panel.DraftLine == CommitSentences.Drafted);
+        _harness.World.CommitDrafts.Asked.Count.ShouldBe(1);
+        _harness.Ui.Run(() => (_panel.ShowsDraftOffer, _panel.Message)).ShouldBe((false, _harness.World.CommitDrafts.Draft!));
+    }
+
+    [Theory]
+    [InlineData("typed")]
+    [InlineData("hidden")]
+    [InlineData("working")]
+    [InlineData("nothing to commit")]
+    public async Task A_held_draft_is_offered_only_while_there_is_one_to_make(string what)
+    {
+        _harness.Ui.Post(_panel.HoldDrafts);
+        await ShowAsync(State(met: true));
+        _harness.Ui.Run(() => _panel.ShowsDraftOffer).ShouldBeTrue();
+
+        switch (what)
+        {
+            case "typed":
+                _harness.Ui.Post(() => _panel.Message = "Mine");
+                break;
+            case "hidden":
+                _harness.Ui.Post(() => _panel.SetShown(false, open: false));
+                break;
+            case "working":
+                _harness.Ui.Post(_panel.Withdraw);
+                break;
+            default:
+                _harness.World.Commits.Set(State(met: true) with { Files = [] });
+                await _harness.Ui.RunAsync(_panel.RefreshAsync);
+                break;
+        }
+
+        _harness.Ui.Run(() => _panel.ShowsDraftOffer).ShouldBeFalse();
+        _harness.World.CommitDrafts.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task Commit_waits_for_the_rule_and_a_message()
     {
         await ShowAsync(State(met: false, new ReviewerCheck("reviewer", ReviewRuleView.DefaultCondition, ReviewerStatus.NotReviewed, null)));

@@ -53,6 +53,6 @@ public sealed partial class RunSlotsPlacementTests
         entry = entry[entry.IndexOf("class ThreadEntry(", StringComparison.Ordinal)..];
 
         StateWritten().Count(entry).ShouldBe(1);
-        Regex.Replace(entry, @"\s+", " ").ShouldContain("set { _state = value; slots.Follow(this, value); }");
+        Regex.Replace(entry, @"\s+", " ").ShouldContain("set { _state = value; if (value != ThreadState.Stopped) { StoppedByUser = false; } slots.Follow(this, value); }");
     }
 }

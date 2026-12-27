@@ -217,7 +217,7 @@
   },
   {
    "tag": "section",
-   "label": "When a thread needs youSend a notificationOnly w",
+   "label": "NotificationsSend a notificationWhen a thread ne",
    "x": 328,
    "y": 474,
    "w": 760,
@@ -225,7 +225,7 @@
   },
   {
    "tag": "h2",
-   "label": "When a thread needs you",
+   "label": "Notifications",
    "x": 328,
    "y": 474,
    "w": 760,

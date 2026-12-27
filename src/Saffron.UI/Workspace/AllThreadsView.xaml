@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!-- All threads (docs/design/WsAll.dc.html; feature 0037, AC-12): the title, the four filters and New thread; the groups in a
-     virtual list (AllThreadsRowTemplate); the cap in the footer. An empty filter's sentence is provisional (DQ-262). -->
+     virtual list (AllThreadsRowTemplate); the cap in the footer, with a link to where it is changed (DQ-267). An empty filter's sentence is DQ-262. -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -77,13 +77,20 @@
 
         <BoxView Grid.Row="2" HeightRequest="{x:Static d:Metrics+SidePanel.BorderWidth}" Color="{DynamicResource Color.BorderColor}"
                  IsVisible="{Binding HasCap}" />
-        <!-- Three labels, not one of three spans: one that also cuts its end drew only an ellipsis on GTK. -->
+        <!-- Labels, not one of several spans: one that also cuts its end drew only an ellipsis on GTK. -->
         <HorizontalStackLayout Grid.Row="3" d:DesignId.Id="p:cap" Spacing="0" Padding="{x:Static d:Metrics+AllThreads.FooterPadding}"
                                IsVisible="{Binding HasCap}">
             <Label Text="{x:Static w:AllThreadsSentences.FooterLead}" Style="{StaticResource Text.Caption}"
                    TextColor="{DynamicResource Color.TextSecondary}" />
             <Label Text="{Binding CapText}" Style="{StaticResource Text.Mono12}" TextColor="{DynamicResource Color.TitleInk}" />
             <Label Text="{Binding FooterTail}" Style="{StaticResource Text.Caption}"
+                   TextColor="{DynamicResource Color.TextSecondary}" />
+            <c:ContentButton Variant="Link" d:DesignId.Id="button:Settings, General" Command="{Binding OpenGeneralCommand}" VerticalOptions="Center"
+                             SemanticProperties.Description="{x:Static w:AllThreadsSentences.GeneralLink}">
+                <Label Text="{x:Static w:AllThreadsSentences.GeneralLink}" Style="{StaticResource Text.CaptionMedium}"
+                       TextColor="{DynamicResource Color.TitleInk}" TextDecorations="Underline" />
+            </c:ContentButton>
+            <Label Text="{x:Static w:AllThreadsSentences.FooterEnd}" Style="{StaticResource Text.Caption}"
                    TextColor="{DynamicResource Color.TextSecondary}" />
         </HorizontalStackLayout>
     </Grid>
