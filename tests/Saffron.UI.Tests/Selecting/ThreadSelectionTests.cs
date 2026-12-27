@@ -416,4 +416,98 @@ public sealed class ThreadSelectionTests
         await bench.Selection.TakenAsync();
         bench.Primary.Taken.ShouldBe(["two"]);
     }
+
+    /// <summary>AC-5: what a call draws among what is selected may not come, go or grow; its output may.</summary>
+    [Theory]
+    [InlineData("goes")]
+    [InlineData("grows")]
+    [InlineData("comes")]
+    [InlineData("nothing")]
+    public void A_line_of_a_call_that_comes_goes_or_grows_among_what_is_selected_lets_go_of_it(string what)
+    {
+        ToolCallItem before = Command(1, "ls", tail: "one\ntwo");
+        ToolCallRow call = new(before, GroupPosition.Only);
+        AgentBlockRow after = Paragraph(2, "after");
+        using SelectionBench bench = new(call, after);
+        bench.Selection.Select(StartOf(call), EndOf(after));
+
+        call.Update(what switch
+        {
+            "goes" => before with { Tail = "one" },
+            "grows" => before with { Tail = "one\ntwo and more" },
+            "comes" => before with { Network = true },
+            _ => before with { },
+        });
+
+        bench.Selection.Exists.ShouldBe(what == "nothing");
+    }
+
+    [Fact]
+    public void An_end_whose_letters_are_gone_lets_go_of_it()
+    {
+        ToolCallItem before = Command(1, "ls", tail: "building");
+        ToolCallRow call = new(before, GroupPosition.Only);
+        using SelectionBench bench = new(call);
+        bench.Selection.Select(StartOf(call), At(call, 8, CallTexts.Tail));
+
+        call.Update(before with { Tail = "bui" });
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void An_output_that_closes_over_the_end_lets_go_of_it()
+    {
+        ToolCallRow call = Opened(1, "ls", "a", "b");
+        using SelectionBench bench = new(call);
+        bench.Selection.Select(StartOf(call), At(call, 1, call.FirstLinePart + 1));
+
+        call.ToggleCommand.Execute(null);
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>AC-5: a row that leaves the thread, or gives way to another, was selected text: the selection doesn't close over it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_row_that_goes_from_among_what_is_selected_lets_go_of_it(bool isReplaced)
+    {
+        AgentBlockRow first = Paragraph(1, "one");
+        using SelectionBench bench = new(first, Paragraph(2, "two"), Paragraph(3, "three"));
+        bench.Selection.Select(StartOf(first), EndOf(bench.Rows[2]));
+
+        if (isReplaced)
+        {
+            bench.Rows.Replace(1, Paragraph(9, "other"));
+        }
+        else
+        {
+            bench.Rows.RemoveRange(1, 1);
+        }
+
+        bench.Selection.Exists.ShouldBeFalse();
+    }
+
+    /// <summary>AC-4b: a notice is of the last copy, and stays its whole time from then.</summary>
+    [Fact]
+    public async Task A_notice_goes_with_the_next_selection_or_copy_and_begins_its_time_again()
+    {
+        AgentBlockRow row = Paragraph(1, "a\nb\nc");
+        using SelectionBench bench = new(row);
+        bench.Selection.Select(StartOf(row), EndOf(row));
+        await bench.CopyAsync(isMoreThanShown: true);
+        bench.Time.Advance(ThreadSelection.NoticeStays - TimeSpan.FromSeconds(1));
+
+        await bench.CopyAsync(isMoreThanShown: true);
+        bench.Time.Advance(TimeSpan.FromSeconds(2));
+        bench.Selection.HasNotice.ShouldBeTrue();
+
+        await bench.CopyAsync(isMoreThanShown: false);
+        bench.Selection.HasNotice.ShouldBeFalse("all of that was on the screen");
+
+        await bench.CopyAsync(isMoreThanShown: true);
+        bench.Selection.Extend(At(row, 1));
+        bench.Selection.HasNotice.ShouldBeFalse("it is another selection");
+    }
 }

@@ -296,7 +296,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     private void Drop()
     {
         _turn++;
-        (_isAll, _isFromAll) = (false, false);
+        _isAll = false;
         (_anchor, _moving) = (null, null);
         Put([], default, default);
     }
@@ -384,8 +384,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private void OnInserted(int index, int count)
     {
-        // Rows added below change nothing of it; those that come above do when all of the thread is selected.
-        if (Exists && (_isAll || index <= IndexOf(_selected[^1])))
+        // Rows added below change nothing of it.
+        if (Exists && index <= IndexOf(_selected[^1]))
         {
             _areRowsChanged = true;
             SettleNow();
@@ -394,11 +394,8 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
     private void OnRemoved(int index, int count)
     {
-        if (_anchor is not null)
-        {
-            _areRowsChanged = true;
-            SettleNow();
-        }
+        _areRowsChanged = true;
+        SettleNow();
     }
 
     // A block that closed as another kind: another row for the same place in the reply.
@@ -406,7 +403,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     {
         if (_rows[index] is not AgentBlockRow now || _held.Keys.OfType<AgentBlockRow>().FirstOrDefault(row => row.Seq == now.Seq && row.BlockIndex == now.BlockIndex) is not { } before)
         {
-            _areRowsChanged |= _anchor is not null;
+            _areRowsChanged = true;
             SettleNow();
             return;
         }
@@ -435,7 +432,6 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
 
         if (_anchor is null)
         {
-            _changed.Clear();
             _areRowsChanged = false;
             return;
         }
@@ -461,11 +457,6 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
                 _anchor = From(_anchor);
                 _moving = From(_moving);
                 _areRowsChanged = true;
-            }
-
-            if (row.IsTextFixed)
-            {
-                Forget(row);
             }
 
             SelectionEnd? From(SelectionEnd? end) => end is { } place && ReferenceEquals(place.Row, row) && place.Place == selection.From ? place with { Place = kept.From } : end;
@@ -699,6 +690,6 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
         Notice = notice;
         Announced?.Invoke(notice);
         _noticeEnds?.Dispose();
-        _noticeEnds = _time.CreateTimer(_ => _ui.Post(() => Notice = Notice == notice ? string.Empty : Notice), null, NoticeStays, Timeout.InfiniteTimeSpan);
+        _noticeEnds = _time.CreateTimer(_ => _ui.Post(() => Notice = string.Empty), null, NoticeStays, Timeout.InfiniteTimeSpan);
     }
 }
