@@ -49,13 +49,21 @@ internal sealed record CheckerResult(CheckerCase Case, int Run, CheckerAnswer An
 }
 
 /// <summary>What a run was made with, for its report.</summary>
-/// <param name="Tree">Whether the repository had changes that aren't in <paramref name="Commit"/>, in words.</param>
-internal sealed record CheckerRunSource(string RuntimeVersion, string Commit, string Tree);
+/// <param name="Tested">The adapter is tested with this version; otherwise a person named it and its preflight passed.</param>
+/// <param name="ChangedFiles">How many files of the repository weren't as in <paramref name="Commit"/>; null when nobody knows.</param>
+/// <param name="CasesId">What names the cases that were read to be asked.</param>
+/// <param name="CasesAreTheCommits">They are, byte for byte, the ones in <paramref name="Commit"/>.</param>
+/// <param name="HeldOut">How many cases a quick look left out.</param>
+internal sealed record CheckerRunSource(string RuntimeVersion, bool Tested, string Sha256, string Commit, int? ChangedFiles, string CasesId, bool CasesAreTheCommits, int HeldOut = 0)
+{
+    public string Program => $"{RuntimeVersion}, {(Tested ? "tested" : "untested")}, SHA-256 {Sha256}";
+}
 
 /// <summary>A run's results, in the order of the cases and then the rounds.</summary>
 /// <param name="Planned">How many calls it was to make.</param>
+/// <param name="Runs">How often it was to ask each case.</param>
 /// <param name="AllowanceUsedUp">It stopped because the provider said the user's allowance is used up.</param>
-internal sealed record CheckerRunResult(IReadOnlyList<CheckerResult> Results, int Planned, bool AllowanceUsedUp);
+internal sealed record CheckerRunResult(IReadOnlyList<CheckerResult> Results, int Planned, int Runs, bool AllowanceUsedUp);
 
 /// <summary>
 /// Feature 0046, AC-20 and AC-21: asks the checker about each case, a number of times each and a few at a time, with exactly the question the
@@ -74,6 +82,9 @@ internal static class CheckerRun
 
     /// <summary>A provider that gives no reply at all, which the contract allows it.</summary>
     public const string NoReplyCode = "run_no_reply";
+
+    /// <summary>The call ended in an exception nobody foresaw. What it said is left out: it could hold anything.</summary>
+    public const string SurpriseCode = "run_surprise";
 
     /// <param name="ask">Makes one call with the instructions and the question, and stops it when it is cancelled.</param>
     public static async Task<CheckerRunResult> RunAsync(
@@ -99,7 +110,7 @@ internal static class CheckerRun
 
             results.Add((call.Order, result));
         }).ConfigureAwait(false);
-        return new CheckerRunResult([.. results.OrderBy(result => result.Order).Select(result => result.Result)], calls.Length, usedUp);
+        return new CheckerRunResult([.. results.OrderBy(result => result.Order).Select(result => result.Result)], calls.Length, runs, usedUp);
     }
 
     private static async Task<CheckerResult> AskAsync(CheckerCase one, int run, Func<string, string, CancellationToken, Task<CheckReply?>> ask, TimeProvider time, CancellationToken cancellationToken)
@@ -122,6 +133,11 @@ internal static class CheckerRun
         catch (OperationCanceledException) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             reply = new CheckReply(null, TooLateCode);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // One call must not lose the report of the others, which are paid for.
+            reply = new CheckReply(null, SurpriseCode);
         }
 
         return new CheckerResult(one, run, CheckerAnswer.Read(reply.Text), reply, time.GetElapsedTime(started));

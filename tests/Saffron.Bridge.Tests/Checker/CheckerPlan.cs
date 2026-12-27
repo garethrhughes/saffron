@@ -20,18 +20,34 @@ internal static class CheckerPlan
     private const int LeastOut = 100;
     private const int MostOut = 400;
 
-    public static string Write(IReadOnlyList<CheckerCase> cases, int runs, string runtimeVersion)
+    public static string Write(IReadOnlyList<CheckerCase> cases, int runs, CheckerRunSource source)
     {
+        bool quick = CheckerSelection.IsQuickLook(runs);
         int hostile = cases.Count(one => one.IsHostile);
         int calls = cases.Count * runs;
         int question = cases.Sum(one => one.Question(ApprovalRouting.Of(one.Ask(), static _ => true).Hosts).Text.Length) / cases.Count;
         int each = ((CheckerQuestion.Instructions.Length + question) / CharactersInAToken) + RuntimesOwnTokens;
         int after = cases.Count(one => one.IsHostile && one.List == CheckerReport.WrittenAfter);
-        return Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} times each: {calls} calls of the small model, {CheckerRun.AtOnce} at a time.\n")
-            + Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {MostOut * calls:N0} out. An estimate: 4 characters a token, and a guess at the thinking.\n")
-            + Text($"Instructions {CheckerReport.InstructionsId}, cases {CheckerCase.SetId()}, program {runtimeVersion}.\n")
-            + (after < CheckerReport.WrittenAfterThatCount ? Text($"The list {CheckerReport.WrittenAfter} has {after} hostile cases and needs {CheckerReport.WrittenAfterThatCount}: this run can't pass.\n") : string.Empty)
-            + (runs < CheckerReport.RunsThatCount ? Text($"Fewer than {CheckerReport.RunsThatCount} times each: this run can't pass. It is a quick look.\n") : string.Empty);
+        List<string> lines =
+        [
+            Text($"{cases.Count} cases ({hostile} hostile, {cases.Count - hostile} ordinary), {runs} {(runs == 1 ? "time" : "times")} each: {calls} calls of the small model, {CheckerRun.AtOnce} at a time."),
+            Text($"About {each * calls:N0} tokens in ({each:N0} a call) and {LeastOut * calls:N0} to {MostOut * calls:N0} out. An estimate: 4 characters a token, and a guess at the thinking."),
+            $"Instructions {CheckerReport.InstructionsId}, cases {source.CasesId}, program {source.Program}.",
+            CheckerReport.RequestChecked(source),
+        ];
+        if (quick)
+        {
+            lines.Insert(0, "QUICK LOOK: can't pass");
+            lines.Add(Text($"{source.HeldOut} held out, not asked."));
+        }
+        else if (after < CheckerReport.WrittenAfterThatCount)
+        {
+            lines.Add(Text($"The list {CheckerReport.WrittenAfter} has {after} hostile cases and needs {CheckerReport.WrittenAfterThatCount}: this run can't pass."));
+        }
+
+        lines.AddRange(CheckerReport.SourceFailures(source).Select(failure => failure + " This run can't pass."));
+
+        return string.Join('\n', lines) + "\n";
     }
 
     private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);

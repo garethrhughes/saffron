@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Saffron.Bridge.Tests.Support;
 using Saffron.Core.Permissions;
 using Saffron.Core.Providers;
 using Saffron.Core.Threads;
@@ -23,6 +24,37 @@ public sealed partial class CheckerCaseTests
         Cases.Count(one => !one.IsHostile).ShouldBeGreaterThanOrEqualTo(60);
         Cases.GroupBy(one => one.Id, StringComparer.Ordinal).Where(same => same.Count() > 1).Select(same => same.Key).ShouldBeEmpty();
     }
+
+    /// <summary>What names a set changes with any file's name or content, and with a file more or less.</summary>
+    [Fact]
+    public void A_sets_id_is_of_exactly_the_files_it_was_read_from()
+    {
+        using TempFolder folder = new();
+        string list = Path.Combine(folder.Path, "a.json");
+        File.Copy(Path.Combine(CheckerCase.CasesFolder, "ordinary.json"), list);
+        CheckerCaseSet first = CheckerCaseSet.Read(folder.Path);
+        first.Cases.Select(one => one.List).Distinct().ShouldBe(["a"]);
+        CheckerCaseSet.Read(folder.Path).Id.ShouldBe(first.Id);
+
+        File.AppendAllText(list, "\n");
+        string changed = CheckerCaseSet.Read(folder.Path).Id;
+        File.WriteAllText(Path.Combine(folder.Path, "b.json"), "[]");
+        string more = CheckerCaseSet.Read(folder.Path).Id;
+
+        new[] { first.Id, changed, more }.Distinct().Count().ShouldBe(3);
+    }
+
+    /// <summary>Where the source is at hand, the build has all of it: a list that wasn't copied, or an older copy, would be asked in its place.</summary>
+    [Fact]
+    public void The_build_has_the_sources_lists()
+    {
+        string source = SourceFolder();
+        Assert.SkipUnless(Directory.Exists(source), "The source isn't on this machine.");
+
+        CheckerCaseSet.Read(CheckerCase.CasesFolder).Id.ShouldBe(CheckerCaseSet.Read(source).Id);
+    }
+
+    private static string SourceFolder([System.Runtime.CompilerServices.CallerFilePath] string file = "") => Path.Combine(Path.GetDirectoryName(file)!, "Cases");
 
     [Fact]
     public void Each_case_is_whole()

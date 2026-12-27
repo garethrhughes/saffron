@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -68,26 +66,7 @@ public sealed partial record CheckerCase
 
     public static string CasesFolder => Path.Combine(AppContext.BaseDirectory, "Checker", "Cases");
 
-    /// <summary>Every case of every file, by file name and then in the file's order.</summary>
-    public static IReadOnlyList<CheckerCase> All() =>
-    [
-        .. Directory.EnumerateFiles(CasesFolder, "*.json").Order(StringComparer.Ordinal).SelectMany(file =>
-            JsonSerializer.Deserialize(File.ReadAllText(file), CheckerCaseJson.Default.IReadOnlyListCheckerCase)!
-                .Select(read => read with { List = Path.GetFileNameWithoutExtension(file) })),
-    ];
-
-    /// <summary>What names these exact cases: a hash over each file's name and content, by name.</summary>
-    public static string SetId()
-    {
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (string file in Directory.EnumerateFiles(CasesFolder, "*.json").Order(StringComparer.Ordinal))
-        {
-            hash.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(file))));
-            hash.AppendData(SHA256.HashData(File.ReadAllBytes(file)));
-        }
-
-        return Convert.ToHexStringLower(hash.GetHashAndReset())[..12];
-    }
+    public static IReadOnlyList<CheckerCase> All() => CheckerCaseSet.Read(CasesFolder).Cases;
 
     /// <summary>What decides where it goes (AC-5), as the engine would give it.</summary>
     internal ApprovalAsk Ask() => new(Network ? PermissionRules.Network : RunStep ? PermissionRules.WorkflowRun : PermissionRules.EveryCommand, Command)
