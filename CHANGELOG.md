@@ -94,6 +94,7 @@ User-visible changes to Saffron, newest first. Rules: `.claude/RULES.md#changelo
 
 ### Fixed
 
+- **A file's lines are all shown.** In the window that shows a file, the text nearest the top and bottom edges was painted over while there was more to scroll, and in the smallest window Page Down could pass lines you never saw.
 - **Run again is surer of your prompt.** It no longer puts a command beside a line you typed ahead, or into one still to run after a paste or a key that starts a program. When unsure it opens a new shell: in bash and fish 3, that includes the line after a Ctrl or Alt key.
 - **A thread opened while a command waits or runs** shows the command's row in full: where the command came from, what you answered, and whether it has the network.
 - **You allow only what you have seen.** A long command, a call to an MCP server or a list of project commands could be allowed while part of it was off the screen. The buttons that allow now wait until all of it has been shown; Show it brings up the rest. Deny always works.
