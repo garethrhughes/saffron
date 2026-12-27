@@ -370,7 +370,11 @@ public sealed partial class TerminalDrawer : ContentView
         Microsoft.Maui.Graphics.Size size = ((IView)Menu).Measure(double.PositiveInfinity, double.PositiveInfinity);
         double most = Metrics.Terminal.MenuMargin;
         Menu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
-        Menu.FocusFirst();
+        if (!Menu.FocusFirst())
+        {
+            // Every entry is dimmed. The keys don't stay in the shell under an open menu.
+            pane.FocusBar();
+        }
 
         void Do(Action act)
         {

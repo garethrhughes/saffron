@@ -1236,6 +1236,25 @@ public sealed class ShellPageTests : IDisposable
         ReturnsSent().ShouldBe(1);
     }
 
+    /// <summary>In a shell that can't be shown every entry is dimmed, so none can have the keys: they wait on the bar, not in the shell under the open menu.</summary>
+    [Fact]
+    public async Task With_every_entry_dimmed_the_keys_wait_on_the_bar()
+    {
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single();
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Shells.FailFrames(tab.Id);
+        Ui(terminal.Drawn);
+        await TurnsUntil(() => tab.IsLost);
+        Ui(() => Give(terminal));
+
+        Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
+        Turn();
+
+        (Tabs.IsMenuOpen, Typing).ShouldBe((true, null));
+        _keys.ShouldBe(Pane("LeftPane").Bar);
+    }
+
     /// <summary>IS-13: with the prompt out of view a Return brings it back and runs nothing; the next one runs what is seen there.</summary>
     [Theory]
     [InlineData(false)]
