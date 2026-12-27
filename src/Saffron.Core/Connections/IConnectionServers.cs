@@ -379,6 +379,58 @@ public static class ConnectionCodes
         Broken => "The connection to the site broke before it answered.",
         _ => "It didn't work.",
     };
+
+    /// <summary>
+    /// Why a turn goes without a connection, as the end of "notes was left out: ..." in the thread (review 0003, answer 4): a clause of its own for each, none of them
+    /// <see cref="Sentence"/> cut short. What there is to do, and what it risks, is on the page the line leads to.
+    /// </summary>
+    public static string Reason(string code) => code switch
+    {
+        Unavailable => "connections don't run here, or Saffron was closing",
+        Unknown => "it isn't in the connections file",
+        FileProblem => "the connections file has a problem with it",
+        NotAccepted => "its project's file waits for your answer",
+        UsersIsUsed => "you have one of this name yourself, and that one is used",
+        UsersHasProblem => "your own file has a problem with one of this name",
+        NeedsValues => "it needs a value",
+        CommandNotFound => "its program wasn't found, or can't be run",
+        NotStarted => "its program didn't start",
+        NotRecorded => "Saffron couldn't keep track of its program",
+        Late => "it wasn't ready in time",
+        NoAnswer => "it didn't answer",
+        Ended => "it stopped",
+        MessageTooLarge => "it sent a message that is too large",
+        MessageTooDeep => "it sent a message Saffron can't read",
+        TooManyRequests => "it asked too much of Saffron",
+        ServerError => "it answered with an error",
+        AsksForMore => "it didn't finish its answer",
+        NotRunning => "it isn't running",
+        Changed => "it had just changed",
+        NotAllowed => "it is no longer allowed",
+        AgentsCanChange => "agents can change its program",
+        FolderNotAllowed => "it is given a project folder you haven't allowed",
+        FolderMayBeCode => "it may run code from a folder agents can change",
+        ValueMayBeCode => "one of its values leads into a folder agents can change",
+        TimedOut => "it took too long",
+        NotReached => "its site can't be reached",
+        NotTrusted => "no secure connection could be made with its site",
+        PlaceRefused => "its address leads to a place it can't go",
+        Redirected => "its site points to another address",
+        WantsKey => "its site wants a key",
+        WantsSignIn or MustSignIn => "you need to sign in",
+        AccessRenewed => "its sign-in was just renewed",
+        AccessNotRenewed => "its sign-in couldn't be renewed now",
+        AccessNotRead => "its sign-in can't be read from the keychain",
+        WantsMoreAccess => "its site wants more access than you gave it",
+        AccessRefused => "its site doesn't allow you this",
+        KeyRefused => "its site refused the key",
+        TooOften => "its site was asked too often",
+        SiteError => "its site answered with an error",
+        Broken => "the connection to its site broke",
+
+        // An unknown code, and those that are only ever of a call.
+        _ => "it didn't work",
+    };
 }
 
 /// <summary>What Core gives the servers: the file, the values, the record for the start-up sweep, and the process facts it ends trees with.</summary>

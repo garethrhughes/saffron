@@ -3,6 +3,7 @@ using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -31,6 +32,12 @@ public sealed partial class TranscriptRowTemplate
 
     /// <summary>Feature 0034, AC-9 (DQ-238): the line under a workflow's run of a project command saying where it came from.</summary>
     public const string ToolSourceId = "span:tool-source";
+
+    /// <summary>Feature 0047, item 7: an opened call of a connection's tool.</summary>
+    public const string ToolInputId = "div:tool-input";
+
+    /// <inheritdoc cref="ToolInputId"/>
+    public const string ToolResultId = "div:tool-result";
 
     /// <summary>The design id of a command row's line naming the hosts its proxy refused (feature 0025, AC-10).</summary>
     public const string ToolRefusedId = "span:tool-refused";
@@ -100,6 +107,9 @@ public sealed partial class TranscriptRowTemplate
             RowDefinitions = [new RowDefinition(0), new RowDefinition(Metrics.ToolBox.TailLineHeight), new RowDefinition(Metrics.ToolBox.TailLineHeight)],
             IsVisible = false,
         };
+        private VerticalStackLayout? _boxes;
+        private ReadBox? _input;
+        private ReadBox? _result;
         private ToolCallRow? _row;
 
         public ToolRowView(bool opens)
@@ -295,12 +305,12 @@ public sealed partial class TranscriptRowTemplate
             switch (args.PropertyName)
             {
                 case nameof(ToolCallRow.Status) or nameof(ToolCallRow.Tail) or nameof(ToolCallRow.Decision) or nameof(ToolCallRow.TailLines) or nameof(ToolCallRow.Network)
-                    or nameof(ToolCallRow.Registries) or nameof(ToolCallRow.OffersTerminal):
+                    or nameof(ToolCallRow.Registries) or nameof(ToolCallRow.OffersTerminal) or nameof(ToolCallRow.CallEnd):
                     ShowStatus(_row);
                     ShowOutput(_row);
                     ShowPosition(_row);
                     break;
-                case nameof(ToolCallRow.IsOpen) or nameof(ToolCallRow.OutputHeight) or nameof(ToolCallRow.OutputContentWidth):
+                case nameof(ToolCallRow.IsOpen) or nameof(ToolCallRow.Boxes) or nameof(ToolCallRow.OutputHeight) or nameof(ToolCallRow.OutputContentWidth):
                     ShowStatus(_row);
                     ShowOutput(_row);
                     ShowPosition(_row);
@@ -334,6 +344,7 @@ public sealed partial class TranscriptRowTemplate
                 bool shown = index < tail.Count;
                 tailLabels[index].Text = shown ? tail[index] : string.Empty;
                 tailLabels[index].IsVisible = shown;
+                tailLabels[index].SetDynamicResource(Label.TextColorProperty, row.TailColourRole);
                 _tailBlock.RowDefinitions[index].Height = shown ? Metrics.ToolBox.TailLineHeight : 0;
             }
 
@@ -398,10 +409,11 @@ public sealed partial class TranscriptRowTemplate
         /// <summary>The opened output (feature 0022, AC-3): shown while the row is open, its end kept in view while it runs.</summary>
         private void ShowOutput(ToolCallRow row)
         {
-            bool open = row.IsOpen;
+            ShowBoxes(row);
+            bool open = row.IsOpen && !row.IsMeasured;
             _outputBox.IsVisible = open;
             _output.IsVisible = open;
-            _body.RowDefinitions[1].Height = row.OutputHeight;
+            _body.RowDefinitions[1].Height = row.IsMeasured ? GridLength.Auto : row.OutputHeight;
             if (!open)
             {
                 _output.Source = null;
@@ -417,6 +429,33 @@ public sealed partial class TranscriptRowTemplate
 
             SemanticProperties.SetDescription(_output, row.OutputDescription);
         }
+
+        // Feature 0047, item 7: a connection's input and result, as the approval card draws them.
+        private void ShowBoxes(ToolCallRow row)
+        {
+            if (_boxes is null)
+            {
+                if (!row.IsMeasured)
+                {
+                    return;
+                }
+
+                (_input, _result) = (new ReadBox(ToolInputId), new ReadBox(ToolResultId));
+                _boxes = new VerticalStackLayout
+                {
+                    Spacing = Metrics.ToolBox.BoxGap,
+                    Margin = new Thickness(Metrics.ToolBox.TailIndent, Metrics.ToolBox.Gap, 0, 0),
+                    Children = { _input, _result },
+                };
+                _body.Add(_boxes, 0, 1);
+            }
+
+            _boxes.IsVisible = row.IsMeasured;
+            (MarkedText input, MarkedText result) = row.IsMeasured && row.Boxes is { Input: { } given, Result: { } got } ? (given, got) : (MarkedText.Empty, MarkedText.Empty);
+            _input!.Show(RunSentences.InputHeading, input, RunSentences.InputName(input.Text.Length), RunSentences.CopyInput, row.CopyText);
+            _result!.Show(RunSentences.ResultHeading, result, RunSentences.ResultName(result.Text.Length), RunSentences.CopyResult, row.CopyText);
+        }
+
         // The whole height is the row's: the box's edge at the top of the first row, the lines, then the box's
         // edge and the transcript's gap under the last row, or the 3 between rows on any other.
         private void ShowPosition(ToolCallRow row)
@@ -428,9 +467,9 @@ public sealed partial class TranscriptRowTemplate
             _box.StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius) };
             _joinAbove.IsVisible = !top;
             _joinBelow.IsVisible = !bottom;
-            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, 0);
+            _body.Padding = new Thickness(Metrics.ToolBox.SideInset, row.Top, Metrics.ToolBox.SideInset, row.IsMeasured ? row.Bottom - (bottom ? Metrics.Transcript.RowGap : 0) : 0);
             Padding = new Thickness(Metrics.Transcript.PaddingHorizontal, 0, Metrics.Transcript.PaddingHorizontal, bottom ? Metrics.Transcript.RowGap : 0);
-            HeightRequest = row.Height;
+            HeightRequest = row.IsMeasured ? -1 : row.Height;
         }
     }
 

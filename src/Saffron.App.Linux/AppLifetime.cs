@@ -119,6 +119,7 @@ public sealed partial class AppLifetime(IServiceProvider services, ShellViewMode
             services.GetRequiredService<IThreadStages>(),
             services.GetRequiredService<IThreadFiles>())
         {
+            OpenConnections = shell.OpenConnections,
             Commits = services.GetRequiredService<Saffron.Contracts.Commits.ICommitService>(),
             CommitDrafts = services.GetRequiredService<Saffron.Contracts.Commits.ICommitMessageDrafts>(),
             ReviewRules = services.GetRequiredService<Saffron.Contracts.Commits.IReviewRules>(),

@@ -23,7 +23,8 @@ internal static class SeenCard
             QuestionCardRow row => row.Sight,
             _ => null,
         };
-        sight?.Add(new Sighting(size.Width, size.Height, 0, size.Height));
+        Sighting[] boxes = [.. ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ReadBox>().Where(box => box.IsVisible).Select(box => new Sighting(box.Pane.Width, box.ContentHeight, 0, box.ContentHeight))];
+        sight?.Add(new Sighting(size.Width, size.Height, 0, size.Height), boxes);
         return view;
     }
 

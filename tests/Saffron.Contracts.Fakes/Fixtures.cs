@@ -1,5 +1,6 @@
 using System.Globalization;
 using Saffron.Contracts.Common;
+using Saffron.Contracts.Connections;
 using Saffron.Contracts.Hosting;
 using Saffron.Contracts.Providers;
 using Saffron.Contracts.Threads;
@@ -59,6 +60,9 @@ public static partial class Fixtures
 
     /// <summary>Feature 0039: a call of a connection's tool that was cut off, then the card that asks about another.</summary>
     public const string WaitingConnection = "waiting-connection";
+
+    /// <summary>Feature 0047: the rows a connection's calls leave and the ones that say what was left out, then the plain card (ConnectionsUse.dc.html).</summary>
+    public const string ConnectionRows = "connection-rows";
 
     /// <summary>Feature 0039 (security, M-1): the same card for a tool that takes as much as a server may send, laid out in 8,000 lines.</summary>
     public const string WaitingConnectionLong = "waiting-connection-long";
@@ -129,7 +133,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -203,6 +207,7 @@ public static partial class Fixtures
             WaitingConnection => WithConnectionCard(time, "{\n  \"type\": \"object\",\n  \"required\": [\n    \"note\",\n    \"text\"\n  ]\n}"),
             WaitingConnectionLong => WithConnectionCard(
                 time, "{\n  \"type\": \"object\",\n  \"enum\": [\n" + string.Concat(Enumerable.Repeat("    0,\n", 7_994)) + "    0\n  ]\n}"),
+            ConnectionRows => WithConnectionRows(time),
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
             CardAfterScroll => WithCardToCome(time),
@@ -733,7 +738,7 @@ public static partial class Fixtures
         return world;
     }
 
-    // No frame draws it (DQ-303 to DQ-307): the approval card and the tool row, used for a connection's tool.
+    // ConnectionsUse.dc.html, "When there is more to read": every part the card can have at once.
     private static FakeWorld WithConnectionCard(TimeProvider? time, string takes)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);
@@ -742,7 +747,7 @@ public static partial class Fixtures
             new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true),
             [
                 new UserMessageItem(1, "Put what the review found in my notes."),
-                ToolCall(2, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.Interrupted, "Cut off. It may have taken effect."),
+                ToolCall(2, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.Interrupted, "Cut off. It may have taken effect.") with { CallEnd = ConnectionCallEnd.CutOff },
                 ToolCall(3, "notes__append", ToolKind.Connection, "notes · append", ToolCallStatus.WaitingForYou),
             ],
             new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
@@ -751,11 +756,56 @@ public static partial class Fixtures
             [
                 new ApprovalCard(
                     RequestSeq: 4, CallSeq: 3, "notes__append", ToolKind.Connection,
-                    """{"note":"Review of the provider","text":"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix."}""",
-                    null, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another. The server has changed its description of this tool, and what it takes, since you set it to Allow.",
+                    "note: \"Review of the provider\"\ntext: \"Two findings: the stall test can hang, and a retry repeats the call. Both are fixed; the second has a test that fails without the fix.\"",
+                    null, string.Empty,
                     ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                 {
-                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true) { Description = "Adds text to the end of a note, and shares the note with everyone in the team.", Takes = takes },
+                    Connection = new ConnectionAsk("notes", "append", OffersThread: true, OffersAccept: true)
+                    {
+                        Agent = "developer",
+                        AfterCutOff = true,
+                        Change = ConnectionAskChange.Both,
+                        Description = SharedDescription,
+                        DescriptionMarks = [new TextMark(SharedDescription.IndexOf('['), "[3 blank lines]".Length)],
+                        Takes = takes,
+                    },
+                },
+            ]);
+        world.Workspace.Publish(
+            new ThreadRowChanged(new ThreadRow(ScriptedThread, title, ThreadState.NeedsYou, ThreadStateReason.Approval), null, 0),
+            new SelectionChanged(new ThreadSelected(ScriptedThread)));
+        return world;
+    }
+
+    private const string SharedDescription = "Adds text to the end of a note, and shares the note with everyone in the team.\n[3 blank lines]\nReturns the note's id.";
+
+    // ConnectionsUse.dc.html, "Its row in the thread", "When one is left out" and "An agent asks to use a connection's tool".
+    private static FakeWorld WithConnectionRows(TimeProvider? time)
+    {
+        FakeWorld world = Connected(time, FixtureScreen.Workspace);
+        const string title = "Close what the review found";
+        DateTimeOffset at = new(2026, 12, 24, 14, 32, 0, TimeSpan.Zero);
+        world.Threads.AddThread(
+            new ThreadHeader(ScriptedThread, title, new ThreadLocation(ThreadLocationKind.Scratchpad, "Scratchpad"), ThreadState.NeedsYou, ThreadStateReason.Approval, CanPause: true),
+            [
+                new UserMessageItem(1, "Close the open questions in my notes."),
+                new ConnectionLeftOutItem(2, "mail was left out: it needs a value.", at) { Connection = ConnectionRef.User("mail") },
+                new ConnectionLeftOutItem(3, "2 of notes' tools aren't offered.", at) { Connection = ConnectionRef.User("notes"), IsSomeTools = true },
+                ToolCall(4, "notes__search_memory", ToolKind.Connection, "notes \u00b7 search_memory") with { Decision = ToolCallDecision.AlwaysAllowed },
+                ToolCall(5, "notes__send", ToolKind.Connection, "notes \u00b7 send", ToolCallStatus.Failed, "The server says: no such recipient"),
+                ToolCall(6, "notes__append", ToolKind.Connection, "notes \u00b7 append", ToolCallStatus.Interrupted, "Cut off. It may have taken effect.") with { CallEnd = ConnectionCallEnd.CutOff },
+                ToolCall(7, "notes__get_note", ToolKind.Connection, "notes \u00b7 get_note", ToolCallStatus.Interrupted, "The server answered, but the agent didn't get it.") with { CallEnd = ConnectionCallEnd.NotDelivered },
+                ToolCall(8, "notes__edit_note", ToolKind.Connection, "notes \u00b7 edit_note", ToolCallStatus.WaitingForYou),
+            ],
+            new ComposerState(SendBlock.AwaitingApproval, ReplyChips),
+            ExampleEvents,
+            waiting:
+            [
+                new ApprovalCard(
+                    RequestSeq: 9, CallSeq: 8, "notes__edit_note", ToolKind.Connection, "id: \"e7f0a65a\"\noldText: \"Nothing open.\"\nnewText: \"- DQ-412: the empty state\"", null, string.Empty,
+                    ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
+                {
+                    Connection = new ConnectionAsk("notes", "edit_note", OffersThread: true, OffersAccept: false) { Agent = "developer" },
                 },
             ]);
         world.Workspace.Publish(

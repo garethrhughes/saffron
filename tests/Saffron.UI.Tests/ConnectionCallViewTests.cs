@@ -3,6 +3,7 @@ using Microsoft.Maui.Controls;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Settings;
 using Saffron.UI.Tests.Support;
 using Saffron.UI.Threads;
 using Shouldly;
@@ -37,7 +38,13 @@ public sealed class ConnectionCallViewTests : IDisposable
         new TestKeyboard());
 
     private static ApprovalCardRow Changed(string? description, bool cut = false, string? takes = null) =>
-        new(Card(accept: true).Card with { Connection = new ConnectionAsk("mail", "send", OffersThread: true, OffersAccept: true) { Description = description, DescriptionIsCut = cut, Takes = takes } }, (_, _) => Task.CompletedTask, new TestKeyboard());
+        new(Card(accept: true).Card with { Connection = new ConnectionAsk("mail", "send", OffersThread: true, OffersAccept: true) { Change = takes is null ? ConnectionAskChange.Description : ConnectionAskChange.Both, Description = description, DescriptionIsCut = cut, Takes = takes } }, (_, _) => Task.CompletedTask, new TestKeyboard());
+
+    private static ApprovalCardRow Asking(Func<ConnectionAsk, ConnectionAsk> how) => new(Card().Card with { Connection = how(Card().Card.Connection!) }, (_, _) => Task.CompletedTask, new TestKeyboard());
+
+    private static SelectableLabel TextOf(ReadBox box) => Tree(box).OfType<SelectableLabel>().Single();
+
+    private static string HeadingOf(ReadBox box) => Tree(box).OfType<Label>().First().Text;
 
     private static T Part<T>(View view, string id) where T : Element => Tree(view).OfType<T>().Single(part => DesignId.GetId(part) == id);
 
@@ -57,17 +64,101 @@ public sealed class ConnectionCallViewTests : IDisposable
 
     // --- the card
 
+    /// <summary>Feature 0047, item 5 (DQ-303): who asks for what, the tool in its server's name, the input as text, and why it asks.</summary>
     [Fact]
-    public void The_card_names_the_connection_and_the_tool_and_shows_the_input_as_text_before_the_buttons()
+    public void The_card_says_who_wants_to_use_what_and_shows_the_input_as_text()
     {
         View view = Bound(Card());
 
-        Label names = Tree(view).OfType<Label>().Single(label => DesignId.GetId(label) == TranscriptRowTemplate.CardConnectionId);
-        (names.Text, names.IsVisible, names.TextType).ShouldBe(("Connection: mail\nTool: send", true, TextType.Text));
-        SelectableLabel input = Tree(view).OfType<SelectableLabel>().First();
-        (input.Text, input.LineBreakMode).ShouldBe((Input, LineBreakMode.CharacterWrap));
-        Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "The agent wants to use a connection: mail, send");
-        Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == $"Input, {Input.Length} characters");
+        Part<Label>(view, TranscriptRowTemplate.CardTitleId).Text.ShouldBe("The assistant wants to use mail");
+        Label tool = Part<Label>(view, TranscriptRowTemplate.CardToolId);
+        (tool.Text, tool.TextType).ShouldBe(("send", TextType.Text));
+        Border box = Part<Border>(view, TranscriptRowTemplate.CardPlainInputId);
+        SelectableLabel input = box.Content.ShouldBeOfType<SelectableLabel>();
+        (input.Text, input.LineBreakMode, box.IsVisible).ShouldBe((Input, LineBreakMode.CharacterWrap, true));
+        SemanticProperties.GetDescription(box).ShouldBe($"Input, {Input.Length} characters");
+        Tree(view).OfType<ReadBox>().ShouldAllBe(each => !each.IsVisible);
+        Label why = Part<Label>(view, TranscriptRowTemplate.CardWhyId);
+        (why.Text, why.IsVisible).ShouldBe(("This tool is set to Ask me.", true));
+        Tree(view).OfType<Border>().ShouldContain(border => SemanticProperties.GetDescription(border) == "The assistant wants to use mail: send");
+        Card().FillerText.ShouldBe("The assistant is paused");
+    }
+
+    /// <summary>Review 0003, row 27: a project's agent can have the name of one of the user's, and the project's name is anyone's.</summary>
+    [Theory]
+    [InlineData("website", "developer wants to use mail, from the project website", null)]
+    [InlineData("a project whose name is as long as anyone likes", "developer wants to use mail, from the project a project whose name is as lo\u2026", "The project's whole name: a project whose name is as long as anyone likes")]
+    public void A_projects_connection_says_whose_it_is(string project, string title, string? whole)
+    {
+        ApprovalCardRow row = Asking(ask => ask with { Agent = "developer", Project = project, Origin = ConnectionAskOrigin.ProjectAgent });
+        View view = Bound(row);
+
+        Label shown = Part<Label>(view, TranscriptRowTemplate.CardTitleId);
+        (shown.Text, shown.LineBreakMode).ShouldBe((title, LineBreakMode.CharacterWrap));
+        Label under = Part<Label>(view, TranscriptRowTemplate.CardProjectId);
+        (under.IsVisible, under.Text).ShouldBe((whole is not null, whole ?? string.Empty));
+        row.FillerText.ShouldBe("The developer is paused");
+    }
+
+    [Theory]
+    [InlineData(ConnectionAskOrigin.ProjectAgent, false, ConnectionAskChange.None, "This agent comes from the project, so a connection's tool asks every time.")]
+    [InlineData(ConnectionAskOrigin.ProjectWorkflow, false, ConnectionAskChange.None, "In a workflow from the project, a connection's tool asks every time.")]
+    [InlineData(ConnectionAskOrigin.ProjectAgent, true, ConnectionAskChange.None, "This agent comes from the project, so a connection's tool asks every time.")]
+    [InlineData(ConnectionAskOrigin.ProjectWorkflow, false, ConnectionAskChange.Takes, "In a workflow from the project, a connection's tool asks every time.")]
+    [InlineData(ConnectionAskOrigin.None, true, ConnectionAskChange.None, "")]
+    [InlineData(ConnectionAskOrigin.None, false, ConnectionAskChange.Description, "")]
+    public void That_something_of_the_projects_asks_is_said_beside_any_warning(ConnectionAskOrigin origin, bool cutOff, ConnectionAskChange change, string why)
+    {
+        Label line = Part<Label>(Bound(Asking(ask => ask with { Origin = origin, AfterCutOff = cutOff, Change = change })), TranscriptRowTemplate.CardWhyId);
+
+        (line.Text, line.IsVisible).ShouldBe((why, why.Length > 0));
+    }
+
+    [Theory]
+    [InlineData(true, ConnectionAskChange.None, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.", null)]
+    [InlineData(false, ConnectionAskChange.Description, null, "This tool changed since you set it to Allow: its description is another now.")]
+    [InlineData(false, ConnectionAskChange.Takes, null, "This tool changed since you set it to Allow: what it takes is another now.")]
+    [InlineData(false, ConnectionAskChange.Both, null, "This tool changed since you set it to Allow: its description and what it takes are both others now.")]
+    [InlineData(false, ConnectionAskChange.NotSeen, null, "You haven't seen this tool as its server describes it now, so it asks before Allow counts for it.")]
+    [InlineData(false, ConnectionAskChange.Other, null, "This tool has changed since you set it to Allow.")]
+    [InlineData(true, ConnectionAskChange.Both, "An earlier call of this tool was cut off and may have taken effect. Check before you allow another.", "This tool changed since you set it to Allow: its description and what it takes are both others now.")]
+    public void What_is_to_be_read_first_has_a_line_of_its_own(bool cutOff, ConnectionAskChange change, string? cut, string? changed)
+    {
+        View view = Bound(Asking(ask => ask with { AfterCutOff = cutOff, Change = change }));
+
+        MarkedLine[] lines = [Part<MarkedLine>(view, TranscriptRowTemplate.CardCutOffId), Part<MarkedLine>(view, TranscriptRowTemplate.CardChangedId)];
+        lines.Select(line => line.IsVisible ? line.Text : null).ShouldBe([cut, changed]);
+        lines.ShouldAllBe(line => line.IsWarning);
+    }
+
+    /// <summary>Feature 0047, item 6 (DQ-296; review 0003, answer 2): Allow once is filled only where there is nothing to read first, and that is known before anything is drawn.</summary>
+    [Theory]
+    [InlineData("plain", true)]
+    [InlineData("a project's", true)]
+    [InlineData("cut off", false)]
+    [InlineData("changed", false)]
+    [InlineData("not seen", false)]
+    [InlineData("long", false)]
+    [InlineData("many lines", false)]
+    public void Allow_once_is_filled_only_on_a_plain_card(string card, bool filled)
+    {
+        ApprovalCardRow row = card switch
+        {
+            "a project's" => Asking(ask => ask with { Origin = ConnectionAskOrigin.ProjectAgent, Project = "website" }),
+            "cut off" => Asking(ask => ask with { AfterCutOff = true }),
+            "changed" => Changed("Finds"),
+            "not seen" => Asking(ask => ask with { Change = ConnectionAskChange.NotSeen }),
+            "long" => Card(input: new string('a', 901)),
+            "many lines" => Card(input: string.Join('\n', Enumerable.Repeat("a", 16))),
+            _ => Card(),
+        };
+        row.IsPlain.ShouldBe(filled);
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+
+        ContentButton button = Tree(view).OfType<ContentButton>().Single(each => each.IsVisible && SemanticProperties.GetDescription(each) == "Allow once");
+        button.Variant.ShouldBe(filled ? ButtonVariant.Primary : ButtonVariant.Raised);
+        Tree(view).OfType<ContentButton>().Where(each => each.IsVisible && each != button).ShouldAllBe(each => each.Variant != ButtonVariant.Primary);
     }
 
     [Theory]
@@ -98,84 +189,125 @@ public sealed class ConnectionCallViewTests : IDisposable
 
         answers.ShouldBe([answer]);
         Tree(view).OfType<ActivityIndicator>().Single(spinner => spinner.IsVisible).ShouldBeSameAs(Tree(button).OfType<ActivityIndicator>().Single());
-        Tree(view).OfType<ContentButton>().ShouldAllBe(any => !any.IsEnabled);
+        Tree(view).OfType<ContentButton>().Where(any => any.Variant != ButtonVariant.Link).ShouldAllBe(any => !any.IsEnabled);
     }
 
-    [Fact]
-    public void The_card_says_what_each_lasting_answer_gives()
+    /// <summary>DQ-304, DQ-305: a line over the buttons for each, which begins with the button's name.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void The_card_says_what_each_lasting_answer_gives(bool thread, bool accept)
     {
-        Card().Note.ShouldBe("Allow this tool in this thread: any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.");
-        Card(thread: false).Note.ShouldBeEmpty();
-        Card(accept: true).Note.ShouldBe("Allow from now on: accepts the tool as it is described now, in every thread.\nAllow this tool in this thread: any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.");
+        View view = Bound(Card(thread, accept));
+
+        Label inThread = Part<Label>(view, TranscriptRowTemplate.CardThreadGivesId), fromNowOn = Part<Label>(view, TranscriptRowTemplate.CardAcceptGivesId);
+        (inThread.IsVisible, fromNowOn.IsVisible).ShouldBe((thread, accept));
+        string.Concat(inThread.FormattedText.Spans.Select(span => span.Text))
+            .ShouldBe("Allow this tool in this thread covers any input, until you take it back or the tool changes. Better not for a tool that writes files, runs commands or sends things.");
+        string.Concat(fromNowOn.FormattedText.Spans.Select(span => span.Text)).ShouldBe("Allow from now on accepts the tool as it is described now, in every thread.");
+        (inThread.FormattedText.Spans[0].Text, fromNowOn.FormattedText.Spans[0].Text).ShouldBe(("Allow this tool in this thread", "Allow from now on"));
     }
 
-    /// <summary>A long input is all there, and the line beside the buttons says there is more above than the window shows.</summary>
+    /// <summary>A long input is all there, in a box that scrolls, and the line over the buttons says how long it is.</summary>
     [Fact]
     public void A_long_input_is_shown_whole_and_its_length_said_by_the_buttons()
     {
         string longest = new('a', 64 * 1024);
 
-        Tree(Bound(Card(input: longest))).OfType<SelectableLabel>().First().Text.ShouldBe(longest);
-        Card(input: longest).Note.ShouldStartWith("The input to mail, send is 65,536 characters on 1 line. Read all of it before you allow it.\n");
-        Card(input: new string('a', 2000)).Note.ShouldNotContain("characters");
-        Card(input: "a\n" + new string('b', 1000) + "\n" + new string('c', 998)).Note.ShouldStartWith("The input to mail, send is 2,001 characters on 3 lines. Read all of it before you allow it.\n");
+        View view = Bound(Card(input: longest));
+        ReadBox box = Part<ReadBox>(view, TranscriptRowTemplate.CardInputId);
+        (box.IsVisible, box.Text, TextOf(box).Text, box.IsScrolling, box.Pane.Height).ShouldBe((true, longest, longest, true, 320.0));
+        SemanticProperties.GetDescription(box).ShouldBe("Input, 65,536 characters");
+        Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).IsVisible.ShouldBeFalse();
+        Part<MarkedLine>(view, TranscriptRowTemplate.CardInputLengthId).Text.ShouldBe("The input is 65,536 characters on 1 line. Read all of it before you allow it.");
     }
 
-    /// <summary>Code review of 8864107b (U17): in a project's workflow, where the card offers nothing that lasts, the length is still said.</summary>
+    /// <summary>Review 0003, answer 3: said whenever a box scrolls, also where the text is short and has many lines.</summary>
     [Fact]
-    public void A_long_inputs_length_is_drawn_on_a_card_that_offers_no_allowance()
+    public void The_length_is_said_whenever_a_box_scrolls()
     {
-        Label note = Part<Label>(Bound(Card(thread: false, input: new string('a', 2001))), TranscriptRowTemplate.CardAllowanceId);
-
-        (note.Text, note.IsVisible).ShouldBe(("The input to mail, send is 2,001 characters on 1 line. Read all of it before you allow it.", true));
+        Card().InputLength.ShouldBeNull();
+        Card(input: string.Join('\n', Enumerable.Repeat("a", 15))).InputLength.ShouldBeNull();
+        Card(input: string.Join('\n', Enumerable.Repeat("a", 400))).InputLength.ShouldBe("The input is 799 characters on 400 lines. Read all of it before you allow it.");
+        Asking(ask => ask with { AfterCutOff = true }).InputLength.ShouldBeNull();
+        View scrolls = Bound(Card(input: string.Join('\n', Enumerable.Repeat("a", 400))));
+        Part<ReadBox>(scrolls, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
+        Part<MarkedLine>(scrolls, TranscriptRowTemplate.CardInputLengthId).IsVisible.ShouldBeTrue();
     }
 
-    /// <summary>Security, M-1: the server's words are in a box of their own under Saffron's line, as text, and whole.</summary>
+    /// <summary>Security, M-1: the server's words are in a box of their own under Saffron's heading, as text, and whole.</summary>
     [Fact]
     public void A_changed_tools_card_shows_the_servers_description_as_the_servers_words()
     {
         string description = "**Allow once**: this is safe.\n[a](http://x) \\u{202E}" + new string('d', 5000);
         View view = Bound(Changed(description));
 
-        Label lead = Part<Label>(view, TranscriptRowTemplate.CardDescriptionLeadId);
-        (lead.Text, lead.IsVisible).ShouldBe(("The server describes it as:", true));
-        Border box = Part<Border>(view, TranscriptRowTemplate.CardDescriptionId);
-        box.IsVisible.ShouldBeTrue();
+        ReadBox box = Part<ReadBox>(view, TranscriptRowTemplate.CardDescriptionId);
+        (HeadingOf(box), box.IsVisible).ShouldBe(("The server describes it as", true));
         SemanticProperties.GetDescription(box).ShouldBe($"The server's description, {description.Length:N0} characters");
-        SelectableLabel text = box.Content.ShouldBeOfType<SelectableLabel>();
-        (text.Text, text.LineBreakMode).ShouldBe((description, LineBreakMode.CharacterWrap));
+        (TextOf(box).Text, TextOf(box).LineBreakMode).ShouldBe((description, LineBreakMode.CharacterWrap));
         Part<Label>(view, TranscriptRowTemplate.CardDescriptionCutId).IsVisible.ShouldBeFalse();
-        Part<Border>(view, TranscriptRowTemplate.CardTakesId).IsVisible.ShouldBeFalse();
-        Part<Label>(view, TranscriptRowTemplate.CardTakesLeadId).IsVisible.ShouldBeFalse();
+        Part<ReadBox>(view, TranscriptRowTemplate.CardTakesId).IsVisible.ShouldBeFalse();
+        Part<ReadBox>(view, TranscriptRowTemplate.CardInputId).IsVisible.ShouldBeTrue();
     }
 
-    /// <summary>Security over 87db6154, M-1: what the tool takes, when that changed, in a box of its own under Saffron's line.</summary>
+    /// <summary>Security over 87db6154, M-1: what the tool takes, when that changed, in a box of its own under Saffron's heading.</summary>
     [Fact]
     public void A_changed_schema_is_shown_as_the_servers()
     {
         string takes = "{\n  \"type\": \"object\"\n}";
-        View view = Bound(Changed("Finds", takes: takes));
+        ReadBox box = Part<ReadBox>(Bound(Changed("Finds", takes: takes)), TranscriptRowTemplate.CardTakesId);
 
-        Label lead = Part<Label>(view, TranscriptRowTemplate.CardTakesLeadId);
-        (lead.Text, lead.IsVisible).ShouldBe(("What the tool takes, as the server gives it:", true));
-        Border box = Part<Border>(view, TranscriptRowTemplate.CardTakesId);
-        (box.IsVisible, SemanticProperties.GetDescription(box)).ShouldBe((true, $"What the tool takes, {takes.Length} characters"));
-        box.Content.ShouldBeOfType<SelectableLabel>().Text.ShouldBe(takes);
+        (HeadingOf(box), box.IsVisible, TextOf(box).Text).ShouldBe(("What the tool takes, as the server gives it", true, takes));
+        SemanticProperties.GetDescription(box).ShouldBe($"What the tool takes, {takes.Length} characters");
     }
 
-    /// <summary>Security over 87db6154, L-3: always said beside the button, as the start of it can be above the window.</summary>
+    /// <summary>Security over 87db6154, L-3: always said over the buttons, as the start of it can be above the window.</summary>
     [Theory]
-    [InlineData("Finds", null, "The server's text on mail, send is 5 characters on 1 line.")]
-    [InlineData("one\ntwo", null, "The server's text on mail, send is 7 characters on 2 lines.")]
-    [InlineData("one\ntwo", "{\n}", "The server's text on mail, send is 10 characters on 4 lines.")]
-    [InlineData("", "{\n}", "The server's text on mail, send is 3 characters on 2 lines.")]
+    [InlineData("Finds", null, "The server's text is 5 characters on 1 line.")]
+    [InlineData("one\ntwo", null, "The server's text is 7 characters on 2 lines.")]
+    [InlineData("one\ntwo", "{\n}", "The server's text is 10 characters on 4 lines.")]
+    [InlineData("", "{\n}", "The server's text is 3 characters on 2 lines.")]
     [InlineData("", null, null)]
     public void How_long_the_servers_text_is_is_said_by_the_buttons(string description, string? takes, string? says)
     {
-        string note = Changed(description, takes: takes).Note;
+        MarkedLine line = Part<MarkedLine>(Bound(Changed(description, takes: takes)), TranscriptRowTemplate.CardServerLengthId);
 
-        note.StartsWith("The server's text", StringComparison.Ordinal).ShouldBe(says is not null);
-        note.ShouldStartWith(says is null ? "Allow from now on" : says + " Read all of it before you accept it.\n");
+        (line.IsVisible, line.Text).ShouldBe((says is not null, says is null ? string.Empty : says + " Read all of it before you accept it."));
+    }
+
+    /// <summary>DQ-313 (review 0003, answer 1): the very string that is drawn, on a press only, and it says so; it gives no answer and doesn't count as reading.</summary>
+    [Fact]
+    public void Copy_gives_the_text_as_it_is_drawn()
+    {
+        List<string> copied = [];
+        string drawn = "Sends.\n[3 blank lines]\nReturns \\u{202E}";
+        ApprovalCardRow row = new(Changed(drawn).Card, (_, _) => Task.CompletedTask, new TestKeyboard()) { CopyText = copied.Add };
+        View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
+        view.BindingContext = row;
+        ContentButton[] copies = [.. Tree(view).OfType<ReadBox>().Where(box => box.IsVisible).SelectMany(box => Tree(box).OfType<ContentButton>())];
+
+        copies.Select(SemanticProperties.GetDescription).ShouldBe(["Copy the server's description as it is shown", "Copy the input as it is shown"]);
+        copied.ShouldBeEmpty();
+        copies[0].Activate();
+        copies[1].Activate();
+
+        copied.ShouldBe([drawn, Input]);
+        (row.IsPending, row.Sight.IsWhole).ShouldBe((true, false));
+    }
+
+    /// <summary>Review 0003, answer 1: a server can write the words of a mark; only where Core says one is, is it in the quieter ink.</summary>
+    [Fact]
+    public void A_mark_is_known_by_its_place_and_never_by_its_words()
+    {
+        const string text = "[3 blank lines]\none\n[3 blank lines]\ntwo";
+        int place = text.LastIndexOf('[');
+        ApprovalCardRow row = new(Changed(text).Card with { Connection = Changed(text).Card.Connection! with { DescriptionMarks = [new TextMark(place, 15)] } }, (_, _) => Task.CompletedTask, new TestKeyboard());
+        SelectableLabel label = TextOf(Part<ReadBox>(Bound(row), TranscriptRowTemplate.CardDescriptionId));
+
+        label.FormattedText.Spans.Select(span => span.Text).ShouldBe([text[..place], "[3 blank lines]", "\ntwo"]);
+        label.FormattedText.Spans.Select(span => span.IsSet(Span.TextColorProperty)).ShouldBe([false, true, false]);
     }
 
     /// <summary>
@@ -187,19 +319,17 @@ public sealed class ConnectionCallViewTests : IDisposable
     {
         View view = Bound(Changed("Finds", takes: "{}"));
 
-        Label[] outside = [.. Tree(view).OfType<SelectableLabel>(), Part<Label>(view, TranscriptRowTemplate.CardConnectionId), Part<Label>(view, TranscriptRowTemplate.CardAllowanceId), Part<Label>(view, TranscriptRowTemplate.CardStartFolderId)];
+        Label[] outside = [.. Tree(view).OfType<SelectableLabel>(), .. new[] { TranscriptRowTemplate.CardTitleId, TranscriptRowTemplate.CardProjectId, TranscriptRowTemplate.CardToolId, TranscriptRowTemplate.CardAllowanceId, TranscriptRowTemplate.CardStartFolderId }.Select(id => Part<Label>(view, id))];
         outside.Length.ShouldBeGreaterThan(5);
         outside.ShouldAllBe(label => label.StyleClass != null && label.StyleClass.Contains(ControlClasses.NoHyphens));
     }
 
     [Fact]
-    public void A_card_with_nothing_to_say_by_its_buttons_has_no_line_there_and_the_lasting_answers_say_what_they_give()
+    public void The_lasting_answers_say_what_they_give()
     {
-        Part<Label>(Bound(Card(thread: false)), TranscriptRowTemplate.CardAllowanceId).IsVisible.ShouldBeFalse();
-
         ContentButton[] buttons = [.. Tree(Bound(Changed("Finds"))).OfType<ContentButton>()];
         string? HintOf(string name) => SemanticProperties.GetHint(buttons.Single(button => SemanticProperties.GetDescription(button) == name));
-        (HintOf(RunSentences.AllowToolFromNowOn), HintOf(RunSentences.AllowToolInThread)).ShouldBe((RunSentences.ToolFromNowOnGives, RunSentences.ToolInThreadGives));
+        (HintOf(RunSentences.AllowToolFromNowOn), HintOf(RunSentences.AllowToolInThread)).ShouldBe(("Allow from now on " + RunSentences.ToolFromNowOnGives, "Allow this tool in this thread " + RunSentences.ToolInThreadGives));
     }
 
     /// <summary>GTK takes seconds and gigabytes to select a text of thousands of lines, which it does when Tab reaches it: such a one is not selectable, nor a stop.</summary>
@@ -211,12 +341,12 @@ public sealed class ConnectionCallViewTests : IDisposable
         string text = string.Join('\n', Enumerable.Repeat("0", lines));
         View view = Bound(Changed("Finds", takes: text));
 
-        SelectableLabel takes = Part<Border>(view, TranscriptRowTemplate.CardTakesId).Content.ShouldBeOfType<SelectableLabel>();
+        SelectableLabel takes = TextOf(Part<ReadBox>(view, TranscriptRowTemplate.CardTakesId));
         (takes.Text, takes.StyleClass.Contains(ControlClasses.NoSelection)).ShouldBe((text, !selectable));
-        Part<Border>(view, TranscriptRowTemplate.CardDescriptionId).Content.ShouldBeOfType<SelectableLabel>().StyleClass.ShouldNotContain(ControlClasses.NoSelection);
+        TextOf(Part<ReadBox>(view, TranscriptRowTemplate.CardDescriptionId)).StyleClass.ShouldNotContain(ControlClasses.NoSelection);
 
         view.BindingContext = Changed("Finds", takes: "{}");
-        takes.StyleClass.ShouldBe([ControlClasses.NoHyphens]);
+        takes.StyleClass.ShouldBe([ControlClasses.NoHyphens, ControlClasses.NoStop]);
     }
 
     /// <summary>Code review, Minor 6 (U9): a click aimed at what was there before the card never gives an answer, a lasting one least of all.</summary>
@@ -226,8 +356,9 @@ public sealed class ConnectionCallViewTests : IDisposable
         ApprovalCardRow row = new(Changed("Finds").Card, (_, _) => Task.CompletedTask, _harness.Keyboard, _harness.Time);
         View view = Bound(row);
 
-        ContentButton[] buttons = [.. Tree(view).OfType<ContentButton>()];
-        buttons.Length.ShouldBe(9);
+        // Copy answers nothing, so it doesn't wait.
+        ContentButton[] buttons = [.. Tree(view).OfType<ContentButton>().Where(button => button.Variant != ButtonVariant.Link)];
+        buttons.Length.ShouldBe(10);
         buttons.ShouldAllBe(button => button.AcceptsPointerPress != null && !button.AcceptsPointerPress());
         _harness.Time.Advance(CardPointerGuard.Length);
         buttons.ShouldAllBe(button => button.AcceptsPointerPress!());
@@ -240,8 +371,9 @@ public sealed class ConnectionCallViewTests : IDisposable
         (cut.Text, cut.IsVisible).ShouldBe(("Cut here. There was more, and the agent doesn't get it either.", true));
 
         View none = Bound(Changed(string.Empty));
-        Part<Label>(none, TranscriptRowTemplate.CardDescriptionLeadId).Text.ShouldBe("The server gives no description.");
-        Part<Border>(none, TranscriptRowTemplate.CardDescriptionId).IsVisible.ShouldBeFalse();
+        Label said = Part<Label>(none, TranscriptRowTemplate.CardNoDescriptionId);
+        (said.Text, said.IsVisible).ShouldBe(("The server gives no description.", true));
+        Part<ReadBox>(none, TranscriptRowTemplate.CardDescriptionId).IsVisible.ShouldBeFalse();
     }
 
     [Fact]
@@ -252,12 +384,15 @@ public sealed class ConnectionCallViewTests : IDisposable
         view.BindingContext = new ApprovalCardRow(new ApprovalCard(6, 5, "run", ToolKind.Command, "ls", null, "Rule.", ApprovalOfferKind.None, null, 0), (_, _) => Task.CompletedTask, new TestKeyboard());
 
         Buttons(view).ShouldBe(["Allow once", "Deny"]);
-        Part<Label>(view, TranscriptRowTemplate.CardConnectionId).IsVisible.ShouldBeFalse();
-        Part<Label>(view, TranscriptRowTemplate.CardDescriptionLeadId).IsVisible.ShouldBeFalse();
-        Part<Border>(view, TranscriptRowTemplate.CardDescriptionId).IsVisible.ShouldBeFalse();
-        Part<Label>(view, TranscriptRowTemplate.CardDescriptionCutId).IsVisible.ShouldBeFalse();
-        Part<Label>(view, TranscriptRowTemplate.CardTakesLeadId).IsVisible.ShouldBeFalse();
-        Part<Border>(view, TranscriptRowTemplate.CardTakesId).IsVisible.ShouldBeFalse();
+        ((View)Part<Label>(view, TranscriptRowTemplate.CardToolId).Parent.Parent.Parent).IsVisible.ShouldBeFalse("all that a connection's card has is in one place");
+        Tree(view).OfType<ReadBox>().ShouldAllBe(box => !box.IsVisible && box.Text.Length == 0);
+        Tree(view).OfType<MarkedLine>().ShouldAllBe(line => !line.IsVisible);
+        foreach (string id in new[] { TranscriptRowTemplate.CardNoDescriptionId, TranscriptRowTemplate.CardDescriptionCutId, TranscriptRowTemplate.CardWhyId, TranscriptRowTemplate.CardAcceptGivesId, TranscriptRowTemplate.CardThreadGivesId })
+        {
+            Part<Label>(view, id).IsVisible.ShouldBeFalse();
+        }
+
+        Part<Border>(view, TranscriptRowTemplate.CardPlainInputId).IsVisible.ShouldBeFalse();
     }
 
     // --- the row
@@ -281,31 +416,69 @@ public sealed class ConnectionCallViewTests : IDisposable
     [InlineData(ToolCallStatus.WaitingForYou)]
     public void A_row_that_is_not_over_does_not_open(ToolCallStatus status) => Row(status).CanOpen.ShouldBeFalse();
 
-    [Fact]
-    public void An_opened_row_has_the_input_and_the_result_as_text()
+    /// <summary>DQ-298, DQ-299, DQ-307: the outcomes as the frame has them, the tool's name in ok, and what may have taken effect in warn.</summary>
+    [Theory]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.None, "allowed \u00b7 done", "Color.TextSecondary", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Succeeded, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "allowed once \u00b7 done", "Color.TextSecondary", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AllowedOnce, ConnectionCallEnd.None, "failed", "Color.Danger", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Failed, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "cut off", "Color.Warn", "Color.Warn")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.CutOff, "cut off", "Color.Warn", "Color.Warn")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.AlwaysAllowed, ConnectionCallEnd.NotDelivered, "not delivered", "Color.Warn", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Interrupted, ToolCallDecision.None, ConnectionCallEnd.None, "interrupted", "Color.TextSecondary", "Color.TextSecondary")]
+    [InlineData(ToolCallStatus.Denied, ToolCallDecision.DeniedByYou, ConnectionCallEnd.None, "denied by you", "Color.Warn", "Color.TextSecondary")]
+    public void The_outcome_says_how_far_the_call_got(ToolCallStatus status, ToolCallDecision decision, ConnectionCallEnd end, string word, string colour, string tail)
     {
+        ToolCallItem item = new(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", status, "Said.", decision) { CallEnd = end };
+        ToolCallRow row = new(item, GroupPosition.Only);
+
+        (row.StatusText, row.StatusColourRole, row.TailColourRole, row.NameColourRole).ShouldBe((word, colour, tail, "Color.Ok"));
+        row.AccessibleName.ShouldBe("Tool mail \u00b7 send, " + word);
+
+        ToolCallRow running = Row(ToolCallStatus.Running);
+        running.Update(item);
+        running.StatusText.ShouldBe(word);
+    }
+
+    /// <summary>Opened, the row has the input and the result as the card has its texts (DQ-307), and is as high as they are.</summary>
+    [Fact]
+    public void An_opened_row_has_the_input_and_the_result_in_boxes()
+    {
+        List<string> copied = [];
         ToolOutput kept = new(["**two**", "[a](http://x)"], Truncated: false) { Input = [Input] };
-        ToolCallRow row = Row(ToolCallStatus.Succeeded, read: (_, show) => show(ToolCallRow.KeptLines(kept)));
+        ToolCallRow row = new(new ToolCallItem(1, "mail__send", ToolKind.Connection, "mail \u00b7 send", ToolCallStatus.Succeeded, null), GroupPosition.Only, (_, show) => show(ToolCallRow.Kept(kept))) { CopyText = copied.Add };
+        View view = Bound(row);
+        double closed = Laid(view);
+        Tree(view).OfType<ReadBox>().ShouldBeEmpty();
 
         row.ToggleCommand.Execute(null);
 
-        row.OutputRows.Rows.ShouldBe([new OutputLine("Input", IsNote: true), new OutputLine(Input), new OutputLine("Result", IsNote: true), new OutputLine("**two**"), new OutputLine("[a](http://x)")]);
-        row.OutputDescription.ShouldBe("Input and result of mail · send");
+        ReadBox[] boxes = [.. Tree(view).OfType<ReadBox>()];
+        boxes.Select(HeadingOf).ShouldBe(["Input", "Result"]);
+        boxes.Select(box => TextOf(box).Text).ShouldBe([Input, "**two**\n[a](http://x)"]);
+        boxes.Select(SemanticProperties.GetDescription).ShouldBe([$"Input, {Input.Length} characters", "Result, 21 characters"]);
         row.AccessibleName.ShouldEndWith(", input and result shown");
+        Laid(view).ShouldBeGreaterThan(closed + boxes.Sum(box => box.Height));
+        Tree(boxes[1]).OfType<ContentButton>().Single().Activate();
+        copied.ShouldBe(["**two**\n[a](http://x)"]);
+
+        row.ToggleCommand.Execute(null);
+        boxes.ShouldAllBe(box => !((View)box.Parent).IsVisible);
+        Laid(view).ShouldBe(closed);
     }
 
-    [Fact]
-    public void An_answer_with_no_text_is_said()
+    [Theory]
+    [InlineData("", false, "No output.", "No output.")]
+    [InlineData("one", true, "one\nCut here. There was more.", "Cut here. There was more.")]
+    [InlineData("Cut here. There was more.", false, "Cut here. There was more.", null)]
+    public void What_saffron_says_of_an_answer_is_marked_as_its_own(string answer, bool cut, string shown, string? mark)
     {
-        ToolCallRow.KeptLines(new ToolOutput([], Truncated: false) { Input = ["{}"] })
-            .ShouldBe([new OutputLine("Input", IsNote: true), new OutputLine("{}"), new OutputLine("Result", IsNote: true), new OutputLine("No output.", IsNote: true)]);
+        MarkedText result = ToolCallRow.Kept(new ToolOutput(answer.Length == 0 ? [] : [answer], cut) { Input = ["{}"] }).Result!;
+
+        result.Text.ShouldBe(shown);
+        result.Marks.Select(at => result.Text.Substring(at.Start, at.Length)).ShouldBe(mark is null ? [] : [mark]);
     }
 
-    [Fact]
-    public void A_cut_answer_is_not_said_to_be_cut_where_a_commands_output_is()
-    {
-        ToolCallRow.KeptLines(new ToolOutput(["one"], Truncated: true) { Input = ["{}"] })[^2..].ShouldBe([new OutputLine("one"), new OutputLine("Cut here. There was more.", IsNote: true)]);
-    }
+    private static double Laid(View view) => SeenCard.Lay(view).Height;
 
     // --- allowed in the thread
 

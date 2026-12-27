@@ -15,8 +15,9 @@ internal readonly record struct Sighting(double Width, double Height, double Top
 /// <summary>
 /// What the user has had in view of one request's card (feature 0044, infosec M-4): the agent, a server or a repository wrote what it asks about, and can make it higher than
 /// the thread's place, so that a part is never on screen while the buttons that allow are. The parts may be seen at different times; what is whole stays so. A part is kept
-/// while the text is laid out the same, as at another width it isn't known which lines were seen. Kept with the thread (<see cref="Terminal.ThreadMemory"/>), for the request
-/// and its text, so that it outlives the row and the view. UI thread only.
+/// while the text is laid out the same, as at another width it isn't known which lines were seen. A box that scrolls by itself is followed by its own content too (feature
+/// 0047, review 0003, answer 3): its place on the card can be in view while most of what is in it never was. Kept with the thread (<see cref="Terminal.ThreadMemory"/>), for
+/// the request and its text, so that it outlives the row and the view. UI thread only.
 /// </summary>
 public sealed class CardSight
 {
@@ -26,9 +27,8 @@ public sealed class CardSight
     /// <summary>A line at the view's edge counts as seen only where it is whole in view, so this much of an edge isn't counted: more than any line of a card is high, in a larger text too.</summary>
     private const double MostEdge = 32;
 
-    private readonly List<(double Top, double Bottom)> _parts = [];
-    private double _width;
-    private double _height;
+    private readonly Track _card = new();
+    private readonly List<Track> _boxes = [];
 
     /// <summary>Everything has been in view.</summary>
     public bool IsWhole { get; private set; }
@@ -45,46 +45,39 @@ public sealed class CardSight
     /// <summary>What is above the card changed its height and the list is still to follow: for a frame or two the buttons may be somewhere else, and no press counts.</summary>
     internal bool IsSettling { get; set; }
 
-    /// <summary>The first part not seen yet, from the top of what is asked about.</summary>
-    internal double FirstUnseen => _parts.Count == 0 || _parts[0].Top > Tolerance ? 0 : _parts[0].Bottom;
+    /// <summary>The first part not seen yet, from the top of what is asked about; its end when all of it was, whatever is still unseen in its boxes.</summary>
+    internal double FirstUnseen => _card.FirstUnseen;
+
+    /// <summary>The card itself was seen, whatever is still unseen in its boxes.</summary>
+    internal bool IsCardSeen => _card.IsWhole;
 
     /// <summary>What isn't counted at the bottom edge of a view so high: a line cut there. Of a very low view a line or two is all there is.</summary>
     internal static double Edge(double viewHeight) => Math.Min(MostEdge, viewHeight / 3);
 
+    /// <summary>The first part of a box's content not seen yet, from the content's top; null when all of it was.</summary>
+    internal double? FirstUnseenIn(int box) => box >= _boxes.Count ? 0 : _boxes[box] is { IsWhole: false } track ? track.FirstUnseen : null;
+
     /// <summary>This has been on screen for a while (<see cref="CardWatch.LongEnough"/>).</summary>
-    internal void Add(Sighting seen)
+    /// <param name="boxes">For each box that scrolls by itself, what of its content was; always the same ones for one card.</param>
+    internal void Add(Sighting seen, params ReadOnlySpan<Sighting> boxes)
     {
         if (IsWhole)
         {
             return;
         }
 
-        if (seen.Width != _width || seen.Height != _height)
+        _card.Add(seen);
+        for (int box = 0; box < boxes.Length; box++)
         {
-            _parts.Clear();
-            (_width, _height) = (seen.Width, seen.Height);
-        }
-
-        // Two views that overlap by the edge left out of the upper one: a line cut at the top of the lower is whole in the upper.
-        double top = seen.Top <= Tolerance ? 0 : seen.Top;
-        double bottom = seen.Bottom >= _height - Tolerance ? _height : seen.Bottom - Edge(seen.Bottom - seen.Top);
-        if (bottom <= top)
-        {
-            return;
-        }
-
-        _parts.Add((top, bottom));
-        _parts.Sort();
-        for (int index = _parts.Count - 1; index > 0; index--)
-        {
-            if (_parts[index].Top <= _parts[index - 1].Bottom + Tolerance)
+            if (box == _boxes.Count)
             {
-                _parts[index - 1] = (_parts[index - 1].Top, Math.Max(_parts[index - 1].Bottom, _parts[index].Bottom));
-                _parts.RemoveAt(index);
+                _boxes.Add(new Track());
             }
+
+            _boxes[box].Add(boxes[box]);
         }
 
-        if (FirstUnseen >= _height - Tolerance)
+        if (_card.IsWhole && _boxes.TrueForAll(box => box.IsWhole))
         {
             IsWhole = true;
             Hold(false);
@@ -100,6 +93,49 @@ public sealed class CardSight
         {
             IsHeld = held;
             Changed?.Invoke();
+        }
+    }
+
+    /// <summary>What was seen of one text that is laid out in one piece.</summary>
+    private sealed class Track
+    {
+        private readonly List<(double Top, double Bottom)> _parts = [];
+        private double _width;
+        private double _height;
+
+        public bool IsWhole { get; private set; }
+
+        public double FirstUnseen => _parts.Count == 0 || _parts[0].Top > Tolerance ? 0 : _parts[0].Bottom;
+
+        public void Add(Sighting seen)
+        {
+            if (seen.Width != _width || seen.Height != _height)
+            {
+                _parts.Clear();
+                IsWhole = false;
+                (_width, _height) = (seen.Width, seen.Height);
+            }
+
+            // Two views that overlap by the edge left out of the upper one: a line cut at the top of the lower is whole in the upper.
+            double top = seen.Top <= Tolerance ? 0 : seen.Top;
+            double bottom = seen.Bottom >= _height - Tolerance ? _height : seen.Bottom - Edge(seen.Bottom - seen.Top);
+            if (bottom <= top)
+            {
+                return;
+            }
+
+            _parts.Add((top, bottom));
+            _parts.Sort();
+            for (int index = _parts.Count - 1; index > 0; index--)
+            {
+                if (_parts[index].Top <= _parts[index - 1].Bottom + Tolerance)
+                {
+                    _parts[index - 1] = (_parts[index - 1].Top, Math.Max(_parts[index - 1].Bottom, _parts[index].Bottom));
+                    _parts.RemoveAt(index);
+                }
+            }
+
+            IsWhole = FirstUnseen >= _height - Tolerance;
         }
     }
 }

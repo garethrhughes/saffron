@@ -21,6 +21,7 @@ public sealed class ThreadViewWaitingTests : IDisposable
     private static readonly ThreadId Id = new("waiting-view");
     private readonly Harness _harness = new();
     private readonly List<View> _focused = [];
+    private double _height = 560;
     private readonly ThreadViewModel _thread;
 
     static ThreadViewWaitingTests() => PopoverHeightTests.Prepare();
@@ -159,6 +160,8 @@ public sealed class ThreadViewWaitingTests : IDisposable
     [InlineData("allowances")]
     public void A_card_under_a_dialog_or_a_menu_has_not_been_seen(string cover)
     {
+        // High enough for the whole card, its title too, over the drawer.
+        _height = 640;
         ThreadView view = Opened();
         ApprovalCardRow card = _harness.Ui.Run(() =>
         {
@@ -223,11 +226,11 @@ public sealed class ThreadViewWaitingTests : IDisposable
         return 0;
     });
 
-    private static void Layout(ThreadView view)
+    private void Layout(ThreadView view)
     {
         LaidOut.Attach(view);
-        ((IView)view).Measure(656, 560);
-        ((IView)view).Arrange(new Rect(0, 0, 656, 560));
+        ((IView)view).Measure(656, _height);
+        ((IView)view).Arrange(new Rect(0, 0, 656, _height));
     }
 
     private static ThreadHeader Header(ThreadState state) =>

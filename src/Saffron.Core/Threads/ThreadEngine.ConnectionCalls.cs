@@ -28,6 +28,14 @@ internal sealed partial class ThreadEngine
     private const string ServerSays = "The server says: ";
     private const string AnsweredTail = "The server answered, but the agent didn't get it.";
 
+    /// <summary>Where a call was broken off, by the tail that was stored with it: both are Saffron's own words, and a server's are never without <see cref="ServerSays"/>.</summary>
+    internal static ConnectionCallEnd CallEndOf(string? tail) => tail switch
+    {
+        CutOffTail => ConnectionCallEnd.CutOff,
+        AnsweredTail => ConnectionCallEnd.NotDelivered,
+        _ => ConnectionCallEnd.None,
+    };
+
     /// <summary>What let a call through: what has to hold still when it is sent.</summary>
     private enum LetThrough { Switch, ThreadAllowance, Answer }
 
@@ -112,6 +120,16 @@ internal sealed partial class ThreadEngine
         }
     }
 
+    private static ConnectionAskChange ChangeOf(ConnectionToolChange? changed) => changed switch
+    {
+        null => ConnectionAskChange.None,
+        { IsNew: true } => ConnectionAskChange.NotSeen,
+        { Description: true, Schema: true } => ConnectionAskChange.Both,
+        { Description: true } => ConnectionAskChange.Description,
+        { Schema: true } => ConnectionAskChange.Takes,
+        _ => ConnectionAskChange.Other,
+    };
+
     private static CommandReply Refused(string text) => new(text, IsError: true, Allowed: false);
 
     /// <summary>
@@ -144,7 +162,9 @@ internal sealed partial class ThreadEngine
     {
         ConnectionToolKey key = SeenConnectionTools.KeyOf(call.Tool);
         ConnectionGrant grant = table.Grant!;
-        string shown = ServerText.ForCard(call.InputJson);
+        (string shown, IReadOnlyList<TextMark> marks) = ServerText.ForCard(call.InputJson);
+        MarkedText? description = null;
+        MarkedText? takes = null;
         PermissionRequest request = new(call.CallId, call.Tool.OfferedName, ToolEffect.Other, ShownName(key), call.InputJson, ToolVerdict.Allowed, null, null, PermissionFlags.None);
         string loggedTool = ToolNames.ForLog(request.Tool, provider.KnownToolNames);
         BlobWrite? blob = WriteBlob(entry, request.InputJson);
@@ -206,17 +226,32 @@ internal sealed partial class ThreadEngine
                         JsonSerializer.Serialize(
                             new RequestPayload(call.CallId, PermissionRules.ConnectionAllowanceName, ApprovalReason, rule, Snake(nameof(ApprovalOfferKind.None)), null), EventJson.Default.RequestPayload),
                         stepExecutionId, refSeq: open.Seq);
+                    if (accepts is not null)
+                    {
+                        description = ServerText.ForCard(call.Tool.ServerDescription);
+
+                        // The model reads the texts inside it too. Left out only when it is known not to have changed.
+                        takes = changed is { Description: true, Schema: false } ? null : ServerText.Schema(call.Tool.InputSchema);
+                    }
+
                     ApprovalCard card = new(
                         asked.Seq, open.Seq, request.Tool, open.Kind, shown, Reason: null, PermissionRules.ConnectionSentence(cutOff, changed, grant), ApprovalOfferKind.None, OfferLabel: null, MoreWaiting: 0)
                     {
-                        Connection = new ConnectionAsk(ShownName(key.Connection), OnOneLine(key.Tool), OffersThread: !grant.AlwaysAsks, OffersAccept: accepts is not null)
+                        Connection = new ConnectionAsk(OnOneLine(key.Connection.Id), OnOneLine(key.Tool), OffersThread: !grant.AlwaysAsks, OffersAccept: accepts is not null)
                         {
-                            // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
-                            Description = accepts is null ? null : ServerText.ForCard(call.Tool.ServerDescription),
-                            DescriptionIsCut = accepts is not null && call.Tool.DescriptionIsCut,
+                            Agent = OnOneLine(AgentNameOf(entry)),
+                            Project = ProjectNameOf(key.Connection.ProjectId) is string project ? OnOneLine(project) : null,
+                            AfterCutOff = cutOff,
+                            Change = ChangeOf(changed),
+                            Origin = grant.FromProjectWorkflow ? ConnectionAskOrigin.ProjectWorkflow : grant.AlwaysAsks ? ConnectionAskOrigin.ProjectAgent : ConnectionAskOrigin.None,
+                            InputMarks = marks,
 
-                            // The model reads the texts inside it too. Left out only when it is known not to have changed.
-                            Takes = changed is null or { Description: true, Schema: false } ? null : ServerText.Schema(call.Tool.InputSchema),
+                            // On the card and nowhere else: it is the server's text, and what the store gets of it is a digest.
+                            Description = description?.Text,
+                            DescriptionMarks = description?.Marks ?? [],
+                            DescriptionIsCut = accepts is not null && call.Tool.DescriptionIsCut,
+                            Takes = takes?.Text,
+                            TakesMarks = takes?.Marks ?? [],
                         },
                     };
                     pending = new PendingApproval(asked.Seq, open.Seq, call.CallId, card, new CommandOffer(ApprovalOfferKind.None, null), command: null, time.GetTimestamp(), ToolEffect.Other)

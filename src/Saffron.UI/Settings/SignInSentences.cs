@@ -205,16 +205,14 @@ public static class SignInSentences
     /// <summary>
     /// The most of a project's name in the warning, its ellipsis included: a folder's name can come from a repository's author, and must leave the rest in view.
     /// </summary>
-    internal const int LongestName = 30;
+    internal const int LongestName = ConnectionWords.LongestProjectName;
 
     /// <param name="project">As drawn; null when nobody knows its name. The warning does without one that no count can bound.</param>
     public static string FromProject(string? project) =>
-        project is null || !project.All(IsOfOrdinaryWidth) ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {Cut(project)}. {ChosenByProject}";
+        project is null || !project.All(IsOfOrdinaryWidth) ? $"This connection comes from a project. {ChosenByProject}" : $"This connection comes from the project {ConnectionWords.CutProject(project)}. {ChosenByProject}";
 
     /// <summary>The warning has the whole name, so the details needn't.</summary>
     internal static bool IsNamedWhole(string? project) => project is null || (project.Length <= LongestName && project.All(IsOfOrdinaryWidth));
-
-    private static string Cut(string name) => name.Length <= LongestName ? name : $"{name.AsSpan(0, LongestName - 1)}\u2026";
 
     /// <summary>Latin, Greek, Cyrillic, and the scripts whose characters are one square each. Elsewhere one can be as wide as many, and marks can stand on each other.</summary>
     private static bool IsOfOrdinaryWidth(char character) =>

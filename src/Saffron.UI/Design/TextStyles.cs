@@ -152,6 +152,9 @@ public static class TextStyles
     /// <summary>The approval card's command (WsApproval line 96): Geist Mono 12.5 at the inherited line height, wrapped.</summary>
     public const string CommandBox = "Text.CommandBox";
 
+    /// <summary>A text from outside on a connection's card (ConnectionsUse): as a command's, with lines 1.6 high.</summary>
+    public const string OutsideText = "Text.OutsideText";
+
     /// <summary>A diff line (Main.dc.html line 202): Geist Mono 12 at line height 1.7, never wrapped.</summary>
     public const string DiffLine = "Text.DiffLine";
 
@@ -311,6 +314,7 @@ public static class TextStyles
         new(ToolTail, Fonts.GeistMono400, 11.5, 1.5),
         new(FailureTitle, Fonts.Geist600, 14, InheritedLineHeight),
         new(CommandBox, Fonts.GeistMono400, 12.5, InheritedLineHeight, SingleLine: false),
+        new(OutsideText, Fonts.GeistMono400, 12.5, 1.6, SingleLine: false),
         new(DiffLine, Fonts.GeistMono400, 12, DiffLineHeight),
         new(DiffMark, Fonts.GeistMono600, 12, InheritedLineHeight),
         new(DiffNote, Fonts.Geist400, 12, DiffLineHeight),

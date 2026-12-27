@@ -158,6 +158,9 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private ConnectionsState? _withheld;
     private ConnectionRef? _wanted;
 
+    /// <summary>The project whose file, when that isn't there.</summary>
+    private string? _wantedFile;
+
     // Counts what the user opened and left: an answer from before belongs to a page that isn't there any more.
     private int _moves;
     private readonly ReadingsOfConnections _readings = new();
@@ -528,7 +531,8 @@ public sealed partial class ConnectionsViewModel : ObservableObject
         }
 
         ConnectionRow? wanted = _wanted is { } just ? rows.FirstOrDefault(row => row.Ref == just) : null;
-        ConnectionGroup? file = wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
+        ConnectionGroup? file = wanted is null && _wantedFile is { } sought && groups.FirstOrDefault(group => group.ProjectId == sought) is { File: not null } found ? found
+            : wanted is null && File is { } asked ? groups.FirstOrDefault(group => group.ProjectId == asked.ProjectId) : null;
         ConnectionRow? shown = wanted ?? (file is null && Detail is { } detail ? rows.FirstOrDefault(row => row.Ref == detail.Ref) : null);
 
         // What was open is gone altogether: that is said, and nothing else comes in its place under a press that is on its way.
@@ -549,6 +553,7 @@ public sealed partial class ConnectionsViewModel : ObservableObject
             file = groups.FirstOrDefault(group => group.File?.Question is not null);
         }
 
+        _wantedFile = null;
         if (wanted is not null)
         {
             _wanted = null;
@@ -652,9 +657,35 @@ public sealed partial class ConnectionsViewModel : ObservableObject
     private void Moved()
     {
         _moves++;
-        _wanted = null;
+        (_wanted, _wantedFile) = (null, null);
         IsOnLeft = false;
         CloseImport();
+    }
+
+    /// <summary>
+    /// The page is to be at <paramref name="connection"/>, or at the file of <paramref name="projectId"/>, by their stored ids; at what it was at, when they are gone. Nothing
+    /// is started or accepted by it, and no button gets the keyboard.
+    /// </summary>
+    internal void Seek(ConnectionRef? connection, string? projectId)
+    {
+        Moved();
+        LeaveAdd();
+        Say(null);
+        (_wanted, _wantedFile) = (connection, projectId);
+        if (_subscription is null || _state is not { } state)
+        {
+            return;
+        }
+
+        (_wanted, _wantedFile) = (null, null);
+        if (state.Groups.SelectMany(group => group.Connections).FirstOrDefault(row => row.Ref == connection) is { } there)
+        {
+            Open(there);
+        }
+        else if (projectId is not null && state.Groups.FirstOrDefault(group => group.ProjectId == projectId) is { File: not null } file)
+        {
+            OpenFile(file, byItself: true);
+        }
     }
 
     private void Select(ConnectionListRow row)

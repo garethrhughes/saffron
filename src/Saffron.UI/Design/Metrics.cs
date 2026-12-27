@@ -1046,6 +1046,9 @@ public static class Metrics
         public const double OutputBorder = 1;
         public const double OutputPadding = 8;
         public const double OutputRadius = 6;
+
+        /// <summary>Between the input and the result of an opened call of a connection's tool.</summary>
+        public const double BoxGap = 8;
     }
 
     /// <summary>The failure card (WsFailed lines 91 to 99): 1px danger border, radius 10, padding 14, gap 10.</summary>
@@ -1104,11 +1107,34 @@ public static class Metrics
     }
 
     /// <summary>
+    /// A text from outside in a box of its own (ConnectionsUse): 1px border, radius 8, a heading in padding 6 by 12, the text in 9 by 12 and at most 320 high, with its bar
+    /// in room of its own beside it.
+    /// </summary>
+    public static class ReadBox
+    {
+        public const double Border = 1;
+        public const double Radius = 8;
+        public const double HeadingGap = 8;
+        public const double MostHeight = 320;
+
+        /// <summary>What an arrow key scrolls: two lines.</summary>
+        public const double Step = 40;
+
+        public static readonly Thickness HeadingPadding = new(12, 6);
+        public static readonly Thickness TextPadding = new(12, 9);
+        public static readonly Thickness TextPaddingBesideBar = new(12, 9, 12 + ReplyTable.BarRoom, 9);
+    }
+
+    /// <summary>
     /// The approval card (WsApproval lines 94 to 103; feature 0003, section 6.2): 1px accent border, radius 10, padding
     /// 14, gap 10; the command in a term-bg box; Allow once as Retry, Always allow and Deny raised; the filler.
     /// </summary>
     public static class ApprovalCard
     {
+        /// <summary>A connection's card (ConnectionsUse): "Tool" and its name, 10 apart; its input's box.</summary>
+        public const double ToolGap = 10;
+        public static readonly Thickness InputPadding = new(12, 9);
+
         public const double Border = 1;
         public const double Radius = 10;
         public const double Padding = 14;
@@ -1202,6 +1228,9 @@ public static class Metrics
         public const double Rule = 1;
         public const double NoteGap = 4;
         public const double NoteIndent = 20;
+
+        /// <summary>A sentence that leaves the rule less than this wraps instead.</summary>
+        public const double RuleLeast = 12;
     }
 
     /// <summary>

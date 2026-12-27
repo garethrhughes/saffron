@@ -59,7 +59,7 @@ internal sealed class PendingApproval(long requestSeq, long callSeq, string call
     public void AskAnew(PendingConnection connection, string ruleSentence, long cardSeq)
     {
         Connection = connection with { AfterCutOff = true };
-        Card = Card with { RequestSeq = cardSeq, RuleSentence = ruleSentence };
+        Card = Card with { RequestSeq = cardSeq, RuleSentence = ruleSentence, Connection = Card.Connection! with { AfterCutOff = true } };
     }
 
     /// <summary>Who decided it when its turn ended before the store had said, for the decision written once it is saved; null otherwise. Set under the thread's lock.</summary>
@@ -107,7 +107,7 @@ internal sealed record OpenToolCall(string CallId, long Seq, string Tool, ToolKi
 
     /// <summary>The call's row with <paramref name="status"/>.</summary>
     public ToolCallItem Row(ToolCallStatus status, string? tail = null, ToolCallDecision decision = ToolCallDecision.None, bool network = false, RegistryUse? registries = null) =>
-        new(Seq, Tool, Kind, Target, status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run };
+        new(Seq, Tool, Kind, Target, status, tail, decision, network, registries) { CommandOrigin = Origin, Run = Run, CallEnd = Kind == ToolKind.Connection ? ThreadEngine.CallEndOf(tail) : ConnectionCallEnd.None };
 }
 
 /// <summary>A turn that is running: how to stop it, and why it was stopped.</summary>

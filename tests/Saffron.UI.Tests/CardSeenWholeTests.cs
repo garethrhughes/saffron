@@ -1,6 +1,7 @@
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
+using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
 using Saffron.UI.Controls;
 using Saffron.UI.Terminal;
@@ -736,7 +737,8 @@ public sealed class CardSeenWholeTests : IDisposable
         See(60);
         row.Sight.IsHeld.ShouldBeTrue();
 
-        See(20);
+        // The title is of what is asked about: it is a line, and the card's edge is above it.
+        See(5);
 
         row.Sight.IsWhole.ShouldBeTrue();
         row.AcceptsPointerPress().ShouldBeFalse();
@@ -851,6 +853,13 @@ public sealed class CardSeenWholeTests : IDisposable
         "project" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.ForThread }),
         "allowance" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Allowance = ThreadAllowance.Reading }),
         "call" => new ApprovalChanged(Exact(50) with { Offer = ApprovalOfferKind.None, Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: true) { Description = "Adds a note." } }),
+        "plain call" => new ApprovalChanged(Exact(50) with { Input = "{}", Offer = ApprovalOfferKind.None, Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: false) }),
+        "wrapped call" => new ApprovalChanged(Exact(50) with { Input = new string('x', 5_000), Offer = ApprovalOfferKind.None, Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: false) }),
+        "two boxes" => new ApprovalChanged(Exact(50) with
+        {
+            Offer = ApprovalOfferKind.None,
+            Connection = new ConnectionAsk("notes", "add_note", OffersThread: false, OffersAccept: true) { Description = string.Join('\n', Enumerable.Repeat("Adds a note.", 60)) },
+        }),
         "described" => new ApprovalChanged(Exact(50) with
         {
             Input = "{}",
@@ -941,7 +950,7 @@ public sealed class CardSeenWholeTests : IDisposable
 
     private void ScrollTo(double y) => _harness.Ui.Run(() =>
     {
-        ((IScrollViewController)_list).SetScrolledPosition(0, Math.Clamp(y, 0, _list.Extent - _list.Height));
+        ((IScrollViewController)_list).SetScrolledPosition(0, Math.Clamp(y, 0, Math.Max(0, _list.Extent - _list.Height)));
         return true;
     });
 
@@ -952,8 +961,236 @@ public sealed class CardSeenWholeTests : IDisposable
     private void SeeAll()
     {
         See(0);
+        foreach (ReadBox box in Boxes())
+        {
+            SeeThrough(box, 0);
+        }
+
         _harness.Time.Advance(CardPointerGuard.Length);
     }
+
+    private ReadBox[] Boxes() => _harness.Ui.Run(() => Descendants().OfType<ReadBox>().Where(box => box.IsVisible).ToArray());
+
+    private double TopOf(ReadBox box) => _harness.Ui.Run(() =>
+    {
+        double y = CardTopNow();
+        for (Element? at = box.Pane; at is VisualElement element && !ReferenceEquals(element, _list.LastRow!.Value.View); at = at.Parent)
+        {
+            y += element.Y;
+        }
+
+        return y;
+    });
+
+    private void ScrollBox(ReadBox box, double y) => _harness.Ui.Run(() =>
+    {
+        ((IScrollViewController)box.Pane).SetScrolledPosition(0, Math.Clamp(y, 0, box.ContentHeight - box.Pane.Height));
+        return true;
+    });
+
+    // Slowly down one box, a step at a time, with each of its parts in the thread's view at every step.
+    private void SeeThrough(ReadBox box, double from, double to = 1)
+    {
+        double content = box.ContentHeight;
+        for (double at = content * from; at < Math.Max(1, content * to); at += 100)
+        {
+            ScrollBox(box, at);
+            for (double within = 0; within < box.Pane.Height; within += Math.Max(60, _height - 80))
+            {
+                ScrollTo(TopOf(box) + within - 40);
+                Frames();
+            }
+        }
+    }
+
+    /// <summary>Review 0003, answer 3: a box that scrolls by itself is seen when all of what is in it has been in view, and not when its place on the card has.</summary>
+    [Fact]
+    public void A_long_input_in_a_box_is_to_be_scrolled_through()
+    {
+        _height = High;
+        Opened("call");
+        Settle();
+        ReadBox box = Boxes()[^1];
+        (box.IsScrolling, box.Pane.Height).ShouldBe((true, 320.0));
+
+        Line().ShouldBe("Part of this call is out of view.");
+        Presses("Allow once").ShouldAllBe(answered => !answered);
+        SeeThrough(box, 0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        Line().ShouldBeNull();
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>Ctrl+End: what it jumped over was never in view, nor what went by on the way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_jump_to_a_boxs_end_leaves_the_middle_unseen(bool glides)
+    {
+        _height = High;
+        Opened("call");
+        Settle();
+        ReadBox box = Boxes()[^1];
+        double end = box.ContentHeight - box.Pane.Height;
+        for (int frame = 1; glides && frame <= 12; frame++)
+        {
+            ScrollBox(box, end * frame / 12);
+            Frame();
+        }
+
+        ScrollBox(box, end);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+
+        SeeThrough(box, 0, 0.2);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+        SeeThrough(box, 0.3);
+        Settle();
+        Line().ShouldBeNull();
+    }
+
+    /// <summary>At another width its lines are others: which of them were seen isn't known any more.</summary>
+    [Fact]
+    public void A_box_wrapped_in_another_way_is_read_from_its_beginning()
+    {
+        _height = High;
+        Opened("wrapped call");
+        Settle();
+        ReadBox box = Boxes()[^1];
+        SeeThrough(box, 0.5);
+        Change("width");
+        Settle();
+        SeeThrough(box, 0, 0.55);
+        Settle();
+
+        Line().ShouldBe("Part of this call is out of view.");
+        SeeThrough(box, 0.5);
+        Settle();
+        Line().ShouldBeNull();
+    }
+
+    [Fact]
+    public void Each_of_two_boxes_is_to_be_seen()
+    {
+        _height = High;
+        Opened("two boxes");
+        Settle();
+        ReadBox[] boxes = Boxes();
+        boxes.Length.ShouldBe(2);
+        boxes.ShouldAllBe(box => box.IsScrolling);
+
+        SeeThrough(boxes[1], 0);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+        SeeThrough(boxes[0], 0);
+        Settle();
+        Line().ShouldBeNull();
+        Press("Allow from now on").ShouldBeTrue();
+    }
+
+    /// <summary>In a view lower than a box, at the smallest window: what shows is what the box and the thread both let through.</summary>
+    [Fact]
+    public void In_a_low_view_a_box_is_seen_only_through_the_view()
+    {
+        Opened("call");
+        Settle();
+        ReadBox box = Boxes()[^1];
+        ScrollTo(TopOf(box));
+        for (double at = 0; at < box.ContentHeight; at += 100)
+        {
+            // Its upper part alone is in view all the while, and at its end what is lower.
+            ScrollBox(box, at);
+            Frames();
+        }
+
+        See(0);
+        Settle();
+        Line().ShouldBeNull("the lower part was in view with the rest of the card");
+
+        Apply(new ApprovalChanged(((ApprovalChanged)Card("call")).Card! with { RequestSeq = 51 }));
+        Settle();
+        box = Boxes()[^1];
+        ScrollBox(box, 0);
+        See(0);
+        ScrollTo(TopOf(box) - _height + 40);
+        ScrollBox(box, box.ContentHeight);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+    }
+
+    /// <summary>"Show it" scrolls the box as well as the thread, and in the end all of it was in view.</summary>
+    [Theory]
+    [InlineData("call", Low)]
+    [InlineData("call", High)]
+    [InlineData("two boxes", 420)]
+    [InlineData("described", Low)]
+    public void Show_it_goes_through_the_boxes_too(string card, double height)
+    {
+        _height = height;
+        Opened(card);
+        Settle();
+        int presses = 0;
+        for (; Line() is not null; presses++)
+        {
+            presses.ShouldBeLessThan(60);
+            _harness.Ui.Run(() => { Button("Show it").Activate(); return true; });
+            Settle();
+        }
+
+        presses.ShouldBeGreaterThan(1);
+        Press("Allow once").ShouldBeTrue();
+    }
+
+    /// <summary>The title holds a project's name: it is of what has to be seen.</summary>
+    [Fact]
+    public void The_title_is_to_be_seen_too()
+    {
+        _height = 260;
+        Opened("plain call");
+        Settle();
+        double top = CardTop();
+        ScrollTo(top + 40);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+
+        ScrollTo(top);
+        Settle();
+        Line().ShouldBeNull();
+    }
+
+    /// <summary>The keys of a box that has the keyboard, with Control for its beginning and end (DQ-313); a box that doesn't scroll leaves them to the thread.</summary>
+    [Fact]
+    public void A_box_is_scrolled_by_its_keys()
+    {
+        _height = High;
+        Opened("call");
+        Settle();
+        ReadBox[] boxes = Boxes();
+        ReadBox box = boxes[^1];
+        KeyboardStop.GetIsRead(box).ShouldBeTrue();
+        double end = box.ContentHeight - box.Pane.Height;
+
+        Key(box, KeyModifiers.None, KeyboardStop.PageDown).ShouldBe(320.0 - 32);
+        Key(box, KeyModifiers.None, KeyboardStop.Down).ShouldBe(320.0 - 32 + 40);
+        Key(box, KeyModifiers.Primary, KeyboardStop.End).ShouldBe(end);
+        Key(box, KeyModifiers.None, KeyboardStop.PageUp).ShouldBe(end - 288);
+        Key(box, KeyModifiers.Primary, KeyboardStop.Home).ShouldBe(0);
+        Key(box, KeyModifiers.None, KeyboardStop.End).ShouldBe(end);
+        Key(box, KeyModifiers.None, KeyboardStop.Home).ShouldBe(0);
+        KeyboardStop.ChordsOffered.ShouldContain(new KeyChord(KeyModifiers.Primary, KeyboardStop.Home));
+        KeyboardStop.ChordsOffered.ShouldContain(new KeyChord(KeyModifiers.Primary, KeyboardStop.End));
+
+        boxes[0].IsScrolling.ShouldBeFalse();
+        _harness.Ui.Run(() => KeyboardStop.GetKeys(boxes[0])!(new KeyChord(KeyModifiers.None, KeyboardStop.PageDown))).ShouldBeFalse();
+    }
+
+    private double Key(ReadBox box, KeyModifiers modifiers, string key) => _harness.Ui.Run(() =>
+    {
+        KeyboardStop.GetKeys(box)!(new KeyChord(modifiers, key)).ShouldBeTrue();
+        return box.Offset;
+    });
 
     // A slow scroll from one part of the card to another.
     private void See(double from, double to = 1)

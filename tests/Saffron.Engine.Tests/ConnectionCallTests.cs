@@ -443,7 +443,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         FakeTurn turn = new FakeTurn().Session().CallConnection("c1", Find, "{}", _replies).CallConnection("c2", Find, "{}", _replies).Emit(new OutputReturned("""{"summary":"Done"}""")).Emit(new TurnCompleted());
         await using ThreadView view = await WaitingAsync(turn, "workflow:flow");
 
-        view.Approval!.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: false, OffersAccept: false));
+        view.Approval!.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: false, OffersAccept: false) { Agent = "reviewer", Origin = ConnectionAskOrigin.ProjectWorkflow });
         long first = await AnswerAsync(view, answer);
         await view.WaitForAsync(seen => seen.Approval is not null && seen.Approval.RequestSeq != first);
         await AnswerAsync(view, ApprovalAnswer.Deny);
@@ -826,11 +826,11 @@ public sealed class ConnectionCallTests : IAsyncDisposable
     /// says which part changed as far as that is known.
     /// </summary>
     [Theory]
-    [InlineData("described", "takes", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.", false)]
-    [InlineData("described", "takes", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow.", true)]
-    [InlineData("described", "takes", "described 2", "takes 2", "The server has changed its description of this tool, and what it takes, since you set it to Allow.", true)]
-    [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.", true)]
-    public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says, bool showsSchema)
+    [InlineData("described", "takes", "described 2", "takes", "The server has changed its description of this tool since you set it to Allow.", false, ConnectionAskChange.Description)]
+    [InlineData("described", "takes", "described", "takes 2", "The server has changed what this tool takes since you set it to Allow.", true, ConnectionAskChange.Takes)]
+    [InlineData("described", "takes", "described 2", "takes 2", "The server has changed its description of this tool, and what it takes, since you set it to Allow.", true, ConnectionAskChange.Both)]
+    [InlineData("described", "takes", "described", "takes", "This tool has changed since you set it to Allow.", true, ConnectionAskChange.Other)]
+    public async Task The_card_for_a_changed_tool_shows_how_the_server_describes_it_now(string description, string schema, string descriptionNow, string schemaNow, string says, bool showsSchema, ConnectionAskChange change)
     {
         _servers.Offers["notes"] = new(ConnectionRef.User("notes"), [Named("find") with { DescriptionDigest = description, SchemaDigest = schema }], null);
         await StartAsync("allow");
@@ -844,6 +844,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         view.Approval!.RuleSentence.ShouldBe(says);
         view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true)
         {
+            Change = change,
             Description = "Finds\na note\\u{200B}",
             DescriptionIsCut = true,
             Takes = showsSchema ? "{\n  \"type\": \"object\"\n}" : null,
@@ -1556,7 +1557,8 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         ApprovalCard now = view.Approval!;
         now.RequestSeq.ShouldNotBe(before.RequestSeq);
-        (now with { RequestSeq = before.RequestSeq, RuleSentence = before.RuleSentence }).ShouldBe(before);
+        now.Connection!.AfterCutOff.ShouldBeTrue();
+        (now with { RequestSeq = before.RequestSeq, RuleSentence = before.RuleSentence, Connection = now.Connection! with { AfterCutOff = false } }).ShouldBe(before);
         AnswerResult result = await Threads.AnswerAsync(_thread, before.RequestSeq, pressed, null, Token);
         result.ShouldBe(pressed == ApprovalAnswer.Deny ? AnswerResult.Accepted : AnswerResult.NotPending);
         if (pressed != ApprovalAnswer.Deny)
@@ -1780,6 +1782,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         after.ToolCalls.Single().Status.ShouldBeOneOf(how == "kill" ? [ToolCallStatus.Interrupted] : [ToolCallStatus.Interrupted, ToolCallStatus.Failed]);
         _servers.Sent.Count.ShouldBe(1);
         after.ToolCalls.Single().Tail!.ShouldContain(MayHave);
+        after.ToolCalls.Single().CallEnd.ShouldBe(ConnectionCallEnd.CutOff);
 
         _servers.HoldAnswer = null;
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
@@ -1802,6 +1805,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
         await view.WaitForStateAsync(ThreadState.Stopped);
 
         view.ToolCalls.Single().Tail!.ShouldContain("answered");
+        view.ToolCalls.Single().CallEnd.ShouldBe(ConnectionCallEnd.NotDelivered);
         _fixture.Column("SELECT count(*) FROM thread_connection_call").ShouldBe(["1"]);
 
         _fixture.Provider.Enqueue(Turn(("c2", Find, "{}")));
@@ -1840,7 +1844,7 @@ public sealed class ConnectionCallTests : IAsyncDisposable
 
         view.Approval!.RuleSentence.ShouldContain(MayHave);
         view.Approval.RuleSentence.ShouldContain("changed");
-        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { Description = string.Empty, Takes = "{\n  \"type\": \"object\"\n}" });
+        view.Approval.Connection.ShouldBe(new ConnectionAsk("notes", "find", OffersThread: true, OffersAccept: true) { AfterCutOff = true, Change = ConnectionAskChange.Other, Description = string.Empty, Takes = "{\n  \"type\": \"object\"\n}" });
     }
 
     // --- deletion, logs

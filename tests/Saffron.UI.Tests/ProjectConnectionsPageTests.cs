@@ -56,6 +56,71 @@ public sealed class ProjectConnectionsPageTests : IDisposable
 
     private static ProposedConnection ProposedWeb(string id = "docs", ConnectionWebRow? web = null) => new(id, string.Empty, []) { Web = web ?? Web() };
 
+    // --- where a thread's row sends the user (feature 0047, item 7; review 0003, answer 4)
+
+    /// <summary>The page opens at what the thread stored, before it is first read as after: nothing is accepted, started or restarted by that, and no button that does gets the keyboard.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_threads_row_opens_the_page_at_its_connection(bool isRead)
+    {
+        ConnectionsState state = With(Accepted(Row(new("p1", "other")), Row(Theirs)), Row(Mine));
+        if (isRead)
+        {
+            await ShowAsync(state);
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+        }
+        else
+        {
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+            await ShowAsync(state);
+        }
+
+        _ui.Run(() => (_page.Detail!.Ref, _page.ShowsFile, _page.IsOnLeft)).ShouldBe((Theirs, false, false));
+        NothingWasDone();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_threads_row_opens_the_projects_file_when_that_is_what_waits(bool isRead)
+    {
+        ConnectionsState state = With(Waiting(), Row(Mine));
+        if (isRead)
+        {
+            await ShowAsync(state);
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+        }
+        else
+        {
+            _ui.Post(() => _page.Seek(Theirs, "p1"));
+            await ShowAsync(state);
+        }
+
+        _ui.Run(() => (_page.ShowsFile, File.ProjectId)).ShouldBe((true, "p1"));
+        NothingWasDone();
+    }
+
+    /// <summary>It is gone since: the page is as it was, and says nothing of another in its place.</summary>
+    [Fact]
+    public async Task A_threads_row_whose_connection_is_gone_opens_the_page_as_it_is()
+    {
+        await ShowAsync(With(Accepted(), Row(Mine)));
+
+        _ui.Post(() => _page.Seek(ConnectionRef.User("removed"), null));
+        _ui.Run(() => _page.Detail!.Ref).ShouldBe(Mine);
+        _ui.Post(() => _page.Seek(null, "p9"));
+
+        _ui.Run(() => (_page.Detail!.Ref, _page.ShowsFile)).ShouldBe((Mine, false));
+        NothingWasDone();
+    }
+
+    private void NothingWasDone()
+    {
+        _settings.Calls.ShouldBeEmpty();
+        _ui.Run(() => _dialogs.Current).ShouldBeNull();
+    }
+
     // --- a web server in it (feature 0042, AC-18, AC-19)
 
     [Fact]

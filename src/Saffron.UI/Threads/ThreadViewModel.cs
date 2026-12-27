@@ -44,6 +44,9 @@ public sealed record ThreadServices(
     /// <summary>A thread's pull request, for its Commit panel (feature 0036); null: the PR switch is drawn off.</summary>
     public IPullRequestService? PullRequests { get; init; }
 
+    /// <summary>Opens the Connections page at a connection, or at a project's file, by what the thread stored of it (feature 0047, item 7); null: the row has no link.</summary>
+    public Action<Saffron.Contracts.Connections.ConnectionRef?, string?>? OpenConnections { get; init; }
+
     /// <summary>For Ctrl+C on a reply's table (feature 0041); null: the key does nothing there.</summary>
     public IClipboardWriter? Clipboard { get; init; }
 
@@ -1698,7 +1701,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new AskedAgainRow(asked.Seq, RunSentences.ClockTime(asked.At, _services.Time.LocalTimeZone));
                 break;
             case ConnectionLeftOutItem left:
-                yield return new ConnectionLeftOutRow(left.Seq, left.Text, RunSentences.ClockTime(left.At, _services.Time.LocalTimeZone));
+                yield return new ConnectionLeftOutRow(left.Seq, left.Text, RunSentences.ClockTime(left.At, _services.Time.LocalTimeZone), left.IsSomeTools, _services.OpenConnections is { } open ? () => open(left.Connection, left.Connection?.ProjectId ?? left.FileOf) : null);
                 break;
             case StepHeaderItem step:
                 yield return NewestStep(new StepHeaderRow(step));
@@ -1719,7 +1722,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
                 yield return new ChangesNotRecordedRow(notRecorded.Seq, RunSentences.ClockTime(notRecorded.At, _services.Time.LocalTimeZone), OpenNotRecordedChangesCommand);
                 break;
             case ToolCallItem tool:
-                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain, (seq, run) => OpenInTerminal(seq, run, tool.CanRunAgain));
+                yield return new ToolCallRow(tool, GroupPosition.Only, ReadToolOutput, MeasureAgain, (seq, run) => OpenInTerminal(seq, run, tool.CanRunAgain)) { CopyText = CopyText };
                 break;
             case AgentMessageItem agent:
                 if (agent.Model is { } model)
@@ -1892,16 +1895,16 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
     /// Reads a finished command's kept output off the UI thread and shows it on it (feature 0022, AC-3). A read that fails
     /// shows "No output kept."; one the closing view stopped shows nothing.
     /// </summary>
-    private void ReadToolOutput(long callSeq, Action<OutputLine[]> show) => _ = ReadToolOutputAsync(callSeq, show);
+    private void ReadToolOutput(long callSeq, Action<OpenedOutput> show) => _ = ReadToolOutputAsync(callSeq, show);
 
-    private async Task ReadToolOutputAsync(long callSeq, Action<OutputLine[]> show)
+    private async Task ReadToolOutputAsync(long callSeq, Action<OpenedOutput> show)
     {
         CancellationToken stopped = _filesStopped.Token;
-        OutputLine[] lines;
+        OpenedOutput output;
         try
         {
             // Review of c90393f, m4: the lines are laid out here, off the UI thread; the post only shows them.
-            lines = await Task.Run(async () => ToolCallRow.KeptLines(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped).ConfigureAwait(false);
+            output = await Task.Run(async () => ToolCallRow.Kept(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -1909,10 +1912,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            lines = ToolCallRow.KeptLines(null);
+            output = ToolCallRow.Kept(null);
         }
 
-        _services.Ui.Post(() => show(lines));
+        _services.Ui.Post(() => show(output));
     }
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>
@@ -2088,6 +2091,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         ApprovalCardRow row = _approval = new(card, AnswerFromCardAsync, _services.Keyboard, _services.Time)
         {
             Sight = _memory.SightOf<ApprovalCardRow>(card.RequestSeq, ApprovalCardRow.ContentOf(card)),
+            CopyText = CopyText,
         };
         row.HeightChanged = () => MeasureAgain(row);
         if (previous is not null)

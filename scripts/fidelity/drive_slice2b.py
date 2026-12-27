@@ -15,13 +15,14 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   enter-empty Enter in an empty composer answers nothing: the card stays (D-19)
   queue       two-waiting: "1 more waiting"; Space on Deny moves the card to the second request
   no-offer    waiting-approval-no-offer: no Always allow is drawn
-  connection  waiting-connection (feature 0039): the card for a connection's tool: its names, no tooltip over it, each button in order, Enter
-              on Allow this tool in this thread, and Enter on the cut-off call's row, which opens it
+  connection  waiting-connection (feature 0039): the card for a connection's tool: its names, no tooltip over it, nothing that allows
+              until Show it went through all of it, a box before its Copy and each button in order, Enter on Allow this tool in this thread, and
+              Enter on the cut-off call's row, which opens it
   names       waiting-connection: every button's description is its name as it is now, the footer's says whether it is connected, and
               neither an icon's button nor a heading shows its name as GTK's tooltip
-  connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: each button is
-              reached with Tab and drawn inside the window, Page Up from there draws the text's last line and then its first, and Space on
-              Deny, reached with Tab again, answers
+  connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: the text is in
+              a box that scrolls by its own keys, Ctrl+End lets nothing through that was never in view, Show it goes on in the box, and Deny,
+              reached with Tab, is drawn inside the window and answers
   box         message-box and message-box-new-thread (issues #83 and #84): the box is as high as its lines, from its form's least to six, then it
   box-new     scrolls with the caret in view; deleted, it is its least again; and with its text set from code twice the app still answers
   press       two-waiting (feature 0041, D-37): the second click of a double click never answers the next request, nor does one the window gets to
@@ -130,11 +131,14 @@ def focused_name():
 
 
 def tab_to(name, limit=80):
+    seen = []
     for presses in range(limit):
+        seen.append((focused_name() or "")[:40])
         if focused_name() == name:
             return presses
         xinput.key("Tab")
         time.sleep(0.08)
+    print("  never on it, but on:", seen, flush=True)
     return -1
 
 
@@ -258,37 +262,65 @@ def scenario_no_offer():
     check("no Always allow is drawn", not any(entry["name"].startswith("Always allow") for entry in entries()))
 
 
+def text_box(name):
+    """A box of a text from outside: its own extents, and those of the text that scrolls in it."""
+    box = next((node for node in walk() if node.get_name() == name and node.get_role_name() in GROUPS), None)
+    if box is None:
+        return None
+    text = next((node for node in walk(box) if node.get_role_name() == "label" and len(node.get_name() or "") > 40 or "\n" in (node.get_name() or "")), None)
+    of = lambda node: node.get_extents(Atspi.CoordType.WINDOW)
+    return (of(box).x, of(box).y, of(box).width, of(box).height), (of(text).x, of(text).y, of(text).width, of(text).height) if text else None
+
+
+def allows(name):
+    """Whether the button can be pressed: until everything on the card was in view it is drawn disabled."""
+    node = named(name, BUTTONS)
+    return node is not None and node["sensitive"]
+
+
+def named_box(start):
+    return next((node.get_name() for node in walk() if (node.get_name() or "").startswith(start) and node.get_role_name() in GROUPS), None)
+
+
 def scenario_connection():
     time.sleep(1.0)
-    title = "The agent wants to use a connection"
+    title = "developer wants to use notes"
     in_thread = "Allow this tool in this thread"
+    accept = "Allow from now on"
     waiting = "Tool notes \u00b7 append, waiting for you"
-    cut_off = "Tool notes \u00b7 append, interrupted"
+    cut_off = "Tool notes \u00b7 append, cut off"
     record["tree"] = [entry for entry in entries() if entry["name"]]
-    check("the card is a group named by its title, the connection and the tool", named(f"{title}: notes, append", GROUPS) is not None)
-    check("the connection and the tool are read", "Connection: notes\nTool: append" in labels(), labels())
-    check("the input is read whole", any(name.startswith('{"note":"Review') and name.endswith('without the fix."}') for name in labels()), labels())
+    check("the card is a group named by its title and the tool", named(f"{title}: append", GROUPS) is not None)
+    check("what the server says and the input are boxes with a name that isn't their text",
+          all(named_box(start) for start in ("The server's description, ", "What the tool takes, ", "Input, ")), [entry["name"][:60] for entry in entries() if entry["role"] in GROUPS])
+    check("the input is read whole", any(name.startswith('note: "Review') and name.endswith('without the fix."') for name in labels()), labels())
+    check("each box has its Copy", all(named(f"Copy {what} as it is shown", BUTTONS) for what in ("the server's description", "what the tool takes", "the input")))
     check("the waiting row is a group with its name", named(waiting, GROUPS) is not None)
     check("the cut-off call says it may have taken effect", "Cut off. It may have taken effect." in labels())
-    check("nothing on the card has focus by itself", focused_name() not in (ALLOW, "Allow from now on", in_thread, DENY), focused_name())
-    size = len(next(name for name in labels() if name.startswith('{"note"')))
-    check("no tooltip lies over the card", not tooltip_over(f"{title}: notes, append", GROUPS, across=0.8, down=0.75))
-    check("no tooltip lies over the input", not tooltip_over(f"Input, {size} characters", GROUPS))
+    check("the card says what is to be read first", all(any(name.startswith(start) for name in labels()) for start in ("An earlier call of this tool was cut off", "This tool changed since you set it to Allow")), labels())
+    check("nothing on the card has focus by itself", focused_name() not in (ALLOW, accept, in_thread, DENY), focused_name())
     check("the needs-you pill has the tooltip it is given", tooltip_over("1 needs you", BUTTONS))
-    check("a tool row's target has the tooltip it is given", tooltip_over("notes \u00b7 append", ("label",)))
     check("a button with a text has none", not tooltip_over(DENY, BUTTONS))
-    presses = tab_to(cut_off)
-    check("Tab reaches the cut-off call", presses >= 0, presses)
+    check("nothing allows while a part of the card was never in view", not allows(ALLOW) and not allows(accept) and not allows(in_thread) and allows(DENY))
+    check("going through its boxes with Tab brings all of it into view", tab_to(ALLOW) >= 0 and allows(accept) and allows(in_thread), focused_name())
+    check("Tab reaches the cut-off call", tab_to(cut_off) >= 0, focused_name())
     xinput.key("Return")
     check("Enter opens it", wait_for(lambda: named(f"{cut_off}, input and result shown") is not None))
+    time.sleep(0.5)
+    xinput.capture(f"{OUT}/opened.png")
+    check("Tab goes to a box before its Copy", tab_to(named_box("What the tool takes, ")) >= 0, focused_name())
+    xinput.key("Tab")
+    time.sleep(0.15)
+    check("then to its Copy", focused_name() == "Copy what the tool takes as it is shown", focused_name())
     check("Tab reaches Allow once", tab_to(ALLOW) >= 0)
     order = []
     for _ in range(4):
         xinput.key("Tab")
         time.sleep(0.15)
         order.append(focused_name())
-    check("Tab goes on in the order drawn, then to the composer", order == ["Allow from now on", in_thread, DENY, COMPOSER], order)
+    check("Tab goes on in the order drawn, then to the composer", order == [accept, in_thread, DENY, COMPOSER], order)
     check("Tab reaches Allow this tool in this thread", tab_to(in_thread) >= 0)
+    time.sleep(0.6)
     xinput.key("Return")
     check("Enter on it answers: the card goes", wait_for(lambda: named(in_thread, BUTTONS) is None))
 
@@ -306,7 +338,7 @@ def scenario_names():
     check("the footer says that it is connected", footer == [(FOOTER, FOOTER)], footer)
     check("no button's description is another text than its name", [pair for pair in said if pair[1] not in ("", pair[0])] == [], [pair for pair in said if pair[1] not in ("", pair[0])])
     check("an icon's button has no tooltip of GTK's beside the one Saffron draws", not tooltip_over("More", BUTTONS))
-    row = "Tool notes \u00b7 append, interrupted"
+    row = "Tool notes \u00b7 append, cut off"
     tab_to(row)
     xinput.key("Return")
     opened = f"{row}, input and result shown"
@@ -327,49 +359,43 @@ def inside_window(name):
     return box.height > 0 and box.y >= 0 and box.y + box.height <= size.height and box.x >= 0 and box.x + box.width <= size.width
 
 
-def line_on_screen(last):
-    """Whether the first or last line of the server's long text is whole in the window and drawn there: its box, and ink in the picture of it."""
-    window = next(node for node in walk() if node.get_role_name() in ("frame", "window")).get_extents(Atspi.CoordType.WINDOW)
-    node = next(node for node in walk() if node.get_role_name() == "label" and (node.get_name() or "").startswith('{\n  "type"'))
-    text = node.get_extents(Atspi.CoordType.WINDOW)
-    height = text.height // (node.get_name().count("\n") + 1)
-    y = text.y + text.height - height if last else text.y
-    record.setdefault("lines", []).append([text.x, text.y, text.width, text.height, y, height])
-    above = next(node for node in walk() if node.get_name() == "More" and node.get_role_name() in BUTTONS).get_extents(Atspi.CoordType.WINDOW)
-    below = next(node for node in walk() if node.get_name() == COMPOSER).get_extents(Atspi.CoordType.WINDOW)
-    if height < 10 or y < above.y + above.height or y + height > min(below.y, window.height):
-        return False
-    path = f"{OUT}/line-{'last' if last else 'first'}.png"
-    xinput.capture(path)
-    left, top = corner()
-
-    # The line is one bracket, at the left.
-    crop = f"crop=20:{height}:{left + text.x}:{top + y},format=gray"
-    grey = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", crop, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
-    record["lines"][-1] += [min(grey), max(grey)]
-    return max(grey) - min(grey) > 60
-
-
-def page_up_to(last, limit):
-    for presses in range(limit):
-        if line_on_screen(last):
-            return presses
-        xinput.key("Prior")
-    return -1
-
-
 def scenario_connection_long():
     time.sleep(2.0)
     accept = "Allow from now on"
     check("the card says how much there is to read", any("on 8,0" in name and "Read all of it before you accept it." in name for name in labels()), [name[:120] for name in labels()])
-    for name in (ALLOW, accept, "Allow this tool in this thread", DENY):
+    for name in ("Show it", DENY):
         check(f"Tab reaches {name}", tab_to(name) >= 0, focused_name())
         time.sleep(0.5)
         check(f"{name} is in the window", inside_window(name), record["boxes"][name])
-    check("Page Up from the buttons shows the last line of the server's text", page_up_to(last=True, limit=5) >= 0, record["lines"][-3:])
-    check("Page Up goes on to the first line", page_up_to(last=False, limit=600) >= 0, record["lines"][-3:])
-    xinput.capture(f"{OUT}/first.png")
-    xinput.key("Tab")
+    takes = named_box("What the tool takes, ")
+    check("Tab reaches the box", tab_to(takes) >= 0, focused_name())
+    time.sleep(0.5)
+    box, text = text_box(takes)
+    record["box"] = [box, text]
+    check("a long text is in a box at most 320 high under its heading", box[3] <= 360 and text[3] > 100_000, (box, text))
+    xinput.capture(f"{OUT}/box.png")
+    top = lambda: text_box(takes)[1][1]
+    at = top()
+    xinput.key("Next")
+    check("Page Down scrolls it a page", wait_for(lambda: 250 < at - top() < 320), at - top())
+    xinput.key("Prior")
+    check("Page Up goes back", wait_for(lambda: abs(at - top()) < 2), at - top())
+    xinput.key("Down")
+    check("an arrow scrolls it a step", wait_for(lambda: 20 < at - top() < 60), at - top())
+    xinput.key("End", ("Control_L",))
+    check("Ctrl+End goes to its end", wait_for(lambda: abs(top() + text[3] - (box[1] + box[3])) < 30), (top(), text, box))
+    time.sleep(1.0)
+    xinput.capture(f"{OUT}/end.png")
+    check("what it jumped over was never in view: nothing allows", not allows(ALLOW) and not allows(accept))
+    xinput.key("Home", ("Control_L",))
+    check("Ctrl+Home goes to its beginning", wait_for(lambda: abs(at - top()) < 2), at - top())
+    check("Tab reaches Show it again", tab_to("Show it") >= 0, focused_name())
+    before = top()
+    for _ in range(4):
+        xinput.key("Return")
+        time.sleep(0.6)
+    check("Show it goes on in the box", top() != before, (before, top()))
+    check("and nothing allows yet", not allows(ALLOW) and not allows(accept))
     check("Tab goes round to Deny again", tab_to(DENY) >= 0, focused_name())
     time.sleep(0.5)
     check("Deny is in the window again", inside_window(DENY), record["boxes"][DENY])

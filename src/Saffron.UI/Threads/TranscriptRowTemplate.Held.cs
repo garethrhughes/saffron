@@ -66,7 +66,7 @@ public sealed partial class TranscriptRowTemplate
             SemanticProperties.SetHint(_show, RunSentences.ShowUnseenHint);
             _show.Clicked += (_, _) =>
             {
-                if (VirtualList.Around(_row) is { } list && _watch.NextUnseen(list.Height) is { } top && _row.BindingContext is { } shown)
+                if (VirtualList.Around(_row) is { } list && _watch.ShowNextUnseen(list.Height) is { } top && _row.BindingContext is { } shown)
                 {
                     list.ShowFrom(shown, top);
                 }

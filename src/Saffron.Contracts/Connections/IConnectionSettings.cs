@@ -469,6 +469,22 @@ public static class ConnectionWords
     /// <param name="projectName">As drawn; null for the user's own.</param>
     public static string Named(string connection, string? projectName) => projectName is null ? connection : $"{connection}, from the project {projectName}";
 
+    /// <summary>The most characters of a project's name within a sentence of Saffron's: it is a repository's own word, and can be long or read like a sentence (review 0003, row 27).</summary>
+    public const int LongestProjectName = 30;
+
+    /// <param name="name">As drawn.</param>
+    public static string CutProject(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (name.Length <= LongestProjectName)
+        {
+            return name;
+        }
+
+        int end = LongestProjectName - 1;
+        return string.Concat(name.AsSpan(0, char.IsHighSurrogate(name[end - 1]) ? end - 1 : end), "\u2026");
+    }
+
     /// <summary>Over Accept for a project's file: what an accepted program can reach, all that the owner was told (feature 0040, AC-19). DQ-331.</summary>
     public const string ProgramReach = "What you accept runs as you. It can reach your files, your SSH keys and your Claude login and, while your keychain is unlocked, your Claude and GitHub tokens and the keys of your other connections. It can also change your connections file and Saffron's records. Saffron can't tell whether it is safe, or notice if the program itself changes. What its tools say can also steer an agent, for example into using your other connections.";
 
