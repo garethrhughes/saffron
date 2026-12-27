@@ -778,7 +778,7 @@ public sealed partial class ShellTerminalTests : IDisposable
         ShellFrame frame = FakeUserShells.FrameOf(Size, "secret");
         ShellLook look = new([], [], 0, 0, 0, 0, 0, 0);
 
-        new ShellPicture(frame, look, null).ToString().ShouldNotContain("secret");
+        new ShellPicture(frame, look, null, 10).ToString().ShouldNotContain("secret");
     }
 
     /// <summary>The platform: it keeps what it is given, and draws when a test says so.</summary>

@@ -227,7 +227,7 @@ public sealed class ShellTerminal : View
         {
             ShellCursor at = frame.Cursor ?? default;
             MenuAsked?.Invoke(new Point(
-                Design.Metrics.Terminal.TextPadding.Left + (at.Column * ShellGrid.ColumnWidth), Design.Metrics.Terminal.TextPadding.Top + ShellGrid.RowTop(at.Row + 1)));
+                Design.Metrics.Terminal.TextPadding.Left + (at.Column * ShellGrid.ColumnWidth), ShellGrid.TopIn(_height) + ShellGrid.RowTop(at.Row + 1)));
         }
     }
 

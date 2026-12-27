@@ -154,10 +154,16 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     /// <summary>Two tabs are side by side.</summary>
     public bool IsSplitShown => _places.IsSplit && FitsSplit;
 
-    /// <summary>Split is offered: there is a shell, and another tab to be beside it.</summary>
-    public bool OffersSplit => FitsSplit && Tabs.Count > 0 && Tabs.Count + (_hasCommands ? 1 : 0) > 1;
+    /// <summary>Split is in the bar.</summary>
+    public bool ShowsSplit => IsSupported && FitsSplit;
 
-    public string SplitName => IsSplitShown ? ShellSentences.SplitOn : ShellSentences.Split;
+    /// <summary>Split can be pressed: there is a shell (DQ-403). Beside one with nothing else in the drawer, the other place offers to open another.</summary>
+    public bool OffersSplit => FitsSplit && Tabs.Count > 0;
+
+    /// <summary>Why it can't be; empty when it can.</summary>
+    public string SplitTooltip => OffersSplit ? string.Empty : ShellSentences.SplitNeedsShell;
+
+    public string SplitName => IsSplitShown ? ShellSentences.SplitOn : OffersSplit ? ShellSentences.Split : $"{ShellSentences.Split}. {ShellSentences.SplitNeedsShell}";
 
     /// <summary>What a shell's menu offers.</summary>
     [ObservableProperty]
@@ -233,6 +239,12 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
     {
         if (_hasCommands != has || (known && !_commandsAreKnown))
         {
+            // The last command's tab was closed: the shell beside it is alone again.
+            if (_hasCommands && !has && _places is { IsSplit: true, Right: null })
+            {
+                Unsplit();
+            }
+
             (_hasCommands, _commandsAreKnown) = (has, _commandsAreKnown || known);
             Arrange();
         }
@@ -334,7 +346,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             if (_places.Active == DrawerPane.Left)
             {
-                _places.Right = _hasCommands ? null : Tabs.Last(tab => tab.Id != _places.Left).Id;
+                _places.Right = _hasCommands ? null : Tabs.LastOrDefault(tab => tab.Id != _places.Left)?.Id;
             }
             else
             {
@@ -704,9 +716,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             _places.Active = _places.Left == shell ? DrawerPane.Left : DrawerPane.Right;
         }
-        else if (IsSplitShown && _places.Active == DrawerPane.Right)
+        else if (IsSplitShown && (_places.Active == DrawerPane.Right || (_places.Right is null && !_hasCommands)))
         {
-            _places.Right = shell;
+            (_places.Right, _places.Active) = (shell, DrawerPane.Right);
         }
         else
         {
@@ -783,7 +795,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         {
             _places.Left = Find(_places.Left)?.Id;
             _places.Right = Find(_places.Right)?.Id;
-            if (_places.IsSplit && (_places.Left is null || (_places.Right is null && !_hasCommands)))
+            if (_places.IsSplit && _places.Left is null)
             {
                 Unsplit();
             }
@@ -795,7 +807,7 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
 
             if (_places.Active == DrawerPane.Right && _places.Right is null && !_hasCommands && Tabs.Count > 0)
             {
-                (_places.Left, _places.Active) = ((Find(_places.LastSeen) ?? Tabs[^1]).Id, DrawerPane.Left);
+                (_places.Left, _places.Active) = ((Find(_places.IsSplit ? _places.Left : _places.LastSeen) ?? Tabs[^1]).Id, DrawerPane.Left);
             }
         }
 
@@ -805,7 +817,9 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         }
 
         NoteSeen();
+        OnPropertyChanged(nameof(ShowsSplit));
         OnPropertyChanged(nameof(OffersSplit));
+        OnPropertyChanged(nameof(SplitTooltip));
         OnPropertyChanged(nameof(IsSplitShown));
         OnPropertyChanged(nameof(SplitName));
         Arranged?.Invoke();

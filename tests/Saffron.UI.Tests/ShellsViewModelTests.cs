@@ -698,18 +698,48 @@ public sealed class ShellsViewModelTests : IDisposable
     // ---- AC-20: Split ----
 
     [Fact]
-    public async Task Split_is_offered_only_with_a_shell_and_something_to_put_beside_it()
+    public async Task Split_can_be_pressed_only_with_a_shell_and_says_so()
     {
         ThreadViewModel thread = await ShownAsync();
-        List<bool> offered = [thread.Terminal.Shells.OffersSplit];
+        ShellsViewModel shells = thread.Terminal.Shells;
+        List<(bool, bool, string)> offered = [Offer()];
         await OpenAsync(thread);
-        offered.Add(thread.Terminal.Shells.OffersSplit);
-        await OpenAsync(thread);
-        offered.Add(thread.Terminal.Shells.OffersSplit);
-        Ui(() => thread.Terminal.Shells.SetFitsSplit(false));
-        offered.Add(thread.Terminal.Shells.OffersSplit);
+        offered.Add(Offer());
+        Ui(() => shells.SetFitsSplit(false));
 
-        offered.ShouldBe([false, false, true, false]);
+        offered.ShouldBe([(true, false, "Open a shell to split"), (true, true, string.Empty)]);
+        shells.ShowsSplit.ShouldBeFalse();
+
+        (bool, bool, string) Offer() => (shells.ShowsSplit, shells.OffersSplit, shells.SplitTooltip);
+    }
+
+    /// <summary>One shell and no command: the other place offers to open another, which comes there.</summary>
+    [Fact]
+    public async Task A_shell_alone_is_split_beside_the_place_for_another()
+    {
+        ThreadViewModel thread = await ShownAsync();
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem first = await OpenAsync(thread);
+
+        Ui(shells.Split);
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.ShowsCommands, thread.Terminal.IsEmpty).ShouldBe((true, first, null, true, true));
+
+        ShellTabItem second = await OpenAsync(thread);
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.Active).ShouldBe((true, first, second, DrawerPane.Right));
+    }
+
+    /// <summary>Closing the last command's tab leaves no empty place where it was.</summary>
+    [Fact]
+    public async Task The_last_command_closed_undoes_split()
+    {
+        ThreadViewModel thread = await ShownAsync([Command(1)]);
+        ShellsViewModel shells = thread.Terminal.Shells;
+        ShellTabItem shell = await OpenAsync(thread);
+        Ui(shells.Split);
+
+        Ui(() => thread.Terminal.Tabs[0].CloseCommand.Execute(null));
+
+        (shells.IsSplitShown, shells.Left, shells.Active).ShouldBe((false, shell, DrawerPane.Left));
     }
 
     [Fact]
@@ -754,7 +784,7 @@ public sealed class ShellsViewModelTests : IDisposable
         Ui(() => shells.Close(second));
         await _harness.Ui.Until(() => shells.Tabs.Count == 1);
 
-        (shells.IsSplitShown, shells.Left, shells.Right, shells.OffersSplit).ShouldBe((false, first, null, false));
+        (shells.IsSplitShown, shells.Left, shells.Right, shells.OffersSplit).ShouldBe((false, first, null, true));
         _moves.ShouldBeEmpty();
     }
 

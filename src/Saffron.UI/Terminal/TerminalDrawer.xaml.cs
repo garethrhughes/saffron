@@ -33,7 +33,7 @@ public sealed partial class TerminalDrawer : ContentView
         Lines.Scrolled += (_, _) => ShowEdge();
         Lines.SizeChanged += (_, _) => ShowEdge();
         BindableLayout.SetItemTemplate(CommandRow, new DataTemplate(() => new TerminalTabView(() => _terminal?.TabsGuard.AcceptsPointerPress() != false, () => _terminal?.TabsGuard.Restart())));
-        BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false, () => _terminal?.Shells.CloseGuard.Restart())));
+        BindableLayout.SetItemTemplate(ShellRow, new DataTemplate(() => new ShellTabView(() => _terminal?.Shells.CloseGuard.AcceptsPointerPress() != false)));
         TabScroll.Scrolled += (_, _) => ShowFades();
         TabRow.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
         Bar.SizeChanged += (_, _) => Dispatcher.Dispatch(KeepShownTabInView);
@@ -254,6 +254,9 @@ public sealed partial class TerminalDrawer : ContentView
         RightPane.IsVisible = shells.Right is not null;
         CommandPane.IsVisible = shells.ShowsCommands;
         Divider.IsVisible = split;
+
+        // DQ-403: as Terminal's in the header, while it is on.
+        SplitFace.SetDynamicResource(Border.StrokeProperty, split ? "Color.Accent" : "Color.BorderColor");
         const int right = 2, whole = 3;
         Grid.SetColumnSpan(LeftPane, split ? 1 : whole);
         Grid.SetColumn(CommandPane, split ? right : 0);

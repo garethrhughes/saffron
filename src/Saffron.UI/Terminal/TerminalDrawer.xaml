@@ -3,7 +3,7 @@
      top border; the bar has the commands' tabs, Maximise and Close; the shown command says who ran it, then its text, one row a line, then with lines
      selected "Send selection to thread"; the foot has the thread's place. The user's own shells (feature 0045) have their tabs before the commands', "+" after both,
      and a place of their own (ShellPane); in Split the two places are side by side. What runs in the background is slice 7c's: not drawn.
-     Read what is PLACEHOLDER beside it: DQ-391 to DQ-393, DQ-397, and feature 0045's from DQ-398. -->
+     Its other states are TerminalDrawer.dc.html's (DQ-391 to DQ-404). -->
 <ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:c="clr-namespace:Saffron.UI.Controls"
@@ -16,7 +16,7 @@
         <BoxView Grid.Row="0" x:Name="TopLine" HeightRequest="{x:Static d:Metrics+Terminal.Border}" Color="{DynamicResource Color.BorderColor}" />
 
         <!-- "+" stands after the last tab, and stays in view when the tabs scroll: the code-behind gives the tabs their width. -->
-        <Grid Grid.Row="1" x:Name="Bar" Padding="{x:Static d:Metrics+Terminal.BarPadding}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Terminal.BarGap}">
+        <Grid Grid.Row="1" x:Name="Bar" HeightRequest="{x:Static d:Metrics+Terminal.BarRowHeight}" Padding="{x:Static d:Metrics+Terminal.BarPadding}" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="{x:Static d:Metrics+Terminal.BarGap}">
             <ContentView Grid.Column="0" x:Name="TabStop" VerticalOptions="Center" IsVisible="{Binding HasAnyTab}"
                          AutomationProperties.IsInAccessibleTree="True">
                 <Grid>
@@ -50,48 +50,57 @@
             <c:ContentButton Grid.Column="1" x:Name="NewShellButton" Variant="Segment" d:DesignId.Id="button:New shell" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static r:ShellSentences.NewShell}" c:Tooltip.Text="{x:Static r:ShellSentences.NewShell}"
                              IsVisible="{Binding Shells.IsSupported}" Command="{Binding Shells.OpenCommand}">
-                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.NewPadding}">
+                <Border StrokeThickness="0" WidthRequest="{x:Static d:Metrics+Terminal.BarControlHeight}" HeightRequest="{x:Static d:Metrics+Terminal.BarControlHeight}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
                     </Border.StrokeShape>
-                    <Label Text="+" Style="{StaticResource Text.EmptyState}" TextColor="{DynamicResource Color.TitleInk}" />
+                    <Path c:Icon.Data="{x:Static c:IconPaths.NewThread}" c:Icon.Size="{x:Static d:Metrics+Terminal.NewIcon}" HorizontalOptions="Center" VerticalOptions="Center"
+                          c:Icon.StrokeWidth="{x:Static d:Metrics+Terminal.NewStroke}" Stroke="{DynamicResource Color.TitleInk}" />
                 </Border>
             </c:ContentButton>
             <HorizontalStackLayout Grid.Column="3" x:Name="BarButtons" Spacing="{x:Static d:Metrics+Terminal.BarGap}" VerticalOptions="Center">
-                <!-- AC-3 (PLACEHOLDER, DQ-393): maximised over a card that waits; a press brings the card back. -->
-                <c:ContentButton x:Name="WaitingButton" Variant="Segment" d:DesignId.Id="button:Waiting for you" VerticalOptions="Center"
+                <!-- AC-3 (TerminalDrawer, DQ-393): maximised over a card that waits; a press brings the card back. -->
+                <c:ContentButton x:Name="WaitingButton" Variant="StripPill" d:DesignId.Id="button:Waiting for you" VerticalOptions="Center"
                                  SemanticProperties.Description="{x:Static r:TerminalSentences.Waiting}"
                                  IsVisible="{Binding ShowsWaiting}">
-                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceRaised}"
+                            HeightRequest="{x:Static d:Metrics+Terminal.BarControlHeight}" Padding="{x:Static d:Metrics+Terminal.WaitingPadding}">
                         <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                            <RoundRectangle CornerRadius="{x:Static d:Metrics.FullyRounded}" />
                         </Border.StrokeShape>
-                        <Label Text="{x:Static r:TerminalSentences.Waiting}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.Warn}" />
+                        <HorizontalStackLayout Spacing="{x:Static d:Metrics+Terminal.WaitingGap}">
+                            <c:StatusMark Kind="NeedsYou" VerticalOptions="Center" />
+                            <Label Text="{x:Static r:TerminalSentences.Waiting}" Style="{StaticResource Text.CaptionMedium}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        </HorizontalStackLayout>
                     </Border>
                 </c:ContentButton>
-                <c:ContentButton x:Name="SplitButton" Variant="Segment" d:DesignId.Id="button:Split" VerticalOptions="Center"
-                                 SemanticProperties.Description="{Binding Shells.SplitName}" IsVisible="{Binding Shells.OffersSplit}" Command="{Binding Shells.SplitCommand}">
-                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
-                        </Border.StrokeShape>
-                        <Label Text="{x:Static r:ShellSentences.Split}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
-                    </Border>
-                </c:ContentButton>
+                <!-- DQ-403: dimmed with no shell. The tooltip is round it: a button that is off hears no pointer. -->
+                <Grid x:Name="SplitPlace" VerticalOptions="Center" IsVisible="{Binding Shells.ShowsSplit}" c:Tooltip.Text="{Binding Shells.SplitTooltip}">
+                    <c:ContentButton x:Name="SplitButton" Variant="Segment" d:DesignId.Id="button:Split" IsEnabled="{Binding Shells.OffersSplit}"
+                                     SemanticProperties.Description="{Binding Shells.SplitName}" Command="{Binding Shells.SplitCommand}">
+                        <Border x:Name="SplitFace" StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}"
+                                HeightRequest="{x:Static d:Metrics+Terminal.BarControlHeight}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                            <Border.StrokeShape>
+                                <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
+                            </Border.StrokeShape>
+                            <Label Text="{x:Static r:ShellSentences.Split}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
+                        </Border>
+                    </c:ContentButton>
+                </Grid>
                 <c:ContentButton x:Name="MaximiseButton" Variant="Segment" d:DesignId.Id="button:Maximise terminal" VerticalOptions="Center"
                                  SemanticProperties.Description="{Binding MaximiseText}" Command="{Binding ToggleMaximiseCommand}">
-                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" HeightRequest="{x:Static d:Metrics+Terminal.BarControlHeight}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
                         </Border.StrokeShape>
-                        <Label Text="{Binding MaximiseText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
+                        <Label Text="{Binding MaximiseText}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" VerticalOptions="Center" />
                     </Border>
                 </c:ContentButton>
                 <c:ContentButton x:Name="CloseButton" Variant="Segment" d:DesignId.Id="button:Close terminal" VerticalOptions="Center"
                                  SemanticProperties.Description="{x:Static r:TerminalSentences.CloseDrawer}"
                                  c:Tooltip.Text="{x:Static r:TerminalSentences.CloseDrawer}" c:Tooltip.KeyShortcuts="{Binding Keys}"
                                  Command="{Binding CloseCommand}">
-                    <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.ClosePadding}">
+                    <Border StrokeThickness="0" HeightRequest="{x:Static d:Metrics+Terminal.BarControlHeight}" Padding="{x:Static d:Metrics+Terminal.ClosePadding}">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
                         </Border.StrokeShape>
@@ -118,7 +127,7 @@
             </c:ContentButton>
             <c:ContentButton Grid.Column="2" x:Name="DismissButton" Variant="Segment" d:DesignId.Id="button:Dismiss" VerticalOptions="Center"
                              SemanticProperties.Description="{x:Static r:ShellSentences.Dismiss}" Command="{Binding Shells.DismissNoticeCommand}">
-                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.ClosePadding}">
+                <Border StrokeThickness="0" Padding="{x:Static d:Metrics+Terminal.DismissPadding}">
                     <Border.StrokeShape>
                         <RoundRectangle CornerRadius="{x:Static d:Metrics+Terminal.SmallButtonRadius}" />
                     </Border.StrokeShape>
@@ -152,7 +161,7 @@
                     </c:ContentButton>
                 </Grid>
 
-                <!-- AC-4 of feature 0044 (PLACEHOLDER, DQ-392); with shells, AC-1 of 0045: the drawer says so and offers one. -->
+                <!-- AC-4 of feature 0044 (DQ-392); with shells, AC-1 of 0045: the drawer says so and offers one. -->
                 <VerticalStackLayout Grid.Row="1" Spacing="{x:Static d:Metrics+Terminal.BarGap}" IsVisible="{Binding IsEmpty}" HorizontalOptions="Center" VerticalOptions="Center">
                     <Label Text="{Binding EmptyText}" Style="{StaticResource Text.CaptionWrap}"
                            TextColor="{DynamicResource Color.TextSecondary}" HorizontalOptions="Center" HorizontalTextAlignment="Center" />
@@ -176,7 +185,7 @@
                 <c:ContentButton Grid.Row="1" x:Name="JumpButton" Variant="Raised" d:DesignId.Id="button:Jump to the end" IsVisible="{Binding ShowsJump}"
                                  HorizontalOptions="End" VerticalOptions="End" Margin="{x:Static d:Metrics+Terminal.JumpMargin}"
                                  SemanticProperties.Description="{x:Static r:TerminalSentences.JumpToEnd}">
-                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.MaximisePadding}">
+                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.JumpPadding}">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
                         </Border.StrokeShape>

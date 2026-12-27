@@ -1030,6 +1030,85 @@ public sealed class ShellPageTests : IDisposable
         _keys.ShouldBe(hadKeys ? _drawer.FindByName("TextStop") : Message);
     }
 
+    // ---- The bar (0047, round C) ----
+
+    private static IEnumerable<T> In<T>(View view) => ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<T>();
+
+    private static View ById(View view, string id) => In<View>(view).Single(part => DesignId.GetId(part) == id);
+
+    /// <summary>DQ-402: 36 high, and every control 24, whatever is in it.</summary>
+    [Fact]
+    public async Task The_bar_and_all_in_it_have_one_height()
+    {
+        View bar = (View)_drawer.FindByName("Bar");
+        List<double> heights = [];
+        Note();
+        await OpenAsync();
+        Note();
+        Ui(() => _thread.Terminal.IsWaiting = true);
+        Ui(_thread.Terminal.ToggleMaximise);
+        Turn();
+        ((View)_drawer.FindByName("WaitingButton")).IsVisible.ShouldBeTrue();
+        Note();
+
+        heights.ShouldBe([36, 36, 36]);
+
+        void Note()
+        {
+            Turn();
+            heights.Add(bar.Height);
+            ContentButton[] shown = [.. In<ContentButton>(bar).Where(button => button.Width > 0 && button.IsVisible && DesignId.GetId(button) is not ("button:Close Shell 1" or "button:Close npm test"))];
+            shown.Length.ShouldBeGreaterThan(3);
+            shown.ShouldAllBe(button => button.Height == 24, string.Join(", ", shown.Select(button => $"{DesignId.GetId(button)} {button.Height}")));
+        }
+    }
+
+    /// <summary>DQ-402: the × has a box of 16, 8 after the name and 6 from the tab's right, there without the pointer.</summary>
+    [Fact]
+    public async Task A_shells_cross_has_a_box_of_its_own_after_the_name()
+    {
+        await OpenAsync();
+        View bar = (View)_drawer.FindByName("Bar");
+        ContentButton tab = (ContentButton)ById(bar, "button:Shell 1"), close = (ContentButton)ById(bar, "button:Close Shell 1");
+        Label name = In<Label>(tab).Single();
+
+        (close.Width, close.Height, close.Opacity, close.IsVisible).ShouldBe((16, 16, 1, true));
+        (tab.Width - close.Frame.Right).ShouldBe(6);
+        (close.Frame.Left - (10 + name.Width)).ShouldBe(8, 0.001);
+    }
+
+    /// <summary>DQ-403: the accent round it while it is on, as Terminal in the header has.</summary>
+    [Fact]
+    public async Task Split_has_the_accent_border_while_it_is_on()
+    {
+        Ui(() => Themes.Apply(_drawer.Resources, Saffron.UI.Design.Generated.SaffronPalette.Dark));
+        ContentButton split = (ContentButton)_drawer.FindByName("SplitButton");
+        Border face = (Border)split.Content!;
+        List<(bool, object?)> looks = [Look()];
+        await OpenAsync();
+        looks.Add(Look());
+        Ui(Tabs.Split);
+        looks.Add(Look());
+        Ui(Tabs.Split);
+        looks.Add(Look());
+
+        object? rest = Role("Color.BorderColor"), accent = Role("Color.Accent");
+        looks.ShouldBe([(false, rest), (true, rest), (true, accent), (true, rest)]);
+
+        (bool, object?) Look() => (split.IsEnabled, (face.Stroke as SolidColorBrush)?.Color);
+        object? Role(string name) => _drawer.Resources.TryGetValue(name, out object? colour) ? colour : null;
+    }
+
+    /// <summary>DQ-393: the top bar's needs-you mark in a pill, in the words' own ink.</summary>
+    [Fact]
+    public void Waiting_for_you_is_a_pill_with_the_needs_you_mark()
+    {
+        ContentButton waiting = (ContentButton)_drawer.FindByName("WaitingButton");
+
+        In<StatusMark>(waiting).ShouldHaveSingleItem().Kind.ShouldBe(StatusMarkKind.NeedsYou);
+        waiting.Variant.ShouldBe(ButtonVariant.StripPill);
+    }
+
     /// <summary>AC-20: the line is over the place that has the keys, and there is none without Split.</summary>
     [Fact]
     public async Task The_accent_is_over_the_place_with_the_keys()

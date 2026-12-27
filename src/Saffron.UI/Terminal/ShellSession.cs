@@ -215,7 +215,7 @@ public sealed class ShellSession : IDisposable
     {
         if (Frame is { } frame && _look is { } look)
         {
-            _surface.Show(new ShellPicture(frame, look, ShellScrollBar.Thumb(frame, _width, _height)));
+            _surface.Show(new ShellPicture(frame, look, ShellScrollBar.Thumb(frame, _width, _height), ShellGrid.TopIn(_height)));
         }
     }
 
@@ -532,7 +532,7 @@ public sealed class ShellSession : IDisposable
         else if ((frame.Mouse == ShellMouseReports.Moves && (_told != ShellMouseButton.None || !modifiers.HasFlag(ShellModifiers.Shift)))
             || (frame.Mouse == ShellMouseReports.Drags && _told != ShellMouseButton.None))
         {
-            if (ShellGrid.CellAt(x, y, frame.Size) != _toldCell)
+            if (ShellGrid.CellAt(x, y, frame.Size, _height) != _toldCell)
             {
                 Tell(ShellMouseAction.Move, _told, frame, modifiers);
             }
@@ -574,14 +574,14 @@ public sealed class ShellSession : IDisposable
         if (whole != 0)
         {
             _wheel -= whole;
-            (int column, int row) = ShellGrid.CellAt(x, y, frame.Size);
+            (int column, int row) = ShellGrid.CellAt(x, y, frame.Size, _height);
             Send(ShellWaiting.Pointed, () => _screens.SendWheel(Shell, whole, column, row, modifiers));
         }
     }
 
     private void Tell(ShellMouseAction action, ShellMouseButton button, ShellFrame frame, ShellModifiers modifiers)
     {
-        (int column, int row) cell = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
+        (int column, int row) cell = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size, _height);
         _toldCell = cell;
         ShellMouse mouse = new(action, button, cell.column, cell.row, modifiers);
         Send(action == ShellMouseAction.Release ? ShellWaiting.Ends : ShellWaiting.Pointed, () =>
@@ -611,7 +611,7 @@ public sealed class ShellSession : IDisposable
             2 => ShellSelectionUnit.Line,
             _ => ShellSelectionUnit.Character,
         };
-        (int column, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
+        (int column, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size, _height);
 
         // A word is the one under the pointer: its cell, not the edge nearest to it.
         ShellPoint edge = frame.PointAt(ShellGrid.EdgeAt(_pointer.X, frame.Size), row);
@@ -624,8 +624,8 @@ public sealed class ShellSession : IDisposable
     // The pointer's cell, and how far past the text it is.
     private (int Column, int Row, int Past) CellOf(ShellFrame frame)
     {
-        (int column, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size);
-        return (column, row, ShellGrid.RowsPast(_pointer.Y, frame.Size));
+        (int column, int row) = ShellGrid.CellAt(_pointer.X, _pointer.Y, frame.Size, _height);
+        return (column, row, ShellGrid.RowsPast(_pointer.Y, frame.Size, _height));
     }
 
     private void ExtendToPointer()
@@ -664,7 +664,7 @@ public sealed class ShellSession : IDisposable
 
     private void ScrollAtEdge(ShellFrame frame)
     {
-        if (!_hasLeftCell || ShellGrid.RowsPast(_pointer.Y, frame.Size) == 0)
+        if (!_hasLeftCell || ShellGrid.RowsPast(_pointer.Y, frame.Size, _height) == 0)
         {
             StopEdge();
         }
@@ -679,7 +679,7 @@ public sealed class ShellSession : IDisposable
         if (_edge is not null && _isSelecting && Frame is { } frame)
         {
             // The frame that comes of it takes the selection along (Take).
-            _screens.ScrollBy(Shell, Math.Clamp(ShellGrid.RowsPast(_pointer.Y, frame.Size), -MostEdgeLines, MostEdgeLines));
+            _screens.ScrollBy(Shell, Math.Clamp(ShellGrid.RowsPast(_pointer.Y, frame.Size, _height), -MostEdgeLines, MostEdgeLines));
         }
     }
 

@@ -635,6 +635,9 @@ public static class Metrics
         /// <summary>How far one press of Up or Down moves the splitter.</summary>
         public const double SplitterStep = 16;
 
+        /// <summary>The bar without its line, and every control in it, whatever is there (TerminalDrawer, DQ-402).</summary>
+        public const double BarRowHeight = 36;
+        public const double BarControlHeight = 24;
         public const double BarGap = 4;
         public const double TabGap = 6;
         public const double TabRadius = 6;
@@ -653,6 +656,9 @@ public static class Metrics
         public const double TextPaddingVertical = 10;
         public const double TextPaddingHorizontal = 16;
 
+        /// <summary>Over a shell's text in the lowest drawer, where there is nothing under it (TerminalDrawer, "At its lowest").</summary>
+        public const double LowTextTop = 4;
+
         /// <summary>The cursor of the user's shell as the frame draws it; as a line under or beside a character, and round one that hasn't the keys (PLACEHOLDER).</summary>
         public const double ShellCursorWidth = 7;
         public const double ShellCursorHeight = 14;
@@ -669,9 +675,19 @@ public static class Metrics
         public const double SplitGap = 1;
         public const double SplitAccent = 2;
 
-        /// <summary>A shell's × (PLACEHOLDER: the frame draws none): small enough for the space at the tab's right, so it never covers the shell's number.</summary>
-        public const double ShellTabClose = 7;
-        public const double ShellTabCloseHit = 14;
+        /// <summary>A shell's × in a box of its own, 8 after the name and 6 from the tab's right (TerminalDrawer, DQ-402).</summary>
+        public const double ShellTabClose = 11;
+        public const double ShellTabCloseStroke = 2.2;
+        public const double ShellTabCloseHit = 16;
+        public const double ShellTabCloseRight = 6;
+        public const double ShellTabCloseGap = 8;
+
+        /// <summary>"+" (TerminalDrawer): a 13 px cross in a box as wide as it is high.</summary>
+        public const double NewIcon = 13;
+        public const double NewStroke = 2;
+
+        /// <summary>"Waiting for you" (TerminalDrawer, DQ-393): the top bar's needs-you mark in a pill.</summary>
+        public const double WaitingGap = 6;
 
         /// <summary>A bar's height, for the size of the first shell, whose bar isn't there to measure.</summary>
         public const double BarHeight = 19;
@@ -699,13 +715,15 @@ public static class Metrics
         public const double JumpMargin = 10;
         public const double ProblemGap = 6;
 
-        public static readonly Thickness BarPadding = new(12, 6);
-        public static readonly Thickness TabPadding = new(10, 4);
-        public static readonly Thickness MaximisePadding = new(9, 3);
-        public static readonly Thickness ClosePadding = new(6, 7.5);
-
-        /// <summary>"+" (WsTerminal): 14 px, 4 by 8.</summary>
-        public static readonly Thickness NewPadding = new(8, 4);
+        public static readonly Thickness BarPadding = new(12, 0);
+        public static readonly Thickness TabPadding = new(10, 0);
+        public static readonly Thickness ShellTabPadding = new(10, 0, ShellTabCloseGap + ShellTabCloseHit + ShellTabCloseRight, 0);
+        public static readonly Thickness ShellTabCloseMargin = new(0, 0, ShellTabCloseRight, 0);
+        public static readonly Thickness MaximisePadding = new(9, 0);
+        public static readonly Thickness WaitingPadding = new(11, 0);
+        public static readonly Thickness JumpPadding = new(9, 3);
+        public static readonly Thickness ClosePadding = new(6, 0);
+        public static readonly Thickness DismissPadding = new(6, 7.5);
 
         /// <summary>"Run again in my shell" on a command's bar (WsTerminal).</summary>
         public static readonly Thickness RunAgainPadding = new(8, 2);

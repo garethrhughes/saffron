@@ -24,6 +24,9 @@ public static class ShellSentences
     /// <summary>The frame's; the button beside the drawer's Maximise.</summary>
     public const string Split = "Split";
 
+    /// <summary>The tooltip of a Split that can't be pressed (DQ-403).</summary>
+    public const string SplitNeedsShell = "Open a shell to split";
+
     /// <summary>For a screen reader, while two are shown: the button reads "Split" then too, as in the frame.</summary>
     public const string SplitOn = "Split, selected";
 

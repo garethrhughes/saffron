@@ -35,6 +35,7 @@ public sealed class TerminalTabView : ContentView
         {
             StrokeThickness = 0,
             StrokeShape = new RoundRectangle { CornerRadius = Metrics.Terminal.TabRadius },
+            HeightRequest = Metrics.Terminal.BarControlHeight,
             Padding = Metrics.Terminal.TabPadding,
             Content = new HorizontalStackLayout { Spacing = Metrics.Terminal.TabGap, Children = { _mark, _label, _lock } },
         };
