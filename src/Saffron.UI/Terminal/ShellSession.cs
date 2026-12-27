@@ -313,7 +313,7 @@ public sealed class ShellSession : IDisposable
             case ShellKeyUse.Leave:
                 LeaveRequested?.Invoke();
                 break;
-            case ShellKeyUse.Saffron:
+            case ShellKeyUse.Menu or ShellKeyUse.Saffron:
                 break;
             default:
                 if (_order.IsPasting && IsInterrupt(key))
@@ -321,10 +321,13 @@ public sealed class ShellSession : IDisposable
                     GiveUpPaste();
                 }
 
-                Send(ShellWaiting.Typed, () => _screens.SendKey(Shell, key));
+                // One that scrolls isn't typing: nothing the user meant for the program is lost with it.
+                Send(key.Scrolls ? ShellWaiting.Pointed : ShellWaiting.Typed, () => _screens.SendKey(Shell, key));
                 break;
         }
     }
+
+    public void ScrollToEnd() => Send(ShellWaiting.Pointed, () => _screens.ScrollToEnd(Shell));
 
     // Caps Lock makes it a capital.
     private static bool IsInterrupt(ShellKey key) =>

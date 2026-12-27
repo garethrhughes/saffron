@@ -107,14 +107,17 @@ public sealed class ShellTerminal : View
     /// <summary>The engine's stream of the shell ended with an error. The page says that it can't be shown any more, not that it ended: its last picture stays and doesn't change again.</summary>
     public event Action<ShellId>? WatchFailed;
 
-    /// <summary>The menu was asked for at this point of the view: Copy (with <see cref="HasSelection"/>), Paste and Select all.</summary>
+    /// <summary>The menu was asked for at this point of the view: Copy (with <see cref="HasSelection"/>), Paste, Select all and Send selection to thread.</summary>
     public event Action<Point>? MenuAsked;
 
     /// <summary>A new picture of the shell is on the screen.</summary>
     public event Action? Painted;
 
-    /// <summary>Whether the shell gets a key, or a text an input method made; without it, every one.</summary>
-    public Func<ShellKey, bool>? Takes { get; init; }
+    /// <summary>Whether the shell gets a key, or a text an input method made; without it, every one. Told whether the end of what was printed is in view, where the prompt is.</summary>
+    public Func<ShellKey, bool, bool>? Takes { get; init; }
+
+    /// <summary>Whether a press of the pointer on the view counts; without it, every one (IS-5: the rest of a double press on "Jump to the end").</summary>
+    public Func<bool>? TakesPointer { get; init; }
 
     /// <summary>The keys came to the view or left it.</summary>
     public event Action? KeysChanged;
@@ -196,7 +199,17 @@ public sealed class ShellTerminal : View
 
     public void Pressed(ShellKey key)
     {
-        if (Takes?.Invoke(key) != false)
+        switch (ShellKeys.UseOf(key))
+        {
+            // These are never the shell's, so they say nothing of what the user has read there (IS-3): Ctrl+M alone would be a Return.
+            case ShellKeyUse.Menu:
+                MenuPressed();
+                return;
+            case ShellKeyUse.Saffron:
+                return;
+        }
+
+        if (key.Scrolls || Gets(key))
         {
             Session?.Press(key);
         }
@@ -204,13 +217,38 @@ public sealed class ShellTerminal : View
 
     public void Typed(string text)
     {
-        if (Takes?.Invoke(ShellKey.Of(text)) != false)
+        if (Gets(ShellKey.Of(text)))
         {
             Session?.Type(text);
         }
     }
 
-    public void PressedAt(double x, double y, ShellMouseButton button, int presses, ShellModifiers modifiers) => Session?.PressAt(x, y, button, presses, modifiers);
+    // One that is held back with the prompt out of view brings it there: the user sees what the next Return would run (IS-13).
+    private bool Gets(ShellKey key)
+    {
+        if (Takes is null || Takes(key, IsAtEnd))
+        {
+            return true;
+        }
+
+        if (!IsAtEnd)
+        {
+            ScrollToEnd();
+        }
+
+        return false;
+    }
+
+    /// <summary>"Jump to the end".</summary>
+    public void ScrollToEnd() => Session?.ScrollToEnd();
+
+    public void PressedAt(double x, double y, ShellMouseButton button, int presses, ShellModifiers modifiers)
+    {
+        if (TakesPointer?.Invoke() != false)
+        {
+            Session?.PressAt(x, y, button, presses, modifiers);
+        }
+    }
 
     public void MovedTo(double x, double y, ShellModifiers modifiers) => Session?.MoveTo(x, y, modifiers);
 

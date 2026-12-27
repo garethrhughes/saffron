@@ -6,6 +6,8 @@ using Saffron.Contracts.Input;
 using Saffron.Contracts.Shells;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
+using Saffron.UI.Infrastructure;
+using Saffron.UI.Threads;
 
 namespace Saffron.UI.Terminal;
 
@@ -21,7 +23,10 @@ public sealed class ShellPane : ContentView
     private readonly Label _folder = Word(TextStyles.Mono11);
     private readonly Label _state = Word(TextStyles.Hint);
     private readonly BoxView _accent = new() { HeightRequest = Metrics.Terminal.SplitAccent, VerticalOptions = LayoutOptions.Start, InputTransparent = true, IsVisible = false };
+    private readonly ContentButton _jump = JumpToEndButton.Create();
     private ShellsViewModel? _shells;
+    private CardPointerGuard? _jumped;
+    private bool _hadKeys;
 
     public ShellPane()
     {
@@ -48,6 +53,16 @@ public sealed class ShellPane : ContentView
         DesignId.SetId(_accent, "div:split-accent");
         _grid.Add(_bar);
         _grid.Add(_accent);
+        _jump.IsVisible = false;
+        _jump.AcceptsPointerPress = () =>
+        {
+            // Asked first as the pointer goes down, before the button gets the keys.
+            _hadKeys |= HasKeys;
+            return true;
+        };
+        _jump.PropertyChanged += (_, args) => _hadKeys &= args.PropertyName != nameof(ContentButton.PointerState) || _jump.PointerState != ButtonPointerState.Rest;
+        _jump.Clicked += (_, _) => JumpToEnd();
+        _grid.Add(_jump, 0, 1);
         Grid.SetRowSpan(_accent, 2);
         Content = _grid;
     }
@@ -99,9 +114,10 @@ public sealed class ShellPane : ContentView
 
         // A new view watches anew.
         tab.IsLost = false;
-        ShellTerminal terminal = Terminal = new() { Aside = _bar, Takes = tab.Placed.Takes };
+        ShellTerminal terminal = Terminal = new() { Aside = _bar, Takes = tab.Placed.Takes, TakesPointer = () => _jumped?.AcceptsPointerPress() != false };
         tab.Placed.ViewMade();
         terminal.Painted += tab.Placed.Painted;
+        terminal.Painted += ShowJump;
         terminal.LeaveRequested += () => LeaveRequested?.Invoke();
         terminal.PasteAsked += question => shells.AskPaste(question.Shell, question.Asks, question.IsTypingDropped, mayTakeKeys => Pasted(terminal, question, mayTakeKeys));
         terminal.PasteRefused += failure => shells.PasteRefused(failure.Reason, failure.IsTypingDropped);
@@ -144,13 +160,48 @@ public sealed class ShellPane : ContentView
         }
     }
 
+    // Over the shell's text while the user has scrolled back on the ordinary screen. Saffron's own words alone, so nothing a program prints there can pass for it (IS-4).
+    private void ShowJump()
+    {
+        bool shows = Terminal is { IsAtEnd: false, Session.Frame.IsAlternate: false } && Tab is { IsLost: false };
+        if (!shows && _jump.IsVisible && KeyboardFocus.IsIn(_jump))
+        {
+            // It goes by itself: the platform would give what it had to whatever is next, which is the shell.
+            FocusBar();
+        }
+
+        _jump.IsVisible = shows;
+    }
+
+    // IS-5: the program hears nothing of it, and neither does it of the rest of a double press, which falls on the text. The keys stay in the shell only if they were there.
+    private void JumpToEnd()
+    {
+        if (Terminal is not { } terminal || _shells is not { } shells)
+        {
+            return;
+        }
+
+        _jumped = shells.NewGuard();
+        _jumped.Arm(0);
+        if (!_hadKeys || !terminal.TakeKeys())
+        {
+            FocusBar();
+        }
+
+        _hadKeys = false;
+        terminal.ScrollToEnd();
+        _jump.IsVisible = false;
+    }
+
     private void LetGo()
     {
         if (Terminal is { } terminal)
         {
             Terminal = null;
+            _jumped = null;
             _grid.Remove(terminal);
             terminal.Release();
+            ShowJump();
             SelectionChanged?.Invoke();
         }
     }
@@ -160,6 +211,7 @@ public sealed class ShellPane : ContentView
         if (args.PropertyName == nameof(ShellTabItem.State) && sender is ShellTabItem tab)
         {
             ShowWords(tab);
+            ShowJump();
         }
     }
 

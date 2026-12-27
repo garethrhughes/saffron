@@ -712,7 +712,15 @@ public static class Metrics
 
         /// <summary>What it leaves at the edge for the scroll bar that comes over the text.</summary>
         public const double MoreMargin = 10;
-        public const double JumpMargin = 10;
+
+        /// <summary>Jump to the end (TerminalDrawer): a pill with an arrow, 18 from the right, clear of the scroll bar.</summary>
+        public const double JumpIcon = 11;
+        public const double JumpStroke = 2.4;
+        public const double JumpGap = 6;
+        public static readonly Thickness JumpMargin = new(0, 0, 18, 10);
+
+        /// <summary>A shell's menu (TerminalDrawer, DQ-400), whose rows have no mark and no icon.</summary>
+        public const double MenuWidth = 290;
         public const double ProblemGap = 6;
 
         public static readonly Thickness BarPadding = new(12, 0);
@@ -721,7 +729,7 @@ public static class Metrics
         public static readonly Thickness ShellTabCloseMargin = new(0, 0, ShellTabCloseRight, 0);
         public static readonly Thickness MaximisePadding = new(9, 0);
         public static readonly Thickness WaitingPadding = new(11, 0);
-        public static readonly Thickness JumpPadding = new(9, 3);
+        public static readonly Thickness JumpPadding = new(11, 3);
         public static readonly Thickness ClosePadding = new(6, 0);
         public static readonly Thickness DismissPadding = new(6, 7.5);
 
@@ -2100,6 +2108,12 @@ public static class Metrics
         public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
+
+        /// <summary>A menu of words and keys alone (TerminalDrawer, DQ-400).</summary>
+        public const double PlainGap = 24;
+        public static readonly Thickness PlainPadding = new(6);
+        public static readonly Thickness PlainRowPadding = new(10, 6);
+        public static readonly Thickness PlainSeparatorMargin = new(4, 5);
     }
 
     /// <summary>

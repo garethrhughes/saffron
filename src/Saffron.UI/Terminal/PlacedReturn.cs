@@ -53,8 +53,8 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
         }
     }
 
-    /// <summary>Whether the shell gets the key: every one but a Return that comes too early.</summary>
-    public bool Takes(ShellKey key)
+    /// <summary>Whether the shell gets the key: every one but a Return that comes too early, or while the user has scrolled the prompt out of view (infosec, IS-13).</summary>
+    public bool Takes(ShellKey key, bool isAtEnd)
     {
         if (!_isArmed)
         {
@@ -68,6 +68,12 @@ public sealed class PlacedReturn(TimeProvider time, IKeyboardService keyboard)
             _awaitsPicture &= !isRead;
             _putsOff &= _awaitsPicture;
             return true;
+        }
+
+        if (!isAtEnd)
+        {
+            _guard.Restart();
+            return false;
         }
 
         _isArmed = !isRead;

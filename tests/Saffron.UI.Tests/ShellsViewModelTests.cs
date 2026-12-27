@@ -474,7 +474,7 @@ public sealed class ShellsViewModelTests : IDisposable
     public async Task A_menu_goes_with_its_page()
     {
         ThreadViewModel thread = await ShownAsync();
-        Ui(() => thread.Terminal.Shells.OpenMenu(null, null, () => { }));
+        Ui(() => thread.Terminal.Shells.OpenMenu(null, null, () => { }, null));
 
         Ui(thread.Dispose);
         _threads.Clear();
@@ -1188,24 +1188,27 @@ public sealed class ShellsViewModelTests : IDisposable
     // ---- The menu ----
 
     [Fact]
-    public async Task The_menu_offers_copy_with_a_selection_only_and_escape_closes_it()
+    public async Task The_menu_has_the_same_items_always_and_dims_what_has_nothing_to_act_on()
     {
         ThreadViewModel thread = await ShownAsync();
         ShellsViewModel shells = thread.Terminal.Shells;
         List<string> done = [];
         shells.MenuCloses += () => done.Add("closed");
 
-        Ui(() => shells.OpenMenu(null, () => done.Add("paste"), () => done.Add("all")));
-        shells.Menu.Select(item => item.Text).ShouldBe([ShellSentences.Paste, ShellSentences.SelectAll]);
+        Ui(() => shells.OpenMenu(null, () => done.Add("paste"), () => done.Add("all"), null));
+        Offered().ShouldBe([("Copy", false, "Primary, Shift C"), ("Paste", true, "Primary, Shift V"), ("Select all", true, null), ("Send selection to thread", false, null)]);
+        shells.Menu.Select(item => item.StartsGroup).ShouldBe([false, false, false, true]);
         _harness.Keyboard.Press(Escape).ShouldBeTrue();
         shells.IsMenuOpen.ShouldBeFalse();
-        Ui(() => shells.OpenMenu(() => done.Add("copy"), null, () => done.Add("all")));
-        shells.Menu.Select(item => item.Text).ShouldBe([ShellSentences.Copy, ShellSentences.SelectAll]);
+        Ui(() => shells.OpenMenu(() => done.Add("copy"), null, null, () => done.Add("send")));
+        Offered().Select(item => item.IsEnabled).ShouldBe([true, false, false, true]);
         Ui(() => shells.Menu[0].Command.Execute(null));
 
         shells.IsMenuOpen.ShouldBeFalse();
         done.ShouldBe(["closed", "copy"]);
         _harness.Keyboard.Press(Escape).ShouldBeFalse();
+
+        IEnumerable<(string Text, bool IsEnabled, string? Keys)> Offered() => shells.Menu.Select(item => (item.Text, item.IsEnabled, item.Keys));
     }
 
     /// <summary>No name, folder or text of a shell is in what a log would write.</summary>

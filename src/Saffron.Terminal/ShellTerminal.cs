@@ -130,6 +130,13 @@ internal sealed class ShellTerminal : IShellTerminal
 
     public void SendKey(ShellKey key) => Do(() =>
     {
+        // On the ordinary screen it is never the program's, also with nothing to scroll.
+        if (key.Scrolls && !_screen.IsAlternate)
+        {
+            _screen.Scroll(key.Name);
+            return;
+        }
+
         _screen.ScrollToEnd();
         Type(_screen.KeyBytes(key));
     });

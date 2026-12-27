@@ -16,6 +16,9 @@ namespace Saffron.UI.Terminal;
 public sealed partial class TerminalDrawer : ContentView
 {
     private readonly TerminalRowTemplate _rows;
+
+    // For a command that runs while its end isn't followed (feature 0044, AC-11).
+    internal ContentButton JumpButton { get; } = JumpToEndButton.Create();
     private TerminalViewModel? _terminal;
     private TerminalTab? _shown;
     private double _heldAt;
@@ -60,7 +63,13 @@ public sealed partial class TerminalDrawer : ContentView
             KeyboardStop.FocusedChanged -= OnStop;
             LetShellsGo();
         };
+        JumpButton.SetBinding(IsVisibleProperty, BindingBase.Create(static (TerminalViewModel terminal) => terminal.ShowsJump));
         JumpButton.Clicked += (_, _) => JumpToEnd();
+        CommandPane.Insert(CommandPane.IndexOf(SelectionRow), JumpButton);
+        Grid.SetRow(JumpButton, 1);
+
+        // IS-12: a key held since before the menu came chooses nothing in it.
+        Menu.AcceptsKeyPress = () => _terminal?.Shells.IsKeyHeld != true;
         WaitingButton.KeyboardPressBegan += (_, _) => _waitingByKey = true;
         WaitingButton.Clicked += (_, _) => ShowWaiting();
         WaitingButton.AcceptsPointerPress = () => _terminal?.WaitingGuard.AcceptsPointerPress() != false;
@@ -335,8 +344,9 @@ public sealed partial class TerminalDrawer : ContentView
         _menuPane = pane;
         shells.OpenMenu(
             terminal.HasSelection ? () => Do(terminal.Copy) : null,
-            pane.Tab is { Tab.IsRunning: true } ? () => Do(terminal.Paste) : null,
-            () => Do(terminal.SelectAll));
+            pane.Tab is { Tab.IsRunning: true, IsLost: false } ? () => Do(terminal.Paste) : null,
+            pane.Tab is { IsLost: false } ? () => Do(terminal.SelectAll) : null,
+            terminal.HasSelection ? Send : null);
         double x = pane.X + Body.X + at.X, y = pane.Y + Body.Y + at.Y;
         Microsoft.Maui.Graphics.Size size = ((IView)Menu).Measure(double.PositiveInfinity, double.PositiveInfinity);
         double most = Metrics.Terminal.MenuMargin;
@@ -347,6 +357,13 @@ public sealed partial class TerminalDrawer : ContentView
         {
             pane.TakeKeys();
             act();
+        }
+
+        // As the foot's button. The keys wait on the bar until the message has them: nothing held down since the choice reaches the shell.
+        void Send()
+        {
+            pane.FocusBar();
+            _terminal?.SendShellSelection(terminal.ReadSelectionAsync);
         }
     }
 

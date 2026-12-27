@@ -184,15 +184,21 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
         _tabs?.Dispose();
     }
 
-    /// <summary>A shell's menu (AC-13): Copy with a selection, Paste and Select all.</summary>
-    public void OpenMenu(Action? copy, Action? paste, Action selectAll)
+    /// <summary>A key held down since an earlier press.</summary>
+    internal bool IsKeyHeld => _services.Keyboard.IsRepeat;
+
+    /// <summary>Holds back a press of the pointer that wasn't for what is there now.</summary>
+    internal CardPointerGuard NewGuard() => new(_services.Time, _services.Keyboard);
+
+    /// <summary>A shell's menu (AC-13; DQ-400), always with the same items; one that is null has nothing to act on and is dimmed.</summary>
+    public void OpenMenu(Action? copy, Action? paste, Action? selectAll, Action? send)
     {
-        ArgumentNullException.ThrowIfNull(selectAll);
         Menu =
         [
-            .. copy is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Copy, copy)],
-            .. paste is null ? Array.Empty<PopupMenuItem>() : [Item(ShellSentences.Paste, paste)],
+            Item(ShellSentences.Copy, copy, _services.Keyboard.Describe(ShellKeys.CopyChord)),
+            Item(ShellSentences.Paste, paste, _services.Keyboard.Describe(ShellKeys.PasteChord)),
             Item(ShellSentences.SelectAll, selectAll),
+            Item(TerminalSentences.SendSelection, send) with { StartsGroup = true },
         ];
         IsMenuOpen = true;
         _menuEscape ??= _services.Keyboard.Register(new KeyChord(KeyModifiers.None, KeyNames.Escape), () =>
@@ -201,12 +207,16 @@ public sealed partial class ShellsViewModel : ObservableObject, IDisposable
             return true;
         });
 
-        PopupMenuItem Item(string text, Action act) => new(text, new RelayCommand(() =>
+        PopupMenuItem Item(string text, Action? act, string? keys = null) => new(text, new RelayCommand(() =>
         {
             // First: it says where the keyboard goes before the row that has it is gone.
-            act();
+            act?.Invoke();
             HideMenu();
-        }));
+        }))
+        {
+            Keys = keys,
+            IsEnabled = act is not null,
+        };
     }
 
     [RelayCommand]

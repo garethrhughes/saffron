@@ -1020,7 +1020,7 @@ public sealed class ShellPageTests : IDisposable
     [InlineData(false)]
     public void Jump_to_end_leaves_the_keys_on_the_text(bool hadKeys)
     {
-        ContentButton jump = (ContentButton)_drawer.FindByName("JumpButton");
+        ContentButton jump = _drawer.JumpButton;
         KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, _keys);
         Ui(() => Give(hadKeys ? jump : Message));
 
@@ -1028,6 +1028,235 @@ public sealed class ShellPageTests : IDisposable
         Turn();
 
         _keys.ShouldBe(hadKeys ? _drawer.FindByName("TextStop") : Message);
+    }
+
+    // ---- Scrolling back (0047, round C; DQ-399, infosec IS-2 to IS-5, IS-13) ----
+
+    // The shell printed more than fits, and the user sees it from this line.
+    private async Task<ShellTerminal> ScrolledAsync(ShellTerminal terminal, long top = 10)
+    {
+        Shells.Show(terminal.Shell!.Value, frame => frame with { EndLine = 100 + frame.Size.Rows, TopLine = top });
+        await PictureAsync(terminal, frame => frame.TopLine == top);
+        return terminal;
+    }
+
+    // Draws until the view shows a frame that is as asked.
+    private async Task PictureAsync(ShellTerminal terminal, Func<ShellFrame, bool> isMet)
+    {
+        await TurnsUntil(() =>
+        {
+            Ui(terminal.Drawn);
+            return terminal.Session!.Frame is { } frame && isMet(frame);
+        });
+        Ui(terminal.Drawn);
+        Turn();
+    }
+
+    private ContentButton Jump => (ContentButton)ById(Pane("LeftPane"), "button:Jump to the end");
+
+    private async Task<ShellTerminal> ShownAsync()
+    {
+        ShellTabItem tab = await OpenAsync();
+        ShellTerminal terminal = Terminals().Single(terminal => terminal.Shell == tab.Id);
+        await TurnsUntil(() => terminal.Session?.Frame is not null);
+        Ui(terminal.Drawn);
+        await TurnsUntil(() => ReferenceEquals(_keys, terminal));
+        return terminal;
+    }
+
+    [Fact]
+    public async Task Jump_to_the_end_shows_while_scrolled_back_on_the_ordinary_screen_alone()
+    {
+        ShellTerminal terminal = await ShownAsync();
+        List<bool> shows = [Jump.IsVisible];
+        await ScrolledAsync(terminal);
+        shows.Add(Jump.IsVisible);
+        In<Label>(Jump).Single().Text.ShouldBe("Jump to the end");
+        Shells.Show(terminal.Shell!.Value, frame => frame with { IsAlternate = true });
+        await PictureAsync(terminal, frame => frame.IsAlternate);
+        shows.Add(Jump.IsVisible);
+        Shells.Show(terminal.Shell!.Value, frame => frame with { IsAlternate = false });
+        await PictureAsync(terminal, frame => !frame.IsAlternate);
+        shows.Add(Jump.IsVisible);
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.End, ShellModifiers.Shift)));
+        await PictureAsync(terminal, frame => frame.IsAtEnd);
+        shows.Add(Jump.IsVisible);
+
+        shows.ShouldBe([false, true, false, true, false]);
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+    }
+
+    /// <summary>IS-5: the keys stay in the shell only if they were there; the program hears nothing of the press, nor of the rest of a double one.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task A_press_on_jump_gives_no_shell_the_keys_it_had_not(bool hadKeys, bool byKey)
+    {
+        ShellTerminal terminal = await ShownAsync();
+        await ScrolledAsync(terminal);
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, _keys);
+        Shells.Show(terminal.Shell!.Value, frame => frame with { Mouse = ShellMouseReports.Drags });
+        await PictureAsync(terminal, frame => frame.Mouse == ShellMouseReports.Drags);
+        if (!hadKeys)
+        {
+            Ui(() => Give(byKey ? Jump : Message));
+        }
+
+        ContentButton jump = Jump;
+        (Typing is not null).ShouldBe(hadKeys);
+        Ui(() =>
+        {
+            if (byKey)
+            {
+                jump.BeginKeyboardPress();
+                jump.ActivateFromKeyboard();
+            }
+            else
+            {
+                // As GTK has it: the button takes the keys as it is pressed.
+                jump.BeginPointerPress();
+                Give(jump);
+                jump.Activate();
+            }
+        });
+
+        jump.IsVisible.ShouldBeFalse();
+        Shells.Acts[^1].ShouldBeOfType<FakeUserShells.Scrolled>();
+        _keys.ShouldBe(hadKeys ? terminal : Pane("LeftPane").Bar);
+
+        // The second press of a double one falls on the text, and is for nothing.
+        Ui(() => { terminal.PressedAt(300, 40, ShellMouseButton.Left, 1, ShellModifiers.None); terminal.LetGoAt(300, 40, ShellMouseButton.Left, ShellModifiers.None); });
+        Ui(() => terminal.PressedAt(300, 40, ShellMouseButton.Middle, 1, ShellModifiers.None));
+        Shells.Acts.OfType<FakeUserShells.MouseSent>().ShouldBeEmpty();
+        _keys.ShouldBe(hadKeys ? terminal : Pane("LeftPane").Bar);
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.PressedAt(300, 40, ShellMouseButton.Left, 1, ShellModifiers.None));
+        Shells.Acts.OfType<FakeUserShells.MouseSent>().ShouldHaveSingleItem();
+    }
+
+    /// <summary>It goes by itself, as a program takes the whole screen: what the platform would give its keys to is the shell.</summary>
+    [Fact]
+    public async Task Jump_going_by_itself_leaves_its_keys_on_the_bar()
+    {
+        KeyboardFocus.IsInPlatform = view => ReferenceEquals(view, _keys);
+        ShellTerminal terminal = await ScrolledAsync(await ShownAsync());
+        Ui(() => Give(Jump));
+
+        Shells.Show(terminal.Shell!.Value, frame => frame with { IsAlternate = true });
+        await PictureAsync(terminal, frame => frame.IsAlternate);
+
+        (Jump.IsVisible, _keys).ShouldBe((false, Pane("LeftPane").Bar));
+    }
+
+    /// <summary>IS-2, IS-3: neither the keys that scroll nor those that open the menu say that the user read the command: a Return that comes too early is still dropped.</summary>
+    [Fact]
+    public async Task Scrolling_and_the_menu_leave_the_early_return_held_back()
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        ShellKey enter = ShellKey.Of(ShellKeyName.Enter);
+
+        Ui(() => terminal.Pressed(ShellKey.Of(ShellKeyName.PageUp, ShellModifiers.Shift)));
+        Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
+        Tabs.IsMenuOpen.ShouldBeTrue();
+        Ui(() => _harness.Keyboard.Press(Escape).ShouldBeTrue());
+        Ui(() => terminal.Pressed(enter));
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(() => terminal.Pressed(ShellKey.Of("m", ShellModifiers.Control | ShellModifiers.Shift)));
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+        Ui(() => terminal.Pressed(enter));
+        Ui(() => terminal.Pressed(enter));
+        ReturnsSent().ShouldBe(2);
+    }
+
+    /// <summary>IS-13: with the prompt out of view a Return brings it back and runs nothing; the next one runs what is seen there.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_return_with_the_prompt_out_of_view_only_goes_there(bool isTyped)
+    {
+        ShellTerminal terminal = await PlacedAsync();
+        await ScrolledAsync(terminal);
+        _harness.Time.Advance(TimeSpan.FromSeconds(5));
+
+        Ui(Return);
+        Sent().ShouldBe(0);
+        Shells.Acts[^1].ShouldBeOfType<FakeUserShells.Scrolled>();
+        await PictureAsync(terminal, frame => frame.IsAtEnd);
+
+        _harness.Time.Advance(CardPointerGuard.Length);
+        Ui(Return);
+        Sent().ShouldBe(1);
+
+        void Return()
+        {
+            if (isTyped)
+            {
+                terminal.Typed("\r");
+            }
+            else
+            {
+                terminal.Pressed(ShellKey.Of(ShellKeyName.Enter));
+            }
+        }
+
+        int Sent() => ReturnsSent() + Shells.Acts.OfType<FakeUserShells.TextSent>().Count();
+    }
+
+    /// <summary>DQ-400, IS-6 and IS-12: Send in the menu attaches as the foot's button does and gives the message the keys; what is held down since goes nowhere.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Send_from_the_menu_attaches_and_a_held_return_reaches_nothing(bool hasChanged)
+    {
+        ShellTerminal terminal = await ShownAsync();
+        Shells.Show(terminal.Shell!.Value, "one two");
+        await PictureAsync(terminal, frame => frame.Rows[0].Runs.Length > 0);
+        Ui(terminal.SelectAll);
+        await PictureAsync(terminal, frame => frame.Selection is not null);
+        Ui(() => terminal.Pressed(ShellKey.Of("M", ShellModifiers.Control | ShellModifiers.Shift)));
+        Turn();
+        PopupMenuView menu = (PopupMenuView)_drawer.FindByName("Menu");
+        ContentButton[] rows = [.. In<ContentButton>(menu)];
+        rows.Select(row => row.IsEnabled).ShouldBe([true, true, true, true]);
+
+        // Without a text, the selection is no longer the one that was drawn.
+        if (!hasChanged)
+        {
+            Shells.SetSelectionText(terminal.Shell!.Value, "one two");
+        }
+
+        // A key held since before the menu came chooses nothing.
+        _harness.Keyboard.IsRepeat = true;
+        Ui(() => Key(rows[0]));
+        Tabs.IsMenuOpen.ShouldBeTrue();
+        _harness.Keyboard.IsRepeat = false;
+
+        Ui(() => Give(rows[3]));
+        Ui(() => Key(rows[3]));
+        _keys.ShouldBe(Pane("LeftPane").Bar);
+        await _harness.Ui.Run(() => _thread.Terminal.Read);
+        await _harness.Ui.Until(() => Tabs.HasNotice || _thread.Composer.HasAttachments || _thread.Composer.HasAttachmentProblem);
+        (Tabs.Notice, _thread.Composer.HasAttachments, _thread.Composer.HasShellNote).ShouldBe((hasChanged ? ShellSentences.SelectionGone : "", !hasChanged, !hasChanged));
+        Turn();
+
+        Tabs.IsMenuOpen.ShouldBeFalse();
+        Typing.ShouldBeNull();
+        Shells.Acts.OfType<FakeUserShells.KeySent>().ShouldBeEmpty();
+
+        // Held on in the message it sends nothing.
+        _harness.Keyboard.IsRepeat = true;
+        Ui(() => _thread.Composer.HandleKey(Enter).ShouldBeTrue());
+        _thread.Composer.HasAttachments.ShouldBe(!hasChanged);
+        _harness.World.Threads.Sends.ShouldBeEmpty();
+
+        static void Key(ContentButton row)
+        {
+            row.BeginKeyboardPress();
+            row.ActivateFromKeyboard();
+        }
     }
 
     // ---- The bar (0047, round C) ----
@@ -1106,7 +1335,7 @@ public sealed class ShellPageTests : IDisposable
         ContentButton waiting = (ContentButton)_drawer.FindByName("WaitingButton");
 
         In<StatusMark>(waiting).ShouldHaveSingleItem().Kind.ShouldBe(StatusMarkKind.NeedsYou);
-        waiting.Variant.ShouldBe(ButtonVariant.StripPill);
+        waiting.Variant.ShouldBe(ButtonVariant.RaisedPill);
     }
 
     /// <summary>AC-20: the line is over the place that has the keys, and there is none without Split.</summary>

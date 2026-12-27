@@ -32,6 +32,12 @@ public readonly record struct ShellKey(ShellKeyName Name, string Text, ShellModi
 
     public static ShellKey Of(string character, ShellModifiers modifiers = ShellModifiers.None) => new(ShellKeyName.Character, character, modifiers);
 
+    /// <summary>
+    /// Shift alone with Page Up, Page Down, Home or End (DQ-399): it scrolls the view while the program uses the ordinary screen, and is the program's on the alternate one. Which of the two is so
+    /// is the engine's to say, in the key's own turn: a view knows only the screen it drew last.
+    /// </summary>
+    public bool Scrolls => Modifiers == ShellModifiers.Shift && Name is ShellKeyName.PageUp or ShellKeyName.PageDown or ShellKeyName.Home or ShellKeyName.End;
+
     /// <summary>Its type alone: a log or an exception must never hold what the user typed.</summary>
     public override string ToString() => nameof(ShellKey);
 }

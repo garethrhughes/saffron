@@ -205,6 +205,9 @@ public sealed partial class ShellTerminalTests : IDisposable
     {
         { "C", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Copy },
         { "v", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Paste },
+        { "M", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Menu },
+        { "m", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Menu },
+        { "m", ShellModifiers.Control, ShellKeyUse.Shell },
         { "D", ShellModifiers.Control | ShellModifiers.Shift, ShellKeyUse.Saffron },
         { "`", ShellModifiers.Control, ShellKeyUse.Leave },
         { "c", ShellModifiers.Control, ShellKeyUse.Shell },

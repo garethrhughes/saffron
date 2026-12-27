@@ -576,6 +576,96 @@ public sealed class ShellTerminalTests
         TerminalHarness.Text(frames.Current).ShouldStartWith("never done more");
     }
 
+    // ---- The keys that scroll (feature 0047, round C; DQ-399, infosec IS-1 and IS-2) ----
+
+    /// <summary>On the ordinary screen they are Saffron's: the view moves, and the program hears nothing.</summary>
+    [Fact]
+    public async Task Shift_with_a_paging_key_scrolls_and_tells_the_program_nothing()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print(string.Concat(Enumerable.Range(0, 200).Select(line => $"{line}\r\n")) + "end");
+        ShellFrame end = await shell.ScreenUntil("end", Token);
+        List<long> tops = [];
+
+        foreach (ShellKeyName key in (ShellKeyName[])[ShellKeyName.PageUp, ShellKeyName.PageUp, ShellKeyName.PageDown, ShellKeyName.Home, ShellKeyName.PageUp, ShellKeyName.PageDown, ShellKeyName.End, ShellKeyName.PageDown])
+        {
+            shell.Terminal.SendKey(ShellKey.Of(key, ShellModifiers.Shift));
+            await shell.Settled(Token);
+            tops.Add((await shell.FrameUntil(_ => true, Token)).TopLine - end.TopLine);
+        }
+
+        // A page leaves one line of the last in view.
+        long first = end.FirstLine - end.TopLine;
+        tops.ShouldBe([-23, -46, -23, first, first, first + 23, 0, 0]);
+        process.Written.ShouldBeEmpty();
+    }
+
+    /// <summary>Only exactly Shift: with another key held too it is the program's, and the view goes to the end as for any key.</summary>
+    [Theory]
+    [InlineData(ShellKeyName.PageUp, ShellModifiers.None, "[5~")]
+    [InlineData(ShellKeyName.PageUp, ShellModifiers.Shift | ShellModifiers.Control, "[5;6~")]
+    [InlineData(ShellKeyName.Home, ShellModifiers.Shift | ShellModifiers.Alt, "[1;4H")]
+    [InlineData(ShellKeyName.End, ShellModifiers.Control, "[1;5F")]
+    [InlineData(ShellKeyName.Up, ShellModifiers.Shift, "[1;2A")]
+    public async Task Any_other_key_is_still_the_programs(ShellKeyName name, ShellModifiers modifiers, string bytes)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print(string.Concat(Enumerable.Range(0, 200).Select(line => $"{line}\r\n")) + "end");
+        await shell.ScreenUntil("end", Token);
+        shell.Terminal.ScrollBy(-50);
+
+        shell.Terminal.SendKey(ShellKey.Of(name, modifiers));
+        await shell.Settled(Token);
+
+        process.Written.ShouldBe(E + bytes);
+        (await shell.FrameUntil(_ => true, Token)).IsAtEnd.ShouldBeTrue();
+    }
+
+    /// <summary>The screen the key finds in its turn decides, never the frame the user last saw: the program took the whole screen, or left it, meanwhile.</summary>
+    [Theory]
+    [InlineData(ShellKeyName.PageUp, "[5;2~")]
+    [InlineData(ShellKeyName.PageDown, "[6;2~")]
+    [InlineData(ShellKeyName.Home, "[1;2H")]
+    [InlineData(ShellKeyName.End, "[1;2F")]
+    public async Task The_screen_at_that_moment_says_whose_the_key_is(ShellKeyName name, string bytes)
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = new(process);
+        process.Print("$ ");
+        ShellFrame drawn = await shell.ScreenUntil("$", Token);
+        process.Print($"{E}[?1049hfull");
+        await shell.ScreenUntil("full", Token);
+        drawn.IsAlternate.ShouldBeFalse();
+
+        shell.Terminal.SendKey(ShellKey.Of(name, ShellModifiers.Shift));
+        await shell.Settled(Token);
+        process.Written.ShouldBe(E + bytes);
+
+        process.Print($"{E}[?1049lback");
+        await shell.ScreenUntil("back", Token);
+        shell.Terminal.SendKey(ShellKey.Of(name, ShellModifiers.Shift));
+        await shell.Settled(Token);
+        process.Written.ShouldBe(E + bytes, "the ordinary screen again: the key scrolls, though there is nothing to scroll");
+    }
+
+    /// <summary>To scroll isn't to type: the prompt is as empty as it was, so a command may still be put on it.</summary>
+    [Fact]
+    public async Task A_prompt_that_was_scrolled_is_still_empty()
+    {
+        ScriptedProcess process = new();
+        await using TerminalHarness shell = await AtPrompt(process);
+
+        foreach (ShellKeyName key in (ShellKeyName[])[ShellKeyName.PageUp, ShellKeyName.Home, ShellKeyName.PageDown, ShellKeyName.End])
+        {
+            shell.Terminal.SendKey(ShellKey.Of(key, ShellModifiers.Shift));
+        }
+
+        (await Try(shell)).ShouldBe(ShellPlaceOutcome.Passed);
+        process.Written.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task A_cut_scrollback_is_said()
     {

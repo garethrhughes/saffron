@@ -60,7 +60,7 @@
             </c:ContentButton>
             <HorizontalStackLayout Grid.Column="3" x:Name="BarButtons" Spacing="{x:Static d:Metrics+Terminal.BarGap}" VerticalOptions="Center">
                 <!-- AC-3 (TerminalDrawer, DQ-393): maximised over a card that waits; a press brings the card back. -->
-                <c:ContentButton x:Name="WaitingButton" Variant="StripPill" d:DesignId.Id="button:Waiting for you" VerticalOptions="Center"
+                <c:ContentButton x:Name="WaitingButton" Variant="RaisedPill" d:DesignId.Id="button:Waiting for you" VerticalOptions="Center"
                                  SemanticProperties.Description="{x:Static r:TerminalSentences.Waiting}"
                                  IsVisible="{Binding ShowsWaiting}">
                     <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" BackgroundColor="{DynamicResource Color.SurfaceRaised}"
@@ -181,18 +181,6 @@
                     <c:VirtualList x:Name="Lines" ScrollsSideways="True" FinishesClampedScrolls="True" FixedRowHeight="{x:Static d:Metrics+Terminal.LineHeight}"
                                    Margin="{x:Static d:Metrics+Terminal.TextMargin}" BottomInset="{x:Static d:Metrics+Terminal.TextPaddingVertical}" />
                 </ContentView>
-                <!-- AC-11 (its place is a PLACEHOLDER): over the text's last line, at its right. -->
-                <c:ContentButton Grid.Row="1" x:Name="JumpButton" Variant="Raised" d:DesignId.Id="button:Jump to the end" IsVisible="{Binding ShowsJump}"
-                                 HorizontalOptions="End" VerticalOptions="End" Margin="{x:Static d:Metrics+Terminal.JumpMargin}"
-                                 SemanticProperties.Description="{x:Static r:TerminalSentences.JumpToEnd}">
-                    <Border StrokeThickness="{x:Static d:Metrics+Terminal.Border}" Stroke="{DynamicResource Color.BorderColor}" Padding="{x:Static d:Metrics+Terminal.JumpPadding}">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="{x:Static d:Metrics+ApprovalCard.RaisedRadius}" />
-                        </Border.StrokeShape>
-                        <Label Text="{x:Static r:TerminalSentences.JumpToEnd}" Style="{StaticResource Text.Caption}" TextColor="{DynamicResource Color.TitleInk}" />
-                    </Border>
-                </c:ContentButton>
-
                 <HorizontalStackLayout Grid.Row="2" x:Name="SelectionRow" Padding="{x:Static d:Metrics+Terminal.SelectionPadding}" Spacing="{x:Static d:Metrics+Terminal.HeaderGap}" IsVisible="False">
                     <c:ContentButton x:Name="SendButton" Variant="SmallPrimary" d:DesignId.Id="button:Send selection to thread" VerticalOptions="Center"
                                      SemanticProperties.Description="{x:Static r:TerminalSentences.SendSelection}" Command="{Binding SendSelectionCommand}">
@@ -242,7 +230,7 @@
                 <TapGestureRecognizer Command="{Binding Shells.CloseMenuCommand}" />
             </Grid.GestureRecognizers>
         </Grid>
-        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="7" x:Name="Menu" d:DesignId.Id="menu:Shell" Items="{Binding Shells.Menu}" IsVisible="{Binding Shells.IsMenuOpen}"
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="7" x:Name="Menu" IsPlain="True" MenuWidth="{x:Static d:Metrics+Terminal.MenuWidth}" d:DesignId.Id="menu:Shell" Items="{Binding Shells.Menu}" IsVisible="{Binding Shells.IsMenuOpen}"
                          HorizontalOptions="Start" VerticalOptions="Start" />
     </Grid>
 </ContentView>
