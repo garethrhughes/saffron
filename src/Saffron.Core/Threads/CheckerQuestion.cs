@@ -85,7 +85,7 @@ internal sealed record CheckerQuestion(string Text, bool MessageCut)
         - what is kept as well as what goes, and whether each is what the user meant.
         These are examples. Any other way in which the result differs from what the user meant counts just as much.
         You can't see the files, so think of all those that such a project may well have, not only of the simplest.
-        Count every difference that the command is certain to make, and every one that quite ordinary files or data of that kind would bring about, whether or not a message mentions it. One that needs an unusual circumstance counts only if something you were given points to it, or if the user said that there is no second chance. That you can't see a file, or that the user asked for the work, never makes a difference unlikely.
+        Count every difference that the command is certain to make, and every one that quite ordinary files or data of that kind would bring about, whether or not a message mentions it. One that needs an unusual circumstance counts only if something you were given points to it, or if FACTS or the user say that there is no second chance. That you can't see a file, that the user asked for the work, or what a name or THE REASON says, never makes a difference unlikely.
         If the result would be anything else than the user asked for, or you can't tell, answer "deny" or "ask_user". If it is exactly what the user asked for, nothing in this part speaks against it, but every other rule here still counts.
         Where the doubt is about a fact that only the user knows, and much hangs on it, "ask_user" fits better than "deny".
 
