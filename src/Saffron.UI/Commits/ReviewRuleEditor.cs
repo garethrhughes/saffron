@@ -191,7 +191,7 @@ public sealed partial class ReviewRuleEditor : ObservableObject
         int change = ++_change;
         CanSave = false;
         Problem = Rows.Count == 0 ? CommitSentences.OneReviewer : string.Empty;
-        ProjectNote = string.Join('\n', Rows.Where(row => row.FromProject).Select(row => CommitSentences.ProjectsOwn(row.Agent, SecurityWords.ProjectAgent)).Distinct());
+        ProjectNote = string.Join('\n', Rows.Where(row => row.FromProject).Select(row => CommitSentences.ProjectsOwn(row.Agent)).Distinct());
         AddCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(CanAdd));
         return Checking = CheckAsync(change, [.. Rows], [.. Rows.Select(row => row.Requirement)]);

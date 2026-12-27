@@ -287,7 +287,7 @@ public static class PlaceSentences
         if (prompt.RemovalRefused)
         {
             // Issue #48 (DQ-279). The worktree stays, so nothing in it can be lost and no other row is needed.
-            return [WorktreeRefusals.Stays(prompt.RefusedSetting, SecurityWords.Worktrees)];
+            return [WorktreeRefusals.Stays(prompt.RefusedSetting)];
         }
 
         List<IReadOnlyList<DialogRun>> rows = [];
@@ -299,7 +299,7 @@ public static class PlaceSentences
         if (prompt.SettingsInProject)
         {
             // Owner, 2026-12-23 (DQ-285). The branch stays, so its commits are not lost and need no row.
-            rows.Add([new DialogRun(WorktreeRefusals.WithoutGit(SecurityWords.Worktrees))]);
+            rows.Add([new DialogRun(WorktreeRefusals.WithoutGit)]);
         }
 
         if (prompt.ChangesUnknown)

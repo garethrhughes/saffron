@@ -294,17 +294,17 @@ public sealed class PushPanelTests : IDisposable
     }
 
     [Theory]
-    [InlineData("lfs.example.invalid", "This project's .lfsconfig, changed in this thread, sends large files to lfs.example.invalid, so Saffron won't push. If that's right, push from a terminal; if not, undo the change to .lfsconfig.")]
-    [InlineData(null, "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push. If that's right, push from a terminal; if not, undo any change to .lfsconfig.")]
+    [InlineData("lfs.example.invalid", "Nothing was pushed: where large files go changed since this thread started. They would go to lfs.example.invalid. If that is right, push from a terminal. If not, undo the change to .lfsconfig.")]
+    [InlineData(null, "Nothing was pushed: Saffron can't read where large files would go. It can't compare the address in .lfsconfig with this thread's start. If it is right, push from a terminal. If not, undo any change to .lfsconfig.")]
     public void A_push_refused_for_where_large_files_go_names_the_host_and_the_way_out(string? host, string line) =>
         CommitSentences.RefusedPush(new PushRefused(PushRefusal.LfsAddressChanged) { LfsHost = host }).ShouldBe(line);
 
     [Theory]
     [InlineData(PushRefusal.NothingToPush, null, "There's nothing to push: the remote has this branch as it is.", "")]
     [InlineData(PushRefusal.BranchMoved, null, "The branch moved since you looked. Check it, then push again.", "")]
-    [InlineData(PushRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed. Start a new thread, or push from a terminal.", "")]
-    [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is. Nothing was pushed.", "cannot run ssh")]
-    [InlineData(PushRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron won't push. If the file is outside the project, write its path in full. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or push from a terminal.", "")]
+    [InlineData(PushRefusal.HooksChanged, null, "Nothing was pushed: the repository's hooks changed since this thread started. Saffron won't run them. Look at what changed, then start a new thread or push from a terminal, where they run.", "")]
+    [InlineData(PushRefusal.ProgramLeftOut, "cannot run ssh", "Nothing was pushed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.", "cannot run ssh")]
+    [InlineData(PushRefusal.ConfigurationInTree, null, "Nothing was pushed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or push from a terminal. If it is outside already, or this project is your home folder, open Why.", "")]
     [InlineData(PushRefusal.DestinationChanged, null, "Where this branch goes changed as Saffron was about to push. Nothing was pushed. Check it, then push again.", "")]
     [InlineData(PushRefusal.RejectedNonFastForward, null, "The remote has commits this branch doesn't. Saffron never forces a push: bring them in by hand, then push again.", "")]
     [InlineData(PushRefusal.AuthFailed, "Permission denied (publickey).", "The remote didn't accept your credentials, or needed a terminal to ask for them.", "Permission denied (publickey).")]
@@ -338,7 +338,7 @@ public sealed class PushPanelTests : IDisposable
 
     [Theory]
     [InlineData(HooksAnswer.Run, "Your pre-push hook will run, outside Saffron's sandbox.")]
-    [InlineData(HooksAnswer.Skip, "Your pre-push hook is skipped on Saffron's pushes in this project.")]
+    [InlineData(HooksAnswer.Skip, "Your pre-push hook is skipped on Saffron's pushes in this project. If this repository uses Git LFS, its large files aren't uploaded: only their pointers are sent.")]
     [InlineData(HooksAnswer.NotAsked, "Your pre-push hook would run, outside Saffron's sandbox. Saffron asks before the first push.")]
     public async Task The_panel_says_when_a_pre_push_hook_will_run(HooksAnswer answer, string line)
     {

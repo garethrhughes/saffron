@@ -83,9 +83,8 @@ public sealed class ReviewRuleEditorTests : IDisposable
     {
         ReviewRuleEditor editor = await OpenAsync(new("reviewer", "ok == true"), new("triage", "findings == 0", FromProject: true));
 
-        _harness.Ui.Run(() => editor.ProjectNote).ShouldBe("This rule trusts this project's own agent, triage.");
-        CommitSentences.ProjectsOwn("triage", framesWords: true)
-            .ShouldBe("triage is this project's own agent: whoever can change the project can change what it lets through.");
+        _harness.Ui.Run(() => editor.ProjectNote)
+            .ShouldBe("triage is this project's own agent: whoever can change the project, agents included, can change what it lets through.");
     }
 
     [Fact]

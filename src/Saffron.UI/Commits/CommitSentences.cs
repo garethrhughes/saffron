@@ -89,23 +89,8 @@ public static class CommitSentences
 
     public const string RunHooks = "Run my hooks";
 
-    /// <summary>Provisional (DQ-214): said whenever the answer is Run and hooks will run.</summary>
-    public const string HooksRunOutsideSandbox = "Your git hooks run on this commit, outside Saffron's sandbox.";
-
     /// <summary>Provisional (DQ-214).</summary>
     public const string HooksSkipped = "Your git hooks are skipped on Saffron's commits in this project.";
-
-    /// <summary>Provisional (DQ-215).</summary>
-    public const string TouchesHooksOrAttributes =
-        "These changes include git hooks or a .gitattributes file. What they hold runs at a later commit, outside Saffron's sandbox.";
-
-    /// <summary>
-    /// Provisional (DQ-240; feature 0034, AC-10): the project's own commands file is in the commit, written, deleted or renamed away.
-    /// A line committed there can be allowed for a thread (feature 0026), so the panel says so beside the hooks warning; the
-    /// sentence holds whichever the change is (review of D1, item 4).
-    /// </summary>
-    public const string TouchesProjectCommands =
-        $"These changes include {AppIdentity.ProjectFolderName}/commands.yml, which says what commands agents can be allowed to run for a whole thread.";
 
     /// <summary>WsDone's three switches: Push the branch works from slice 5b (feature 0035); the other two are 5c's (DQ-216).</summary>
     public const string Push = "Push the branch";
@@ -147,7 +132,10 @@ public static class CommitSentences
     public const string PrePushRuns = "Your pre-push hook will run, outside Saffron's sandbox.";
 
     /// <summary>Provisional (DQ-247).</summary>
-    public const string PrePushSkipped = "Your pre-push hook is skipped on Saffron's pushes in this project.";
+    public const string PrePushSkipped = "Your pre-push hook is skipped on Saffron's pushes in this project. " + LfsPointersOnly;
+
+    /// <summary>Git LFS uploads from the pre-push hook: without it a push succeeds and the large files stay here.</summary>
+    internal const string LfsPointersOnly = "If this repository uses Git LFS, its large files aren't uploaded: only their pointers are sent.";
 
     /// <summary>Provisional (DQ-247): the hooks question has not been answered; it is asked before the push.</summary>
     public const string PrePushAsks = "Your pre-push hook would run, outside Saffron's sandbox. Saffron asks before the first push.";
@@ -220,18 +208,9 @@ public static class CommitSentences
         _ => "Use a script outside the project instead; for sed, a delimiter other than /.",
     };
 
-    /// <summary>Provisional: git could not find a program, and Saffron had left folders of the PATH out.</summary>
-    internal const string ProgramNotFound =
-        "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name.";
-
-    internal const string ProgramNotFoundWayOut = "Install it outside the project, or give the full path of one that is.";
-
     /// <summary>The git settings Saffron won't act with, where an agent could change them.</summary>
     internal const string SettingsIn =
         "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/)";
-
-    internal const string SettingsWayOut =
-        "If the file is outside the project, write its path in full. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside.";
 
     /// <summary>Provisional (DQ-246): while a push is under way.</summary>
     public static string Pushing(string remote) => $"Pushing to {Visible(remote)}…";
@@ -515,10 +494,6 @@ public static class CommitSentences
         _ => string.Empty,
     };
 
-    /// <summary>Provisional (DQ-258; AC-17): the changes touch GitHub Actions files.</summary>
-    public const string TouchesActions =
-        "These changes include GitHub Actions files. Once pushed, they run on GitHub with the repository's secrets.";
-
     /// <summary>Provisional (DQ-253; AC-3): the token dialog.</summary>
     public const string TokenTitle = "Paste a GitHub token";
 
@@ -620,10 +595,9 @@ public static class CommitSentences
     /// <summary>The list of reviewers when the project has no agent but the assistant, which reviews nothing.</summary>
     public const string NoReviewers = "No agents here yet.";
 
-    /// <summary>What it means that a reviewer is the project's own agent (DQ-218; ADR 0063, point 11): as the text box said it, and as the frame (<see cref="SecurityWords"/>).</summary>
-    internal static string ProjectsOwn(string agent, bool framesWords) => framesWords
-        ? $"{Visible(agent)} is this project's own agent: whoever can change the project can change what it lets through."
-        : $"This rule trusts this project's own agent, {Visible(agent)}.";
+    /// <summary>What it means that a reviewer is the project's own agent (DQ-218; ADR 0063, point 11).</summary>
+    internal static string ProjectsOwn(string agent) =>
+        $"{Visible(agent)} is this project's own agent: whoever can change the project, agents included, can change what it lets through.";
 
     /// <summary>The answers to what a repository suggests (DQ-201).</summary>
     public const string Accept = "Add it";

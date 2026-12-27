@@ -936,7 +936,7 @@ public sealed class PullRequestPanelTests : IDisposable
         await ShowAsync(WithChanges(OnGitHub with { TouchesActions = true }));
 
         _harness.Ui.Run(() => (_panel.ActionsWarning, _panel.ShowsWarnings))
-            .ShouldBe(("These changes include GitHub Actions files. Once pushed, they run on GitHub with the repository's secrets.", true));
+            .ShouldBe(("GitHub Actions files changed: once pushed, they run on GitHub with the repository's secrets.", true));
     }
 
     [Fact]

@@ -246,7 +246,7 @@ public sealed class CommitPanelTests : IDisposable
         _harness.Ui.Post(() => _harness.Dialogs.Choose(0));
         await commit;
 
-        asked.Warnings.Select(warning => string.Concat(warning.Select(run => run.Text))).ShouldBe([CommitSentences.HooksRunOutsideSandbox]);
+        asked.Warnings.Select(warning => string.Concat(warning.Select(run => run.Text))).ShouldBe([CommitWarnings.HooksRun]);
     }
 
     [Fact]
@@ -271,23 +271,33 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { HooksWillRun = true, Hooks = HooksAnswer.Run });
 
-        _harness.Ui.Run(() => _panel.HooksLine).ShouldBe(CommitSentences.HooksRunOutsideSandbox);
+        _harness.Ui.Run(() => _panel.HooksLine).ShouldBe(CommitWarnings.HooksRun);
     }
+
+    /// <summary>The designer's words as infosec settled them (2026-12-28).</summary>
+    [Fact]
+    public void Each_warning_says_what_can_run_and_where() =>
+        new[] { CommitWarnings.HooksRun, CommitWarnings.HooksOrAttributes, CommitWarnings.ProjectCommands, CommitWarnings.Actions }.ShouldBe([
+            "Your git hooks run on this commit, outside the sandbox.",
+            "A git hook or .gitattributes changed: what git runs because of it, now or later, runs outside the sandbox.",
+            ".saffron/commands.yml changed: it says what agents can be allowed to run for a whole thread.",
+            "GitHub Actions files changed: once pushed, they run on GitHub with the repository's secrets.",
+        ]);
 
     [Fact]
     public async Task Changes_to_hooks_or_attributes_are_flagged()
     {
         await ShowAsync(State(met: true) with { TouchesHooksOrAttributes = true });
 
-        _harness.Ui.Run(() => _panel.AttributesWarning).ShouldBe(CommitSentences.TouchesHooksOrAttributes);
+        _harness.Ui.Run(() => _panel.AttributesWarning).ShouldBe(CommitWarnings.HooksOrAttributes);
     }
 
     [Theory]
     [InlineData(CommitRefusal.TreeChanged, null, "The files changed since you looked. Check them, then commit again.")]
     [InlineData(CommitRefusal.AnotherThreadWorking, null, "Another thread is working in this folder. Commit when it has finished.")]
-    [InlineData(CommitRefusal.HooksChanged, null, "The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed. Start a new thread, or commit from a terminal.")]
-    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Git couldn't find a program it runs, and Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name. Install it outside the project, or give the full path of one that is. Nothing was committed. Git: cannot run gpg: No such file or directory")]
-    [InlineData(CommitRefusal.ConfigurationInTree, null, "Your git configuration, or a file it includes, is inside this project's folder, where an agent could change it, or is named in a way Saffron can't follow (such as ~name/). So Saffron won't commit. If the file is outside the project, write its path in full. If the project is your home folder, open a folder inside it that has its own repository instead. If ~/.gitconfig is a link into the project, make it a real file outside. Or commit from a terminal.")]
+    [InlineData(CommitRefusal.HooksChanged, null, "Nothing was committed: the repository's hooks changed since this thread started. Saffron won't run them. Look at what changed, then start a new thread or commit from a terminal, where they run.")]
+    [InlineData(CommitRefusal.ProgramLeftOut, "cannot run gpg: No such file or directory", "Nothing was committed: git couldn't find a program it runs. Install it outside the project, or give the full path of one that is outside in your git settings.")]
+    [InlineData(CommitRefusal.ConfigurationInTree, null, "Nothing was committed: an agent could change your git settings. Move the settings file, or the file it includes, out of this project, or commit from a terminal. If it is outside already, or this project is your home folder, open Why.")]
     [InlineData(CommitRefusal.NoIdentity, null, "Git has no name or email for you. Set user.name and user.email, then commit again.")]
     [InlineData(CommitRefusal.Failed, "pre-commit: lint failed", "Git didn't commit: pre-commit: lint failed")]
     public async Task A_refused_commit_says_why_in_one_line(CommitRefusal reason, string? gitReason, string line)
@@ -465,14 +475,14 @@ public sealed class CommitPanelTests : IDisposable
     [Fact]
     public void A_refusal_for_a_program_names_its_setting_and_the_way_out()
     {
-        const string Sentence = "A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there, so Saffron won't {}. Use a script outside the project instead; for sed, a delimiter other than /.";
+        const string Sentence = "Nothing was {}: an agent could change what git would run. filter.x.clean Use a script outside the project instead. For sed, use a delimiter other than /.";
 
-        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "commit", StringComparison.Ordinal));
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "push", StringComparison.Ordinal));
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "committed", StringComparison.Ordinal));
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean" }).ShouldBe(Sentence.Replace("{}", "pushed", StringComparison.Ordinal));
         CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean" })
             .ShouldBe("A program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
         CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean" })
-            .ShouldBe("Nothing was pushed: a program your git configuration runs (filter.x.clean) is in a folder an agent can change, or takes its code or a file from there. Use a script outside the project instead; for sed, a delimiter other than /.");
+            .ShouldBe(Sentence.Replace("{}", "pushed", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -480,9 +490,9 @@ public sealed class CommitPanelTests : IDisposable
     [InlineData(ProgramCause.QuotedFileName, "Remove the quotes around %f.")]
     public void A_refused_program_is_told_what_works_by_its_cause(ProgramCause cause, string wayOut)
     {
-        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't commit. " + wayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("so Saffron won't push. " + wayOut);
-        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
+        CommitSentences.Refusal(new CommitRefused(CommitRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
+        CommitSentences.RefusedPush(new PushRefused(PushRefusal.Unavailable, Unavailable: PushUnavailable.ProgramInTree) { Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("what git would run. filter.x.clean " + wayOut);
         CommitSentences.PushCaption(PushFacts.None with { Unavailable = PushUnavailable.ProgramInTree, Setting = "filter.x.clean", Cause = cause }).ShouldEndWith("from there. " + wayOut);
     }
 
@@ -933,7 +943,7 @@ public sealed class CommitPanelTests : IDisposable
     {
         await ShowAsync(State(met: true) with { TouchesProjectCommands = true });
 
-        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((CommitSentences.TouchesProjectCommands, true));
+        _harness.Ui.Run(() => (_panel.CommandsWarning, _panel.ShowsCommandsWarning)).ShouldBe((CommitWarnings.ProjectCommands, true));
     }
 
     [Fact]

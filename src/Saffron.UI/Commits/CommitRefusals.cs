@@ -5,8 +5,8 @@ using PushUnavailable = Saffron.Contracts.Commits.PushUnavailable;
 namespace Saffron.UI.Commits;
 
 /// <summary>
-/// A refused commit, push or opening in its parts (DQ-277, DQ-278, DQ-285). The long ones carry security facts, so they are written twice: as built, and as the frame
-/// (<see cref="SecurityWords.Refusals"/> says which is shown).
+/// A refused commit, push or opening in its parts (DQ-277, DQ-278, DQ-285), in the designer's words as infosec settled them (feature 0047, round B). Never behind Why: that
+/// nothing was done, the setting's name, where large files would go, the way out, and what the button without hooks leaves out.
 /// </summary>
 public static class CommitRefusals
 {
@@ -19,90 +19,55 @@ public static class CommitRefusals
     /// <summary>A switch that could not be saved, in the refusal's look with the warn triangle (DQ-271).</summary>
     public static RefusalText Switch(string sentence) => new(sentence, isWarning: true);
 
-    public static RefusalText Of(CommitRefused refused) => Of(refused, SecurityWords.Refusals);
-
-    public static RefusalText Of(PushRefused refused) => Of(refused, SecurityWords.Refusals);
-
-    public static RefusalText Of(PullRequestRefused refused, PushUnavailable push = PushUnavailable.None) => Of(refused, push, SecurityWords.Refusals);
-
-    internal static RefusalText Of(CommitRefused refused, bool framesWords)
+    public static RefusalText Of(CommitRefused refused)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
-            CommitRefusal.ProgramInTree => framesWords
-                ? ProgramInTree("Nothing was committed", refused.Setting, refused.Cause)
-                : new($"{CommitSentences.ProgramIn(refused.Setting)}, so Saffron won't commit.", CommitSentences.ProgramWayOut(refused.Cause)),
-            CommitRefusal.ProgramLeftOut => framesWords
-                ? ProgramNotFound("Nothing was committed", refused.GitReason)
-                : new(CommitSentences.ProgramNotFound, CommitSentences.WithGit(CommitSentences.ProgramNotFoundWayOut + " Nothing was committed.", refused.GitReason)),
-            CommitRefusal.ConfigurationInTree => framesWords
-                ? SettingsInTree("Nothing was committed", "Or commit from a terminal.")
-                : new($"{CommitSentences.SettingsIn}. So Saffron won't commit.", CommitSentences.SettingsWayOut + " Or commit from a terminal."),
-            CommitRefusal.HooksChanged => framesWords
-                ? HooksChanged("Nothing was committed", "Commit", refused.OffersWithoutHooks)
-                : new("The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was committed.", "Start a new thread, or commit from a terminal."),
+            CommitRefusal.ProgramInTree => ProgramInTree("Nothing was committed", refused.Setting, refused.Cause),
+            CommitRefusal.ProgramLeftOut => ProgramNotFound("Nothing was committed", refused.GitReason),
+            CommitRefusal.ConfigurationInTree => SettingsInTree("Nothing was committed", "commit"),
+            CommitRefusal.HooksChanged => HooksChanged("Nothing was committed", refused.OffersWithoutHooks, CommitLeavesOut, "commit"),
             _ => new(CommitSentences.ShortRefusal(refused)),
         };
     }
 
-    internal static RefusalText Of(PushRefused refused, bool framesWords)
+    public static RefusalText Of(PushRefused refused)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
-            PushRefusal.Unavailable when refused is { Unavailable: PushUnavailable.ProgramInTree, Setting: string setting } => framesWords
-                ? ProgramInTree("Nothing was pushed", setting, refused.Cause)
-                : new($"Nothing was pushed: a{CommitSentences.ProgramIn(setting)[1..]}.", CommitSentences.ProgramWayOut(refused.Cause)),
-            PushRefusal.ProgramInTree => framesWords
-                ? ProgramInTree("Nothing was pushed", refused.Setting, refused.Cause)
-                : new($"{CommitSentences.ProgramIn(refused.Setting)}, so Saffron won't push.", CommitSentences.ProgramWayOut(refused.Cause)),
-            PushRefusal.ProgramLeftOut => framesWords
-                ? ProgramNotFound("Nothing was pushed", gitReason: null)
-                : new(CommitSentences.ProgramNotFound, CommitSentences.ProgramNotFoundWayOut + " Nothing was pushed."),
-            PushRefusal.ConfigurationInTree => framesWords
-                ? SettingsInTree("Nothing was pushed", "Or push from a terminal.")
-                : new($"{CommitSentences.SettingsIn}. So Saffron won't push.", CommitSentences.SettingsWayOut + " Or push from a terminal."),
-            PushRefusal.HooksChanged => framesWords
-                ? HooksChanged("Nothing was pushed", "Push", refused.OffersWithoutHooks)
-                : new("The repository's hooks changed since this thread started, so Saffron won't run them. Nothing was pushed.", "Start a new thread, or push from a terminal."),
-            PushRefusal.LfsAddressChanged when refused.LfsHost is string host => framesWords
-                ? new(
-                    "Nothing was pushed: this thread changed where large files go.",
-                    [new("They would go to "), Mono(CommitSentences.Visible(host)), new(". If that is right, push from a terminal. If not, undo the change to "), Mono(".lfsconfig"), new(".")],
-                    IsWarning: true)
-                : new(
-                    $"This project's .lfsconfig, changed in this thread, sends large files to {CommitSentences.Visible(host)}, so Saffron won't push.",
-                    "If that's right, push from a terminal; if not, undo the change to .lfsconfig.",
-                    isWarning: true),
-            PushRefusal.LfsAddressChanged => framesWords
-                ? new(
-                    "Nothing was pushed: Saffron can't read where large files would go.",
-                    [new("It can't compare the address in "), Mono(".lfsconfig"), new(" with this thread's start. If it is right, push from a terminal. If not, undo any change to "), Mono(".lfsconfig"), new(".")],
-                    IsWarning: true)
-                : new(
-                    "This project's .lfsconfig sends large files to an address Saffron can't read or compare with this thread's start, so Saffron won't push.",
-                    "If that's right, push from a terminal; if not, undo any change to .lfsconfig.",
-                    isWarning: true),
+            PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ProgramInTree => ProgramInTree("Nothing was pushed", refused.Setting, refused.Cause),
+            PushRefusal.ProgramInTree => ProgramInTree("Nothing was pushed", refused.Setting, refused.Cause),
+            PushRefusal.ProgramLeftOut => ProgramNotFound("Nothing was pushed", gitReason: null),
+            PushRefusal.Unavailable when refused.Unavailable == PushUnavailable.ConfigurationInTree => SettingsInTree("Nothing was pushed", "push"),
+            PushRefusal.ConfigurationInTree => SettingsInTree("Nothing was pushed", "push"),
+            PushRefusal.HooksChanged => HooksChanged("Nothing was pushed", refused.OffersWithoutHooks, PushLeavesOut, "push"),
+            PushRefusal.LfsAddressChanged when refused.LfsHost is string host => new(
+                "Nothing was pushed: where large files go changed since this thread started.",
+                [new("They would go to "), Mono(CommitSentences.Visible(host)), new(". If that is right, push from a terminal. If not, undo the change to "), Mono(".lfsconfig"), new(".")],
+                IsWarning: true),
+            PushRefusal.LfsAddressChanged => new(
+                "Nothing was pushed: Saffron can't read where large files would go.",
+                [new("It can't compare the address in "), Mono(".lfsconfig"), new(" with this thread's start. If it is right, push from a terminal. If not, undo any change to "), Mono(".lfsconfig"), new(".")],
+                IsWarning: true),
             _ => new(CommitSentences.ShortRefusedPush(refused)),
         };
     }
 
-    internal static RefusalText Of(PullRequestRefused refused, PushUnavailable push, bool framesWords)
+    public static RefusalText Of(PullRequestRefused refused, PushUnavailable push = PushUnavailable.None)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return refused.Reason switch
         {
-            PullRequestRefusal.DestinationChanged => framesWords
-                ? new("Nothing was opened: the remote leads to another repository now.", "Check it, then open the pull request again.", isWarning: true)
-                : new("The remote now leads to another repository than the one shown here. Nothing was opened.", "Check it, then open the pull request again.", isWarning: true),
+            PullRequestRefusal.DestinationChanged => new("Nothing was opened: the remote leads to another repository now.", "Check it, then open the pull request again.", isWarning: true),
             _ => new(CommitSentences.ShortRefusedPullRequest(refused, push)),
         };
     }
 
     /// <summary>The program git would run, by its setting; the two causes that have a way out of their own keep it (DQ-277).</summary>
     internal static RefusalText ProgramInTree(string nothing, string? setting, ProgramCause cause) => new(
-        $"{nothing}: an agent could change a program git runs.",
+        $"{nothing}: an agent could change what git would run.",
         cause is ProgramCause.PythonModule or ProgramCause.QuotedFileName
             ? CommitSentences.ProgramWayOut(cause)
             : "Use a script outside the project instead. For sed, use a delimiter other than /.",
@@ -113,25 +78,33 @@ public static class CommitRefusals
 
     private static RefusalText ProgramNotFound(string nothing, string? gitReason) => new(
         $"{nothing}: git couldn't find a program it runs.",
-        "Install it outside the project, or give its full path in your git settings.",
+        ProgramLeftOutWayOut,
         CommitSentences.WithGit(ProgramLeftOutWhy, gitReason));
+
+    /// <summary>What to do about a program git could not find; a worktree's refusal says it too.</summary>
+    internal const string ProgramLeftOutWayOut = "Install it outside the project, or give the full path of one that is outside in your git settings.";
 
     /// <summary>Why git could not find a program, behind Why.</summary>
     internal const string ProgramLeftOutWhy =
         "Saffron had left folders of your PATH out: those that are relative or in this project, where an agent could put a program of that name.";
 
-    private static RefusalText SettingsInTree(string nothing, string otherwise) => new(
+    private static RefusalText SettingsInTree(string nothing, string act) => new(
         $"{nothing}: an agent could change your git settings.",
-        $"Move the settings file, or the file it includes, out of this project. {otherwise}",
+        $"Move the settings file, or the file it includes, out of this project, or {act} from a terminal. If it is outside already, or this project is your home folder, open Why.",
         SettingsWhy);
 
     /// <summary>Which git settings file it is and what to do about each case, behind Why.</summary>
     internal const string SettingsWhy =
         "The file is in this project's folder, or is named in a way Saffron can't follow, such as ~name/. If it is outside, write its path in full. If the project is your home folder, open a folder inside it that has its own repository. If ~/.gitconfig is a link into the project, make it a real file outside.";
 
-    private static RefusalText HooksChanged(string nothing, string act, bool offersWithoutHooks) => new(
+    // All of it in view (infosec): what the button leaves out is said before it is pressed, and that a terminal runs the changed hooks.
+    private static RefusalText HooksChanged(string nothing, bool offersWithoutHooks, string leavesOut, string act) => new(
         $"{nothing}: the repository's hooks changed since this thread started.",
-        $"Saffron won't run them. {(offersWithoutHooks ? $"{act} without them, start" : "Start")} a new thread, or {act.ToLowerInvariant()} from a terminal.");
+        $"Saffron won't run them. {(offersWithoutHooks ? leavesOut + " Or look" : "Look")} at what changed, then start a new thread or {act} from a terminal, where they run.");
+
+    private const string CommitLeavesOut = CommitWithoutHooks + " leaves out every hook, your own checks too, and doesn't push.";
+
+    private const string PushLeavesOut = PushWithoutHooks + " leaves out every hook, your own checks too, and opens no pull request. " + CommitSentences.LfsPointersOnly;
 
     private static DialogRun Mono(string text) => new(text, DialogRunStyle.Mono);
 }

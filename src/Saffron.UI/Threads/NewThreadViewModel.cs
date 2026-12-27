@@ -122,7 +122,7 @@ public sealed partial class NewThreadViewModel : ObservableObject, IDisposable
     public partial ThreadRefused? Failure { get; private set; }
 
     /// <summary>The same, when it is one the user has to act on in their git settings: in its parts, under the chips (DQ-279, DQ-285); null otherwise.</summary>
-    public RefusalText? Refusal => AgentProblem is null && Failure is { } failure ? WorktreeRefusals.ForStart(failure.Reason, failure.Setting, _services.Providers.Words) : null;
+    public RefusalText? Refusal => AgentProblem is null && Failure is { } failure ? WorktreeRefusals.ForStart(failure.Reason, failure.Setting) : null;
 
     /// <summary>
     /// The one line under the chips (DQ-53, DQ-54): why a worktree could not be made, "Making a worktree…" while one is
