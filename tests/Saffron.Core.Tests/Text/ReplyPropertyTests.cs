@@ -175,7 +175,7 @@ public sealed class ReplyPropertyTests
         }
     }
 
-    private static string MadeUp(Random random) => string.Concat(Enumerable.Range(0, random.Next(1, 30)).Select(_ => Pieces[random.Next(Pieces.Length)]));
+    internal static string MadeUp(Random random) => string.Concat(Enumerable.Range(0, random.Next(1, 30)).Select(_ => Pieces[random.Next(Pieces.Length)]));
 
     private static IEnumerable<TextSpan> AllSpans(TextBlock block) =>
         block.Table is { } table ? table.Rows.Prepend(table.Header).SelectMany(row => row).SelectMany(cell => cell.Spans) : block.Spans;
