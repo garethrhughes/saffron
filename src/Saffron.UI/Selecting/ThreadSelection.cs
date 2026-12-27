@@ -112,7 +112,7 @@ public sealed partial class ThreadSelection : ObservableObject, IDisposable
     internal Action<string>? Failed { get; init; }
 
     /// <summary>The most characters that are copied at once.</summary>
-    internal int MostCharacters { get; init; } = PlainText.MostCharacters;
+    internal int MostCharacters { get; set; } = PlainText.MostCharacters;
 
     /// <summary>All of the thread is wanted, also what isn't loaded yet.</summary>
     internal bool WantsAll => _isAll;

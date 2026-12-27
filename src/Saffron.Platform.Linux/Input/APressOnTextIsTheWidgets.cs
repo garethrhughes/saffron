@@ -84,7 +84,7 @@ public static class APressOnTextIsTheWidgets
         }
     }
 
-    private static double InWindow(Gtk.Widget widget, double x, double y) =>
+    internal static double InWindow(Gtk.Widget widget, double x, double y) =>
         widget.GetRoot() is Gtk.Widget root && widget.TranslateCoordinates(root, x, y, out _, out double inWindow) ? inWindow : y;
 
     private static bool IsOnScrollBar(Gtk.Widget widget, double x, double y)

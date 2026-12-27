@@ -158,6 +158,7 @@ public sealed class Harness : IDisposable
             Clipboard = new CopiedText(Copied),
             LinkOpener = Links,
             Failed = Failures.Add,
+            Markdown = new Selecting.MarkdownDouble(),
             WindowSizes = World.WindowSizes,
             Shells = World.Shells,
             ShellScreens = World.Shells,

@@ -40,6 +40,9 @@ public sealed record OpenedOutput(OutputLine[] Lines)
 
     public MarkedText? Result { get; init; }
 
+    /// <summary>Not all of the output was kept.</summary>
+    public bool IsCut { get; init; }
+
     /// <summary>Its name alone: a log or an exception must never hold the output.</summary>
     public override string ToString() => nameof(OpenedOutput);
 }
@@ -78,6 +81,8 @@ public sealed partial class ToolCallRow : TranscriptRow
 
     /// <summary>How many it has written by the live text held now.</summary>
     private long? _liveAppended;
+
+    private bool _isLiveCut;
 
     /// <summary>A finished command's kept output once read: read once, however often the row opens.</summary>
     private OpenedOutput? _kept;
@@ -427,7 +432,8 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// </summary>
     /// <param name="tail">Its last two lines, worked out by the engine: the row does not split the text for them.</param>
     /// <param name="appended">How many characters it has written in all; bounds the rows looked for at the top (re-check of 476eff0, n3).</param>
-    public bool ShowLive(string text, string? tail, long? appended = null)
+    /// <param name="isCut">What it wrote first is no longer held.</param>
+    public bool ShowLive(string text, string? tail, long? appended = null, bool isCut = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         if (Kind != ToolKind.Command || Status != ToolCallStatus.Running)
@@ -439,6 +445,7 @@ public sealed partial class ToolCallRow : TranscriptRow
         _live = text;
         _liveTail = tail;
         _liveAppended = appended;
+        _isLiveCut = isCut;
         if (IsOpen)
         {
             ShowLiveLines();
@@ -623,6 +630,17 @@ public sealed partial class ToolCallRow : TranscriptRow
         return 0;
     }
 
+    /// <summary>What the opened row shows of a command, or would show, as it is now; null when that is still to be read. It opens nothing (feature 0048, AC-4g).</summary>
+    internal OpenedOutput? OutputNow => FollowsOutputEnd ? new OpenedOutput(LiveLines(_live ?? string.Empty)) { IsCut = _isLiveCut }
+        : Reason is { } reason ? new OpenedOutput(reason)
+        : _kept;
+
+    /// <summary>It never ran, and says more of why than the row draws.</summary>
+    internal bool HasReason => Reason is not null;
+
+    /// <summary>The output is open under the row, and drawn as lines.</summary>
+    internal bool ShowsLines => IsOpen && Boxes is null;
+
     private const int MostLinesSince = 32;
 
     /// <summary>How many lines of the kept output come before the ones shown live; null when they aren't in it. The last may have been cut short.</summary>
@@ -659,7 +677,7 @@ public sealed partial class ToolCallRow : TranscriptRow
     /// <summary>A finished command's kept output as its rows: cut lines, the cut note, or what there is not. Run off the UI thread.</summary>
     public static OpenedOutput Kept(ToolOutput? output) => output is { Input: IReadOnlyList<string> input }
         ? new OpenedOutput([]) { Input = new MarkedText(string.Join('\n', input), []), Result = ResultOf(output) }
-        : new OpenedOutput(KeptLines(output));
+        : new OpenedOutput(KeptLines(output)) { IsCut = output is { Truncated: true } };
 
     // Saffron's own words in it are known by their place, as on a card: a server can write the same.
     private static MarkedText ResultOf(ToolOutput output)

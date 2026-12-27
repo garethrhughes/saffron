@@ -2102,6 +2102,9 @@ public static class Metrics
         public static readonly Thickness ThreadMenuMargin = new(0, ThreadHeader.PaddingVertical + ThreadHeader.ContentMinHeight + AnchorGap, ThreadHeader.PaddingHorizontal, 0);
 
         public static readonly Thickness SeparatorMargin = new(0, SeparatorMarginVertical);
+
+        /// <summary>The least room between a menu opened where the user pressed and the edge of what it is drawn in.</summary>
+        public const double WindowMargin = Terminal.MenuMargin;
     }
 
     /// <summary>

@@ -294,5 +294,15 @@
                          Items="{Binding MoreMenu}" IsVisible="{Binding IsMoreMenuOpen}"
                          HorizontalOptions="End" VerticalOptions="Start"
                          Margin="{x:Static d:Metrics+PopupMenu.ThreadMenuMargin}" />
+
+        <!-- The menu of the thread's text (feature 0048), the same way; code puts it where it was asked for. -->
+        <Grid x:Name="TextMenuCover" Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" IsVisible="{Binding TextMenu.IsOpen}">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding TextMenu.CloseCommand}" />
+            </Grid.GestureRecognizers>
+        </Grid>
+        <c:PopupMenuView Grid.Row="0" Grid.RowSpan="5" Grid.ColumnSpan="2" x:Name="TextMenu" d:DesignId.Id="menu:Text"
+                         Items="{Binding TextMenu.Items}" IsVisible="{Binding TextMenu.IsOpen}"
+                         HorizontalOptions="Start" VerticalOptions="Start" />
     </Grid>
 </ContentView>

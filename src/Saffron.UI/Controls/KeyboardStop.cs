@@ -29,6 +29,10 @@ public static class KeyboardStop
     /// <summary>Copies too, as a terminal's own key does (feature 0044, AC-13).</summary>
     public static readonly KeyChord CopyAsTerminal = new(KeyModifiers.Primary | KeyModifiers.Shift, "C");
 
+    /// <summary>What opens the menu of what the keyboard is on: the key made for it, and the one for a keyboard without.</summary>
+    public static readonly KeyChord Menu = new(KeyModifiers.None, KeyNames.Menu);
+    public static readonly KeyChord MenuAsKeys = new(KeyModifiers.Shift, KeyNames.F10);
+
     public static readonly KeyChord SelectAll = new(KeyModifiers.Primary, "A");
 
     /// <summary>

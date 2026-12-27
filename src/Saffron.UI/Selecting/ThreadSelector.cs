@@ -12,7 +12,7 @@ namespace Saffron.UI.Selecting;
 /// What the pointer and the keys do to a thread's selection (feature 0048, AC-2, AC-6 and AC-6a). It answers no card and gives no button the keyboard: a press that is a
 /// selection is nobody else's, and while one is held the list shows nobody what comes by (<see cref="VirtualList.IsSelecting"/>). UI thread only.
 /// </summary>
-internal sealed class ThreadSelector
+internal sealed partial class ThreadSelector
 {
     private static readonly KeyChord Escape = new(KeyModifiers.None, KeyNames.Escape);
 
@@ -52,8 +52,13 @@ internal sealed class ThreadSelector
         _list = list;
         _screen = new TextOnScreen(list);
         TextDrag.SetDrag(list, new TextDrag { Pressed = Press, Moved = Move, Released = () => End(isReleased: true), Broken = () => End(isReleased: false) });
+        SecondPress.SetPressed(list, PressSecond);
         list.SizeChanged += (_, _) => TellWidth();
-        list.Hidden += LetGo;
+        list.Hidden += () =>
+        {
+            _thread?.TextMenu.Close(givesKeysBack: true);
+            LetGo();
+        };
     }
 
     private ThreadSelection? Selection => _thread?.Selection;
@@ -64,6 +69,13 @@ internal sealed class ThreadSelector
         if (ReferenceEquals(thread, _thread))
         {
             return;
+        }
+
+        if (_thread is { } before)
+        {
+            before.TextMenu.Close(givesKeysBack: true);
+            before.TextMenu.Closing -= OnMenuCloses;
+            before.Dialogs.PropertyChanged -= OnDialog;
         }
 
         LetGo();
@@ -80,7 +92,11 @@ internal sealed class ThreadSelector
         }
 
         TellWidth();
+        thread.TextMenu.Closing += OnMenuCloses;
+        thread.Dialogs.PropertyChanged += OnDialog;
         Listen(Escape, OnEscape);
+        Listen(KeyboardStop.Menu, OnMenuKey);
+        Listen(KeyboardStop.MenuAsKeys, OnMenuKey);
         Listen(KeyboardStop.Copy, OnCopy);
         Listen(KeyboardStop.SelectAll, OnSelectAll);
         foreach (string key in new[] { KeyboardStop.Left, KeyboardStop.Right, KeyboardStop.Up, KeyboardStop.Down })
@@ -361,6 +377,19 @@ internal sealed class ThreadSelector
             return false;
         }
 
+        // Still the press that closed the menu, or let go of the selection.
+        if (_wasEscaped && thread.Keyboard.IsRepeat)
+        {
+            return true;
+        }
+
+        if (thread.TextMenu.IsOpen)
+        {
+            thread.TextMenu.Close();
+            _wasEscaped = true;
+            return true;
+        }
+
         if ((selection.Exists || _isSelecting) && _list.IsShown)
         {
             LetGo();
@@ -368,13 +397,18 @@ internal sealed class ThreadSelector
             return true;
         }
 
-        // Still the press that let go of it.
-        _wasEscaped &= thread.Keyboard.IsRepeat;
-        return _wasEscaped;
+        _wasEscaped = false;
+        return false;
     }
 
     private bool OnCopy()
     {
+        if (_thread is { TextMenu.IsOpen: true } under)
+        {
+            under.TextMenu.Take(under.Keyboard.Describe(KeyboardStop.Copy));
+            return true;
+        }
+
         if (_thread is not { } thread || Selection is not { Exists: true } selection || !_list.IsShown || IsStopElsewhere())
         {
             return false;
@@ -390,18 +424,29 @@ internal sealed class ThreadSelector
 
     private bool OnSelectAll()
     {
-        if (_thread is not { } thread || Selection is not { } selection || !IsForThread(thread))
+        if (_thread is { TextMenu.IsOpen: true } under)
+        {
+            under.TextMenu.Take(under.Keyboard.Describe(KeyboardStop.SelectAll));
+            return true;
+        }
+
+        if (_thread is not { } thread || !IsForThread(thread))
         {
             return false;
         }
 
         if (!thread.Keyboard.IsRepeat)
         {
-            End(isReleased: false);
-            _ = selection.SelectAllAsync();
+            SelectAll();
         }
 
         return true;
+    }
+
+    private void SelectAll()
+    {
+        End(isReleased: false);
+        _ = Selection?.SelectAllAsync();
     }
 
     private bool OnArrow(string key)
@@ -450,7 +495,8 @@ internal sealed class ThreadSelector
 
     // The keys are the thread's: no text or list elsewhere has them, and nothing is open over it that takes keys.
     private bool IsForThread(ThreadViewModel thread) => _list.IsShown && !IsStopElsewhere() && KeyboardFocus.IsInTextInPlatform?.Invoke() != true
-        && thread.Dialogs.Current is null && !thread.IsMoreMenuOpen && !thread.Composer.IsAllowanceListOpen;
+        && thread.Dialogs.Current is null && !thread.IsMoreMenuOpen && !thread.Composer.IsAllowanceListOpen
+        && !thread.TextMenu.IsOpen;
 
     private bool IsStopElsewhere()
     {
@@ -592,18 +638,18 @@ internal sealed class ThreadSelector
     // AC-4b: an end that isn't on the screen, or something of a box that the user would have to scroll to.
     private bool IsMoreThanShown(ThreadSelection selection)
     {
-        if (selection.Range is not { } range)
-        {
-            return false;
-        }
+        return selection.Range is { } range && IsMoreThanShown(range, static row => row.Selected);
+    }
 
+    private bool IsMoreThanShown((int First, int Last) range, Func<TranscriptRow, RowSelection?> selectionOf)
+    {
         (int Index, View View)[] rows = [.. _list.RealisedRows.Where(row => row.Index >= range.First && row.Index <= range.Last)];
         if (rows.Length == 0 || rows[0].Index != range.First || rows[^1].Index != range.Last)
         {
             return true;
         }
 
-        return rows.Any(row => row.View is IDrawsSelection drawn && row.View.BindingContext is TranscriptRow { Selected: { } selected } && IsCut(drawn, selected));
+        return rows.Any(row => row.View is IDrawsSelection drawn && row.View.BindingContext is TranscriptRow shown && selectionOf(shown) is { } selected && IsCut(drawn, selected));
     }
 
     private bool IsCut(IDrawsSelection drawn, RowSelection selected)

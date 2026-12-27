@@ -211,6 +211,33 @@ def same(name, got, expected):
     check(name, got == expected, difference(got, expected))
 
 
+def names(told):
+    return [entry["name"] for entry in told["menu"]]
+
+
+def opens_menu(press):
+    """What the menu is once `press` has opened it, with the keyboard in it."""
+    press()
+    return wait_for(lambda t: any(entry["keys"] for entry in t["menu"]), 5)
+
+
+def closes_menu(name):
+    """Escape, and whether that closed the menu alone."""
+    xinput.key("Escape")
+    told = wait_for(lambda t: not t["menu"], 5)
+    check(name, not told["menu"], names(told))
+    return told
+
+
+def chosen(told, name):
+    """What pressing this entry of the open menu puts on the clipboard, and what a screen reader heard of it."""
+    clip(MARK)
+    heard = len(told["heard"])
+    xinput.click(*middle(next(entry["box"] for entry in told["menu"] if entry["name"].startswith(name))))
+    told = wait_for(lambda t: len(t["heard"]) > heard, 10)
+    return clipped(), told["heard"][heard:]
+
+
 def picture(name):
     xinput.capture(os.path.join(OUT, name + ".png"))
 
@@ -443,6 +470,109 @@ got = copied()
 same("a drag down over every row", got, opened[opened.index("one line."):])
 xinput.key("Escape")
 
+# ---- The menu (part 2): what opens it, what it copies, and the keys (AC-4a, AC-4c, AC-4e to AC-4g, AC-6b to AC-6e, AC-8b) ----
+
+told = bring("Before the", "An emoji")
+clip(MARK, "primary")
+on = at(told, "Before the", "after", 2)
+told = opens_menu(lambda: xinput.click(*on, 3))
+check("a right press on a reply opens its menu", names(told) == ["Copy reply", "Copy reply as Markdown", "Select all"], names(told))
+check("with the keyboard on its first entry", told["menu"] and told["menu"][0]["keys"])
+box = told["ids"].get("menu:Text", [0, 0, 0, 0])
+check("its corner is where the press was", abs(box[0] - on[0]) <= 1 and abs(box[1] - on[1]) <= 1, (box, on))
+picture("menu-reply")
+xinput.key("Down")
+check("Down goes on to the next", ask()["menu"][1]["keys"])
+xinput.key("Up")
+xinput.key("Up")
+check("Up from the first to the last", ask()["menu"][-1]["keys"])
+closes_menu("Escape closes it")
+got, heard = chosen(opens_menu(lambda: xinput.click(*on, 3)), "Copy reply")
+reply = KINDS[KINDS.index("Kinds of text"):KINDS.index("\n\nBash  seq 60")]
+same("Copy reply is all of the reply", got, reply)
+got, heard = chosen(opens_menu(lambda: xinput.click(*on, 3)), "Copy reply as Markdown")
+same("Copy reply as Markdown", got, """## Kinds of text
+
+Before [the provider guide](https://docs.example.com/guide) and `npm test` after.
+
+An emoji \U0001F469\u200D\U0001F469\u200D\U0001F467 joined, e\u0301 combined, שלום עולם to the left, 日本語 wide.
+
+- a first item
+  - an inner one
+
+2. a numbered one
+
+```ts
+const one = 1;
+const two = 2;
+```
+
+| Suite | Tests |
+| :--- | ---: |
+| `core` | 214 |
+| ui | 91 |""")
+link = at(told, "Before the", "provider", 3)
+told = opens_menu(lambda: xinput.click(*link, 3))
+check("a right press on a link opens the menu and asks nothing", names(told)[:1] == ["Copy reply"] and "dialog" not in told["ids"], names(told))
+told = ask()
+xinput.click(*link)
+told = wait_for(lambda t: not t["menu"], 5)
+time.sleep(0.3)
+told = ask()
+check("a press beside it closes it and presses nothing under it", not told["menu"] and "dialog" not in told["ids"], names(told))
+opens_menu(lambda: xinput.click(*link, 3))
+xinput.click(link[0] - 40, link[1], 3)
+told = wait_for(lambda t: not t["menu"], 5)
+check("so does a right press", not told["menu"], names(told))
+check("none of it is on the primary selection", clipped("primary") == MARK, clipped("primary"))
+
+time.sleep(0.6)
+drag(at(told, "Before the", "Before"), at(told, "Before the", "guide", 5))
+clip(MARK, "primary")
+told = opens_menu(lambda: xinput.click(*link, 3))
+check("on the selection it is the selection's", names(told) == ["Copy", "Copy as Markdown", "Select all"], names(told))
+check("which stays", label(told, "Before the")["length"] == len("Before the provider guide"))
+picture("menu-selection")
+got, heard = chosen(told, "Copy as Markdown")
+same("a part of a paragraph is copied as text", got, "Before the provider guide")
+told = opens_menu(lambda: xinput.click(*link, 3))
+told = closes_menu("Escape closes this one too")
+check("and leaves the selection", label(told, "Before the")["length"] > 0)
+opens_menu(lambda: xinput.click(*link, 3))
+xinput.hold("Escape", True)
+time.sleep(1.2)
+xinput.hold("Escape", False)
+told = ask()
+check("a held Escape does nothing more", not told["menu"] and label(told, "Before the")["length"] > 0, names(told))
+for keys in (("Menu", ()), ("F10", ("Shift",))):
+    told = opens_menu(lambda: xinput.key(*keys))
+    check(f"{keys[0]} opens it for the selection", names(told)[:1] == ["Copy"], names(told))
+    clip(MARK)
+    heard = len(told["heard"])
+    xinput.key("Return")
+    wait_for(lambda t: len(t["heard"]) > heard, 5)
+    same("and Enter chooses the first", clipped(), "Before the provider guide")
+told = opens_menu(lambda: xinput.click(*on, 3))
+check("beside the selection it lets go of it", names(told)[:1] == ["Copy reply"] and label(told, "Before the")["length"] == 0, names(told))
+closes_menu("and Escape closes that")
+
+told = bring("seq 60", "printf canary")
+told = opens_menu(lambda: xinput.click(*at(told, "seq 60", "sed"), 3))
+check("a command has its own", names(told) == ["Copy command", "Copy output", "Select all"], names(told))
+got, heard = chosen(told, "Copy command")
+same("Copy command is the command", got, "seq 60 | sed s/^/line-/")
+opened_before = any(t["text"] == "line-1" for t in ask()["texts"])
+got, heard = chosen(opens_menu(lambda: xinput.click(*at(told, "seq 60", "sed"), 3)), "Copy output")
+same("Copy output is what the opened row shows", got, "\n".join(f"line-{n}" for n in range(1, 61)))
+check("and opens or closes nothing", any(t["text"] == "line-1" for t in ask()["texts"]) == opened_before)
+told = bring("printf canary")
+got, heard = chosen(opens_menu(lambda: xinput.click(*at(told, "printf canary", "printf"), 3)), "Copy command")
+same("a command of two lines is copied as it was approved", got, "printf canary\nprintf '\\u{202E}'")
+check("with what the row doesn't say of it", heard[-1:] == ["Copied 2 lines, more than the row shows. It holds codes for hidden characters, so it isn't the command as it ran."], heard)
+xinput.move(5, 5)
+picture("menu-notice")
+xinput.click(*middle(ask()["ids"]["header:thread"]))
+
 # ---- While a reply streams (AC-5) ----
 
 told = still()
@@ -480,6 +610,19 @@ check("Escape lets go of the selection and leaves the card", told["answers"] == 
 drag(middle(allow), at(told, "piece-000", "piece-000"))
 told = ask()
 check("a drag that begins on the button selects nothing and presses nothing", told["answers"] == 0 and all(t["length"] == 0 for t in told["texts"]), told["answers"])
+told = opens_menu(lambda: xinput.click(*at(told, "piece-000", "piece-000", 3), 3))
+check("the menu opens over a card", names(told)[:1] == ["Copy reply"], names(told))
+picture("menu-card")
+xinput.click(*middle(allow))
+time.sleep(0.6)
+told = ask()
+check("a press on the card's button under it closes it and answers nothing", told["answers"] == 0 and not told["menu"], (told["answers"], names(told)))
+check("and no button of the card has the keyboard", not told["cardHasKeys"])
+xinput.click(*middle(allow), 3)
+time.sleep(0.4)
+told = ask()
+check("a right press on the card opens nothing and presses nothing", told["answers"] == 0 and not told["menu"] and not told["cardHasKeys"], (told["answers"], names(told)))
+clip(MARK)
 time.sleep(0.8)
 xinput.click(*middle(allow))
 told = wait_for(lambda t: t["answers"] == 1, 5)

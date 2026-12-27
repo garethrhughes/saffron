@@ -144,6 +144,30 @@ internal sealed class ShownThread : IDisposable
         return press;
     }
 
+    /// <summary>The second button goes down; whether the list took it.</summary>
+    public bool PressSecond(Point at)
+    {
+        bool taken = false;
+        Do(() => taken = SecondPress.GetPressed(List)!(new PointerSpot(at.X, at.Y, at.Y, false)));
+        return taken;
+    }
+
+    public ThreadTextMenu Menu => Thread.TextMenu;
+
+    /// <summary>What the menu's entries are called.</summary>
+    public string[] Entries => [.. Menu.Items.Select(item => item.Text)];
+
+    public void Choose(string entry) => Do(() => Menu.Items.Single(item => item.Text == entry).Command.Execute(null));
+
+    /// <summary>Chooses an entry that copies, and what it put on the clipboard.</summary>
+    public async Task<string> ChooseCopyAsync(string entry)
+    {
+        int before = Harness.Copied.Count;
+        Choose(entry);
+        await Harness.Ui.Until(() => Harness.Copied.Count > before);
+        return Harness.Copied[^1];
+    }
+
     public bool Move(Point to)
     {
         bool selects = false;

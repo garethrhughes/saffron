@@ -54,6 +54,9 @@ public sealed record ThreadServices(
     /// <summary>What a middle press puts in another program (feature 0048, AC-8); null where the desktop has no such thing.</summary>
     public IPrimarySelection? PrimarySelection { get; init; }
 
+    /// <summary>Writes a copy as Markdown (feature 0048, AC-4c); null: it isn't offered.</summary>
+    public IReplyMarkdown? Markdown { get; init; }
+
     /// <summary>Told the type's name of an exception that ends in the thread's view, for the log. Never the exception: its message may hold what the thread says.</summary>
     public Action<string>? Failed { get; init; }
 
@@ -157,6 +160,8 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         Id = id;
         Selection = new ThreadSelection(Rows, services.Ui, services.Time, services.Clipboard, services.PrimarySelection) { LoadAll = LoadAllOlderAsync, Failed = services.Failed };
         Selection.Announced += OnChangesAnnounced;
+        TextMenu.Announced += OnChangesAnnounced;
+        Copies = new ThreadCopies(Rows, Selection, services.Markdown, seq => KeptOutputAsync(seq, _filesStopped.Token));
         ChangesPanel = changesPanel ?? new ChangesPanelState();
         Changes = new ChangesViewModel(services.Changes, services.Ui, services.Time, id);
         Changes.Announced += OnChangesAnnounced;
@@ -215,6 +220,12 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
     /// <summary>The thread's one selection, over all its rows (feature 0048).</summary>
     public ThreadSelection Selection { get; }
+
+    /// <summary>The menu of its text (feature 0048, part 2).</summary>
+    public ThreadTextMenu TextMenu { get; } = new();
+
+    /// <summary>What that menu copies.</summary>
+    internal ThreadCopies Copies { get; }
 
     /// <summary>The keys of the window, for what the thread's view does with them.</summary>
     internal IKeyboardService Keyboard => _services.Keyboard;
@@ -1955,7 +1966,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         int index = Rows.LastIndexOf(row => row is ToolCallRow && row.Seq == output.Seq);
         if (index >= 0)
         {
-            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail, output.Appended))
+            if (((ToolCallRow)Rows[index]).ShowLive(output.Text, output.Tail, output.Appended, output.FirstLine > 0))
             {
                 Rows.Invalidate(index);
             }
@@ -1967,7 +1978,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         {
             if (fold.Folded.Find(row => row is ToolCallRow && row.Seq == output.Seq) is ToolCallRow folded)
             {
-                folded.ShowLive(output.Text, output.Tail, output.Appended);
+                folded.ShowLive(output.Text, output.Tail, output.Appended, output.FirstLine > 0);
                 return;
             }
         }
@@ -1985,8 +1996,7 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
         OpenedOutput output;
         try
         {
-            // Review of c90393f, m4: the lines are laid out here, off the UI thread; the post only shows them.
-            output = await Task.Run(async () => ToolCallRow.Kept(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped).ConfigureAwait(false);
+            output = await KeptOutputAsync(callSeq, stopped).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stopped.IsCancellationRequested)
         {
@@ -1999,6 +2009,10 @@ public sealed partial class ThreadViewModel : ObservableObject, IDisposable
 
         _services.Ui.Post(() => show(output));
     }
+
+    // Review of c90393f, m4: the lines are laid out here, off the UI thread; a post only shows them.
+    private Task<OpenedOutput> KeptOutputAsync(long callSeq, CancellationToken stopped) =>
+        Task.Run(async () => ToolCallRow.Kept(await _services.Threads.ReadToolOutputAsync(Id, callSeq, stopped).ConfigureAwait(false)), stopped);
 
     /// <summary>A row whose height changed by itself (the returned block's { } JSON) is measured again.</summary>
     private void MeasureAgain(TranscriptRow row)

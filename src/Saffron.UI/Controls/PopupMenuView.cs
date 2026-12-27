@@ -108,7 +108,18 @@ public sealed class PopupMenuView : ContentView
         Label text = new() { Text = item.Text, VerticalOptions = LayoutOptions.Center };
         text.SetDynamicResource(StyleProperty, TextStyles.Body);
         text.SetDynamicResource(Label.TextColorProperty, ink);
-        grid.Add(text, 2, 0);
+        if (item.DimmedBecause is { } reason)
+        {
+            Label why = new() { Text = reason, LineBreakMode = LineBreakMode.WordWrap };
+            why.SetDynamicResource(StyleProperty, TextStyles.CaptionWrap);
+            why.SetDynamicResource(Label.TextColorProperty, "Color.TextSecondary");
+            text.Opacity = ButtonStates.DisabledOpacity;
+            grid.Add(new VerticalStackLayout { VerticalOptions = LayoutOptions.Center, Children = { text, why } }, 2, 0);
+        }
+        else
+        {
+            grid.Add(text, 2, 0);
+        }
 
         if (item.KeyCap is { } keyCap)
         {
@@ -137,7 +148,7 @@ public sealed class PopupMenuView : ContentView
             Content = grid,
         };
         ContentButton button = new() { Variant = ButtonVariant.MenuRow, Command = item.Command, Content = face };
-        SemanticProperties.SetDescription(button, item.Text);
+        SemanticProperties.SetDescription(button, item.DimmedBecause is null ? item.Text : $"{item.Text}, {item.DimmedBecause}");
         return button;
     }
 }

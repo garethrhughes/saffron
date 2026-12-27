@@ -94,7 +94,7 @@ public static partial class Fixtures
     private static ToolCallItem Command(long seq, string command, ToolCallStatus status, CommandState state, int? exit = null) =>
         new(seq, "run", ToolKind.Command, command, status, exit is { } code ? FormattableString.Invariant($"exit {code}") : null)
         {
-            Run = new CommandRun(command, state, exit, CommandActor.Agent, TerminalAgent),
+            Run = new CommandRun(command, state, exit, CommandActor.Agent, TerminalAgent) { IsWhole = true },
         };
 
     private static FakeWorld WithTerminal(TimeProvider? time, bool canRunAgain = false)

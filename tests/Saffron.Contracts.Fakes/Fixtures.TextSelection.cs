@@ -36,11 +36,14 @@ public static partial class Fixtures
             CodeBlock([], "ts", "const one = 1;\nconst two = 2;"),
             Table([ColumnAlignment.Left, ColumnAlignment.Right], ["Suite", "Tests"], [[Code("core"), T("214")], [T("ui"), T("91")]]),
         ], IsStreaming: false, WasInterrupted: false),
-        ToolCall(after + 3, "Bash", ToolKind.Command, "seq 60 | sed s/^/line-/", tail: "line-60"),
+        ToolCall(after + 3, "Bash", ToolKind.Command, "seq 60 | sed s/^/line-/", tail: "line-60") with { Run = TextSelectionRun("seq 60 | sed s/^/line-/", CommandState.Exited) },
         ToolCall(after + 4, "Read", ToolKind.File, "src/core/session.ts"),
-        ToolCall(after + 5, "Bash", ToolKind.Command, "printf canary", tail: "canary-7f3a"),
+        ToolCall(after + 5, "Bash", ToolKind.Command, "printf canary", tail: "canary-7f3a") with { Run = TextSelectionRun("printf canary\nprintf '\\u{202E}'", CommandState.Exited) with { HoldsCodes = true } },
         new AgentMessageItem(after + 6, [Text([], T("The last words of it."))], IsStreaming: false, WasInterrupted: false),
     ];
+
+    private static CommandRun TextSelectionRun(string command, CommandState state) =>
+        new(command, state, state == CommandState.Exited ? 0 : null, CommandActor.Assistant, ActorName: null) { IsWhole = true };
 
     /// <summary>More of the thread while it is looked at: a reply that goes on, one piece for each <paramref name="step"/> from 0.</summary>
     public static IReadOnlyList<ThreadDelta> TextSelectionGrows(int step)
@@ -55,7 +58,7 @@ public static partial class Fixtures
     /// <summary>A command waits for the user at the thread's end.</summary>
     public static IReadOnlyList<ThreadDelta> TextSelectionWaits =>
     [
-        new ItemsAppended([ToolCall(TextSelectionItems + 200, "Bash", ToolKind.Command, CardAfterScrollCommand, ToolCallStatus.WaitingForYou)]),
+        new ItemsAppended([ToolCall(TextSelectionItems + 200, "Bash", ToolKind.Command, CardAfterScrollCommand, ToolCallStatus.WaitingForYou) with { Run = TextSelectionRun(CardAfterScrollCommand, CommandState.NotStarted) }]),
         new ApprovalChanged(new ApprovalCard(
             RequestSeq: TextSelectionItems + 201, CallSeq: TextSelectionItems + 200, "Bash", ToolKind.Command, CardAfterScrollCommand,
             Reason: null, EveryCommandAsks, ApprovalOfferKind.Exact, OfferLabel: null, MoreWaiting: 0)),

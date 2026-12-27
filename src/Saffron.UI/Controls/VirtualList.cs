@@ -625,8 +625,22 @@ public sealed class VirtualList : ScrollView
         }
     }
 
+    /// <summary>The menu of its own text is open: the list counts as covered (feature 0048, AC-6b). Whoever opens the menu says so, not whoever draws it.</summary>
+    internal bool HasMenu
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                TellTheView(scrolled: false);
+            }
+        }
+    }
+
     /// <summary>The list would be seen but for what lies over it. While it is hidden, itself or with what it is in, there is nothing to say of its rows.</summary>
-    internal bool IsShownUnderACover => IsCovered && Height > 0 && IsInAShownPlace();
+    internal bool IsShownUnderACover => (IsCovered || HasMenu) && Height > 0 && IsInAShownPlace();
 
     /// <summary>Saffron is bringing a row into view, over some frames and by ways round: what goes by until it is there is not what the user is shown.</summary>
     internal bool IsBringing
@@ -711,7 +725,7 @@ public sealed class VirtualList : ScrollView
     /// <summary>Where a row begins, from the list's top edge, also one without a view.</summary>
     internal double ShownTopOf(int index) => TopInset + _layout.TopOf(index) - ScrollY;
 
-    private bool CanBeSeen() => IsInAShownPlace() && Height > 0 && !IsCovered && !IsBringing && !IsSelecting;
+    private bool CanBeSeen() => IsInAShownPlace() && Height > 0 && !IsCovered && !HasMenu && !IsBringing && !IsSelecting;
 
     /// <summary>Neither the list nor what it is in is hidden: a page left for Settings hides the workspace, and its lists stay visible themselves.</summary>
     private bool IsInAShownPlace()

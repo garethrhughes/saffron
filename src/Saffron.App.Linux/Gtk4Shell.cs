@@ -332,6 +332,11 @@ public sealed partial class Gtk4Shell(Gtk4WindowChrome chrome, Gtk4KeyboardServi
                     drag.Released,
                     drag.Broken);
             }
+
+            if (element is View menu && SecondPress.GetPressed(menu) is { } second && menu.Handler?.PlatformView is Gtk.Widget over)
+            {
+                ASecondPressIsTheWidgets.Attach(over, (x, y, windowY) => second(new PointerSpot(x, y, windowY, Shift: false)));
+            }
         }
     }
 

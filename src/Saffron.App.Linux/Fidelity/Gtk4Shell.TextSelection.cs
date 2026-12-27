@@ -91,6 +91,23 @@ public sealed partial class Gtk4Shell
         }
 
         json.WriteEndObject();
+        json.WriteStartArray("menu");
+        foreach (ContentButton entry in ((IVisualTreeElement)page).GetVisualTreeDescendants().OfType<PopupMenuView>().Where(menu => DesignId.GetId(menu) == "menu:Text")
+            .SelectMany(menu => ((IVisualTreeElement)menu).GetVisualTreeDescendants().OfType<ContentButton>()))
+        {
+            if (entry.Handler?.PlatformView is Gtk.Widget widget && widget.GetMapped())
+            {
+                json.WriteStartObject();
+                json.WriteString("name", SemanticProperties.GetDescription(entry));
+                json.WriteBoolean("keys", KeyboardFocus.IsIn(entry));
+                WriteBox(json, "box", widget, window);
+                json.WriteEndObject();
+            }
+        }
+
+        json.WriteEndArray();
+        json.WriteString("keys", KeyboardFocus.HolderInPlatform?.Invoke()?.GetType().Name);
+        json.WriteBoolean("cardHasKeys", ((IVisualTreeElement)list).GetVisualTreeDescendants().OfType<ContentButton>().Any(button => button.IsFocused || KeyboardFocus.IsIn(button)));
         json.WriteStartArray("texts");
         foreach (SelectableLabel label in ((IVisualTreeElement)list).GetVisualTreeDescendants().OfType<SelectableLabel>())
         {

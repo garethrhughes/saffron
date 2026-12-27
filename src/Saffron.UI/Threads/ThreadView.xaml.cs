@@ -29,6 +29,13 @@ public sealed partial class ThreadView : ContentView
         InitializeComponent();
         _reveal = new WaitingCardReveal(Transcript);
         _selector = new Selecting.ThreadSelector(Transcript);
+
+        // Any press beside the thread's menu closes it, and is nothing else.
+        Controls.SecondPress.SetPressed(TextMenuCover, _ =>
+        {
+            _thread?.TextMenu.Close();
+            return true;
+        });
         ChangesPanel.ViewSwitch = _changesSwitch;
         ChangesPanel.CloseButton = _changesClose;
         CommitPanel.CloseButton = _commitClose;
@@ -50,6 +57,8 @@ public sealed partial class ThreadView : ContentView
             _thread.Composer.PropertyChanged -= OnComposerChanged;
             _thread.Dialogs.PropertyChanged -= OnDialogChanged;
             _thread.PropertyChanged -= OnThreadChanged;
+            _thread.TextMenu.PropertyChanged -= OnTextMenuChanged;
+            _thread.TextMenu.HasKeys = null;
             _thread.Announced -= OnAnnounced;
             _thread.PanelFocusReturns -= ReturnFocus;
             _thread.StagesFocusMoves -= MoveStagesFocus;
@@ -71,6 +80,8 @@ public sealed partial class ThreadView : ContentView
             _thread.Composer.PropertyChanged += OnComposerChanged;
             _thread.Dialogs.PropertyChanged += OnDialogChanged;
             _thread.PropertyChanged += OnThreadChanged;
+            _thread.TextMenu.PropertyChanged += OnTextMenuChanged;
+            _thread.TextMenu.HasKeys = () => Controls.KeyboardFocus.IsIn(TextMenu);
             _thread.Announced += OnAnnounced;
             _thread.PanelFocusReturns += ReturnFocus;
             _thread.StagesFocusMoves += MoveStagesFocus;
@@ -304,6 +315,32 @@ public sealed partial class ThreadView : ContentView
         EventsPanel.IsVisible = events;
         CommitPanel.IsVisible = commit;
         ShowCover();
+    }
+
+    // The thread's menu, its corner where the press was or the keys are, moved in where it has no room; the keyboard goes into it.
+    private void OnTextMenuChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName != nameof(Selecting.ThreadTextMenu.IsOpen) || _thread is not { TextMenu: { IsOpen: true } menu } thread)
+        {
+            return;
+        }
+
+        (double x, double y) = (menu.At.X, menu.At.Y);
+        for (VisualElement? at = Transcript; at is not null && !ReferenceEquals(at, this); at = at.Parent as VisualElement)
+        {
+            (x, y) = (x + at.X, y + at.Y);
+        }
+
+        Microsoft.Maui.Graphics.Size size = ((IView)TextMenu).Measure(double.PositiveInfinity, double.PositiveInfinity);
+        double most = Metrics.PopupMenu.WindowMargin;
+        TextMenu.Margin = new Thickness(Math.Clamp(x, most, Math.Max(most, Width - size.Width - most)), Math.Clamp(y, most, Math.Max(most, Height - size.Height - most)), 0, 0);
+        Dispatcher.Dispatch(() =>
+        {
+            if (thread.TextMenu.IsOpen)
+            {
+                TextMenu.FocusFirst();
+            }
+        });
     }
 
     private void OnDialogChanged(object? sender, PropertyChangedEventArgs args)
