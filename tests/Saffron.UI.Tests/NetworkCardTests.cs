@@ -69,6 +69,22 @@ public sealed class NetworkCardTests
         VisibleButtons(again).ShouldBe(row.ButtonLabels);
     }
 
+    /// <summary>The same of a command that asks for nothing more: Allow once is filled, as for a short one.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(60)]
+    public void A_long_ordinary_command_has_the_buttons_and_fills_of_a_short_one(int lines)
+    {
+        ApprovalCardRow row = new(
+            new ApprovalCard(6, 5, "Bash", ToolKind.Command, string.Join('\n', Enumerable.Repeat("npm ci", lines)), null, "Every command asks first in this thread.", ApprovalOfferKind.Exact, OfferLabel: null, 0),
+            (_, _) => Task.CompletedTask, new TestKeyboard());
+        View view = Bound(row);
+
+        VisibleButtons(view).ShouldBe(["Allow once", "Always allow this exact command", "Deny"]);
+        ((IVisualTreeElement)view).GetVisualTreeDescendants().OfType<ContentButton>().Where(button => button.IsVisible).Select(button => button.Variant)
+            .ShouldBe([ButtonVariant.Primary, ButtonVariant.Raised, ButtonVariant.Raised]);
+    }
+
     [Fact]
     public void The_card_offers_no_rule_to_keep()
     {

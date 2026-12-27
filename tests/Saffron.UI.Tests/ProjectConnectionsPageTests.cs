@@ -97,7 +97,8 @@ public sealed class ProjectConnectionsPageTests : IDisposable
             await ShowAsync(state);
         }
 
-        _ui.Run(() => (_page.ShowsFile, File.ProjectId)).ShouldBe((true, "p1"));
+        // On a page that stood there it comes by itself: a press on its way was for what was there before.
+        _ui.Run(() => (_page.ShowsFile, File.ProjectId, File.IsWithheld)).ShouldBe((true, "p1", isRead));
         NothingWasDone();
     }
 

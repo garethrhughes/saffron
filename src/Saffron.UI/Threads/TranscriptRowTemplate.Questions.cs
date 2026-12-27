@@ -90,7 +90,7 @@ public sealed partial class TranscriptRowTemplate
             _buttons = new WrapRow { Spacing = Metrics.ApprovalCard.ButtonGap };
 
             _watch = new CardWatch(this, [_body, _fieldsBox, _hint], _buttons);
-            _card = new Border();
+            _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };

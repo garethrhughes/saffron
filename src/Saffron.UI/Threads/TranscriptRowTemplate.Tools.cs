@@ -278,7 +278,7 @@ public sealed partial class TranscriptRowTemplate
         {
             BoxView join = new()
             {
-                HeightRequest = Metrics.ToolBox.Border,
+                HeightRequest = Metrics.ToolBox.Join,
                 Margin = new Thickness(Metrics.ToolBox.Border, 0),
                 VerticalOptions = edge,
                 InputTransparent = true,

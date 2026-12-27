@@ -90,6 +90,8 @@ public sealed partial class ConnectionDetailView : ContentView
         ConnectionsFocus.FormArguments or ConnectionsFocus.FormAddValue => ArgumentsEditor,
         ConnectionsFocus.FormOffer or ConnectionsFocus.FormSplit or ConnectionsFocus.FormValue => LineView.TargetOf(focus, item) ?? FormView.TargetOf(focus, item) ?? CommandBox,
         ConnectionsFocus.AgentChip => AgentChips.GetVisualTreeDescendants().OfType<ContentButton>().LastOrDefault(),
+        ConnectionsFocus.ReplaceOld => OldValueRows.Children.OfType<Button>().FirstOrDefault(button => button.IsEnabled && button.BindingContext is ConnectionValueLine line && line.Name == item as string)
+            ?? TargetOf(ConnectionsFocus.StartButton, null),
         ConnectionsFocus.StartButton => _connection is { CanStart: true } ? StartButton : RemoveButton.IsVisible ? RemoveButton : null,
         ConnectionsFocus.ClientId => ClientIdBox,
         ConnectionsFocus.SignIn => _connection?.SignIn switch

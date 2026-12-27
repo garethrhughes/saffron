@@ -82,15 +82,15 @@
 #     ConnectionsServers on the ConnectionsServers fixture, tests/fidelity/ConnectionsServers.feature0047.json, against the designer's
 #     frame (feature 0047, A-3); ConnectionsServersMinimum, ConnectionsLeft (Left over, open) and its Minimum, guards from feature 0047;
 #     Connections<State>, each with its Minimum, against their own references,
-#     guards from feature 0040, DQ-316 to DQ-327 provisional, and from feature 0042, DQ-372 to DQ-377 provisional, and
-#     from feature 0043 (ConnectionsSignIn<State>), DQ-378 to DQ-387 answered in feature 0047;
+#     guards from features 0040, 0042 and 0043 (ConnectionsSignIn<State>), taken again with the designer's answers
+#     (DQ-316 to DQ-327 and DQ-372 to DQ-387, feature 0047);
 #     WsTerminal on the terminal fixture, tests/fidelity/WsTerminal.feature0044.json, the drawer with a command's output, three lines selected and their
 #     chip on the message, judged from the drawer's own bar as the frame's drawer is higher (DQ-397); WsTerminalMinimum, and TerminalEmpty and
 #     TerminalWaiting, each with its Minimum, against tests/fidelity/<Frame>.reference.json, guards from feature 0044;
 #     WsTerminalShell on the shell-page-split fixture, tests/fidelity/WsTerminalShell.feature0045.json, the same frame's shell parts, with its Minimum, and
 #     ShellAlone and ShellRunAgain, each with its Minimum, against tests/fidelity/<Frame>.reference.json, guards from feature 0045;
 #     tolerance 1 px on any edge, ADR 0015 as amended 2026-11-30, and 3 px on x and w of a header control whose width
-#     comes from its words, marked "textSized" (DQ-111)), and
+#     comes from its words, marked "textSized" (DQ-111)); a dialog's button outside the window is a defect in every frame, and
 #   - the colour of the capture at the points the app names with the generated role's colour (exact).
 # Prints one line per run and the table row of every miss; exits non-zero on any miss, except a box listed in
 # tests/fidelity/known-design-defects.tsv, which is reported by name as a known design defect, and a box in

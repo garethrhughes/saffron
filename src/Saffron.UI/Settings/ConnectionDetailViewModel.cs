@@ -314,7 +314,7 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
     /// <param name="answered">Run with the answer; whether the fields can be given what the file has now.</param>
     /// <param name="more">What is said after the reason when it wasn't done.</param>
     private Task ReplaceCommandAsync(
-        string command, IReadOnlyList<string> arguments, IReadOnlyList<string> kept, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Func<ConnectionChange, SeenConnection, bool> answered, Func<ConnectionChange, string> more)
+        string command, IReadOnlyList<string> arguments, IReadOnlyList<string> kept, Func<IConnectionSettings, string, Task<ConnectionChange>> change, Func<ConnectionChange, SeenConnection, bool> answered, Func<ConnectionChange, string> more, string? thenReplace = null)
     {
         ConnectionRef connection = Ref;
         SeenConnection seen = See();
@@ -348,7 +348,16 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
             if (canTake)
             {
                 TakeCommand(Row);
-                _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
+                if (thenReplace is null)
+                {
+                    _page.AskFocus(ConnectionsFocus.StartButton, Ref, seen);
+                }
+                else
+                {
+                    // What there is to do next. It may come with the engine's state only, after this.
+                    _toReplace = OldValues.Any(value => value.Name == thenReplace) ? null : (thenReplace, seen);
+                    _page.AskFocus(ConnectionsFocus.ReplaceOld, thenReplace, seen);
+                }
             }
             else if (untouched)
             {
@@ -528,7 +537,8 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
 
                 return !changing && !IsCommandChanged;
             },
-            _ => string.Empty);
+            _ => string.Empty,
+            thenReplace: moved[0].Name);
     }
 
     /// <summary>A change of the command is on its way: a second press on what it was made for is the same press.</summary>
@@ -548,10 +558,18 @@ public sealed partial class ConnectionDetailViewModel : ObservableObject
         ShowOldValue();
     }
 
+    // The value just moved, whose Replace gets the keyboard once it is there.
+    private (string Name, SeenConnection Seen)? _toReplace;
+
     private void ShowOldValue()
     {
         OldValue = _oldGone.Count == 0 ? string.Empty : ConnectionSentences.OldValue(_oldMoved, _oldGone);
         Listed.Sync(OldValues, [.. Values.Where(value => _oldGone.Contains(value.Name))], (shown, now) => shown == now, now => now);
+        if (_toReplace is { } waits && OldValues.Any(value => value.Name == waits.Name))
+        {
+            _toReplace = null;
+            _page.AskFocus(ConnectionsFocus.ReplaceOld, waits.Name, waits.Seen);
+        }
     }
 
     /// <summary>A new value was entered for the name.</summary>

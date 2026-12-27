@@ -386,40 +386,40 @@
   {
    "tag": "div",
    "label": "dialog",
-   "x": 220,
-   "y": 0,
-   "w": 520,
-   "h": 640
+   "x": 180,
+   "y": 7.62,
+   "w": 600,
+   "h": 624
   },
   {
    "tag": "div",
    "label": "dialog details",
-   "x": 241,
-   "y": 561.75,
-   "w": 478,
+   "x": 201,
+   "y": 494.38,
+   "w": 558,
    "h": 50
   },
   {
    "tag": "button",
    "label": "dialog Cancel",
-   "x": 357,
-   "y": 647.75,
+   "x": 397,
+   "y": 580.38,
    "w": 69,
    "h": 33
   },
   {
    "tag": "button",
    "label": "dialog Use my own client id",
-   "x": 434,
-   "y": 647.75,
+   "x": 474,
+   "y": 580.38,
    "w": 151,
    "h": 33
   },
   {
    "tag": "button",
    "label": "dialog Open in browser",
-   "x": 593,
-   "y": 647.75,
+   "x": 633,
+   "y": 580.38,
    "w": 126,
    "h": 33
   }

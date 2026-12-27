@@ -477,6 +477,45 @@ public sealed class ConnectionsViewTests : IDisposable
         _ui.Run(() => _view.TargetOf(ConnectionsFocus.StartButton, null)).ShouldBeSameAs(Named<Button>("Start notes"));
     }
 
+    /// <summary>What there is to do after Move it to the keychain is to replace the value that was in the file, also when the engine's state comes after the answer.</summary>
+    [Fact]
+    public async Task After_a_move_the_focus_goes_to_replace_the_old_value()
+    {
+        await ShowAsync(Full with { State = ConnectionRunState.NeedsValue, FoldersToAllow = [], CanEditCommand = true, Arguments = ["MODE=x"] });
+        List<VisualElement?> asked = [];
+        _page.FocusAsked += (focus, item) => asked.Add(_view.TargetOf(focus, item));
+
+        await _ui.RunAsync(() => _page.Detail!.PlainSettings.Single().MoveCommand.ExecuteAsync(null));
+        await _ui.Until(() => _page.Detail!.OldValues.Count == 1);
+
+        _ui.Run(() => asked[^1]).ShouldBeSameAs(Named<Button>("Replace MODE: the old value was in a plain file"));
+        int before = asked.Count;
+        _settings.PublishRow(_ui.Run(() => _page.Detail!.Row) with { State = ConnectionRunState.Starting });
+        await _ui.Until(() => _page.Detail!.Row.State == ConnectionRunState.Starting);
+        asked.Count.ShouldBe(before, "once");
+    }
+
+    /// <summary>A name longer than a line goes on over the next one, and nothing lies over it.</summary>
+    [Fact]
+    public async Task A_projects_long_name_takes_the_lines_it_needs()
+    {
+        await ShowAsync(FakeConnectionSettings.WithProject(
+            FakeConnectionSettings.State(), FakeConnectionSettings.ProjectGroup(new ProjectConnectionsFile(ProjectFileState.Accepted) { HasAcceptance = true }, name: new string('w', 255))));
+
+        Label heading = _ui.Run(() => Tree(_view).OfType<Label>().Single(label => SemanticProperties.GetDescription(label) == "Project · " + new string('w', 255)));
+        (heading.HeightRequest, heading.LineBreakMode).ShouldBe((-1, LineBreakMode.CharacterWrap));
+        _ui.Run(() => _page.Groups.Select(group => (group.HeadingName == "Yours", group.HasHeading)).ToArray()).ShouldBe([(true, false), (false, true)]);
+    }
+
+    /// <summary>One is narrower than two: every step's words begin at the same place.</summary>
+    [Fact]
+    public void The_steps_begin_under_each_other()
+    {
+        double[] widths = _ui.Run(() => new PointList { IsNumbered = true, Points = ["one", "two", "three"] }.Children.OfType<Grid>().Select(row => ((Label)row.Children[0]).WidthRequest).ToArray());
+
+        widths.ShouldBe([Metrics.Connections.StepNumberWidth, Metrics.Connections.StepNumberWidth, Metrics.Connections.StepNumberWidth]);
+    }
+
     private void Press(string name)
     {
         ContentButton button = Named<ContentButton>(name);

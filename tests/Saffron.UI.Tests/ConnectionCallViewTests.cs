@@ -149,6 +149,7 @@ public sealed class ConnectionCallViewTests : IDisposable
     [InlineData("cut off", false)]
     [InlineData("changed", false)]
     [InlineData("not seen", false)]
+    [InlineData("accepts", false)]
     [InlineData("long", false)]
     [InlineData("many lines", false)]
     public void Allow_once_is_filled_only_on_a_plain_card(string card, bool filled)
@@ -159,6 +160,7 @@ public sealed class ConnectionCallViewTests : IDisposable
             "cut off" => Asking(ask => ask with { AfterCutOff = true }),
             "changed" => Changed("Finds"),
             "not seen" => Asking(ask => ask with { Change = ConnectionAskChange.NotSeen }),
+            "accepts" => Asking(ask => ask with { OffersAccept = true }),
             "long" => Card(input: new string('a', 901)),
             "many lines" => Card(input: string.Join('\n', Enumerable.Repeat("a", 16))),
             _ => Card(),
@@ -242,6 +244,9 @@ public sealed class ConnectionCallViewTests : IDisposable
         Card(input: string.Join('\n', Enumerable.Repeat("a", 15))).InputLength.ShouldBeNull();
         Card(input: string.Join('\n', Enumerable.Repeat("a", 400))).InputLength.ShouldBe("The input is 799 characters on 400 lines. Read all of it before you allow it.");
         Asking(ask => ask with { AfterCutOff = true }).InputLength.ShouldBeNull();
+
+        // In the narrowest thread it is on more lines than the box shows.
+        Asking(ask => ask with { AfterCutOff = true }, new string('a', (15 * 24) + 1)).InputLength.ShouldBe("The input is 361 characters on 1 line. Read all of it before you allow it.");
         View scrolls = Bound(Card(input: string.Join('\n', Enumerable.Repeat("a", 400))));
         Part<ReadBox>(scrolls, TranscriptRowTemplate.CardInputId).IsScrolling.ShouldBeTrue();
         Part<MarkedLine>(scrolls, TranscriptRowTemplate.CardInputLengthId).IsVisible.ShouldBeTrue();
@@ -322,7 +327,8 @@ public sealed class ConnectionCallViewTests : IDisposable
     {
         List<string> copied = [];
         string drawn = "Sends.\n[3 blank lines]\nReturns \\u{202E}";
-        ApprovalCardRow row = new(Changed(drawn).Card, (_, _) => Task.CompletedTask, new TestKeyboard()) { CopyText = copied.Add };
+        ConnectionAsk ask = Changed(drawn).Card.Connection! with { DescriptionMarks = [new TextMark(drawn.IndexOf('['), "[3 blank lines]".Length)] };
+        ApprovalCardRow row = new(Changed(drawn).Card with { Connection = ask }, (_, _) => Task.CompletedTask, new TestKeyboard()) { CopyText = copied.Add };
         View view = TranscriptRowTemplate.Instance.Create(TranscriptRowTemplate.Instance.KeyOf(row));
         view.BindingContext = row;
         ContentButton[] copies = [.. Tree(view).OfType<ReadBox>().Where(box => box.IsVisible).SelectMany(box => Tree(box).OfType<ContentButton>())];

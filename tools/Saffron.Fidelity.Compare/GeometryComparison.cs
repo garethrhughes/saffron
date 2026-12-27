@@ -35,6 +35,8 @@ public static class GeometryComparison
     /// </summary>
     public const double TextSizedTolerance = 3;
 
+    private const string DialogButton = "button:dialog ";
+
     // The reference rounds to half a pixel and the dump to a thousandth: compare without float noise.
     private const double Epsilon = 1e-9;
 
@@ -86,8 +88,17 @@ public static class GeometryComparison
             }
         }
 
-        return new ComparisonResult([.. compared.Select((element, index) => HeldBetween(element, expectations.Elements[index], dump))]);
+        return new ComparisonResult([.. compared.Select((element, index) => HeldBetween(element, expectations.Elements[index], dump)), .. OutsideTheWindow(reference.Viewport, dump)]);
     }
+
+    /// <summary>
+    /// A dialog can only be answered with the buttons that are in the window, so one outside it is a defect, listed or not, and also where a reference measured from the app
+    /// has it there too.
+    /// </summary>
+    private static IEnumerable<ComparedElement> OutsideTheWindow(Viewport? window, IReadOnlyList<DumpElement> dump) =>
+        window is null ? [] : dump.Where(element => element.Visible && element.Id.StartsWith(DialogButton, StringComparison.Ordinal)
+                && (element.X < -Epsilon || element.Y < -Epsilon || element.X + element.W > window.W + Epsilon || element.Y + element.H > window.H + Epsilon))
+            .Select(element => new ComparedElement(element.Id, null, new Box(element.X, element.Y, element.W, element.H), Verdict.Miss, "outside the window"));
 
     /// <summary>
     /// A box judged in its place that runs past the top of the element it must be over (<see cref="Expectation.Above"/>), or starts

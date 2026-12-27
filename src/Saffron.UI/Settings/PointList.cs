@@ -53,7 +53,13 @@ public sealed class PointList : WholePixelColumn
                 mark.HorizontalTextAlignment = TextAlignment.Center;
             }
 
-            if (!IsNumbered)
+            if (IsNumbered)
+            {
+                // One is narrower than two: the steps begin under each other.
+                mark.WidthRequest = Metrics.Connections.StepNumberWidth;
+                mark.HorizontalTextAlignment = TextAlignment.End;
+            }
+            else
             {
                 AutomationProperties.SetIsInAccessibleTree(mark, false);
             }
@@ -61,7 +67,7 @@ public sealed class PointList : WholePixelColumn
             Label text = Line(point);
             text.LineBreakMode = LineBreakMode.CharacterWrap;
             text.StyleClass = [ControlClasses.NoHyphens];
-            Grid row = new() { ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)], ColumnSpacing = Metrics.Connections.LineMarkGap };
+            Grid row = new() { ColumnDefinitions = [new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star)], ColumnSpacing = IsNumbered ? Metrics.Connections.StepNumberGap : Metrics.Connections.LineMarkGap };
             row.Add(mark);
             row.Add(text, 1);
             Add(row);

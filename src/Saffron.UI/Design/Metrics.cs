@@ -321,6 +321,12 @@ public static class Metrics
         public const double LineMarkTop = 3;
         public const double LineMarkSize = 13;
         public const double LineMarkStroke = 2.2;
+
+        /// <summary>The column of a step's number and its full stop, for one digit.</summary>
+        public const double StepNumberWidth = 13;
+
+        /// <summary>To the step's words, which begin 18 in.</summary>
+        public const double StepNumberGap = 5;
         public const double LiteralSize = 12;
         public const double PointGap = 3;
 
@@ -1025,6 +1031,9 @@ public static class Metrics
         public const double NameColumn = 40;
         public const double ColumnGap = 12;
 
+        /// <summary>What covers the box's edge between two rows: more than the edge, which lies over two pixels where a row ends on a part of one, as one with a tail does.</summary>
+        public const double Join = 2 * Border;
+
         /// <summary>From the box's outer edge to its text: the border and the padding.</summary>
         public const double Inset = Border + PaddingVertical;
         public const double SideInset = Border + PaddingHorizontal;
@@ -1142,8 +1151,12 @@ public static class Metrics
         public const double Step = 40;
 
         public static readonly Thickness HeadingPadding = new(12, 6);
-        public static readonly Thickness TextPadding = new(12, 9);
-        public static readonly Thickness TextPaddingBesideBar = new(12, 9, 12 + ReplyTable.BarRoom, 9);
+        /// <summary>The room under the text is <see cref="TextBottom"/>, a part of its own.</summary>
+        public static readonly Thickness TextPadding = new(12, TextBottom, 12, 0);
+        public static readonly Thickness TextPaddingBesideBar = new(12, TextBottom, 12 + ReplyTable.BarRoom, 0);
+
+        /// <summary>The room over the text, and under it.</summary>
+        public const double TextBottom = 9;
     }
 
     /// <summary>

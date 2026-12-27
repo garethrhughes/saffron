@@ -129,7 +129,7 @@
                             <Label Text="{Binding OldValue}" Style="{StaticResource Text.BodyMediumWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text" TextColor="{DynamicResource Color.TitleInk}" />
                             <Label Text="{Binding OldValueText}" Style="{StaticResource Loose}" />
                             <s:PointList IsNumbered="True" Points="{x:Static s:ConnectionSentences.OldValueSteps}" />
-                            <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" BindableLayout.ItemsSource="{Binding OldValues}">
+                            <VerticalStackLayout x:Name="OldValueRows" Spacing="{x:Static d:Metrics+Connections.ButtonsGap}" BindableLayout.ItemsSource="{Binding OldValues}">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="s:ConnectionValueLine">
                                         <Button Text="{Binding ReplaceText}" Command="{Binding EnterCommand}" IsEnabled="{Binding Connection.CanChange}" HorizontalOptions="Start" Style="{StaticResource Control.SmallTextButton}"

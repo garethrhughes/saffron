@@ -23,6 +23,9 @@ Scenarios (the fixture each needs is in check-slice2b.sh):
   connection-long  waiting-connection-long: the same card with 8,000 lines of the server's text, in the smallest window: the text is in
               a box that scrolls by its own keys, Ctrl+End lets nothing through that was never in view, Show it goes on in the box, and Deny,
               reached with Tab, is drawn inside the window and answers
+  connection-read  waiting-connection-numbered: a text of 60 numbered lines is read to its end and each line is looked for in the pixels: with Page Down, and in
+              the forms +show with "Show it", +wheel with the wheel; nothing allows before all of it was drawn, and then Allow once answers. +row
+              reads the result of an opened call in the same box
   box         message-box and message-box-new-thread (issues #83 and #84): the box is as high as its lines, from its form's least to six, then it
   box-new     scrolls with the caret in view; deleted, it is its least again; and with its text set from code twice the app still answers
   press       two-waiting (feature 0041, D-37): the second click of a double click never answers the next request, nor does one the window gets to
@@ -54,6 +57,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi  # noqa: E402
 
 import xinput  # noqa: E402
+from reading import Reading  # noqa: E402
 
 OUT = sys.argv[1]
 SCENARIO, *FORMS = (sys.argv[2] if len(sys.argv) > 2 else "allow").split("+")
@@ -410,6 +414,120 @@ def scenario_connection_long():
     check("Space on Deny answers: the card goes", wait_for(lambda: named(accept, BUTTONS) is None))
 
 
+def edges(node):
+    box = node.get_extents(Atspi.CoordType.WINDOW)
+    return box.x, box.y, box.x + box.width, box.y + box.height
+
+
+def scrollers_over(node):
+    """What scrolls it, from the inside out."""
+    found = []
+    while (node := node.get_parent()) is not None:
+        if node.get_role_name() == "scroll pane":
+            found.append(node)
+    return found
+
+
+def scenario_connection_read():
+    time.sleep(1.5)
+    # The screen is as large as the window, which begins where it does.
+    left, top = 0, 0
+    box_name = "What the tool takes, "
+    if "row" in FORMS:
+        check("Tab reaches the cut-off call", tab_to("Tool notes \u00b7 append, cut off") >= 0, focused_name())
+        xinput.key("Return")
+        box_name = "Result, "
+        check("Enter opens it", wait_for(lambda: named_box(box_name) is not None))
+        time.sleep(0.5)
+    box = named_box(box_name)
+    group = next(node for node in walk() if node.get_name() == box and node.get_role_name() in GROUPS)
+    text = next(node for node in walk(group) if node.get_role_name() == "label" and node.get_name().startswith("Line 01 of 60"))
+    panes = scrollers_over(text)
+    reading = Reading()
+    record["places"] = []
+
+    def look(name):
+        """Looks at what is still now; returns where the text is, and whether anything allows."""
+        time.sleep(0.7)
+        shown = [edges(pane) for pane in panes]
+        x0, y0, x1, y1 = max(e[0] for e in shown), max(e[1] for e in shown), min(e[2] for e in shown), min(e[3] for e in shown)
+        _, begin, _, end = edges(text)
+        high = (end - begin) / 60
+        may = "row" not in FORMS and (allows(ALLOW) or allows("Allow from now on") or allows("Allow this tool in this thread"))
+        if y1 > y0:
+            reading.look((left + x0 + 2, top + y0, left + x1 - 18, top + y1), {number + 1: (top + begin + round(number * high), top + begin + round((number + 1) * high)) for number in range(60)})
+        else:
+            reading.known |= set(range(1, 61))
+        xinput.capture(f"{OUT}/read-{name}.png")
+        record["places"].append([name, begin, y0, y1, may, len(reading.seen)])
+        if may:
+            check("nothing allowed before every line had been drawn", reading.unseen == [], reading.unseen)
+        return edges(text)[1], may
+
+    def go(name):
+        """Tab to it, with a look at each stop: the card moves on the way, and what stays in view there is seen."""
+        for turn in range(40):
+            look(f"tab{turn}")
+            if focused_name() == name:
+                return True
+            xinput.key("Tab")
+            time.sleep(0.08)
+        return False
+
+    if "show" in FORMS:
+        check("Tab reaches Show it", go("Show it"), focused_name())
+        at, may = look("0")
+        for turn in range(1, 60):
+            if may:
+                break
+            xinput.key("Return")
+            at, may = look(str(turn))
+        check("Show it brings all of it into view", may)
+    elif "wheel" in FORMS:
+        go(box)
+        x0, y0, x1, y1 = edges(panes[0])
+        xinput.move(left + (x0 + x1) / 2, top + (max(y0, edges(panes[1])[1]) + min(y1, edges(panes[1])[3])) / 2)
+        last = None
+        for turn in range(80):
+            now = look(str(turn))[0] - edges(panes[0])[1]
+            if now == last:
+                break
+            last = now
+            xinput.button(5, True)
+            xinput.button(5, False)
+    else:
+        check("Tab reaches the box", go(box), focused_name())
+        last = None
+        for turn in range(60):
+            now = look(str(turn))[0]
+            if now == last:
+                break
+            last = now
+            xinput.key("Next")
+    record["inks"] = reading.inks
+    check("the text goes to its end", edges(text)[3] <= edges(panes[0])[3] + 1, (edges(text), edges(panes[0])))
+    check("every line of it was drawn whole", reading.unseen == [], reading.unseen)
+    check("nothing is ever painted over a line inside the box", reading.painted_over == [], reading.painted_over)
+    if "row" in FORMS:
+        return
+    if not allows(ALLOW):
+        # The rest of the card, past the box.
+        x0, y0, x1, y1 = edges(panes[1])
+        xinput.move(left + x0 + 12, top + (y0 + y1) / 2)
+        for button in (4, 5):
+            for _ in range(60):
+                if allows(ALLOW):
+                    break
+                xinput.button(button, True)
+                xinput.button(button, False)
+                time.sleep(0.6)
+    check("with all of it read, it can be allowed", allows(ALLOW))
+    check("Tab reaches Allow once", tab_to(ALLOW) >= 0, focused_name())
+    time.sleep(0.6)
+    xinput.key("Return")
+    check("and Enter answers: the card goes", wait_for(lambda: named(ALLOW, BUTTONS) is None))
+
+
 def box_edges(name):
     """The top and bottom of the scrolled window around the message box, and of its text; None when it isn't there."""
     for node in walk():
@@ -585,7 +703,7 @@ SCENARIOS = {
     "press": scenario_press, "action": scenario_action, "commit": scenario_commit,
     "allow": scenario_allow, "always": scenario_always, "deny-note": scenario_deny_note, "enter-empty": scenario_enter_empty,
     "queue": scenario_queue, "no-offer": scenario_no_offer, "connection": scenario_connection,
-    "connection-long": scenario_connection_long, "names": scenario_names,
+    "connection-long": scenario_connection_long, "connection-read": scenario_connection_read, "names": scenario_names,
     "box": scenario_box, "box-new": scenario_box_new,
 }
 

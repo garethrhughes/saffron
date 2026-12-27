@@ -4,6 +4,7 @@ using Microsoft.Maui.Controls.Shapes;
 using Microsoft.Maui.Graphics;
 using Saffron.Contracts.Input;
 using Saffron.Contracts.Threads;
+using Saffron.Contracts.Windowing;
 using Saffron.UI.Controls;
 using Saffron.UI.Design;
 
@@ -14,7 +15,7 @@ namespace Saffron.UI.Threads;
 /// so high and scrolls in itself, with a bar that stays, and wraps, so nothing of it is ever to the side or cut. One stop for the keyboard, before Copy: the arrows, Page Up
 /// and Page Down, Home and End scroll it, with Control too. Saffron's own marks in it are in the quieter ink by their places alone. UI thread only.
 /// </summary>
-internal sealed class ReadBox : Border
+internal sealed class ReadBox : Border, IHoldsStops
 {
     /// <summary>The most lines of a text that can be selected: with more, the window hangs for seconds when it is.</summary>
     private const int SelectableLines = 2_000;
@@ -23,8 +24,11 @@ internal sealed class ReadBox : Border
     private readonly ContentButton _copy;
     private readonly SelectableLabel _text = new() { LineBreakMode = LineBreakMode.CharacterWrap };
 
-    /// <summary>The room around the text: the backend gives what a scroll view holds no margin of its own.</summary>
-    private readonly Grid _content = [];
+    /// <summary>
+    /// The room around the text: the backend gives what a scroll view holds no margin of its own. What is under the text is a part, as GTK scrolls to the end of the last part
+    /// and leaves out a padding after it: the end of the content would never be reached.
+    /// </summary>
+    private readonly Grid _content = new() { RowDefinitions = [new RowDefinition(GridLength.Auto), new RowDefinition(new GridLength(Metrics.ReadBox.TextBottom))] };
     private readonly Scroller _scroller;
     private MarkedText _shown = MarkedText.Empty;
     private Action<string>? _copyText;
@@ -56,12 +60,18 @@ internal sealed class ReadBox : Border
         _text.SetDynamicResource(StyleProperty, TextStyles.OutsideText);
         _text.SetDynamicResource(Label.TextColorProperty, "Color.TextPrimary");
         _content.Add(_text);
+        Grid under = new() { HeightRequest = Metrics.ReadBox.TextBottom, InputTransparent = true };
+        AutomationProperties.SetIsInAccessibleTree(under, false);
+        _content.Add(under, 0, 1);
         _scroller = new Scroller(this) { Orientation = ScrollOrientation.Vertical, StyleClass = [ControlClasses.NoStop], Content = _content };
-        _scroller.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
+
+        // Never the scroller's own colour: the backend gives it to all of GTK's scroller, which then paints 40 px at each end over the text while there is more that way.
+        Grid ground = new() { Children = { _scroller } };
+        ground.SetDynamicResource(BackgroundColorProperty, "Color.TermBg");
         _scroller.Scrolled += (_, _) => Moved?.Invoke();
         _scroller.SizeChanged += (_, _) => Moved?.Invoke();
         _text.MeasureInvalidated += (_, _) => _scroller.Forget();
-        Content = new VerticalStackLayout { Children = { top, rule, _scroller } };
+        Content = new VerticalStackLayout { Children = { top, rule, ground } };
         DesignId.SetId(this, designId);
         AutomationProperties.SetIsInAccessibleTree(this, true);
         KeyboardStop.SetIsRead(this, true);
@@ -70,6 +80,9 @@ internal sealed class ReadBox : Border
 
     /// <summary>What shows through it changed: it was scrolled or laid out.</summary>
     public event Action? Moved;
+
+    /// <summary>Copy is a stop in it: its ring is not there while that has the keyboard.</summary>
+    bool IHoldsStops.HoldsStops => _copy.IsVisible;
 
     /// <summary>What the content shows through.</summary>
     public View Pane => _scroller;

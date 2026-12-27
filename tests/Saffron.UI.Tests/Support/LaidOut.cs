@@ -20,11 +20,12 @@ internal static class LaidOut
     /// <summary>Gives every element under <paramref name="root"/>, and the root, a stand-in handler.</summary>
     /// <param name="focused">Told of each element that asks for the keyboard's focus.</param>
     /// <param name="lineHeights">What the platform says of the lines of a label at a width (<see cref="LineHeightsRequest"/>); none where it can't say.</param>
-    public static void Attach(View root, Action<VisualElement>? focused = null, Func<Label, double, IReadOnlyList<double>>? lineHeights = null)
+    /// <param name="letters">How large the letters are, for a test in which it matters that one is wider than another.</param>
+    public static void Attach(View root, Action<VisualElement>? focused = null, Func<Label, double, IReadOnlyList<double>>? lineHeights = null, Letters? letters = null)
     {
         lock (Attaching)
         {
-            AttachAll(root, focused, lineHeights);
+            AttachAll(root, focused, lineHeights, letters);
         }
     }
 
@@ -42,11 +43,11 @@ internal static class LaidOut
 
     private static readonly Lock Attaching = new();
 
-    private static void AttachAll(View root, Action<VisualElement>? focused, Func<Label, double, IReadOnlyList<double>>? lineHeights)
+    private static void AttachAll(View root, Action<VisualElement>? focused, Func<Label, double, IReadOnlyList<double>>? lineHeights, Letters? letters)
     {
         foreach (VisualElement element in ((IVisualTreeElement)root).GetVisualTreeDescendants().OfType<VisualElement>().Prepend(root).Distinct())
         {
-            element.Handler ??= new StandInHandler { Focused = focused, LineHeights = lineHeights };
+            element.Handler ??= new StandInHandler { Focused = focused, LineHeights = lineHeights, Letters = letters };
         }
     }
 
@@ -81,8 +82,37 @@ internal static class LaidOut
         return x;
     }
 
+    /// <summary>A font's letters: how wide each is, and how high a line of them.</summary>
+    public sealed record Letters(Func<char, double> Width, double Line)
+    {
+        /// <summary>Geist at the 13 of a dialog's words, as GTK draws it: 39 of its widest letters fill 456, and a line is 19 high.</summary>
+        public static Letters Geist13 { get; } = new(letter => letter is 'm' or 'w' or 'M' or 'W' ? 11.7 : 7, 19);
+
+        /// <summary>The size of <paramref name="text"/> broken at any letter to fit <paramref name="within"/>.</summary>
+        public Size Of(string text, double within)
+        {
+            (double most, int lines, double at) = (0, 1, 0);
+            foreach (char letter in text)
+            {
+                if (letter == '\n' || (at > 0 && at + Width(letter) > within))
+                {
+                    (lines, at) = (lines + 1, 0);
+                }
+
+                at += letter == '\n' ? 0 : Width(letter);
+                most = Math.Max(most, at);
+            }
+
+            return new Size(most, lines * Line);
+        }
+    }
+
+    private static string TextOf(Label label) => label.FormattedText is { } formatted ? string.Concat(formatted.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
+
     private sealed class StandInHandler : IViewHandler
     {
+        public Letters? Letters { get; init; }
+
         public Action<VisualElement>? Focused { get; init; }
 
         public Func<Label, double, IReadOnlyList<double>>? LineHeights { get; init; }
@@ -104,6 +134,7 @@ internal static class LaidOut
         public Size GetDesiredSize(double widthConstraint, double heightConstraint) => VirtualView switch
         {
             ICrossPlatformLayout layout => Requested(layout, (IView)layout, widthConstraint, heightConstraint),
+            Label label when Letters is { } letters => letters.Of(TextOf(label), label.LineBreakMode is LineBreakMode.WordWrap or LineBreakMode.CharacterWrap && widthConstraint > 0 ? widthConstraint : double.PositiveInfinity),
             Label { LineBreakMode: LineBreakMode.WordWrap or LineBreakMode.CharacterWrap } label => Wrapped(label, widthConstraint),
             Label label => Lines(label),
             IView view => new Size(Asked(view.Width), Asked(view.Height)),
@@ -122,8 +153,7 @@ internal static class LaidOut
 
         private static Size Lines(Label label)
         {
-            string text = label.FormattedText is { } formatted ? string.Concat(formatted.Spans.Select(span => span.Text)) : label.Text ?? string.Empty;
-            string[] lines = text.Split('\n');
+            string[] lines = TextOf(label).Split('\n');
             return new Size(lines.Max(line => line.Length) * CharacterWidth, lines.Length * LineHeight);
         }
 
@@ -160,7 +190,7 @@ internal static class LaidOut
             // A view added to a layout that has a handler gets one, as a platform's layout handler gives it.
             if (args is Microsoft.Maui.Handlers.LayoutHandlerUpdate { View: View added })
             {
-                Attach(added, Focused, LineHeights);
+                Attach(added, Focused, LineHeights, Letters);
             }
 
             if (command == nameof(IView.InvalidateMeasure))

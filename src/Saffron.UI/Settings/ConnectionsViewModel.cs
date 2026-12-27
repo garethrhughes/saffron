@@ -56,6 +56,9 @@ public enum ConnectionsFocus
     /// <summary>Start, or Restart.</summary>
     StartButton,
 
+    /// <summary>"Replace" of the value named by the item, whose old value was in the file; Start, or Restart, where it isn't there.</summary>
+    ReplaceOld,
+
     /// <summary>Delete of the kept value that is the item; with none, what is there in place of the last one.</summary>
     Leftover,
 

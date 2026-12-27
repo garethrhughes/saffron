@@ -67,6 +67,9 @@ public static partial class Fixtures
     /// <summary>Feature 0039 (security, M-1): the same card for a tool that takes as much as a server may send, laid out in 8,000 lines.</summary>
     public const string WaitingConnectionLong = "waiting-connection-long";
 
+    /// <summary>Feature 0047: the same card with 60 numbered lines in what the tool takes, and in the cut-off call's result, so that each can be looked for in the pixels.</summary>
+    public const string WaitingConnectionNumbered = "waiting-connection-numbered";
+
     /// <summary>Feature 0025 (review round 1, item 5): a command whose proxy reached one registry and refused another host.</summary>
     public const string RegistryRow = "registry-row";
 
@@ -133,7 +136,7 @@ public static partial class Fixtures
         WsNew, Main, Providers, Agents, AgentsMarkdown, Skills, AgentsLongFile, FirstRun, KeychainUnavailable, KeychainLocked, TokenRejected, RuntimeMissing, UsageLimit,
         Streaming, ReplyForms, ReplyTables, ReplyNested, ReplyLinks, ReplyLong, ReplySlow, LongThread, MigrationFailed, DatabaseNewer, StorageUnavailable,
         Tools, ToolsDenied, FailedAfterTools, RuntimeChanged, RuntimeUntested,
-        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
+        WaitingApproval, WaitingApprovalNoOffer, TwoWaiting, WaitingRunStep, WaitingNetwork, WaitingConnection, WaitingConnectionLong, WaitingConnectionNumbered, ConnectionRows, RegistryRow, RunRowSource, CardAfterScroll, MessageBox, MessageBoxNewThread,
         NewThreadProject, NewThreadNotARepo, ThreadInWorktree, ProjectMissing, DeleteWorktreeThread,
         ThreadWithChanges, ThreadMoreMenu, ChangesScratchpad, ChangesNothingYet, ChangesNoChanges, ChangesNotRecorded, ChangesBinary, ChangesCut, ChangesNotes, Changes20000Lines,
         ThreadReturned, SecondMiss,
@@ -207,6 +210,7 @@ public static partial class Fixtures
             WaitingConnection => WithConnectionCard(time, "{\n  \"type\": \"object\",\n  \"required\": [\n    \"note\",\n    \"text\"\n  ]\n}"),
             WaitingConnectionLong => WithConnectionCard(
                 time, "{\n  \"type\": \"object\",\n  \"enum\": [\n" + string.Concat(Enumerable.Repeat("    0,\n", 7_994)) + "    0\n  ]\n}"),
+            WaitingConnectionNumbered => WithNumberedLines(time),
             ConnectionRows => WithConnectionRows(time),
             RegistryRow => WithRegistryUse(time),
             RunRowSource => WithRunRowSource(time),
@@ -739,6 +743,14 @@ public static partial class Fixtures
     }
 
     // ConnectionsUse.dc.html, "When there is more to read": every part the card can have at once.
+    private static FakeWorld WithNumberedLines(TimeProvider? time)
+    {
+        string[] lines = [.. Enumerable.Range(1, 60).Select(number => $"Line {number:00} of 60 has something to read in it")];
+        FakeWorld world = WithConnectionCard(time, string.Join('\n', lines));
+        world.Threads.ToolOutputs[2] = new ToolOutput(lines, Truncated: false) { Input = ["{}"] };
+        return world;
+    }
+
     private static FakeWorld WithConnectionCard(TimeProvider? time, string takes)
     {
         FakeWorld world = Connected(time, FixtureScreen.Workspace);

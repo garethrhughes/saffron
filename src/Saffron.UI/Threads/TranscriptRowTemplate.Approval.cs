@@ -220,7 +220,7 @@ public sealed partial class TranscriptRowTemplate
             View[] asked = [heading, _connectionPlace, _commandBox, _startFolder, _source, _lead, _body, _ruleLine, _allowanceNote];
             _watch = new CardWatch(this, asked, _buttons, () => _connection?.Boxes ?? []);
 
-            _card = new Border();
+            _card = new StopWithOthers();
             _held = new HeldLine(this, _watch, _card);
             _card.StrokeThickness = Metrics.ApprovalCard.Border;
             _card.StrokeShape = new RoundRectangle { CornerRadius = Metrics.ApprovalCard.Radius };

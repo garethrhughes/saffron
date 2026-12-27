@@ -94,7 +94,7 @@
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="s:ConnectionListGroup">
                                     <VerticalStackLayout Spacing="{x:Static d:Metrics+Connections.ListGap}">
-                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" Style="{StaticResource Text.Eyebrow}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
+                                        <Label d:DesignId.Id="{Binding DesignId}" Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Style="{StaticResource Text.EyebrowWrap}" LineBreakMode="CharacterWrap" StyleClass="no-hyphens" TextType="Text"
                                                Margin="{x:Static d:Metrics+Connections.HeadingMargin}" TextColor="{DynamicResource Color.TextSecondary}"
                                                SemanticProperties.Description="{Binding HeadingName}" SemanticProperties.HeadingLevel="Level2">
                                             <Label.Triggers>

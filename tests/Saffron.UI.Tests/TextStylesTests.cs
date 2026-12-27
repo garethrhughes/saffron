@@ -58,7 +58,7 @@ public sealed class TextStylesTests
     {
         string[] bold = [.. TextStyles.All.Where(spec => TextStyles.Resolve(spec, TextRendering.Gtk4Pango).Bold).Select(spec => spec.Key)];
 
-        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.Badge]);
+        bold.ShouldBe([TextStyles.Eyebrow, TextStyles.EyebrowWrap, TextStyles.Badge]);
         Fonts.Face(Spec(TextStyles.Eyebrow).FontAlias).Weight.ShouldBe(700);
     }
 

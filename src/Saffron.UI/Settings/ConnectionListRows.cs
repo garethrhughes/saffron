@@ -23,6 +23,10 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
     /// <summary>The heading's accessible name.</summary>
     public string HeadingName { get; } = HeadingOf(group);
 
+    /// <summary>The user's own is said over connections only; a project's is over its file too.</summary>
+    [ObservableProperty]
+    public partial bool HasHeading { get; private set; }
+
     public string DesignId { get; } = $"p:{HeadingOf(group)}";
 
     private static string HeadingOf(ConnectionGroup group) => group.ProjectId is null ? ConnectionSentences.YourConnections : ConnectionSentences.ProjectHeading(group.ProjectName);
@@ -36,6 +40,7 @@ public sealed partial class ConnectionListGroup(ConnectionGroup group, Action<Co
     {
         Listed.Sync<ConnectionFileRow, ConnectionGroup>(FileRows, _isUsers ? [] : [now], (_, _) => true, file => new ConnectionFileRow(file, selectFile), (row, file) => row.Group = file);
         Listed.Sync(Rows, now.Connections, (row, there) => row.Ref == there.Ref, there => new ConnectionListRow(there, now.ProjectName, select), (row, there) => row.Row = there);
+        HasHeading = IsProjects || Rows.Count > 0;
     }
 }
 

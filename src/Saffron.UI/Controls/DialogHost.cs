@@ -30,6 +30,9 @@ public sealed class DialogHost : ContentView
     private View? _address;
     private Label? _addressCount;
     private double _addressMost;
+
+    // It has warnings that must stay in the window with its buttons, whatever their length.
+    private bool _fitsWider;
     private Thickness _addressPadding;
     private Func<bool>? _restoreFocus;
     private KeyboardPlace? _focusPlace;
@@ -256,6 +259,7 @@ public sealed class DialogHost : ContentView
             DialogWidth.Link => Metrics.LinkDialog.Width,
             _ => Metrics.Dialog.Width,
         };
+        _fitsWider = request is { Width: DialogWidth.Wide, Details: not null };
 
         if (request.File is { } file)
         {
@@ -493,14 +497,27 @@ public sealed class DialogHost : ContentView
             return;
         }
 
-        double inner = _box.WidthRequest - Metrics.Dialog.Padding.HorizontalThickness - (2 * Metrics.Dialog.Border);
-        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + _addressPadding.VerticalThickness;
         count.IsVisible = true;
         area.HeightRequest = 0;
-        double rest = _parts.Children.Sum(part => HeightOf(part, inner)) + (_parts.Spacing * (_parts.Count - 1)) + Metrics.Dialog.Padding.VerticalThickness + (2 * Metrics.Dialog.Border);
-        double room = Math.Clamp(Height - (2 * Metrics.Dialog.WindowMargin) - rest, Metrics.LinkDialog.AddressLeast, _addressMost);
+        double frame = Metrics.Dialog.Padding.HorizontalThickness + (2 * Metrics.Dialog.Border);
+        if (_fitsWider)
+        {
+            // What a dialog warns of is never scrolled to, and its buttons are always in the window: where the longest hosts leave no room for both, it is wider.
+            _box.WidthRequest = Metrics.Dialog.WideWidth;
+            if (RoomAt(Metrics.Dialog.WideWidth - frame) < Metrics.LinkDialog.AddressLeast)
+            {
+                _box.WidthRequest = Metrics.LinkDialog.Width;
+            }
+        }
+
+        double inner = _box.WidthRequest - frame;
+        double needed = HeightOf(_address, inner - _addressPadding.HorizontalThickness - (2 * Metrics.LinkDialog.AddressBorder)) + _addressPadding.VerticalThickness;
+        double room = Math.Clamp(RoomAt(inner), Metrics.LinkDialog.AddressLeast, _addressMost);
         count.IsVisible = needed > room;
         area.HeightRequest = Math.Min(needed, room);
+
+        double RoomAt(double width) => Height - (2 * Metrics.Dialog.WindowMargin) - Metrics.Dialog.Padding.VerticalThickness - (2 * Metrics.Dialog.Border)
+            - _parts.Children.Sum(part => HeightOf(part, width)) - (_parts.Spacing * (_parts.Count - 1));
 
         static double HeightOf(IView part, double width) => Math.Ceiling(part.Measure(width, double.PositiveInfinity).Height);
     }

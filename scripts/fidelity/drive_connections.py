@@ -531,7 +531,7 @@ def scenario_form():
     press("Move NOTES_PLAIN of notes to the keychain", "Move it to the keychain")
     check("the page says what to do about the old value", wait_for(lambda: says("NOTES_PLAIN is in the keychain now. Replace the old one.")), names())
     check("the file has the name and not the value any more", wait_for(lambda: "plainly" not in saved() and "NOTES_PLAIN" in saved()))
-    check("focus is somewhere on the page, not lost", wait_for(lambda: focused() is not None, 4.0), focused())
+    settles_on("Replace NOTES_PLAIN: the old value was in a plain file", "focus goes to what there is to do next")
     xinput.capture(os.path.join(OUT, "moved.png"))
     press("Remove notes", "Remove")
     wait_for(lambda: says("Remove notes?"))

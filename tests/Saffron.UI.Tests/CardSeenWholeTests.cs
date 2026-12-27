@@ -860,6 +860,18 @@ public sealed class CardSeenWholeTests : IDisposable
             Offer = ApprovalOfferKind.None,
             Connection = new ConnectionAsk("notes", "add_note", OffersThread: false, OffersAccept: true) { Description = string.Join('\n', Enumerable.Repeat("Adds a note.", 60)) },
         }),
+        "taking" => new ApprovalChanged(Exact(50) with
+        {
+            Input = "{}",
+            Offer = ApprovalOfferKind.None,
+            Connection = new ConnectionAsk("notes", "add_note", OffersThread: false, OffersAccept: true) { Change = ConnectionAskChange.Both, Description = "Adds a note.", Takes = string.Join('\n', Enumerable.Repeat("a field", 60)) },
+        }),
+        "call of 36 lines" => new ApprovalChanged(Exact(50) with
+        {
+            Input = string.Join('\n', Enumerable.Repeat("a line", 36)),
+            Offer = ApprovalOfferKind.None,
+            Connection = new ConnectionAsk("notes", "add_note", OffersThread: true, OffersAccept: false),
+        }),
         "described" => new ApprovalChanged(Exact(50) with
         {
             Input = "{}",
@@ -1118,6 +1130,125 @@ public sealed class CardSeenWholeTests : IDisposable
         ScrollBox(box, box.ContentHeight);
         Settle();
         Line().ShouldBe("Part of this call is out of view.");
+    }
+
+    /// <summary>The same with a content the box shows almost whole at its end: what is under the thread's edge isn't seen, though the box shows it.</summary>
+    [Fact]
+    public void What_a_box_shows_under_the_threads_edge_counts_as_not_seen()
+    {
+        Opened("call of 36 lines");
+        Settle();
+        ReadBox box = Boxes().ShouldHaveSingleItem();
+        box.ContentHeight.ShouldBeInRange(560, 640);
+        ScrollBox(box, 0);
+        ScrollTo(TopOf(box) - _height + 60);
+        for (double at = 0; at < box.ContentHeight; at += 20)
+        {
+            ScrollBox(box, at);
+            Frames();
+        }
+
+        ScrollBox(box, 0);
+        See(0);
+        Settle();
+        Line().ShouldBe("Part of this call is out of view.");
+
+        SeeThrough(box, 0);
+        Settle();
+        Line().ShouldBeNull();
+    }
+
+    /// <summary>What a changed tool takes now is accepted with it, so it is read like the rest: a box of its own that scrolls.</summary>
+    [Fact]
+    public void What_a_tool_takes_is_to_be_scrolled_through_too()
+    {
+        _height = High;
+        Opened("taking");
+        Settle();
+        ReadBox box = Boxes().Single(each => each.IsScrolling);
+
+        Line().ShouldBe("Part of this call is out of view.");
+        Presses("Allow from now on").ShouldAllBe(answered => !answered);
+        SeeThrough(box, 0);
+        _harness.Time.Advance(CardPointerGuard.Length);
+
+        Line().ShouldBeNull();
+        Press("Allow from now on").ShouldBeTrue();
+    }
+
+    /// <summary>The thread stands still while the box is scrolled: that alone is followed.</summary>
+    [Fact]
+    public void A_box_scrolled_by_itself_is_followed()
+    {
+        _height = High;
+        Opened("call");
+        Settle();
+        ReadBox box = Boxes()[^1];
+        for (double at = 0; at < box.ContentHeight; at += 100)
+        {
+            ScrollBox(box, at);
+
+            // Painted, and not laid out: a layout would have the card looked at too.
+            _harness.Ui.Run(() =>
+            {
+                for (int frame = 0; frame < 40; frame++)
+                {
+                    _harness.Keyboard.Paint();
+                }
+
+                return true;
+            });
+        }
+
+        Line().ShouldBeNull();
+    }
+
+    /// <summary>The same width and another height: a larger letter, or another text. What was seen of the longer one says nothing of the shorter.</summary>
+    [Fact]
+    public void A_box_laid_out_at_another_height_is_read_from_its_beginning()
+    {
+        CardSight sight = new();
+        Sighting card = new(400, 100, 0, 100);
+        sight.Add(card, new Sighting(380, 1_000, 0, 500));
+        sight.Add(card, new Sighting(380, 600, 400, 600));
+
+        (sight.IsWhole, sight.FirstUnseenIn(0)).ShouldBe((false, 0.0));
+    }
+
+    /// <summary>Another text in the same box begins at its top, wherever the last one was.</summary>
+    [Fact]
+    public void Another_text_in_a_box_is_shown_from_its_beginning()
+    {
+        List<double> asked = [];
+        double before = _harness.Ui.Run(() =>
+        {
+            ReadBox box = new("div:box");
+            ((IScrollViewController)box.Pane).ScrollToRequested += (_, args) => asked.Add(args.ScrollY);
+            Show("a line");
+            LaidOut.Attach(box);
+            _ = ((IView)box).Measure(600, double.PositiveInfinity);
+            ((IView)box).Arrange(new Rect(0, 0, 600, 400));
+            ((IScrollViewController)box.Pane).SetScrolledPosition(0, 200);
+            double was = box.Offset;
+            Show("another");
+            return was;
+
+            void Show(string line) => box.Show("Input", new MarkedText(string.Join('\n', Enumerable.Repeat(line, 60)), []), "Input", "Copy", null);
+        });
+
+        before.ShouldBe(200);
+        asked.ShouldBe([0.0]);
+    }
+
+    /// <summary>Copy is a stop of its own in the box, and the box in the card: one ring says where the keyboard is.</summary>
+    [Fact]
+    public void A_card_and_a_box_have_no_ring_while_a_button_in_them_has_the_keyboard()
+    {
+        Opened("call");
+
+        Border[] read = _harness.Ui.Run(() => Descendants().OfType<Border>().Where(KeyboardStop.GetIsRead).ToArray());
+        read.Length.ShouldBeGreaterThan(1);
+        read.ShouldAllBe(part => part is Saffron.Contracts.Windowing.IHoldsStops);
     }
 
     /// <summary>"Show it" scrolls the box as well as the thread, and in the end all of it was in view.</summary>
